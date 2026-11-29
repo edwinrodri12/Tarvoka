@@ -1832,6 +1832,7 @@ static func _attach_family_grips(model: Node3D, hero: bool) -> bool:
 
 const CONTACT_V13 := "tarvoka_infantry_gloves_boots_v13"
 const GLOVE_ROOT_V53 := "tarvoka_infantry_glove_root_v53"
+const THUMB_FINISH_V55 := "tarvoka_infantry_thumb_finish_v55"
 
 # Keep the established palm centers and solve all contacts as before.
 # Closed curved fingers and a thumb travel with the original palm/holder.
@@ -1880,11 +1881,16 @@ static func _refine_v13_contacts(model: Node3D,hero: bool) -> bool:
                     PackedFloat32Array([-0.020,-0.012,0.004,0.009,0.010]))
             digit.scale=Vector3.ONE
         if hero:
-            _mesh(palm,"V13_Pulgar"+suffix,_organic_mesh([
-                Vector3(0.023,-0.055,0.027),Vector3(0.030,-0.026,0.032),
-                Vector3(0.027,0.025,0.030),Vector3(0.017,0.060,0.019)],12,
-                PackedFloat32Array([-0.009,0.0,0.012,0.016])),
+            # V55 retains the original thumb's length and joint transform,
+            # but rounds its formerly broad flat tip and eases the knuckle.
+            var thumb: MeshInstance3D=_mesh(palm,"V13_Pulgar"+suffix,_organic_mesh([
+                Vector3(0.011,-0.055,0.013),Vector3(0.023,-0.047,0.027),
+                Vector3(0.028,-0.036,0.031),Vector3(0.030,-0.026,0.032),
+                Vector3(0.028,0.002,0.031),Vector3(0.027,0.025,0.030),
+                Vector3(0.017,0.060,0.019)],12,
+                PackedFloat32Array([-0.009,-0.008,-0.004,0.0,0.006,0.012,0.016])),
                 rubber,Vector3(float(side)*0.061,-0.012,-0.045),Vector3(25,0,float(side)*24))
+            thumb.set_meta(THUMB_FINISH_V55,true)
             _mesh(arm,"V13_CodoProtegido"+suffix,_organic_mesh([
                 Vector3(0.079,-0.074,0.074),Vector3(0.103,-0.035,0.101),
                 Vector3(0.110,0.027,0.106),Vector3(0.082,0.070,0.076)],14),
