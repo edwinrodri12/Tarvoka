@@ -230,6 +230,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medical_marks_v42(model,role,hero):
         return false
+    if not _refine_medical_front_v44(model,role,hero):
+        return false
     if not Sculpt.refine_v17_kit(model,role,hero):
         return false
     if not _refine_v20_accessories(model,role,hero):
@@ -549,6 +551,41 @@ static func _refine_medical_marks_v42(model: Node3D,role: String,hero: bool)->bo
         if not _fit_medical_mark_v42(mark,bag if rear else chest,center,half_size,rear):
             return false
     model.set_meta(MEDICAL_MARKS_V42,4)
+    return true
+
+const MEDICAL_FRONT_V44 := "tarvoka_infantry_medical_front_v44"
+
+# The two original front markings were hidden by the weapon in several
+# poses. Place a compact, contrasting medical identifier on the existing
+# upper medical faction plate. Keep the original faction plate visible
+# around it and retain the two V42 rear reliefs unchanged.
+static func _refine_medical_front_v44(model: Node3D,role: String,hero: bool)->bool:
+    if not hero or role!="infantry_medic":
+        return true
+    var plate: MeshInstance3D=_node(model,"V4_InsigniaMedicaFaccion") as MeshInstance3D
+    var vertical: MeshInstance3D=_node(model,"V9_MedicalFrontVertical") as MeshInstance3D
+    var horizontal: MeshInstance3D=_node(model,"V9_MedicalFrontHorizontal") as MeshInstance3D
+    if plate==null or plate.mesh==null or vertical==null or horizontal==null:
+        return false
+    var front: float=Sculpt.boot_front_surface_v32(plate.mesh,0.0,0.0)
+    if not is_finite(front):
+        return false
+    var backing: MeshInstance3D=_box(plate.get_parent() as Node3D,
+        "V44_MedicalBacking",plate.transform*Vector3(0,0,front+0.0015),
+        Vector3(0.146,0.106,0.009),_mat(Color("#233c34"),0.0,0.86))
+    backing.rotation=plate.rotation
+    backing.mesh=Sculpt._organic_mesh([
+        Vector3(0.058,-0.053,0.003),
+        Vector3(0.073,-0.041,0.0045),
+        Vector3(0.073,0.041,0.0045),
+        Vector3(0.058,0.053,0.003)],16,PackedFloat32Array(),0.48)
+    backing.set_meta("tarvoka_v44_plate",str(plate.name))
+    backing.set_meta("tarvoka_v44_contact",Vector3(0,0,front))
+    if not _fit_medical_mark_v42(vertical,backing,Vector2.ZERO,Vector2(0.017,0.041),false):
+        return false
+    if not _fit_medical_mark_v42(horizontal,backing,Vector2.ZERO,Vector2(0.048,0.016),false):
+        return false
+    model.set_meta(MEDICAL_FRONT_V44,true)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"

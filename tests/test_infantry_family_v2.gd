@@ -953,6 +953,34 @@ func _run() -> void:
                         check(str(model.get_meta(Specialist.KIT_V14,""))==role,"V14 individual accessory finish")
                         check(str(model.get_meta(Specialist.KIT_V20,""))==role,"V20 specialist accessory identity")
                         var premium: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                        var v44_expected: bool=premium and role=="infantry_medic"
+                        check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
+                            "V44 exact medic hero scope")
+                        var v44_back: MeshInstance3D=model.find_child("V44_MedicalBacking",true,false) as MeshInstance3D
+                        check((v44_back!=null)==v44_expected,"V44 one backing only in detailed medic")
+                        if v44_back!=null:
+                            var v44_plate: MeshInstance3D=model.find_child("V4_InsigniaMedicaFaccion",true,false) as MeshInstance3D
+                            var v44_material: StandardMaterial3D=v44_back.material_override as StandardMaterial3D
+                            check(v44_plate!=null and v44_back.get_parent()==v44_plate.get_parent() and
+                                closed_solid(v44_back.mesh) and v44_back.mesh.get_faces().size()==384 and
+                                v44_material!=null and v44_material.albedo_color.is_equal_approx(Color("#233c34")) and
+                                v44_material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,
+                                "V44 closed contrast backing on the real upper faction plate")
+                            if v44_plate!=null:
+                                var v44_contact: Vector3=v44_back.get_meta("tarvoka_v44_contact",Vector3.INF)
+                                var v44_local: Vector3=v44_plate.transform.affine_inverse()*v44_back.position
+                                check(is_equal_approx(v44_contact.z,Finish.boot_front_surface_v32(v44_plate.mesh,0.0,0.0)) and
+                                    v44_local.is_equal_approx(v44_contact+Vector3(0,0,0.0015)) and
+                                    v44_back.mesh.get_aabb().size.x<v44_plate.mesh.get_aabb().size.x and
+                                    v44_back.mesh.get_aabb().size.y<v44_plate.mesh.get_aabb().size.y,
+                                    "V44 seated backing leaves faction surround")
+                                var v44_paint: StandardMaterial3D=v44_plate.material_override as StandardMaterial3D
+                                check(v44_paint!=null and v44_paint.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),
+                                    "V44 original exact faction plate retained")
+                            for v44_label in ["V9_MedicalFrontVertical","V9_MedicalFrontHorizontal"]:
+                                var v44_mark: MeshInstance3D=model.find_child(v44_label,true,false) as MeshInstance3D
+                                check(v44_mark!=null and str(v44_mark.get_meta("tarvoka_v42_surface",""))=="V44_MedicalBacking",
+                                    "V44 actual white front relief on new backing")
                         var v42_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDICAL_MARKS_V42,0))==(4 if v42_expected else 0),
                             "V42 medical relief exact scope")
@@ -1247,6 +1275,26 @@ func _run() -> void:
                         await save_frame(view,"v14_%s_material_rear"%role)
                         hero.rotation_degrees.y=180
                         await save_frame(view,"v14_%s_material_front"%role)
+                        if role=="infantry_medic":
+                            # V44: real close inspection from the front at rest
+                            # and during normal aim/service poses, not proxies.
+                            var v44_camera: Transform3D=camera.transform
+                            var v44_size: float=camera.size
+                            var v44_rotation: Vector3=hero.rotation_degrees
+                            camera.size=1.40
+                            camera.position=Vector3(0,1.92,4.2)
+                            camera.look_at(Vector3(0,1.48,0),Vector3.UP)
+                            for v44_angle in [150,180,210]:
+                                hero.rotation_degrees.y=v44_angle
+                                await save_frame(view,"v44_medic_front_%d"%v44_angle)
+                            hero.rotation_degrees.y=180
+                            for v44_action in ["aim","work"]:
+                                check(Models.pose_model(role,hero,v44_action,0.5),"V44 actual medical pose")
+                                await save_frame(view,"v44_medic_front_%s"%v44_action)
+                                Models.restore_model_pose(role,hero)
+                            camera.transform=v44_camera
+                            camera.size=v44_size
+                            hero.rotation_degrees=v44_rotation
                         camera.size=2.0
                         camera.position=Vector3(3.4,1.65,0)
                         camera.look_at(Vector3(0,1.15,0),Vector3.UP)
@@ -1353,7 +1401,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==224,"224 real 3D comparison / tactical frames")
+    check(rendered==229,"229 real 3D comparison / tactical frames")
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
             "infantry_antitank","infantry_engineer",
@@ -1364,5 +1412,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 224 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 229 true PNG")
         quit(0)
