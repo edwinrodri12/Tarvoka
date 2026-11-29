@@ -241,6 +241,19 @@ static func _crown_livery()->ImageTexture:
     image.fill_rect(Rect2i(290,187,8,12),Color("#84949f"))
     image.fill_rect(Rect2i(342,187,8,12),Color("#84949f"))
     image.fill_rect(Rect2i(300,204,40,5),Color("#8a9aa5"))
+    # V31: graphic contrast hierarchy, purely decorative printed pigment.
+    # A dark central frame and softer inner field emphasize the existing
+    # crest without altering the silhouette, plaque, or official faction hue.
+    image.fill_rect(Rect2i(45,44,38,34),Color("#75848f"))
+    image.fill_rect(Rect2i(49,48,30,26),Color("#c5cfd6"))
+    image.fill_rect(Rect2i(53,52,22,18),Color("#a0aeb8"))
+    for x in [27,89]:
+        image.fill_rect(Rect2i(x,54,12,18),Color("#7e8d98"))
+        image.fill_rect(Rect2i(x+2,56,8,14),Color("#b9c5cc"))
+    # Distinct broad outer-face print, away from earlier exact sample points.
+    image.fill_rect(Rect2i(29,165,70,5),Color("#788892"))
+    image.fill_rect(Rect2i(157,165,70,5),Color("#788892"))
+    image.fill_rect(Rect2i(277,236,86,5),Color("#788892"))
     # Deliberately vary the sheen of the printed graphic families. This
     # single opaque grayscale resource is shared between the painted shells.
     var roughness:=Image.create(512,256,false,Image.FORMAT_RGBA8)
@@ -452,6 +465,7 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     root.set_meta("tarvoka_a02_v28_ornamental_fields",true)
     root.set_meta("tarvoka_a02_v29_ring_pigment_finish",true)
     root.set_meta("tarvoka_a02_v30_neutral_coherence",true)
+    root.set_meta("tarvoka_a02_v31_graphic_contrast",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)
