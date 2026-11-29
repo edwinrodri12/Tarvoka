@@ -1097,6 +1097,7 @@ static var _destroyer_rough_texture: ImageTexture
 static var _destroyer_livery_texture: ImageTexture
 static var _destroyer_panel_texture: ImageTexture
 static var _destroyer_panel_roughness: ImageTexture
+static var _destroyer_hull_pigment: ImageTexture
 static var _destroyer_cloud_mesh: ArrayMesh
 static var _destroyer_flame_mesh: ArrayMesh
 
@@ -1283,6 +1284,48 @@ static func _destroyer_panel_atlas() -> void:
     _destroyer_panel_texture = ImageTexture.create_from_image(pigment)
     _destroyer_panel_roughness = ImageTexture.create_from_image(roughness)
 
+# V1.24: single opaque decorative hull sheet with staggered divisions.
+# Neutral pigment multiplies existing vertex colours; no new surfaces.
+static func _destroyer_hull_sheet() -> ImageTexture:
+    if _destroyer_hull_pigment != null:
+        return _destroyer_hull_pigment
+    var img := Image.create(256,256,false,Image.FORMAT_RGBA8)
+    for y in range(256):
+        for x in range(256):
+            var u: float = (float(x)+0.5)/256.0
+            var v: float = (float(y)+0.5)/256.0
+            var joint: bool = false
+            var rim: bool = false
+            var columns: Array = [0.18,0.39,0.63,0.82] if v<0.52 else [0.26,0.49,0.76]
+            for column in columns:
+                var distance: float = absf(u-float(column))
+                joint = joint or distance<0.005
+                rim = rim or distance<0.012
+            var horizontal: float = absf(v-(0.52 if u<0.63 else 0.59))
+            joint = joint or (horizontal<0.005 and u>0.09 and u<0.91)
+            rim = rim or (horizontal<0.012 and u>0.09 and u<0.91)
+            var tone: float = 0.97+0.012*sin(u*TAU*2.0+v*TAU)+0.009*cos(v*TAU*3.0-u*TAU)
+            if joint:
+                tone = 0.85
+            elif rim:
+                tone = 0.995
+            elif v>0.52:
+                tone *= 0.975
+            img.set_pixel(x,y,Color(tone,tone,tone,1.0))
+    img.generate_mipmaps()
+    _destroyer_hull_pigment = ImageTexture.create_from_image(img)
+    return _destroyer_hull_pigment
+
+static func _destroyer_apply_hull_sheet(part: MeshInstance3D, mat: StandardMaterial3D) -> void:
+    var bounds: AABB = part.get_aabb()
+    var extent: Vector3 = bounds.size
+    mat.uv1_scale = Vector3(0.90/maxf(extent.x,0.01),0.90/maxf(extent.y,0.01),0.90/maxf(extent.z,0.01))
+    mat.uv1_offset = Vector3(0.5,0.5,0.5)-bounds.get_center()*mat.uv1_scale
+    mat.uv1_triplanar = true
+    mat.uv1_triplanar_sharpness = 8.0
+    mat.albedo_texture = _destroyer_hull_sheet()
+    part.set_meta("destroyer_hull_sheet_v124",true)
+
 static func _destroyer_apply_panel_atlas(part: MeshInstance3D, mat: StandardMaterial3D) -> void:
     _destroyer_panel_atlas()
     var bounds: AABB = part.get_aabb()
@@ -1377,6 +1420,8 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                 if family!="enamel":
                     mat.roughness_texture = _destroyer_roughness()
                     mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+            if detail and label=="CascoNaval":
+                _destroyer_apply_hull_sheet(part,mat)
             if detail and label in ["CarcasaInferior","Puente","TechoPuente","CarcasaMastil"]:
                 _destroyer_apply_panel_atlas(part,mat)
             if detail and part.get_meta("destroyer_integrated_livery",false):
@@ -1833,7 +1878,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.23")
+    root.set_meta("destroyer_art_revision","1.24")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
