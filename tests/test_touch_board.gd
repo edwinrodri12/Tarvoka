@@ -219,6 +219,48 @@ func _run() -> void:
         assert(paced.state == completed)
         fast.queue_free()
         paced.queue_free()
+    # Interruption/recovery: checkpoint at start of AI phase, not after an
+    # arbitrary number of actions. Reopening must replay exactly once.
+    var checkpoint_path := "user://tarvoka_paced_checkpoint_test.json"
+    var checkpoint_fast = Board.new()
+    var checkpoint_paced = Board.new()
+    var checkpoint_recovered = Board.new()
+    for checkpoint_board in [checkpoint_fast,checkpoint_paced,checkpoint_recovered]:
+        root.add_child(checkpoint_board)
+    checkpoint_fast.new_game(0,true,true,true,true,true,true)
+    checkpoint_paced.state = checkpoint_fast.state.duplicate(true)
+    checkpoint_paced.autosave_path = checkpoint_path
+    checkpoint_paced.autosave_enabled = true
+    checkpoint_paced.set_ai_detailed(true)
+    checkpoint_fast.finish_turn()
+    checkpoint_paced.finish_turn()
+    var phase_start: Dictionary = SaveStore.load(checkpoint_path)
+    assert(int(phase_start.get("faction",-1)) == 1)
+    checkpoint_paced._process(1.0)
+    assert(SaveStore.load(checkpoint_path) == phase_start)
+    checkpoint_recovered.autosave_path = checkpoint_path
+    checkpoint_recovered.set_ai_detailed(true)
+    assert(checkpoint_recovered.resume_autosave())
+    assert(not checkpoint_recovered._ai_running)
+    assert(checkpoint_recovered.state == checkpoint_fast.state)
+    for frame in range(256):
+        if not checkpoint_paced._ai_running:
+            break
+        checkpoint_paced._process(1.0)
+    assert(checkpoint_paced.state == checkpoint_fast.state)
+    assert(SaveStore.load(checkpoint_path) == checkpoint_fast.state)
+    # Replacing a running battle cancels all remaining paced work.
+    checkpoint_paced.finish_turn()
+    checkpoint_paced.autosave_enabled = false
+    checkpoint_paced.new_game()
+    var fresh_state: Dictionary = checkpoint_paced.state.duplicate(true)
+    checkpoint_paced._process(10.0)
+    assert(not checkpoint_paced._ai_running and checkpoint_paced.state == fresh_state)
+    for checkpoint_board in [checkpoint_fast,checkpoint_paced,checkpoint_recovered]:
+        checkpoint_board.queue_free()
+    for suffix in ["",".bak",".tmp"]:
+        if FileAccess.file_exists(checkpoint_path + suffix):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(checkpoint_path + suffix))
     # Input ownership: a loaded computer turn must not accept human taps.
     var locked = Board.new()
     locked.size = Vector2(800, 640)
