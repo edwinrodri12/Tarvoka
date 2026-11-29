@@ -2,11 +2,21 @@
 import hashlib
 import json
 from pathlib import Path
+import struct
+import zlib
 import tempfile
 import unittest
 import zipfile
 
 import audit_destroyer_evidence as audit
+
+
+def fixture_png(width, height):
+    """Valid synthetic grayscale PNG; explicitly not a game render."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (audit.PNG_SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes((width + 1) * height))) + chunk(b"IEND", b""))
 
 
 class AuditTests(unittest.TestCase):
@@ -22,7 +32,8 @@ class AuditTests(unittest.TestCase):
                  + [f"sink_{i}" for i in range(4)] + [f"compare_{m}_{i}" for m in ("destroyer", "bastion") for i in range(2)]
                  + [f"light_{i}" for i in range(2)] + [f"silhouette_{l}_{i}" for l in (8, 13) for i in range(2)]
                  + ["detail_D2", "detail_D3", "graded_D2", "graded_D3"])
-        entries = {f"destroyer_v{revision}_{view}.png": audit.PNG_SIGNATURE + view.encode() for view in views}
+        payload = fixture_png(900, 650)
+        entries = {f"destroyer_v{revision}_{view}.png": payload for view in views}
         entries["evidence.json"] = json.dumps({k: hashlib.sha256(v).hexdigest() for k, v in entries.items()}).encode()
         rows = [{"faction": f, "lod": l, "damage": d, "allocated_meshes": 12, "visible_meshes": 10,
                  "visible_triangles": 100 + (delta if l == 13 else 0)} for f, l, d in sorted(audit.STATES)]
@@ -43,8 +54,7 @@ class AuditTests(unittest.TestCase):
                 info = {"role": "destroyer", "revision": "1.32", "lod": 13, "stage": 0, "factions": 9, "damage_states": 5}
                 info.update({k: True for k in ("controls_visible", "generic_animation_hidden", "generic_faction_hidden", "naval_controls_in_quick_panel", "water_visible")})
                 reports.append({"width": width, "height": height, "info": info, "errors": ["injected"] if error else [], "compact_navigation": True})
-                # Signature plus synthetic IHDR bytes; not a render.
-                payload = audit.PNG_SIGNATURE + b"\x00\x00\x00\x0dIHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big")
+                payload = fixture_png(width, height)
                 for suffix in ("", "-menu"):
                     z.writestr(f"destroyer-{width}{suffix}.png", payload)
             z.writestr("report.json", json.dumps(reports))
@@ -71,6 +81,34 @@ class AuditTests(unittest.TestCase):
             entries["destroyer_v132_0.png"] += b"changed"
         with self.assertRaisesRegex(ValueError, "invalid PNG or digest"):
             audit.native(self.native_zip(132, mutate=mutate))
+
+    def test_corrupt_png_with_matching_manifest(self):
+        def mutate(entries):
+            name = "destroyer_v132_0.png"
+            payload = bytearray(entries[name])
+            payload[29] ^= 1
+            entries[name] = bytes(payload)
+            manifest = json.loads(entries["evidence.json"])
+            manifest[name] = hashlib.sha256(payload).hexdigest()
+            entries["evidence.json"] = json.dumps(manifest).encode()
+        with self.assertRaisesRegex(ValueError, "PNG CRC mismatch"):
+            audit.native(self.native_zip(132, mutate=mutate))
+
+    def test_wrong_native_dimensions(self):
+        def mutate(entries):
+            name = "destroyer_v132_0.png"
+            entries[name] = fixture_png(800, 600)
+            manifest = json.loads(entries["evidence.json"])
+            manifest[name] = hashlib.sha256(entries[name]).hexdigest()
+            entries["evidence.json"] = json.dumps(manifest).encode()
+        with self.assertRaisesRegex(ValueError, "incorrect native PNG dimensions"):
+            audit.native(self.native_zip(132, mutate=mutate))
+
+    def test_truncated_png(self):
+        with self.assertRaisesRegex(ValueError, "missing PNG end chunk"):
+            audit.png_dimensions(fixture_png(900, 650)[:-12])
+        with self.assertRaisesRegex(ValueError, "trailing PNG data"):
+            audit.png_dimensions(fixture_png(900, 650) + b"trailing")
 
     def test_missing_workload(self):
         def mutate(entries):
