@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 import re
 import sys
+import struct
+import zlib
 import zipfile
 
 FIELDS = {"faction", "lod", "damage", "allocated_meshes", "visible_meshes", "visible_triangles"}
@@ -21,6 +23,34 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def png_dimensions(payload):
+    """Check PNG chunk framing, CRCs, required chunks and complete termination."""
+    require(payload.startswith(PNG_SIGNATURE), "invalid PNG signature")
+    offset = len(PNG_SIGNATURE)
+    dimensions = None
+    idat = False
+    while offset + 12 <= len(payload):
+        length, kind = struct.unpack_from(">I4s", payload, offset)
+        end = offset + 12 + length
+        require(end <= len(payload), "truncated PNG chunk")
+        data = payload[offset + 8:end - 4]
+        checksum = struct.unpack_from(">I", payload, end - 4)[0]
+        require(zlib.crc32(kind + data) == checksum, "PNG CRC mismatch")
+        if dimensions is None:
+            require(kind == b"IHDR" and length == 13, "invalid PNG header")
+            dimensions = struct.unpack_from(">II", data)
+            require(all(v > 0 for v in dimensions), "invalid PNG dimensions")
+        elif kind == b"IHDR":
+            raise ValueError("duplicate PNG header")
+        if kind == b"IDAT":
+            idat = idat or bool(length)
+        if kind == b"IEND":
+            require(length == 0 and idat and end == len(payload), "incomplete or trailing PNG data")
+            return dimensions
+        offset = end
+    raise ValueError("missing PNG end chunk")
 
 
 def file_digest(path):
@@ -46,7 +76,8 @@ def native(path, expected_digest=None):
             require(match is not None and isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected), f"{path}: invalid manifest entry {name}")
             revisions.add(match.group(1))
             payload = z.read(name)
-            require(payload.startswith(PNG_SIGNATURE) and hashlib.sha256(payload).hexdigest() == expected, f"{path}: invalid PNG or digest {name}")
+            require(hashlib.sha256(payload).hexdigest() == expected, f"{path}: invalid PNG or digest {name}")
+            require(png_dimensions(payload) == (900, 650), f"{path}: incorrect native PNG dimensions {name}")
         require(len(revisions) == 1, f"{path}: mixed art revisions")
         revision = revisions.pop()
         required_suffixes = {*(str(i) for i in range(16)), *(f"D{i}" for i in range(5)), *(f"faction_{i}" for i in range(-1, 8)), *(f"orbit_{i:02d}" for i in range(14)), *(f"sink_{i}" for i in range(4)), *(f"compare_{model}_{i}" for model in ("destroyer", "bastion") for i in range(2)), *(f"light_{i}" for i in range(2)), *(f"silhouette_{lod}_{i}" for lod in (8, 13) for i in range(2)), "detail_D2", "detail_D3", "graded_D2", "graded_D3"}
@@ -92,7 +123,7 @@ def browser(path, revision):
             require(all(i[k] is True for k in ("controls_visible", "generic_animation_hidden", "generic_faction_hidden", "naval_controls_in_quick_panel", "water_visible")) and r["compact_navigation"] is True, "WebGL: incorrect controls/layout")
             for suffix in ("", "-menu"):
                 payload = z.read(f"destroyer-{size[0]}{suffix}.png")
-                require(payload.startswith(PNG_SIGNATURE) and int.from_bytes(payload[16:20], "big") == size[0] and int.from_bytes(payload[20:24], "big") == size[1], "WebGL: incorrect PNG dimensions")
+                require(png_dimensions(payload) == size, "WebGL: incorrect PNG dimensions")
         return {"viewports": sorted(viewports), "errors": 0, "sha256": file_digest(path)}
 
 
