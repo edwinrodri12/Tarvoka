@@ -17,6 +17,7 @@ const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const ObjectiveDirector = preload("res://scripts/core/AIObjectiveDirector.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
 const FocusFire = preload("res://scripts/core/AIFocusFire.gd")
+const Composition = preload("res://scripts/core/AIComposition.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -47,7 +48,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         else:
             enemies.append(unit)
     if friends.is_empty():
-        var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies)
+        var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies, options)
         return only_recruits if only_recruits.get("valid",false) else idle
     # Compare equivalent unit roles and side-normalized positions, not the
     # artificial A..F vs U..Z names assigned to mirrored starting rosters.
@@ -209,7 +210,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, options)
     if urban_action.get("valid", false):
         return urban_action
-    var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
+    var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies, options)
     if reinforcement.get("valid", false):
         return reinforcement
 
@@ -341,7 +342,7 @@ static func _ground_occupied(knowledge: Dictionary, cell: Vector2i) -> bool:
 
 # Economic strategy with only side-owned credits, observed enemies and
 # explored urban locations. Decisions are deterministic and bounded.
-static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, enemies: Array) -> Dictionary:
+static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, enemies: Array, options: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
         return idle
@@ -353,6 +354,22 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
         var role: String = str(unit.get("role",""))
         counts[role] = int(counts.get(role,0)) + 1
     if bool(knowledge["economy"].get("modern", false)):
+        if bool(options.get("adaptive_composition",false)):
+            var strategy: Dictionary = SupplyStrategy.assess(knowledge,faction)
+            for candidate in Composition.rank(knowledge,faction,strategy):
+                var role: String = candidate["role"]
+                var factory: Vector2i = candidate["factory"]
+                if not SupplyStrategy.can_spend_on_recruitment(state,faction,role,Economy.cost(role),strategy):
+                    continue
+                if not Economy.can_purchase(state,factory,role):
+                    continue
+                var order: Dictionary = Session.purchase(state,factory,role)
+                if order.get("valid",false):
+                    order["action"] = "produce"
+                    order["factory"] = factory
+                    order["reason"] = str(candidate["reason"])
+                    return order
+            return idle
         return _produce_modern_reinforcements(state, knowledge, enemies, counts)
     var priorities: Array[String] = []
     var seen_enemy_artillery := false
