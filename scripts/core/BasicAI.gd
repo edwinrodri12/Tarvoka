@@ -244,7 +244,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                     if direct >= from_direct:
                         continue
                     score = 0 - direct * 100 - travel
-                if score == -99999999:
+                if influence_enabled and score == -99999999:
                     continue
                 var risk: Dictionary = Influence.assess(knowledge,unit,cell) if influence_enabled else {}
                 score -= int(risk.get("penalty",0))
