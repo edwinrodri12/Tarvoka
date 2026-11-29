@@ -57,6 +57,19 @@ func _deck_center_contact(cover: MeshInstance3D, deck: MeshInstance3D) -> bool:
             return true
     return false
 
+# Derive the expected pigment from the fixed twelve-vertex station
+# topology, independently of the authored shade metadata.
+func _expected_hull_pigment(index: int, paint: Color, detail: bool) -> Color:
+    if not detail:
+        return paint
+    var face: int = floori(float(index)/6.0)
+    var station: int = floori(float(face)/12.0)
+    var side: int = face%12
+    var shade: float = 0.40 if side in [4,10] else 0.12
+    if side in [3,11] and station in [0,1,5,6,12,13]:
+        shade = 0.27
+    return paint.lerp(Color("#35434E"),shade)
+
 func _closed(mesh: Mesh) -> bool:
     var edges: Dictionary = {}
     var vertices: PackedVector3Array = mesh.get_faces()
@@ -184,6 +197,7 @@ func _check_material_families(model: Node3D, lod: int) -> void:
         check(is_equal_approx(hull_mat.roughness,0.62) and is_equal_approx(hull_mat.metallic,0.28),"Original tactical hull material")
 
     check(hull_node.get_meta("destroyer_hull_sheet_v124",false)==(lod>=13),"V1.24 hull sheet inspection tier")
+    check(hull_node.get_meta("destroyer_hull_graphic_v133",false)==(lod>=13),"V1.33 hull graphic detail tier")
     if lod>=13:
         check(hull_mat.albedo_texture!=null and hull_mat.albedo_texture!=deck.albedo_texture,"Distinct hull pigment, separate from deck")
         check(hull_mat.vertex_color_use_as_albedo and hull_mat.uv1_triplanar,"Integral faction pigment retained")
@@ -195,6 +209,8 @@ func _check_material_families(model: Node3D, lod: int) -> void:
             check(hull_sheet.get_width()==256 and hull_sheet.get_height()==256 and hull_sheet.has_mipmaps(),"Opaque mipmapped hull sheet size")
             check(hull_sheet.get_pixel(46,64).r+0.07<hull_sheet.get_pixel(46,180).r,"Staggered joints, no full-height grid")
             check(hull_sheet.get_pixel(66,180).r+0.07<hull_sheet.get_pixel(66,64).r,"Distinct lower divisions")
+            check(hull_sheet.get_pixel(46,64).r+0.20<hull_sheet.get_pixel(52,64).r,"Readable deeper hull divisions")
+            check(hull_sheet.get_pixel(72,25).r+0.15<hull_sheet.get_pixel(72,70).r,"Decorative field has visible contrast")
             for yy in [0,64,128,192,255]:
                 for xx in [0,64,128,192,255]:
                     check(is_equal_approx(hull_sheet.get_pixel(xx,yy).a,1.0),"Hull sheet fully opaque")
@@ -333,7 +349,7 @@ func _check_palette_isolation() -> void:
         check(other_mat.albedo_color.is_equal_approx(initial_color) and other.material_override==other_mat,"Independent enamel unchanged")
         var colors: PackedColorArray = hull.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
         for index in indices:
-            var expected: Color = naval_paint
+            var expected: Color = _expected_hull_pigment(index,naval_paint,true)
             var actual: Color = colors[index]
             check(absf(actual.r-expected.r)<0.006 and absf(actual.g-expected.g)<0.006 and absf(actual.b-expected.b)<0.006,"Repainted hull continuous")
         check(other_hull.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]==unchanged,"Other hull unchanged")
@@ -347,7 +363,7 @@ func _run() -> void:
             check(model != null, "Destroyer builds")
             if model == null:
                 continue
-            check(model.get_meta("destroyer_art_revision", "") == "1.31", "V1.31 faction and satin finish active")
+            check(model.get_meta("destroyer_art_revision", "") == "1.33", "V1.33 faction and satin finish active")
             for key in ["CascoNaval", "Cubierta", "Superestructura/ZocaloNaval", "Superestructura/CarcasaInferior", "Superestructura/Puente", "Superestructura/TechoPuente", "TorretaNavalPivot/CarcasaTorreta", "TorreMastil/CarcasaMastil", "TorreMastil/RadarPivot/Radar", "ConjuntoPopa/Helipuerto", "ConjuntoPopa/Propulsion_-1/TimonPivot/TimonVisual", "ConjuntoPopa/Propulsion_1/TimonPivot/TimonVisual"]:
                 var part: MeshInstance3D = model.get_node_or_null(key) as MeshInstance3D
                 check(part != null, "Native " + key)
@@ -371,6 +387,24 @@ func _run() -> void:
             check(is_equal_approx(roof_bounds.position.y,1.465) and is_equal_approx(roof_bounds.end.y,1.54),"Roof support height retained")
             var roof_mount: MeshInstance3D = model.get_node("Superestructura/ApoyoMastil") as MeshInstance3D
             check(_deck_center_contact(roof_mount,roof_skin),"Mast support intersects actual roof surface")
+            var mast_shell: MeshInstance3D = model.get_node("TorreMastil/CarcasaMastil") as MeshInstance3D
+            var mast_cap: MeshInstance3D = model.get_node("TorreMastil/PlataformaSuperior") as MeshInstance3D
+            var mast_base: MeshInstance3D = model.get_node("TorreMastil/BaseSensor") as MeshInstance3D
+            check(mast_shell.get_meta("destroyer_mast_contour_v132",false)==(lod>=13),"Decorative mast contour detail tier")
+            check(mast_shell.mesh.get_faces().size()==(140 if lod>=13 else 92)*3,"Bounded mast contour mesh")
+            check(_deck_center_contact(mast_cap,mast_shell),"Decorative cap seated on actual mast surface")
+            check(_deck_center_contact(mast_base,mast_cap),"Existing attachment remains seated on cap")
+            for trim_part in [roof_mount,mast_cap]:
+                var trim_mesh: MeshInstance3D = trim_part as MeshInstance3D
+                check(trim_mesh.get_meta("destroyer_mast_trim_v132",false)==(lod>=13),"Decorative trim detail tier")
+                if lod>=13:
+                    check(_closed(trim_mesh.mesh) and _outward(trim_mesh.mesh),"Decorative trim sealed and outward")
+                    check(trim_mesh.mesh.get_faces().size()==92*3,"Bounded trim mesh")
+                    var trim_mat: StandardMaterial3D = trim_mesh.material_override as StandardMaterial3D
+                    check(trim_mat.albedo_color.is_equal_approx(Color("#495864")) and is_equal_approx(trim_mat.roughness,0.72),"Decorative trim material")
+                else:
+                    check(trim_mesh.mesh is BoxMesh,"Original tactical trim retained")
+
             if lod>=13:
                 var lower_pigment: Color = Color("#4F626A") if faction<0 else Art.faction_paint_color(faction)
                 check(lower_mat.albedo_color.is_equal_approx(Color("#394754").lerp(lower_pigment,0.52)),"Deep lower faction enamel")
@@ -435,8 +469,20 @@ func _run() -> void:
                 var indices: PackedInt32Array = hull.get_meta("destroyer_stripe_vertices")
                 var colors: PackedColorArray = hull.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
                 check(indices.size() == (336 if lod>=13 else 168), "Four continuous painted upper hull faces")
+                var shades: PackedFloat32Array = hull.get_meta("destroyer_stripe_shades_v133",PackedFloat32Array())
+                check(shades.size()==(indices.size() if lod>=13 else 0),"Independent decorative stripe detail tier")
+                if lod>=13:
+                    var shade_counts: Dictionary = {12:0,27:0,40:0}
+                    for value in shades:
+                        var key: int = roundi(value*100.0)
+                        check(shade_counts.has(key),"Approved three-tone pigment weights")
+                        if shade_counts.has(key):
+                            shade_counts[key] += 1
+                    check(shade_counts[12]==96 and shade_counts[27]==72 and shade_counts[40]==168,"Balanced mirrored longitudinal color fields")
+
                 for index in indices:
-                    var expected: Color = Color("#4F626A") if faction<0 else Art.faction_paint_color(faction)
+                    var paint: Color = Color("#4F626A") if faction<0 else Art.faction_paint_color(faction)
+                    var expected: Color = _expected_hull_pigment(index,paint,lod>=13)
                     var actual: Color = colors[index]
                     check(absf(actual.r-expected.r)<0.006 and absf(actual.g-expected.g)<0.006 and absf(actual.b-expected.b)<0.006, "Faction paint within 8-bit color precision")
             var bridge: Node3D = model.get_node_or_null("Superestructura") as Node3D
@@ -748,7 +794,7 @@ func _run() -> void:
     if failures != 0:
         quit(1)
         return
-    print("PASS DESTROYER HULL V1.31: 18 variants, 62 PNGs")
+    print("PASS DESTROYER HULL V1.33: 18 variants, 62 PNGs")
     quit(0)
 
 func _render() -> void:
@@ -817,7 +863,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Real Godot image")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v131_%d.png" % i) == OK, "Capture saved")
+            check(img.save_png(output + "/destroyer_v133_%d.png" % i) == OK, "Capture saved")
     Art.restore_model_pose("destroyer",model)
     for d in range(5):
         Art.set_destroyer_damage(model,d,0.52 if d == 4 else 0.0)
@@ -830,7 +876,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Damage image")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v131_D%d.png" % d) == OK, "Damage capture saved")
+            check(img.save_png(output + "/destroyer_v133_D%d.png" % d) == OK, "Damage capture saved")
     for d in [2,3]:
         Art.set_destroyer_damage(model,d)
         camera.position = Vector3(3.0,2.7,3.1)
@@ -842,7 +888,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Close damage image")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v131_detail_D%d.png" % d) == OK, "Close damage capture")
+            check(img.save_png(output + "/destroyer_v133_detail_D%d.png" % d) == OK, "Close damage capture")
     # Fixed camera, opaque water, and a complete visual sinking sequence.
     var sea := MeshInstance3D.new()
     var plane := PlaneMesh.new()
@@ -872,7 +918,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Fixed waterline sequence")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v131_sink_%d.png" % frame) == OK, "Fixed camera sink capture")
+            check(img.save_png(output + "/destroyer_v133_sink_%d.png" % frame) == OK, "Fixed camera sink capture")
             if empty_water != null and not empty_water.is_empty() and img.get_size() == empty_water.get_size():
                 var changed: int = 0
                 for y in range(0,img.get_height(),8):
@@ -907,7 +953,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Directional relief inspection")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v131_light_%d.png" % side) == OK, "Relief inspection capture")
+            check(img.save_png(output + "/destroyer_v133_light_%d.png" % side) == OK, "Relief inspection capture")
     # Same lighting and angle for all eight factions plus neutral.
     model.hide()
     light.shadow_enabled = false
@@ -927,7 +973,7 @@ func _render() -> void:
         var image: Image = view.get_texture().get_image()
         check(image != null and not image.is_empty(),"Faction comparison image")
         if image != null and not image.is_empty():
-            check(image.save_png(output+"/destroyer_v131_faction_%d.png" % faction)==OK,"Faction comparison saved")
+            check(image.save_png(output+"/destroyer_v133_faction_%d.png" % faction)==OK,"Faction comparison saved")
         stage.remove_child(sample)
         sample.free()
     # Matched inspection views under identical camera orientation and lighting.
@@ -951,7 +997,7 @@ func _render() -> void:
                 var comparison: Image = view.get_texture().get_image()
                 check(comparison != null and not comparison.is_empty(),"Matched reference image")
                 if comparison != null and not comparison.is_empty():
-                    check(comparison.save_png(output+"/destroyer_v131_compare_%s_%d.png" % [role,side])==OK,"Matched reference capture")
+                    check(comparison.save_png(output+"/destroyer_v133_compare_%s_%d.png" % [role,side])==OK,"Matched reference capture")
             subject.hide()
         stage.remove_child(bastion)
         bastion.free()
@@ -969,7 +1015,7 @@ func _render() -> void:
         var image: Image = view.get_texture().get_image()
         check(image != null and not image.is_empty(),"Graded damage comparison")
         if image != null and not image.is_empty():
-            check(image.save_png(output+"/destroyer_v131_graded_D%d.png" % damage)==OK,"Graded damage capture")
+            check(image.save_png(output+"/destroyer_v133_graded_D%d.png" % damage)==OK,"Graded damage capture")
     Art.set_destroyer_damage(model,0)
     # Exact 360-degree orbit and two axial views, unchanged lighting.
     model.show()
@@ -1001,7 +1047,7 @@ func _render() -> void:
         check(image!=null and not image.is_empty(),"Orbit image")
         if image!=null and not image.is_empty():
             _check_framed_image(image,"Orbit %02d" % step)
-            check(image.save_png(output+"/destroyer_v131_orbit_%02d.png" % step)==OK,"Orbit image saved")
+            check(image.save_png(output+"/destroyer_v133_orbit_%02d.png" % step)==OK,"Orbit image saved")
     lower_fill.hide()
     # Matched silhouette comparison: tactical LOD8 vs inspection LOD13.
     Art.set_destroyer_damage(model,0)
@@ -1029,7 +1075,7 @@ func _render() -> void:
                 check(image!=null and not image.is_empty(),"Matched silhouette image")
                 if image!=null and not image.is_empty():
                     _check_framed_image(image,"Silhouette LOD%d angle%d" % [lod,angle])
-                    check(image.save_png(output+"/destroyer_v131_silhouette_%d_%d.png" % [lod,angle])==OK,"Matched silhouette capture")
+                    check(image.save_png(output+"/destroyer_v133_silhouette_%d_%d.png" % [lod,angle])==OK,"Matched silhouette capture")
             subject.hide()
         stage.remove_child(tactical)
         tactical.free()

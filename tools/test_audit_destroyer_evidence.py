@@ -1,0 +1,110 @@
+"""Regression tests for the offline destroyer evidence auditor."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+
+import audit_destroyer_evidence as audit
+
+
+class AuditTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def native_zip(self, revision, delta=0, mutate=None):
+        # Minimal synthetic byte fixtures test integrity/schema, not rendering.
+        views = ([str(i) for i in range(16)] + [f"D{i}" for i in range(5)]
+                 + [f"faction_{i}" for i in range(-1, 8)] + [f"orbit_{i:02d}" for i in range(14)]
+                 + [f"sink_{i}" for i in range(4)] + [f"compare_{m}_{i}" for m in ("destroyer", "bastion") for i in range(2)]
+                 + [f"light_{i}" for i in range(2)] + [f"silhouette_{l}_{i}" for l in (8, 13) for i in range(2)]
+                 + ["detail_D2", "detail_D3", "graded_D2", "graded_D3"])
+        entries = {f"destroyer_v{revision}_{view}.png": audit.PNG_SIGNATURE + view.encode() for view in views}
+        entries["evidence.json"] = json.dumps({k: hashlib.sha256(v).hexdigest() for k, v in entries.items()}).encode()
+        rows = [{"faction": f, "lod": l, "damage": d, "allocated_meshes": 12, "visible_meshes": 10,
+                 "visible_triangles": 100 + (delta if l == 13 else 0)} for f, l, d in sorted(audit.STATES)]
+        entries["workload.json"] = json.dumps(rows).encode()
+        if mutate:
+            mutate(entries)
+        path = self.root / f"native-{revision}.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            for k, v in entries.items():
+                z.writestr(k, v)
+        return path
+
+    def browser_zip(self, error=False):
+        path = self.root / "browser.zip"
+        reports = []
+        with zipfile.ZipFile(path, "w") as z:
+            for width, height in ((1280, 720), (844, 390)):
+                info = {"role": "destroyer", "revision": "1.32", "lod": 13, "stage": 0, "factions": 9, "damage_states": 5}
+                info.update({k: True for k in ("controls_visible", "generic_animation_hidden", "generic_faction_hidden", "naval_controls_in_quick_panel", "water_visible")})
+                reports.append({"width": width, "height": height, "info": info, "errors": ["injected"] if error else [], "compact_navigation": True})
+                # Signature plus synthetic IHDR bytes; not a render.
+                payload = audit.PNG_SIGNATURE + b"\x00\x00\x00\x0dIHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big")
+                for suffix in ("", "-menu"):
+                    z.writestr(f"destroyer-{width}{suffix}.png", payload)
+            z.writestr("report.json", json.dumps(reports))
+        return path
+
+    def test_expected_delta(self):
+        old = audit.native(self.native_zip(131))
+        new = audit.native(self.native_zip(132, 208))
+        report = audit.compare(old, new, 208, 0)
+        self.assertEqual(report["inspection_states"], 45)
+        self.assertEqual(report["tactical_states"], 45)
+        self.assertEqual(old["images"] + new["images"], 124)
+        with self.assertRaisesRegex(ValueError, "unexpected triangle delta"):
+            audit.compare(old, new, 0, 0)
+
+    def test_external_hash(self):
+        path = self.native_zip(131)
+        self.assertEqual(audit.native(path, audit.file_digest(path))["revision"], "131")
+        with self.assertRaisesRegex(ValueError, "ZIP SHA-256 mismatch"):
+            audit.native(path, "0" * 64)
+
+    def test_modified_png(self):
+        def mutate(entries):
+            entries["destroyer_v132_0.png"] += b"changed"
+        with self.assertRaisesRegex(ValueError, "invalid PNG or digest"):
+            audit.native(self.native_zip(132, mutate=mutate))
+
+    def test_missing_workload(self):
+        def mutate(entries):
+            entries["workload.json"] = json.dumps(json.loads(entries["workload.json"])[:-1]).encode()
+        with self.assertRaisesRegex(ValueError, "expected 90 workload states"):
+            audit.native(self.native_zip(132, mutate=mutate))
+
+    def test_mesh_budget(self):
+        def mutate(entries):
+            rows = json.loads(entries["workload.json"])
+            rows[0]["allocated_meshes"] += 1
+            entries["workload.json"] = json.dumps(rows).encode()
+        old = audit.native(self.native_zip(131))
+        new = audit.native(self.native_zip(132, mutate=mutate))
+        with self.assertRaisesRegex(ValueError, "mesh budget changed"):
+            audit.compare(old, new, 0, 0)
+
+    def test_missing_view(self):
+        def mutate(entries):
+            manifest = json.loads(entries["evidence.json"])
+            payload = entries.pop("destroyer_v132_0.png")
+            manifest["destroyer_v132_unknown.png"] = manifest.pop("destroyer_v132_0.png")
+            entries["destroyer_v132_unknown.png"] = payload
+            entries["evidence.json"] = json.dumps(manifest).encode()
+        with self.assertRaisesRegex(ValueError, "missing required views"):
+            audit.native(self.native_zip(132, mutate=mutate))
+
+    def test_browser(self):
+        self.assertEqual(audit.browser(self.browser_zip(), "132")["errors"], 0)
+        with self.assertRaisesRegex(ValueError, "incorrect model revision/state"):
+            audit.browser(self.browser_zip(), "131")
+        with self.assertRaisesRegex(ValueError, "browser errors"):
+            audit.browser(self.browser_zip(error=True), "132")
+
+
+if __name__ == "__main__":
+    unittest.main()

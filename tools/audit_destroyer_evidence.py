@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Audit native TARVOKA destroyer QA ZIPs, without extracting files.
+
+Example: python tools/audit_destroyer_evidence.py old.zip new.zip --detail-delta 208
+Optional SHA-256 values come from the GitHub Actions artifact metadata.
+This verifies evidence and workload parity, not subjective art approval or FPS.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+import zipfile
+
+FIELDS = {"faction", "lod", "damage", "allocated_meshes", "visible_meshes", "visible_triangles"}
+STATES = {(f, l, d) for f in range(-1, 8) for l in (8, 13) for d in range(5)}
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def file_digest(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def native(path, expected_digest=None):
+    digest = file_digest(path)
+    require(expected_digest is None or digest == expected_digest.lower(), f"{path}: ZIP SHA-256 mismatch")
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        require(len(names) == len(set(names)), f"{path}: duplicate ZIP entries")
+        manifest = json.loads(z.read("evidence.json"))
+        require(isinstance(manifest, dict) and len(manifest) == 62, f"{path}: expected 62 images")
+        require(set(names) == set(manifest) | {"evidence.json", "workload.json"}, f"{path}: unexpected/missing entries")
+        revisions = set()
+        for name, expected in manifest.items():
+            match = re.fullmatch(r"destroyer_v(\d+)_[A-Za-z0-9_-]+\.png", name)
+            require(match is not None and isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected), f"{path}: invalid manifest entry {name}")
+            revisions.add(match.group(1))
+            payload = z.read(name)
+            require(payload.startswith(PNG_SIGNATURE) and hashlib.sha256(payload).hexdigest() == expected, f"{path}: invalid PNG or digest {name}")
+        require(len(revisions) == 1, f"{path}: mixed art revisions")
+        revision = revisions.pop()
+        required_suffixes = {*(str(i) for i in range(16)), *(f"D{i}" for i in range(5)), *(f"faction_{i}" for i in range(-1, 8)), *(f"orbit_{i:02d}" for i in range(14)), *(f"sink_{i}" for i in range(4)), *(f"compare_{model}_{i}" for model in ("destroyer", "bastion") for i in range(2)), *(f"light_{i}" for i in range(2)), *(f"silhouette_{lod}_{i}" for lod in (8, 13) for i in range(2)), "detail_D2", "detail_D3", "graded_D2", "graded_D3"}
+        require(set(manifest) == {f"destroyer_v{revision}_{s}.png" for s in required_suffixes}, f"{path}: missing required views")
+        rows = json.loads(z.read("workload.json"))
+        require(isinstance(rows, list) and len(rows) == 90, f"{path}: expected 90 workload states")
+        states = {}
+        for row in rows:
+            require(isinstance(row, dict) and set(row) == FIELDS and all(type(v) is int for v in row.values()), f"{path}: invalid workload row")
+            key = (row["faction"], row["lod"], row["damage"])
+            require(key in STATES and key not in states, f"{path}: invalid or repeated state {key}")
+            require(0 < row["visible_meshes"] <= row["allocated_meshes"] and row["visible_triangles"] > 0, f"{path}: invalid workload {key}")
+            states[key] = row
+        require(set(states) == STATES, f"{path}: incomplete workload")
+    return {"revision": revision, "sha256": digest, "images": len(manifest), "states": states}
+
+
+def compare(before, after, detail_delta, tactical_delta):
+    result = {"tactical_states": 0, "inspection_states": 0, "tactical_triangle_delta": tactical_delta, "inspection_triangle_delta": detail_delta}
+    for key in sorted(STATES):
+        old, new = before["states"][key], after["states"][key]
+        expected = tactical_delta if key[1] == 8 else detail_delta
+        require(old["allocated_meshes"] == new["allocated_meshes"] and old["visible_meshes"] == new["visible_meshes"], f"{key}: mesh budget changed")
+        require(new["visible_triangles"] - old["visible_triangles"] == expected, f"{key}: unexpected triangle delta")
+        result["tactical_states" if key[1] == 8 else "inspection_states"] += 1
+    return result
+
+
+def browser(path, revision):
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        require(len(names) == len(set(names)), "WebGL: duplicate ZIP entries")
+        reports = json.loads(z.read("report.json"))
+        require(isinstance(reports, list) and len(reports) == 2, "WebGL: expected two viewport reports")
+        viewports = set()
+        for r in reports:
+            size = (r["width"], r["height"])
+            require(size in {(1280, 720), (844, 390)} and size not in viewports, "WebGL: invalid viewport")
+            viewports.add(size)
+            i = r["info"]
+            require(i["role"] == "destroyer" and i["revision"].replace(".", "") == revision and i["lod"] == 13 and i["stage"] == 0, "WebGL: incorrect model revision/state")
+            require(i["factions"] == 9 and i["damage_states"] == 5 and r["errors"] == [], "WebGL: missing variants or browser errors")
+            require(all(i[k] is True for k in ("controls_visible", "generic_animation_hidden", "generic_faction_hidden", "naval_controls_in_quick_panel", "water_visible")) and r["compact_navigation"] is True, "WebGL: incorrect controls/layout")
+            for suffix in ("", "-menu"):
+                payload = z.read(f"destroyer-{size[0]}{suffix}.png")
+                require(payload.startswith(PNG_SIGNATURE) and int.from_bytes(payload[16:20], "big") == size[0] and int.from_bytes(payload[20:24], "big") == size[1], "WebGL: incorrect PNG dimensions")
+        return {"viewports": sorted(viewports), "errors": 0, "sha256": file_digest(path)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("before")
+    parser.add_argument("after")
+    parser.add_argument("--before-sha256")
+    parser.add_argument("--after-sha256")
+    parser.add_argument("--detail-delta", type=int, default=0)
+    parser.add_argument("--tactical-delta", type=int, default=0)
+    parser.add_argument("--webgl")
+    args = parser.parse_args()
+    try:
+        old = native(args.before, args.before_sha256)
+        new = native(args.after, args.after_sha256)
+        result = compare(old, new, args.detail_delta, args.tactical_delta)
+        result.update({"before": old["revision"], "after": new["revision"], "verified_images": old["images"] + new["images"], "before_sha256": old["sha256"], "after_sha256": new["sha256"], "after_d0": [new["states"][(-1, lod, 0)] for lod in (8, 13)]})
+        if args.webgl:
+            result["webgl"] = browser(args.webgl, new["revision"])
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
