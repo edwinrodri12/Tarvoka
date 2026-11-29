@@ -611,6 +611,39 @@ func _run() -> void:
                                     v43_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
                                     is_equal_approx(v43_mat.normal_scale,(0.65 if v43_kind=="sole_v43" else 0.32)*(1.0+0.035*float(v43_stage))),
                                     "V43 exact dedicated maps across damage stages")
+                    # V59/V60 preserve all tactical materials, faction
+                    # paint, gear anchors and damage reversibility.
+                    for v59_label in Finish.EQUIPMENT_KIND_V59.keys():
+                        var v59_part: MeshInstance3D=model.find_child(str(v59_label),true,false) as MeshInstance3D
+                        check(v59_part!=null and v59_part.has_meta(Finish.EQUIPMENT_FINISH_V59)==v43_hero,"V59 detailed-only equipment "+str(v59_label))
+                        if v59_part==null or not v43_hero:
+                            continue
+                        var v59_kind: String=str(Finish.EQUIPMENT_KIND_V59[v59_label])
+                        var v59_surface: String="equipment_"+v59_kind+"_v59"
+                        var v59_palette: Array=v59_part.get_meta(Finish.STAGE_MATS,[])
+                        check(v59_palette.size()==5 and str(v59_part.get_meta(Finish.EQUIPMENT_FINISH_V59,""))==v59_surface,"V59 correct staged surface")
+                        if v59_palette.size()!=5:
+                            continue
+                        var v59_clean: StandardMaterial3D=v59_palette[0]
+                        check(is_equal_approx(v59_clean.roughness,0.74 if v59_kind=="armor" else 0.91) and is_equal_approx(v59_clean.metallic,0.26 if v59_kind=="armor" else 0.0),"V59 differentiated equipment response")
+                        for v59_stage in range(5):
+                            var v59_mat: StandardMaterial3D=v59_palette[v59_stage]
+                            check(v59_mat.albedo_texture==Finish._family_texture(v59_surface,role) and v59_mat.normal_texture==Finish._family_normal(v59_surface,role) and v59_mat.normal_enabled and v59_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V59 opaque cached maps across stages")
+                        check(Infantry.set_damage(model,3) and Models.pose_model(role,model,"idle",0.0) and v59_part.material_override==v59_palette[3],"V59 actual damaged equipment")
+                        Models.restore_model_pose(role,model)
+                        check(v59_part.material_override==v59_clean,"V59 restore exact equipment material")
+                    var v60_belt: MeshInstance3D=model.find_child("FaccionCinturon",true,false) as MeshInstance3D
+                    check(v60_belt!=null and v60_belt.has_meta(Finish.BELT_FINISH_V60)==v43_hero,"V60 hero-only belt contour")
+                    if v60_belt!=null:
+                        check(str(v60_belt.get_parent().name)=="CaderaRig" and v60_belt.position.is_equal_approx(Vector3(0,0,-0.183)),"V60 preserves waist anchor")
+                        var v60_mat: StandardMaterial3D=v60_belt.material_override as StandardMaterial3D
+                        check(v60_mat!=null and v60_mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),"V60 exact faction paint")
+                        if v43_hero:
+                            var v60_before: AABB=v60_belt.get_meta(Finish.BELT_FINISH_V60,AABB())
+                            var v60_after: AABB=v60_belt.mesh.get_aabb()
+                            check(closed_solid(v60_belt.mesh) and v60_before.size.is_equal_approx(v60_after.size) and v60_before.get_center().is_equal_approx(v60_after.get_center()) and v60_belt.mesh.get_faces().size()==480,"V60 closed 160-triangle plate with original dimensions")
+                        else:
+                            check(v60_belt.mesh is BoxMesh,"V60 tactical belt remains original")
                     var v38_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
                     check(model.has_meta(Finish.MATERIAL_V38)==v38_hero,
                         "V38 material hierarchy only on hero models")
