@@ -633,6 +633,8 @@ static func _paint_panels(node: Node, color: Color) -> int:
         if zone=="naval_muted" and shape.get_meta("destroyer_chromatic_hierarchy_v125",false):
             # V1.25: restrained secondary faction pigment, distinct from roof.
             material.albedo_color = Color("#596773").lerp(color,0.46)
+        elif zone=="naval_lower" and shape.get_meta("destroyer_bridge_lower_v130",false):
+            material.albedo_color = Color("#394754").lerp(color,0.52)
         else:
             material.albedo_color = color.darkened(0.31) if zone == "dark" else color
         if not naval_finish:
@@ -1552,7 +1554,10 @@ static func _destroyer_bridge(root: Node3D, art_level: int) -> void:
     var lower: Array = [
         [0.16,0.35,0.92,1.19],[0.23,0.46,0.92,1.19],
         [0.59,0.46,0.92,1.19],[0.70,0.35,0.92,1.19]]
-    _destroyer_shell(bridge,"CarcasaInferior",lower,STEEL)
+    var lower_skin: MeshInstance3D = _destroyer_shell(bridge,"CarcasaInferior",lower,STEEL)
+    if art_level>=13:
+        lower_skin.set_meta(TANK_PAINT_META,"naval_lower")
+        lower_skin.set_meta("destroyer_bridge_lower_v130",true)
     var upper: Array = [
         [0.13,0.36,1.16,1.48],[0.23,0.47,1.16,1.48],
         [0.54,0.47,1.16,1.48],[0.66,0.36,1.16,1.48]]
@@ -1563,7 +1568,15 @@ static func _destroyer_bridge(root: Node3D, art_level: int) -> void:
     var roof: Array = [
         [0.115,0.37,1.465,1.54],[0.21,0.49,1.465,1.54],
         [0.55,0.49,1.465,1.54],[0.68,0.37,1.465,1.54]]
+    if art_level>=13:
+        # A continuous sculpted cap with sloping ends; central support
+        # height, footprint and underlying window/door interfaces retained.
+        roof = [[0.115,0.37,1.465,1.505],[0.155,0.43,1.465,1.525],
+                [0.21,0.49,1.465,1.54],[0.55,0.49,1.465,1.54],
+                [0.61,0.44,1.465,1.525],[0.68,0.37,1.465,1.505]]
     var roof_panel: MeshInstance3D = _destroyer_shell(bridge,"TechoPuente",roof,STEEL)
+    if art_level>=13:
+        roof_panel.set_meta("destroyer_roof_sculpt_v130",true)
     roof_panel.set_meta(TANK_PAINT_META,"accent")
     var window_tint := Color("#38566A")
     for i in range(3):
@@ -1991,7 +2004,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.29")
+    root.set_meta("destroyer_art_revision","1.30")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
