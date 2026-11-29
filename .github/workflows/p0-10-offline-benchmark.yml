@@ -1,0 +1,39 @@
+name: TARVOKA P0-10 offline AI benchmark
+on:
+  pull_request:
+    paths:
+      - 'tests/benchmark_p010_offline.gd'
+      - 'scripts/core/**'
+      - '.github/workflows/p0-10-offline-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Run deterministic offline benchmark
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/p010
+          git rev-parse HEAD > /tmp/p010/commit.txt
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/benchmark_p010_offline.gd 2>&1 | tee /tmp/p010/benchmark.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/benchmark.log; then exit 1; fi
+          grep '^P010_METRIC ' /tmp/p010/benchmark.log | sed 's/^P010_METRIC //' > /tmp/p010/metrics.jsonl
+          test "$(wc -l < /tmp/p010/metrics.jsonl)" -eq 18
+          grep -F 'PASS P0-10' /tmp/p010/benchmark.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p010-offline-benchmark
+          path: /tmp/p010
