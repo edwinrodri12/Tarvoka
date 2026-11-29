@@ -884,6 +884,7 @@ func _ready() -> void:
     command_menu.campaign_requested.connect(_open_campaign)
     command_menu.change_view_requested.connect(_toggle_isometric_view)
     command_menu.battery_requested.connect(_toggle_battery_saver)
+    command_menu.ai_speed_requested.connect(_toggle_ai_speed)
     command_menu.minimap_requested.connect(_toggle_minimap)
     command_menu.inspect_unit_requested.connect(_focus_command_unit)
     command_menu.purchase_requested.connect(_purchase_command_unit)
@@ -2401,8 +2402,7 @@ func _apply_home_setting(key: String) -> void:
         "battery_saver":
             _toggle_battery_saver()
         "ai_detailed":
-            board.set_ai_detailed(not board.ai_detailed)
-            _save_display_preferences()
+            _toggle_ai_speed()
         _:
             return
     home_settings_menu.sync_from(board,_minimap_preference)
@@ -2614,6 +2614,14 @@ func _toggle_minimap() -> void:
     _save_display_preferences()
     if command_menu != null:
         command_menu.refresh_settings_controls()
+
+func _toggle_ai_speed() -> void:
+    board.set_ai_detailed(not board.ai_detailed)
+    _save_display_preferences()
+    if command_menu != null:
+        command_menu.refresh_settings_controls()
+    if home_settings_menu != null:
+        home_settings_menu.sync_from(board,_minimap_preference)
 
 func _toggle_battery_saver() -> void:
     board.set_battery_saver(not board.battery_saver)
