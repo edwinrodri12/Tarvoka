@@ -36,6 +36,20 @@ jobs:
           if ! timeout --signal=TERM --kill-after=10s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_restored_studio_inheritance.gd 2>&1 | tee /tmp/studio-recovery/studio.log; then failed=1; fi
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/studio-recovery/studio.log || ! grep -F 'PASS restored studio inheritance' /tmp/studio-recovery/studio.log; then failed=1; fi
           exit "$failed"
+      - name: Real OpenGL preview under Xvfb
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+          mkdir -p /tmp/studio-recovery
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export TARVOKA_STUDIO_FRAME=/tmp/studio-recovery/preview.png
+          timeout --signal=TERM --kill-after=10s 240s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script res://tests/test_restored_studio_inheritance.gd 2>&1 | tee /tmp/studio-recovery/opengl.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/studio-recovery/opengl.log; then exit 1; fi
+          grep -F 'PASS restored studio OpenGL rendered preview' /tmp/studio-recovery/opengl.log
+          test -s "$TARVOKA_STUDIO_FRAME"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
