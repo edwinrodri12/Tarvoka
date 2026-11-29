@@ -208,6 +208,39 @@ static func _crown_livery()->ImageTexture:
     image.fill_rect(Rect2i(289,179,62,28),Color("#bcc7ce"))
     image.fill_rect(Rect2i(299,185,42,16),Color("#f7f9fa"))
     image.fill_rect(Rect2i(279,227,82,6),Color("#91a0ab"))
+    # V27: layered ornamental ink borders, using only the existing atlas.
+    # Paired restrained light/dark accents suggest depth without new geometry.
+    for origin in [0,128]:
+        image.fill_rect(Rect2i(origin+20,175,88,2),Color("#f0f2f3"))
+        image.fill_rect(Rect2i(origin+20,207,88,2),Color("#aebbc3"))
+        image.fill_rect(Rect2i(origin+20,177,2,30),Color("#d6dce0"))
+        image.fill_rect(Rect2i(origin+106,177,2,30),Color("#bac5cc"))
+    image.fill_rect(Rect2i(150,33,84,2),Color("#f0f2f3"))
+    image.fill_rect(Rect2i(150,93,84,2),Color("#aebbc3"))
+    image.fill_rect(Rect2i(151,176,82,2),Color("#f0f2f3"))
+    image.fill_rect(Rect2i(151,212,82,2),Color("#aebbc3"))
+    image.fill_rect(Rect2i(281,171,78,2),Color("#f0f2f3"))
+    image.fill_rect(Rect2i(281,213,78,2),Color("#aebbc3"))
+    # V28: broader, face-specific ornamental ink fields. Each stays within
+    # the padded existing tile; all pigment is opaque and purely decorative.
+    for x in [15,107]:
+        image.fill_rect(Rect2i(x,40,6,42),Color("#a1aeb7"))
+        image.fill_rect(Rect2i(x+1,43,4,36),Color("#dce2e6"))
+        image.fill_rect(Rect2i(x+1,55,4,12),Color("#8998a2"))
+    # Broad lower-face bands, distinct from the front and rear graphics.
+    image.fill_rect(Rect2i(167,45,50,7),Color("#8a9aa5"))
+    image.fill_rect(Rect2i(170,46,44,2),Color("#e8edef"))
+    image.fill_rect(Rect2i(167,77,50,7),Color("#a6b2ba"))
+    # Side face: paired contrast fields with a central negative space.
+    for x in [29,79]:
+        image.fill_rect(Rect2i(x,188,20,7),Color("#81919c"))
+        image.fill_rect(Rect2i(x+2,189,16,2),Color("#dce2e6"))
+    # Front and rear intentionally use different compositions.
+    image.fill_rect(Rect2i(158,195,9,12),Color("#84949f"))
+    image.fill_rect(Rect2i(217,195,9,12),Color("#84949f"))
+    image.fill_rect(Rect2i(290,187,8,12),Color("#84949f"))
+    image.fill_rect(Rect2i(342,187,8,12),Color("#84949f"))
+    image.fill_rect(Rect2i(300,204,40,5),Color("#8a9aa5"))
     # Deliberately vary the sheen of the printed graphic families. This
     # single opaque grayscale resource is shared between the painted shells.
     var roughness:=Image.create(512,256,false,Image.FORMAT_RGBA8)
@@ -409,6 +442,8 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
         if part.get_parent()!=effects:
             part.set_meta(BASE_MATERIAL,part.material_override)
     root.set_meta(DAMAGE,0)
+    root.set_meta("tarvoka_a02_v27_tonal_surface_depth",true)
+    root.set_meta("tarvoka_a02_v28_ornamental_fields",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)

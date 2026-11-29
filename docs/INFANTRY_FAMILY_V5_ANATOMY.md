@@ -204,3 +204,7 @@ V45/V46 native, WebGL y Android aprobados. V46 artefactos 15290595914 y 15290338
 ## V48 — inspección macro de manos
 
 V48 añade 22 vistas reales: 20 de ambas palmas de cinco roles en reposo y apuntar y dos de servicio médico/logístico. Cámara 0.66 unidades, centrada en posición global de la palma animada, restaura cámara y pose. Se exigen 251 PNG. No altera geometría de manos sin evidencia de defecto. Mantiene V47 de nuca, A02 V26 y todo el QA anterior. La sincronización main A02 V28 queda pendiente por límite de acciones de integración; no se creó un commit de merge. No FINAL ni despliegue.
+
+## V48.1 — sincronización real
+
+La integración se completó en una operación separada: merge de dos padres con main f6399eaeeee5b7c3ffabb925dbb1b20564f348ab. Se importan A02 V28, pruebas y documentación; se combinan adaptador y workflow con gates V47 y A02 V28. Se conservan las 251 capturas V48 y se habilitan pruebas nativa, WebGL y Android para la rama integrada. Sin cambio adicional de modelos ni publicación. Pendiente resultado de CI y revisión artística.

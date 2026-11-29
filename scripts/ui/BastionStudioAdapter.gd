@@ -320,7 +320,7 @@ func _ready() -> void:
     if fpv_index>=0 and role_picker!=null:
         while role_picker.item_count<=fpv_index:
             role_picker.add_item(P06Models.ROLES[role_picker.item_count])
-        role_picker.set_item_text(fpv_index,"A02 · Dron FPV · V26 EN REVISIÓN")
+        role_picker.set_item_text(fpv_index,"A02 · Dron FPV · V28 EN REVISIÓN")
     # Preserve existing roles/indices; these are additional native 3D variants.
     for entry in [
         ["line","★ INFANTERÍA BÁSICA · Guardia"],
@@ -388,7 +388,7 @@ func _a02_web_entry_report()->void:
     for entry in _studio_animation_specs(_role):
         if entry.has("action"):
             actions.append(str(entry["action"]))
-    var report:Dictionary={"role":_role,"edition":"V26","lod":int(model_root.get_meta("tarvoka_a02_lod",0)),
+    var report:Dictionary={"role":_role,"edition":"V28","lod":int(model_root.get_meta("tarvoka_a02_lod",0)),
         "stage":A02PreviewArt.stage(model_root),"native_model":bool(model_root.get_meta(A02PreviewArt.FLAG,false)),
         "surface_finish":bool(model_root.get_meta("tarvoka_a02_v17_surface_finish",false)),
         "undershell_finish":bool(model_root.get_meta("tarvoka_a02_v18_undershell_finish",false)),
@@ -400,6 +400,8 @@ func _a02_web_entry_report()->void:
         "palette_coherence":bool(model_root.get_meta("tarvoka_a02_v23_palette_coherence",false)),
         "matte_art_finish":bool(model_root.get_meta("tarvoka_a02_v24_matte_art_finish",false)),
         "graphic_hierarchy":bool(model_root.get_meta("tarvoka_a02_v25_graphic_hierarchy",false)),
+        "tonal_surface_depth":bool(model_root.get_meta("tarvoka_a02_v27_tonal_surface_depth",false)),
+        "ornamental_fields":bool(model_root.get_meta("tarvoka_a02_v28_ornamental_fields",false)),
         "central_graphic_identity":bool(model_root.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),
         "visible_meshes":visible_meshes,"triangles":triangles,"transparent_meshes":transparent,
         "actions":actions,"faction_selector":faction_picker.visible}
@@ -878,7 +880,7 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
     match role:
         "fpv":
             return [
-                {"group":"A02 V26 · ANIMACIONES VISUALES"},
+                {"group":"A02 V28 · ANIMACIONES VISUALES"},
                 {"title":"Movimiento", "action":"a02_move"},
                 {"title":"Suspensión visual", "action":"a02_hover"},
                 {"title":"Reacción a impacto", "action":"a02_hit"},
@@ -1141,7 +1143,7 @@ func _studio_run_animation(action: String) -> void:
             if _role=="fpv":
                 _a02_preview_stop()
                 if A02PreviewArt.set_stage(model_root,int(action.right(1))):
-                    status_label.text="A02 V26 · daño visual D%d" % A02PreviewArt.stage(model_root)
+                    status_label.text="A02 V28 · daño visual D%d" % A02PreviewArt.stage(model_root)
                     if A02PreviewArt.stage(model_root)==4:
                         var wreck:Node3D=model_root
                         A02PreviewArt.pose_wreck(wreck,0.0)
@@ -1961,14 +1963,14 @@ func _a02_preview_play(kind:String)->void:
         return
     _a02_preview_stop()
     if A02PreviewArt.stage(model_root)==4:
-        status_label.text="A02 V26 · restaurar D0 antes de reproducir."
+        status_label.text="A02 V28 · restaurar D0 antes de reproducir."
         return
     var art:Node3D=model_root
     _a02_preview_tween=create_tween()
     _a02_preview_tween.tween_method(Callable(self,"_a02_preview_tick").bind(art,kind),
         0.0,1.0,2.4 if kind=="hover" else 1.5)
     _a02_preview_tween.tween_callback(Callable(self,"_a02_preview_done").bind(art))
-    status_label.text="A02 V26 · demostración visual: "+kind
+    status_label.text="A02 V28 · demostración visual: "+kind
 
 func _a02_preview_tick(progress:float,art:Node3D,kind:String)->void:
     if is_instance_valid(art) and art==model_root and _role=="fpv":
@@ -2141,7 +2143,7 @@ func _studio_quick_action(kind: String) -> void:
             if kind in ["move","hover","hit"]:
                 _a02_preview_play(kind)
             else:
-                status_label.text="A02 V26 · demostración visual disponible en Animaciones."
+                status_label.text="A02 V28 · demostración visual disponible en Animaciones."
         "uav_recon":
             if kind in ["attack","attack_air","attack_ground"]:
                 status_label.text="A01 es un dron de reconocimiento SIN armamento."
@@ -2241,7 +2243,7 @@ func _refresh_unified_studio_navigation() -> void:
             "mlrs": label="G11 · Lanzador · V33"
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
-            "fpv": label="A02 · Dron FPV · V26 EN REVISIÓN"
+            "fpv": label="A02 · Dron FPV · V28 EN REVISIÓN"
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
             "ew_mobile": label="G15 · Guerra electrónica · V11 (neumáticos, óptica y electrónica 3D)"
             "aa_mobile": label="G13 · Antiaéreo · V54 caucho y rodadura 3D"
