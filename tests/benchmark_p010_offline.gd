@@ -43,7 +43,7 @@ func _sample(seed_state: Dictionary) -> Dictionary:
     return {"state":state,"actions":actions,"step_calls":times.size(),
         "phase_cpu_us":elapsed,"p95_step_us":p95,
         "max_step_us":times.back() if not times.is_empty() else 0,
-        "save_bytes":saved.to_utf8_buffer().size()}
+        "save_bytes":saved.to_utf8_buffer().size(),"state_sha256":saved.sha256_text()}
 
 func _run() -> void:
     var board = Board.new()
