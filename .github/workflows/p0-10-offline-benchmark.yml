@@ -39,6 +39,44 @@ jobs:
           timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_route_parity.gd 2>&1 | tee /tmp/p010/parity.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/parity.log; then exit 1; fi
           grep -F 'PASS P0-10 route parity: 153' /tmp/p010/parity.log
+      - name: Paired A/B on the same runner, alternating execution order
+        run: |
+          set -euo pipefail
+          baseline=51e9469321242bf882c187e57ce2a36b44a055d1
+          git fetch --no-tags --depth=1 origin "$baseline"
+          cp scripts/core/BasicAI.gd /tmp/p010/optimized.gd
+          git show "$baseline:scripts/core/BasicAI.gd" > /tmp/p010/baseline.gd
+          trap 'cp /tmp/p010/optimized.gd scripts/core/BasicAI.gd' EXIT
+          for variant in baseline optimized optimized baseline; do
+            cp "/tmp/p010/$variant.gd" scripts/core/BasicAI.gd
+            log="$(mktemp)"
+            timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/benchmark_p010_offline.gd 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep '^P010_METRIC ' "$log" | sed 's/^P010_METRIC //' >> "/tmp/p010/$variant.jsonl"
+          done
+          python3 - <<'PY'
+          import json, statistics
+          from pathlib import Path
+          def read(name):
+              rows = [json.loads(line) for line in Path('/tmp/p010/'+name+'.jsonl').read_text().splitlines()]
+              assert len(rows) == 36
+              return rows
+          a, b = read('baseline'), read('optimized')
+          output = []
+          for size in ('10x8','24x18','40x30'):
+              for fog in (False,True):
+                  x,y = [[r for r in rows if r['map']==size and r['fog']==fog] for rows in (a,b)]
+                  assert len(x)==len(y)==6
+                  assert len({r['state_sha256'] for r in x+y})==1, (size,fog,'state mismatch')
+                  assert len({(r['actions'],r['step_calls'],r['save_bytes']) for r in x+y})==1
+                  before,after = [statistics.median(r['phase_cpu_us'] for r in rows) for rows in (x,y)]
+                  result = dict(map=size,fog=fog,baseline_us=before,optimized_us=after,
+                                improvement_pct=round(100*(before-after)/before,2),state_sha256=x[0]['state_sha256'])
+                  output.append(result)
+                  print('P010_AB '+json.dumps(result))
+          Path('/tmp/p010/paired-summary.json').write_text(json.dumps(output,indent=2))
+          print('PASS P0-10 paired A/B: 72 samples and six exact state digests')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
