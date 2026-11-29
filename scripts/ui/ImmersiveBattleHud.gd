@@ -395,7 +395,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         # dossier starting at y272 on 780×360 Android.
         camera_buttons.vertical = false
         _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,154,155,199)
-        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-88,minf(273.0,viewport.x - 198.0),-9)
+        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0,viewport.x - 198.0),-9)
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-38,240,-9)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-155,66,155,118)
         if viewport.x < 650.0:
@@ -407,7 +407,7 @@ func reflow_for_size(viewport: Vector2) -> void:
             # would collide with the unit card. Stack it above End Turn.
             _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-183,-146,-9,-86)
         else:
-            _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-329,-63,-192,-17)
+            _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-358,-70,-205,-10)
         unit_icon.custom_minimum_size = Vector2(52,52)
         unit_name.add_theme_font_size_override("font_size",13)
         unit_stats.add_theme_font_size_override("font_size",11)
@@ -421,7 +421,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-190,70,190,127)
         _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-205,-74,-11,-12)
-        _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-348,-70,-215,-18)
+        _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-378,-78,-217,-12)
         unit_icon.custom_minimum_size = Vector2(65,65)
         unit_name.add_theme_font_size_override("font_size",15)
         unit_stats.add_theme_font_size_override("font_size",12)
