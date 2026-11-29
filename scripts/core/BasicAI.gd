@@ -354,6 +354,10 @@ static func _ground_occupied(knowledge: Dictionary, cell: Vector2i) -> bool:
 # A speculative relocation is never committed as a second action.
 static func _clear_production_site(state: Dictionary, knowledge: Dictionary, friends: Array) -> Dictionary:
     var idle := {"valid":false}
+    # Never spend the final deployment order opening a factory that cannot
+    # produce until the next phase.
+    if Opening.remaining(state) == 1:
+        return idle
     if not knowledge.get("economy") is Dictionary or not bool(knowledge["economy"].get("modern",false)):
         return idle
     var side: int = int(knowledge.get("faction",-1))
@@ -368,6 +372,7 @@ static func _clear_production_site(state: Dictionary, knowledge: Dictionary, fri
     var visible: Dictionary = Visibility.visible_cells(state,side) if Visibility.enabled(state) else {}
     var best: Dictionary = {}
     var best_score := -999999
+    var evaluations: Dictionary = {}
     for candidate in Composition.rank(knowledge,side,strategy):
         var role: String = candidate["role"]
         var factory: Vector2i = candidate["factory"]
@@ -389,13 +394,18 @@ static func _clear_production_site(state: Dictionary, knowledge: Dictionary, fri
         for ally in friends:
             if not Turns.can_move(ally,side) or ally["pos"] != factory or Domains.layer(ally) != Domains.layer(probe):
                 continue
-            var current: Dictionary = Influence.assess(knowledge,ally,factory)
-            var reachable: Dictionary = _reachable_for(knowledge,ally)
+            var uid: String = str(ally["id"])
+            if not evaluations.has(uid):
+                evaluations[uid] = {"current":Influence.assess(knowledge,ally,factory),"reachable":_reachable_for(knowledge,ally),"risks":{}}
+            var current: Dictionary = evaluations[uid]["current"]
+            var reachable: Dictionary = evaluations[uid]["reachable"]
             for destination in reachable:
                 var cell: Vector2i = destination
                 if cell == factory or forbidden.has(cell) or (Visibility.enabled(state) and not visible.has(cell)):
                     continue
-                var risk: Dictionary = Influence.assess(knowledge,ally,cell)
+                if not evaluations[uid]["risks"].has(cell):
+                    evaluations[uid]["risks"][cell] = Influence.assess(knowledge,ally,cell)
+                var risk: Dictionary = evaluations[uid]["risks"][cell]
                 if risk["combined_lethal"] or int(risk["potential_damage"]) > int(current["potential_damage"]):
                     continue
                 var score: int = int(candidate["score"])*100 - int(risk["penalty"]) - int(reachable[cell])*10
