@@ -443,14 +443,16 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     puff_mesh.rings=8 if hero else 4
     # V16: an asymmetrical, layered decorative plume. Keep the same
     # shared opaque mesh and triangle budget; no physical simulation.
+    # V34: closer overlapping, flattened ornamental smoke volumes read as
+    # a continuous stylized cloud instead of three isolated round beads.
     var plume_positions:Array[Vector3]=[Vector3(0.08,1.27,0.12),
-        Vector3(0.015,1.36,0.13),Vector3(-0.065,1.45,0.095)]
-    var plume_sizes:Array[Vector3]=[Vector3(0.20,0.17,0.19),
-        Vector3(0.28,0.23,0.24),Vector3(0.34,0.24,0.29)]
+        Vector3(0.035,1.335,0.13),Vector3(-0.035,1.39,0.10)]
+    var plume_sizes:Array[Vector3]=[Vector3(0.20,0.18,0.19),
+        Vector3(0.29,0.23,0.25),Vector3(0.36,0.25,0.31)]
     var plume_tilts:Array[float]=[-12.0,17.0,-24.0]
     for i in range(3):
         # V33: restrained charcoal-to-ash palette for the existing opaque plume.
-        var shade:Color=Color("#30383d").lerp(Color("#6f777c"),float(i)/2.0)
+        var shade:Color=Color("#30383d").lerp(Color("#545e64"),float(i)/2.0)
         var smoke:=_mat(shade,0.0,1.0)
         var puff:=_part(effects,"A02_V8_Smoke_"+str(i),puff_mesh,
             plume_positions[i],plume_sizes[i],smoke)
@@ -471,6 +473,8 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     root.set_meta("tarvoka_a02_v31_graphic_contrast",true)
     root.set_meta("tarvoka_a02_v32_clean_fields",true)
     root.set_meta("tarvoka_a02_v33_damage_palette",true)
+    root.set_meta("tarvoka_a02_v34_plume_art",true)
+    root.set_meta("tarvoka_a02_v35_wreck_transition",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)
@@ -565,9 +569,12 @@ static func pose_wreck(root:Node3D,progress:float)->bool:
     if body==null:
         return false
     var p:float=clampf(progress,0.0,1.0)
+    # V35: authored preview transition only. Same exact start and final pose.
     var ease:float=smoothstep(0.0,1.0,p)
+    var gesture:float=pow(sin(p*PI),2.0)
+    var settle:float=sin(p*TAU)*gesture
     body.position=Vector3(0.0,-0.40*ease,0.0)
-    body.rotation_degrees=Vector3(0.0,0.0,14.0*ease+3.0*sin(p*TAU)*sin(p*PI))
+    body.rotation_degrees=Vector3(-5.0*gesture,0.0,14.0*ease+4.0*settle)
     _effect_pose(body,p)
     return true
 
