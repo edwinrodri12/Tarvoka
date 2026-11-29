@@ -630,7 +630,7 @@ static func _paint_panels(node: Node, color: Color) -> int:
         var original: StandardMaterial3D = shape.material_override as StandardMaterial3D
         var naval_finish: bool = original != null and shape.get_meta("destroyer_surface_v15",false)
         var material: StandardMaterial3D = original.duplicate(not naval_finish) as StandardMaterial3D if original != null else StandardMaterial3D.new()
-        if naval_finish and zone=="naval_muted":
+        if zone=="naval_muted" and shape.get_meta("destroyer_chromatic_hierarchy_v125",false):
             # V1.25: restrained secondary faction pigment, distinct from roof.
             material.albedo_color = Color("#596773").lerp(color,0.46)
         else:
