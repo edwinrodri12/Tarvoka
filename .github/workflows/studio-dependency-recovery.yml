@@ -1,0 +1,43 @@
+name: TARVOKA studio dependency recovery
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/CombinedArtStudioWeb.gd'
+      - 'scripts/ui/UnitArtStudioWeb.gd'
+      - 'scripts/ui/Headquarters*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tests/test_restored_studio_inheritance.gd'
+      - '.github/workflows/studio-dependency-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import-and-studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Clean import and real studio instantiation
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/studio-recovery
+          git rev-parse HEAD > /tmp/studio-recovery/commit.txt
+          failed=0
+          if ! timeout --signal=TERM --kill-after=10s 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --editor --import --quit 2>&1 | tee /tmp/studio-recovery/import.log; then failed=1; fi
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/studio-recovery/import.log; then failed=1; fi
+          if ! timeout --signal=TERM --kill-after=10s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_restored_studio_inheritance.gd 2>&1 | tee /tmp/studio-recovery/studio.log; then failed=1; fi
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/studio-recovery/studio.log || ! grep -F 'PASS restored studio inheritance' /tmp/studio-recovery/studio.log; then failed=1; fi
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-dependency-recovery
+          path: /tmp/studio-recovery
