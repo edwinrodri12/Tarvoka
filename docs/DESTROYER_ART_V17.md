@@ -115,3 +115,7 @@ Run 46210142117 falló en nueve comprobaciones de pigmento secundario al constru
 ## V1.26 — acabado gráfico de cubierta
 
 Se añade una textura decorativa opaca 256×256 con mipmaps y motivos simétricos de contraste moderado, limitada a la cubierta principal LOD13. Se reutiliza la proyección normalizada de V1.24 y se conservan recursos normales/rugosidad compartidos, helipuerto y marcas originales. No añade mallas, triángulos, cambios tácticos ni animaciones. QA añade contraste, escala, opacidad e independencia del helipuerto. Se conserva V1.25 corregida en su propia rama mientras se valida, sin fusionar ni publicar V1.26 hasta revisión de los nuevos renders.
+
+## V1.27 — acabado óptico de la superestructura
+
+V1.25 corregida y V1.26 superaron QA nativa (46210278265 y 46210425786). Artefactos 15290020624 y 15290055646: ZIP SHA-256 correctos, 124 PNG verificados individualmente, 90 estados de inventario iguales y ocho PNG idénticos. La comparación visual confirma que la cubierta mejora discretamente; los cristales aún parecen planos. V1.27 añade pigmento opaco 64×64 con mipmaps, gradiente y borde oscuro compartido por siete cristales existentes, contraste mate en sus marcos y proyección local acotada. No se cambian lentes de navegación, geometría, LOD8, animaciones ni reglas. Se añaden pruebas de contraste, opacidad, proyección, recursos compartidos y aislamiento del nivel táctico. El visor V1.26 seguía en ejecución al iniciar la revisión; V1.27 requiere nuevos renders y QA, sin publicación ni aprobación artística.
