@@ -92,9 +92,14 @@ func family_grip_contact(model: Node3D, side: int) -> bool:
 # V49: use the actual triangulated palm, not just a center or AABB.
 # At fixed Y/Z the sculpted palm is a single solid interval along X.
 func v49_inside_palm(palm: MeshInstance3D, point: Vector3) -> bool:
-    if palm==null or palm.mesh==null or not palm.mesh.get_aabb().has_point(point):
+    return palm!=null and v58_inside_convex_mesh(palm.mesh,point)
+
+# Both V13 palms and V20 organic service handles are single-interval
+# solids on a line parallel to X. Require a real intersection on each side.
+func v58_inside_convex_mesh(mesh: Mesh, point: Vector3) -> bool:
+    if mesh==null or not mesh.get_aabb().has_point(point):
         return false
-    var faces: PackedVector3Array=palm.mesh.get_faces()
+    var faces: PackedVector3Array=mesh.get_faces()
     var left: bool=false
     var right: bool=false
     for i in range(0,faces.size(),3):
@@ -197,15 +202,19 @@ func v54_prop_contact(model: Node3D, side: int, active: bool) -> bool:
     var palm: MeshInstance3D=model.find_child("V2_PalmaGuante_%d"%side,true,false) as MeshInstance3D
     var name: String="V6_ServiceHandle" if active and side>0 else ("V2_Empunadura" if side>0 else "V2_GuardamanosFusil")
     var prop: MeshInstance3D=model.find_child(name,true,false) as MeshInstance3D
-    if palm==null or prop==null or not prop.mesh is BoxMesh or prop.get_parent()!=palm.get_parent():
+    if palm==null or prop==null or prop.mesh==null or prop.get_parent()!=palm.get_parent():
         return false
-    var size: Vector3=(prop.mesh as BoxMesh).size
+    # V20 replaced the hero service handle with a closed ArrayMesh.
+    # Never accept an AABB sample alone for that curved geometry.
+    if not (prop.mesh is BoxMesh or (prop.mesh is ArrayMesh and name=="V6_ServiceHandle" and bool(prop.get_meta(Specialist.KIT_V20,false)))):
+        return false
+    var bounds: AABB=prop.mesh.get_aabb()
     var relative: Transform3D=palm.transform.affine_inverse()*prop.transform
     for x in [-0.375,0.0,0.375]:
         for y in [-0.49,-0.25,0.0,0.25,0.49]:
             for z in [-0.375,0.0,0.375]:
-                var sample: Vector3=relative*(size*Vector3(float(x),float(y),float(z)))
-                if v49_inside_palm(palm,sample):
+                var sample: Vector3=bounds.get_center()+bounds.size*Vector3(float(x),float(y),float(z))
+                if v58_inside_convex_mesh(prop.mesh,sample) and v49_inside_palm(palm,relative*sample):
                     return true
     return false
 
@@ -1159,7 +1168,14 @@ func _run() -> void:
                                     if v50_phase==0.5:
                                         check(v56_wrist_overlap(model,v50_side),"V56 wrist overlap during service")
                                     if v50_phase==0.5 or v50_phase==0.0:
-                                        check(v54_prop_contact(model,v50_side,v50_active),"V54 physical weapon/service contact across poses")
+                                        check(v54_prop_contact(model,v50_side,v50_active),"V58 actual equipment overlap "+role+" side="+str(v50_side)+" active="+str(v50_active)+" hero="+str(detailed))
+                                        if v50_side==1 and v50_active and v50_action=="repair":
+                                            var v58_handle: Node3D=model.find_child("V6_ServiceHandle",true,false) as Node3D
+                                            if v58_handle!=null:
+                                                var v58_position: Vector3=v58_handle.position
+                                                v58_handle.position.x+=0.5
+                                                check(not v54_prop_contact(model,1,true),"V58 rejects displaced actual service handle")
+                                                v58_handle.position=v58_position
                         Models.restore_model_pose(role,model)
                         check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V50 restore weapon holders")
                         for v51_index in range(v51_nodes.size()):
