@@ -344,14 +344,17 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     crown_livery.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     var crown_mesh:=_shell_finish(sculpt,Color.WHITE,Color("#a0adb5"))
     # V6: a restrained blue-gray decorative face with opaque tonal finish.
-    var glass:=_mat(Color.WHITE,0.10,0.46)
+    # V36: distinctly satin opaque decorative face, framed by matte ink.
+    var glass:=_mat(Color.WHITE,0.10,0.58)
+    glass.metallic_specular=0.28
     glass.vertex_color_use_as_albedo=true
     glass.vertex_color_is_srgb=true
-    var face_mesh:=_shell_finish(sculpt,Color("#4a8295"),Color("#264a5b"))
-    var dark_trim:=_mat(Color.WHITE,0.10,0.76)
+    var face_mesh:=_shell_finish(sculpt,Color("#72939f"),Color("#304953"))
+    var dark_trim:=_mat(Color.WHITE,0.10,0.92)
+    dark_trim.metallic_specular=0.12
     dark_trim.vertex_color_use_as_albedo=true
     dark_trim.vertex_color_is_srgb=true
-    var trim_mesh:=_shell_finish(sculpt,Color("#455761"),Color("#263740"))
+    var trim_mesh:=_shell_finish(sculpt,Color("#3b4851"),Color("#202c33"))
     var shell_mesh:=_shell_finish(sculpt,Color("#6a7c87"),Color("#394650"))
     # V18: distinguish the closed lower ornamental shell from the upper paint.
     var underside_mesh:=_shell_finish(sculpt,Color("#687b86"),Color("#53616a"))
@@ -475,6 +478,7 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     root.set_meta("tarvoka_a02_v33_damage_palette",true)
     root.set_meta("tarvoka_a02_v34_plume_art",true)
     root.set_meta("tarvoka_a02_v35_wreck_transition",true)
+    root.set_meta("tarvoka_a02_v36_face_finish",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)

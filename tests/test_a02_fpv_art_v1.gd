@@ -176,6 +176,7 @@ func _run()->void:
             check(bool(model.get_meta("tarvoka_a02_v33_damage_palette",false)),"V33 distinct visual damage palette")
             check(bool(model.get_meta("tarvoka_a02_v34_plume_art",false)),"V34 compact decorative plume")
             check(bool(model.get_meta("tarvoka_a02_v35_wreck_transition",false)),"V35 authored wreck transition")
+            check(bool(model.get_meta("tarvoka_a02_v36_face_finish",false)),"V36 contrasting opaque face finish")
             check(bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),"V26 opaque central graphic identity")
             if paint!=null and paint.mesh is ArrayMesh:
                 var paint_data:Array=paint.mesh.surface_get_arrays(0)
@@ -433,6 +434,27 @@ func _run()->void:
                         tones[color.to_html()]=true
                         check(color.a>=0.999,"V6 fully opaque decorative surface")
                     check(tones.size()>=3,"V6 distinct surface tones")
+                    var is_face:bool=tag=="A02_FrontVisor"
+                    var expected_upper:Color=Color("#72939f") if is_face else Color("#3b4851")
+                    var expected_lower:Color=Color("#304953") if is_face else Color("#202c33")
+                    var upper_count:int=0
+                    var lower_count:int=0
+                    for j in range(verts.size()):
+                        if is_equal_approx(verts[j].y,0.5):
+                            upper_count+=1
+                            # ArrayMesh stores vertex color in normalized 8-bit channels.
+                            # Allow at most one quantization step, not a broad color tolerance.
+                            var upper_actual:Color=colors[j]
+                            check(absf(upper_actual.r-expected_upper.r)<=1.0/255.0+0.0001 and absf(upper_actual.g-expected_upper.g)<=1.0/255.0+0.0001 and absf(upper_actual.b-expected_upper.b)<=1.0/255.0+0.0001 and upper_actual.a>=0.999,"V36 quantized upper face pigment "+upper_actual.to_html()+" expected "+expected_upper.to_html())
+                        elif is_equal_approx(verts[j].y,-0.5):
+                            lower_count+=1
+                            var lower_actual:Color=colors[j]
+                            check(absf(lower_actual.r-expected_lower.r)<=1.0/255.0+0.0001 and absf(lower_actual.g-expected_lower.g)<=1.0/255.0+0.0001 and absf(lower_actual.b-expected_lower.b)<=1.0/255.0+0.0001 and lower_actual.a>=0.999,"V36 quantized lower face pigment "+lower_actual.to_html()+" expected "+expected_lower.to_html())
+                    check(upper_count>0 and lower_count>0,"V36 both pigment endpoints sampled")
+                    if finish!=null:
+                        check(is_equal_approx(finish.roughness,0.58 if is_face else 0.92),"V36 differentiated satin and matte roughness")
+                        check(is_equal_approx(finish.metallic_specular,0.28 if is_face else 0.12),"V36 differentiated restrained specular finish")
+                        check(finish.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V36 decorative face stays opaque")
             var tris:int=0
             for child in model.find_children("*","MeshInstance3D",true,false):
                 var part:=child as MeshInstance3D
@@ -713,7 +735,7 @@ func _run()->void:
     var report:=FileAccess.open(out+"/a02-v10-workload.json",FileAccess.WRITE)
     check(report!=null,"V10 resource report created")
     if report!=null:
-        report.store_string(JSON.stringify({"revision":"V35","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
+        report.store_string(JSON.stringify({"revision":"V36","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
         report.close()
     check(Arsenal.profile("fpv")==profile,"no catalogue changes")
     vp.queue_free()
