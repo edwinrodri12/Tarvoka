@@ -116,7 +116,9 @@ func _run() -> void:
             role+" V2 comparison remains in same 3D viewport")
         if role!="infantry_engineer":
             var v40_expected: bool=role in ["infantry_sniper","infantry_medic"]
-            var expected_edition: String="V40" if v40_expected else "V38"
+            var expected_edition: String="V42" if role=="infantry_medic" else ("V40" if v40_expected else "V38")
+            must(int(v2.get_meta("tarvoka_infantry_medical_marks_v42",0))==(4 if role=="infantry_medic" else 0),
+                role+" exact V42 medical relief scope")
             must((str(v2.get_meta("tarvoka_infantry_specialty_signature_v40",""))==role)==v40_expected,
                 role+" exact V40 signature scope in shared viewport")
             must(str(v2.get_meta("tarvoka_infantry_material_hierarchy_v38",""))==role,

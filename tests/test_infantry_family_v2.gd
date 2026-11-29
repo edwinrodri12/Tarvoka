@@ -927,6 +927,40 @@ func _run() -> void:
                         check(str(model.get_meta(Specialist.KIT_V14,""))==role,"V14 individual accessory finish")
                         check(str(model.get_meta(Specialist.KIT_V20,""))==role,"V20 specialist accessory identity")
                         var premium: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                        var v42_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDICAL_MARKS_V42,0))==(4 if v42_expected else 0),
+                            "V42 medical relief exact scope")
+                        if v42_expected:
+                            for v42_label in ["V4_MarcaMedicaVertical","V4_MarcaMedicaHorizontal","V9_MedicalFrontVertical","V9_MedicalFrontHorizontal"]:
+                                var v42_mark: MeshInstance3D=model.find_child(v42_label,true,false) as MeshInstance3D
+                                check(v42_mark!=null and v42_mark.has_meta("tarvoka_v42_surface") and
+                                    closed_solid(v42_mark.mesh),"V42 closed actual medical mark")
+                                if v42_mark==null or not v42_mark.has_meta("tarvoka_v42_surface"):
+                                    continue
+                                var v42_shell: MeshInstance3D=model.find_child(str(v42_mark.get_meta("tarvoka_v42_surface")),true,false) as MeshInstance3D
+                                var v42_rear: bool=bool(v42_mark.get_meta("tarvoka_v42_rear",false))
+                                var v42_mat: StandardMaterial3D=v42_mark.material_override as StandardMaterial3D
+                                check(v42_shell!=null and v42_shell.get_parent()==v42_mark.get_parent() and
+                                    v42_mat!=null and v42_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,
+                                    "V42 original rig and opaque medical mark")
+                                if v42_shell==null:
+                                    continue
+                                var v42_fit: bool=true
+                                var v42_inner: bool=false
+                                var v42_outer: bool=false
+                                var v42_cache: Dictionary={}
+                                var v42_points: PackedVector3Array=v42_mark.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+                                for v42_point in v42_points:
+                                    var v42_local: Vector3=v42_shell.transform.affine_inverse()*v42_point
+                                    var v42_key:=Vector2(v42_local.x,v42_local.y)
+                                    if not v42_cache.has(v42_key):
+                                        v42_cache[v42_key]=Finish.kit_rear_surface(v42_shell.mesh,v42_key.x,v42_key.y) if v42_rear else Finish.boot_front_surface_v32(v42_shell.mesh,v42_key.x,v42_key.y)
+                                    var v42_delta: float=(v42_local.z-float(v42_cache[v42_key]))*(1.0 if v42_rear else -1.0)
+                                    v42_fit=v42_fit and is_finite(v42_delta) and absf(v42_delta)<=0.0042
+                                    v42_inner=v42_inner or v42_delta< -0.001
+                                    v42_outer=v42_outer or v42_delta>0.001
+                                check(v42_fit and v42_inner and v42_outer and v42_points.size()==384,
+                                    "V42 every vertex follows surface, embedded and raised")
                         var v40_expected: bool=premium and role in Specialist.SIGNATURE_ROLES_V40
                         check(model.has_meta(Specialist.SIGNATURE_V40)==v40_expected,
                             "V40 exact specialist and LOD scope")

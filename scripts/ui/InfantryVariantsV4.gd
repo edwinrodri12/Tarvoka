@@ -228,6 +228,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_signature_v40(model,role,hero):
         return false
+    if not _refine_medical_marks_v42(model,role,hero):
+        return false
     if not Sculpt.refine_v17_kit(model,role,hero):
         return false
     if not _refine_v20_accessories(model,role,hero):
@@ -491,6 +493,62 @@ static func _refine_signature_v40(model: Node3D,role: String,hero: bool)->bool:
     part.mesh=Sculpt._organic_mesh(profile,24,PackedFloat32Array(),shape)
     part.set_meta("tarvoka_v40_original_bounds",before)
     model.set_meta(SIGNATURE_V40,role)
+    return true
+
+const MEDICAL_MARKS_V42 := "tarvoka_infantry_medical_marks_v42"
+
+# Preserve white medical symbols but fit both sides of each closed thin
+# relief to the actual curved surface, instead of projecting white boxes.
+static func _fit_medical_mark_v42(mark: MeshInstance3D,shell: MeshInstance3D,
+        center: Vector2,half_size: Vector2,rear: bool)->bool:
+    if mark==null or shell==null or mark.get_parent()!=shell.get_parent():
+        return false
+    var w: float=half_size.x
+    var h: float=half_size.y
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(w*0.82,-h,0.002),
+        Vector3(w,-h*0.82,0.004),
+        Vector3(w,h*0.82,0.004),
+        Vector3(w*0.82,h,0.002)],16,PackedFloat32Array(),0.44)
+    var vertices: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in vertices:
+        var xy:=Vector2(point.x+center.x,point.y+center.y)
+        if not samples.has(xy):
+            samples[xy]=Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y) if rear else Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y)
+        var surface: float=samples[xy]
+        if not is_finite(surface):
+            return false
+        tool.add_vertex(shell.transform*Vector3(xy.x,xy.y,surface+point.z))
+    tool.generate_normals()
+    mark.mesh=tool.commit()
+    mark.transform=Transform3D.IDENTITY
+    mark.set_meta("tarvoka_v42_surface",str(shell.name))
+    mark.set_meta("tarvoka_v42_rear",rear)
+    return true
+
+static func _refine_medical_marks_v42(model: Node3D,role: String,hero: bool)->bool:
+    if not hero or role!="infantry_medic":
+        return true
+    var bag: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    var chest: MeshInstance3D=_node(model,"V2_CorazaPectoralHermetica") as MeshInstance3D
+    if bag==null or chest==null:
+        return false
+    for label in ["V4_MarcaMedicaVertical","V4_MarcaMedicaHorizontal","V9_MedicalFrontVertical","V9_MedicalFrontHorizontal"]:
+        var rear: bool=label.begins_with("V4_")
+        var vertical: bool=label.ends_with("Vertical")
+        var center: Vector2=Vector2(0,0.005) if rear else Vector2(0.165,-0.095)
+        var half_size: Vector2
+        if rear:
+            half_size=Vector2(0.043,0.14) if vertical else Vector2(0.135,0.043)
+        else:
+            half_size=Vector2(0.022,0.062) if vertical else Vector2(0.063,0.022)
+        var mark: MeshInstance3D=_node(model,label) as MeshInstance3D
+        if not _fit_medical_mark_v42(mark,bag if rear else chest,center,half_size,rear):
+            return false
+    model.set_meta(MEDICAL_MARKS_V42,4)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
