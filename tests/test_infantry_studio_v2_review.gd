@@ -116,7 +116,9 @@ func _run() -> void:
             role+" V2 comparison remains in same 3D viewport")
         if role!="infantry_engineer":
             var v40_expected: bool=role in ["infantry_sniper","infantry_medic"]
-            var expected_edition: String="V46"
+            var expected_edition: String="V47"
+            must(int(v2.get_meta("tarvoka_infantry_nape_fit_v47",0))==1,
+                role+" real fitted rear helmet shield V47")
             must(int(v2.get_meta("tarvoka_infantry_helmet_front_v46",0))==2,
                 role+" real front helmet reliefs V46")
             must(int(v2.get_meta("tarvoka_infantry_helmet_attachments_v45",0))==6,

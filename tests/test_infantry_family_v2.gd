@@ -332,6 +332,32 @@ func _run() -> void:
                     check(str(model.get_meta(Finish.GEAR_V17,""))==role,"V17 role-specific kit")
                     check(str(model.get_meta(Finish.OPTICS_V18,""))==role,"V18 optics identity")
                     check(str(model.get_meta(Finish.SURFACES_V19,""))==role,"V19 individual surface identity")
+                    var v47_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(int(model.get_meta(Finish.NAPE_V47,0))==(1 if v47_hero else 0),
+                        "V47 fitted rear shield hero only")
+                    if v47_hero:
+                        var v47_nape: MeshInstance3D=model.find_child("V16_ArmorNape",true,false) as MeshInstance3D
+                        var v47_shell: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                        check(v47_nape!=null and v47_shell!=null and v47_nape.get_parent()==v47_shell.get_parent() and
+                            v47_nape.has_meta("tarvoka_v47_surface") and closed_solid(v47_nape.mesh) and
+                            v47_nape.mesh.get_faces().size()==864 and v47_nape.has_meta(Finish.STAGE_MATS),
+                            "V47 closed actual staged rear shield")
+                        if v47_nape!=null and v47_shell!=null:
+                            var v47_cache: Dictionary={}
+                            var v47_fit: bool=true
+                            var v47_inner: bool=false
+                            var v47_outer: bool=false
+                            for v47_point in v47_nape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+                                var v47_local: Vector3=v47_shell.transform.affine_inverse()*v47_point
+                                var v47_key:=Vector2(v47_local.x,v47_local.y)
+                                if not v47_cache.has(v47_key):
+                                    v47_cache[v47_key]=Finish.kit_rear_surface(v47_shell.mesh,v47_key.x,v47_key.y)
+                                var v47_delta: float=v47_local.z-float(v47_cache[v47_key])
+                                v47_fit=v47_fit and is_finite(v47_delta) and v47_delta>=-0.0152 and v47_delta<=0.0232
+                                v47_inner=v47_inner or v47_delta< -0.001
+                                v47_outer=v47_outer or v47_delta>0.012
+                            check(v47_fit and v47_inner and v47_outer,
+                                "V47 rear armor vertices retain continuous fitted relief")
                     var v46_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
                     check(int(model.get_meta(Finish.HELMET_FRONT_V46,0))==(2 if v46_hero else 0),
                         "V46 two frontal helmet reliefs only in LOD13")

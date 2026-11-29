@@ -588,6 +588,46 @@ static func _refine_helmet_front_v46(model: Node3D,hero: bool)->bool:
     model.set_meta(HELMET_FRONT_V46,2)
     return true
 
+const NAPE_V47 := "tarvoka_infantry_nape_fit_v47"
+
+# The old fixed rear shield was buried by the V28 shell on some roles.
+# Project a single rounded solid onto the actual posterior shell, with
+# a constant embedded/raised layer. No new nodes or head motion changes.
+static func _refine_nape_v47(model: Node3D,hero: bool)->bool:
+    if not hero:
+        return true
+    var shell: MeshInstance3D=_find(model,"V2_CascoEsferoideCerrado") as MeshInstance3D
+    var nape: MeshInstance3D=_find(model,"V16_ArmorNape") as MeshInstance3D
+    if shell==null or nape==null or shell.get_parent()!=nape.get_parent():
+        return false
+    var bounds: AABB=shell.mesh.get_aabb()
+    var y: float=bounds.position.y+bounds.size.y*0.40
+    var w: float=bounds.size.x*0.235
+    var source: ArrayMesh=_organic_mesh([
+        Vector3(w*0.67,-0.064,0.009),
+        Vector3(w*0.92,-0.045,0.016),
+        Vector3(w,-0.018,0.019),
+        Vector3(w,0.023,0.019),
+        Vector3(w*0.90,0.046,0.015),
+        Vector3(w*0.65,0.062,0.009)],24,PackedFloat32Array(),0.64)
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+        var xy:=Vector2(point.x,point.y+y)
+        if not samples.has(xy):
+            samples[xy]=kit_rear_surface(shell.mesh,xy.x,xy.y)
+        var z: float=samples[xy]
+        if not is_finite(z):
+            return false
+        tool.add_vertex(shell.transform*Vector3(xy.x,xy.y,z+point.z+0.004))
+    tool.generate_normals()
+    nape.mesh=tool.commit()
+    nape.transform=Transform3D.IDENTITY
+    nape.set_meta("tarvoka_v47_surface",str(shell.name))
+    model.set_meta(NAPE_V47,1)
+    return true
+
 const BOOTS_V32 := "tarvoka_infantry_boot_finish_v32"
 const BOOT_COUNT_V32 := "tarvoka_infantry_boot_detail_count_v32"
 
@@ -2226,7 +2266,7 @@ static func apply(model: Node3D, faction_paint: Color, hero: bool) -> bool:
         _plate(upper,"V2_FaccionHerramientas",Vector3(-0.34,-0.13,0.51),
             0.20,0.095,0.026,faction)
     if role in FAMILY_ANATOMY_ROLES:
-        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _refine_helmet_front_v46(model,hero) or not _finish_family_materials(model,hero):
+        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _refine_helmet_front_v46(model,hero) or not _refine_nape_v47(model,hero) or not _finish_family_materials(model,hero):
             return false
     model.set_meta(FLAG,true)
     model.set_meta("tarvoka_infantry_v2_hero",hero)
