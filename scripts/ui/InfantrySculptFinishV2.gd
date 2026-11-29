@@ -1831,6 +1831,7 @@ static func _attach_family_grips(model: Node3D, hero: bool) -> bool:
     return _sync_family_grips(model)
 
 const CONTACT_V13 := "tarvoka_infantry_gloves_boots_v13"
+const GLOVE_ROOT_V53 := "tarvoka_infantry_glove_root_v53"
 
 # Keep the established palm centers and solve all contacts as before.
 # Closed curved fingers and a thumb travel with the original palm/holder.
@@ -1862,11 +1863,21 @@ static func _refine_v13_contacts(model: Node3D,hero: bool) -> bool:
                     return false
                 continue
             var len: float=0.94 if finger in [0,3] else 1.0
-            digit.mesh=_organic_mesh([
-                Vector3(0.012,-0.045*len,0.014),Vector3(0.019,-0.027*len,0.020),
-                Vector3(0.021,0.014,0.022),Vector3(0.019,0.052,0.023),
-                Vector3(0.015,0.067,0.018)],10,
-                PackedFloat32Array([-0.020,-0.012,0.004,0.009,0.010]))
+            if hero:
+                # V53: bury a narrower closed root farther into the real
+                # palm. Retain the existing grip transform and outer tip.
+                digit.mesh=_organic_mesh([
+                    Vector3(0.012,-0.045*len,0.014),Vector3(0.019,-0.027*len,0.020),
+                    Vector3(0.021,0.014,0.022),Vector3(0.019,0.052,0.023),
+                    Vector3(0.014,0.068,0.019),Vector3(0.009,0.082,0.014)],10,
+                    PackedFloat32Array([-0.020,-0.012,0.004,0.009,0.010,0.012]))
+                digit.set_meta(GLOVE_ROOT_V53,true)
+            else:
+                digit.mesh=_organic_mesh([
+                    Vector3(0.012,-0.045*len,0.014),Vector3(0.019,-0.027*len,0.020),
+                    Vector3(0.021,0.014,0.022),Vector3(0.019,0.052,0.023),
+                    Vector3(0.015,0.067,0.018)],10,
+                    PackedFloat32Array([-0.020,-0.012,0.004,0.009,0.010]))
             digit.scale=Vector3.ONE
         if hero:
             _mesh(palm,"V13_Pulgar"+suffix,_organic_mesh([
@@ -1890,6 +1901,8 @@ static func _refine_v13_contacts(model: Node3D,hero: bool) -> bool:
         if knee_badge!=null:
             _move_to_joint(knee_badge,knee,Vector3(0,-0.47,0))
     model.set_meta(CONTACT_V13,role)
+    if hero:
+        model.set_meta(GLOVE_ROOT_V53,true)
     return true
 
 static func _sync_family_grips(model: Node3D) -> bool:
