@@ -352,7 +352,7 @@ func _run()->void:
             var first_guard:=model.find_child("A02_ClosedRotorGuard_0",true,false) as MeshInstance3D
             if first_guard!=null:
                 var finish:=first_guard.material_override as StandardMaterial3D
-                check(finish!=null and is_equal_approx(finish.roughness,0.90) and is_equal_approx(finish.metallic_specular,0.20),"V24 restrained outer ornament sheen")
+                check(finish!=null and is_equal_approx(finish.roughness,0.96) and is_equal_approx(finish.metallic_specular,0.12),"V29 shared restrained outer ornament sheen")
                 for i in range(1,4):
                     var other_guard:=model.find_child("A02_ClosedRotorGuard_"+str(i),true,false) as MeshInstance3D
                     check(other_guard!=null and other_guard.mesh==first_guard.mesh and
