@@ -398,14 +398,14 @@ func reflow_for_size(viewport: Vector2) -> void:
         _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-88,minf(273.0,viewport.x - 198.0),-9)
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-38,240,-9)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-155,66,155,118)
-        if viewport.x < 640.0:
+        if viewport.x < 650.0:
             # Keep the order notice to the right of the minimap, not over it.
             _corner(order_panel,Control.PRESET_TOP_RIGHT,-320,66,-9,118)
-        _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-183,-67,-9,-9)
+        _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-193,-67,-9,-9)
         if viewport.x < 650.0:
             # On exceptionally narrow horizontal windows the supply button
             # would collide with the unit card. Stack it above End Turn.
-            _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-183,-118,-9,-72)
+            _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-183,-146,-9,-86)
         else:
             _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-329,-63,-192,-17)
         unit_icon.custom_minimum_size = Vector2(52,52)
