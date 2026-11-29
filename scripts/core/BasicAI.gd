@@ -16,6 +16,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const ObjectiveDirector = preload("res://scripts/core/AIObjectiveDirector.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
+const FocusFire = preload("res://scripts/core/AIFocusFire.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -119,6 +120,18 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied)
     if finish_setup.get("valid", false):
         return finish_setup
+
+    # A two-shot plan can eliminate a dangerous target without an invented
+    # combined attack. Replan after the first actual order resolves.
+    if bool(options.get("coordinate_fire",false)):
+        var focus: Dictionary = FocusFire.choose(knowledge,friends,enemies)
+        if not focus.is_empty():
+            var opening_hit: Dictionary = Session.attack(state,focus["unit_id"],focus["enemy_id"])
+            if opening_hit.get("valid",false):
+                opening_hit["action"] = "attack"
+                opening_hit["reason"] = "coordinated_fire"
+                opening_hit["followup_id"] = focus["followup_id"]
+                return opening_hit
 
     if not best_hit.is_empty():
         var hit: Dictionary = Session.attack(state, best_hit["unit_id"], best_hit["enemy_id"])
