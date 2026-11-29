@@ -150,6 +150,7 @@ func _run()->void:
             check(bool(model.get_meta("tarvoka_a02_v28_ornamental_fields",false)),"V28 face-specific ornamental fields")
             check(bool(model.get_meta("tarvoka_a02_v29_ring_pigment_finish",false)),"V29 ring pigment finish")
             check(bool(model.get_meta("tarvoka_a02_v30_neutral_coherence",false)),"V30 neutral surface coherence")
+            check(bool(model.get_meta("tarvoka_a02_v31_graphic_contrast",false)),"V31 layered graphic contrast")
             check(bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),"V26 opaque central graphic identity")
             if paint!=null and paint.mesh is ArrayMesh:
                 var paint_data:Array=paint.mesh.surface_get_arrays(0)
@@ -235,6 +236,14 @@ func _run()->void:
                                 check(image.get_pixelv(point).is_equal_approx(Color("#8a9aa5")),"V28 distinct broad ink fields")
                             for point in [Vector2i(159,196),Vector2i(218,196),Vector2i(291,188),Vector2i(343,188)]:
                                 check(image.get_pixelv(point).is_equal_approx(Color("#84949f")),"V28 distinct end accents")
+                            check(image.get_pixel(46,45).is_equal_approx(Color("#75848f")),"V31 dark printed crown frame")
+                            check(image.get_pixel(50,49).is_equal_approx(Color("#c5cfd6")),"V31 lighter inset printed field")
+                            check(image.get_pixel(54,53).is_equal_approx(Color("#a0aeb8")),"V31 middle printed tone")
+                            for point in [Vector2i(27,55),Vector2i(89,55)]:
+                                check(image.get_pixelv(point).is_equal_approx(Color("#7e8d98")),"V31 balanced side graphics")
+                            for point in [Vector2i(30,166),Vector2i(158,166),Vector2i(278,237)]:
+                                check(image.get_pixelv(point).is_equal_approx(Color("#788892")),"V31 outer ornamental stripe")
+                            check(image.get_pixel(50,49).get_luminance()>image.get_pixel(46,45).get_luminance()+0.18,"V31 visible tonal hierarchy")
                     check(painted.albedo_texture==v19_shared_livery,"V19 shared texture across factions and LODs")
                 var paint_normals:PackedVector3Array=paint_data[Mesh.ARRAY_NORMAL]
                 var paint_colors:PackedColorArray=paint_data[Mesh.ARRAY_COLOR]
@@ -641,7 +650,7 @@ func _run()->void:
     var report:=FileAccess.open(out+"/a02-v10-workload.json",FileAccess.WRITE)
     check(report!=null,"V10 resource report created")
     if report!=null:
-        report.store_string(JSON.stringify({"revision":"V30","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
+        report.store_string(JSON.stringify({"revision":"V31","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
         report.close()
     check(Arsenal.profile("fpv")==profile,"no catalogue changes")
     vp.queue_free()
