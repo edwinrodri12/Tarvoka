@@ -1103,6 +1103,7 @@ static var _destroyer_panel_texture: ImageTexture
 static var _destroyer_panel_roughness: ImageTexture
 static var _destroyer_hull_pigment: ImageTexture
 static var _destroyer_deck_pigment: ImageTexture
+static var _destroyer_glass_pigment: ImageTexture
 static var _destroyer_cloud_mesh: ArrayMesh
 static var _destroyer_flame_mesh: ArrayMesh
 
@@ -1368,6 +1369,40 @@ static func _destroyer_apply_deck_sheet(part: MeshInstance3D, mat: StandardMater
     mat.albedo_texture = _destroyer_deck_sheet()
     part.set_meta("destroyer_deck_sheet_v126",true)
 
+# V1.27: stylized opaque glazing, painted light rather than transparent glass.
+# The same small texture is reused by every bridge pane, without extra geometry.
+static func _destroyer_glass_sheet() -> ImageTexture:
+    if _destroyer_glass_pigment != null:
+        return _destroyer_glass_pigment
+    var img := Image.create(64,64,false,Image.FORMAT_RGBA8)
+    for y in range(64):
+        for x in range(64):
+            var u: float = (float(x)+0.5)/64.0
+            var v: float = (float(y)+0.5)/64.0
+            var shade: float = 0.59+0.31*v
+            var rim: float = minf(minf(u,1.0-u),minf(v,1.0-v))
+            if rim<0.045:
+                shade *= 0.76
+            elif absf(v-0.77)<0.024:
+                shade = 0.99
+            img.set_pixel(x,y,Color(shade,shade,shade,1.0))
+    img.generate_mipmaps()
+    _destroyer_glass_pigment = ImageTexture.create_from_image(img)
+    return _destroyer_glass_pigment
+
+static func _destroyer_apply_glass_sheet(part: MeshInstance3D, mat: StandardMaterial3D) -> void:
+    var bounds: AABB = part.get_aabb()
+    var extent: Vector3 = bounds.size
+    mat.uv1_scale = Vector3(0.94/maxf(extent.x,0.01),0.94/maxf(extent.y,0.01),0.94/maxf(extent.z,0.01))
+    mat.uv1_offset = Vector3(0.5,0.5,0.5)-bounds.get_center()*mat.uv1_scale
+    mat.uv1_triplanar = true
+    mat.uv1_triplanar_sharpness = 8.0
+    mat.albedo_color = Color("#547C91")
+    mat.albedo_texture = _destroyer_glass_sheet()
+    mat.metallic = 0.08
+    mat.roughness = 0.20
+    part.set_meta("destroyer_glass_sheet_v127",true)
+
 static func _destroyer_apply_panel_atlas(part: MeshInstance3D, mat: StandardMaterial3D) -> void:
     _destroyer_panel_atlas()
     var bounds: AABB = part.get_aabb()
@@ -1466,6 +1501,12 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                 _destroyer_apply_hull_sheet(part,mat)
             if detail and label=="Cubierta":
                 _destroyer_apply_deck_sheet(part,mat)
+            if detail and label.begins_with("Cristal"):
+                _destroyer_apply_glass_sheet(part,mat)
+            if detail and (label.begins_with("MarcoFrontal_") or label.begins_with("MarcoLateral_")):
+                mat.albedo_color = Color("#303C46")
+                mat.roughness = 0.78
+                part.set_meta("destroyer_glass_frame_v127",true)
             if detail and label in ["CarcasaInferior","Puente","TechoPuente","CarcasaMastil"]:
                 _destroyer_apply_panel_atlas(part,mat)
             if detail and part.get_meta("destroyer_integrated_livery",false):
@@ -1925,7 +1966,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.26")
+    root.set_meta("destroyer_art_revision","1.27")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
