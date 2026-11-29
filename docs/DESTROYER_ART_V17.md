@@ -107,3 +107,11 @@ El commit 156c442 superó QA nativa del destructor 45938120320 y Studio comparti
 ## V1.25 — jerarquía cromática de la superestructura
 
 V1.24 7946657: 23 ejecuciones exitosas, incluida QA nativa 46208858995 y Studio 46208858885. Artefactos nativos 15171332625 y 15288688655 comparados: 124 SHA-256 correctos, inventarios de 90 estados idénticos, LOD8 D0 5028 triángulos/113 mallas y LOD13 D0 10992/202. La división del casco se aprecia mejor en la vista inferior; el cambio en vista isométrica es sutil y Bastión conserva una jerarquía de color más rica. Se aplica al puente existente LOD13 una zona de pigmento secundario mezclada al 46% con el esmalte oficial sobre base gris #596773, dejando el techo con el color íntegro y conservando la textura V1.23. Sin nodos, geometría, reglas ni cambios LOD8. Pruebas de ocho facciones, neutral, repintado independiente y atlas retenido; 62 capturas y 90 estados previstos. Candidato aislado sobre V1.24; no afirmar aprobación artística, publicación ni rendimiento físico.
+
+### V1.25 — diagnóstico y corrección de inicialización
+
+Run 46210142117 falló en nueve comprobaciones de pigmento secundario al construir; el repintado posterior sí pasó. La fábrica llama apply_faction_palette antes de _destroyer_finish, por lo que aún no existe destroyer_surface_v15. Commit 30bd7ad selecciona la zona secundaria por su propia metadata naval V1.25, presente desde la construcción, sin cambiar la prueba. Artefactos 15288688655 y 15289866165: SHA-256 de ZIP coincidentes con GitHub, 62 PNG en cada uno, inventarios completos de 90 estados idénticos. Las capturas V1.25 corresponden al candidato fallido (pigmento íntegro, no moderado); no son prueba de la corrección. V1.24 sigue siendo respaldo validado.
+
+## V1.26 — acabado gráfico de cubierta
+
+Se añade una textura decorativa opaca 256×256 con mipmaps y motivos simétricos de contraste moderado, limitada a la cubierta principal LOD13. Se reutiliza la proyección normalizada de V1.24 y se conservan recursos normales/rugosidad compartidos, helipuerto y marcas originales. No añade mallas, triángulos, cambios tácticos ni animaciones. QA añade contraste, escala, opacidad e independencia del helipuerto. Se conserva V1.25 corregida en su propia rama mientras se valida, sin fusionar ni publicar V1.26 hasta revisión de los nuevos renders.
