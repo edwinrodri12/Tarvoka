@@ -1466,14 +1466,15 @@ const RELIEF_V14 := "tarvoka_infantry_relief_v14"
 static var _family_normals: Dictionary={}
 
 const MATERIAL_V38 := "tarvoka_infantry_material_hierarchy_v38"
+const MATTE_FINISH_V62 := "tarvoka_infantry_matte_finish_v62"
 # PBR profiles: roughness, metal response, specular, normal strength.
 # Paint remains the original faction blend; no albedo substitutions.
 const ARMOR_PBR_V38 := {
-    "line":Vector4(0.49,0.14,0.43,0.24),
-    "infantry_commando":Vector4(0.54,0.12,0.39,0.27),
-    "infantry_sniper":Vector4(0.73,0.05,0.29,0.19),
-    "infantry_logistic":Vector4(0.61,0.09,0.35,0.26),
-    "infantry_medic":Vector4(0.43,0.11,0.42,0.18)
+    "line":Vector4(0.73,0.10,0.26,0.20),
+    "infantry_commando":Vector4(0.77,0.09,0.24,0.22),
+    "infantry_sniper":Vector4(0.84,0.04,0.19,0.16),
+    "infantry_logistic":Vector4(0.79,0.07,0.22,0.21),
+    "infantry_medic":Vector4(0.70,0.08,0.27,0.17)
 }
 const RUBBER_PBR_V38 := {
     "line":Vector4(0.90,0.0,0.20,0.38),
@@ -1496,11 +1497,11 @@ const EQUIPMENT_COUNT_V30 := "tarvoka_infantry_equipment_count_v30"
 # Roughness, relief strength, tile density for each hero textile finish.
 # The existing 64x64 cached images and local triplanar mapping remain.
 const TEXTILE_PROFILES_V29 := {
-    "line":Vector3(0.87,0.39,3.2),
-    "infantry_commando":Vector3(0.83,0.37,3.6),
-    "infantry_sniper":Vector3(0.94,0.46,3.0),
-    "infantry_logistic":Vector3(0.88,0.42,3.1),
-    "infantry_medic":Vector3(0.85,0.34,3.8)
+    "line":Vector3(0.94,0.16,5.8),
+    "infantry_commando":Vector3(0.92,0.17,6.0),
+    "infantry_sniper":Vector3(0.97,0.20,5.4),
+    "infantry_logistic":Vector3(0.95,0.18,5.6),
+    "infantry_medic":Vector3(0.93,0.15,6.2)
 }
 
 # Seven existing pieces get a tailored closed edge and reinforced center.
@@ -1625,7 +1626,8 @@ static func _family_texture(kind: String,role: String) -> ImageTexture:
             var h: float=_relief_height(kind,x,y,role)
             var tone: float=0.96+0.15*h
             if kind=="fabric":
-                tone=0.91+0.21*h
+                # V62: subtle cloth grain; avoid checkerboard contrast in macro views.
+                tone=0.94+0.075*h
             elif kind=="rubber":
                 tone=0.94+0.12*h
             elif kind=="sole_v43":
@@ -1748,6 +1750,8 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
         var equipment_surface: String=_equipment_surface_v59(str(part.name)) if hero else ""
         if not equipment_surface.is_empty():
             kind=str(EQUIPMENT_KIND_V59[str(part.name)])
+        if hero and str(part.name)=="FaccionCinturon":
+            kind="armor"
         if str(part.name).begins_with("V2_CostillaArmadura") and not part.has_meta("tarvoka_v26_rib_bounds"):
             continue
         if str(part.name)=="V2_CierreMochila" and not part.has_meta("tarvoka_v30_original_bounds"):
@@ -1856,6 +1860,7 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
         model.set_meta(TEXTILE_V29,role)
         model.set_meta(MATERIAL_V38,role)
         model.set_meta(SURFACE_V43,role)
+        model.set_meta(MATTE_FINISH_V62,role)
     return true
 
 static func sync_family_damage(model: Node3D,stage: int) -> void:
