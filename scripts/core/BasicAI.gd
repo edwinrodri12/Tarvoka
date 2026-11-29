@@ -628,7 +628,14 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
         for enemy in enemies:
             if not Turns.in_attack_range(enemy, ally):
                 continue
-            var incoming: Dictionary = BattleActions.public_preview_exchange(enemy,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+            # In adaptive mode, estimate the visible enemy as armed rather
+            # than relying on its private ammo when it is the attacker.
+            var threat: Dictionary = enemy
+            if bool(options.get("adaptive_lethal_retreat",false)):
+                threat = enemy.duplicate(true)
+                if threat.has("ammo"):
+                    threat["ammo"] = 1
+            var incoming: Dictionary = BattleActions.public_preview_exchange(threat,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
             if incoming.get("valid", false) and incoming.get("defeated", false):
                 threatened = true
                 break
