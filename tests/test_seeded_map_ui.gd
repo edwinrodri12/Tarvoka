@@ -192,6 +192,48 @@ func _run() -> void:
     assert(board.allow_layered_3d and board.state==layered)
     assert(board.resume_autosave(true) and board.state==layered)
     print("PASS V51_3_GEOGRAPHIC_BOARD: explicit create, save, restore and rejection")
+    # Real setup screen, not a direct Board-only fixture.
+    var setup_values: Dictionary = {"scenario":Scenarios.GEOGRAPHIC_SCENARIO_ID,
+        "biome":Scenarios.GEOGRAPHY_BIOMES.find(chosen["biome"]),
+        "size":[Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)].find(chosen["dims"]),
+        "seed":chosen["seed"],"roster":0,"balance":1,"layered_geography":true}
+    setup.load_choices(setup_values)
+    assert(setup.layered_picker.selected==1 and not setup.start_button.disabled)
+    assert(not setup.map_preview.geographic_bridge_candidates.is_empty())
+    var previous_seed: int = Scenarios.MAX_SEED if int(chosen["seed"])==Scenarios.MIN_SEED else int(chosen["seed"])-1
+    setup.seed_picker.value = previous_seed
+    setup._find_compatible_seed()
+    assert(int(setup.seed_picker.value)==int(chosen["seed"]))
+    assert(setup.layered_picker.selected==1 and not setup.start_button.disabled)
+    var before_menu: Dictionary = board.state.duplicate(true)
+    screen._start_skirmish_setup(setup.options())
+    assert(board.state==before_menu and screen._pending_layered_geography)
+    assert(screen.new_game_dialog.dialog_text.contains("Puentes elevados"))
+    screen._confirm_new_game()
+    assert(board.allow_layered_3d and board.state.has(Crossings.FIELD))
+    assert(not screen._pending_layered_geography)
+    assert(board.state[Crossings.FIELD]["records"]==setup.map_preview.geographic_bridge_candidates)
+    var menu_save: Dictionary = board.state.duplicate(true)
+    assert(board.save_game())
+    setup.load_choices({"scenario":0,"layered_geography":true})
+    assert(setup.layered_picker.disabled and setup.layered_picker.selected==0)
+    screen._start_skirmish_setup(setup.options())
+    screen._confirm_new_game()
+    assert(not board.allow_layered_3d and not board.state.has(Crossings.FIELD))
+    assert(screen._load_game() and board.state==menu_save and board.allow_layered_3d)
+    screen._prepare_skirmish()
+    assert(setup.layered_picker.selected==1)
+    # Unsupported request from forged menu data must preserve the current
+    # state even if a disabled Start button is bypassed.
+    var bad: Dictionary = setup.options()
+    bad["scenario"] = 0
+    bad["layered_geography"] = true
+    screen._start_skirmish_setup(bad)
+    screen._confirm_new_game()
+    assert(board.state==menu_save)
+    screen._show_home_menu()
+    assert(not screen._pending_layered_geography)
+    print("PASS V52_1_LAYERED_MENU: explicit seed search, confirmation, save, restore and rejection")
     for path in [Store.DEFAULT_PATH,board.autosave_path]:
         for suffix in ["",".bak",".tmp"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))

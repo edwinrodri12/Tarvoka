@@ -72,6 +72,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v49-setup.log; then exit 1; fi
           grep -q 'PASS seeded map UI:' /tmp/v49-setup.log
           grep -q 'PASS V51_3_GEOGRAPHIC_BOARD:' /tmp/v49-setup.log
+          grep -q 'PASS V52_1_LAYERED_MENU:' /tmp/v49-setup.log
       - name: Render real bridge and actual unit envelopes
         shell: bash
         run: |

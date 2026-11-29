@@ -316,6 +316,13 @@ func _check_geographic_crossings() -> void:
     assert(Bridges.geographic_records(wide,Bridges.VERSION).is_empty())
     var extended: Array = Bridges.geographic_records(wide)
     assert(extended.size()==4 and Bridges.index_records(wide,extended)["valid"])
+    var copy: Array = Bridges.geographic_records(wide)
+    copy[0]["axis"] = "ns"
+    assert(Bridges.geographic_records(wide)==extended)
+    var changed: Array = wide.duplicate(true)
+    changed[7][10] = "plain"
+    assert(Bridges.geographic_records(changed)!=extended)
+    assert(Bridges.geographic_records(wide)==extended)
     var wide_cells: Dictionary = Bridges.index_records(wide,extended)["cells"]
     assert(Bridges.allows_step(wide,wide_cells,Vector2i(11,8),Vector2i(12,8),"ground"))
     assert(Bridges.allows_step(wide,wide_cells,Vector2i(11,7),Vector2i(11,8),"naval"))

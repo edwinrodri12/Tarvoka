@@ -12,6 +12,9 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const VERSION := 1
 const GEOGRAPHIC_VERSION := 2
 const FIELD := "layered_crossings_v48"
+static var _cached_terrain: Array = []
+static var _cached_version := -1
+static var _cached_records: Array = []
 
 # V48.7: optional fog and installations; no installation or relay may
 # occupy a layered crossing. V51 permits canonical geography-derived spans.
@@ -92,6 +95,15 @@ static func _geographic_records_v1(terrain: Array) -> Array:
 # across wider channels. Symmetric runs share only the deck itself;
 # approaches still need two unobstructed cells and cannot overlap.
 static func geographic_records(terrain: Array,version: int = GEOGRAPHIC_VERSION) -> Array:
+    if version==_cached_version and terrain==_cached_terrain:
+        return _cached_records.duplicate(true)
+    var records: Array = _compute_geographic_records(terrain,version)
+    _cached_terrain = terrain.duplicate(true)
+    _cached_version = version
+    _cached_records = records.duplicate(true)
+    return records
+
+static func _compute_geographic_records(terrain: Array,version: int) -> Array:
     if version not in [VERSION,GEOGRAPHIC_VERSION] or not Rules.valid_terrain(terrain):
         return []
     var records: Array = _geographic_records_v1(terrain)
