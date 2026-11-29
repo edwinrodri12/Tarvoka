@@ -145,3 +145,7 @@ Addendum: main avanzó a f804cbf (A02 V31). Nuevo candidato conserva sus siete c
 ### Integración sobre P0-10
 
 PR #753: 25/26 workflows aprobados, incluidos naval 46219499936, Studio 46219499846, Android 46219499773 y reglas 46219499933. Único fallo histórico G13 V22 (46219499934), mismas aserciones V11 en 45938120372, seguimiento #755; no se alteran pruebas G13. Main avanzó dos commits a 06f3e3a, HUD P0-08 y optimización de rutas/visibilidad P0-10, sin solapamiento de archivos con el candidato naval. Se copian seis blobs idénticos, se preservan cambios concurrentes y se documenta el resultado. No se afirma que el nuevo candidato haya pasado QA ni se fuerza ninguna fusión.
+
+## V1.32 — refinamiento escultórico del mástil
+
+La V1.31 se fusionó mediante #756 en 3072e08, 25/26 checks aprobados (fallo histórico G13 #755). Main contiene exactamente el blob naval validado. A fecha de revisión aún no aparecen ejecuciones de publicación en el merge ni se pudo consultar el manifest público, por lo que no se confirma despliegue. Candidato V1.32 parte directamente de main; añade dos estaciones decorativas al mástil de inspección y reemplaza dos piezas de remate rectangulares por insertos cerrados biselados, con acabado satinado y mismos límites nominales de contacto. Conserva las piezas tácticas, pivotes, poses y reglas. Delta previsto +208 triángulos LOD13, cero LOD8, mismo número de mallas. Nuevas pruebas de cierre, contacto sobre triángulos reales y materiales. Requiere evidencia nativa y WebGL, no se declara aprobado artísticamente.
