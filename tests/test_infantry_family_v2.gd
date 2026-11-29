@@ -141,6 +141,56 @@ func v53_root_cap_margin(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
                 return false
     return seen.size()==11
 
+# V55: full embedded thumb cap and smaller rounded tip.
+func v55_thumb_profile(palm: MeshInstance3D, thumb: MeshInstance3D) -> bool:
+    if palm==null or thumb==null or thumb.get_parent()!=palm or not thumb.mesh is ArrayMesh:
+        return false
+    var bounds: AABB=thumb.mesh.get_aabb()
+    if not is_equal_approx(bounds.position.y,-0.055) or not is_equal_approx(bounds.end.y,0.060):
+        return false
+    var root: Dictionary={}
+    var tip: Dictionary={}
+    for vertex in thumb.mesh.get_faces():
+        if absf(vertex.y-bounds.end.y)<0.00001:
+            var key: String=_vkey(vertex)
+            if root.has(key):
+                continue
+            root[key]=true
+            for offset in [-0.02,0.0,0.02]:
+                if not v49_inside_palm(palm,thumb.transform*vertex+Vector3.RIGHT*float(offset)):
+                    return false
+        elif absf(vertex.y-bounds.position.y)<0.00001:
+            if absf(vertex.x)>0.01101 or absf(vertex.z+0.009)>0.01301:
+                return false
+            tip[_vkey(vertex)]=true
+    return root.size()==13 and tip.size()==13 and thumb.mesh.get_faces().size()==504
+
+# V56: sample the physical wrist cap in palm coordinates.
+func v56_wrist_overlap(model: Node3D, side: int) -> bool:
+    var palm: MeshInstance3D=model.find_child("V2_PalmaGuante_%d"%side,true,false) as MeshInstance3D
+    var link: MeshInstance3D=model.find_child("V2_AntebrazoCerrado_%d"%side,true,false) as MeshInstance3D
+    if palm==null or link==null or link.mesh==null:
+        return false
+    var arm: Node3D=link.get_parent() as Node3D
+    var holder: Node3D=palm.get_parent() as Node3D
+    if arm==null or holder==null or arm.get_parent()!=holder.get_parent():
+        return false
+    var top: float=link.mesh.get_aabb().end.y
+    var relative: Transform3D=(holder.transform*palm.transform).affine_inverse()*arm.transform*link.transform
+    var center: Vector3=Vector3(0,top,0)
+    if not v49_inside_palm(palm,relative*center):
+        return false
+    var sampled: Dictionary={}
+    for vertex in link.mesh.get_faces():
+        if absf(vertex.y-top)<0.00001:
+            var key: String=_vkey(vertex)
+            if sampled.has(key):
+                continue
+            sampled[key]=true
+            if not v49_inside_palm(palm,relative*(center.lerp(vertex,0.4))):
+                return false
+    return sampled.size()>=11
+
 # V54: demonstrate actual shared volume between the closed palm and
 # existing box-shaped equipment, not just a hand rig's local coordinates.
 func v54_prop_contact(model: Node3D, side: int, active: bool) -> bool:
@@ -957,6 +1007,7 @@ func _run() -> void:
                         if hero_detail:
                             check(thumb!=null and thumb.get_parent()==palm and closed_solid(thumb.mesh),
                                 "physical closed thumb follows palm")
+                            check(thumb!=null and bool(thumb.get_meta(Finish.THUMB_FINISH_V55,false)) and v55_thumb_profile(palm,thumb),"V55 rounded thumb and embedded cap "+role)
                             check(elbow!=null and str(elbow.get_parent().name)=="BrazoRig"+suffix and closed_solid(elbow.mesh),
                                 "fitted closed elbow stays on arm")
                             check(cuff!=null and str(cuff.get_parent().name)=="V11_TobilloRig"+suffix and closed_solid(cuff.mesh),
@@ -989,6 +1040,8 @@ func _run() -> void:
                                 "actual outsole vertices preserve floor "+action)
                             for side in [-1,1]:
                                 check(family_grip_contact(model,side),"hand contact during "+action)
+                                if phase==0.5:
+                                    check(v56_wrist_overlap(model,side),"V56 physical wrist cap "+role+" "+action)
                                 var knee: Node3D=model.find_child("V11_RodillaRig_%d"%side,true,false) as Node3D
                                 if action=="run" and knee!=null:
                                     run_flex=maxf(run_flex,absf(knee.rotation_degrees.x))
@@ -1103,6 +1156,8 @@ func _run() -> void:
                                 check(v50_service!=null and v50_service.visible==v50_active and bool(model.get_meta(Finish.SERVICE_FLAG,false))==v50_active,"V50 service boundary")
                                 for v50_side in [-1,1]:
                                     check(v50_hand_holder(model,v50_side,v50_active) and family_grip_contact(model,v50_side),"V50 animated hand/tool contact "+role)
+                                    if v50_phase==0.5:
+                                        check(v56_wrist_overlap(model,v50_side),"V56 wrist overlap during service")
                                     if v50_phase==0.5 or v50_phase==0.0:
                                         check(v54_prop_contact(model,v50_side,v50_active),"V54 physical weapon/service contact across poses")
                         Models.restore_model_pose(role,model)
@@ -1601,6 +1656,21 @@ func _run() -> void:
                                 camera.look_at(v48_service_center,Vector3.UP)
                                 await save_frame(view,"v48_%s_service_hand"%role)
                             Models.restore_model_pose(role,hero)
+                        # V57 actual moving wrist macro captures.
+                        camera.size=1.05
+                        for v57_action in ["run","attack"]:
+                            check(Models.pose_model(role,hero,v57_action,0.34),"V57 moving wrist pose")
+                            for v57_side in [-1,1]:
+                                var v57_palm: Node3D=hero.find_child("V2_PalmaGuante_%d"%v57_side,true,false) as Node3D
+                                var v57_link: Node3D=hero.find_child("V2_AntebrazoCerrado_%d"%v57_side,true,false) as Node3D
+                                check(v57_palm!=null and v57_link!=null,"V57 animated extremity nodes")
+                                if v57_palm==null or v57_link==null:
+                                    continue
+                                var v57_center: Vector3=(v57_palm.global_position+v57_link.global_position)*0.5
+                                camera.position=v57_center+hero.global_transform.basis*Vector3(float(v57_side)*1.2,0.5,-0.8)
+                                camera.look_at(v57_center,Vector3.UP)
+                                await save_frame(view,"v57_%s_%s_wrist_%d"%[role,v57_action,v57_side])
+                            Models.restore_model_pose(role,hero)
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -1666,7 +1736,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==251,"251 real 3D comparison / tactical frames")
+    check(rendered==271,"271 real 3D comparison / tactical frames")
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
             "infantry_antitank","infantry_engineer",
@@ -1677,5 +1747,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 251 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 271 true PNG")
         quit(0)
