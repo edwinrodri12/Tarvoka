@@ -13,9 +13,14 @@ const MapPreview = preload("res://scripts/ui/BattlefieldPreview.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
+const MixedRegions = preload("res://scripts/core/MixedBiomeRegionsV49.gd")
+const Crossings = preload("res://scripts/core/LayeredCrossingsV48.gd")
 
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
+var secondary_biome_picker: OptionButton
+var layered_picker: OptionButton
+var compatible_seed_button: Button
 var size_picker: OptionButton
 var roster_picker: OptionButton
 var fog_picker: OptionButton
@@ -159,6 +164,16 @@ func _ready() -> void:
         "Urbano · plazas y calzadas",
         "Archipiélagos · playas y litoral"
     ])
+    var second_choices: Array = ["Sin segundo bioma"]
+    for style in Winter.CHOICES:
+        second_choices.append("Región sur · "+Winter.label_for(style))
+    secondary_biome_picker = _picker(content,"Segundo bioma (geografía)",second_choices)
+    layered_picker = _picker(content,"Puentes",["Convencionales","Elevados · modo 3D experimental"])
+    compatible_seed_button = Button.new()
+    compatible_seed_button.text = "Buscar semilla con puentes elevados"
+    compatible_seed_button.custom_minimum_size.y = 44
+    compatible_seed_button.pressed.connect(_find_compatible_seed)
+    content.add_child(compatible_seed_button)
     size_picker = _picker(content,"Tamano",[
         "10 x 8 · Rapida","24 x 18 · Campana amplia","40 x 30 · Gran batalla"
     ])
@@ -382,6 +397,8 @@ func _preset(row: HBoxContainer, caption: String, index: int) -> void:
 func apply_preset(index: int) -> void:
     active_preset = index
     biome_picker.select(0)
+    secondary_biome_picker.select(0)
+    layered_picker.select(0)
     match index:
         0:
             scenario_picker.select(0)
@@ -426,6 +443,8 @@ func load_choices(values: Dictionary) -> void:
     for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","economy","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
+    secondary_biome_picker.select(clampi(int(values.get("secondary_biome",0)),0,Winter.CHOICES.size()))
+    layered_picker.select(1 if bool(values.get("layered_geography",false)) else 0)
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
     _preset_label.text = "Configuración personalizada · lista para desplegar."
     _changed(true)
@@ -451,6 +470,16 @@ func _changed(manual: bool = false) -> void:
         economy_picker.select(0)
     economy_picker.disabled = roster_picker.selected in [0,2]
     seed_picker.editable = Scenarios.uses_seed(scenario_picker.selected)
+    secondary_biome_picker.disabled = scenario_picker.selected!=Scenarios.GEOGRAPHIC_SCENARIO_ID
+    if secondary_biome_picker.disabled:
+        secondary_biome_picker.select(0)
+    layered_picker.disabled = scenario_picker.selected!=Scenarios.GEOGRAPHIC_SCENARIO_ID
+    if layered_picker.disabled:
+        layered_picker.select(0)
+    var mixed: Dictionary = _mixed_config()
+    compatible_seed_button.disabled = layered_picker.disabled or (not mixed.is_empty() and not MixedRegions.valid_config(mixed))
+    if start_button!=null:
+        start_button.disabled = not mixed.is_empty() and not MixedRegions.valid_config(mixed)
     var preset_summary: String = "%s · %s · %s" % [
         scenario_picker.get_item_text(scenario_picker.selected),
         size_picker.get_item_text(size_picker.selected),
@@ -463,6 +492,8 @@ func _changed(manual: bool = false) -> void:
     ]
     preset_summary += " · Bioma: %s" % [
         Winter.label_for(Winter.from_index(biome_picker.selected))]
+    if not mixed.is_empty():
+        preset_summary += " + "+Winter.label_for(mixed["secondary"]) if MixedRegions.valid_config(mixed) else " · Selecciona dos biomas distintos"
     preset_summary += " · Clima: %s (%s)" % [
         ["Despejado","Lluvia","Nieve"][weather_picker.selected],
         "cada dos rondas" if weather_cycle_picker.selected == 1 else "fijo"]
@@ -491,16 +522,50 @@ func _changed(manual: bool = false) -> void:
     if map_preview != null:
         map_preview.configure(scenario_picker.selected,size_picker.selected,
             int(seed_picker.value),
-            Winter.from_index(biome_picker.selected))
+            Winter.from_index(biome_picker.selected),mixed)
         preview_caption.text = "%s · %s. Vista de terreno sin unidades ni órdenes." % [
             scenario_picker.get_item_text(scenario_picker.selected),
             size_picker.get_item_text(size_picker.selected)]
+        if scenario_picker.selected==Scenarios.GEOGRAPHIC_SCENARIO_ID:
+            preview_caption.text += " · %d segmentos aptos para puentes elevados." % map_preview.geographic_bridge_candidates.size()
+            if layered_picker.selected==1:
+                preview_caption.text += " Modo 3D experimental: confirma las órdenes desde el visor."
+                if map_preview.geographic_bridge_candidates.is_empty():
+                    start_button.disabled = true
+                    preview_caption.text += " Busca otra semilla o selecciona puentes convencionales."
+        if not mixed.is_empty() and not MixedRegions.valid_config(mixed):
+            preview_caption.text = "Elige dos biomas distintos para activar la vista previa mixta."
 
+
+# Explicit bounded search, never silently changes an entered seed.
+func _find_compatible_seed() -> void:
+    if compatible_seed_button.disabled:
+        return
+    var mixed: Dictionary = _mixed_config()
+    var dims: Vector2i = MapPreview.SIZES[size_picker.selected]
+    var biome: String = Winter.from_index(biome_picker.selected)
+    var current: int = int(seed_picker.value)
+    for offset in range(1,33):
+        var candidate: int = Scenarios.MIN_SEED+posmod(current-Scenarios.MIN_SEED+offset,Scenarios.MAX_SEED-Scenarios.MIN_SEED+1)
+        var terrain: Array = Scenarios.geographic_terrain(candidate,dims,biome) if mixed.is_empty() else MixedRegions.geographic_candidate(candidate,dims,mixed)
+        if not Crossings.geographic_records(terrain).is_empty():
+            seed_picker.value = candidate
+            layered_picker.select(1)
+            _changed(true)
+            return
+    preview_caption.text += " No se encontraron cruces en las próximas 32 semillas; prueba otro tamaño o bioma."
+
+func _mixed_config() -> Dictionary:
+    if secondary_biome_picker==null or secondary_biome_picker.selected<=0 or scenario_picker.selected!=Scenarios.GEOGRAPHIC_SCENARIO_ID:
+        return {}
+    return {"version":MixedRegions.VERSION,"primary":Winter.from_index(biome_picker.selected),"secondary":Winter.from_index(secondary_biome_picker.selected-1)}
 
 func options() -> Dictionary:
     return {
         "scenario":scenario_picker.get_selected_id(),
         "biome":biome_picker.get_selected_id(),
+        "secondary_biome":secondary_biome_picker.get_selected_id(),
+        "layered_geography":layered_picker.get_selected_id()==1,
         "size":size_picker.get_selected_id(),
         "roster":roster_picker.get_selected_id(),
         "fog":fog_picker.get_selected_id(),

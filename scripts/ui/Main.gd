@@ -43,6 +43,8 @@ const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const QuickNavigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
+const MixedRegions = preload("res://scripts/core/MixedBiomeRegionsV49.gd")
+const Crossings = preload("res://scripts/core/LayeredCrossingsV48.gd")
 const BattleView3D = preload("res://scripts/ui/Battle3DMapView.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const MoveRiskData = preload("res://scripts/ui/MoveRiskComparison.gd")
@@ -92,6 +94,7 @@ var _gallery_from_home := false
 var skirmish_setup: Control
 var faction_selector: Control
 var _pending_visual_factions: Dictionary = {}
+var _pending_layered_geography := false
 var compact_combat_preview: Control
 var sidebar_combat_preview: Control
 var compact_move_risk_card: Control
@@ -135,6 +138,7 @@ var confirm_button: Button
 var new_game_dialog: ConfirmationDialog
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
+var secondary_biome_picker: OptionButton
 var map_size_picker: OptionButton
 var camera_zoom_in: Button
 var camera_zoom_out: Button
@@ -314,7 +318,7 @@ func _ready() -> void:
     board.require_order_confirmation = true
     # Only the real scene restores saved progress. Detached board tests start fresh.
     board.autosave_enabled = true
-    board.resume_autosave()
+    board.resume_autosave(true)
     _build_battle_hud()
     _install_building_info_panel()
     _install_unit_detail_panel()
@@ -701,6 +705,20 @@ func _ready() -> void:
     biome_picker.add_item("Archipiélagos · playas y litoral",8)
     biome_picker.select(Winter.index_for(board.state))
     panel.add_child(biome_picker)
+    secondary_biome_picker = OptionButton.new()
+    secondary_biome_picker.name = "SelectorSegundoBiomaV49"
+    secondary_biome_picker.custom_minimum_size.y = 54
+    secondary_biome_picker.add_item("Sin segundo bioma",0)
+    for i in range(Winter.CHOICES.size()):
+        secondary_biome_picker.add_item("Región sur · "+Winter.label_for(Winter.from_index(i)),i+1)
+    secondary_biome_picker.select(Winter.CHOICES.find(board.state[MixedRegions.FIELD]["secondary"])+1 if board.state.has(MixedRegions.GENERATED_FIELD) else 0)
+    secondary_biome_picker.disabled = scenario_picker.get_selected_id()!=Scenarios.GEOGRAPHIC_SCENARIO_ID
+    scenario_picker.item_selected.connect(func(_index: int):
+        secondary_biome_picker.disabled = scenario_picker.get_selected_id()!=Scenarios.GEOGRAPHIC_SCENARIO_ID
+        if secondary_biome_picker.disabled:
+            secondary_biome_picker.select(0))
+    secondary_biome_picker.tooltip_text = "Disponible en Geografía del bioma; elige dos paisajes distintos."
+    panel.add_child(secondary_biome_picker)
     var biome_help := Label.new()
     biome_help.text = "El bioma es el paisaje. El clima de abajo controla movilidad y precipitaciones, independientemente."
     biome_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -878,7 +896,9 @@ func _ready() -> void:
     new_game_dialog.dialog_text = "Se reemplazara el progreso guardado automaticamente. El guardado manual no se borrara. Continuar?"
     new_game_dialog.ok_button_text = "Confirmar"
     new_game_dialog.confirmed.connect(_confirm_new_game)
-    new_game_dialog.canceled.connect(func(): _pending_visual_factions.clear())
+    new_game_dialog.canceled.connect(func():
+        _pending_visual_factions.clear()
+        _pending_layered_geography = false)
     add_child(new_game_dialog)
 
     command_menu = CommandMenu.new()
@@ -2129,9 +2149,12 @@ func _save_game() -> void:
     board.save_game()
 
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
-    if board.load_game(path):
+    if board.load_game(path,true):
+        _pending_layered_geography = false
         scenario_picker.select(board.current_scenario_id)
         biome_picker.select(Winter.index_for(board.state))
+        secondary_biome_picker.select(Winter.CHOICES.find(board.state[MixedRegions.FIELD]["secondary"])+1 if board.state.has(MixedRegions.GENERATED_FIELD) else 0)
+        secondary_biome_picker.disabled = scenario_picker.get_selected_id()!=Scenarios.GEOGRAPHIC_SCENARIO_ID
         var grid: Vector2i = board.map_dimensions()
         map_size_picker.select(0 if grid == Vector2i(10,8) else (1 if grid == Vector2i(24,18) else 2))
         balance_picker.select(1 if board.symmetric_setup else 0)
@@ -2146,10 +2169,42 @@ func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
         if board.state.has("control") and board.state["control"].has("first_faction"):
             first_picker.select(int(board.state["control"]["first_faction"]))
         call_deferred("_frame_camera_after_layout")
+        if board.allow_layered_3d and DisplayServer.get_name()!="headless":
+            call_deferred("_open_battle_3d")
         return true
     return false
 
+func _mixed_setup() -> Dictionary:
+    if secondary_biome_picker.get_selected_id()==0:
+        return {}
+    return {"version":MixedRegions.VERSION,"primary":Winter.from_index(biome_picker.get_selected_id()),"secondary":Winter.from_index(secondary_biome_picker.get_selected_id()-1)}
+
+func _mixed_setup_allowed() -> bool:
+    var config: Dictionary = _mixed_setup()
+    if config.is_empty():
+        return true
+    if scenario_picker.get_selected_id()!=Scenarios.GEOGRAPHIC_SCENARIO_ID or not MixedRegions.valid_config(config):
+        board.message = "Elige Geografía del bioma y dos paisajes diferentes, o desactiva el segundo."
+        return false
+    return true
+
+func _layered_setup_allowed() -> bool:
+    if not _pending_layered_geography:
+        return true
+    if scenario_picker.get_selected_id()!=Scenarios.GEOGRAPHIC_SCENARIO_ID:
+        board.message = "Los puentes elevados requieren geografía del bioma."
+        return false
+    var seed: int = int(map_seed_picker.value)
+    var mixed: Dictionary = _mixed_setup()
+    var terrain: Array = Scenarios.geographic_terrain(seed,_selected_map_size(),Winter.from_index(biome_picker.get_selected_id())) if mixed.is_empty() else MixedRegions.geographic_candidate(seed,_selected_map_size(),mixed)
+    if Crossings.geographic_records(terrain).is_empty():
+        board.message = "Esta semilla no admite puentes elevados seguros."
+        return false
+    return true
+
 func _new_game() -> void:
+    if not _mixed_setup_allowed() or not _layered_setup_allowed():
+        return
     var mode_name := "Simetrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
     var fog_name := "niebla de guerra" if fog_picker.get_selected_id() == 1 else "mapa visible"
     var weather_name: String = Weather.label(str(Weather.TYPES[weather_picker.get_selected_id()]))
@@ -2167,9 +2222,13 @@ func _new_game() -> void:
     var map_name: String = "%s (%d × %d)" % [Scenarios.label(scenario_picker.get_selected_id()),dimensions.x,dimensions.y]
     var biome_name: String = Winter.label_for(
         Winter.from_index(biome_picker.get_selected_id()))
+    if not _mixed_setup().is_empty():
+        biome_name += " + "+Winter.label_for(_mixed_setup()["secondary"])
     if Scenarios.uses_seed(scenario_picker.get_selected_id()):
         map_name += " (semilla %d)" % int(map_seed_picker.value)
     new_game_dialog.dialog_text = "Iniciar %s en modo %s con %s, %s, %s, bioma %s, clima %s y objetivo %s? Comienza %s. Se reemplaza el autoguardado. La partida manual se conserva." % [map_name, mode_name, roster_name, fog_name, urban_name, biome_name, weather_name, objective_name, starter_name]
+    if _pending_layered_geography:
+        new_game_dialog.dialog_text += "\nPuentes elevados · modo 3D experimental. Las órdenes se confirman en el visor."
     var match_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else Identity.from_state(board.state)
     if Identity.is_valid(match_identity):
         new_game_dialog.dialog_text += "\nBandos: %s contra %s (identidad visual)." % [
@@ -2180,6 +2239,8 @@ func _new_game() -> void:
         new_game_dialog.popup_centered()
 
 func _confirm_new_game() -> void:
+    if not _mixed_setup_allowed() or not _layered_setup_allowed():
+        return
     _close_results_screen()
     if roster_picker.get_selected_id() == 2:
         economy_picker.select(1)
@@ -2188,15 +2249,20 @@ func _confirm_new_game() -> void:
         return
     var seed: int = int(map_seed_picker.value) if Scenarios.uses_seed(scenario_picker.get_selected_id()) else 0
     var next_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else (Identity.from_state(board.state) if board.state.has(Identity.STATE_FIELD) else {})
-    board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
+    var created: bool = board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
-        Winter.from_index(biome_picker.get_selected_id()))
+        Winter.from_index(biome_picker.get_selected_id()),_mixed_setup(),_pending_layered_geography)
+    if not created:
+        return
+    _pending_layered_geography = false
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
     if skirmish_setup != null and skirmish_setup.visible:
         skirmish_setup.hide()
         _set_compact_hud(OS.has_feature("mobile"))
+    if board.allow_layered_3d and DisplayServer.get_name()!="headless":
+        call_deferred("_open_battle_3d")
 
 func _selected_map_size() -> Vector2i:
     match map_size_picker.get_selected_id():
@@ -2214,6 +2280,8 @@ func _reroll_map_seed() -> void:
     map_seed_picker.value = next
     if not Scenarios.uses_seed(scenario_picker.get_selected_id()):
         scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+        secondary_biome_picker.select(0)
+        secondary_biome_picker.disabled = true
 
 func _cancel_selection() -> void:
     board.cancel_selection()
@@ -2264,6 +2332,7 @@ func _refresh_production_catalog() -> void:
 # Central navigation is an independent non-destructive overlay. It never
 # changes saved battle rules, campaign ownership, or confirmation semantics.
 func _show_home_menu() -> void:
+    _pending_layered_geography = false
     _pending_visual_factions.clear()
     if faction_selector != null:
         faction_selector.hide()
@@ -2303,6 +2372,8 @@ func _load_saved_match(path: String) -> void:
 
 func _continue_from_home() -> void:
     home_menu.hide()
+    if board.allow_layered_3d and DisplayServer.get_name()!="headless":
+        call_deferred("_open_battle_3d")
     if OS.has_feature("mobile"):
         _set_compact_hud(true)
 
@@ -2318,7 +2389,8 @@ func _prepare_skirmish() -> void:
         "scenario":scenario_picker.get_selected_id(), "size":map_size_picker.get_selected_id(),
         "roster":roster_picker.get_selected_id(), "fog":fog_picker.get_selected_id(),
         "weather":weather_picker.get_selected_id(),
-        "biome":biome_picker.get_selected_id(),
+        "biome":biome_picker.get_selected_id(), "secondary_biome":secondary_biome_picker.get_selected_id(),
+        "layered_geography":board.allow_layered_3d,
         "weather_cycle":weather_cycle_picker.get_selected_id(),
         "economy":economy_picker.get_selected_id(), "objective":relay_picker.get_selected_id(),
         "balance":balance_picker.get_selected_id(), "first":first_picker.get_selected_id(),
@@ -2358,12 +2430,15 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     fog_picker.select(int(configuration["fog"]))
     weather_picker.select(int(configuration.get("weather",0)))
     biome_picker.select(int(configuration.get("biome",0)))
+    secondary_biome_picker.disabled = scenario_picker.get_selected_id()!=Scenarios.GEOGRAPHIC_SCENARIO_ID
+    secondary_biome_picker.select(clampi(int(configuration.get("secondary_biome",0)),0,Winter.CHOICES.size()) if not secondary_biome_picker.disabled else 0)
     weather_cycle_picker.select(int(configuration.get("weather_cycle",0)))
     economy_picker.select(int(configuration["economy"]))
     relay_picker.select(int(configuration["objective"]))
     balance_picker.select(int(configuration["balance"]))
     first_picker.select(int(configuration["first"]))
     map_seed_picker.value = int(configuration["seed"])
+    _pending_layered_geography = bool(configuration.get("layered_geography",false))
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _new_game() # Same confirmation, permissions and autosave guards.
 
