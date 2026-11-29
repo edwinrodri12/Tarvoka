@@ -18,20 +18,29 @@ def expected_frames():
     return names
 
 
-def audit(baseline, candidate, allow, require):
+def audit(baseline, candidate, allow, require, hero_triangle_delta=0):
+    if type(hero_triangle_delta) is not int or hero_triangle_delta < 0:
+        raise ValueError("Hero triangle delta must be a nonnegative integer")
     old, a, af, _ = load(baseline)
     new, b, bf, _ = load(candidate)
     expected = expected_frames()
     changed = sorted(n for n in af.keys() & bf.keys() if af[n]['sha256'] != bf[n]['sha256'])
     resource_changes = [list(k) for k in sorted(a.keys() & b.keys()) if a[k] != b[k]]
     errors = []
+    resource_mismatches = []
+    for key in sorted(a):
+        expected_resource = dict(a[key])
+        if key[1] == 13:
+            expected_resource['triangles'] += hero_triangle_delta
+        if b[key] != expected_resource:
+            resource_mismatches.append({'state': list(key), 'expected': expected_resource, 'actual': b[key]})
     for label, frames in [('baseline', af), ('candidate', bf)]:
         missing = sorted(expected - frames.keys())
         extra = sorted(frames.keys() - expected)
         if missing or extra:
             errors.append(f'{label}: missing={missing}; extra={extra}')
-    if resource_changes:
-        errors.append(f'Resource states changed: {resource_changes}')
+    if resource_mismatches:
+        errors.append(f'Unexpected resource states: {resource_mismatches}')
     for pattern in allow + require:
         if not any(fnmatch.fnmatchcase(n, pattern) for n in expected):
             errors.append(f'Pattern matches no expected frame: {pattern}')
@@ -43,6 +52,9 @@ def audit(baseline, candidate, allow, require):
             errors.append(f'Expected visual change absent: {pattern}')
     return {'baseline': old, 'candidate': new, 'expected_frames': len(expected),
             'verified_frames': [len(af), len(bf)], 'equal_resource_states': len(a) - len(resource_changes),
+            'hero_triangle_delta': hero_triangle_delta,
+            'expected_resource_states': len(a) - len(resource_mismatches),
+            'resource_mismatches': resource_mismatches,
             'changed_frames': changed, 'unexpected_changed_frames': unexpected,
             'allowed_patterns': allow, 'required_patterns': require,
             'passed': not errors, 'errors': errors,
@@ -55,8 +67,9 @@ def main():
     parser.add_argument('candidate', type=Path)
     parser.add_argument('--allow-change', action='append', default=[])
     parser.add_argument('--require-change', action='append', default=[])
+    parser.add_argument('--hero-triangle-delta', type=int, default=0)
     args = parser.parse_args()
-    report = audit(args.baseline, args.candidate, args.allow_change, args.require_change)
+    report = audit(args.baseline, args.candidate, args.allow_change, args.require_change, args.hero_triangle_delta)
     print(json.dumps(report, indent=2))
     return 0 if report['passed'] else 1
 
