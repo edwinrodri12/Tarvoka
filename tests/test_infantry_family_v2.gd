@@ -89,6 +89,65 @@ func family_grip_contact(model: Node3D, side: int) -> bool:
     var contact: Vector3=holder.transform*palm.position
     return endpoint.distance_to(contact)<0.0001 and palm.visible and link.visible
 
+# V49: use the actual triangulated palm, not just a center or AABB.
+# At fixed Y/Z the sculpted palm is a single solid interval along X.
+func v49_inside_palm(palm: MeshInstance3D, point: Vector3) -> bool:
+    if palm==null or palm.mesh==null or not palm.mesh.get_aabb().has_point(point):
+        return false
+    var faces: PackedVector3Array=palm.mesh.get_faces()
+    var left: bool=false
+    var right: bool=false
+    for i in range(0,faces.size(),3):
+        if not left:
+            left=Geometry3D.segment_intersects_triangle(point,point-Vector3.RIGHT,faces[i],faces[i+1],faces[i+2])!=null
+        if not right:
+            right=Geometry3D.segment_intersects_triangle(point,point+Vector3.RIGHT,faces[i],faces[i+1],faces[i+2])!=null
+        if left and right:
+            return true
+    return false
+
+# Use the center of the actual upper cap of each digit, in palm space.
+func v49_digit_root_inside(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
+    if palm==null or digit==null or digit.mesh==null or digit.get_parent()!=palm.get_parent():
+        return false
+    var top: float=digit.mesh.get_aabb().end.y
+    var sum: Vector3=Vector3.ZERO
+    var count: int=0
+    for vertex in digit.mesh.get_faces():
+        if absf(vertex.y-top)<0.00001:
+            sum+=vertex
+            count+=1
+    if count==0:
+        return false
+    return v49_inside_palm(palm,palm.transform.affine_inverse()*(digit.transform*(sum/float(count))))
+
+# V50: verify each digit stays on its intended holder across service
+# entry/exit. The actual physical handle center must sit inside the palm.
+func v50_hand_holder(model: Node3D, side: int, active: bool) -> bool:
+    var palm: MeshInstance3D=model.find_child("V2_PalmaGuante_%d"%side,true,false) as MeshInstance3D
+    var holder: Node3D=model.find_child(Finish.SERVICE_RIG if active and side>0 else "ArmamentoRig",true,false) as Node3D
+    if palm==null or holder==null or palm.get_parent()!=holder:
+        return false
+    var center: Vector3=Vector3(0.0,-0.065,0.018) if active and side>0 else Finish.family_grip_point(side)
+    if palm.position.distance_to(center)>0.00001:
+        return false
+    if bool(model.get_meta("tarvoka_infantry_v2_hero",false)):
+        var thumb: Node3D=model.find_child("V13_Pulgar_%d"%side,true,false) as Node3D
+        if thumb==null or thumb.get_parent()!=palm:
+            return false
+        for finger in range(4):
+            var digit: Node3D=model.find_child("V2_DedoGuante_%d_%d"%[side,finger],true,false) as Node3D
+            var expected: Vector3=center+Vector3((float(finger)-1.5)*0.041,-0.071,-0.046)
+            if digit==null or digit.get_parent()!=holder or digit.position.distance_to(expected)>0.00001:
+                return false
+    if active and side>0:
+        var handle: MeshInstance3D=holder.find_child("V6_ServiceHandle",true,false) as MeshInstance3D
+        if handle==null or handle.mesh==null or handle.get_parent()!=holder:
+            return false
+        if not v49_inside_palm(palm,palm.transform.affine_inverse()*(handle.transform*handle.mesh.get_aabb().get_center())):
+            return false
+    return true
+
 # V19: shared cache across factions, unique pixel data for each role.
 func check_v19_surfaces() -> void:
     for kind in ["fabric","rubber","armor"]:
@@ -868,6 +927,12 @@ func _run() -> void:
                                 var digit: MeshInstance3D=model.find_child("V2_DedoGuante_%d_%d"%[side,finger],true,false) as MeshInstance3D
                                 check(digit!=null and digit.get_parent()==palm.get_parent() and closed_solid(digit.mesh),
                                     "four curved glove fingers with shared grip holder")
+                                check(v49_digit_root_inside(palm,digit),"V49 actual digit root enters solid palm "+role+" "+str(side)+" "+str(finger))
+                                if digit!=null and finger==0:
+                                    var v49_original: Vector3=digit.position
+                                    digit.position.x+=0.5
+                                    check(not v49_digit_root_inside(palm,digit),"V49 rejects detached finger negative control")
+                                    digit.position=v49_original
                         else:
                             check(thumb==null and elbow==null and cuff==null,"no new detail draw nodes on Android LOD8")
                             var badge: Node3D=model.find_child("V3_IdentidadRodillaMapa"+suffix,true,false) as Node3D
@@ -976,6 +1041,19 @@ func _run() -> void:
                     Models.restore_model_pose(role,model)
                     check(family_grip_contact(model,-1) and family_grip_contact(model,1),
                         "restore retains physical grips")
+                    # Repeated service transitions in both directions, including
+                    # just outside and inside the actual activation boundaries.
+                    if role in ["infantry_logistic","infantry_medic"]:
+                        for v50_action in ["work","repair","aim","work"]:
+                            for v50_phase in [0.0,0.039,0.041,0.5,0.959,0.961,1.0,0.5,0.0]:
+                                check(Models.pose_model(role,model,v50_action,v50_phase),"V50 transition pose")
+                                var v50_active: bool=v50_action in ["work","repair"] and v50_phase>0.04 and v50_phase<0.96
+                                var v50_service: Node3D=model.find_child(Finish.SERVICE_RIG,true,false) as Node3D
+                                check(v50_service!=null and v50_service.visible==v50_active and bool(model.get_meta(Finish.SERVICE_FLAG,false))==v50_active,"V50 service boundary")
+                                for v50_side in [-1,1]:
+                                    check(v50_hand_holder(model,v50_side,v50_active) and family_grip_contact(model,v50_side),"V50 animated hand/tool contact "+role)
+                        Models.restore_model_pose(role,model)
+                        check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V50 restore weapon holders")
                     check(Models.pose_model(role,model,"move",0.5),"V21 exact mid-stride sample")
                     for side in [-1,1]:
                         var hip: Node3D=model.find_child("PiernaRig_%d"%side,true,false) as Node3D
