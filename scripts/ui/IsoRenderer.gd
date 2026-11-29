@@ -10,6 +10,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const WeatherPainter = preload("res://scripts/ui/WeatherPainter.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -68,7 +69,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
         return
     var hh: float = hw * 0.5
     var font: Font = ThemeDB.fallback_font
-    var fog: bool = Visibility.enabled(state)
+    var fog: bool = ReviewVisibility.fog_active(state)
     var visible: Dictionary = Visibility.visible_cells(state, 0) if fog else {}
     var explored: Dictionary = Visibility.explored_cells(state, 0) if fog else {}
     var detail: int = VisualBudget.detail_level(hw,battery_saver)
