@@ -121,6 +121,44 @@ func v49_digit_root_inside(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
         return false
     return v49_inside_palm(palm,palm.transform.affine_inverse()*(digit.transform*(sum/float(count))))
 
+# V53 verifies the entire root cap, including a minimum 0.007-unit
+# inward horizontal margin. No AABB-only acceptance of the palm surface.
+func v53_root_cap_margin(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
+    if palm==null or digit==null or digit.mesh==null or digit.get_parent()!=palm.get_parent():
+        return false
+    var top: float=digit.mesh.get_aabb().end.y
+    var seen: Dictionary={}
+    for vertex in digit.mesh.get_faces():
+        if absf(vertex.y-top)>0.00001:
+            continue
+        var key: String=_vkey(vertex)
+        if seen.has(key):
+            continue
+        seen[key]=true
+        var point: Vector3=palm.transform.affine_inverse()*(digit.transform*vertex)
+        for offset in [-0.007,0.0,0.007]:
+            if not v49_inside_palm(palm,point+Vector3.RIGHT*float(offset)):
+                return false
+    return seen.size()==11
+
+# V54: demonstrate actual shared volume between the closed palm and
+# existing box-shaped equipment, not just a hand rig's local coordinates.
+func v54_prop_contact(model: Node3D, side: int, active: bool) -> bool:
+    var palm: MeshInstance3D=model.find_child("V2_PalmaGuante_%d"%side,true,false) as MeshInstance3D
+    var name: String="V6_ServiceHandle" if active and side>0 else ("V2_Empunadura" if side>0 else "V2_GuardamanosFusil")
+    var prop: MeshInstance3D=model.find_child(name,true,false) as MeshInstance3D
+    if palm==null or prop==null or not prop.mesh is BoxMesh or prop.get_parent()!=palm.get_parent():
+        return false
+    var size: Vector3=(prop.mesh as BoxMesh).size
+    var relative: Transform3D=palm.transform.affine_inverse()*prop.transform
+    for x in [-0.375,0.0,0.375]:
+        for y in [-0.49,-0.25,0.0,0.25,0.49]:
+            for z in [-0.375,0.0,0.375]:
+                var sample: Vector3=relative*(size*Vector3(float(x),float(y),float(z)))
+                if v49_inside_palm(palm,sample):
+                    return true
+    return false
+
 # V50: verify each digit stays on its intended holder across service
 # entry/exit. The actual physical handle center must sit inside the palm.
 func v50_hand_holder(model: Node3D, side: int, active: bool) -> bool:
@@ -928,6 +966,7 @@ func _run() -> void:
                                 check(digit!=null and digit.get_parent()==palm.get_parent() and closed_solid(digit.mesh),
                                     "four curved glove fingers with shared grip holder")
                                 check(v49_digit_root_inside(palm,digit),"V49 actual digit root enters solid palm "+role+" "+str(side)+" "+str(finger))
+                                check(digit!=null and bool(digit.get_meta(Finish.GLOVE_ROOT_V53,false)) and v53_root_cap_margin(palm,digit),"V53 complete closed cap embedded with margin "+role)
                                 if digit!=null and finger==0:
                                     var v49_original: Vector3=digit.position
                                     digit.position.x+=0.5
@@ -1022,6 +1061,8 @@ func _run() -> void:
                         check(toe!=null and not toe.visible,"old detached toe hidden")
                     check(bool(model.get_meta(Finish.FAMILY_GRIPS_V5,false)),
                         "V5 physical hand contacts installed")
+                    check(bool(model.get_meta(Finish.GLOVE_ROOT_V53,false))==detailed,"V53 only the detailed five-family models")
+                    check(v54_prop_contact(model,-1,false) and v54_prop_contact(model,1,false),"V54 actual palm intersects both weapon grips")
                     for action in ["idle","move","aim","attack","capture","work"]:
                         for phase in [0.0,0.27,0.5,0.91]:
                             check(Models.pose_model(role,model,action,phase),
@@ -1062,6 +1103,8 @@ func _run() -> void:
                                 check(v50_service!=null and v50_service.visible==v50_active and bool(model.get_meta(Finish.SERVICE_FLAG,false))==v50_active,"V50 service boundary")
                                 for v50_side in [-1,1]:
                                     check(v50_hand_holder(model,v50_side,v50_active) and family_grip_contact(model,v50_side),"V50 animated hand/tool contact "+role)
+                                    if v50_phase==0.5 or v50_phase==0.0:
+                                        check(v54_prop_contact(model,v50_side,v50_active),"V54 physical weapon/service contact across poses")
                         Models.restore_model_pose(role,model)
                         check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V50 restore weapon holders")
                         for v51_index in range(v51_nodes.size()):
