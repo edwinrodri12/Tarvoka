@@ -268,9 +268,8 @@ static func _crown_livery()->ImageTexture:
     _decorative_crown_texture=ImageTexture.create_from_image(image)
     return _decorative_crown_texture
 
-# Two closed decorative crest strips in one draw instance. These are
-# purely ornamental, with no function, animation or separate game state.
-# Both share the original sculpt and stay embedded in the existing crown.
+# V37: six closed decorative reliefs batched in one existing hero instance.
+# Pure ornamental motifs, not equipment or functional features.
 static func _crest_reliefs(sculpt:ArrayMesh)->ArrayMesh:
     var surface:=SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -278,7 +277,36 @@ static func _crest_reliefs(sculpt:ArrayMesh)->ArrayMesh:
         var transform:=Transform3D(Basis.IDENTITY.scaled(Vector3(0.060,0.032,0.245)),
             Vector3(side*0.175,1.205,-0.085))
         surface.append_from(sculpt,0,transform)
+        # Short terminal motifs, separated from the long crest strip.
+        for ornament in [Vector4(0.15,-0.25,0.035,0.050),Vector4(0.19,0.075,0.035,0.040)]:
+            var relief:=Transform3D(Basis.IDENTITY.scaled(Vector3(ornament.z,0.026,ornament.w)),
+                Vector3(side*ornament.x,1.205,ornament.y))
+            surface.append_from(sculpt,0,relief)
     return surface.commit()
+
+# V37: authored decorative cloud sculpture, using the original sphere
+# inventory. Static vertex color and soft radial normals; no simulation.
+static func _plume_mesh(hero:bool)->ArrayMesh:
+    var primitive:=SphereMesh.new()
+    primitive.radius=0.5
+    primitive.height=1.0
+    primitive.radial_segments=16 if hero else 10
+    primitive.rings=8 if hero else 4
+    var arrays:Array=primitive.get_mesh_arrays()
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var colors:=PackedColorArray()
+    for i in range(vertices.size()):
+        var direction:Vector3=vertices[i].normalized()
+        var lobe:float=sin(6.0*direction.x+2.0*direction.y)*cos(5.0*direction.z-1.5*direction.y)
+        var secondary:float=sin(4.0*direction.y+3.0*direction.z)
+        vertices[i]*=1.0+0.11*lobe+0.05*secondary
+        var tone:float=clampf(0.84+0.09*direction.y+0.07*lobe,0.66,1.0)
+        colors.append(Color(tone,tone,tone,1.0))
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    arrays[Mesh.ARRAY_COLOR]=colors
+    var mesh:=ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return mesh
 
 static func _guard_finish(primitive:TorusMesh,faction:Color)->ArrayMesh:
     # Color is baked into existing visual geometry; no decal or alpha.
@@ -289,7 +317,9 @@ static func _guard_finish(primitive:TorusMesh,faction:Color)->ArrayMesh:
         # Broad ornamental color segments and a neutral lower band.
         # Preserve closed geometry and the authored silhouette.
         var phase:float=atan2(vertex.z,vertex.x)
-        var blocks:float=smoothstep(0.18,0.36,absf(sin(phase*4.0)))
+        # V32: two broad opposing printed color fields, rather than small
+        # alternating patches. This changes only baked decorative pigment.
+        var blocks:float=smoothstep(-0.25,0.25,cos(phase*2.0))
         var upper:float=smoothstep(-0.015,0.06,vertex.y)
         # V23: neutral satin visual base with a clearly colored
         # ornamental upper field; no change to geometry or silhouette.
@@ -342,14 +372,17 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     crown_livery.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     var crown_mesh:=_shell_finish(sculpt,Color.WHITE,Color("#a0adb5"))
     # V6: a restrained blue-gray decorative face with opaque tonal finish.
-    var glass:=_mat(Color.WHITE,0.10,0.46)
+    # V36: distinctly satin opaque decorative face, framed by matte ink.
+    var glass:=_mat(Color.WHITE,0.10,0.58)
+    glass.metallic_specular=0.28
     glass.vertex_color_use_as_albedo=true
     glass.vertex_color_is_srgb=true
-    var face_mesh:=_shell_finish(sculpt,Color("#4a8295"),Color("#264a5b"))
-    var dark_trim:=_mat(Color.WHITE,0.10,0.76)
+    var face_mesh:=_shell_finish(sculpt,Color("#72939f"),Color("#304953"))
+    var dark_trim:=_mat(Color.WHITE,0.10,0.92)
+    dark_trim.metallic_specular=0.12
     dark_trim.vertex_color_use_as_albedo=true
     dark_trim.vertex_color_is_srgb=true
-    var trim_mesh:=_shell_finish(sculpt,Color("#455761"),Color("#263740"))
+    var trim_mesh:=_shell_finish(sculpt,Color("#3b4851"),Color("#202c33"))
     var shell_mesh:=_shell_finish(sculpt,Color("#6a7c87"),Color("#394650"))
     # V18: distinguish the closed lower ornamental shell from the upper paint.
     var underside_mesh:=_shell_finish(sculpt,Color("#687b86"),Color("#53616a"))
@@ -434,21 +467,22 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     body.add_child(effects)
     # V12: overlapping, soft-shaded decorative volumes rather than
     # isolated balls. The effect remains opaque and shares one mesh.
-    var puff_mesh:=SphereMesh.new()
-    puff_mesh.radius=0.5
-    puff_mesh.height=1.0
-    puff_mesh.radial_segments=16 if hero else 10
-    puff_mesh.rings=8 if hero else 4
+    var puff_mesh:=_plume_mesh(hero)
     # V16: an asymmetrical, layered decorative plume. Keep the same
     # shared opaque mesh and triangle budget; no physical simulation.
+    # V34: closer overlapping, flattened ornamental smoke volumes read as
+    # a continuous stylized cloud instead of three isolated round beads.
     var plume_positions:Array[Vector3]=[Vector3(0.08,1.27,0.12),
-        Vector3(0.015,1.36,0.13),Vector3(-0.065,1.45,0.095)]
-    var plume_sizes:Array[Vector3]=[Vector3(0.20,0.17,0.19),
-        Vector3(0.28,0.23,0.24),Vector3(0.34,0.24,0.29)]
+        Vector3(0.035,1.335,0.13),Vector3(-0.035,1.39,0.10)]
+    var plume_sizes:Array[Vector3]=[Vector3(0.20,0.18,0.19),
+        Vector3(0.29,0.23,0.25),Vector3(0.36,0.25,0.31)]
     var plume_tilts:Array[float]=[-12.0,17.0,-24.0]
     for i in range(3):
-        var shade:Color=Color("#394349").lerp(Color("#788188"),float(i)/2.0)
+        # V33: restrained charcoal-to-ash palette for the existing opaque plume.
+        var shade:Color=Color("#30383d").lerp(Color("#545e64"),float(i)/2.0)
         var smoke:=_mat(shade,0.0,1.0)
+        smoke.vertex_color_use_as_albedo=true
+        smoke.vertex_color_is_srgb=true
         var puff:=_part(effects,"A02_V8_Smoke_"+str(i),puff_mesh,
             plume_positions[i],plume_sizes[i],smoke)
         puff.rotation_degrees.z=plume_tilts[i]
@@ -466,6 +500,12 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     root.set_meta("tarvoka_a02_v29_ring_pigment_finish",true)
     root.set_meta("tarvoka_a02_v30_neutral_coherence",true)
     root.set_meta("tarvoka_a02_v31_graphic_contrast",true)
+    root.set_meta("tarvoka_a02_v32_clean_fields",true)
+    root.set_meta("tarvoka_a02_v33_damage_palette",true)
+    root.set_meta("tarvoka_a02_v34_plume_art",true)
+    root.set_meta("tarvoka_a02_v35_wreck_transition",true)
+    root.set_meta("tarvoka_a02_v36_face_finish",true)
+    root.set_meta("tarvoka_a02_v37_closure_art",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)
@@ -517,14 +557,15 @@ static func set_stage(root:Node3D,value:int)->bool:
             # Different ornamental color families weather at different rates,
             # while the official faction crown remains readable at D1-D3.
             var decorative:bool=str(part.name).begins_with("A02_V5_") or part.name==PAINT
-            var amount:float=[0.0,0.13,0.30,0.55,0.85][value]
+            # V33: distinct visual stages, without modifying game damage.
+            var amount:float=[0.0,0.20,0.38,0.64,0.88][value]
             if decorative and value<4:
-                amount*=0.70
+                amount*=0.82
             var key:String=str(original.get_instance_id())+":"+str(decorative)
             if not cache.has(key):
                 var tint:=original.duplicate() as StandardMaterial3D
                 tint.albedo_color=original.albedo_color.lerp(Color("#242a2d"),amount)
-                tint.roughness=lerpf(original.roughness,0.95,float(value)/4.0)
+                tint.roughness=lerpf(original.roughness,0.98,float(value)/4.0)
                 cache[key]=tint
             part.material_override=cache[key]
     var effect:=body.find_child(EFFECT,false,false) as Node3D
@@ -559,9 +600,12 @@ static func pose_wreck(root:Node3D,progress:float)->bool:
     if body==null:
         return false
     var p:float=clampf(progress,0.0,1.0)
+    # V35: authored preview transition only. Same exact start and final pose.
     var ease:float=smoothstep(0.0,1.0,p)
+    var gesture:float=pow(sin(p*PI),2.0)
+    var settle:float=sin(p*TAU)*gesture
     body.position=Vector3(0.0,-0.40*ease,0.0)
-    body.rotation_degrees=Vector3(0.0,0.0,14.0*ease+3.0*sin(p*TAU)*sin(p*PI))
+    body.rotation_degrees=Vector3(-5.0*gesture,0.0,14.0*ease+4.0*settle)
     _effect_pose(body,p)
     return true
 
