@@ -109,13 +109,13 @@ func _ready() -> void:
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
-        visual_biome: String = Winter.TEMPERATE,mixed_config: Dictionary = {},layered_geography: bool = false) -> void:
+        visual_biome: String = Winter.TEMPERATE,mixed_config: Dictionary = {},layered_geography: bool = false) -> bool:
     if not mixed_config.is_empty() and (scenario_id!=Scenarios.GEOGRAPHIC_SCENARIO_ID or not Scenarios.valid_seed(map_seed) or not Rules.supported_size(map_dimensions) or not MixedRegions.valid_config(mixed_config) or mixed_config["primary"]!=visual_biome):
         message = "Configuración multibioma inválida; se conserva la partida."
-        return
+        return false
     if layered_geography and (scenario_id!=Scenarios.GEOGRAPHIC_SCENARIO_ID or not Scenarios.valid_seed(map_seed) or not Rules.supported_size(map_dimensions)):
         message = "Los puentes elevados requieren geografía válida; se conserva la partida."
-        return
+        return false
     var next_specialized: bool = specialized or modern
     var enemy_hp: int = 10 if symmetric else 8
     var enemy_attack: int = 5 if symmetric else 4
@@ -162,7 +162,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         next_state = Session.with_geographic_crossings(next_state)
         if next_state.is_empty() or Codec.encode(next_state).is_empty():
             message = "Mapa sin puentes seguros o configuración incompatible; se conserva la partida."
-            return
+            return false
     # Only replace UI/session after all requested topology checks pass.
     campaign_locked = false
     campaign_markers.clear()
@@ -202,6 +202,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         _play_ai_turn()
     _write_autosave(false)
     queue_redraw()
+    return true
 
 func set_battery_saver(enabled: bool) -> void:
     battery_saver = enabled
