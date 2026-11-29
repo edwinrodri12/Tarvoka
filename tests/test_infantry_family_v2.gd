@@ -1283,6 +1283,19 @@ func _run() -> void:
                     check(smoke!=null and smoke.visible and smoke.multimesh.visible_instance_count>0,
                         "D3 persistent equipment smoke")
                     if smoke!=null:
+                        check(model.has_meta(Finish.SMOKE_V63)==detailed,"V63 detailed-only smoke change")
+                        if detailed:
+                            var v63_lobes: Array[Vector2]=[]
+                            var v63_pool: MultiMesh=smoke.multimesh
+                            for v63_i in range(v63_pool.visible_instance_count):
+                                var v63_tf: Transform3D=v63_pool.get_instance_transform(v63_i)
+                                var v63_color: Color=v63_pool.get_instance_color(v63_i)
+                                v63_lobes.append(Vector2(v63_tf.origin.y,v63_tf.basis.y.length()*0.5))
+                                check(v63_tf.basis.y.length()>v63_tf.basis.x.length() and v63_color.r<0.49 and v63_color.a==1.0,"V63 opaque darker smoke lobe")
+                            v63_lobes.sort_custom(func(a: Vector2,b: Vector2)->bool: return a.x<b.x)
+                            check(v63_lobes.size()==4,"V63 same four detailed smoke instances")
+                            for v63_i in range(1,v63_lobes.size()):
+                                check(v63_lobes[v63_i].x-v63_lobes[v63_i-1].x<v63_lobes[v63_i].y+v63_lobes[v63_i-1].y,"V63 vertically overlapping plume lobes")
                         check(Models.pose_model(role,model,"hit_explosive",0.4) and
                             smoke.multimesh.visible_instance_count==smoke.multimesh.instance_count,
                             "V24 mixed D3 smoke plus explosive effects use fixed capacity")
@@ -1785,12 +1798,18 @@ func _run() -> void:
                             check(Models.pose_model(role,hero,action,0.60),"V22 late effect sample")
                             await save_frame(view,"v22_%s_%s_late"%[role,action])
                             Models.restore_model_pose(role,hero)
-                        for damage in [2,4]:
+                        for damage in [2,3,4]:
                             check(Infantry.set_damage(hero,damage) and Models.pose_model(role,hero,"idle",0.0),
                                 "V7 damage capture")
                             if damage==4:
-                                camera.position=Vector3(3.3,1.6,4.2)
-                                camera.look_at(Vector3(0.85,0.22,0),Vector3.UP)
+                                var v63_head: Node3D=hero.find_child("CabezaRig",true,false) as Node3D
+                                var v63_left: Node3D=hero.find_child("V2_Suela_-1",true,false) as Node3D
+                                var v63_right: Node3D=hero.find_child("V2_Suela_1",true,false) as Node3D
+                                check(v63_head!=null and v63_left!=null and v63_right!=null,"V63 actual wreck framing anchors")
+                                if v63_head!=null and v63_left!=null and v63_right!=null:
+                                    var v63_center: Vector3=(v63_head.global_position+(v63_left.global_position+v63_right.global_position)*0.5)*0.5
+                                    camera.position=v63_center+Vector3(3.3,1.6,4.2)
+                                    camera.look_at(v63_center,Vector3.UP)
                             await save_frame(view,"v7_%s_damage_%d"%[role,damage])
                             camera.position=Vector3(2.5,2.35,4.2)
                             camera.look_at(Vector3(0,1.0,0),Vector3.UP)
@@ -1831,7 +1850,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==276,"276 real 3D comparison / tactical frames")
+    check(rendered==281,"281 real 3D comparison / tactical frames")
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
             "infantry_antitank","infantry_engineer",
@@ -1842,5 +1861,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 276 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 281 true PNG")
         quit(0)

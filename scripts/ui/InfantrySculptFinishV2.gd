@@ -2418,6 +2418,7 @@ static func _service_pose(model: Node3D, kind: String, t: float) -> bool:
 
 const FX_V10 := "V10_InfantryVisualFX"
 const FX_V22 := "tarvoka_infantry_impact_fx_v22"
+const SMOKE_V63 := "tarvoka_infantry_smoke_plume_v63"
 static var _family_fx_shape: SphereMesh
 static var _family_fx_material: StandardMaterial3D
 
@@ -2487,8 +2488,19 @@ static func _family_fx(model: Node3D,kind: String,t: float,stage: int) -> void:
             var at: Vector3=origin+Vector3(-0.08-0.12*p+0.065*sin(i*2.4),
                 0.20+0.70*p,0.06*cos(i*2.4))
             var size: float=0.11+0.18*p
-            pool.set_instance_transform(used,Transform3D(Basis.from_scale(Vector3(size,size*1.22,size)),at))
-            pool.set_instance_color(used,Color("#52595a").lerp(Color("#a0a19b"),p))
+            var dims:=Vector3(size,size*1.22,size)
+            var shade: Color=Color("#52595a").lerp(Color("#a0a19b"),p)
+            if bool(model.get_meta("tarvoka_infantry_v2_hero",false)):
+                # V63: overlapping darker lobes rather than isolated
+                # bright bubbles. Same four instances and opaque batch.
+                at=origin+Vector3(-0.04-0.13*p+0.025*sin(p*TAU),
+                    0.12+0.53*p,0.035*cos(p*TAU))
+                size=0.19+0.19*p
+                dims=Vector3(size*1.08,size*1.35,size*0.94)
+                shade=Color("#383d3d").lerp(Color("#737975"),p)
+                model.set_meta(SMOKE_V63,true)
+            pool.set_instance_transform(used,Transform3D(Basis.from_scale(dims),at))
+            pool.set_instance_color(used,shade)
             used+=1
     if impact or dust:
         var explosive: bool=kind=="hit_explosive"
