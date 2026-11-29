@@ -118,3 +118,7 @@ V25 y V24: 110 PNG verificados, 80 estados iguales, 55/55 límites de máscara i
 ## V27 — profundidad tonal ornamental (candidato aislado)
 
 V26 integrada en 4599b299 tras finalizar las comprobaciones disponibles. V27 incorpora pares de pigmento claro y oscuro en los campos ornamentales exteriores y sus bordes existentes, conservando la inscripción V26 y el atlas compartido de 512×256. Sin geometría, UV, texturas adicionales, animaciones ni cambios de reglas. Se comprueban muestras exactas y contraste de los pares, identidad del Studio y recursos existentes. Pendientes renders nativos comparativos, WebGL y evaluación artística frente al Bastion. No es aprobación artística.
+
+## V28 — campos ornamentales por cara (candidato aislado)
+
+La revisión independiente V26/V27 verificó 110 PNG de 960×680, 80 estados de recursos iguales, 55/55 límites de máscara iguales y delta máximo de cobertura 0.00030. Las ocho facciones siguen distinguibles visualmente; los cambios V27 son muy sutiles frente al Bastion. V28 introduce campos de pigmento opaco más amplios y diferenciados en corona, base, laterales y extremos; conserva la inscripción A02, los cinco campos del atlas, colores oficiales, UV, dimensiones, geometría, animación y reglas. Se conserva la rama V27 para su propia integración. Requiere renders reales y revisión artística; no es aprobación final.
