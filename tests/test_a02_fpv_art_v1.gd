@@ -442,10 +442,14 @@ func _run()->void:
                     for j in range(verts.size()):
                         if is_equal_approx(verts[j].y,0.5):
                             upper_count+=1
-                            check(colors[j].is_equal_approx(expected_upper),"V36 exact upper face pigment")
+                            # ArrayMesh stores vertex color in normalized 8-bit channels.
+                            # Allow at most one quantization step, not a broad color tolerance.
+                            var upper_actual:Color=colors[j]
+                            check(absf(upper_actual.r-expected_upper.r)<=1.0/255.0+0.0001 and absf(upper_actual.g-expected_upper.g)<=1.0/255.0+0.0001 and absf(upper_actual.b-expected_upper.b)<=1.0/255.0+0.0001 and upper_actual.a>=0.999,"V36 quantized upper face pigment "+upper_actual.to_html()+" expected "+expected_upper.to_html())
                         elif is_equal_approx(verts[j].y,-0.5):
                             lower_count+=1
-                            check(colors[j].is_equal_approx(expected_lower),"V36 exact lower face pigment")
+                            var lower_actual:Color=colors[j]
+                            check(absf(lower_actual.r-expected_lower.r)<=1.0/255.0+0.0001 and absf(lower_actual.g-expected_lower.g)<=1.0/255.0+0.0001 and absf(lower_actual.b-expected_lower.b)<=1.0/255.0+0.0001 and lower_actual.a>=0.999,"V36 quantized lower face pigment "+lower_actual.to_html()+" expected "+expected_lower.to_html())
                     check(upper_count>0 and lower_count>0,"V36 both pigment endpoints sampled")
                     if finish!=null:
                         check(is_equal_approx(finish.roughness,0.58 if is_face else 0.92),"V36 differentiated satin and matte roughness")
