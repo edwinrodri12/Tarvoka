@@ -1486,7 +1486,7 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                     mat.vertex_color_use_as_albedo = true
                     mat.emission = Color("#F66A24")
                     mat.emission_energy_multiplier = 0.38
-            if detail and (label in ["CascoNaval","Cubierta","Helipuerto","CarcasaInferior","Puente","TechoPuente","CarcasaMastil","CarcasaTorreta","RegistroProa","TapaBiselada"] or label.begins_with("RegistroPopa") or label.begins_with("TapaModulo_") or label.begins_with("RegistroServicio_") or label.begins_with("PuertaServicio_") or label=="PuertaPosterior" or label in ["CarcasaVisual","SoporteInferior","PalaVisual","TimonVisual"]):
+            if detail and (label in ["CascoNaval","Cubierta","Helipuerto","CarcasaInferior","Puente","TechoPuente","CarcasaMastil","CarcasaTorreta","RegistroProa","TapaBiselada"] or label.begins_with("RegistroPopa") or label.begins_with("TapaModulo_") or label.begins_with("RegistroServicio_") or label.begins_with("TapaServicioCubierta_") or label.begins_with("PuertaServicio_") or label=="PuertaPosterior" or label in ["CarcasaVisual","SoporteInferior","PalaVisual","TimonVisual"]):
                 mat.albedo_texture = _destroyer_grain()
                 mat.uv1_triplanar = true
                 mat.uv1_triplanar_sharpness = 4.0
@@ -1685,9 +1685,14 @@ static func _destroyer_deck_equipment(root: Node3D, art_level: int) -> void:
         _box(root,"CajaServicioCubierta_%d" % side,
             Vector3(sign*0.45,0.879,-0.48),
             Vector3(0.15,0.16,0.31),STEEL)
-        var service_panel: MeshInstance3D = _box(root,"TapaServicioCubierta_%d" % side,
-            Vector3(sign*0.45,0.97,-0.48),
-            Vector3(0.17,0.04,0.32),ARMOR)
+        var service_panel: MeshInstance3D
+        if detail:
+            service_panel = _destroyer_insert(root,"TapaServicioCubierta_%d" % side,
+                Vector3(sign*0.45,0.97,-0.48),Vector3(0.17,0.04,0.32),ARMOR)
+            service_panel.set_meta("destroyer_cover_sculpt_v128",true)
+        else:
+            service_panel = _box(root,"TapaServicioCubierta_%d" % side,
+                Vector3(sign*0.45,0.97,-0.48),Vector3(0.17,0.04,0.32),ARMOR)
         service_panel.set_meta(TANK_PAINT_META,"accent")
 
 # Fictional navigation silhouette: rigid closed meshes, independent
@@ -1887,8 +1892,13 @@ static func _destroyer_trim(root: Node3D, art_level: int) -> void:
             var z: float = -0.77+float(i)*0.28
             # The service cover must penetrate the closed deck slightly.
             # The previous lower face was at y=0.806, above the deck's 0.802.
-            _box(trim,"RegistroServicio_%d_%d" % [side,i],
-                Vector3(sign*0.55,0.811,z),Vector3(0.105,0.032,0.11),STEEL)
+            if art_level>=13:
+                var service_cover: MeshInstance3D = _destroyer_insert(trim,"RegistroServicio_%d_%d" % [side,i],
+                    Vector3(sign*0.55,0.811,z),Vector3(0.105,0.032,0.11),STEEL)
+                service_cover.set_meta("destroyer_cover_sculpt_v128",true)
+            else:
+                _box(trim,"RegistroServicio_%d_%d" % [side,i],
+                    Vector3(sign*0.55,0.811,z),Vector3(0.105,0.032,0.11),STEEL)
         if art_level >= 13:
             for i in range(3):
                 var z: float = 0.15+float(i)*0.22
@@ -1966,7 +1976,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.27")
+    root.set_meta("destroyer_art_revision","1.28")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
