@@ -1581,6 +1581,10 @@ static func _relief_height(kind: String,x: int,y: int,role: String) -> float:
             var tread: float=cos((warp*0.0+2.0)*u+0.85*cos(2.0*v))
             var blocks: float=smoothstep(-0.15,0.38,tread)*smoothstep(-0.32,0.28,cos(3.0*v+0.4*cos(2.0*u)))
             return 0.48*blocks+0.06*cos(weft*v)+0.025*grain
+        "equipment_armor_v59":
+            return 0.055*cos(finish*u+3.0*v)+0.035*sin(5.0*u-9.0*v)+0.025*grain
+        "equipment_rubber_v59":
+            return 0.11*cos(warp*u)*cos(weft*v)+0.045*cos(2.0*u+3.0*v)+0.025*grain
         "helmet_v43":
             # Fine painted coating, shallow woven composite structure.
             return 0.085*cos(finish*u+3.0*v)*cos(5.0*u-finish*v)+0.035*grain+0.045*cos(2.0*u-2.0*v)
@@ -1628,6 +1632,8 @@ static func _family_texture(kind: String,role: String) -> ImageTexture:
                 tone=0.68+0.45*h
             elif kind=="helmet_v43":
                 tone=0.94+0.24*h
+            elif kind=="equipment_armor_v59" or kind=="equipment_rubber_v59":
+                tone=0.91+0.34*h
             tone=clampf(tone,0.0,1.0)
             img.set_pixel(x,y,Color(tone,tone,tone,1.0))
     img.generate_mipmaps()
@@ -1664,6 +1670,48 @@ static func _finish_kind(label: String) -> String:
         return "armor"
     return ""
 
+# V59: separate visual finishes on held equipment. No geometry, grip,
+# firing, projectile, or tactical changes. LOD8 retains the original.
+const EQUIPMENT_FINISH_V59 := "tarvoka_infantry_equipment_finish_v59"
+const EQUIPMENT_KIND_V59 := {
+    "ReceptorFusil":"armor",
+    "CargadorFusil":"armor",
+    "CanonFusil":"armor",
+    "V2_RielSuperior":"armor",
+    "CulataFusil":"rubber",
+    "V2_GuardamanosFusil":"rubber",
+    "V2_Empunadura":"rubber"
+}
+
+static func _equipment_surface_v59(label: String)->String:
+    if EQUIPMENT_KIND_V59.has(label):
+        return "equipment_"+str(EQUIPMENT_KIND_V59[label])+"_v59"
+    return ""
+
+# V60: replace the existing oversized square-edged waist plate with a
+# closed contoured plate in its own local frame; same size and material.
+const BELT_FINISH_V60 := "tarvoka_infantry_belt_finish_v60"
+
+static func _refine_belt_v60(model: Node3D,hero: bool)->bool:
+    if not hero:
+        return true
+    var belt: MeshInstance3D=_find(model,"FaccionCinturon") as MeshInstance3D
+    if belt==null or not belt.mesh is BoxMesh:
+        return false
+    var old: AABB=belt.mesh.get_aabb()
+    var r: Vector3=old.size*0.5
+    if not old.get_center().is_zero_approx():
+        return false
+    # Broad central section with smaller end caps, smooth closed sides.
+    belt.mesh=_organic_mesh([
+        Vector3(r.x*0.78,-r.y,r.z*0.62),
+        Vector3(r.x*0.97,-r.y*0.70,r.z*0.94),
+        Vector3(r.x,0.0,r.z),
+        Vector3(r.x*0.97,r.y*0.70,r.z*0.94),
+        Vector3(r.x*0.78,r.y,r.z*0.62)],16,PackedFloat32Array(),0.48)
+    belt.set_meta(BELT_FINISH_V60,old)
+    return true
+
 static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
     if not bool(model.get_meta(FAMILY_ANATOMY_V5,false)):
         return true
@@ -1672,6 +1720,9 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
     for item in model.find_children("*","MeshInstance3D",true,false):
         var part: MeshInstance3D=item as MeshInstance3D
         var kind: String=_finish_kind(str(part.name))
+        var equipment_surface: String=_equipment_surface_v59(str(part.name)) if hero else ""
+        if not equipment_surface.is_empty():
+            kind=str(EQUIPMENT_KIND_V59[str(part.name)])
         if str(part.name).begins_with("V2_CostillaArmadura") and not part.has_meta("tarvoka_v26_rib_bounds"):
             continue
         if str(part.name)=="V2_CierreMochila" and not part.has_meta("tarvoka_v30_original_bounds"):
@@ -1681,7 +1732,7 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
         var src: StandardMaterial3D=part.material_override as StandardMaterial3D
         if src==null:
             return false
-        var surface_kind: String=_surface_kind_v43(str(part.name),kind,hero)
+        var surface_kind: String=equipment_surface if not equipment_surface.is_empty() else _surface_kind_v43(str(part.name),kind,hero)
         var key: String=str(src.get_instance_id())+":"+kind+":"+surface_kind
         if not cache.has(key):
             var clean: StandardMaterial3D=src.duplicate() as StandardMaterial3D
@@ -1722,6 +1773,13 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
                     clean.metallic=pbr.y
                     clean.metallic_specular=pbr.z
                     clean.normal_scale=pbr.w
+                if not equipment_surface.is_empty():
+                    # Muted microstructure and distinct coated-metal/polymer response.
+                    clean.roughness=0.74 if kind=="armor" else 0.91
+                    clean.metallic=0.26 if kind=="armor" else 0.0
+                    clean.metallic_specular=0.28 if kind=="armor" else 0.19
+                    clean.normal_scale=0.17 if kind=="armor" else 0.26
+                    clean.uv1_scale=Vector3.ONE*7.0
                 if surface_kind=="sole_v43":
                     clean.uv1_scale=Vector3.ONE*3.0
                     clean.normal_scale=0.65
@@ -1754,6 +1812,8 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
         part.material_override=palette[0]
         part.set_meta(CLEAN_MAT,palette[0])
         part.set_meta(STAGE_MATS,palette)
+        if not equipment_surface.is_empty():
+            part.set_meta(EQUIPMENT_FINISH_V59,equipment_surface)
     # Reuse the existing four damage meshes and seat them on the new
     # armor front. No added effects or permanent changes to the model.
     var chest: MeshInstance3D=_find(model,"V2_CorazaPectoralHermetica") as MeshInstance3D
@@ -2285,7 +2345,7 @@ static func apply(model: Node3D, faction_paint: Color, hero: bool) -> bool:
         _plate(upper,"V2_FaccionHerramientas",Vector3(-0.34,-0.13,0.51),
             0.20,0.095,0.026,faction)
     if role in FAMILY_ANATOMY_ROLES:
-        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _refine_helmet_front_v46(model,hero) or not _refine_nape_v47(model,hero) or not _finish_family_materials(model,hero):
+        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _refine_helmet_front_v46(model,hero) or not _refine_nape_v47(model,hero) or not _refine_belt_v60(model,hero) or not _finish_family_materials(model,hero):
             return false
     model.set_meta(FLAG,true)
     model.set_meta("tarvoka_infantry_v2_hero",hero)
