@@ -301,7 +301,7 @@ func _run() -> void:
                 check(bridge_material.albedo_texture!=null and bridge_material.roughness_texture!=null,"Bridge panel finish retained")
                 check(bridge_skin.get_meta("destroyer_finish_family","")=="enamel","Secondary pigment uses naval enamel")
             else:
-                check(not bridge_skin.has_meta("tank_paint_zone"),"Tactical bridge has no added livery zone")
+                check(not bridge_skin.has_meta("tarvoka_paint_zone"),"Tactical bridge has no added livery zone")
 
             var hull: MeshInstance3D = model.get_node_or_null("CascoNaval") as MeshInstance3D
             if hull != null:
