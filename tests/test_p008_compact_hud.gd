@@ -1,0 +1,72 @@
+extends SceneTree
+
+const HUD = preload("res://scripts/ui/ImmersiveBattleHud.gd")
+const Board = preload("res://scripts/ui/TouchBoard.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _run() -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var board = Board.new()
+    board.autosave_enabled = false
+    root.add_child(board)
+    var hud = HUD.new()
+    host.add_child(hud)
+    hud.attach_board(board)
+    hud.show()
+    var human: Dictionary = board.state.duplicate(true)
+    var enemy: Dictionary = Session.end_turn(human)
+    assert(enemy.get("valid",false))
+    # A real enemy phase must give an explicit cue independent of color.
+    board.state = enemy["state"]
+    hud.refresh_from_board()
+    assert(hud.turn_label.text == "TURNO DEL RIVAL")
+    assert(hud.idle_label.text.contains("rival"))
+    assert(hud.end_turn_button.disabled)
+    assert(hud.end_turn_button.tooltip_text.contains("rival"))
+    board.state = human
+    hud.refresh_from_board()
+    assert(hud.turn_label.text == "TU TURNO")
+    assert(not hud.end_turn_button.disabled)
+
+    for viewport in [Vector2(568,320),Vector2(640,360),Vector2(780,360),Vector2(915,412),Vector2(1280,720),Vector2(1600,900)]:
+        host.size = viewport
+        hud.size = viewport
+        board.state = enemy["state"]
+        hud.refresh_from_board()
+        hud.reflow_for_size(viewport)
+        # Force the two optional panels visible solely to stress the geometry.
+        # This must not execute a supply order or change battle data.
+        hud.unit_panel.show()
+        hud.supply_button.show()
+        hud.order_panel.show()
+        await process_frame
+        await process_frame
+        assert(hud.turn_label.size.x > 0.0)
+        var text_width: float = hud.turn_label.get_theme_font("font").get_string_size(
+            hud.turn_label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,hud.turn_label.get_theme_font_size("font_size")).x
+        assert(hud.turn_label.size.x >= text_width)
+        assert(hud.top_bar.get_rect().end.x <= viewport.x)
+        for button in [hud.objective_button,hud.battle_3d_button,hud.menu_button,hud.order_cancel,hud.end_turn_button,hud.supply_button]:
+            assert(button.size.x >= 44 and button.size.y >= 44)
+            assert(Rect2(Vector2.ZERO,viewport).encloses(Rect2(button.global_position-host.global_position,button.size)))
+        for button in hud.camera_buttons.get_children():
+            assert(button.size.x >= 44 and button.size.y >= 44)
+        assert(not hud.unit_panel.get_rect().intersects(hud.supply_button.get_rect()))
+        assert(not hud.end_turn_button.get_rect().intersects(hud.supply_button.get_rect()))
+        assert(not hud.radar_panel.get_rect().intersects(hud.order_panel.get_rect()))
+        assert(not hud.camera_buttons.get_rect().intersects(hud.unit_panel.get_rect()))
+        assert(board.state == enemy["state"])
+        print("PASS HUD viewport %dx%d: turn text, 44px controls and non-overlapping panels" % [viewport.x,viewport.y])
+    board.state = human
+    hud.refresh_from_board()
+    assert(not hud.supply_button.visible and not hud.order_panel.visible)
+    assert(board.state == human)
+    host.queue_free()
+    board.queue_free()
+    await process_frame
+    print("PASS P0-08 compact HUD accessibility geometry")
+    quit(0)
