@@ -641,7 +641,25 @@ func _run() -> void:
                         if v43_hero:
                             var v60_before: AABB=v60_belt.get_meta(Finish.BELT_FINISH_V60,AABB())
                             var v60_after: AABB=v60_belt.mesh.get_aabb()
-                            check(closed_solid(v60_belt.mesh) and v60_before.size.is_equal_approx(v60_after.size) and v60_before.get_center().is_equal_approx(v60_after.get_center()) and v60_belt.mesh.get_faces().size()==480,"V60 closed 160-triangle plate with original dimensions")
+                            check(closed_solid(v60_belt.mesh) and Vector2(v60_before.size.x,v60_before.size.y).is_equal_approx(Vector2(v60_after.size.x,v60_after.size.y)) and v60_belt.mesh.get_faces().size()==480,"V61 closed 160-triangle plate with original width and height")
+                            var v61_waist: MeshInstance3D=model.find_child("CinturaEquipo",true,false) as MeshInstance3D
+                            check(v61_waist!=null and int(v60_belt.get_meta(Finish.BELT_FIT_V61,0))>16,"V61 actual waist surface sampling")
+                            if v61_waist!=null:
+                                var v61_relative: Transform3D=v61_waist.transform.affine_inverse()*v60_belt.transform
+                                var v61_samples: Dictionary={}
+                                var v61_inner: bool=false
+                                var v61_outer: bool=false
+                                var v61_fit: bool=true
+                                for v61_vertex in v60_belt.mesh.get_faces():
+                                    var v61_point: Vector3=v61_relative*v61_vertex
+                                    var v61_key:=Vector2(v61_point.x,v61_point.y)
+                                    if not v61_samples.has(v61_key):
+                                        v61_samples[v61_key]=Finish.boot_front_surface_v32(v61_waist.mesh,v61_key.x,v61_key.y)
+                                    var v61_offset: float=v61_point.z-float(v61_samples[v61_key])
+                                    v61_fit=v61_fit and is_finite(v61_offset) and v61_offset>=-0.0182 and v61_offset<=0.0082
+                                    v61_inner=v61_inner or v61_offset>0.002
+                                    v61_outer=v61_outer or v61_offset< -0.002
+                                check(v61_fit and v61_inner and v61_outer,"V61 plate conforms and penetrates waist rather than floating")
                         else:
                             check(v60_belt.mesh is BoxMesh,"V60 tactical belt remains original")
                     var v38_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
@@ -1720,6 +1738,15 @@ func _run() -> void:
                                 camera.look_at(v57_center,Vector3.UP)
                                 await save_frame(view,"v57_%s_%s_wrist_%d"%[role,v57_action,v57_side])
                             Models.restore_model_pose(role,hero)
+                        # V61 dedicated oblique waist inspection.
+                        var v61_belt_node: Node3D=hero.find_child("FaccionCinturon",true,false) as Node3D
+                        check(v61_belt_node!=null,"V61 actual waist plate capture")
+                        if v61_belt_node!=null:
+                            var v61_center: Vector3=v61_belt_node.global_position
+                            camera.size=0.68
+                            camera.position=v61_center+hero.global_transform.basis*Vector3(0.95,0.1,-1.4)
+                            camera.look_at(v61_center,Vector3.UP)
+                            await save_frame(view,"v61_%s_belt"%role)
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -1785,7 +1812,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==271,"271 real 3D comparison / tactical frames")
+    check(rendered==276,"276 real 3D comparison / tactical frames")
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
             "infantry_antitank","infantry_engineer",
@@ -1796,5 +1823,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 271 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 276 true PNG")
         quit(0)

@@ -1691,6 +1691,7 @@ static func _equipment_surface_v59(label: String)->String:
 # V60: replace the existing oversized square-edged waist plate with a
 # closed contoured plate in its own local frame; same size and material.
 const BELT_FINISH_V60 := "tarvoka_infantry_belt_finish_v60"
+const BELT_FIT_V61 := "tarvoka_infantry_belt_fit_v61"
 
 static func _refine_belt_v60(model: Node3D,hero: bool)->bool:
     if not hero:
@@ -1703,13 +1704,37 @@ static func _refine_belt_v60(model: Node3D,hero: bool)->bool:
     if not old.get_center().is_zero_approx():
         return false
     # Broad central section with smaller end caps, smooth closed sides.
-    belt.mesh=_organic_mesh([
+    var source: ArrayMesh=_organic_mesh([
         Vector3(r.x*0.78,-r.y,r.z*0.62),
         Vector3(r.x*0.97,-r.y*0.70,r.z*0.94),
         Vector3(r.x,0.0,r.z),
         Vector3(r.x*0.97,r.y*0.70,r.z*0.94),
         Vector3(r.x*0.78,r.y,r.z*0.62)],16,PackedFloat32Array(),0.48)
+    # Fit each closed plate vertex to the real waist surface in the
+    # common parent frame. Keep the original node anchor and width.
+    var waist: MeshInstance3D=_find(model,"CinturaEquipo") as MeshInstance3D
+    if waist==null or waist.get_parent()!=belt.get_parent():
+        return false
+    var relative: Transform3D=waist.transform.affine_inverse()*belt.transform
+    var inverse: Transform3D=relative.affine_inverse()
+    var raw: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in raw:
+        var q: Vector3=relative*point
+        var key:=Vector2(q.x,q.y)
+        if not samples.has(key):
+            samples[key]=boot_front_surface_v32(waist.mesh,q.x,q.y)
+        var surface: float=samples[key]
+        if not is_finite(surface):
+            return false
+        q.z=surface+point.z*0.75-0.005
+        tool.add_vertex(inverse*q)
+    tool.generate_normals()
+    belt.mesh=tool.commit()
     belt.set_meta(BELT_FINISH_V60,old)
+    belt.set_meta(BELT_FIT_V61,samples.size())
     return true
 
 static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
