@@ -142,6 +142,7 @@ func _run()->void:
             check(bool(model.get_meta("tarvoka_a02_v24_matte_art_finish",false)),"V24 restrained ornamental sheen")
             check(bool(model.get_meta("tarvoka_a02_v25_graphic_hierarchy",false)),"V25 coordinated graphic hierarchy")
             check(bool(model.get_meta("tarvoka_a02_v27_tonal_surface_depth",false)),"V27 layered tonal ornamental depth")
+            check(bool(model.get_meta("tarvoka_a02_v28_ornamental_fields",false)),"V28 face-specific ornamental fields")
             check(bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),"V26 opaque central graphic identity")
             if paint!=null and paint.mesh is ArrayMesh:
                 var paint_data:Array=paint.mesh.surface_get_arrays(0)
@@ -221,6 +222,12 @@ func _run()->void:
                                 var low_ink:Color=image.get_pixel(pair.z,pair.w)
                                 check(high_ink.is_equal_approx(Color("#f0f2f3")) and low_ink.is_equal_approx(Color("#aebbc3")),"V27 exact paired ornamental ink tones")
                                 check(high_ink.get_luminance()>low_ink.get_luminance()+0.20,"V27 ornamental tonal separation")
+                            for point in [Vector2i(16,56),Vector2i(108,56)]:
+                                check(image.get_pixelv(point).is_equal_approx(Color("#8998a2")),"V28 symmetrical crown ink")
+                            for point in [Vector2i(168,45),Vector2i(301,205)]:
+                                check(image.get_pixelv(point).is_equal_approx(Color("#8a9aa5")),"V28 distinct broad ink fields")
+                            for point in [Vector2i(159,196),Vector2i(218,196),Vector2i(291,188),Vector2i(343,188)]:
+                                check(image.get_pixelv(point).is_equal_approx(Color("#84949f")),"V28 distinct end accents")
                     check(painted.albedo_texture==v19_shared_livery,"V19 shared texture across factions and LODs")
                 var paint_normals:PackedVector3Array=paint_data[Mesh.ARRAY_NORMAL]
                 var paint_colors:PackedColorArray=paint_data[Mesh.ARRAY_COLOR]
@@ -607,7 +614,7 @@ func _run()->void:
     var report:=FileAccess.open(out+"/a02-v10-workload.json",FileAccess.WRITE)
     check(report!=null,"V10 resource report created")
     if report!=null:
-        report.store_string(JSON.stringify({"revision":"V27","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
+        report.store_string(JSON.stringify({"revision":"V28","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
         report.close()
     check(Arsenal.profile("fpv")==profile,"no catalogue changes")
     vp.queue_free()
