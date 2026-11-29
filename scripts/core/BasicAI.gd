@@ -214,6 +214,14 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if reinforcement.get("valid", false):
         return reinforcement
 
+    # A blocked, affordable producer can be opened for a real purchase on
+    # the next decision. Keep this experimental and below urgent combat,
+    # supply, capture and already available production.
+    if bool(options.get("clear_production",false)):
+        var clearance: Dictionary = _clear_production_site(state,knowledge,friends)
+        if clearance.get("valid",false):
+            return clearance
+
     # A signal-relay match offers an alternative strategic objective.
     # Prioritize reaching a neutral or opposing relay after immediate combat.
     var objective_action: Dictionary = _advance_relay(state, knowledge, friends, occupied)
@@ -342,6 +350,78 @@ static func _ground_occupied(knowledge: Dictionary, cell: Vector2i) -> bool:
 
 # Economic strategy with only side-owned credits, observed enemies and
 # explored urban locations. Decisions are deterministic and bounded.
+# Only a friendly blocker on the correct production layer may move.
+# A speculative relocation is never committed as a second action.
+static func _clear_production_site(state: Dictionary, knowledge: Dictionary, friends: Array) -> Dictionary:
+    var idle := {"valid":false}
+    if not knowledge.get("economy") is Dictionary or not bool(knowledge["economy"].get("modern",false)):
+        return idle
+    var side: int = int(knowledge.get("faction",-1))
+    if side not in [0,1]:
+        return idle
+    var strategy: Dictionary = SupplyStrategy.assess(knowledge,side)
+    var forbidden: Dictionary = {}
+    for site in knowledge["economy"]["sites"]:
+        forbidden[site["pos"]] = true
+    for relay in knowledge.get("control",{}).get("nodes",[]):
+        forbidden[relay["pos"]] = true
+    var visible: Dictionary = Visibility.visible_cells(state,side) if Visibility.enabled(state) else {}
+    var best: Dictionary = {}
+    var best_score := -999999
+    for candidate in Composition.rank(knowledge,side,strategy):
+        var role: String = candidate["role"]
+        var factory: Vector2i = candidate["factory"]
+        if not SupplyStrategy.can_spend_on_recruitment(state,side,role,Economy.cost(role),strategy):
+            continue
+        if Economy.can_purchase(state,factory,role):
+            continue
+        var probe: Dictionary = Roles.make_unit("PROBE",side,factory,role)
+        if probe.is_empty():
+            continue
+        # A relay guard must not abandon its objective to open production.
+        var guarding := false
+        for relay in knowledge.get("control",{}).get("nodes",[]):
+            if relay["pos"] == factory:
+                guarding = true
+                break
+        if guarding:
+            continue
+        for ally in friends:
+            if not Turns.can_move(ally,side) or ally["pos"] != factory or Domains.layer(ally) != Domains.layer(probe):
+                continue
+            var current: Dictionary = Influence.assess(knowledge,ally,factory)
+            var reachable: Dictionary = _reachable_for(knowledge,ally)
+            for destination in reachable:
+                var cell: Vector2i = destination
+                if cell == factory or forbidden.has(cell) or (Visibility.enabled(state) and not visible.has(cell)):
+                    continue
+                var risk: Dictionary = Influence.assess(knowledge,ally,cell)
+                if risk["combined_lethal"] or int(risk["potential_damage"]) > int(current["potential_damage"]):
+                    continue
+                var score: int = int(candidate["score"])*100 - int(risk["penalty"]) - int(reachable[cell])*10
+                # Prefer advancing toward the opponent rather than shuffling
+                # behind the factory. Side-relative tie ordering is stable.
+                score += (_side_x(cell,side)-_side_x(factory,side))*20
+                if score > best_score or (score == best_score and _prefer_cell(cell,best.get("destination",Vector2i(-1,-1)),side)):
+                    best_score = score
+                    best = {"unit_id":str(ally["id"]),"destination":cell,"factory":factory,"role":role}
+    if best.is_empty():
+        return idle
+    var order: Dictionary = Session.move(state,best["unit_id"],best["destination"])
+    if not order.get("valid",false):
+        return idle
+    # No clairvoyant second action: use the actual legal movement result to
+    # verify the intended producer now accepts the purchase. Do not buy yet.
+    if not Economy.can_purchase(order["state"],best["factory"],best["role"]):
+        return idle
+    order["action"] = "move"
+    order["reason"] = "production_clearance"
+    order["unit_id"] = best["unit_id"]
+    order["destination"] = best["destination"]
+    order["cleared_factory"] = best["factory"]
+    order["planned_role"] = best["role"]
+    return order
+
 static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, enemies: Array, options: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
