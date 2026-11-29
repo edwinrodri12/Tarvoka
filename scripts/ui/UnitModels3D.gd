@@ -1514,6 +1514,10 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                 if family!="enamel":
                     mat.roughness_texture = _destroyer_roughness()
                     mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+            if detail and part.get_meta("destroyer_mast_trim_v132",false):
+                mat.albedo_color = Color("#495864")
+                mat.metallic = 0.22
+                mat.roughness = 0.72
             if detail and label=="CascoNaval":
                 _destroyer_apply_hull_sheet(part,mat)
                 mat.roughness = 0.80
@@ -1640,8 +1644,13 @@ static func _destroyer_bridge(root: Node3D, art_level: int) -> void:
                 Vector3(0.047,0.19,0.15),DARK)
         _box(bridge,"TiradorServicio_%d" % side,Vector3(sign*0.453,1.055,0.56),
             Vector3(0.021,0.055,0.025),METAL)
-    _box(bridge,"ApoyoMastil",Vector3(0,1.55,0.28),
-        Vector3(0.29,0.08,0.29),DARK)
+    if art_level>=13:
+        var mount: MeshInstance3D = _destroyer_insert(bridge,"ApoyoMastil",
+            Vector3(0,1.55,0.28),Vector3(0.29,0.08,0.29),DARK)
+        mount.set_meta("destroyer_mast_trim_v132",true)
+    else:
+        _box(bridge,"ApoyoMastil",Vector3(0,1.55,0.28),
+            Vector3(0.29,0.08,0.29),DARK)
     # Aft-facing inspection and service details, attached to the existing wall.
     _box(bridge,"MarcoPosterior",Vector3(0,1.045,0.702),
         Vector3(0.31,0.21,0.034),DARK)
@@ -1744,9 +1753,19 @@ static func _destroyer_navigation(root: Node3D, art_level: int) -> void:
     var sections: Array = [
         [-0.13,0.125,-0.015,0.22],[-0.075,0.14,-0.015,0.43],
         [0.075,0.14,-0.015,0.43],[0.13,0.125,-0.015,0.22]]
-    _destroyer_shell(mast,"CarcasaMastil",sections,STEEL)
-    _box(mast,"PlataformaSuperior",Vector3(0,0.425,0),
-        Vector3(0.31,0.07,0.29),DARK)
+    if detail:
+        sections = [[-0.13,0.125,-0.015,0.22],[-0.10,0.135,-0.015,0.31],
+                    [-0.075,0.14,-0.015,0.43],[0.075,0.14,-0.015,0.43],
+                    [0.10,0.135,-0.015,0.31],[0.13,0.125,-0.015,0.22]]
+    var mast_skin: MeshInstance3D = _destroyer_shell(mast,"CarcasaMastil",sections,STEEL)
+    if detail:
+        mast_skin.set_meta("destroyer_mast_contour_v132",true)
+        var cap: MeshInstance3D = _destroyer_insert(mast,"PlataformaSuperior",
+            Vector3(0,0.425,0),Vector3(0.31,0.07,0.29),DARK)
+        cap.set_meta("destroyer_mast_trim_v132",true)
+    else:
+        _box(mast,"PlataformaSuperior",Vector3(0,0.425,0),
+            Vector3(0.31,0.07,0.29),DARK)
     _cylinder(mast,"BaseSensor",Vector3(0,0.48,0),
         0.10,0.07,STEEL,Vector3.ZERO,sides)
     var rotor := Node3D.new()
@@ -2023,7 +2042,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.31")
+    root.set_meta("destroyer_art_revision","1.32")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
