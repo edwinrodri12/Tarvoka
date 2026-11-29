@@ -1503,6 +1503,11 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                 _destroyer_apply_deck_sheet(part,mat)
             if detail and label.begins_with("Cristal"):
                 _destroyer_apply_glass_sheet(part,mat)
+            if detail and part.get_meta("destroyer_round_rail_v129",false):
+                family = "hardware"
+                mat.albedo_color = Color("#81929E")
+                mat.metallic = 0.46
+                mat.roughness = 0.48
             if detail and (label.begins_with("MarcoFrontal_") or label.begins_with("MarcoLateral_")):
                 mat.albedo_color = Color("#303C46")
                 mat.roughness = 0.78
@@ -1769,6 +1774,16 @@ static func pose_destroyer_radar(root: Node3D, progress: float) -> bool:
 
 # Aft deck and stylized propulsion silhouettes for the fictional game model.
 # Dimensions below are artistic scene units, not real ship specifications.
+# V1.29: low-segment, capped decorative rails for the inspection model.
+static func _destroyer_round_rail(parent: Node3D, label: String, pos: Vector3,
+        radius: float, length: float, horizontal: bool = false) -> MeshInstance3D:
+    var rail: MeshInstance3D = _cylinder(parent,label,pos,radius,length,STEEL,
+        Vector3(90,0,0) if horizontal else Vector3.ZERO,8)
+    var cylinder: CylinderMesh = rail.mesh as CylinderMesh
+    cylinder.rings = 0
+    rail.set_meta("destroyer_round_rail_v129",true)
+    return rail
+
 static func _destroyer_aft(root: Node3D, art_level: int) -> void:
     var detail: bool = art_level >= 13
     var sides: int = 20 if detail else 10
@@ -1784,7 +1799,7 @@ static func _destroyer_aft(root: Node3D, art_level: int) -> void:
         _box(aft,"MarcaHelipuerto_%d" % side,Vector3(sign*0.15,0.842,1.11),
             Vector3(0.055,0.014,0.36),METAL)
         var aft_accent: MeshInstance3D = _box(aft,"BordeHelipuerto_%d" % side,Vector3(sign*0.41,0.843,1.11),
-            Vector3(0.035,0.020,0.35),ARMOR)
+            Vector3(0.055 if detail else 0.035,0.020,0.35),ARMOR)
         aft_accent.set_meta(TANK_PAINT_META,"accent")
         _box(aft,"BaseAmarre_%d" % side,Vector3(sign*0.32,0.824,1.49),
             Vector3(0.17,0.065,0.13),STEEL)
@@ -1795,10 +1810,10 @@ static func _destroyer_aft(root: Node3D, art_level: int) -> void:
         if detail:
             for i in range(3):
                 var z: float = 0.86 + float(i)*0.16
-                _box(aft,"PostePopa_%d_%d" % [side,i],Vector3(sign*0.49,0.914,z),
-                    Vector3(0.035,0.18,0.035),STEEL)
-            _box(aft,"PasamanosPopa_%d" % side,Vector3(sign*0.49,0.997,1.02),
-                Vector3(0.035,0.035,0.35),STEEL)
+                _destroyer_round_rail(aft,"PostePopa_%d_%d" % [side,i],
+                    Vector3(sign*0.49,0.914,z),0.0175,0.18)
+            _destroyer_round_rail(aft,"PasamanosPopa_%d" % side,
+                Vector3(sign*0.49,0.997,1.02),0.0175,0.35,true)
             for i in range(3):
                 var z: float = 0.86 + float(i)*0.16
                 _cylinder(aft,"BasePostePopa_%d_%d" % [side,i],
@@ -1902,10 +1917,10 @@ static func _destroyer_trim(root: Node3D, art_level: int) -> void:
         if art_level >= 13:
             for i in range(3):
                 var z: float = 0.15+float(i)*0.22
-                _box(trim,"PostePasillo_%d_%d" % [side,i],
-                    Vector3(sign*0.62,0.887,z),Vector3(0.026,0.17,0.026),STEEL)
-            _box(trim,"BarandaPasillo_%d" % side,Vector3(sign*0.62,0.963,0.37),
-                Vector3(0.023,0.027,0.47),STEEL)
+                _destroyer_round_rail(trim,"PostePasillo_%d_%d" % [side,i],
+                    Vector3(sign*0.62,0.887,z),0.013,0.17)
+            _destroyer_round_rail(trim,"BarandaPasillo_%d" % side,
+                Vector3(sign*0.62,0.963,0.37),0.0135,0.47,true)
             for i in range(3):
                 var z: float = 0.15+float(i)*0.22
                 _cylinder(trim,"BasePostePasillo_%d_%d" % [side,i],
@@ -1976,7 +1991,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.28")
+    root.set_meta("destroyer_art_revision","1.29")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)

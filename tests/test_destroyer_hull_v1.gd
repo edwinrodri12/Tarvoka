@@ -329,7 +329,7 @@ func _run() -> void:
             check(model != null, "Destroyer builds")
             if model == null:
                 continue
-            check(model.get_meta("destroyer_art_revision", "") == "1.28", "V1.28 faction and satin finish active")
+            check(model.get_meta("destroyer_art_revision", "") == "1.29", "V1.29 faction and satin finish active")
             for key in ["CascoNaval", "Cubierta", "Superestructura/ZocaloNaval", "Superestructura/CarcasaInferior", "Superestructura/Puente", "Superestructura/TechoPuente", "TorretaNavalPivot/CarcasaTorreta", "TorreMastil/CarcasaMastil", "TorreMastil/RadarPivot/Radar", "ConjuntoPopa/Helipuerto", "ConjuntoPopa/Propulsion_-1/TimonPivot/TimonVisual", "ConjuntoPopa/Propulsion_1/TimonPivot/TimonVisual"]:
                 var part: MeshInstance3D = model.get_node_or_null(key) as MeshInstance3D
                 check(part != null, "Native " + key)
@@ -535,6 +535,34 @@ func _run() -> void:
             check(not wake is MeshInstance3D, "No rectangular solid wake")
             check(model.has_node("AcabadoNavalV18/BordeCubierta_1_0"), "Fitted deck edge")
             check(model.has_node("AcabadoNavalV18/BarandaPasillo_1") == (lod >= 13), "Deck detail LOD")
+            for side in [-1,1]:
+                var aft_edge: MeshInstance3D = model.get_node("ConjuntoPopa/BordeHelipuerto_%d" % side) as MeshInstance3D
+                check(is_equal_approx(aft_edge.get_aabb().size.x,0.055 if lod>=13 else 0.035),"Aft accent width follows detail tier")
+                for group in ["ConjuntoPopa","AcabadoNavalV18"]:
+                    var is_aft: bool = group=="ConjuntoPopa"
+                    var rail_path: String = group+("/PasamanosPopa_%d" if is_aft else "/BarandaPasillo_%d") % side
+                    check(model.has_node(rail_path)==(lod>=13),"Round rail only in inspection")
+                    if lod<13:
+                        continue
+                    var rail: MeshInstance3D = model.get_node(rail_path) as MeshInstance3D
+                    var rail_mesh: CylinderMesh = rail.mesh as CylinderMesh
+                    check(rail.get_meta("destroyer_round_rail_v129",false) and rail_mesh!=null,"Round handrail mesh")
+                    if rail_mesh!=null:
+                        check(rail_mesh.radial_segments==8 and rail_mesh.rings==0 and rail_mesh.cap_top and rail_mesh.cap_bottom,"Bounded capped handrail")
+                    var rail_mat: StandardMaterial3D = rail.material_override as StandardMaterial3D
+                    check(rail_mat.albedo_color.is_equal_approx(Color("#81929E")) and rail.get_meta("destroyer_finish_family","")=="hardware","Distinct rail hardware finish")
+                    for i in range(3):
+                        var post_path: String = group+("/PostePopa_%d_%d" if is_aft else "/PostePasillo_%d_%d") % [side,i]
+                        var foot_path: String = group+("/BasePostePopa_%d_%d" if is_aft else "/BasePostePasillo_%d_%d") % [side,i]
+                        var post: MeshInstance3D = model.get_node(post_path) as MeshInstance3D
+                        var foot: MeshInstance3D = model.get_node(foot_path) as MeshInstance3D
+                        var post_mesh: CylinderMesh = post.mesh as CylinderMesh
+                        check(post.get_meta("destroyer_round_rail_v129",false) and post_mesh!=null,"Rounded support")
+                        if post_mesh!=null:
+                            check(post_mesh.radial_segments==8 and post_mesh.rings==0 and post_mesh.cap_top and post_mesh.cap_bottom,"Bounded capped support")
+                        check((rail.transform*rail.get_aabb()).intersects(post.transform*post.get_aabb()),"Handrail intersects each support")
+                        check((foot.transform*foot.get_aabb()).intersects(post.transform*post.get_aabb()),"Support remains seated in original base")
+
             var contact_deck: MeshInstance3D = model.get_node("Cubierta") as MeshInstance3D
             for side in [-1,1]:
                 for index in range(5):
@@ -678,7 +706,7 @@ func _run() -> void:
     if failures != 0:
         quit(1)
         return
-    print("PASS DESTROYER HULL V1.28: 18 variants, 62 PNGs")
+    print("PASS DESTROYER HULL V1.29: 18 variants, 62 PNGs")
     quit(0)
 
 func _render() -> void:
@@ -747,7 +775,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Real Godot image")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v128_%d.png" % i) == OK, "Capture saved")
+            check(img.save_png(output + "/destroyer_v129_%d.png" % i) == OK, "Capture saved")
     Art.restore_model_pose("destroyer",model)
     for d in range(5):
         Art.set_destroyer_damage(model,d,0.52 if d == 4 else 0.0)
@@ -760,7 +788,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Damage image")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v128_D%d.png" % d) == OK, "Damage capture saved")
+            check(img.save_png(output + "/destroyer_v129_D%d.png" % d) == OK, "Damage capture saved")
     for d in [2,3]:
         Art.set_destroyer_damage(model,d)
         camera.position = Vector3(3.0,2.7,3.1)
@@ -772,7 +800,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Close damage image")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v128_detail_D%d.png" % d) == OK, "Close damage capture")
+            check(img.save_png(output + "/destroyer_v129_detail_D%d.png" % d) == OK, "Close damage capture")
     # Fixed camera, opaque water, and a complete visual sinking sequence.
     var sea := MeshInstance3D.new()
     var plane := PlaneMesh.new()
@@ -802,7 +830,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Fixed waterline sequence")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v128_sink_%d.png" % frame) == OK, "Fixed camera sink capture")
+            check(img.save_png(output + "/destroyer_v129_sink_%d.png" % frame) == OK, "Fixed camera sink capture")
             if empty_water != null and not empty_water.is_empty() and img.get_size() == empty_water.get_size():
                 var changed: int = 0
                 for y in range(0,img.get_height(),8):
@@ -837,7 +865,7 @@ func _render() -> void:
         var img: Image = view.get_texture().get_image()
         check(img != null and not img.is_empty(), "Directional relief inspection")
         if img != null and not img.is_empty():
-            check(img.save_png(output + "/destroyer_v128_light_%d.png" % side) == OK, "Relief inspection capture")
+            check(img.save_png(output + "/destroyer_v129_light_%d.png" % side) == OK, "Relief inspection capture")
     # Same lighting and angle for all eight factions plus neutral.
     model.hide()
     light.shadow_enabled = false
@@ -857,7 +885,7 @@ func _render() -> void:
         var image: Image = view.get_texture().get_image()
         check(image != null and not image.is_empty(),"Faction comparison image")
         if image != null and not image.is_empty():
-            check(image.save_png(output+"/destroyer_v128_faction_%d.png" % faction)==OK,"Faction comparison saved")
+            check(image.save_png(output+"/destroyer_v129_faction_%d.png" % faction)==OK,"Faction comparison saved")
         stage.remove_child(sample)
         sample.free()
     # Matched inspection views under identical camera orientation and lighting.
@@ -881,7 +909,7 @@ func _render() -> void:
                 var comparison: Image = view.get_texture().get_image()
                 check(comparison != null and not comparison.is_empty(),"Matched reference image")
                 if comparison != null and not comparison.is_empty():
-                    check(comparison.save_png(output+"/destroyer_v128_compare_%s_%d.png" % [role,side])==OK,"Matched reference capture")
+                    check(comparison.save_png(output+"/destroyer_v129_compare_%s_%d.png" % [role,side])==OK,"Matched reference capture")
             subject.hide()
         stage.remove_child(bastion)
         bastion.free()
@@ -899,7 +927,7 @@ func _render() -> void:
         var image: Image = view.get_texture().get_image()
         check(image != null and not image.is_empty(),"Graded damage comparison")
         if image != null and not image.is_empty():
-            check(image.save_png(output+"/destroyer_v128_graded_D%d.png" % damage)==OK,"Graded damage capture")
+            check(image.save_png(output+"/destroyer_v129_graded_D%d.png" % damage)==OK,"Graded damage capture")
     Art.set_destroyer_damage(model,0)
     # Exact 360-degree orbit and two axial views, unchanged lighting.
     model.show()
@@ -931,7 +959,7 @@ func _render() -> void:
         check(image!=null and not image.is_empty(),"Orbit image")
         if image!=null and not image.is_empty():
             _check_framed_image(image,"Orbit %02d" % step)
-            check(image.save_png(output+"/destroyer_v128_orbit_%02d.png" % step)==OK,"Orbit image saved")
+            check(image.save_png(output+"/destroyer_v129_orbit_%02d.png" % step)==OK,"Orbit image saved")
     lower_fill.hide()
     # Matched silhouette comparison: tactical LOD8 vs inspection LOD13.
     Art.set_destroyer_damage(model,0)
@@ -959,7 +987,7 @@ func _render() -> void:
                 check(image!=null and not image.is_empty(),"Matched silhouette image")
                 if image!=null and not image.is_empty():
                     _check_framed_image(image,"Silhouette LOD%d angle%d" % [lod,angle])
-                    check(image.save_png(output+"/destroyer_v128_silhouette_%d_%d.png" % [lod,angle])==OK,"Matched silhouette capture")
+                    check(image.save_png(output+"/destroyer_v129_silhouette_%d_%d.png" % [lod,angle])==OK,"Matched silhouette capture")
             subject.hide()
         stage.remove_child(tactical)
         tactical.free()
