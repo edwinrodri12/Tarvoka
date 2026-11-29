@@ -122,15 +122,36 @@ func _run()->void:
                     var colored_count:int=0
                     var neutral_count:int=0
                     var official:Color=Models.faction_paint_color(faction)
+                    var official_rgb:=Vector3(official.r,official.g,official.b)
                     for color in pigment:
                         var c:=Vector3(color.r,color.g,color.b)
                         var n:=Vector3(neutral.r,neutral.g,neutral.b)
-                        var official_rgb:=Vector3(official.r,official.g,official.b)
                         if c.distance_to(n)<0.10:
                             neutral_count+=1
                         if c.distance_to(official_rgb)<n.distance_to(official_rgb)*0.50:
                             colored_count+=1
                     check(neutral_count>0 and colored_count>0,"V25 both neutral and faction graphic fields survive")
+                    # V32: sample broad opposing ornamental fields at matching
+                    # upper heights; verify actual pigment hierarchy at both LODs.
+                    var positive_distance:float=0.0
+                    var negative_distance:float=0.0
+                    var positive_count:int=0
+                    var negative_count:int=0
+                    for k in range(vertices.size()):
+                        var v:Vector3=vertices[k]
+                        if v.y<0.05:
+                            continue
+                        var field:float=cos(atan2(v.z,v.x)*2.0)
+                        var rgb:=Vector3(pigment[k].r,pigment[k].g,pigment[k].b)
+                        if field>0.5:
+                            positive_distance+=rgb.distance_to(official_rgb)
+                            positive_count+=1
+                        elif field<-0.5:
+                            negative_distance+=rgb.distance_to(official_rgb)
+                            negative_count+=1
+                    check(positive_count>0 and negative_count>0,"V32 both broad upper ornamental fields sampled")
+                    if positive_count>0 and negative_count>0:
+                        check(negative_distance/float(negative_count)-positive_distance/float(positive_count)>Vector3(neutral.r,neutral.g,neutral.b).distance_to(official_rgb)*0.15,"V32 distinct broad neutral and faction fields")
                     var guard_material:=guard.material_override as StandardMaterial3D
                     check(guard_material!=null,"V29 actual ring material")
                     if guard_material!=null:
@@ -151,6 +172,8 @@ func _run()->void:
             check(bool(model.get_meta("tarvoka_a02_v29_ring_pigment_finish",false)),"V29 ring pigment finish")
             check(bool(model.get_meta("tarvoka_a02_v30_neutral_coherence",false)),"V30 neutral surface coherence")
             check(bool(model.get_meta("tarvoka_a02_v31_graphic_contrast",false)),"V31 layered graphic contrast")
+            check(bool(model.get_meta("tarvoka_a02_v32_clean_fields",false)),"V32 clean ornamental fields")
+            check(bool(model.get_meta("tarvoka_a02_v33_damage_palette",false)),"V33 distinct visual damage palette")
             check(bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),"V26 opaque central graphic identity")
             if paint!=null and paint.mesh is ArrayMesh:
                 var paint_data:Array=paint.mesh.surface_get_arrays(0)
@@ -454,6 +477,11 @@ func _run()->void:
                     var second:=effects.get_child(1) as MeshInstance3D
                     var third:=effects.get_child(2) as MeshInstance3D
                     check(first.mesh==second.mesh and second.mesh==third.mesh,"V12 shared effect resource")
+                    for i in range(3):
+                        var layer:=effects.get_child(i) as MeshInstance3D
+                        var layer_material:=layer.material_override as StandardMaterial3D
+                        check(layer_material!=null and layer_material.albedo_color.is_equal_approx(Color("#30383d").lerp(Color("#6f777c"),float(i)/2.0)),"V33 charcoal-to-ash decorative gradient")
+                        check(layer_material!=null and layer_material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V33 opaque plume layer")
                     var sphere:=first.mesh as SphereMesh
                     check(sphere!=null and sphere.radial_segments==(16 if lod==13 else 10)
                         and sphere.rings==(8 if lod==13 else 4),"V12 effect detail budget")
@@ -478,6 +506,20 @@ func _run()->void:
                     check(int(inventory.triangles)<=(12000 if lod==8 else 24000),"V10 visible triangle ceiling")
                     check(int(inventory.unique_meshes)<=int(inventory.instances),"V10 valid mesh resource count")
                     check(int(inventory.unique_materials)<=int(inventory.instances),"V10 valid material resource count")
+                    # Test every existing visual material, not just the crown.
+                    for piece in original_materials:
+                        var base_material:=original_materials[piece] as StandardMaterial3D
+                        var stage_material:=piece.material_override as StandardMaterial3D
+                        check(base_material!=null and stage_material!=null,"V33 actual stage materials")
+                        if base_material==null or stage_material==null:
+                            continue
+                        var amount:float=[0.0,0.20,0.38,0.64,0.88][damage]
+                        if (str(piece.name).begins_with("A02_V5_") or piece.name==Art.PAINT) and damage<4:
+                            amount*=0.82
+                        check(stage_material.albedo_color.is_equal_approx(base_material.albedo_color.lerp(Color("#242a2d"),amount)),"V33 exact stage pigment")
+                        check(is_equal_approx(stage_material.roughness,lerpf(base_material.roughness,0.98,float(damage)/4.0)),"V33 exact stage roughness")
+                        check(stage_material.albedo_texture==base_material.albedo_texture and stage_material.roughness_texture==base_material.roughness_texture,"V33 stage preserves shared textures")
+                        check(stage_material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V33 opaque damage material")
                     var current:=paint.material_override as StandardMaterial3D
                     if current!=null:
                         if damage>0:
@@ -650,7 +692,7 @@ func _run()->void:
     var report:=FileAccess.open(out+"/a02-v10-workload.json",FileAccess.WRITE)
     check(report!=null,"V10 resource report created")
     if report!=null:
-        report.store_string(JSON.stringify({"revision":"V31","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
+        report.store_string(JSON.stringify({"revision":"V33","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
         report.close()
     check(Arsenal.profile("fpv")==profile,"no catalogue changes")
     vp.queue_free()

@@ -289,7 +289,9 @@ static func _guard_finish(primitive:TorusMesh,faction:Color)->ArrayMesh:
         # Broad ornamental color segments and a neutral lower band.
         # Preserve closed geometry and the authored silhouette.
         var phase:float=atan2(vertex.z,vertex.x)
-        var blocks:float=smoothstep(0.18,0.36,absf(sin(phase*4.0)))
+        # V32: two broad opposing printed color fields, rather than small
+        # alternating patches. This changes only baked decorative pigment.
+        var blocks:float=smoothstep(-0.25,0.25,cos(phase*2.0))
         var upper:float=smoothstep(-0.015,0.06,vertex.y)
         # V23: neutral satin visual base with a clearly colored
         # ornamental upper field; no change to geometry or silhouette.
@@ -447,7 +449,8 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
         Vector3(0.28,0.23,0.24),Vector3(0.34,0.24,0.29)]
     var plume_tilts:Array[float]=[-12.0,17.0,-24.0]
     for i in range(3):
-        var shade:Color=Color("#394349").lerp(Color("#788188"),float(i)/2.0)
+        # V33: restrained charcoal-to-ash palette for the existing opaque plume.
+        var shade:Color=Color("#30383d").lerp(Color("#6f777c"),float(i)/2.0)
         var smoke:=_mat(shade,0.0,1.0)
         var puff:=_part(effects,"A02_V8_Smoke_"+str(i),puff_mesh,
             plume_positions[i],plume_sizes[i],smoke)
@@ -466,6 +469,8 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     root.set_meta("tarvoka_a02_v29_ring_pigment_finish",true)
     root.set_meta("tarvoka_a02_v30_neutral_coherence",true)
     root.set_meta("tarvoka_a02_v31_graphic_contrast",true)
+    root.set_meta("tarvoka_a02_v32_clean_fields",true)
+    root.set_meta("tarvoka_a02_v33_damage_palette",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)
@@ -517,14 +522,15 @@ static func set_stage(root:Node3D,value:int)->bool:
             # Different ornamental color families weather at different rates,
             # while the official faction crown remains readable at D1-D3.
             var decorative:bool=str(part.name).begins_with("A02_V5_") or part.name==PAINT
-            var amount:float=[0.0,0.13,0.30,0.55,0.85][value]
+            # V33: distinct visual stages, without modifying game damage.
+            var amount:float=[0.0,0.20,0.38,0.64,0.88][value]
             if decorative and value<4:
-                amount*=0.70
+                amount*=0.82
             var key:String=str(original.get_instance_id())+":"+str(decorative)
             if not cache.has(key):
                 var tint:=original.duplicate() as StandardMaterial3D
                 tint.albedo_color=original.albedo_color.lerp(Color("#242a2d"),amount)
-                tint.roughness=lerpf(original.roughness,0.95,float(value)/4.0)
+                tint.roughness=lerpf(original.roughness,0.98,float(value)/4.0)
                 cache[key]=tint
             part.material_override=cache[key]
     var effect:=body.find_child(EFFECT,false,false) as Node3D

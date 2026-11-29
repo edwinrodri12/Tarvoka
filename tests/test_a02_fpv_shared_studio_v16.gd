@@ -73,7 +73,7 @@ func _run()->void:
         quit(1)
         return
     check(picker.is_visible_in_tree(),"A02 in visible unified unit selector")
-    check(picker.get_item_text(index).contains("A02") and picker.get_item_text(index).contains("V31"),
+    check(picker.get_item_text(index).contains("A02") and picker.get_item_text(index).contains("V33"),
         "A02 visibly labelled in shared unit list")
     check(str(studio.get("_role"))=="apc","ordinary Studio homepage starts with existing default")
     picker.select(index)
@@ -81,7 +81,7 @@ func _run()->void:
     studio.call("_studio_select_tab",0)
     await process_frame
     var model:=studio.get("model_root") as Node3D
-    check(model!=null and bool(model.get_meta("tarvoka_a02_v20_surface_atlas",false)) and bool(model.get_meta("tarvoka_a02_v20_material_relief",false)) and bool(model.get_meta("tarvoka_a02_v21_distinct_end_art",false)) and bool(model.get_meta("tarvoka_a02_v22_outer_surface_finish",false)) and bool(model.get_meta("tarvoka_a02_v23_palette_coherence",false)) and bool(model.get_meta("tarvoka_a02_v24_matte_art_finish",false)) and bool(model.get_meta("tarvoka_a02_v25_graphic_hierarchy",false)) and bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)) and bool(model.get_meta("tarvoka_a02_v27_tonal_surface_depth",false)) and bool(model.get_meta("tarvoka_a02_v28_ornamental_fields",false)) and bool(model.get_meta("tarvoka_a02_v29_ring_pigment_finish",false)) and bool(model.get_meta("tarvoka_a02_v30_neutral_coherence",false)) and bool(model.get_meta("tarvoka_a02_v31_graphic_contrast",false)),"native V31 layered graphic contrast")
+    check(model!=null and bool(model.get_meta("tarvoka_a02_v20_surface_atlas",false)) and bool(model.get_meta("tarvoka_a02_v20_material_relief",false)) and bool(model.get_meta("tarvoka_a02_v21_distinct_end_art",false)) and bool(model.get_meta("tarvoka_a02_v22_outer_surface_finish",false)) and bool(model.get_meta("tarvoka_a02_v23_palette_coherence",false)) and bool(model.get_meta("tarvoka_a02_v24_matte_art_finish",false)) and bool(model.get_meta("tarvoka_a02_v25_graphic_hierarchy",false)) and bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)) and bool(model.get_meta("tarvoka_a02_v27_tonal_surface_depth",false)) and bool(model.get_meta("tarvoka_a02_v28_ornamental_fields",false)) and bool(model.get_meta("tarvoka_a02_v29_ring_pigment_finish",false)) and bool(model.get_meta("tarvoka_a02_v30_neutral_coherence",false)) and bool(model.get_meta("tarvoka_a02_v31_graphic_contrast",false)) and bool(model.get_meta("tarvoka_a02_v32_clean_fields",false)) and bool(model.get_meta("tarvoka_a02_v33_damage_palette",false)),"native V33 damage palette")
     if model==null:
         quit(1)
         return
@@ -178,5 +178,5 @@ func _run()->void:
     studio.queue_free()
     await process_frame
     if failures==0:
-        print("PASS A02 V31 SHARED STUDIO: actual buttons, damage, faction, stop, model switching")
+        print("PASS A02 V33 SHARED STUDIO: actual buttons, damage, faction, stop, model switching")
     quit(0 if failures==0 else 1)
