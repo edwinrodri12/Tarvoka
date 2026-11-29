@@ -122,15 +122,36 @@ func _run()->void:
                     var colored_count:int=0
                     var neutral_count:int=0
                     var official:Color=Models.faction_paint_color(faction)
+                    var official_rgb:=Vector3(official.r,official.g,official.b)
                     for color in pigment:
                         var c:=Vector3(color.r,color.g,color.b)
                         var n:=Vector3(neutral.r,neutral.g,neutral.b)
-                        var official_rgb:=Vector3(official.r,official.g,official.b)
                         if c.distance_to(n)<0.10:
                             neutral_count+=1
                         if c.distance_to(official_rgb)<n.distance_to(official_rgb)*0.50:
                             colored_count+=1
                     check(neutral_count>0 and colored_count>0,"V25 both neutral and faction graphic fields survive")
+                    # V32: sample broad opposing ornamental fields at matching
+                    # upper heights; verify actual pigment hierarchy at both LODs.
+                    var positive_distance:float=0.0
+                    var negative_distance:float=0.0
+                    var positive_count:int=0
+                    var negative_count:int=0
+                    for k in range(vertices.size()):
+                        var v:Vector3=vertices[k]
+                        if v.y<0.05:
+                            continue
+                        var field:float=cos(atan2(v.z,v.x)*2.0)
+                        var rgb:=Vector3(pigment[k].r,pigment[k].g,pigment[k].b)
+                        if field>0.5:
+                            positive_distance+=rgb.distance_to(official_rgb)
+                            positive_count+=1
+                        elif field<-0.5:
+                            negative_distance+=rgb.distance_to(official_rgb)
+                            negative_count+=1
+                    check(positive_count>0 and negative_count>0,"V32 both broad upper ornamental fields sampled")
+                    if positive_count>0 and negative_count>0:
+                        check(negative_distance/float(negative_count)-positive_distance/float(positive_count)>Vector3(neutral.r,neutral.g,neutral.b).distance_to(official_rgb)*0.15,"V32 distinct broad neutral and faction fields")
                     var guard_material:=guard.material_override as StandardMaterial3D
                     check(guard_material!=null,"V29 actual ring material")
                     if guard_material!=null:
@@ -151,6 +172,7 @@ func _run()->void:
             check(bool(model.get_meta("tarvoka_a02_v29_ring_pigment_finish",false)),"V29 ring pigment finish")
             check(bool(model.get_meta("tarvoka_a02_v30_neutral_coherence",false)),"V30 neutral surface coherence")
             check(bool(model.get_meta("tarvoka_a02_v31_graphic_contrast",false)),"V31 layered graphic contrast")
+            check(bool(model.get_meta("tarvoka_a02_v32_clean_fields",false)),"V32 clean ornamental fields")
             check(bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),"V26 opaque central graphic identity")
             if paint!=null and paint.mesh is ArrayMesh:
                 var paint_data:Array=paint.mesh.surface_get_arrays(0)
@@ -650,7 +672,7 @@ func _run()->void:
     var report:=FileAccess.open(out+"/a02-v10-workload.json",FileAccess.WRITE)
     check(report!=null,"V10 resource report created")
     if report!=null:
-        report.store_string(JSON.stringify({"revision":"V31","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
+        report.store_string(JSON.stringify({"revision":"V32","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
         report.close()
     check(Arsenal.profile("fpv")==profile,"no catalogue changes")
     vp.queue_free()

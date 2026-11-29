@@ -289,7 +289,9 @@ static func _guard_finish(primitive:TorusMesh,faction:Color)->ArrayMesh:
         # Broad ornamental color segments and a neutral lower band.
         # Preserve closed geometry and the authored silhouette.
         var phase:float=atan2(vertex.z,vertex.x)
-        var blocks:float=smoothstep(0.18,0.36,absf(sin(phase*4.0)))
+        # V32: two broad opposing printed color fields, rather than small
+        # alternating patches. This changes only baked decorative pigment.
+        var blocks:float=smoothstep(-0.25,0.25,cos(phase*2.0))
         var upper:float=smoothstep(-0.015,0.06,vertex.y)
         # V23: neutral satin visual base with a clearly colored
         # ornamental upper field; no change to geometry or silhouette.
@@ -466,6 +468,7 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     root.set_meta("tarvoka_a02_v29_ring_pigment_finish",true)
     root.set_meta("tarvoka_a02_v30_neutral_coherence",true)
     root.set_meta("tarvoka_a02_v31_graphic_contrast",true)
+    root.set_meta("tarvoka_a02_v32_clean_fields",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)
