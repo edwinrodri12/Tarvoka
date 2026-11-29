@@ -35,7 +35,8 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
         for y in range(maxi(0, center.y - radius), mini(dimensions.y - 1, center.y + radius) + 1):
             for x in range(maxi(0, center.x - radius), mini(dimensions.x - 1, center.x + radius) + 1):
                 var cell := Vector2i(x, y)
-                if absi(cell.x - center.x) + absi(cell.y - center.y) <= radius and _clear_los(terrain, center, cell):
+                # A tile already visible from another friendly observer needs no second ray.
+                if not visible.has(cell) and absi(cell.x - center.x) + absi(cell.y - center.y) <= radius and _clear_los(terrain, center, cell):
                     visible[cell] = true
     return visible
 
@@ -71,7 +72,11 @@ static func _clear_los_one_way(terrain: Array, source: Vector2i, destination: Ve
     return true
 
 static func explored_cells(state: Dictionary, faction: int) -> Dictionary:
-    var visible: Dictionary = visible_cells(state, faction)
+    return _merge_explored(state,faction,visible_cells(state,faction))
+
+# Caller supplies a fresh sight snapshot from the same immutable state.
+# This helper mutates only the provided local dictionary.
+static func _merge_explored(state: Dictionary, faction: int, visible: Dictionary) -> Dictionary:
     if not enabled(state) or faction not in [0, 1]:
         return visible
     var explored = state.get("explored", {})
@@ -108,6 +113,7 @@ static func update_exploration(state: Dictionary) -> Dictionary:
     if not explored is Dictionary:
         explored = {}
     var next_explored: Dictionary = {}
+    var visibility_by_side: Dictionary = {}
     for faction in [0, 1]:
         var existing: Dictionary = {}
         var old = explored.get(str(faction), [])
@@ -116,6 +122,7 @@ static func update_exploration(state: Dictionary) -> Dictionary:
                 if cell is Vector2i and Rules.inside(cell,result.get("terrain",[])):
                     existing[cell] = true
         var currently: Dictionary = visible_cells(result, faction)
+        visibility_by_side[faction] = currently
         for cell in currently:
             existing[cell] = true
         var ordered: Array[Vector2i] = []
@@ -133,7 +140,8 @@ static func update_exploration(state: Dictionary) -> Dictionary:
     var previous_contacts = result.get("contacts", {})
     var next_contacts: Dictionary = {}
     for faction in [0, 1]:
-        var currently: Dictionary = visible_cells(result, faction)
+        # Exploration did not change units or terrain, so sight is unchanged.
+        var currently: Dictionary = visibility_by_side[faction]
         var remembered: Dictionary = {}
         var old_side = previous_contacts.get(str(faction), {}) if previous_contacts is Dictionary else {}
         if old_side is Dictionary:
@@ -212,8 +220,9 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     # Unexplored topology is not public knowledge in fog mode. Present it to
     # the planner as unknown/impassable, never as its actual forest/road/water.
     # The authoritative state still owns true movement validation.
-    var known: Dictionary = explored_cells(state, faction)
-    var terrain: Array = observed["terrain"].duplicate(true)
+    var known: Dictionary = _merge_explored(state,faction,visible.duplicate())
+    # observed is already a deep copy of the authoritative terrain.
+    var terrain: Array = observed["terrain"]
     var dimensions: Vector2i = Rules.map_size(terrain)
     for y in range(dimensions.y):
         for x in range(dimensions.x):
