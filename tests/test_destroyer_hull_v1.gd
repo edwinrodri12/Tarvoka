@@ -472,7 +472,9 @@ func _run() -> void:
                 var hull_mat: StandardMaterial3D = hull.material_override as StandardMaterial3D
                 check(hull_mat.vertex_color_use_as_albedo, "Paint integrated into one hull")
                 check((hull_mat.albedo_texture != null) == (lod >= 13), "Surface grain detail tier")
-                check(hull_mat.uv1_triplanar == (lod >= 13), "Non-stretched side texture projection")
+                check(not hull_mat.uv1_triplanar, "No blended projection on authored hull")
+                check(hull.get_meta("destroyer_hull_uv_v134",false)==(lod>=13),"Authored hull coordinates only in inspection")
+                check(hull_mat.uv1_scale.is_equal_approx(Vector3.ONE) and hull_mat.uv1_offset.is_zero_approx(),"Hull atlas uses unscaled UV coordinates")
                 check(hull_mat.normal_enabled == (lod >= 13), "Satin relief inspection tier")
                 check((hull_mat.normal_texture != null) == (lod >= 13), "Satin relief texture")
                 check(model.get_meta("destroyer_finish_v113",false), "Refined finish active")
