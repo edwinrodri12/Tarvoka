@@ -14,12 +14,12 @@ func _run() -> void:
     _remove(local_path)
     _remove(Preferences.FILE_PATH)
     assert(Preferences.load_config(false,local_path) == {
-        "isometric":false,"battery_saver":false,"minimap_enabled":true
+        "isometric":false,"battery_saver":false,"minimap_enabled":true,"ai_detailed":false
     })
     assert(Preferences.load_config(true,local_path) == {
-        "isometric":true,"battery_saver":false,"minimap_enabled":true
+        "isometric":true,"battery_saver":false,"minimap_enabled":true,"ai_detailed":false
     })
-    var stored := {"isometric":true,"battery_saver":true,"minimap_enabled":false}
+    var stored := {"isometric":true,"battery_saver":true,"minimap_enabled":false,"ai_detailed":true}
     assert(Preferences.save_config(stored,local_path))
     assert(Preferences.load_config(false,local_path) == stored)
     assert(not Preferences.save_config({"isometric":1,"battery_saver":true,"minimap_enabled":false},local_path))
@@ -65,13 +65,13 @@ func _run() -> void:
     assert(board.battery_saver)
     assert(board.state == before) # No movement, credit changes or saved turn.
     var saved: Dictionary = Preferences.load_config(false)
-    assert(saved == {"isometric":true,"battery_saver":true,"minimap_enabled":true})
+    assert(saved == {"isometric":true,"battery_saver":true,"minimap_enabled":true,"ai_detailed":false})
     main._show_home_menu()
     main.home_menu.primary_buttons["Ajustes"].pressed.emit()
     var settings: Control = main.home_settings_menu
     assert(settings.visible and not main.home_menu.visible)
     assert(not main.command_menu.visible)
-    assert(settings.setting_buttons.size() == 3)
+    assert(settings.setting_buttons.size() == 4)
     assert(settings.category_buttons.size() == 4)
     assert(settings.setting_buttons["isometric"].text.contains("ISOMÉTRICA"))
     settings.setting_buttons["isometric"].pressed.emit()
@@ -88,6 +88,11 @@ func _run() -> void:
     assert(not board.battery_saver)
     settings.setting_buttons["battery_saver"].pressed.emit()
     assert(board.battery_saver)
+    assert(settings.setting_buttons["ai_detailed"].visible)
+    settings.setting_buttons["ai_detailed"].pressed.emit()
+    assert(board.ai_detailed and Preferences.load_config(false)["ai_detailed"])
+    settings.setting_buttons["ai_detailed"].pressed.emit()
+    assert(not board.ai_detailed and not Preferences.load_config(false)["ai_detailed"])
     settings._change_category(2)
     assert(not settings.setting_buttons["isometric"].visible)
     settings._change_category(3)
@@ -119,6 +124,8 @@ func _run() -> void:
     assert(main.command_menu.settings_buttons["battery"].text == "Ahorro de batería: activado")
     assert(main.command_menu.settings_buttons["minimap"].text == "Minimapa: visible")
     main.command_menu.hide()
+    main._apply_home_setting("ai_detailed")
+    assert(board.ai_detailed and board.state == before)
     main.queue_free()
     await process_frame
 
@@ -128,6 +135,7 @@ func _run() -> void:
     restored.board.autosave_enabled = false
     assert(restored.board.iso_enabled)
     assert(restored.board.battery_saver)
+    assert(restored.board.ai_detailed)
     assert(restored.battle_minimap.visible)
     assert(restored._minimap_preference)
     restored._toggle_minimap()
