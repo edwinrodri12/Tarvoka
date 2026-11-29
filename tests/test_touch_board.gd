@@ -219,6 +219,51 @@ func _run() -> void:
         assert(paced.state == completed)
         fast.queue_free()
         paced.queue_free()
+    # Fog presentation must not disclose hidden source, production or counts.
+    var fog_board = Board.new()
+    root.add_child(fog_board)
+    fog_board.new_game(0,true,true)
+    fog_board.set_isometric(true)
+    var concealed: Dictionary = fog_board.state.duplicate(true)
+    for unit in concealed["units"]:
+        if int(unit["faction"]) == 0:
+            unit["vision"] = 1
+    var hidden_move: Dictionary = concealed.duplicate(true)
+    for unit in hidden_move["units"]:
+        if str(unit["id"]) == "X":
+            unit["pos"] = Vector2i(7,2)
+    var hidden_order := {"action":"move","unit_id":"X","state":hidden_move}
+    assert(not Board._ai_action_observable(concealed,hidden_order))
+    fog_board._record_move_effect(concealed,hidden_move,"X")
+    assert(fog_board.motion_effects.is_empty())
+    var visible_move: Dictionary = concealed.duplicate(true)
+    for unit in visible_move["units"]:
+        if str(unit["id"]) == "X":
+            unit["pos"] = Vector2i(2,2)
+    assert(Board._ai_action_observable(concealed,{"action":"move","unit_id":"X","state":visible_move}))
+    fog_board._record_move_effect(concealed,visible_move,"X")
+    assert(fog_board.motion_effects.is_empty()) # Never draw a hidden starting point.
+    var hidden_attack: Dictionary = concealed.duplicate(true)
+    for unit in hidden_attack["units"]:
+        if str(unit["id"]) == "A":
+            unit["hp"] = 7
+    var shot := {"action":"attack","attacker_id":"X","defender_id":"A","state":hidden_attack,"counter_damage":2,"consumed_unit_id":"X"}
+    assert(Board._ai_action_observable(concealed,shot))
+    fog_board._record_attack_effect(concealed,shot,"X","A")
+    assert(fog_board.combat_effects.size() == 1)
+    var visible_impact: Dictionary = fog_board.combat_effects[0]
+    assert(visible_impact["origin"] == Vector2i(-1,-1))
+    assert(visible_impact["attacker_role"] == "")
+    assert(visible_impact["counter_damage"] == 0 and not visible_impact["consumed"])
+    assert(visible_impact["damage"] == 3)
+    var produced: Dictionary = concealed.duplicate(true)
+    produced["units"].append({"id":"new_hidden","faction":1,"pos":Vector2i(9,2),"hp":10})
+    assert(not Board._ai_action_observable(concealed,{"action":"produce","state":produced}))
+    fog_board.state = concealed
+    fog_board.finish_turn()
+    assert(fog_board.last_enemy_turn_report.begins_with("Turno enemigo finalizado. Inteligencia limitada por niebla."))
+    assert(not fog_board.last_enemy_turn_report.contains("refuerzos"))
+    fog_board.queue_free()
     # Interruption/recovery: checkpoint at start of AI phase, not after an
     # arbitrary number of actions. Reopening must replay exactly once.
     var checkpoint_path := "user://tarvoka_paced_checkpoint_test.json"
