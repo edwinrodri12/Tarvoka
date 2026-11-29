@@ -4,6 +4,7 @@ class_name TarvokaBattleMinimap
 # Camera navigation only. Never issues tactical commands, marks explored
 # cells, changes fog visibility or touches the battle/save state.
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
@@ -70,7 +71,7 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
         "biome":Winter.from_state(state)}
     if dims.x <= 0 or dims.y <= 0:
         return result
-    var fog: bool = Visibility.enabled(state)
+    var fog: bool = ReviewVisibility.fog_active(state)
     var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
     var explored: Dictionary = Visibility.explored_cells(state,viewer) if fog else {}
     for y in range(dims.y):
