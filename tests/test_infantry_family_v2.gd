@@ -1044,6 +1044,16 @@ func _run() -> void:
                     # Repeated service transitions in both directions, including
                     # just outside and inside the actual activation boundaries.
                     if role in ["infantry_logistic","infantry_medic"]:
+                        # V51 compare the actual rest transforms before and
+                        # after repeated tool/weapon transitions.
+                        var v51_nodes: Array[Node3D]=[]
+                        var v51_transforms: Array[Transform3D]=[]
+                        for v51_name in ["ArmamentoRig","V2_PalmaGuante_-1","V2_PalmaGuante_1","V2_AntebrazoCerrado_-1","V2_AntebrazoCerrado_1"]:
+                            var v51_part: Node3D=model.find_child(v51_name,true,false) as Node3D
+                            if v51_part!=null:
+                                v51_nodes.append(v51_part)
+                                v51_transforms.append(v51_part.transform)
+                        check(v51_nodes.size()==5,"V51 sample weapon and both physical hand chains")
                         for v50_action in ["work","repair","aim","work"]:
                             for v50_phase in [0.0,0.039,0.041,0.5,0.959,0.961,1.0,0.5,0.0]:
                                 check(Models.pose_model(role,model,v50_action,v50_phase),"V50 transition pose")
@@ -1054,6 +1064,8 @@ func _run() -> void:
                                     check(v50_hand_holder(model,v50_side,v50_active) and family_grip_contact(model,v50_side),"V50 animated hand/tool contact "+role)
                         Models.restore_model_pose(role,model)
                         check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V50 restore weapon holders")
+                        for v51_index in range(v51_nodes.size()):
+                            check(v51_nodes[v51_index].transform.is_equal_approx(v51_transforms[v51_index]),"V51 exact rest transform after repeated service transitions")
                     check(Models.pose_model(role,model,"move",0.5),"V21 exact mid-stride sample")
                     for side in [-1,1]:
                         var hip: Node3D=model.find_child("PiernaRig_%d"%side,true,false) as Node3D
@@ -1115,6 +1127,10 @@ func _run() -> void:
                                     "V25.2 destroyed rig remains static "+wreck_action)
                             check(Infantry.damage_stage(model)==4 and family_grip_contact(model,-1) and
                                 family_grip_contact(model,1),"V25.2 persistent D4 and hand contact")
+                            if role in ["infantry_logistic","infantry_medic"]:
+                                var v52_service: Node3D=model.find_child(Finish.SERVICE_RIG,true,false) as Node3D
+                                check(v52_service!=null and not v52_service.visible and not bool(model.get_meta(Finish.SERVICE_FLAG,false)),"V52 destroyed specialist cannot activate service tool")
+                                check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V52 destroyed specialist keeps complete weapon grips")
                         check(smoke.visible and smoke.multimesh.visible_instance_count==(smoke.multimesh.instance_count >> 1),
                             "V25.2 destroyed rig still has independent smoke")
                     Models.restore_model_pose(role,model)
