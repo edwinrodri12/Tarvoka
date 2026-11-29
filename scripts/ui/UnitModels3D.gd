@@ -991,7 +991,7 @@ static func _fighter(root: Node3D) -> void:
 # V1 naval silhouette: joined closed transverse stations, with a separate
 # conformal deck and opaque faction markings. Presentation only.
 static func _destroyer_shell(root: Node3D, label: String, stations: Array,
-        tint: Color, painted_hull: bool = false) -> MeshInstance3D:
+        tint: Color, painted_hull: bool = false, inspection_hull: bool = false) -> MeshInstance3D:
     var points: Array = []
     var faces: Array = []
     # Chamfer all transverse corners with a pair of nearby points.
@@ -1062,6 +1062,19 @@ static func _destroyer_shell(root: Node3D, label: String, stations: Array,
         for k in range(1,face.size()-1):
             for index in [face[0],face[k],face[k+1]]:
                 var point: Vector3 = points[index]
+                if inspection_hull:
+                    # Independent broad surface normals: top, flanks, underside
+                    # and caps. Preserve every point and faction pigment.
+                    var group: int = 0
+                    if face_index >= (stations.size()-1)*count:
+                        group = 4+face_index-(stations.size()-1)*count
+                    elif side in [2,3,4,5]:
+                        group = 1
+                    elif side in [6,7,8]:
+                        group = 2
+                    elif side in [9,10,11,0]:
+                        group = 3
+                    surface.set_smooth_group(group)
                 surface.set_uv(Vector2(point.x*0.34+0.5,point.z*0.30+0.5))
                 surface.set_color(tone)
                 surface.add_vertex(point)
@@ -1077,6 +1090,8 @@ static func _destroyer_shell(root: Node3D, label: String, stations: Array,
     material.vertex_color_is_srgb = true
     item.material_override = material
     item.set_meta("destroyer_stripe_vertices",stripe_vertices)
+    if inspection_hull:
+        item.set_meta("destroyer_hull_normals_v131",true)
     root.add_child(item)
     return item
 
@@ -1501,6 +1516,10 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                     mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
             if detail and label=="CascoNaval":
                 _destroyer_apply_hull_sheet(part,mat)
+                mat.roughness = 0.80
+                mat.metallic = 0.14
+                mat.metallic_specular = 0.30
+                part.set_meta("destroyer_hull_satin_v131",true)
             if detail and label=="Cubierta":
                 _destroyer_apply_deck_sheet(part,mat)
             if detail and label.begins_with("Cristal"):
@@ -1998,13 +2017,13 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
     if art_level >= 13:
         stations = _destroyer_refined_stations(stations)
     root.set_meta("destroyer_profile_stations",stations.size())
-    _destroyer_shell(root,"CascoNaval",stations,STEEL,true)
+    _destroyer_shell(root,"CascoNaval",stations,STEEL,true,art_level>=13)
     var deck_stations: Array = []
     for station in stations:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.30")
+    root.set_meta("destroyer_art_revision","1.31")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
