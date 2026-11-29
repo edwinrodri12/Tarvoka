@@ -332,6 +332,40 @@ func _run() -> void:
                     check(str(model.get_meta(Finish.GEAR_V17,""))==role,"V17 role-specific kit")
                     check(str(model.get_meta(Finish.OPTICS_V18,""))==role,"V18 optics identity")
                     check(str(model.get_meta(Finish.SURFACES_V19,""))==role,"V19 individual surface identity")
+                    var v45_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(int(model.get_meta(Finish.HELMET_FIT_V45,0))==(6 if v45_hero else 0),
+                        "V45 six fitted helmet pieces only in hero LOD")
+                    if v45_hero:
+                        for v45_side in [-1,1]:
+                            for v45_prefix in ["V2_OrejeraMoldeada","V2_OrejerasFijacion","V16_RubberHelmetRail"]:
+                                var v45_part: MeshInstance3D=model.find_child(v45_prefix+"_%d"%v45_side,true,false) as MeshInstance3D
+                                check(v45_part!=null and v45_part.has_meta("tarvoka_v45_surface") and
+                                    closed_solid(v45_part.mesh) and v45_part.mesh.get_faces().size()==576,
+                                    "V45 real closed helmet attachment")
+                                if v45_part==null or not v45_part.has_meta("tarvoka_v45_surface"):
+                                    continue
+                                var v45_shell: MeshInstance3D=model.find_child(str(v45_part.get_meta("tarvoka_v45_surface")),true,false) as MeshInstance3D
+                                check(v45_shell!=null and v45_shell.get_parent()==v45_part.get_parent() and
+                                    str(v45_part.get_parent().name)=="CabezaRig",
+                                    "V45 attachment shares real head pivot")
+                                if v45_shell==null:
+                                    continue
+                                var v45_cache: Dictionary={}
+                                var v45_fit: bool=true
+                                var v45_inner: bool=false
+                                var v45_outer: bool=false
+                                var v45_limit: float=0.0341 if v45_prefix=="V2_OrejeraMoldeada" else (0.0165 if v45_prefix=="V16_RubberHelmetRail" else 0.0091)
+                                for v45_point in v45_part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+                                    var v45_local: Vector3=v45_point-v45_shell.position
+                                    var v45_key:=Vector2(v45_local.y,v45_local.z)
+                                    if not v45_cache.has(v45_key):
+                                        v45_cache[v45_key]=Finish.side_surface_v34(v45_shell.mesh,v45_side,v45_key.x,v45_key.y)
+                                    var v45_delta: float=(v45_local.x-float(v45_cache[v45_key]))*float(v45_side)
+                                    v45_fit=v45_fit and is_finite(v45_delta) and absf(v45_delta)<=v45_limit
+                                    v45_inner=v45_inner or v45_delta< -0.001
+                                    v45_outer=v45_outer or v45_delta>0.001
+                                check(v45_fit and v45_inner and v45_outer,
+                                    "V45 lateral relief embedded and surface-conforming")
                     var v43_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
                     check(model.has_meta(Finish.SURFACE_V43)==v43_hero,"V43 hero-only surface maps")
                     if v43_hero:

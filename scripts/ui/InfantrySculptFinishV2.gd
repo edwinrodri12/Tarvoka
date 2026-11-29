@@ -427,7 +427,8 @@ static func side_surface_v34(mesh: Mesh,side: int,y: float,z: float)->float:
 # Closed thin shaped relief follows the actual curved shell. Reuse the
 # original emblem node and exact faction material; no decals or extra draws.
 static func _fit_badge_v34(badge: MeshInstance3D,shell: MeshInstance3D,
-        side: int,center_y: float,half_y: float,half_z: float)->bool:
+        side: int,center_y: float,half_y: float,half_z: float,
+        center_z: float=0.0,thickness_gain: float=1.0,raise_by: float=0.0)->bool:
     if badge==null or shell==null or badge.get_parent()!=shell.get_parent():
         return false
     var source: ArrayMesh=_organic_mesh([
@@ -443,14 +444,14 @@ static func _fit_badge_v34(badge: MeshInstance3D,shell: MeshInstance3D,
     var cache: Dictionary={}
     for point in raw:
         var y: float=point.y+center_y
-        var z: float=point.z
+        var z: float=point.z+center_z
         var lookup:=Vector2(y,z)
         if not cache.has(lookup):
             cache[lookup]=side_surface_v34(shell.mesh,side,y,z)
         var x: float=cache[lookup]
         if not is_finite(x):
             return false
-        tool.add_vertex(Vector3(x+point.x,y,z)+shell.position)
+        tool.add_vertex(Vector3(x+point.x*thickness_gain+float(side)*raise_by,y,z)+shell.position)
     tool.generate_normals()
     badge.mesh=tool.commit()
     badge.position=Vector3.ZERO
@@ -497,6 +498,40 @@ static func _refine_collar_v35(model: Node3D,hero: bool)->bool:
         Vector3(0.14,0.125,0.13)],24,PackedFloat32Array(),1.0)
     collar.set_meta("tarvoka_v35_original_bounds",before)
     model.set_meta(COLLAR_V35,str(model.get_meta("tarvoka_infantry_role","")))
+    return true
+
+const HELMET_FIT_V45 := "tarvoka_infantry_helmet_attachments_v45"
+
+# Use the actual V28 shell rather than a fixed X position. Reuse the
+# existing six lateral meshes and their material identities.
+static func _refine_helmet_attachments_v45(model: Node3D,hero: bool)->bool:
+    if not hero:
+        return true
+    var helmet: MeshInstance3D=_find(model,"V2_CascoEsferoideCerrado") as MeshInstance3D
+    if helmet==null or helmet.mesh==null:
+        return false
+    var bounds: AABB=helmet.mesh.get_aabb()
+    var ear_y: float=bounds.position.y+bounds.size.y*0.32
+    var ear_z: float=bounds.get_center().z-bounds.size.z*0.065
+    var rail_y: float=bounds.position.y+bounds.size.y*0.47
+    var rail_z: float=bounds.get_center().z+bounds.size.z*0.25
+    for side in [-1,1]:
+        var suffix: String="_%d"%side
+        var ear: MeshInstance3D=_find(model,"V2_OrejeraMoldeada"+suffix) as MeshInstance3D
+        var pin: MeshInstance3D=_find(model,"V2_OrejerasFijacion"+suffix) as MeshInstance3D
+        var rail: MeshInstance3D=_find(model,"V16_RubberHelmetRail"+suffix) as MeshInstance3D
+        if not _fit_badge_v34(ear,helmet,side,ear_y,0.073,0.082,ear_z,3.0,0.007):
+            return false
+        # Ear geometry is now in the common head frame, so the fastener
+        # follows its real outward surface rather than a guessed radius.
+        if not _fit_badge_v34(pin,ear,side,ear_y+helmet.position.y,0.033,0.043,ear_z+helmet.position.z,1.0,0.0):
+            return false
+        if not _fit_badge_v34(rail,helmet,side,rail_y,0.043,0.052,rail_z,1.6,0.002):
+            return false
+        ear.set_meta("tarvoka_v45_surface",str(helmet.name))
+        pin.set_meta("tarvoka_v45_surface",str(ear.name))
+        rail.set_meta("tarvoka_v45_surface",str(helmet.name))
+    model.set_meta(HELMET_FIT_V45,6)
     return true
 
 const BOOTS_V32 := "tarvoka_infantry_boot_finish_v32"
@@ -2137,7 +2172,7 @@ static func apply(model: Node3D, faction_paint: Color, hero: bool) -> bool:
         _plate(upper,"V2_FaccionHerramientas",Vector3(-0.34,-0.13,0.51),
             0.20,0.095,0.026,faction)
     if role in FAMILY_ANATOMY_ROLES:
-        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _finish_family_materials(model,hero):
+        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _finish_family_materials(model,hero):
             return false
     model.set_meta(FLAG,true)
     model.set_meta("tarvoka_infantry_v2_hero",hero)
