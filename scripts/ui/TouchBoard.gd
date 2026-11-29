@@ -18,6 +18,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
@@ -445,7 +446,7 @@ func _draw() -> void:
     var tile := _cell_size()
     var origin := _board_origin()
     var font := ThemeDB.fallback_font
-    var fog: bool = Visibility.enabled(state)
+    var fog: bool = ReviewVisibility.fog_active(state)
     var visible: Dictionary = Visibility.visible_cells(state, 0) if fog else {}
     var explored: Dictionary = Visibility.explored_cells(state, 0) if fog else {}
     var dimensions: Vector2i = map_dimensions()
@@ -690,7 +691,7 @@ func _draw() -> void:
 func _draw_campaign_markers() -> void:
     if campaign_markers.is_empty() or not state.has("terrain"):
         return
-    var fog: bool = Visibility.enabled(state)
+    var fog: bool = ReviewVisibility.fog_active(state)
     var known: Dictionary = Visibility.explored_cells(state, 0) if fog else {}
     var font: Font = ThemeDB.fallback_font
     for i in range(campaign_markers.size()):
