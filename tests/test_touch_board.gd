@@ -169,6 +169,56 @@ func _run() -> void:
     var human_snapshot: Dictionary = vs_ai.state.duplicate(true)
     vs_ai._play_ai_turn()
     assert(vs_ai.state == human_snapshot)
+    # P0-07: the pacing preference never changes authoritative decisions.
+    for options in [[false,false,false,false],[true,true,true,false],[true,true,true,true]]:
+        var fast = Board.new()
+        var paced = Board.new()
+        fast.size = Vector2(800,640)
+        paced.size = fast.size
+        root.add_child(fast)
+        root.add_child(paced)
+        fast.new_game(0,true,options[0],options[1],options[2],options[2],options[3])
+        paced.state = fast.state.duplicate(true)
+        paced.set_ai_detailed(true)
+        var fast_actions: Array = []
+        var paced_actions: Array = []
+        var fast_phases: Array = []
+        var paced_phases: Array = []
+        fast.tactical_action_committed.connect(func(facts: Dictionary): fast_actions.append(facts.duplicate(true)))
+        paced.tactical_action_committed.connect(func(facts: Dictionary): paced_actions.append(facts.duplicate(true)))
+        fast.tactical_phase_completed.connect(func(side: int): fast_phases.append(side))
+        paced.tactical_phase_completed.connect(func(side: int): paced_phases.append(side))
+        fast.finish_turn()
+        paced.finish_turn()
+        assert(paced._ai_running)
+        assert(int(paced.state["faction"]) == 1)
+        var locked_state: Dictionary = paced.state.duplicate(true)
+        paced.finish_turn()
+        paced._tap(Vector2(120,200))
+        assert(not paced.save_game("user://tarvoka_paced_partial_test.json"))
+        assert(paced.state == locked_state)
+        # Large delta still consumes at most one action per frame.
+        paced._process(10.0)
+        assert(paced_actions.size() <= 1)
+        if options[3]:
+            paced.set_ai_detailed(false)
+        else:
+            for frame in range(256):
+                if not paced._ai_running:
+                    break
+                paced._process(1.0)
+        assert(not paced._ai_running)
+        assert(paced.state == fast.state)
+        assert(paced_actions == fast_actions)
+        assert(paced_phases == fast_phases)
+        assert(paced.last_enemy_turn_report == fast.last_enemy_turn_report)
+        assert(paced.last_economy_report == fast.last_economy_report)
+        assert(paced.message == fast.message)
+        var completed: Dictionary = paced.state.duplicate(true)
+        paced._process(10.0)
+        assert(paced.state == completed)
+        fast.queue_free()
+        paced.queue_free()
     # Input ownership: a loaded computer turn must not accept human taps.
     var locked = Board.new()
     locked.size = Vector2(800, 640)
