@@ -122,3 +122,7 @@ V26 integrada en 4599b299 tras finalizar las comprobaciones disponibles. V27 inc
 ## V28 — campos ornamentales por cara (candidato aislado)
 
 La revisión independiente V26/V27 verificó 110 PNG de 960×680, 80 estados de recursos iguales, 55/55 límites de máscara iguales y delta máximo de cobertura 0.00030. Las ocho facciones siguen distinguibles visualmente; los cambios V27 son muy sutiles frente al Bastion. V28 introduce campos de pigmento opaco más amplios y diferenciados en corona, base, laterales y extremos; conserva la inscripción A02, los cinco campos del atlas, colores oficiales, UV, dimensiones, geometría, animación y reglas. Se conserva la rama V27 para su propia integración. Requiere renders reales y revisión artística; no es aprobación final.
+
+## V29 — acabado ornamental mate de los anillos (candidato aislado)
+
+Comparación V27/V28: 110 PNG de 960×680 verificados por SHA-256, 80 estados de recursos exactamente iguales, 55/55 límites de máscara iguales, delta máximo de cobertura 0.00114, 55/55 hashes cambiaron. El acabado de los anillos exteriores continúa visualmente dominante y uniforme. V29 acentúa la separación de campos de pigmento existentes y añade una transición tonal neutra, con rugosidad 0.96 y especular 0.12 en el material compartido de anillos. No cambia geometría, recursos, UV, colores oficiales, animación ni reglas. Conserva V28 y exige revisión nativa y WebGL antes de integrar; no es aprobación artística.

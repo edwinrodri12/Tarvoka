@@ -276,7 +276,7 @@ static func _guard_finish(primitive:TorusMesh,faction:Color)->ArrayMesh:
         # Broad ornamental color segments and a neutral lower band.
         # Preserve closed geometry and the authored silhouette.
         var phase:float=atan2(vertex.z,vertex.x)
-        var blocks:float=smoothstep(0.12,0.45,absf(sin(phase*4.0)))
+        var blocks:float=smoothstep(0.18,0.36,absf(sin(phase*4.0)))
         var upper:float=smoothstep(-0.015,0.06,vertex.y)
         # V23: neutral satin visual base with a clearly colored
         # ornamental upper field; no change to geometry or silhouette.
@@ -285,7 +285,12 @@ static func _guard_finish(primitive:TorusMesh,faction:Color)->ArrayMesh:
         # color read as deliberate graphic artwork, not uniform plastic.
         # This is vertex color only, on unchanged fictional art geometry.
         var graphic:float=(1.0-blocks)*upper*0.72
-        pigments.append(shade.lerp(Color("#394650"),graphic))
+        # V29: distinguish the broad upper faction field from a restrained
+        # neutral satin ornamental edge. Existing vertices and opacity only.
+        var field:Color=shade.lerp(Color("#394650"),graphic)
+        var edge:float=(1.0-smoothstep(0.008,0.038,absf(vertex.y-0.025)))*0.32
+        field=field.lerp(Color("#53616a"),edge)
+        pigments.append(field)
     arrays[Mesh.ARRAY_COLOR]=pigments
     var mesh:=ArrayMesh.new()
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -307,8 +312,8 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     coated_shell.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
     coated_shell.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     var shell:=_mat(Color("#697b86"),0.16,0.64)
-    var coated_guard:=_mat(Color.WHITE,0.04,0.90)
-    coated_guard.metallic_specular=0.20
+    var coated_guard:=_mat(Color.WHITE,0.04,0.96)
+    coated_guard.metallic_specular=0.12
     coated_guard.vertex_color_use_as_albedo=true
     coated_guard.vertex_color_is_srgb=true
     var sculpt:=_sculpt()
@@ -444,6 +449,7 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     root.set_meta(DAMAGE,0)
     root.set_meta("tarvoka_a02_v27_tonal_surface_depth",true)
     root.set_meta("tarvoka_a02_v28_ornamental_fields",true)
+    root.set_meta("tarvoka_a02_v29_ring_pigment_finish",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)
