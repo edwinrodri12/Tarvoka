@@ -122,15 +122,36 @@ func _run()->void:
                     var colored_count:int=0
                     var neutral_count:int=0
                     var official:Color=Models.faction_paint_color(faction)
+                    var official_rgb:=Vector3(official.r,official.g,official.b)
                     for color in pigment:
                         var c:=Vector3(color.r,color.g,color.b)
                         var n:=Vector3(neutral.r,neutral.g,neutral.b)
-                        var official_rgb:=Vector3(official.r,official.g,official.b)
                         if c.distance_to(n)<0.10:
                             neutral_count+=1
                         if c.distance_to(official_rgb)<n.distance_to(official_rgb)*0.50:
                             colored_count+=1
                     check(neutral_count>0 and colored_count>0,"V25 both neutral and faction graphic fields survive")
+                    # V32: sample broad opposing ornamental fields at matching
+                    # upper heights; verify actual pigment hierarchy at both LODs.
+                    var positive_distance:float=0.0
+                    var negative_distance:float=0.0
+                    var positive_count:int=0
+                    var negative_count:int=0
+                    for k in range(vertices.size()):
+                        var v:Vector3=vertices[k]
+                        if v.y<0.05:
+                            continue
+                        var field:float=cos(atan2(v.z,v.x)*2.0)
+                        var rgb:=Vector3(pigment[k].r,pigment[k].g,pigment[k].b)
+                        if field>0.5:
+                            positive_distance+=rgb.distance_to(official_rgb)
+                            positive_count+=1
+                        elif field<-0.5:
+                            negative_distance+=rgb.distance_to(official_rgb)
+                            negative_count+=1
+                    check(positive_count>0 and negative_count>0,"V32 both broad upper ornamental fields sampled")
+                    if positive_count>0 and negative_count>0:
+                        check(negative_distance/float(negative_count)-positive_distance/float(positive_count)>Vector3(neutral.r,neutral.g,neutral.b).distance_to(official_rgb)*0.15,"V32 distinct broad neutral and faction fields")
                     var guard_material:=guard.material_override as StandardMaterial3D
                     check(guard_material!=null,"V29 actual ring material")
                     if guard_material!=null:
@@ -151,6 +172,12 @@ func _run()->void:
             check(bool(model.get_meta("tarvoka_a02_v29_ring_pigment_finish",false)),"V29 ring pigment finish")
             check(bool(model.get_meta("tarvoka_a02_v30_neutral_coherence",false)),"V30 neutral surface coherence")
             check(bool(model.get_meta("tarvoka_a02_v31_graphic_contrast",false)),"V31 layered graphic contrast")
+            check(bool(model.get_meta("tarvoka_a02_v32_clean_fields",false)),"V32 clean ornamental fields")
+            check(bool(model.get_meta("tarvoka_a02_v33_damage_palette",false)),"V33 distinct visual damage palette")
+            check(bool(model.get_meta("tarvoka_a02_v34_plume_art",false)),"V34 compact decorative plume")
+            check(bool(model.get_meta("tarvoka_a02_v35_wreck_transition",false)),"V35 authored wreck transition")
+            check(bool(model.get_meta("tarvoka_a02_v36_face_finish",false)),"V36 contrasting opaque face finish")
+            check(bool(model.get_meta("tarvoka_a02_v37_closure_art",false)),"V37 sculpted ornament and plume art")
             check(bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),"V26 opaque central graphic identity")
             if paint!=null and paint.mesh is ArrayMesh:
                 var paint_data:Array=paint.mesh.surface_get_arrays(0)
@@ -372,12 +399,21 @@ func _run()->void:
             var crest:=model.find_child("A02_V20_OrnamentalCrest",true,false) as MeshInstance3D
             check((crest!=null)==(lod==13),"V20 sculpted ornament only at high detail")
             if crest!=null and paint!=null:
-                check(crest.mesh is ArrayMesh and crest.mesh.get_faces().size()==360 and _closed(crest.mesh),
-                    "V20 two closed ornamental reliefs batched into one instance")
+                check(crest.mesh is ArrayMesh and crest.mesh.get_faces().size()==1080 and _closed(crest.mesh),
+                    "V37 six closed ornamental reliefs batched into one instance")
                 var crest_bounds:AABB=crest.transform*crest.mesh.get_aabb()
                 var crown_bounds:AABB=paint.transform*paint.mesh.get_aabb()
                 check(crest_bounds.intersects(crown_bounds) and crest_bounds.end.y>crown_bounds.end.y
                     and crest_bounds.position.y<crown_bounds.end.y,"V20 visible ornament embedded in crown")
+                var crest_faces:PackedVector3Array=crest.mesh.get_faces()
+                for relief in range(6):
+                    if crest_faces.size()!=1080:
+                        break
+                    var relief_bounds:=AABB(crest_faces[relief*180],Vector3.ZERO)
+                    for vertex_index in range(relief*180,(relief+1)*180):
+                        relief_bounds=relief_bounds.expand(crest_faces[vertex_index])
+                    var placed:AABB=crest.transform*relief_bounds
+                    check(placed.intersects(crown_bounds) and placed.position.y<crown_bounds.end.y and placed.end.y>crown_bounds.end.y,"V37 each decorative relief embedded")
             check(bool(model.get_meta("tarvoka_a02_v6_material_coherence",false)),"V6 material coherence")
             var first_guard:=model.find_child("A02_ClosedRotorGuard_0",true,false) as MeshInstance3D
             if first_guard!=null:
@@ -408,6 +444,27 @@ func _run()->void:
                         tones[color.to_html()]=true
                         check(color.a>=0.999,"V6 fully opaque decorative surface")
                     check(tones.size()>=3,"V6 distinct surface tones")
+                    var is_face:bool=tag=="A02_FrontVisor"
+                    var expected_upper:Color=Color("#72939f") if is_face else Color("#3b4851")
+                    var expected_lower:Color=Color("#304953") if is_face else Color("#202c33")
+                    var upper_count:int=0
+                    var lower_count:int=0
+                    for j in range(verts.size()):
+                        if is_equal_approx(verts[j].y,0.5):
+                            upper_count+=1
+                            # ArrayMesh stores vertex color in normalized 8-bit channels.
+                            # Allow at most one quantization step, not a broad color tolerance.
+                            var upper_actual:Color=colors[j]
+                            check(absf(upper_actual.r-expected_upper.r)<=1.0/255.0+0.0001 and absf(upper_actual.g-expected_upper.g)<=1.0/255.0+0.0001 and absf(upper_actual.b-expected_upper.b)<=1.0/255.0+0.0001 and upper_actual.a>=0.999,"V36 quantized upper face pigment "+upper_actual.to_html()+" expected "+expected_upper.to_html())
+                        elif is_equal_approx(verts[j].y,-0.5):
+                            lower_count+=1
+                            var lower_actual:Color=colors[j]
+                            check(absf(lower_actual.r-expected_lower.r)<=1.0/255.0+0.0001 and absf(lower_actual.g-expected_lower.g)<=1.0/255.0+0.0001 and absf(lower_actual.b-expected_lower.b)<=1.0/255.0+0.0001 and lower_actual.a>=0.999,"V36 quantized lower face pigment "+lower_actual.to_html()+" expected "+expected_lower.to_html())
+                    check(upper_count>0 and lower_count>0,"V36 both pigment endpoints sampled")
+                    if finish!=null:
+                        check(is_equal_approx(finish.roughness,0.58 if is_face else 0.92),"V36 differentiated satin and matte roughness")
+                        check(is_equal_approx(finish.metallic_specular,0.28 if is_face else 0.12),"V36 differentiated restrained specular finish")
+                        check(finish.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V36 decorative face stays opaque")
             var tris:int=0
             for child in model.find_children("*","MeshInstance3D",true,false):
                 var part:=child as MeshInstance3D
@@ -454,12 +511,42 @@ func _run()->void:
                     var second:=effects.get_child(1) as MeshInstance3D
                     var third:=effects.get_child(2) as MeshInstance3D
                     check(first.mesh==second.mesh and second.mesh==third.mesh,"V12 shared effect resource")
-                    var sphere:=first.mesh as SphereMesh
-                    check(sphere!=null and sphere.radial_segments==(16 if lod==13 else 10)
-                        and sphere.rings==(8 if lod==13 else 4),"V12 effect detail budget")
+                    for i in range(3):
+                        var layer:=effects.get_child(i) as MeshInstance3D
+                        var layer_material:=layer.material_override as StandardMaterial3D
+                        check(layer_material!=null and layer_material.albedo_color.is_equal_approx(Color("#30383d").lerp(Color("#545e64"),float(i)/2.0)),"V34 restrained charcoal-to-ash gradient")
+                        check(layer_material!=null and layer_material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and layer_material.vertex_color_use_as_albedo,"V37 opaque sculpted plume pigment")
+                    var sphere:=SphereMesh.new()
+                    sphere.radius=0.5
+                    sphere.height=1.0
+                    sphere.radial_segments=16 if lod==13 else 10
+                    sphere.rings=8 if lod==13 else 4
+                    check(first.mesh is ArrayMesh and first.mesh.get_faces().size()==sphere.get_faces().size(),"V37 original effect triangle budget")
+                    if first.mesh is ArrayMesh:
+                        var source_arrays:Array=sphere.get_mesh_arrays()
+                        var plume_arrays:Array=first.mesh.surface_get_arrays(0)
+                        var source_vertices:PackedVector3Array=source_arrays[Mesh.ARRAY_VERTEX]
+                        var plume_vertices:PackedVector3Array=plume_arrays[Mesh.ARRAY_VERTEX]
+                        var plume_colors:PackedColorArray=plume_arrays[Mesh.ARRAY_COLOR]
+                        check(source_vertices.size()==plume_vertices.size() and plume_vertices.size()==plume_colors.size(),"V37 unchanged effect vertex inventory")
+                        check(source_arrays[Mesh.ARRAY_INDEX]==plume_arrays[Mesh.ARRAY_INDEX],"V37 unchanged effect index topology")
+                        var sculpted:int=0
+                        var shades:Dictionary={}
+                        if source_vertices.size()==plume_vertices.size() and plume_vertices.size()==plume_colors.size():
+                            for j in range(plume_vertices.size()):
+                                var displacement:float=source_vertices[j].distance_to(plume_vertices[j])
+                                check(displacement<=0.081,"V37 bounded artistic cloud contour")
+                                if displacement>0.005:
+                                    sculpted+=1
+                                var color:Color=plume_colors[j]
+                                check(color.a>=0.999 and absf(color.r-color.g)<0.005 and absf(color.r-color.b)<0.005,"V37 opaque neutral cloud pigment")
+                                shades[color.to_html()]=true
+                        check(sculpted>0 and shades.size()>=4,"V37 visible sculpt and tonal variation")
                     check((first.transform*first.mesh.get_aabb()).intersects(second.transform*second.mesh.get_aabb())
                         and (second.transform*second.mesh.get_aabb()).intersects(third.transform*third.mesh.get_aabb()),
                         "V12 overlapping decorative plume")
+                    check(first.position.is_equal_approx(Vector3(0.08,1.27,0.12)) and second.position.is_equal_approx(Vector3(0.035,1.335,0.13)) and third.position.is_equal_approx(Vector3(-0.035,1.39,0.10)),"V34 exact compact decorative placement")
+                    check(first.scale.is_equal_approx(Vector3(0.20,0.18,0.19)) and second.scale.is_equal_approx(Vector3(0.29,0.23,0.25)) and third.scale.is_equal_approx(Vector3(0.36,0.25,0.31)),"V34 exact flattened decorative volumes")
                     check(first.position.y<second.position.y and second.position.y<third.position.y,
                         "V16 ascending decorative layers")
                     check(first.position.x>second.position.x and second.position.x>third.position.x
@@ -474,10 +561,26 @@ func _run()->void:
                     check(int(inventory.instances)<=40,"V10 visible instance ceiling")
                     if damage==0:
                         check(int(inventory.instances)==(27 if lod==8 else 37),"V18 exact intact mesh count")
-                        check(int(inventory.triangles)==(2436 if lod==8 else 5928),"V18 exact intact triangle count")
+                        check(int(inventory.triangles)==(2436 if lod==8 else 6168),"V37 exact intact triangle count")
+                    var expected_triangles:int=[2436,2436,2536,2636,2736][damage] if lod==8 else [6168,6168,6456,6744,7032][damage]
+                    check(int(inventory.triangles)==expected_triangles,"V37 exact per-stage geometry budget")
                     check(int(inventory.triangles)<=(12000 if lod==8 else 24000),"V10 visible triangle ceiling")
                     check(int(inventory.unique_meshes)<=int(inventory.instances),"V10 valid mesh resource count")
                     check(int(inventory.unique_materials)<=int(inventory.instances),"V10 valid material resource count")
+                    # Test every existing visual material, not just the crown.
+                    for piece in original_materials:
+                        var base_material:=original_materials[piece] as StandardMaterial3D
+                        var stage_material:=piece.material_override as StandardMaterial3D
+                        check(base_material!=null and stage_material!=null,"V33 actual stage materials")
+                        if base_material==null or stage_material==null:
+                            continue
+                        var amount:float=[0.0,0.20,0.38,0.64,0.88][damage]
+                        if (str(piece.name).begins_with("A02_V5_") or piece.name==Art.PAINT) and damage<4:
+                            amount*=0.82
+                        check(stage_material.albedo_color.is_equal_approx(base_material.albedo_color.lerp(Color("#242a2d"),amount)),"V33 exact stage pigment")
+                        check(is_equal_approx(stage_material.roughness,lerpf(base_material.roughness,0.98,float(damage)/4.0)),"V33 exact stage roughness")
+                        check(stage_material.albedo_texture==base_material.albedo_texture and stage_material.roughness_texture==base_material.roughness_texture,"V33 stage preserves shared textures")
+                        check(stage_material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V33 opaque damage material")
                     var current:=paint.material_override as StandardMaterial3D
                     if current!=null:
                         if damage>0:
@@ -506,7 +609,24 @@ func _run()->void:
                     var animated_puff:=effects.get_child(1) as Node3D
                     var rest_rotation:Vector3=animated_puff.get_meta("tarvoka_a02_v16_rest_rotation")
                     check(not animated_puff.rotation.is_equal_approx(rest_rotation),"V16 animated decorative tilt")
+                # V35: check endpoint preservation, deterministic scrubbing and
+                # authored intermediate rotation independently of game state.
+                var previous_y:float=0.0
+                for sample in [0.0,0.25,0.5,0.75,1.0]:
+                    check(Art.pose_wreck(model,sample),"V35 preview sample")
+                    var position_sample:Vector3=visual_body.position
+                    var rotation_sample:Vector3=visual_body.rotation_degrees
+                    check(position_sample.y<=previous_y+0.0001,"V35 monotonic authored descent")
+                    check(is_zero_approx(position_sample.x) and is_zero_approx(position_sample.z),"V35 no lateral displacement")
+                    previous_y=position_sample.y
+                    check(Art.pose_wreck(model,0.13) and Art.pose_wreck(model,sample),"V35 nonsequential preview scrubbing")
+                    check(visual_body.position.is_equal_approx(position_sample) and visual_body.rotation_degrees.is_equal_approx(rotation_sample),"V35 deterministic authored preview")
+                    if sample==0.0 or sample==1.0:
+                        check(absf(rotation_sample.x)<0.001,"V35 preserves endpoint pitch")
+                    else:
+                        check(rotation_sample.x< -0.1,"V35 intermediate decorative pitch")
                 check(Art.pose_wreck(model,1.0) and is_equal_approx(visual_body.position.y,-0.40),"V9 wreck endpoint")
+                check(visual_body.rotation_degrees.is_equal_approx(Vector3(0.0,0.0,14.0)),"V35 exact original final rotation")
                 check(Art.set_stage(model,0),"V8 repair")
                 check(not Art.pose_wreck(model,0.5),"V9 intact model rejects wreck preview")
                 for piece in original_materials:
@@ -650,7 +770,7 @@ func _run()->void:
     var report:=FileAccess.open(out+"/a02-v10-workload.json",FileAccess.WRITE)
     check(report!=null,"V10 resource report created")
     if report!=null:
-        report.store_string(JSON.stringify({"revision":"V31","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
+        report.store_string(JSON.stringify({"revision":"V37","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
         report.close()
     check(Arsenal.profile("fpv")==profile,"no catalogue changes")
     vp.queue_free()
