@@ -1102,6 +1102,7 @@ static var _destroyer_livery_texture: ImageTexture
 static var _destroyer_panel_texture: ImageTexture
 static var _destroyer_panel_roughness: ImageTexture
 static var _destroyer_hull_pigment: ImageTexture
+static var _destroyer_deck_pigment: ImageTexture
 static var _destroyer_cloud_mesh: ArrayMesh
 static var _destroyer_flame_mesh: ArrayMesh
 
@@ -1330,6 +1331,43 @@ static func _destroyer_apply_hull_sheet(part: MeshInstance3D, mat: StandardMater
     mat.albedo_texture = _destroyer_hull_sheet()
     part.set_meta("destroyer_hull_sheet_v124",true)
 
+# V1.26: opaque decorative deck pigment; symmetric graphic rhythm,
+# independent of the landing-area mesh and its existing markings.
+static func _destroyer_deck_sheet() -> ImageTexture:
+    if _destroyer_deck_pigment != null:
+        return _destroyer_deck_pigment
+    var img := Image.create(256,256,false,Image.FORMAT_RGBA8)
+    for y in range(256):
+        for x in range(256):
+            var u: float = (float(x)+0.5)/256.0
+            var v: float = (float(y)+0.5)/256.0
+            var a: float = absf(u-0.5)
+            var b: float = absf(v-0.5)
+            # Symmetric motif tolerates either triplanar orientation.
+            var outer: float = maxf(a,b)
+            var inner: float = minf(a,b)
+            var tone: float = 0.95+0.018*sin(u*TAU*7.0)*sin(v*TAU*7.0)
+            if outer>0.29 and inner<0.28:
+                tone = 0.88
+            if absf(outer-0.29)<0.008 and inner<0.28:
+                tone = 0.99
+            if absf(inner-0.28)<0.006 and outer>0.29:
+                tone = 0.82
+            img.set_pixel(x,y,Color(tone,tone,tone,1.0))
+    img.generate_mipmaps()
+    _destroyer_deck_pigment = ImageTexture.create_from_image(img)
+    return _destroyer_deck_pigment
+
+static func _destroyer_apply_deck_sheet(part: MeshInstance3D, mat: StandardMaterial3D) -> void:
+    var bounds: AABB = part.get_aabb()
+    var extent: Vector3 = bounds.size
+    mat.uv1_scale = Vector3(0.90/maxf(extent.x,0.01),0.90/maxf(extent.y,0.01),0.90/maxf(extent.z,0.01))
+    mat.uv1_offset = Vector3(0.5,0.5,0.5)-bounds.get_center()*mat.uv1_scale
+    mat.uv1_triplanar = true
+    mat.uv1_triplanar_sharpness = 8.0
+    mat.albedo_texture = _destroyer_deck_sheet()
+    part.set_meta("destroyer_deck_sheet_v126",true)
+
 static func _destroyer_apply_panel_atlas(part: MeshInstance3D, mat: StandardMaterial3D) -> void:
     _destroyer_panel_atlas()
     var bounds: AABB = part.get_aabb()
@@ -1426,6 +1464,8 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                     mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
             if detail and label=="CascoNaval":
                 _destroyer_apply_hull_sheet(part,mat)
+            if detail and label=="Cubierta":
+                _destroyer_apply_deck_sheet(part,mat)
             if detail and label in ["CarcasaInferior","Puente","TechoPuente","CarcasaMastil"]:
                 _destroyer_apply_panel_atlas(part,mat)
             if detail and part.get_meta("destroyer_integrated_livery",false):
@@ -1885,7 +1925,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.25")
+    root.set_meta("destroyer_art_revision","1.26")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
