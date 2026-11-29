@@ -55,6 +55,7 @@ func _run() -> void:
             assert(Rect2(Vector2.ZERO,viewport).encloses(Rect2(button.global_position-host.global_position,button.size)))
         for button in hud.camera_buttons.get_children():
             assert(button.size.x >= 44 and button.size.y >= 44)
+        print("P008_GEOMETRY %s unit=%s supply=%s end=%s radar=%s order=%s camera=%s" % [viewport,hud.unit_panel.get_rect(),hud.supply_button.get_rect(),hud.end_turn_button.get_rect(),hud.radar_panel.get_rect(),hud.order_panel.get_rect(),hud.camera_buttons.get_rect()])
         assert(not hud.unit_panel.get_rect().intersects(hud.supply_button.get_rect()))
         assert(not hud.end_turn_button.get_rect().intersects(hud.supply_button.get_rect()))
         assert(not hud.radar_panel.get_rect().intersects(hud.order_panel.get_rect()))
