@@ -534,6 +534,60 @@ static func _refine_helmet_attachments_v45(model: Node3D,hero: bool)->bool:
     model.set_meta(HELMET_FIT_V45,6)
     return true
 
+const HELMET_FRONT_V46 := "tarvoka_infantry_helmet_front_v46"
+
+# Closed, thin frontal relief on the actual shell. The projected X/Y
+# shape is intentionally narrow near the crown, with no optic changes.
+static func _fit_helmet_front_v46(part: MeshInstance3D,shell: MeshInstance3D,
+        center_y: float,w: float,h: float,depth: float,raised: float)->bool:
+    if part==null or shell==null or part.get_parent()!=shell.get_parent():
+        return false
+    var source: ArrayMesh=_organic_mesh([
+        Vector3(w*0.64,-h,depth*0.55),
+        Vector3(w*0.91,-h*0.67,depth*0.85),
+        Vector3(w,-h*0.24,depth),
+        Vector3(w,h*0.24,depth),
+        Vector3(w*0.90,h*0.67,depth*0.85),
+        Vector3(w*0.64,h,depth*0.55)],16,PackedFloat32Array(),0.68)
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+        var xy:=Vector2(point.x,point.y+center_y)
+        if not samples.has(xy):
+            samples[xy]=boot_front_surface_v32(shell.mesh,xy.x,xy.y)
+        var surface: float=samples[xy]
+        if not is_finite(surface):
+            return false
+        tool.add_vertex(shell.transform*Vector3(xy.x,xy.y,surface+point.z-raised))
+    tool.generate_normals()
+    part.mesh=tool.commit()
+    part.transform=Transform3D.IDENTITY
+    part.set_meta("tarvoka_v46_shell",str(shell.name))
+    part.set_meta("tarvoka_v46_center_y",center_y)
+    return true
+
+static func _refine_helmet_front_v46(model: Node3D,hero: bool)->bool:
+    if not hero:
+        return true
+    var shell: MeshInstance3D=_find(model,"V2_CascoEsferoideCerrado") as MeshInstance3D
+    var badge: MeshInstance3D=_find(model,"V2_FaccionCasco") as MeshInstance3D
+    var brow: MeshInstance3D=_find(model,"V2_BordeFrontalCasco") as MeshInstance3D
+    if shell==null or shell.mesh==null:
+        return false
+    var bounds: AABB=shell.mesh.get_aabb()
+    # All five roles retain a narrow exact-color identifier above the visor.
+    if not _fit_helmet_front_v46(badge,shell,bounds.position.y+bounds.size.y*0.73,
+            bounds.size.x*0.215,0.025,0.008,0.001):
+        return false
+    # Protective brow overlaps the real shell at the original brow height.
+    # It remains clear of the visor's center and retains its rubber material.
+    if not _fit_helmet_front_v46(brow,shell,0.354,
+            bounds.size.x*0.36,0.031,0.022,0.009):
+        return false
+    model.set_meta(HELMET_FRONT_V46,2)
+    return true
+
 const BOOTS_V32 := "tarvoka_infantry_boot_finish_v32"
 const BOOT_COUNT_V32 := "tarvoka_infantry_boot_detail_count_v32"
 
@@ -2172,7 +2226,7 @@ static func apply(model: Node3D, faction_paint: Color, hero: bool) -> bool:
         _plate(upper,"V2_FaccionHerramientas",Vector3(-0.34,-0.13,0.51),
             0.20,0.095,0.026,faction)
     if role in FAMILY_ANATOMY_ROLES:
-        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _finish_family_materials(model,hero):
+        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _refine_helmet_front_v46(model,hero) or not _finish_family_materials(model,hero):
             return false
     model.set_meta(FLAG,true)
     model.set_meta("tarvoka_infantry_v2_hero",hero)

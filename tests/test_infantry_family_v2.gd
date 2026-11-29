@@ -332,6 +332,43 @@ func _run() -> void:
                     check(str(model.get_meta(Finish.GEAR_V17,""))==role,"V17 role-specific kit")
                     check(str(model.get_meta(Finish.OPTICS_V18,""))==role,"V18 optics identity")
                     check(str(model.get_meta(Finish.SURFACES_V19,""))==role,"V19 individual surface identity")
+                    var v46_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(int(model.get_meta(Finish.HELMET_FRONT_V46,0))==(2 if v46_hero else 0),
+                        "V46 two frontal helmet reliefs only in LOD13")
+                    if v46_hero:
+                        for v46_label in ["V2_FaccionCasco","V2_BordeFrontalCasco"]:
+                            var v46_part: MeshInstance3D=model.find_child(v46_label,true,false) as MeshInstance3D
+                            check(v46_part!=null and v46_part.has_meta("tarvoka_v46_shell") and
+                                closed_solid(v46_part.mesh) and v46_part.mesh.get_faces().size()==576,
+                                "V46 closed fitted frontal helmet part")
+                            if v46_part==null or not v46_part.has_meta("tarvoka_v46_shell"):
+                                continue
+                            var v46_shell: MeshInstance3D=model.find_child(str(v46_part.get_meta("tarvoka_v46_shell")),true,false) as MeshInstance3D
+                            check(v46_shell!=null and v46_shell.get_parent()==v46_part.get_parent() and
+                                str(v46_part.get_parent().name)=="CabezaRig","V46 actual shared head rig")
+                            if v46_shell==null:
+                                continue
+                            var v46_fit: bool=true
+                            var v46_inside: bool=false
+                            var v46_outside: bool=false
+                            var v46_cache: Dictionary={}
+                            var v46_limit: float=0.0092 if v46_label=="V2_FaccionCasco" else 0.0312
+                            for v46_point in v46_part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+                                var v46_local: Vector3=v46_shell.transform.affine_inverse()*v46_point
+                                var v46_key:=Vector2(v46_local.x,v46_local.y)
+                                if not v46_cache.has(v46_key):
+                                    v46_cache[v46_key]=Finish.boot_front_surface_v32(v46_shell.mesh,v46_key.x,v46_key.y)
+                                var v46_delta: float=float(v46_cache[v46_key])-v46_local.z
+                                v46_fit=v46_fit and is_finite(v46_delta) and absf(v46_delta)<=v46_limit
+                                v46_inside=v46_inside or v46_delta< -0.001
+                                v46_outside=v46_outside or v46_delta>0.001
+                            check(v46_fit and v46_inside and v46_outside,
+                                "V46 both relief sides conform to actual front shell")
+                            if v46_label=="V2_FaccionCasco":
+                                var v46_paint: StandardMaterial3D=v46_part.material_override as StandardMaterial3D
+                                check(v46_paint!=null and v46_paint.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and
+                                    v46_paint.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,
+                                    "V46 exact opaque faction identifier preserved")
                     var v45_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
                     check(int(model.get_meta(Finish.HELMET_FIT_V45,0))==(6 if v45_hero else 0),
                         "V45 six fitted helmet pieces only in hero LOD")
