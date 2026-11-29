@@ -122,10 +122,10 @@ func _run()->void:
                     var colored_count:int=0
                     var neutral_count:int=0
                     var official:Color=Models.faction_paint_color(faction)
+                    var official_rgb:=Vector3(official.r,official.g,official.b)
                     for color in pigment:
                         var c:=Vector3(color.r,color.g,color.b)
                         var n:=Vector3(neutral.r,neutral.g,neutral.b)
-                        var official_rgb:=Vector3(official.r,official.g,official.b)
                         if c.distance_to(n)<0.10:
                             neutral_count+=1
                         if c.distance_to(official_rgb)<n.distance_to(official_rgb)*0.50:
