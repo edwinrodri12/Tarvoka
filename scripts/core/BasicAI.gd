@@ -812,20 +812,24 @@ static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vec
     var distances: Dictionary = {}
     if not Rules.valid_terrain(terrain) or not Rules.inside(target,terrain) or target in blocked:
         return distances
-    if Rules.entry_cost_half(str(terrain[target.y][target.x]),"ground",motorized,weather,traction) < 0:
+    var costs: Dictionary = _terrain_cost_lookup("ground",motorized,weather,traction)
+    if int(costs[terrain[target.y][target.x]]) < 0:
         return distances
+    var dims: Vector2i = Rules.map_size(terrain)
+    var bounds := Rect2i(Vector2i.ZERO,dims)
+    var blocked_set: Dictionary = _blocked_lookup(blocked)
     distances[target] = 0
     var queue: Array[Vector2i] = [target]
     var cursor := 0
     while cursor < queue.size():
         var current: Vector2i = queue[cursor]
         cursor += 1
-        var enter_cost: int = Rules.entry_cost_half(str(terrain[current.y][current.x]),"ground",motorized,weather,traction)
+        var enter_cost: int = int(costs[terrain[current.y][current.x]])
         for direction in Rules.DIRECTIONS:
             var previous: Vector2i = current + direction
-            if not Rules.inside(previous,terrain) or previous in blocked:
+            if not bounds.has_point(previous) or blocked_set.has(previous):
                 continue
-            if Rules.entry_cost_half(str(terrain[previous.y][previous.x]),"ground",motorized,weather,traction) < 0:
+            if int(costs[terrain[previous.y][previous.x]]) < 0:
                 continue
             var proposed: int = int(distances[current]) + enter_cost
             if not distances.has(previous) or proposed < int(distances[previous]):
@@ -848,6 +852,10 @@ static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vecto
     var traction: String = Weather.traction(attacker)
     if domain.is_empty():
         return distances
+    var dims: Vector2i = Rules.map_size(terrain)
+    var bounds := Rect2i(Vector2i.ZERO,dims)
+    var blocked_set: Dictionary = _blocked_lookup(blocked)
+    var costs: Dictionary = _terrain_cost_lookup(domain,road_fast,weather,traction)
     for enemy in enemies:
         if not Domains.can_attack(attacker, enemy):
             continue
@@ -860,17 +868,22 @@ static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vecto
         else:
             # Build actual ranged firing cells instead of trying to approach
             # an enemy until adjacent (illegal for min-range 2 artillery).
-            var shooter: Dictionary = attacker.duplicate(true)
-            for y in range(Rules.map_size(terrain).y):
-                for x in range(Rules.map_size(terrain).x):
-                    var cell := Vector2i(x, y)
-                    shooter["pos"] = cell
-                    if Turns.in_attack_range(shooter, enemy):
-                        candidates.append(cell)
-        for goal in candidates:
-            if not Rules.inside(goal,terrain) or goal in blocked:
+            var low: int = int(attacker.get("attack_min_range",1))
+            var high: int = int(attacker.get("attack_range",1))
+            var center = enemy.get("pos",null)
+            if low < 1 or high < low or high > 8 or not center is Vector2i:
                 continue
-            if Rules.entry_cost_half(str(terrain[goal.y][goal.x]),domain,road_fast,weather,traction) < 0:
+            # Same Manhattan ring and row-major ordering as the original
+            # full-board scan; only inspect the bounding square of the range.
+            for y in range(maxi(0,center.y-high),mini(dims.y,center.y+high+1)):
+                for x in range(maxi(0,center.x-high),mini(dims.x,center.x+high+1)):
+                    var distance: int = absi(x-center.x)+absi(y-center.y)
+                    if distance >= low and distance <= high:
+                        candidates.append(Vector2i(x,y))
+        for goal in candidates:
+            if not bounds.has_point(goal) or blocked_set.has(goal):
+                continue
+            if int(costs[terrain[goal.y][goal.x]]) < 0:
                 continue
             if not distances.has(goal):
                 distances[goal] = 0
@@ -879,12 +892,12 @@ static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vecto
     while cursor < queue.size():
         var current: Vector2i = queue[cursor]
         cursor += 1
-        var enter_cost: int = Rules.entry_cost_half(str(terrain[current.y][current.x]),domain,road_fast,weather,traction)
+        var enter_cost: int = int(costs[terrain[current.y][current.x]])
         for direction in Rules.DIRECTIONS:
             var previous: Vector2i = current + direction
-            if not Rules.inside(previous,terrain) or previous in blocked:
+            if not bounds.has_point(previous) or blocked_set.has(previous):
                 continue
-            if Rules.entry_cost_half(str(terrain[previous.y][previous.x]),domain,road_fast,weather,traction) < 0:
+            if int(costs[terrain[previous.y][previous.x]]) < 0:
                 continue
             var proposed: int = int(distances[current]) + enter_cost
             if not distances.has(previous) or proposed < int(distances[previous]):
@@ -895,6 +908,20 @@ static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vecto
     for cell in distances:
         distances[cell] = ceili(float(distances[cell]) / 2.0)
     return distances
+
+# Local lookup tables are scoped to a single validated route search. No
+# shared mutable cache, stale fog or weather information can persist.
+static func _terrain_cost_lookup(domain: String, motorized: bool, weather: String, traction: String) -> Dictionary:
+    var costs: Dictionary = {}
+    for kind in Rules.TERRAIN_COST:
+        costs[kind] = Rules.entry_cost_half(kind,domain,motorized,weather,traction)
+    return costs
+
+static func _blocked_lookup(blocked: Array[Vector2i]) -> Dictionary:
+    var cells: Dictionary = {}
+    for cell in blocked:
+        cells[cell] = true
+    return cells
 
 static func _closest_enemy_distance(cell: Vector2i, enemies: Array) -> int:
     var distance := 999999
