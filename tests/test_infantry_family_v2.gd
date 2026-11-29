@@ -1436,6 +1436,37 @@ func _run() -> void:
                         camera.position=Vector3(2.2,1.75,3.4)
                         camera.look_at(Vector3(0,1.15,0),Vector3.UP)
                         await save_frame(view,"v13_%s_gloves"%role)
+                        # V48 macro centered on actual animated palm.
+                        var v48_camera: Transform3D=camera.transform
+                        var v48_size: float=camera.size
+                        var v48_rotation: Vector3=hero.rotation_degrees
+                        hero.rotation_degrees.y=180
+                        camera.size=0.66
+                        for v48_action in ["idle","aim"]:
+                            check(Models.pose_model(role,hero,v48_action,0.5),"V48 real hand pose")
+                            for v48_side in [-1,1]:
+                                var v48_palm: Node3D=hero.find_child("V2_PalmaGuante_%d"%v48_side,true,false) as Node3D
+                                check(v48_palm!=null,"V48 actual animated palm")
+                                if v48_palm==null:
+                                    continue
+                                var v48_center: Vector3=v48_palm.global_position
+                                camera.position=v48_center+hero.global_transform.basis*Vector3(float(v48_side)*1.2,0.22,-0.85)
+                                camera.look_at(v48_center,Vector3.UP)
+                                await save_frame(view,"v48_%s_%s_hand_%d"%[role,v48_action,v48_side])
+                            Models.restore_model_pose(role,hero)
+                        if role in ["infantry_medic","infantry_logistic"]:
+                            check(Models.pose_model(role,hero,"work",0.5),"V48 real service grip")
+                            var v48_service_palm: Node3D=hero.find_child("V2_PalmaGuante_1",true,false) as Node3D
+                            check(v48_service_palm!=null,"V48 actual service palm")
+                            if v48_service_palm!=null:
+                                var v48_service_center: Vector3=v48_service_palm.global_position
+                                camera.position=v48_service_center+hero.global_transform.basis*Vector3(1.1,0.30,-0.90)
+                                camera.look_at(v48_service_center,Vector3.UP)
+                                await save_frame(view,"v48_%s_service_hand"%role)
+                            Models.restore_model_pose(role,hero)
+                        camera.transform=v48_camera
+                        camera.size=v48_size
+                        hero.rotation_degrees=v48_rotation
                         camera.size=1.15
                         camera.position=Vector3(2.2,0.85,3.4)
                         camera.look_at(Vector3(0,0.35,0),Vector3.UP)
@@ -1498,7 +1529,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==229,"229 real 3D comparison / tactical frames")
+    check(rendered==251,"251 real 3D comparison / tactical frames")
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
             "infantry_antitank","infantry_engineer",
@@ -1509,5 +1540,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 229 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 251 true PNG")
         quit(0)

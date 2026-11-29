@@ -200,3 +200,7 @@ V44 native 46210440761 y Android 46210440789 aprobados; artefacto 15289179106: 1
 ## V47 — inspección y protector posterior
 
 V45/V46 native, WebGL y Android aprobados. V46 artefactos 15290595914 y 15290338180: 160 modelos, 229 PNG, cinco informes V46 sin transparencias ni faults. Guardia LOD8 5144 triángulos, 67 mallas, 256 poses media 132.57421875 µs, máximo grupo 1334 µs; no FPS Android. Revisión de cascos y manos: protector posterior original V16 parcialmente enterrado especialmente Comando y Logístico, visible fragmentado también Guardia y Médico. V47 reutiliza V16_ArmorNape, perfil cerrado 6 anillos/24 lados, proyectado mediante rayos sobre casco V28 real, 288 triángulos, mismo material/pivote, sin nodos extra ni cambios LOD8. Verifica cada vértice, cierre y contacto; revisión visual pendiente. Manos aún poco legibles, próxima inspección macro. Main avanzó A02 V28; sincronización pendiente. No FINAL ni despliegue.
+
+## V48 — inspección macro de manos
+
+V48 añade 22 vistas reales: 20 de ambas palmas de cinco roles en reposo y apuntar y dos de servicio médico/logístico. Cámara 0.66 unidades, centrada en posición global de la palma animada, restaura cámara y pose. Se exigen 251 PNG. No altera geometría de manos sin evidencia de defecto. Mantiene V47 de nuca, A02 V26 y todo el QA anterior. La sincronización main A02 V28 queda pendiente por límite de acciones de integración; no se creó un commit de merge. No FINAL ni despliegue.
