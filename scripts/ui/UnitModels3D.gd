@@ -630,7 +630,11 @@ static func _paint_panels(node: Node, color: Color) -> int:
         var original: StandardMaterial3D = shape.material_override as StandardMaterial3D
         var naval_finish: bool = original != null and shape.get_meta("destroyer_surface_v15",false)
         var material: StandardMaterial3D = original.duplicate(not naval_finish) as StandardMaterial3D if original != null else StandardMaterial3D.new()
-        material.albedo_color = color.darkened(0.31) if zone == "dark" else color
+        if naval_finish and zone=="naval_muted":
+            # V1.25: restrained secondary faction pigment, distinct from roof.
+            material.albedo_color = Color("#596773").lerp(color,0.46)
+        else:
+            material.albedo_color = color.darkened(0.31) if zone == "dark" else color
         if not naval_finish:
             material.metallic = 0.16
             material.roughness = 0.68
@@ -1466,7 +1470,10 @@ static func _destroyer_bridge(root: Node3D, art_level: int) -> void:
     var upper: Array = [
         [0.13,0.36,1.16,1.48],[0.23,0.47,1.16,1.48],
         [0.54,0.47,1.16,1.48],[0.66,0.36,1.16,1.48]]
-    _destroyer_shell(bridge,"Puente",upper,ARMOR)
+    var bridge_skin: MeshInstance3D = _destroyer_shell(bridge,"Puente",upper,ARMOR)
+    if art_level>=13:
+        bridge_skin.set_meta(TANK_PAINT_META,"naval_muted")
+        bridge_skin.set_meta("destroyer_chromatic_hierarchy_v125",true)
     var roof: Array = [
         [0.115,0.37,1.465,1.54],[0.21,0.49,1.465,1.54],
         [0.55,0.49,1.465,1.54],[0.68,0.37,1.465,1.54]]
@@ -1878,7 +1885,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.24")
+    root.set_meta("destroyer_art_revision","1.25")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
