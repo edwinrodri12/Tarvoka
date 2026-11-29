@@ -332,6 +332,32 @@ func _run() -> void:
                     check(str(model.get_meta(Finish.GEAR_V17,""))==role,"V17 role-specific kit")
                     check(str(model.get_meta(Finish.OPTICS_V18,""))==role,"V18 optics identity")
                     check(str(model.get_meta(Finish.SURFACES_V19,""))==role,"V19 individual surface identity")
+                    var v43_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.SURFACE_V43)==v43_hero,"V43 hero-only surface maps")
+                    if v43_hero:
+                        check(str(model.get_meta(Finish.SURFACE_V43,""))==role,"V43 actual role identity")
+                        for v43_label in ["V2_Suela_-1","V2_Suela_1","V2_CascoEsferoideCerrado"]:
+                            var v43_part: MeshInstance3D=model.find_child(v43_label,true,false) as MeshInstance3D
+                            check(v43_part!=null and v43_part.has_meta(Finish.STAGE_MATS),"V43 staged surface")
+                            if v43_part==null or not v43_part.has_meta(Finish.STAGE_MATS):
+                                continue
+                            var v43_kind: String="sole_v43" if v43_label.begins_with("V2_Suela") else "helmet_v43"
+                            var v43_base: String="rubber" if v43_kind=="sole_v43" else "armor"
+                            var v43_tex: ImageTexture=Finish._family_texture(v43_kind,role)
+                            var v43_norm: ImageTexture=Finish._family_normal(v43_kind,role)
+                            check(v43_tex.get_image().get_data()!=Finish._family_texture(v43_base,role).get_image().get_data() and
+                                v43_norm.get_image().get_data()!=Finish._family_normal(v43_base,role).get_image().get_data() and
+                                v43_tex.get_image().has_mipmaps() and v43_norm.get_image().has_mipmaps() and
+                                v43_tex.get_image().detect_alpha()==Image.ALPHA_NONE and
+                                v43_norm.get_image().detect_alpha()==Image.ALPHA_NONE,
+                                "V43 distinct opaque mipmapped maps")
+                            var v43_palette: Array=v43_part.get_meta(Finish.STAGE_MATS)
+                            for v43_stage in range(5):
+                                var v43_mat: StandardMaterial3D=v43_palette[v43_stage]
+                                check(v43_mat.albedo_texture==v43_tex and v43_mat.normal_texture==v43_norm and
+                                    v43_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
+                                    is_equal_approx(v43_mat.normal_scale,(0.65 if v43_kind=="sole_v43" else 0.32)*(1.0+0.035*float(v43_stage))),
+                                    "V43 exact dedicated maps across damage stages")
                     var v38_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
                     check(model.has_meta(Finish.MATERIAL_V38)==v38_hero,
                         "V38 material hierarchy only on hero models")
@@ -790,9 +816,9 @@ func _run() -> void:
                             (clean.albedo_texture!=null)==bool(model.get_meta("tarvoka_infantry_v2_hero",false)),
                             "native texture on LOD13 only; opacity preserved")
                         if clean!=null and detailed:
-                            check(clean.albedo_texture==Finish._family_texture("armor",role) and
-                                clean.normal_texture==Finish._family_normal("armor",role),
-                                "V19 actual helmet uses its role coating")
+                            check(clean.albedo_texture==Finish._family_texture("helmet_v43",role) and
+                                clean.normal_texture==Finish._family_normal("helmet_v43",role),
+                                "V43 actual helmet uses dedicated role coating")
                         for damage in range(5):
                             check(Infantry.set_damage(model,damage) and Models.pose_model(role,model,"idle",0.0),
                                 "V7 stage update "+str(damage))

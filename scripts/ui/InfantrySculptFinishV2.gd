@@ -1428,6 +1428,15 @@ const SURFACE_PROFILES_V19 := {
     "infantry_medic":Vector3i(10,12,13)
 }
 
+const SURFACE_V43 := "tarvoka_infantry_sole_helmet_surface_v43"
+
+static func _surface_kind_v43(label: String,kind: String,hero: bool)->String:
+    if hero and label.begins_with("V2_Suela_"):
+        return "sole_v43"
+    if hero and label=="V2_CascoEsferoideCerrado":
+        return "helmet_v43"
+    return kind
+
 static func _relief_height(kind: String,x: int,y: int,role: String) -> float:
     var profile: Vector3i=SURFACE_PROFILES_V19.get(role,Vector3i(8,8,11))
     var u: float=TAU*float(x)/64.0
@@ -1437,6 +1446,15 @@ static func _relief_height(kind: String,x: int,y: int,role: String) -> float:
     var weft: float=float(profile.y)
     var finish: float=float(profile.z)
     match kind:
+        "sole_v43":
+            # Periodic alternating chevron blocks and transverse siping.
+            # The integer frequencies make all tile edges continuous.
+            var tread: float=cos((warp*0.0+2.0)*u+0.85*cos(2.0*v))
+            var blocks: float=smoothstep(-0.15,0.38,tread)*smoothstep(-0.32,0.28,cos(3.0*v+0.4*cos(2.0*u)))
+            return 0.48*blocks+0.06*cos(weft*v)+0.025*grain
+        "helmet_v43":
+            # Fine painted coating, shallow woven composite structure.
+            return 0.085*cos(finish*u+3.0*v)*cos(5.0*u-finish*v)+0.035*grain+0.045*cos(2.0*u-2.0*v)
         "fabric":
             # Periodic warp/weft plus alternating diagonal twill, with a
             # small secondary fiber instead of an even checkerboard.
@@ -1477,6 +1495,10 @@ static func _family_texture(kind: String,role: String) -> ImageTexture:
                 tone=0.91+0.21*h
             elif kind=="rubber":
                 tone=0.94+0.12*h
+            elif kind=="sole_v43":
+                tone=0.68+0.45*h
+            elif kind=="helmet_v43":
+                tone=0.94+0.24*h
             tone=clampf(tone,0.0,1.0)
             img.set_pixel(x,y,Color(tone,tone,tone,1.0))
     img.generate_mipmaps()
@@ -1530,7 +1552,8 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
         var src: StandardMaterial3D=part.material_override as StandardMaterial3D
         if src==null:
             return false
-        var key: String=str(src.get_instance_id())+":"+kind
+        var surface_kind: String=_surface_kind_v43(str(part.name),kind,hero)
+        var key: String=str(src.get_instance_id())+":"+kind+":"+surface_kind
         if not cache.has(key):
             var clean: StandardMaterial3D=src.duplicate() as StandardMaterial3D
             clean.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
@@ -1550,13 +1573,13 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
                 clean.clearcoat_roughness=0.09
                 clean.normal_enabled=false
             elif hero:
-                clean.albedo_texture=_family_texture(kind,role)
+                clean.albedo_texture=_family_texture(surface_kind,role)
                 clean.uv1_triplanar=true
                 clean.uv1_world_triplanar=false
                 clean.uv1_scale=Vector3.ONE*4.0
                 clean.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
                 clean.normal_enabled=true
-                clean.normal_texture=_family_normal(kind,role)
+                clean.normal_texture=_family_normal(surface_kind,role)
                 clean.normal_scale=0.30 if kind=="fabric" else (0.24 if kind=="rubber" else 0.20)
                 if kind=="fabric":
                     var textile: Vector3=TEXTILE_PROFILES_V29[role]
@@ -1570,6 +1593,12 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
                     clean.metallic=pbr.y
                     clean.metallic_specular=pbr.z
                     clean.normal_scale=pbr.w
+                if surface_kind=="sole_v43":
+                    clean.uv1_scale=Vector3.ONE*3.0
+                    clean.normal_scale=0.65
+                elif surface_kind=="helmet_v43":
+                    clean.uv1_scale=Vector3.ONE*5.0
+                    clean.normal_scale=0.32
             var stages: Array[StandardMaterial3D]=[clean]
             for stage in range(1,5):
                 var weathered: StandardMaterial3D=clean.duplicate() as StandardMaterial3D
@@ -1612,6 +1641,7 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
     if hero:
         model.set_meta(TEXTILE_V29,role)
         model.set_meta(MATERIAL_V38,role)
+        model.set_meta(SURFACE_V43,role)
     return true
 
 static func sync_family_damage(model: Node3D,stage: int) -> void:

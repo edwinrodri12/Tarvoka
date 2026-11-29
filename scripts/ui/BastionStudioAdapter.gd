@@ -460,6 +460,7 @@ func _engineer_web_entry_report() -> void:
     evidence["material_v38"]=str(model_root.get_meta("tarvoka_infantry_material_hierarchy_v38",""))==_role
     evidence["signature_v40"]=str(model_root.get_meta("tarvoka_infantry_specialty_signature_v40",""))==_role
     evidence["medical_marks_v42"]=int(model_root.get_meta("tarvoka_infantry_medical_marks_v42",0))
+    evidence["surface_v43"]=str(model_root.get_meta("tarvoka_infantry_sole_helmet_surface_v43",""))==_role
     evidence["native_viewport"]=model_root.get_parent()==preview
     JavaScriptBridge.eval("window.__tarvokaInfantryEntry="+JSON.stringify(evidence),true)
     if _role=="infantry_engineer":
@@ -1743,6 +1744,8 @@ func _infantry_review_edition() -> String:
         if EngineerFinishV9.has_model(model_root):
             return "V9"
     if model_root!=null and str(model_root.get_meta("tarvoka_infantry_role_identity_v6",""))==_role:
+        if str(model_root.get_meta("tarvoka_infantry_sole_helmet_surface_v43",""))==_role:
+            return "V43"
         if int(model_root.get_meta("tarvoka_infantry_medical_marks_v42",0))==4:
             return "V42"
         if str(model_root.get_meta("tarvoka_infantry_specialty_signature_v40",""))==_role:
