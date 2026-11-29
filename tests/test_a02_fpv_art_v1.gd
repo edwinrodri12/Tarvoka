@@ -149,6 +149,7 @@ func _run()->void:
             check(bool(model.get_meta("tarvoka_a02_v27_tonal_surface_depth",false)),"V27 layered tonal ornamental depth")
             check(bool(model.get_meta("tarvoka_a02_v28_ornamental_fields",false)),"V28 face-specific ornamental fields")
             check(bool(model.get_meta("tarvoka_a02_v29_ring_pigment_finish",false)),"V29 ring pigment finish")
+            check(bool(model.get_meta("tarvoka_a02_v30_neutral_coherence",false)),"V30 neutral surface coherence")
             check(bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),"V26 opaque central graphic identity")
             if paint!=null and paint.mesh is ArrayMesh:
                 var paint_data:Array=paint.mesh.surface_get_arrays(0)
@@ -285,7 +286,7 @@ func _run()->void:
                 check(material!=null and material.vertex_color_use_as_albedo and material.vertex_color_is_srgb,
                     "V3 opaque tonal shell pigment")
                 check(material!=null and material.albedo_texture==v19_shared_livery and material.roughness_texture==v20_shared_roughness,"V20 upper and side finish shares material textures")
-                check(material!=null and is_equal_approx(material.roughness,0.86) and is_equal_approx(material.metallic_specular,0.25),"V24 satin neutral shell")
+                check(material!=null and is_equal_approx(material.roughness,0.92) and is_equal_approx(material.metallic_specular,0.17),"V30 coordinated matte neutral shell")
                 for i in range(4):
                     var ornament:=model.find_child("A02_SculptedShoulder_"+str(i),true,false) as MeshInstance3D
                     check(ornament!=null and ornament.mesh==casing.mesh and ornament.material_override==material,
@@ -294,8 +295,18 @@ func _run()->void:
                 var colors:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
                 var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
                 check(colors.size()==vertices.size(),"V3 pigment per vertex")
-                for shade in colors:
+                var upper_samples:int=0
+                var lower_samples:int=0
+                for index in range(colors.size()):
+                    var shade:Color=colors[index]
                     check(shade.a>=0.999,"V3 opaque shell")
+                    if is_equal_approx(vertices[index].y,0.5):
+                        upper_samples+=1
+                        check(shade.is_equal_approx(Color("#6a7c87")),"V30 exact upper neutral pigment")
+                    elif is_equal_approx(vertices[index].y,-0.5):
+                        lower_samples+=1
+                        check(shade.is_equal_approx(Color("#394650")),"V30 exact lower neutral pigment")
+                check(upper_samples>0 and lower_samples>0,"V30 neutral endpoint coverage")
             check(bool(model.get_meta("tarvoka_a02_v5_decorative_identity",false)),
                 "V5 ornamental identity")
             var insignia:=model.find_child("A02_V5_CrownInsignia",true,false) as MeshInstance3D
@@ -323,6 +334,16 @@ func _run()->void:
                     "V18 lower pigment leaves sealed topology unchanged")
                 var lower_material:=lower_shell.material_override as StandardMaterial3D
                 check(lower_material!=null and lower_material.albedo_texture==v19_shared_livery and lower_material.roughness_texture==v20_shared_roughness,"V20 lower finish shares material textures")
+                check(lower_material==casing.material_override,"V30 shared neutral material")
+                var lower_arrays:Array=lower_shell.mesh.surface_get_arrays(0)
+                var lower_vertices:PackedVector3Array=lower_arrays[Mesh.ARRAY_VERTEX]
+                var lower_colors:PackedColorArray=lower_arrays[Mesh.ARRAY_COLOR]
+                check(lower_vertices.size()==lower_colors.size(),"V30 lower pigment inventory")
+                for index in range(lower_vertices.size()):
+                    if is_equal_approx(lower_vertices[index].y,0.5):
+                        check(lower_colors[index].is_equal_approx(Color("#687b86")),"V30 exact lower-shell upper pigment")
+                    elif is_equal_approx(lower_vertices[index].y,-0.5):
+                        check(lower_colors[index].is_equal_approx(Color("#53616a")),"V30 exact lower-shell base pigment")
             var accents:=model.find_children("A02_V18_LowerAccent_*","MeshInstance3D",true,false)
             check(accents.size()==(2 if lod==13 else 0),"V18 ornaments only at inspection LOD")
             if accents.size()==2 and lower_shell!=null:
@@ -620,7 +641,7 @@ func _run()->void:
     var report:=FileAccess.open(out+"/a02-v10-workload.json",FileAccess.WRITE)
     check(report!=null,"V10 resource report created")
     if report!=null:
-        report.store_string(JSON.stringify({"revision":"V29","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
+        report.store_string(JSON.stringify({"revision":"V30","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
         report.close()
     check(Arsenal.profile("fpv")==profile,"no catalogue changes")
     vp.queue_free()

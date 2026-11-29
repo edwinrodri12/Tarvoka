@@ -303,8 +303,9 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     body.name=BODY
     root.add_child(body)
     var graphite:=_mat(Color("#33414a"),0.12,0.74)
-    var coated_shell:=_mat(Color.WHITE,0.08,0.86)
-    coated_shell.metallic_specular=0.25
+    # V30: neutral ornamental surface shares the restrained ring palette.
+    var coated_shell:=_mat(Color.WHITE,0.08,0.92)
+    coated_shell.metallic_specular=0.17
     coated_shell.vertex_color_use_as_albedo=true
     coated_shell.vertex_color_is_srgb=true
     coated_shell.albedo_texture=_crown_livery()
@@ -336,9 +337,9 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     dark_trim.vertex_color_use_as_albedo=true
     dark_trim.vertex_color_is_srgb=true
     var trim_mesh:=_shell_finish(sculpt,Color("#455761"),Color("#263740"))
-    var shell_mesh:=_shell_finish(sculpt,Color("#788891"),Color("#46545d"))
+    var shell_mesh:=_shell_finish(sculpt,Color("#6a7c87"),Color("#394650"))
     # V18: distinguish the closed lower ornamental shell from the upper paint.
-    var underside_mesh:=_shell_finish(sculpt,Color("#607782"),Color("#52636d"))
+    var underside_mesh:=_shell_finish(sculpt,Color("#687b86"),Color("#53616a"))
     # The four repeated ornamental rings reference one mesh resource.
     # This is resource reuse, not a change to the displayed geometry.
     var ring:=TorusMesh.new()
@@ -450,6 +451,7 @@ static func build(root:Node3D,faction:Color,hero:bool)->bool:
     root.set_meta("tarvoka_a02_v27_tonal_surface_depth",true)
     root.set_meta("tarvoka_a02_v28_ornamental_fields",true)
     root.set_meta("tarvoka_a02_v29_ring_pigment_finish",true)
+    root.set_meta("tarvoka_a02_v30_neutral_coherence",true)
     root.set_meta("tarvoka_a02_v26_central_graphic_identity",true)
     root.set_meta("tarvoka_a02_v25_graphic_hierarchy",true)
     root.set_meta("tarvoka_a02_v24_matte_art_finish",true)
