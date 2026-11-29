@@ -43,6 +43,16 @@ var symmetric_setup := false
 var specialized_roster := false
 var modern_roster := false
 var ai_enabled := true # Faction 1 is computer-controlled; disable for local two-player tests.
+# Presentation only. Initial/load recovery stays synchronous for compatibility.
+var ai_detailed := false
+var _ai_running := false
+var _ai_actions_left := 0
+var _ai_counts: Dictionary = {}
+var _ai_delay := 0.0
+var _ai_last_action_observable := false
+var _ai_start_credits := 0
+var _ai_report_credits := false
+const AI_PRESENTATION_INTERVAL := 0.60
 var autosave_enabled := false # Enabled by Main after board initializes; tests opt in explicitly.
 var autosave_path := "user://tarvoka_autosave_v1.json"
 var autosave_warning := ""
@@ -105,6 +115,7 @@ func _ready() -> void:
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
         visual_biome: String = Winter.TEMPERATE) -> void:
+    _reset_ai_presentation()
     campaign_locked = false
     campaign_markers.clear()
     symmetric_setup = symmetric
@@ -738,6 +749,17 @@ func _process(delta: float) -> void:
             if float(motion_effects[i]["elapsed"]) >= 0.32:
                 motion_effects.remove_at(i)
         needs_redraw = true
+    if _ai_running and ai_detailed:
+        _ai_delay -= dt
+        if _ai_delay <= 0.0:
+            if not _advance_ai_action():
+                _complete_ai_turn()
+                _finish_presented_ai_turn()
+            else:
+                # Hidden orders receive no artificial presentation pause.
+                # Keep one bounded action per frame to avoid long CPU stalls.
+                _ai_delay = AI_PRESENTATION_INTERVAL if _ai_last_action_observable else 0.0
+            needs_redraw = true
     if needs_redraw:
         queue_redraw()
 
@@ -799,6 +821,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         return
     if Visibility.enabled(before) and not visible.has(shot_from):
         shot_from = Vector2i(-1,-1)
+        attacker_role = ""
     # Destroyed units may be removed entirely from the next state's array.
     var defender_after_hp := 0
     for unit in result.get("state", {}).get("units", []):
@@ -815,8 +838,8 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         "elapsed":0.0, "destroyed":target_destroyed,
         "attacker_role":attacker_role, "defender_role":defender_role,
         "damage":confirmed_damage,
-        "counter_damage":int(result.get("counter_damage",0)),
-        "consumed":not str(result.get("consumed_unit_id", "")).is_empty()
+        "counter_damage":int(result.get("counter_damage",0)) if shot_from.x >= 0 else 0,
+        "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
     })
     while combat_effects.size() > 8:
         combat_effects.pop_front()
@@ -907,7 +930,7 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
     _commit_order(order)
 
 func _commit_order(order: Dictionary) -> bool:
-    if campaign_locked:
+    if campaign_locked or _ai_running:
         return false
     # State can change between preview and confirmation; never trust a stale hint.
     var unit_id := str(order.get("unit_id", ""))
@@ -1173,7 +1196,7 @@ func _gui_input(event: InputEvent) -> void:
             accept_event()
 
 func _tap(point: Vector2) -> void:
-    if campaign_locked:
+    if campaign_locked or _ai_running:
         return
     if ai_enabled and int(state.get("faction", -1)) != 0:
         return
@@ -1306,7 +1329,7 @@ func _tap(point: Vector2) -> void:
     queue_redraw()
 
 func finish_turn() -> void:
-    if campaign_locked:
+    if campaign_locked or _ai_running:
         return
     # Human cannot manually skip the computer faction.
     if ai_enabled and int(state.get("faction", -1)) != 0:
@@ -1342,49 +1365,103 @@ func finish_turn() -> void:
     if int(state.get("winner", -1)) != -1:
         message = "Victoria de faccion %d." % (int(state["winner"]) + 1)
     if ai_enabled and int(state["faction"]) == 1:
+        _ai_report_credits = previous.has("economy")
+        _ai_start_credits = int(previous["economy"]["credits"][0]) if _ai_report_credits else 0
+        if ai_detailed and _begin_ai_turn():
+            # Persist the start of the computer phase, never a partial replay.
+            # Recovery executes the same deterministic decisions synchronously.
+            _write_autosave()
+            queue_redraw()
+            return
         _play_ai_turn()
-        if previous.has("economy") and state.has("economy") and int(state.get("faction",-1)) == 0 and int(state.get("winner",-1)) == -1:
-            var received: int = int(state["economy"]["credits"][0])-int(previous["economy"]["credits"][0])
-            if received > 0:
-                last_economy_report += " +%d creditos al iniciar tu turno." % received
+        _append_ai_economy_report()
     _write_autosave()
     queue_redraw()
 
-func _play_ai_turn() -> void:
-    # Never advance the computer from a human or terminal state.
-    if campaign_locked or not ai_enabled or int(state.get("faction", -1)) != 1 or int(state.get("winner", -1)) != -1:
-        return
-    # A unit may move and attack; each factory may additionally produce at
-    # most once this phase. Bound all possibilities even after recruitment.
-    var max_actions: int = (state.get("units", []) as Array).size() * 2
+func set_ai_detailed(enabled: bool) -> void:
+    ai_detailed = enabled
+    # Switching to fast while a phase is playing finishes that same phase.
+    if not enabled and _ai_running:
+        while _advance_ai_action():
+            pass
+        _complete_ai_turn()
+        _finish_presented_ai_turn()
+
+func _reset_ai_presentation() -> void:
+    _ai_running = false
+    _ai_actions_left = 0
+    _ai_counts.clear()
+    _ai_delay = 0.0
+    _ai_last_action_observable = false
+    _ai_report_credits = false
+    _ai_start_credits = 0
+
+func _begin_ai_turn() -> bool:
+    if _ai_running or campaign_locked or not ai_enabled or int(state.get("faction", -1)) != 1 or int(state.get("winner", -1)) != -1:
+        return false
+    _ai_actions_left = (state.get("units", []) as Array).size() * 2
     if state.has("economy"):
-        max_actions += state["economy"]["sites"].size()
-    var movements := 0
-    var attacks := 0
-    var produced := 0
-    var resupplied := 0
-    for i in range(max_actions):
-        if campaign_locked or int(state.get("winner", -1)) != -1:
-            break
-        var prior_state: Dictionary = state
-        var result: Dictionary = BasicAI.step(state)
-        if not result.get("valid", false):
-            break
-        state = result["state"]
-        tactical_action_committed.emit({"kind":str(result.get("action","")),"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result})
-        if str(result.get("action","")) == "attack":
-            _record_attack_effect(prior_state, result, str(result.get("attacker_id", "")), str(result.get("defender_id", "")))
-        elif str(result.get("action","")) == "move":
-            _record_move_effect(prior_state, state, str(result.get("unit_id", "")))
-        match str(result.get("action", "")):
-            "move":
-                movements += 1
-            "attack":
-                attacks += 1
-            "produce":
-                produced += 1
-            "resupply":
-                resupplied += 1
+        _ai_actions_left += state["economy"]["sites"].size()
+    _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0}
+    _ai_delay = 0.0
+    _ai_last_action_observable = false
+    _ai_running = true
+    return true
+
+# Pacing is independent of renderer choice and never inspects hidden enemy
+# positions for presentation. An arriving/departing contact is observable;
+# _record_move_effect still requires both endpoints before drawing a path.
+static func _ai_action_observable(before: Dictionary, result: Dictionary) -> bool:
+    if not Visibility.enabled(before):
+        return true
+    var after: Dictionary = result.get("state",{})
+    var kind: String = str(result.get("action",""))
+    if kind == "attack":
+        var defender: String = str(result.get("defender_id",""))
+        return not defender.is_empty() and Visibility.is_unit_visible(before,0,defender)
+    if kind == "move" or kind == "resupply":
+        var uid: String = str(result.get("unit_id",""))
+        return not uid.is_empty() and (Visibility.is_unit_visible(before,0,uid) or Visibility.is_unit_visible(after,0,uid))
+    if kind == "produce":
+        # Only a new contact actually visible to the player can merit a pause.
+        var old_ids: Dictionary = {}
+        for unit in before.get("units",[]):
+            old_ids[str(unit.get("id",""))] = true
+        for unit in after.get("units",[]):
+            var uid: String = str(unit.get("id",""))
+            if not old_ids.has(uid) and Visibility.is_unit_visible(after,0,uid):
+                return true
+    return false
+
+# One authoritative action per call; both presentation modes use this path.
+func _advance_ai_action() -> bool:
+    if not _ai_running or _ai_actions_left <= 0 or campaign_locked or int(state.get("winner", -1)) != -1 or int(state.get("faction",-1)) != 1:
+        return false
+    _ai_actions_left -= 1
+    var prior_state: Dictionary = state
+    var result: Dictionary = BasicAI.step(state)
+    if not result.get("valid", false):
+        return false
+    state = result["state"]
+    _ai_last_action_observable = _ai_action_observable(prior_state,result)
+    var kind: String = str(result.get("action",""))
+    tactical_action_committed.emit({"kind":kind,"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result})
+    if kind == "attack":
+        _record_attack_effect(prior_state, result, str(result.get("attacker_id", "")), str(result.get("defender_id", "")))
+    elif kind == "move":
+        _record_move_effect(prior_state, state, str(result.get("unit_id", "")))
+    if _ai_counts.has(kind):
+        _ai_counts[kind] += 1
+    return true
+
+func _complete_ai_turn() -> void:
+    if not _ai_running:
+        return
+    _ai_running = false
+    var movements: int = int(_ai_counts["move"])
+    var attacks: int = int(_ai_counts["attack"])
+    var produced: int = int(_ai_counts["produce"])
+    var resupplied: int = int(_ai_counts["resupply"])
     last_enemy_turn_report = "Turno enemigo: %d movimientos, %d ataques." % [movements, attacks]
     if state.has("economy"):
         last_enemy_turn_report += " %d refuerzos producidos." % produced
@@ -1392,6 +1469,9 @@ func _play_ai_turn() -> void:
         last_enemy_turn_report += " %d reabastecimientos." % resupplied
     if movements + attacks + produced + resupplied == 0:
         last_enemy_turn_report = "Turno enemigo: sin acciones disponibles."
+    if Visibility.enabled(state):
+        # Never disclose enemy production, hidden orders or even absence of orders.
+        last_enemy_turn_report = "Turno enemigo finalizado. Inteligencia limitada por niebla."
     if campaign_locked or int(state.get("winner", -1)) != -1:
         message = "Ejercicio finalizado." if campaign_locked else "Victoria de faccion %d." % (int(state["winner"]) + 1)
         return
@@ -1403,6 +1483,25 @@ func _play_ai_turn() -> void:
         if state.has("control"):
             last_enemy_turn_report += " " + _relay_turn_report(before_score, state, 1)
         message = "Victoria de faccion %d." % (int(state["winner"]) + 1) if int(state.get("winner", -1)) != -1 else "Tu turno: faccion 1."
+
+func _append_ai_economy_report() -> void:
+    if _ai_report_credits and state.has("economy") and int(state.get("faction",-1)) == 0 and int(state.get("winner",-1)) == -1:
+        var received: int = int(state["economy"]["credits"][0]) - _ai_start_credits
+        if received > 0:
+            last_economy_report += " +%d creditos al iniciar tu turno." % received
+    _ai_report_credits = false
+
+func _finish_presented_ai_turn() -> void:
+    _append_ai_economy_report()
+    _write_autosave()
+    queue_redraw()
+
+func _play_ai_turn() -> void:
+    if not _begin_ai_turn():
+        return
+    while _advance_ai_action():
+        pass
+    _complete_ai_turn()
 
 # Derive reports from actual post-turn state, never inferred intentions.
 # Scores are public mission information; no hidden positions are exposed.
@@ -1419,6 +1518,9 @@ static func _relay_turn_report(before: Dictionary, after: Dictionary, faction: i
     return "%d reles capturados, +%d senal." % [captures, earned]
 
 func save_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
+    if _ai_running:
+        message = "Espera a que termine el turno enemigo para guardar."
+        return false # Do not persist a partially animated computer phase.
     var ok := SaveStore.save(state, path)
     message = "Partida guardada." if ok else "No se pudo guardar la partida."
     return ok
@@ -1429,6 +1531,7 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     if restored.is_empty():
         message = "No se pudo cargar la partida."
         return false
+    _reset_ai_presentation()
     state = restored
     weather_visual_current = Weather.from_state(state)
     weather_visual_previous = weather_visual_current
@@ -1479,6 +1582,7 @@ func resume_autosave() -> bool:
     var restored: Dictionary = report["state"]
     if restored.is_empty():
         return false
+    _reset_ai_presentation()
     state = restored
     weather_visual_current = Weather.from_state(state)
     weather_visual_previous = weather_visual_current

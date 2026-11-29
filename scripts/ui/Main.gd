@@ -884,6 +884,7 @@ func _ready() -> void:
     command_menu.campaign_requested.connect(_open_campaign)
     command_menu.change_view_requested.connect(_toggle_isometric_view)
     command_menu.battery_requested.connect(_toggle_battery_saver)
+    command_menu.ai_speed_requested.connect(_toggle_ai_speed)
     command_menu.minimap_requested.connect(_toggle_minimap)
     command_menu.inspect_unit_requested.connect(_focus_command_unit)
     command_menu.purchase_requested.connect(_purchase_command_unit)
@@ -965,6 +966,7 @@ func _ready() -> void:
     # Android and the classic view on desktop, without touching a battle save.
     var display: Dictionary = DisplayPrefs.load_config(OS.has_feature("mobile"))
     board.set_battery_saver(bool(display["battery_saver"]))
+    board.set_ai_detailed(bool(display.get("ai_detailed",false)))
     board.set_isometric(bool(display["isometric"]))
     _minimap_preference = bool(display["minimap_enabled"])
     battery_saver_button.text = ("Ahorro de batería: activado" if board.battery_saver else "Ahorro de batería: desactivado")
@@ -2110,7 +2112,7 @@ func _end_turn() -> void:
         return
     var prior: Dictionary = board.state
     board.finish_turn()
-    # Single-player AI finishes synchronously and returns to the same side:
+    # Fast single-player AI finishes synchronously and returns to the same side:
     # the observed faction need not change, but a valid end turn still deserves
     # feedback. The normal _process change detector covers local hotseat.
     if board.state != prior and int(board.state.get("faction",-1)) == int(prior.get("faction",-2)) and int(board.state.get("winner",-1)) == -1:
@@ -2399,6 +2401,8 @@ func _apply_home_setting(key: String) -> void:
             _toggle_minimap()
         "battery_saver":
             _toggle_battery_saver()
+        "ai_detailed":
+            _toggle_ai_speed()
         _:
             return
     home_settings_menu.sync_from(board,_minimap_preference)
@@ -2586,6 +2590,7 @@ func _save_display_preferences() -> void:
     if not DisplayPrefs.save_config({
         "isometric":board.iso_enabled,
         "battery_saver":board.battery_saver,
+        "ai_detailed":board.ai_detailed,
         "minimap_enabled":_minimap_preference
     }):
         board.message = "No se pudieron guardar los ajustes visuales."
@@ -2609,6 +2614,14 @@ func _toggle_minimap() -> void:
     _save_display_preferences()
     if command_menu != null:
         command_menu.refresh_settings_controls()
+
+func _toggle_ai_speed() -> void:
+    board.set_ai_detailed(not board.ai_detailed)
+    _save_display_preferences()
+    if command_menu != null:
+        command_menu.refresh_settings_controls()
+    if home_settings_menu != null:
+        home_settings_menu.sync_from(board,_minimap_preference)
 
 func _toggle_battery_saver() -> void:
     board.set_battery_saver(not board.battery_saver)

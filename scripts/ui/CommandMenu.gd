@@ -10,6 +10,7 @@ signal home_requested
 signal objectives_requested
 signal change_view_requested
 signal battery_requested
+signal ai_speed_requested
 signal minimap_requested
 signal inspect_unit_requested(unit_id: String)
 signal purchase_requested(role: String)
@@ -264,6 +265,8 @@ func refresh_settings_controls() -> void:
     if settings_buttons.has("battery"):
         settings_buttons["battery"].text = "Ahorro de batería: %s" % (
             "activado" if bool(board.battery_saver) else "desactivado")
+    if settings_buttons.has("ai_speed"):
+        settings_buttons["ai_speed"].text = "Turno enemigo: %s" % ("detallado" if bool(board.ai_detailed) else "rápido")
     if settings_buttons.has("minimap"):
         settings_buttons["minimap"].text = "Minimapa: %s" % (
             "visible" if minimap_enabled else "oculto")
@@ -986,6 +989,7 @@ func refresh() -> void:
     settings_buttons["view"] = _action(switches,"Vista: clásica",func(): change_view_requested.emit())
     settings_buttons["battery"] = _action(switches,"Ahorro de batería: desactivado",func(): battery_requested.emit())
     settings_buttons["minimap"] = _action(switches,"Minimapa: visible",func(): minimap_requested.emit())
+    settings_buttons["ai_speed"] = _action(switches,"Turno enemigo: rápido",func(): ai_speed_requested.emit())
     refresh_settings_controls()
     _description(switches,"Los ajustes se guardan en este dispositivo. El minimapa solo se muestra en vista isométrica.")
     _heading(tutorial,"GESTOS Y TERRENO")
