@@ -131,6 +131,11 @@ func _run()->void:
                         if c.distance_to(official_rgb)<n.distance_to(official_rgb)*0.50:
                             colored_count+=1
                     check(neutral_count>0 and colored_count>0,"V25 both neutral and faction graphic fields survive")
+                    var guard_material:=guard.material_override as StandardMaterial3D
+                    check(guard_material!=null,"V29 actual ring material")
+                    if guard_material!=null:
+                        check(is_equal_approx(guard_material.roughness,0.96) and is_equal_approx(guard_material.metallic_specular,0.12),"V29 restrained matte ornamental finish")
+                        check(guard_material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and guard_material.vertex_color_use_as_albedo,"V29 opaque baked ring color")
             check(bool(model.get_meta("tarvoka_a02_v4_surface_normals",false)),"V4 deliberate face shading")
             check(bool(model.get_meta("tarvoka_a02_v17_surface_finish",false)),"V17 satin sculpt finish")
             check(bool(model.get_meta("tarvoka_a02_v19_graphic_livery",false)),"V19 authored opaque decorative paint")
@@ -143,6 +148,7 @@ func _run()->void:
             check(bool(model.get_meta("tarvoka_a02_v25_graphic_hierarchy",false)),"V25 coordinated graphic hierarchy")
             check(bool(model.get_meta("tarvoka_a02_v27_tonal_surface_depth",false)),"V27 layered tonal ornamental depth")
             check(bool(model.get_meta("tarvoka_a02_v28_ornamental_fields",false)),"V28 face-specific ornamental fields")
+            check(bool(model.get_meta("tarvoka_a02_v29_ring_pigment_finish",false)),"V29 ring pigment finish")
             check(bool(model.get_meta("tarvoka_a02_v26_central_graphic_identity",false)),"V26 opaque central graphic identity")
             if paint!=null and paint.mesh is ArrayMesh:
                 var paint_data:Array=paint.mesh.surface_get_arrays(0)
@@ -614,7 +620,7 @@ func _run()->void:
     var report:=FileAccess.open(out+"/a02-v10-workload.json",FileAccess.WRITE)
     check(report!=null,"V10 resource report created")
     if report!=null:
-        report.store_string(JSON.stringify({"revision":"V28","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
+        report.store_string(JSON.stringify({"revision":"V29","measurement":"visible native Godot mesh resources; not FPS or RAM","states":workload},"  "))
         report.close()
     check(Arsenal.profile("fpv")==profile,"no catalogue changes")
     vp.queue_free()
