@@ -68,6 +68,17 @@ static func _safeguards() -> void:
     assert(str(finishing["action"]) == "attack")
     assert(int(finishing["state"]["units"][1]["hp"]) == 0)
 
+    # An observed gun with private ammo=0 or ammo=5 must produce the
+    # same conservative adaptive retreat choice, not disclose its stock.
+    var dry: Dictionary = Session.start(_squad(),terrain)
+    dry["units"][1]["ammo"] = 0
+    var armed: Dictionary = dry.duplicate(true)
+    armed["units"][1]["ammo"] = 5
+    var dry_order: Dictionary = AI.step(dry,{"adaptive_lethal_retreat":true})
+    var armed_order: Dictionary = AI.step(armed,{"adaptive_lethal_retreat":true})
+    assert(dry_order.get("reason","") == "retreat" and armed_order.get("reason","") == "retreat")
+    assert(dry_order["unit_id"] == armed_order["unit_id"] and dry_order["destination"] == armed_order["destination"])
+
     # A hostile unit outside fog vision must not influence threat detection.
     var hidden: Array = _squad()
     hidden[1]["pos"] = Vector2i(9,7)

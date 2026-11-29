@@ -15,6 +15,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const ObjectiveDirector = preload("res://scripts/core/AIObjectiveDirector.gd")
+const Influence = preload("res://scripts/core/AIInfluence.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -211,6 +212,8 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # firing cell within this specific unit's attack range. Reverse Dijkstra
     # accounts for water and terrain
     # costs, unlike Manhattan pursuit that runs into impassable walls.
+    var influence_enabled: bool = bool(options.get("tactical_influence",false))
+    var best_risk: Dictionary = {}
     var best_score := -99999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
@@ -241,8 +244,13 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                     if direct >= from_direct:
                         continue
                     score = 0 - direct * 100 - travel
+                if influence_enabled and score == -99999999:
+                    continue
+                var risk: Dictionary = Influence.assess(knowledge,unit,cell) if influence_enabled else {}
+                score -= int(risk.get("penalty",0))
                 if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
                     best_score = score
+                    best_risk = risk
                     best_id = str(unit["id"])
                     best_cell = cell
     if not best_id.is_empty():
@@ -251,6 +259,8 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             moved["action"] = "move"
             moved["unit_id"] = best_id
             moved["destination"] = best_cell
+            if influence_enabled:
+                moved["tactical_risk"] = best_risk
             return moved
     return idle
 
@@ -438,6 +448,8 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     var best_cell := Vector2i(-1,-1)
     var best_kind := ""
     var coordinated: bool = bool(options.get("coordinate_objectives",false))
+    var influence_enabled: bool = bool(options.get("tactical_influence",false))
+    var best_risk: Dictionary = {}
     var previous: Dictionary = options.get("objective_plan",{}) if options.get("objective_plan",{}) is Dictionary else {}
     var candidates: Array = []
     var locked: Dictionary = {}
@@ -468,6 +480,8 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         if already_holding:
             continue
         var reachable: Dictionary = _reachable_for(knowledge, unit)
+        # Same candidate may advance toward several sites; compute exposure once.
+        var risk_by_cell: Dictionary = {}
         for site in knowledge["economy"]["sites"]:
             if int(site.get("owner",-1)) == faction:
                 continue
@@ -493,13 +507,20 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 score += 15000 if site["kind"] == "city" else 10000
                 if destination == target:
                     score += 50000
+                var risk: Dictionary = {}
+                if influence_enabled:
+                    if not risk_by_cell.has(destination):
+                        risk_by_cell[destination] = Influence.assess(knowledge,unit,destination)
+                    risk = risk_by_cell[destination]
+                    score -= int(risk["penalty"])
                 if score > best_score or (score == best_score and _prefer_cell(destination,best_cell,faction)):
                     best_score = score
+                    best_risk = risk
                     best_id = str(unit["id"])
                     best_cell = destination
                     best_kind = str(site["kind"])
                 if coordinated and (pair_best.is_empty() or score > int(pair_best["score"]) or (score == int(pair_best["score"]) and _prefer_cell(destination,pair_best["destination"],faction))):
-                    pair_best = {"unit_id":str(unit["id"]),"target":target,"destination":destination,"kind":str(site["kind"]),"score":score,"ordinal":candidates.size()}
+                    pair_best = {"unit_id":str(unit["id"]),"target":target,"destination":destination,"kind":str(site["kind"]),"score":score,"ordinal":candidates.size(),"risk":risk}
             if coordinated and not pair_best.is_empty():
                 candidates.append(pair_best)
     var plan: Dictionary = {}
@@ -511,6 +532,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         best_id = str(selected["unit_id"])
         best_cell = selected["destination"]
         best_kind = str(selected["kind"])
+        best_risk = selected.get("risk",{})
         plan = decision["plan"]
     if best_id.is_empty():
         return idle
@@ -521,6 +543,8 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     order["reason"] = "capture_city" if best_kind == "city" else "capture_factory"
     if coordinated:
         order["objective_plan"] = plan
+    if influence_enabled:
+        order["tactical_risk"] = best_risk
     order["unit_id"] = best_id
     order["destination"] = best_cell
     return order
@@ -604,7 +628,14 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
         for enemy in enemies:
             if not Turns.in_attack_range(enemy, ally):
                 continue
-            var incoming: Dictionary = BattleActions.public_preview_exchange(enemy,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+            # In adaptive mode, estimate the visible enemy as armed rather
+            # than relying on its private ammo when it is the attacker.
+            var threat: Dictionary = enemy
+            if bool(options.get("adaptive_lethal_retreat",false)):
+                threat = enemy.duplicate(true)
+                if threat.has("ammo"):
+                    threat["ammo"] = 1
+            var incoming: Dictionary = BattleActions.public_preview_exchange(threat,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
             if incoming.get("valid", false) and incoming.get("defeated", false):
                 threatened = true
                 break
