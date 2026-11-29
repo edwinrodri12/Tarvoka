@@ -990,6 +990,20 @@ static func _fighter(root: Node3D) -> void:
 
 # V1 naval silhouette: joined closed transverse stations, with a separate
 # conformal deck and opaque faction markings. Presentation only.
+# V1.34: explicit decorative atlas regions instead of blended triplanar
+# projection. Both sides use the same longitudinal coordinates.
+static func _destroyer_hull_uv(point: Vector3, side: int, cap: bool,
+        low: Vector3, high: Vector3) -> Vector2:
+    var extent: Vector3 = high-low
+    var u: float = clampf((point.z-low.z)/maxf(extent.z,0.001),0.0,1.0)
+    var y: float = clampf((point.y-low.y)/maxf(extent.y,0.001),0.0,1.0)
+    var x: float = clampf((point.x-low.x)/maxf(extent.x,0.001),0.0,1.0)
+    if cap:
+        return Vector2(lerpf(0.02,0.98,x),lerpf(0.77,0.98,y))
+    if side in [3,4,5,9,10,11]:
+        return Vector2(lerpf(0.02,0.98,u),lerpf(0.02,0.60,y))
+    return Vector2(lerpf(0.02,0.98,u),lerpf(0.63,0.74,x))
+
 static func _destroyer_shell(root: Node3D, label: String, stations: Array,
         tint: Color, painted_hull: bool = false, inspection_hull: bool = false) -> MeshInstance3D:
     var points: Array = []
@@ -1053,6 +1067,13 @@ static func _destroyer_shell(root: Node3D, label: String, stations: Array,
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
     var stripe_vertices := PackedInt32Array()
     var stripe_shades := PackedFloat32Array()
+    var low: Vector3 = points[0]
+    var high: Vector3 = points[0]
+    if inspection_hull:
+        for vertex in points:
+            var p: Vector3 = vertex
+            low = low.min(p)
+            high = high.max(p)
     var vertex_index: int = 0
     for face_index in range(faces.size()):
         var face: Array = faces[face_index]
@@ -1076,7 +1097,10 @@ static func _destroyer_shell(root: Node3D, label: String, stations: Array,
                     elif side in [9,10,11,0]:
                         group = 3
                     surface.set_smooth_group(group)
-                surface.set_uv(Vector2(point.x*0.34+0.5,point.z*0.30+0.5))
+                if inspection_hull:
+                    surface.set_uv(_destroyer_hull_uv(point,side,face_index >= (stations.size()-1)*count,low,high))
+                else:
+                    surface.set_uv(Vector2(point.x*0.34+0.5,point.z*0.30+0.5))
                 surface.set_color(tone)
                 surface.add_vertex(point)
                 if stripe:
@@ -1092,6 +1116,8 @@ static func _destroyer_shell(root: Node3D, label: String, stations: Array,
                         stripe_shades.append(shade)
                 vertex_index += 1
     surface.generate_normals()
+    if inspection_hull:
+        surface.generate_tangents()
     var item := MeshInstance3D.new()
     item.name = label
     item.mesh = surface.commit()
@@ -1103,6 +1129,7 @@ static func _destroyer_shell(root: Node3D, label: String, stations: Array,
     if inspection_hull:
         item.set_meta("destroyer_hull_normals_v131",true)
         item.set_meta("destroyer_stripe_shades_v133",stripe_shades)
+        item.set_meta("destroyer_hull_uv_v134",true)
     root.add_child(item)
     return item
 
@@ -1331,43 +1358,45 @@ static func _destroyer_hull_sheet() -> ImageTexture:
         for x in range(256):
             var u: float = (float(x)+0.5)/256.0
             var v: float = (float(y)+0.5)/256.0
-            var joint: bool = false
-            var rim: bool = false
-            var columns: Array = [0.18,0.39,0.63,0.82] if v<0.52 else [0.26,0.49,0.76]
-            for column in columns:
-                var distance: float = absf(u-float(column))
-                joint = joint or distance<0.009
-                rim = rim or distance<0.018
-            var horizontal: float = absf(v-(0.52 if u<0.63 else 0.59))
-            joint = joint or (horizontal<0.009 and u>0.09 and u<0.91)
-            rim = rim or (horizontal<0.018 and u>0.09 and u<0.91)
-            # Larger tonal panel fields retain their contrast at inspection
-            # scale; the shared mask is neutral across all faction palettes.
-            var field: bool = ((u>0.21 and u<0.36) or (u>0.66 and u<0.79)) and (v<0.18 or v>0.82)
-            var tone: float = 0.97+0.012*sin(u*TAU*2.0+v*TAU)+0.009*cos(v*TAU*3.0-u*TAU)
-            if joint:
-                tone = 0.66
-            elif rim:
-                tone = 0.995
-            elif field:
-                tone *= 0.76
-            elif v>0.52:
-                tone *= 0.94
+            var tone: float = 0.96+0.012*sin(u*TAU*3.0+v*TAU)+0.009*cos(v*TAU*4.0-u*TAU)
+            # Only the side island has panel graphics. Neutral padding
+            # prevents dark lines bleeding into deck and end-cap islands.
+            if v<0.615:
+                var z: float = clampf((u-0.02)/0.96,0.0,1.0)
+                var h: float = clampf((v-0.02)/0.58,0.0,1.0)
+                var columns: Array = [0.16,0.38,0.61,0.83] if h>0.57 else [0.25,0.50,0.75]
+                var joint: bool = false
+                var rim: bool = false
+                for column in columns:
+                    var distance: float = absf(z-float(column))
+                    joint = joint or distance<0.006
+                    rim = rim or distance<0.012
+                var horizontal: float = absf(h-0.57)
+                joint = joint or (horizontal<0.011 and z>0.08 and z<0.92)
+                rim = rim or (horizontal<0.024 and z>0.08 and z<0.92)
+                var field: bool = ((z>0.20 and z<0.34) or (z>0.65 and z<0.79)) and h>0.68 and h<0.90
+                if joint:
+                    tone = 0.72
+                elif rim:
+                    tone = 0.995
+                elif field:
+                    tone *= 0.88
+                elif h<0.57:
+                    tone *= 0.95
             img.set_pixel(x,y,Color(tone,tone,tone,1.0))
     img.generate_mipmaps()
     _destroyer_hull_pigment = ImageTexture.create_from_image(img)
     return _destroyer_hull_pigment
 
 static func _destroyer_apply_hull_sheet(part: MeshInstance3D, mat: StandardMaterial3D) -> void:
-    var bounds: AABB = part.get_aabb()
-    var extent: Vector3 = bounds.size
-    mat.uv1_scale = Vector3(0.90/maxf(extent.x,0.01),0.90/maxf(extent.y,0.01),0.90/maxf(extent.z,0.01))
-    mat.uv1_offset = Vector3(0.5,0.5,0.5)-bounds.get_center()*mat.uv1_scale
-    mat.uv1_triplanar = true
-    mat.uv1_triplanar_sharpness = 8.0
+    mat.uv1_scale = Vector3.ONE
+    mat.uv1_offset = Vector3.ZERO
+    mat.uv1_triplanar = false
     mat.albedo_texture = _destroyer_hull_sheet()
+    mat.normal_scale = 0.12
     part.set_meta("destroyer_hull_sheet_v124",true)
     part.set_meta("destroyer_hull_graphic_v133",true)
+    part.set_meta("destroyer_hull_atlas_v134",true)
 
 # V1.26: opaque decorative deck pigment; symmetric graphic rhythm,
 # independent of the landing-area mesh and its existing markings.
@@ -2062,7 +2091,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.33")
+    root.set_meta("destroyer_art_revision","1.34")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
