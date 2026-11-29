@@ -30,7 +30,7 @@ var footer_note: Label
 var heading_title: Label
 var back_button: Button
 var _current: Dictionary = {
-    "isometric": false, "minimap_enabled": true, "battery_saver": false
+    "isometric": false, "minimap_enabled": true, "battery_saver": false, "ai_detailed": false
 }
 
 func _ready() -> void:
@@ -109,7 +109,7 @@ func _ready() -> void:
 
     section_heading = _label(primary,"PANTALLA",20,Chrome.GOLD)
     section_caption = _label(primary,"Elige cómo visualizar la batalla.",13,Chrome.MUTED)
-    var keys: Array[String] = ["isometric","minimap_enabled","battery_saver"]
+    var keys: Array[String] = ["isometric","minimap_enabled","battery_saver","ai_detailed"]
     for key in keys:
         var button := Button.new()
         button.name = "Ajuste_%s" % key
@@ -177,11 +177,12 @@ func sync_from(board: Control, minimap_preference: bool) -> void:
         return
     _current["isometric"] = bool(board.iso_enabled)
     _current["battery_saver"] = bool(board.battery_saver)
+    _current["ai_detailed"] = bool(board.ai_detailed)
     _current["minimap_enabled"] = minimap_preference
     _refresh()
 
 func _press_setting(key: String) -> void:
-    if key not in ["isometric","battery_saver","minimap_enabled"]:
+    if key not in ["isometric","battery_saver","minimap_enabled","ai_detailed"]:
         return
     setting_requested.emit(key)
     # Host Main.gd applies the real persisted preference and calls sync_from.
@@ -211,6 +212,8 @@ func _refresh() -> void:
     setting_buttons["isometric"].visible = display
     setting_buttons["minimap_enabled"].visible = display
     setting_buttons["battery_saver"].visible = power
+    setting_buttons["ai_detailed"].visible = power
+    setting_buttons["ai_detailed"].text = "TURNO ENEMIGO   ·   %s" % ("DETALLADO" if bool(_current["ai_detailed"]) else "RÁPIDO")
     setting_buttons["isometric"].text = "VISTA DE BATALLA   ·   %s" % (
         "ISOMÉTRICA" if bool(_current["isometric"]) else "CLÁSICA")
     setting_buttons["minimap_enabled"].text = "MINIMAPA   ·   %s" % (
@@ -230,6 +233,7 @@ func _refresh() -> void:
             + "Las órdenes y ataques conservan sus efectos.\n\n"
             + "Estado actual: %s.") % (
             "ACTIVADO" if bool(_current["battery_saver"]) else "DESACTIVADO")
+        detail_copy.text += "\n\nTurno enemigo: %s. Las decisiones son idénticas." % ("detallado" if bool(_current["ai_detailed"]) else "rápido")
         secondary_badges.text = "No altera inteligencia artificial, economía ni turnos"
     elif category_index == 2:
         detail_heading.text = "CONTROLES DE BATALLA"
