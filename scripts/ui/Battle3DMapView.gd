@@ -432,7 +432,9 @@ func _resupply_3d() -> void:
     _refresh_from_board()
 
 func _sync_viewport_size() -> void:
-    if preview == null or holder == null:
+    # A non-stretched viewport has an explicitly managed pixel size.
+    # Deferred layout callbacks must not override that owner's resolution.
+    if preview == null or holder == null or not holder.stretch:
         return
     # Limit GPU texture memory in mobile 8-player-sized maps; upscale via
     # SubViewportContainer, not a full-resolution 2560x1600 render target.
