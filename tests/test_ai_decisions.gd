@@ -258,6 +258,40 @@ func _initialize() -> void:
             assert(strike["attacker_id"] == "A" and strike["defender_id"] == "X")
             assert(strike["state"] == Session.attack(battle,"A","X")["state"])
 
+    # Finishing setup needs a move AND an attack. With only one initial
+    # order left, prefer an immediately useful legal attack instead.
+    for side in [0,1]:
+        for fog in [false,true]:
+            var forward := Vector2i.RIGHT if side == 0 else Vector2i.LEFT
+            var origin := Vector2i(3,2) if side == 0 else Vector2i(6,2)
+            var reserve: Vector2i = origin + Vector2i.DOWN*4
+            var engagement: Vector2i = reserve + Vector2i.UP
+            var army: Array = [
+                {"id":"A","faction":side,"hp":10,"pos":origin,"move_points":2,"attack":5,"defense":0,"cover":0,"vision":4,"acted":false},
+                {"id":"B","faction":side,"hp":10,"pos":reserve,"move_points":2,"attack":3,"defense":0,"cover":0,"vision":4,"acted":false},
+                {"id":"X","faction":1-side,"hp":2,"pos":origin+forward*2,"move_points":1,"attack":1,"defense":0,"cover":0,"vision":3,"acted":false},
+                {"id":"Y","faction":1-side,"hp":10,"pos":engagement+forward,"move_points":1,"attack":1,"defense":0,"cover":0,"vision":3,"acted":false}]
+            var start: Dictionary = Session.start(army,terrain,side,fog,false,false,false,true)
+            assert(start["opening"]["limit"] == 2)
+            var initial: Dictionary = AI.step(start)
+            assert(initial.get("valid",false) and initial.get("reason","") == "finish_setup")
+            assert(initial["unit_id"] == "A" and initial["target_id"] == "X")
+            assert(Session.attack(initial["state"],"A","X").get("valid",false))
+            var spent: Dictionary = Session.move(start,"B",engagement)
+            assert(spent.get("valid",false))
+            var remaining: Dictionary = spent["state"]
+            assert(remaining["opening"]["used"] == remaining["opening"]["limit"]-1)
+            var hypothetical: Dictionary = Session.move(remaining,"A",origin+forward)
+            assert(hypothetical.get("valid",false))
+            assert(not Session.attack(hypothetical["state"],"A","X").get("valid",false))
+            var frozen: Dictionary = remaining.duplicate(true)
+            var actual: Dictionary = AI.step(remaining)
+            assert(actual.get("valid",false) and actual["action"] == "attack")
+            assert(actual["attacker_id"] == "B" and actual["defender_id"] == "Y")
+            assert(actual["state"] == Session.attack(remaining,"B","Y")["state"])
+            assert(not AI.step(actual["state"]).get("valid",false))
+            assert(remaining == frozen)
+
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
     state["winner"] = 1
