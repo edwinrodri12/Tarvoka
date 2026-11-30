@@ -36,19 +36,19 @@ jobs:
           fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/patrol-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/patrol-import.log; then exit 1; fi
-      - name: Check 27 variants and render twenty native images
+      - name: Check 27 variants and render 22 native images
         run: |
           set -euo pipefail
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_v1.gd 2>&1 | tee /tmp/patrol.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol.log; then exit 1; fi
-          grep -F 'PASS M01 PATROL V1.7: 27 variants, 20 PNGs' /tmp/patrol.log
-          test "$(find build/qa/patrol-v1 -name '*.png' | wc -l)" -eq 20
+          grep -F 'PASS M01 PATROL V1.8: 27 variants, 22 PNGs' /tmp/patrol.log
+          test "$(find build/qa/patrol-v1 -name '*.png' | wc -l)" -eq 22
           python3 - <<'PY'
           import hashlib, json
           from pathlib import Path
           root = Path('build/qa/patrol-v1')
           manifest = json.loads((root/'evidence.json').read_text())
-          expected = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)}
+          expected = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)} | {f'patrol_v18_roof_lod{l}.png' for l in (8,13)}
           assert set(manifest) == expected == {p.name for p in root.glob('*.png')}
           for name, digest in manifest.items():
               assert hashlib.sha256((root/name).read_bytes()).hexdigest() == digest, name
@@ -64,12 +64,12 @@ jobs:
               assert 0 < x['visible_meshes'] <= ref['visible_meshes'], x
               assert x['allocated_meshes'] <= ref['allocated_meshes'], x
           assert any(x['visible_triangles'] < lod8[x['faction'],x['damage']]['visible_triangles'] for x in low)
-          print('PASS M01 EVIDENCE: 20 PNG hashes and 135 unique states')
+          print('PASS M01 EVIDENCE: 22 PNG hashes and 135 unique states')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-patrol-v17-native
+          name: tarvoka-patrol-v18-native
           path: |
             build/qa/patrol-v1/*.png
             build/qa/patrol-v1/workload.json

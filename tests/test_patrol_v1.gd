@@ -69,6 +69,7 @@ func _run() -> void:
     check_live_battle()
     var workload: Array = []
     var workload_lod6: Array = []
+    var shared_enamel: Texture2D
     for faction in range(-1,8):
         var low_meshes: int = 0
         var low_triangles: int = 0
@@ -77,7 +78,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.7","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.8","Correct revision")
             for path in ["CascoNaval","CubiertaPatrulla","CabinaPatrulla/CarcasaCabina","CabinaPatrulla/FaccionTechoCabina"]:
                 var part: MeshInstance3D = model.get_node_or_null(path) as MeshInstance3D
                 check(part != null and closed(part.mesh),"Closed "+path)
@@ -88,6 +89,32 @@ func _run() -> void:
                 check((roof.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Color("#4F626A")),"Neutral naval identity")
             check(roof.get_meta("patrol_cabin_roof_v17",false)==(lod>=13),"Sculpted roof inspection tier")
             check(roof.mesh.get_faces().size()==(140 if lod>=13 else 92)*3,"Roof triangle budget")
+            var enamel: StandardMaterial3D = roof.material_override as StandardMaterial3D
+            check(roof.get_meta("patrol_ornament_v18",false)==(lod>=13),"Ornament only in inspection tier")
+            if lod>=13:
+                check(enamel.albedo_texture!=null and enamel.uv1_triplanar and not enamel.texture_repeat and is_equal_approx(enamel.roughness,0.72),"Opaque ornamental material")
+                if shared_enamel==null and enamel.albedo_texture!=null:
+                    shared_enamel=enamel.albedo_texture
+                    var sheet: Image=shared_enamel.get_image()
+                    check(sheet!=null and sheet.get_size()==Vector2i(128,128) and sheet.has_mipmaps(),"One mipmapped enamel atlas")
+                    if sheet!=null and sheet.get_size()==Vector2i(128,128):
+                        check(absf(sheet.get_pixel(64,64).r-0.96)<0.005,"Light center")
+                        check(absf(sheet.get_pixel(115,64).r-0.75)<0.005,"Dark decorative frame")
+                        check(absf(sheet.get_pixel(105,105).r-0.68)<0.005,"Ornamental corner")
+                        var opaque: bool=true
+                        for py in range(128):
+                            for px in range(128):
+                                if sheet.get_pixel(px,py).a<0.999:
+                                    opaque=false
+                        check(opaque,"All decorative pixels opaque")
+                else:
+                    check(shared_enamel==enamel.albedo_texture,"Same texture across factions")
+                check((roof.get_aabb().size*enamel.uv1_scale).is_equal_approx(Vector3.ONE*0.94),"Ornament fits roof")
+                for side in [-1,1]:
+                    var accent: MeshInstance3D=model.get_node("CabinaPatrulla/FaccionPanelCabina_%d"%side) as MeshInstance3D
+                    check(accent.get_meta("patrol_ornament_v18",false) and (accent.material_override as StandardMaterial3D).albedo_texture==shared_enamel,"Same decorative texture on cabin accents")
+            else:
+                check(enamel.albedo_texture==null,"LOD6/8 paint unchanged")
             var cabin: MeshInstance3D = model.get_node("CabinaPatrulla/CarcasaCabina") as MeshInstance3D
             check((roof.transform*roof.get_aabb()).intersects(cabin.transform*cabin.get_aabb()),"Roof overlaps cabin volume")
             var plinth: MeshInstance3D = model.get_node("CabinaPatrulla/ZocaloCabina") as MeshInstance3D
@@ -270,7 +297,28 @@ func _run() -> void:
         check(img != null and not img.is_empty(),"Real image")
         if img != null and not img.is_empty():
             check(img.save_png(output+"/patrol_%d.png" % i)==OK,"Saved image")
+    # Matched inspection/tactical macro pair, without changing historical views.
     Art.set_patrol_damage(model,0)
+    camera.size=1.08
+    camera.position=Vector3(1.3,3.6,-1.2)
+    camera.look_at(Vector3(0,1.06,0),Vector3.UP)
+    var tactical: Node3D=Art.build("patrol",0,true,8)
+    check(tactical!=null,"Tactical macro factory")
+    if tactical!=null:
+        view.add_child(tactical)
+        tactical.hide()
+        for macro_lod in [13,8]:
+            model.visible=macro_lod==13
+            tactical.visible=macro_lod==8
+            await process_frame
+            await process_frame
+            await process_frame
+            var macro: Image=view.get_texture().get_image()
+            check(macro!=null and not macro.is_empty(),"Ornamental macro")
+            if macro!=null and not macro.is_empty():
+                check(macro.save_png(output+"/patrol_v18_roof_lod%d.png"%macro_lod)==OK,"Saved ornament macro")
+        tactical.queue_free()
+        model.show()
     camera.size = 2.8
     camera.position = Vector3(4,3,-5)
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
@@ -330,6 +378,9 @@ func _run() -> void:
     for i in range(4):
         var filename: String = "patrol_sink_%d.png" % i
         evidence[filename]=FileAccess.get_sha256(output+"/"+filename)
+    for macro_lod in [13,8]:
+        var macro_filename: String = "patrol_v18_roof_lod%d.png"%macro_lod
+        evidence[macro_filename]=FileAccess.get_sha256(output+"/"+macro_filename)
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -340,5 +391,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.7: 27 variants, 20 PNGs")
+        print("PASS M01 PATROL V1.8: 27 variants, 22 PNGs")
         quit(0)

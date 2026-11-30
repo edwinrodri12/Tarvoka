@@ -2520,7 +2520,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
     for child in root.get_children():
         if child is Node3D:
             child.set_meta("patrol_rest",child.transform)
-    root.set_meta("patrol_art_revision","1.7")
+    root.set_meta("patrol_art_revision","1.8")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
 
@@ -2636,6 +2636,36 @@ static func pose_patrol(root: Node3D, kind: String, phase: float, heading: Vecto
     return true
 
 # Patrol-only opaque material finish. The validated destroyer stays untouched.
+# V1.8: decorative grayscale enamel only. The official faction pigment
+# remains the material albedo; no added geometry or real-world equipment.
+static var _patrol_enamel_sheet: ImageTexture
+static func _patrol_ornamental_enamel() -> ImageTexture:
+    if _patrol_enamel_sheet != null:
+        return _patrol_enamel_sheet
+    var image: Image = Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var u: float = absf((float(x)+0.5)/128.0-0.5)
+            var v: float = absf((float(y)+0.5)/128.0-0.5)
+            var edge: float = maxf(u,v)
+            var shade: float = 0.96
+            if edge<0.43 and u+v<0.75:
+                shade=0.75
+            if edge<0.39 and u+v<0.70:
+                shade=0.94
+            if u<0.23 and v<0.27:
+                shade=0.82
+            if u<0.20 and v<0.24:
+                shade=0.96
+            if absf(u-0.32)<0.022 and absf(v-0.32)<0.022:
+                shade=0.68
+            if u<0.055 and absf(v-0.32)<0.015:
+                shade=0.79
+            image.set_pixel(x,y,Color(shade,shade,shade,1.0))
+    image.generate_mipmaps()
+    _patrol_enamel_sheet=ImageTexture.create_from_image(image)
+    return _patrol_enamel_sheet
+
 static func _patrol_finish(node: Node, detail: bool) -> void:
     if node is MeshInstance3D:
         var part: MeshInstance3D = node as MeshInstance3D
@@ -2652,6 +2682,17 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
                 mat.uv1_triplanar = true
                 mat.uv1_triplanar_sharpness = 4.0
                 mat.uv1_scale = Vector3(3.0,3.0,3.0)
+            if detail and (label=="FaccionTechoCabina" or label.begins_with("FaccionPanelCabina_")):
+                var enamel_bounds: AABB = part.get_aabb()
+                var enamel_extent: Vector3 = enamel_bounds.size
+                mat.uv1_scale = Vector3(0.94/maxf(enamel_extent.x,0.01),0.94/maxf(enamel_extent.y,0.01),0.94/maxf(enamel_extent.z,0.01))
+                mat.uv1_offset = Vector3.ONE*0.5-enamel_bounds.get_center()*mat.uv1_scale
+                mat.uv1_triplanar = true
+                mat.uv1_triplanar_sharpness = 8.0
+                mat.texture_repeat = false
+                mat.albedo_texture = _patrol_ornamental_enamel()
+                mat.roughness = 0.72
+                part.set_meta("patrol_ornament_v18",true)
             if label.begins_with("Cristal"):
                 mat.metallic = 0.03
                 mat.albedo_color = Color("#41647C")
