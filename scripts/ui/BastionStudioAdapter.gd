@@ -225,6 +225,13 @@ var _g15_tween: Tween
 var _g16_tween: Tween
 var _fighter_preview_tween: Tween = null
 var _fighter_review_lod: int = 13
+var _fighter_review_focus: String = "general"
+var _fighter_camera_saved: Transform3D = Transform3D.IDENTITY
+var _fighter_camera_owned: bool = false
+var _fighter_spin_tween: Tween
+var _fighter_inspection_fill: DirectionalLight3D
+var fighter_360_panel: VBoxContainer
+var fighter_lod_readout: Label
 var _a01_tween: Tween = null
 var _a02_preview_tween: Tween = null
 var a02_360_panel:VBoxContainer
@@ -530,6 +537,28 @@ func _install_unified_studio_navigation() -> void:
     _add_paired(studio_camera_panel,"Alejar",func(): _change_zoom(-1),
         "Acercar",func(): _change_zoom(1))
     _button(studio_camera_panel,"Restablecer cámara",_studio_review_reset_camera)
+    fighter_360_panel=VBoxContainer.new()
+    fighter_360_panel.name="A07_InspeccionNativa360"
+    fighter_360_panel.add_theme_constant_override("separation",6)
+    studio_camera_panel.add_child(fighter_360_panel)
+    _title(fighter_360_panel,"A07 · INSPECCIÓN FÍSICA",13)
+    _add_paired(fighter_360_panel,"LOD13 · detalle",func(): _fighter_preview_lod(13),
+        "LOD8 · Android",func(): _fighter_preview_lod(8))
+    _button(fighter_360_panel,"LOD6 · flota móvil",func(): _fighter_preview_lod(6))
+    fighter_lod_readout=Label.new()
+    fighter_lod_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    fighter_360_panel.add_child(fighter_lod_readout)
+    _add_paired(fighter_360_panel,"Frente",func(): _fighter_review_look("front"),
+        "Trasera",func(): _fighter_review_look("rear"))
+    _add_paired(fighter_360_panel,"Lateral izquierdo",func(): _fighter_review_look("left"),
+        "Lateral derecho",func(): _fighter_review_look("right"))
+    _add_paired(fighter_360_panel,"Superior",func(): _fighter_review_look("top"),
+        "Inferior",func(): _fighter_review_look("bottom"))
+    _add_paired(fighter_360_panel,"Cabina",func(): _fighter_review_look("cockpit"),
+        "Motores",func(): _fighter_review_look("engines"))
+    _add_paired(fighter_360_panel,"Giro 360°",_fighter_review_spin,
+        "Vista completa",func(): _fighter_review_look("general"))
+    fighter_360_panel.hide()
     a02_360_panel=VBoxContainer.new()
     a02_360_panel.name="A02_InspeccionV16_3"
     a02_360_panel.add_theme_constant_override("separation",6)
@@ -1504,6 +1533,8 @@ func _studio_g11_turn_done(art: Node3D) -> void:
 # Reset the original Godot camera AND any specialized G16 close-up.
 # Otherwise the shared "Restablecer cámara" button did not exit hose view.
 func _studio_review_reset_camera() -> void:
+    _fighter_stop_spin()
+    _fighter_review_focus="general"
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -2055,6 +2086,91 @@ func _infantry_play(kind: String) -> void:
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
         "3D "+_infantry_review_edition()]
 
+func _fighter_stop_spin() -> void:
+    if _fighter_spin_tween!=null and _fighter_spin_tween.is_running():
+        _fighter_spin_tween.kill()
+    _fighter_spin_tween=null
+
+func _fighter_release_camera() -> void:
+    _fighter_stop_spin()
+    if is_instance_valid(_fighter_inspection_fill):
+        _fighter_inspection_fill.hide()
+    if _fighter_camera_owned and is_instance_valid(camera):
+        camera.transform=_fighter_camera_saved
+    _fighter_camera_owned=false
+    _fighter_review_focus="general"
+
+func _fighter_review_look(focus: String) -> void:
+    if _role!="fighter" or not is_instance_valid(model_root):
+        return
+    if not focus in ["general","front","rear","left","right","top","bottom","cockpit","engines"]:
+        return
+    _fighter_stop_spin()
+    _fighter_review_focus=focus
+    _yaw=0.0 if focus!="general" else -32.0
+    _zoom=1.0
+    model_root.rotation_degrees.y=_yaw
+    _update_camera()
+    _update_details()
+
+func _fighter_spin_tick(angle: float, art: Node3D) -> void:
+    if _role=="fighter" and is_instance_valid(art) and art==model_root:
+        _yaw=angle
+        art.rotation_degrees.y=angle
+
+func _fighter_review_spin() -> void:
+    if _role!="fighter" or not is_instance_valid(model_root):
+        return
+    _fighter_stop_spin()
+    _fighter_review_focus="general"
+    _zoom=1.0
+    _update_camera()
+    _fighter_spin_tween=create_tween()
+    _fighter_spin_tween.tween_method(Callable(self,"_fighter_spin_tick").bind(model_root),
+        _yaw,_yaw+360.0,7.0).set_trans(Tween.TRANS_LINEAR)
+
+func _fighter_camera_update() -> void:
+    if _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
+        return
+    var target: Vector3=model_root.to_global(Vector3(0,0.72,-0.10))
+    var offset: Vector3=Vector3(5.3,4.2,6.3)
+    var up: Vector3=Vector3.UP
+    var frame: float=4.65
+    match _fighter_review_focus:
+        "front": offset=Vector3(0,1.0,-6.0)
+        "rear": offset=Vector3(0,1.0,6.0)
+        "left": offset=Vector3(-6.0,1.0,0)
+        "right": offset=Vector3(6.0,1.0,0)
+        "top":
+            offset=Vector3(0,6.0,0)
+            up=Vector3.FORWARD
+        "bottom":
+            offset=Vector3(0,-6.0,0)
+            up=Vector3.BACK
+        "cockpit":
+            target=model_root.to_global(Vector3(0,1.02,-0.75))
+            offset=Vector3(2.7,2.2,-3.0)
+            frame=1.8
+        "engines":
+            target=model_root.to_global(Vector3(0,0.68,1.65))
+            offset=Vector3(1.8,1.0,3.7)
+            frame=1.95
+    camera.global_position=target+offset
+    camera.look_at(target,up)
+    var viewport_size: Vector2=model_holder.size if model_holder!=null else Vector2(680,480)
+    var aspect: float=maxf(0.55,viewport_size.x/maxf(220.0,viewport_size.y))
+    camera.size=maxf(frame,frame/aspect)/maxf(0.65,_zoom)
+    if _fighter_review_focus=="bottom":
+        if not is_instance_valid(_fighter_inspection_fill):
+            _fighter_inspection_fill=DirectionalLight3D.new()
+            _fighter_inspection_fill.name="A07_LowerInspectionFill"
+            _fighter_inspection_fill.light_energy=0.6
+            _fighter_inspection_fill.shadow_enabled=false
+            camera.add_child(_fighter_inspection_fill)
+        _fighter_inspection_fill.show()
+    elif is_instance_valid(_fighter_inspection_fill):
+        _fighter_inspection_fill.hide()
+
 func _fighter_preview_stop() -> void:
     if _fighter_preview_tween!=null and _fighter_preview_tween.is_running():
         _fighter_preview_tween.kill()
@@ -2085,19 +2201,21 @@ func _fighter_preview_play(kind: String) -> void:
     status_label.text="A07 V3 · demostración visual: "+kind
 
 func _fighter_preview_lod(lod: int) -> void:
-    if _role!="fighter" or not is_instance_valid(model_root) or not lod in [8,13]:
+    if _role!="fighter" or not is_instance_valid(model_root) or not lod in [6,8,13]:
         return
     if lod==_fighter_review_lod:
         return
     var stage: int=P06Models.fighter_damage_stage(model_root)
     var yaw: float=_yaw
     var zoom: float=_zoom
+    var focus: String=_fighter_review_focus
     _fighter_review_lod=lod
     _display_role("fighter")
     if is_instance_valid(model_root):
         P06Models.set_fighter_damage(model_root,stage)
         _yaw=yaw
         _zoom=zoom
+        _fighter_review_focus=focus
         model_root.rotation_degrees.y=_yaw
         damage_picker.select(stage)
         _update_camera()
@@ -2259,6 +2377,8 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
     if g16_360_panel!=null:
         g16_360_panel.visible=not building and _role=="logistics_mobile"
+    if fighter_360_panel!=null:
+        fighter_360_panel.visible=not building and _role=="fighter"
     if a02_360_panel!=null:
         a02_360_panel.visible=not building and _role=="fpv"
     if a01_360_panel!=null:
@@ -4699,6 +4819,8 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="fighter":
+        _fighter_camera_update()
     if _role=="fpv" and is_instance_valid(model_root) and camera!=null:
         if _a02_review_focus in ["superior","inferior"]:
             var target:=model_root.to_global(Vector3(0,0.95,0))
@@ -4865,6 +4987,13 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _fighter_preview_stop()
+    _fighter_stop_spin()
+    if role!="fighter":
+        _fighter_release_camera()
+    elif _role!="fighter" and is_instance_valid(camera):
+        _fighter_camera_saved=camera.transform
+        _fighter_camera_owned=true
+        _fighter_review_focus="general"
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -5162,6 +5291,7 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     if index!=0:
         _fighter_preview_stop()
+        _fighter_release_camera()
     if index!=0:
         _a02_hide_inspection_fill()
         _a02_review_stop()
@@ -5911,6 +6041,8 @@ func _process(delta: float) -> void:
 
 func _update_details() -> void:
     if _role=="fighter" and model_root!=null and detail_label!=null and status_label!=null:
+        if fighter_lod_readout!=null:
+            fighter_lod_readout.text="Calidad activa: LOD%d · %s"%[_fighter_review_lod,_fighter_review_focus]
         detail_label.text="A07 V3 EN REVISIÓN · LOD%d · %d mallas · D%d/4" % [
             _fighter_review_lod,P06Models.inspect_meshes(model_root),P06Models.fighter_damage_stage(model_root)]
         status_label.text="A07 · %s · modelo y daños exclusivamente visuales" % str(Factions.FACTIONS[_faction]["name"])
