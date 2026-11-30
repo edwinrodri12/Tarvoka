@@ -238,11 +238,20 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     for unit in friends:
         if bool(unit.get("moved", false)):
             continue
+        # A disconnected route may still justify a direct approach, but
+        # only toward a domain this unit can actually attack. Unarmed units
+        # already had their legal supply/capture/relay opportunity above.
+        var targets: Array = []
+        for enemy in enemies:
+            if Domains.can_attack(unit,enemy):
+                targets.append(enemy)
+        if targets.is_empty():
+            continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
-        var route: Dictionary = _approach_costs(knowledge["terrain"], enemies, blocked, unit, Weather.from_state(knowledge))
+        var route: Dictionary = _approach_costs(knowledge["terrain"], targets, blocked, unit, Weather.from_state(knowledge))
         var from_route := int(route.get(unit["pos"], 999999))
-        var from_direct := _closest_enemy_distance(unit["pos"], enemies)
+        var from_direct := _closest_enemy_distance(unit["pos"], targets)
         for y in range(Rules.map_size(knowledge["terrain"]).y):
             for x in range(Rules.map_size(knowledge["terrain"]).x):
                 var cell := Vector2i(x, y)
@@ -258,7 +267,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                 elif from_route >= 999999:
                     # Fallback for disconnected battles. Approach the blockade,
                     # then hold instead of oscillating endlessly behind the wall.
-                    var direct := _closest_enemy_distance(cell, enemies)
+                    var direct := _closest_enemy_distance(cell, targets)
                     if direct >= from_direct:
                         continue
                     score = 0 - direct * 100 - travel
