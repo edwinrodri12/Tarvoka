@@ -37,7 +37,7 @@ const EXPECTED := {
         "g11_battle_move","g11_battle_attack","g11_battle_close","stop"],
     "aa_mobile":["move","g13_scan","g13_aim_legacy","g13_aim_air",
         "g13_aim_ground","g13_attack_air","g13_attack_ground","stop"],
-    "fighter":["fighter_move","fighter_attack","fighter_hit","fighter_lod8","fighter_lod13",
+    "fighter":["fighter_move","fighter_attack","fighter_hit","fighter_hit_explosive","fighter_lod8","fighter_lod13",
         "damage_0","damage_1","damage_2","damage_3","damage_4","stop"],
     "attack_heli":["move","hover","attack","fire_missiles",
         "hit_bullet","heli_bullet_slow","hit_explosive","heli_missile_slow",
