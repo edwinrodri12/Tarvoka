@@ -965,7 +965,7 @@ func _patrol_studio_create() -> void:
     var idx: int = NavalArt.ROLES.find("patrol")
     if role_picker == null or idx < 0 or idx >= role_picker.item_count:
         return
-    role_picker.set_item_text(idx,"M01 · Patrullero V1.9")
+    role_picker.set_item_text(idx,"M01 · Patrullero V1.10")
     patrol_controls = VBoxContainer.new()
     patrol_controls.name = "PatrulleroControlesNativos"
     if studio_quick_panel != null:
@@ -1019,7 +1019,7 @@ func _patrol_studio_sync() -> void:
             if studio_animation_panel != null:
                 studio_animation_panel.hide()
             if studio_overview_label != null:
-                studio_overview_label.text = "M01 · Patrullero V1.9"
+                studio_overview_label.text = "M01 · Patrullero V1.10"
             if faction_picker != null:
                 if not _destroyer_generic_faction_hidden:
                     _destroyer_generic_faction_previous = faction_picker.visible

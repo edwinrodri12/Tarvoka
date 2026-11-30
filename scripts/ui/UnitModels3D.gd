@@ -2520,7 +2520,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
     for child in root.get_children():
         if child is Node3D:
             child.set_meta("patrol_rest",child.transform)
-    root.set_meta("patrol_art_revision","1.9")
+    root.set_meta("patrol_art_revision","1.10")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
 
@@ -2697,6 +2697,65 @@ static func _patrol_ornamental_enamel() -> ImageTexture:
     _patrol_enamel_sheet=ImageTexture.create_from_image(image)
     return _patrol_enamel_sheet
 
+# V1.10: opaque neutral decorative surfaces. Two cached textures;
+# the official faction vertex/material pigment and geometry stay untouched.
+static var _patrol_hull_sheet: ImageTexture
+static var _patrol_deck_sheet: ImageTexture
+static func _patrol_surface_sheet(deck: bool) -> ImageTexture:
+    if deck and _patrol_deck_sheet != null:
+        return _patrol_deck_sheet
+    if not deck and _patrol_hull_sheet != null:
+        return _patrol_hull_sheet
+    var image: Image=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var u: float=absf((float(x)+0.5)/128.0-0.5)
+            var v: float=absf((float(y)+0.5)/128.0-0.5)
+            var edge: float=maxf(u,v)
+            var shade: float=0.96
+            if deck:
+                if edge<0.43:
+                    shade=0.78
+                if edge<0.40:
+                    shade=0.94
+                if u<0.24 and v<0.30:
+                    shade=0.84
+                if u<0.22 and v<0.28:
+                    shade=0.97
+                if absf(u-0.34)<0.014 and v<0.24:
+                    shade=0.73
+            else:
+                if edge<0.46:
+                    shade=0.91
+                if absf(u-0.31)<0.012 and v<0.41:
+                    shade=0.76
+                if absf(v-0.32)<0.014 and u<0.43:
+                    shade=0.80
+                if edge<0.27:
+                    shade=0.97
+            var grain: float=0.012*sin(float(x*11+y*17))*cos(float(x*7-y*3))
+            shade=clampf(shade+grain,0.0,1.0)
+            image.set_pixel(x,y,Color(shade,shade,shade,1.0))
+    image.generate_mipmaps()
+    var sheet: ImageTexture=ImageTexture.create_from_image(image)
+    if deck:
+        _patrol_deck_sheet=sheet
+    else:
+        _patrol_hull_sheet=sheet
+    return sheet
+
+static func _patrol_fit_surface(part: MeshInstance3D, mat: StandardMaterial3D, deck: bool) -> void:
+    var bounds: AABB=part.get_aabb()
+    var extent: Vector3=bounds.size
+    mat.uv1_scale=Vector3(0.94/maxf(extent.x,0.01),0.94/maxf(extent.y,0.01),0.94/maxf(extent.z,0.01))
+    mat.uv1_offset=Vector3.ONE*0.5-bounds.get_center()*mat.uv1_scale
+    mat.uv1_triplanar=true
+    mat.uv1_triplanar_sharpness=8.0
+    mat.texture_repeat=false
+    mat.albedo_texture=_patrol_surface_sheet(deck)
+    mat.roughness=0.79 if deck else 0.70
+    part.set_meta("patrol_surface_v110",true)
+
 static func _patrol_finish(node: Node, detail: bool) -> void:
     if node is MeshInstance3D:
         var part: MeshInstance3D = node as MeshInstance3D
@@ -2709,10 +2768,7 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
             mat.metallic = 0.12
             mat.roughness = 0.65
             if detail and label=="CascoNaval":
-                mat.albedo_texture = _destroyer_grain()
-                mat.uv1_triplanar = true
-                mat.uv1_triplanar_sharpness = 4.0
-                mat.uv1_scale = Vector3(3.0,3.0,3.0)
+                _patrol_fit_surface(part,mat,false)
             if detail and (label=="FaccionTechoCabina" or label.begins_with("FaccionPanelCabina_")):
                 var enamel_bounds: AABB = part.get_aabb()
                 var enamel_extent: Vector3 = enamel_bounds.size
@@ -2768,11 +2824,14 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
             elif label.begins_with("RefuerzoCasco") or label.begins_with("DefensaLateral"):
                 mat.metallic = 0.0
                 mat.roughness = 0.94
-            elif detail and label in ["CarcasaCabina","CubiertaPatrulla"]:
+            elif detail and label=="CubiertaPatrulla":
+                _patrol_fit_surface(part,mat,true)
+                part.set_meta("patrol_surface_finish_v17",true)
+            elif detail and label=="CarcasaCabina":
                 mat.albedo_texture = _destroyer_grain()
                 mat.uv1_triplanar = true
                 mat.uv1_scale = Vector3(3,3,3)
-                mat.roughness = 0.76 if label=="CubiertaPatrulla" else 0.62
+                mat.roughness = 0.62
                 part.set_meta("patrol_surface_finish_v17",true)
     for child in node.get_children():
         _patrol_finish(child,detail)

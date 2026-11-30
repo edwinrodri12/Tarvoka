@@ -70,6 +70,7 @@ func _run() -> void:
     var workload: Array = []
     var workload_lod6: Array = []
     var shared_enamel: Texture2D
+    var shared_surfaces: Dictionary={}
     for faction in range(-1,8):
         var low_meshes: int = 0
         var low_triangles: int = 0
@@ -78,7 +79,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.9","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.10","Correct revision")
             for path in ["CascoNaval","CubiertaPatrulla","CabinaPatrulla/CarcasaCabina","CabinaPatrulla/FaccionTechoCabina"]:
                 var part: MeshInstance3D = model.get_node_or_null(path) as MeshInstance3D
                 check(part != null and closed(part.mesh),"Closed "+path)
@@ -146,6 +147,35 @@ func _run() -> void:
             var rest: Transform3D = hull.transform
             var bounds: AABB = (hull as MeshInstance3D).mesh.get_aabb()
             check(bounds.position.z < -1.70 and bounds.end.z > 1.19,"Longer bow and unchanged stern")
+            for surface_name in ["CascoNaval","CubiertaPatrulla"]:
+                var surface: MeshInstance3D=model.get_node(surface_name) as MeshInstance3D
+                var surface_mat: StandardMaterial3D=surface.material_override as StandardMaterial3D
+                check(surface.get_meta("patrol_surface_v110",false)==(lod>=13),"Inspection-only decorative surface")
+                if lod>=13:
+                    check(surface_mat.albedo_texture!=null and surface_mat.uv1_triplanar and not surface_mat.texture_repeat,"Opaque fitted surface")
+                    check((surface.get_aabb().size*surface_mat.uv1_scale).is_equal_approx(Vector3.ONE*0.94),"Surface fits native bounds")
+                    check(is_equal_approx(surface_mat.roughness,0.79 if surface_name=="CubiertaPatrulla" else 0.70),"Surface roughness")
+                    if not shared_surfaces.has(surface_name) and surface_mat.albedo_texture!=null:
+                        shared_surfaces[surface_name]=surface_mat.albedo_texture
+                        var pigment: Image=surface_mat.albedo_texture.get_image()
+                        check(pigment!=null and pigment.get_size()==Vector2i(128,128) and pigment.has_mipmaps(),"Mipmapped pigment")
+                        if pigment!=null and pigment.get_size()==Vector2i(128,128):
+                            var opaque: bool=true
+                            var low: float=1.0
+                            var high: float=0.0
+                            for py in range(128):
+                                for px in range(128):
+                                    var pixel: Color=pigment.get_pixel(px,py)
+                                    opaque=opaque and pixel.a>0.999 and is_equal_approx(pixel.r,pixel.g) and is_equal_approx(pixel.g,pixel.b)
+                                    low=minf(low,pixel.r)
+                                    high=maxf(high,pixel.r)
+                            check(opaque and high-low>0.15,"Neutral opaque decorative contrast")
+                    else:
+                        check(shared_surfaces.get(surface_name)==surface_mat.albedo_texture,"Shared pigment across factions")
+                else:
+                    check(surface_mat.albedo_texture==null,"Tactical surface unchanged")
+            if lod>=13:
+                check(shared_surfaces.get("CascoNaval")!=shared_surfaces.get("CubiertaPatrulla"),"Independent hull/deck pigments")
             check(model.has_node("BordePatrulla_1_0") == (lod >= 13),"Deck relief LOD")
             check(model.has_node("RefuerzoCasco_1_0") == (lod >= 13),"Hull trim LOD")
             var cabin_panel: MeshInstance3D = model.get_node_or_null("CabinaPatrulla/FaccionPanelCabina_1") as MeshInstance3D
@@ -365,6 +395,23 @@ func _run() -> void:
         if damage_macro!=null and not damage_macro.is_empty():
             check(damage_macro.save_png(output+"/patrol_v19_damage_D%d.png"%macro_stage)==OK,"Saved damage macro")
     Art.set_patrol_damage(model,0)
+    # Fixed D0 closeups of the revised hull/deck; preserve all 25 prior views.
+    camera.size=1.9
+    for surface_view in ["port","starboard","deck"]:
+        if surface_view=="deck":
+            camera.position=Vector3(0.1,4.2,0.1)
+            camera.look_at(Vector3(0,0.42,0),Vector3.BACK)
+            camera.size=2.3
+        else:
+            camera.position=Vector3(-4.2 if surface_view=="port" else 4.2,1.3,0.3)
+            camera.look_at(Vector3(0,0.38,0),Vector3.UP)
+        await process_frame
+        await process_frame
+        await process_frame
+        var surface_macro: Image=view.get_texture().get_image()
+        check(surface_macro!=null and not surface_macro.is_empty(),"Surface macro")
+        if surface_macro!=null and not surface_macro.is_empty():
+            check(surface_macro.save_png(output+"/patrol_v110_"+surface_view+".png")==OK,"Saved surface macro")
     camera.size = 2.8
     camera.position = Vector3(4,3,-5)
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
@@ -430,6 +477,9 @@ func _run() -> void:
     for macro_stage in [0,2,3]:
         var damage_filename: String="patrol_v19_damage_D%d.png"%macro_stage
         evidence[damage_filename]=FileAccess.get_sha256(output+"/"+damage_filename)
+    for surface_view in ["port","starboard","deck"]:
+        var surface_filename: String="patrol_v110_"+surface_view+".png"
+        evidence[surface_filename]=FileAccess.get_sha256(output+"/"+surface_filename)
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -440,5 +490,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.9: 27 variants, 25 PNGs")
+        print("PASS M01 PATROL V1.10: 27 variants, 28 PNGs")
         quit(0)

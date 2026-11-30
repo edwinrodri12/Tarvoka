@@ -2779,7 +2779,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v19-shared-studio
+          name: tarvoka-m01-v110-shared-studio
           path: build/qa/patrol-shared-studio/*.png
           if-no-files-found: warn
 
@@ -3051,7 +3051,7 @@ jobs:
                 await page.goto('http://127.0.0.1:8124/?unidad=patrol',{waitUntil:'domcontentloaded',timeout:60000});
                 await page.waitForFunction(()=>window.__tarvokaPatrolEntry!==undefined,null,{timeout:180000});
                 const info=await page.evaluate(()=>window.__tarvokaPatrolEntry);
-                if(info.role!=='patrol'||info.revision!=='1.9'||info.lod!==13||info.stage!==0||
+                if(info.role!=='patrol'||info.revision!=='1.10'||info.lod!==13||info.stage!==0||
                     info.factions!==9||info.damage_states!==5||!info.controls_visible||!info.water_visible||
                     !info.controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden||
                     info.visible_smoke!==0||info.visible_fire!==0||info.unexpected_alpha!==0)
@@ -3072,7 +3072,7 @@ jobs:
                 await page.goto('http://127.0.0.1:8124/?unidad=patrol&dano=3',{waitUntil:'domcontentloaded',timeout:60000});
                 await page.waitForFunction(()=>window.__tarvokaPatrolEntry?.stage===3,null,{timeout:180000});
                 const damage=await page.evaluate(()=>window.__tarvokaPatrolEntry);
-                if(damage.role!=='patrol'||damage.revision!=='1.9'||damage.lod!==13||damage.stage!==3||
+                if(damage.role!=='patrol'||damage.revision!=='1.10'||damage.lod!==13||damage.stage!==3||
                     damage.visible_smoke!==6||damage.visible_fire!==6||damage.unexpected_alpha!==0||
                     damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
                     !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
@@ -3137,7 +3137,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v19-webgl
+          name: tarvoka-m01-v110-webgl
           path: build/qa/patrol-browser/
           if-no-files-found: warn
           retention-days: 14

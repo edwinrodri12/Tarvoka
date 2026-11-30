@@ -506,7 +506,7 @@ func _run() -> void:
     var patrol_factions: OptionButton = studio.get("patrol_faction") as OptionButton
     var patrol_lods: OptionButton = studio.get("patrol_lod") as OptionButton
     var patrol_damage: OptionButton = studio.get("patrol_damage") as OptionButton
-    _check(patrol!=null and patrol.get_meta("patrol_art_revision","")=="1.9","M01 V1.9 native factory")
+    _check(patrol!=null and patrol.get_meta("patrol_art_revision","")=="1.10","M01 V1.10 native factory")
     _check(patrol_controls!=null and patrol_controls.visible and patrol_controls.get_parent()==quick_panel,"Patrol native controls in common panel")
     _check(patrol_factions!=null and patrol_factions.item_count==9 and patrol_lods!=null and patrol_lods.item_count==3 and patrol_damage!=null and patrol_damage.item_count==5,"All M01 factions, LODs and damage states")
     _check(not generic_animation.visible and not generic_faction.visible and not destroyer_controls.visible,"No duplicate controls in patrol")
@@ -541,7 +541,7 @@ func _run() -> void:
             var patrol_image: Image = original_viewport.get_texture().get_image()
             _check(patrol_image!=null and not patrol_image.is_empty(),"Patrol real shared viewport image")
             if patrol_image!=null and not patrol_image.is_empty():
-                _check(patrol_image.save_png(patrol_dir+"/patrol_v19_D%d.png"%stage)==OK,"Patrol shared capture")
+                _check(patrol_image.save_png(patrol_dir+"/patrol_v110_D%d.png"%stage)==OK,"Patrol shared capture")
         studio.call("_patrol_studio_damage",0)
     _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M01 uses exact original viewport and camera")
     studio.call("_display_role","tank")
