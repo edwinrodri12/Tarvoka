@@ -227,10 +227,11 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if enemies.is_empty():
         return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else idle
 
-    return _tactical_approach(state,knowledge,friends,enemies)
+    var approach: Dictionary = _tactical_approach(state,knowledge,friends,enemies)
+    return approach if approach.get("valid",false) else idle
 
 static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array) -> Dictionary:
-    var idle := {"valid":false,"state":state.duplicate(true),"action":"none"}
+    var idle := {"valid":false}
     var faction: int = int(state["faction"])
     # Pick the destination that meaningfully reduces route cost toward a
     # firing cell within this specific unit's attack range. Reverse Dijkstra
