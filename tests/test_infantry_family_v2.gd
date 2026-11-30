@@ -889,10 +889,17 @@ func _run() -> void:
                         if v35_neck!=null and v35_neck.has_meta("tarvoka_v35_original_bounds"):
                             var v35_before: AABB=v35_neck.get_meta("tarvoka_v35_original_bounds")
                             var v35_after: AABB=v35_neck.mesh.get_aabb()
-                            check(v35_before.size.is_equal_approx(v35_after.size) and
-                                v35_before.get_center().is_equal_approx(v35_after.get_center()) and
-                                v35_neck.mesh.get_faces().size()==1296,
-                                "V35 original envelope and 432 triangles")
+                            if role=="infantry_medic":
+                                check(v35_after.size.x>=0.40 and v35_after.size.x<=0.42 and
+                                    is_equal_approx(v35_before.position.y,v35_after.position.y) and
+                                    is_equal_approx(v35_before.end.y,v35_after.end.y) and
+                                    v35_neck.mesh.get_faces().size()==1296,
+                                    "V70 compact protective collar, unchanged height and triangle count")
+                            else:
+                                check(v35_before.size.is_equal_approx(v35_after.size) and
+                                    v35_before.get_center().is_equal_approx(v35_after.get_center()) and
+                                    v35_neck.mesh.get_faces().size()==1296,
+                                    "V35 original envelope and 432 triangles")
                     else:
                         check(not model.has_meta(Finish.BADGE_COUNT_V34),
                             "V34 no tactical changes")
@@ -1603,6 +1610,20 @@ func _run() -> void:
                             check(v69_lens!=null and closed_solid(v69_lens.mesh) and v69_lens.mesh.get_aabb().size.x/v69_lens.mesh.get_aabb().size.y>3.5,"V69 panoramic lower-profile opaque lens")
                             check(v69_helmet!=null and v69_helmet.get_meta("tarvoka_v26_base_paint",Color.BLACK).is_equal_approx(Color("#a5b5b0")),"V69 neutral ceramic helmet with preserved faction blend")
                             check(v69_mask!=null and v69_mask.mesh.get_aabb().size.x>=0.38 and closed_solid(v69_mask.mesh),"V69 wider sealed protective jaw")
+                        var v70_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_CASE_V70,0))==(2 if v70_expected else 0),"V70 case hardware only detailed medic")
+                        var v70_collar: MeshInstance3D=model.find_child("CuelloProtegido",true,false) as MeshInstance3D
+                        check(v70_collar!=null and bool(v70_collar.get_meta("tarvoka_v70_collar",false))==v70_expected,"V70 collar isolated by role and LOD")
+                        if v70_expected:
+                            var v70_chest: MeshInstance3D=model.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
+                            check(v70_chest!=null and v70_chest.get_meta("tarvoka_v26_base_paint",Color.BLACK).is_equal_approx(Color("#7d918d")),"V70 actual chest contrast")
+                            check(v70_collar!=null and closed_solid(v70_collar.mesh) and v70_collar.mesh.get_aabb().size.x>=0.40 and v70_collar.has_meta(Finish.STAGE_MATS),"V70 solid staged neck protection")
+                        for v70_side in [-1,1]:
+                            var v70_latch: MeshInstance3D=model.find_child("V70_MedicCaseLatch_%d"%v70_side,true,false) as MeshInstance3D
+                            check((v70_latch!=null)==v70_expected,"V70 no case hardware in other roles or tactical LOD")
+                            if v70_latch!=null:
+                                var v70_bag: MeshInstance3D=model.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
+                                check(v70_bag!=null and v70_latch.get_parent()==v70_bag.get_parent() and closed_solid(v70_latch.mesh) and v70_latch.has_meta(Finish.STAGE_MATS) and str(v70_latch.get_meta("tarvoka_v42_surface",""))=="V4_KitMedicoVerde" and bool(v70_latch.get_meta("tarvoka_v42_rear",false)),"V70 two physical staged fasteners fitted to medical case")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2103,6 +2124,9 @@ func _run() -> void:
                                 check(Models.pose_model(role,hero,"work",0.5),"V69 commercial assistance pose")
                                 await save_frame(view,"v69_medic_commercial_work")
                                 Models.restore_model_pose(role,hero)
+                                camera.position=v69_center+hero.global_transform.basis*Vector3(1.0,0.18,2.2)
+                                camera.look_at(v69_center,Vector3.UP)
+                                await save_frame(view,"v70_medic_case_hardware_rear")
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2174,7 +2198,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==289,"289 real 3D comparison / tactical frames")
+    check(rendered==290,"290 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2196,5 +2220,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 289 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 290 true PNG")
         quit(0)
