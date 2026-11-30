@@ -13,7 +13,8 @@ from pathlib import Path, PurePosixPath
 HISTORICAL = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)}
 ROOF = {f'patrol_v18_roof_lod{lod}.png' for lod in (8, 13)}
 DAMAGE = {f'patrol_v19_damage_D{stage}.png' for stage in (0, 2, 3)}
-VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE}
+SURFACES = {f'patrol_v110_{view}.png' for view in ('port', 'starboard', 'deck')}
+VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES}
 WORKLOAD = ('workload.json', 'workload_lod6.json')
 FIELDS = {'faction', 'lod', 'damage', 'allocated_meshes', 'visible_meshes', 'visible_triangles'}
 
@@ -81,6 +82,45 @@ def compare(old, new):
     return {'before': old['revision'], 'after': new['revision'], 'before_sha256': old['sha256'], 'after_sha256': new['sha256'], 'matched_views': len(a), 'identical_pngs': sum(a[n] == b[n] for n in a), 'added_views': sorted(set(b) - set(a)), 'equal_resource_states': len(old['states']), 'peak_triangles': {str(lod): max(v[2] for k, v in new['states'].items() if k[1] == lod) for lod in (6, 8, 13)}}
 
 
+def browser(path, revision, expected_sha=None):
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
+    stages = (0, 3) if revision in ('1.9', '1.10') else (0,)
+    sizes = {(1280, 720), (844, 390)}
+    controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
+    def report_name(stage):
+        return 'report.json' if stage == 0 else 'damage-report.json'
+    def image_name(width, stage):
+        return f'patrol-{width}.png' if stage == 0 else f'patrol-{width}-D3.png'
+    with zipfile.ZipFile(path) as z:
+        entries = {}
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            name = PurePosixPath(info.filename).name
+            need(name not in entries, f'duplicate WebGL basename: {name}')
+            entries[name] = info
+        expected = {report_name(stage) for stage in stages} | {image_name(w, stage) for stage in stages for w, _ in sizes}
+        need(set(entries) == expected, 'missing or unexpected WebGL entries')
+        for stage in stages:
+            rows = json.loads(z.read(entries[report_name(stage)]))
+            need(isinstance(rows, list) and len(rows) == len(sizes), 'wrong WebGL viewport count')
+            seen = set()
+            for row in rows:
+                size = (row['width'], row['height'])
+                need(size in sizes and size not in seen, 'invalid or duplicate WebGL viewport')
+                seen.add(size)
+                info = row['info']
+                need(row['errors'] == [], 'WebGL browser errors')
+                need(info['role'] == 'patrol' and info['revision'] == revision and info['lod'] == 13 and info['stage'] == stage, 'incorrect WebGL model/state')
+                need(info['factions'] == 9 and info['damage_states'] == 5 and all(info[key] is True for key in controls), 'invalid WebGL controls')
+                if revision in ('1.9', '1.10'):
+                    count = 6 if stage == 3 else 0
+                    need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
+                need(png_size(z.read(entries[image_name(size[0], stage)])) == size, 'WebGL screenshot dimensions changed')
+    return {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('before', type=Path)
@@ -89,11 +129,18 @@ def main(argv=None):
     parser.add_argument('--after-revision', choices=VIEWS, required=True)
     parser.add_argument('--before-sha256')
     parser.add_argument('--after-sha256')
+    parser.add_argument('--webgl', type=Path)
+    parser.add_argument('--webgl-sha256')
     args = parser.parse_args(argv)
+    if args.webgl_sha256 and not args.webgl:
+        parser.error('--webgl-sha256 needs --webgl')
     try:
         old = archive(args.before, args.before_revision, args.before_sha256)
         new = archive(args.after, args.after_revision, args.after_sha256)
-        print(json.dumps(compare(old, new), indent=2, sort_keys=True))
+        result = compare(old, new)
+        if args.webgl:
+            result['webgl'] = browser(args.webgl, args.after_revision, args.webgl_sha256)
+        print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except (OSError, ValueError, TypeError, KeyError, AttributeError, zipfile.BadZipFile) as error:
         print(f'FAIL: {error}')
