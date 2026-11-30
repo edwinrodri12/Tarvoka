@@ -3032,6 +3032,19 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node /tmp/a02-browser.cjs
+          python3 - <<'PY'
+          import json, zipfile
+          from pathlib import Path
+          from tools.audit_destroyer_evidence import browser
+          root = Path('build/qa/destroyer-browser')
+          archive = Path('/tmp/destroyer-browser-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(root.iterdir()):
+                  if path.is_file():
+                      z.write(path,path.name)
+          revision=json.loads((root/'report.json').read_text())[0]['info']['revision'].replace('.','')
+          print('PASS WEBGL D0/D3 EVIDENCE:',json.dumps(browser(archive,revision,require_damage=True)))
+          PY
       - name: Archive A02 shared native selector and controls evidence
         if: always()
         uses: actions/upload-artifact@v4
