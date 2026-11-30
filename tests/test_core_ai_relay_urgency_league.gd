@@ -48,6 +48,7 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         state["map_seed"] = seed
     var initial: String = Save.encode(state)
     assert(not initial.is_empty())
+    var opening_trace: Array = []
     var phases := 0
     var actions := 0
     var retreats := [0,0]
@@ -68,7 +69,7 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         for step in range(budget):
             var immutable: Dictionary = state.duplicate(true)
             var started: int = Time.get_ticks_usec()
-            var action: Dictionary = AI.step(state,{"relay_urgency":side == adapted})
+            var action: Dictionary = AI.step(state,{"relay_urgency":bool(controls.get("relay_urgency",true)) and side == adapted})
             var duration: int = Time.get_ticks_usec()-started
             cpu_us[side] += duration
             max_step_us[side] = maxi(max_step_us[side],duration)
@@ -101,6 +102,23 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         var ended: Dictionary = Session.end_turn(state)
         assert(ended.get("valid",false))
         state = ended["state"]
+        if phases <= 4:
+            var hp := [0,0]
+            var live := [0,0]
+            var cities := [0,0]
+            var producers := [0,0]
+            for unit in state["units"]:
+                if int(unit["hp"]) > 0:
+                    hp[int(unit["faction"])] += int(unit["hp"])
+                    live[int(unit["faction"])] += 1
+            for site in state["economy"]["sites"]:
+                var owner: int = site["owner"]
+                if owner in [0,1]:
+                    if site["kind"] == "city":
+                        cities[owner] += 1
+                    else:
+                        producers[owner] += 1
+            opening_trace.append({"phase":phases,"side":side,"orders":count,"hp":hp,"live":live,"cities":cities,"producers":producers,"credits":state["economy"]["credits"].duplicate(),"scores":state["control"]["scores"].duplicate(),"purchases":purchases.duplicate()})
     var winner: int = int(state["winner"])
     if winner != -1:
         stop = "victory"
@@ -110,7 +128,7 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         "initial_sha256":initial.sha256_text(),"final_sha256":saved.sha256_text(),
         "winner":winner,"outcome":"censored" if winner == -1 else ("adapted_win" if winner == adapted else "baseline_win"),
         "stop":stop,"phases":phases,"actions":actions,"retreats":retreats,
-        "attacks":attacks,"cpu_us":cpu_us,"max_step_us":max_step_us,"purchases":purchases,"spend":spend,"urgent_relays":urgent_relays}
+        "attacks":attacks,"cpu_us":cpu_us,"max_step_us":max_step_us,"purchases":purchases,"spend":spend,"urgent_relays":urgent_relays,"opening_trace":opening_trace}
 
 func _run() -> void:
     var fixture: String = OS.get_environment("TARVOKA_RELAY_FIXTURE")
