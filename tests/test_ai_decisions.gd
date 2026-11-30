@@ -171,6 +171,50 @@ func _initialize() -> void:
             assert(strike["state"]["units"][0]["hp"] == 0)
             assert(mission == frozen)
 
+    # A legal strike may deal zero damage due to elevation, or because a
+    # customized expendable platform has zero attack. The AI must not waste
+    # its action (or the one-use unit) when another useful order is available.
+    for side in [0,1]:
+        for fog in [false,true]:
+            for expendable in [false,true]:
+                var forward := Vector2i.RIGHT if side == 0 else Vector2i.LEFT
+                var origin := Vector2i(3,3) if side == 0 else Vector2i(6,3)
+                var target: Vector2i = origin+forward
+                var support: Vector2i = origin-forward*2
+                var battlefield: Array = terrain.duplicate(true)
+                battlefield[target.y][target.x] = "mountain"
+                var attacker: Dictionary = {"id":"A","faction":side,"hp":10,"pos":origin,
+                    "move_points":1,"attack":1,"defense":0,"cover":0,"vision":3,"acted":false}
+                if expendable:
+                    attacker = Roles.make_unit("A",side,origin,"fpv")
+                    attacker["attack"] = 0
+                var army: Array = [attacker,
+                    {"id":"B","faction":side,"hp":10,"pos":support,"move_points":1,"attack":5,
+                        "defense":0,"cover":0,"vision":3,"acted":false},
+                    {"id":"X","faction":1-side,"hp":10,"pos":target,"move_points":1,"attack":0,
+                        "defense":0,"cover":0,"vision":3,"acted":false}]
+                var mission: Dictionary = Session.start(army,battlefield,side,fog)
+                var frozen: Dictionary = mission.duplicate(true)
+                var useless: Dictionary = Session.attack(mission,"A","X")
+                assert(useless.get("valid",false) and int(useless["damage"]) == 0)
+                if expendable:
+                    assert(int(useless["state"]["units"][0]["hp"]) == 0)
+                var useful: Dictionary = AI.step(mission)
+                assert(useful.get("valid",false) and useful["action"] == "move")
+                assert(useful["unit_id"] == "B")
+                assert(useful["state"] == Session.move(mission,"B",useful["destination"])["state"])
+                assert(int(useful["state"]["units"][0]["hp"]) == int(frozen["units"][0]["hp"]))
+                assert(mission == frozen)
+
+                # A real strike remains preferred over this support move.
+                army[0]["attack"] = 3
+                var armed: Dictionary = Session.start(army,battlefield,side,fog)
+                var strike: Dictionary = AI.step(armed)
+                assert(strike.get("valid",false) and strike["action"] == "attack")
+                assert(strike["attacker_id"] == "A" and strike["defender_id"] == "X")
+                assert(int(strike["damage"]) > 0)
+                assert(strike["state"] == Session.attack(armed,"A","X")["state"])
+
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
     state["winner"] = 1
