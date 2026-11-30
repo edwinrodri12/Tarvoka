@@ -315,6 +315,8 @@ jobs:
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+      a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
+      a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -2903,6 +2905,8 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('source_commit=' + commit + '\n')
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
+              output.write('a07_edition=' + info.get('a07', '') + '\n')
+              output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
           print('Verified shared Studio export source:', commit, 'A07:', info.get('a07', 'not included'))
           PY
 
@@ -3263,6 +3267,8 @@ jobs:
         env:
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_A07: ${{ needs.build.outputs.a07_edition }}
+          EXPECTED_A07_SOURCE: ${{ needs.build.outputs.a07_source_sha256 }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -3274,6 +3280,11 @@ jobs:
           import urllib.request
           source = os.environ['EXPECTED_SOURCE']
           digest = os.environ['EXPECTED_BUNDLE']
+          a07 = os.environ['EXPECTED_A07']
+          a07_source = os.environ['EXPECTED_A07_SOURCE']
+          if a07:
+              assert re.fullmatch(r'V[0-9.]+ EN REVISION', a07)
+              assert re.fullmatch('[a-f0-9]{64}', a07_source)
           assert re.fullmatch('[a-f0-9]{40}', source)
           assert re.fullmatch('[a-f0-9]{64}', digest)
           base = 'https://edwinrodri12.github.io/Tarvoka/'
@@ -3297,9 +3308,9 @@ jobs:
                   assert 'href="?unidad=destroyer"' in page, 'Missing public destroyer entry link'
                   assert 'href="?unidad=patrol"' in page, 'Missing public patrol entry link'
                   assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
-                  if 'a07' in manifest:
-                      assert re.fullmatch(r'V[0-9.]+ EN REVISION', manifest['a07'])
-                      assert re.fullmatch('[a-f0-9]{64}', manifest['a07_source_sha256'])
+                  if a07:
+                      assert manifest.get('a07') == a07, 'Expected A07 edition missing or stale'
+                      assert manifest.get('a07_source_sha256') == a07_source, 'Public A07 geometry source differs'
                       assert 'href="?unidad=a07"' in page, 'Missing public A07 entry link'
                       assert manifest['a07'] in page, 'Public A07 version watermark mismatch'
                   with fetch('index.pck', attempt) as response:
@@ -3307,7 +3318,7 @@ jobs:
                       for chunk in iter(lambda: response.read(1024 * 1024), b''):
                           actual.update(chunk)
                   assert actual.hexdigest() == digest, 'Public Godot package differs from tested package'
-                  print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest)
+                  print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest, 'A07:', a07 or 'not included')
                   break
               except Exception as exc:
                   print('Public revision check', attempt, str(exc), flush=True)
