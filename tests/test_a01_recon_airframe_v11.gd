@@ -207,6 +207,30 @@ func _run()->void:
                 else:
                     check(panel==null,"V23 no extra hero panel in Android LOD8")
             var crest:=body.find_child(V11.CREST,false,false) as MeshInstance3D
+            check(bool(model.get_meta("tarvoka_a01_v34_decorative_relief",false))==(lod==13),
+                "V34 inspection-only sculpted decoration")
+            if crest!=null and crest.mesh is ArrayMesh:
+                var relief_faces:PackedVector3Array=crest.mesh.get_faces()
+                check(relief_faces.size()==(528 if lod==13 else 168),"V34 exact ornamental triangle count")
+                var maximum:float=0.0
+                var peak_count:int=0
+                for point in relief_faces:
+                    var dimensions:Vector2=V11._body_dimensions(point.z)
+                    # Only the centreline can contain the new embossed motifs.
+                    if absf(point.x)<0.0001:
+                        var offset:float=point.y-(V11._center_y(point.z)+dimensions.y)
+                        maximum=maxf(maximum,offset)
+                        if offset>0.017:
+                            peak_count+=1
+                check(absf(maximum-(0.0245 if lod==13 else 0.0025))<0.0001,
+                    "V34 bounded decorative height and unchanged Android")
+                check((peak_count>0)==(lod==13),"V34 visible relief only in inspection mesh")
+                for z in [-0.570,0.570,0.760]:
+                    check(is_zero_approx(V11._v34_relief_height(z,90.0,true)),
+                        "V34 preserved decorative ends and damage area")
+                for angle in [45.0,67.5,112.5,135.0]:
+                    check(is_zero_approx(V11._v34_relief_height(-0.280,angle,true)),
+                        "V34 original perimeter and lateral artwork preserved")
             if crest!=null and crest.material_override is StandardMaterial3D:
                 var enamel:=crest.material_override as StandardMaterial3D
                 check(enamel.roughness>=0.60 and enamel.metallic<=0.15,
