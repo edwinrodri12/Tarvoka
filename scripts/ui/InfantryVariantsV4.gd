@@ -242,6 +242,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_waist_v66(model,role,hero):
         return false
+    if not _refine_medic_helmet_v67(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -738,6 +740,64 @@ static func _refine_medic_waist_v66(model: Node3D,role: String,hero: bool)->bool
         detail.set_meta("tarvoka_v66_samples",samples.size())
         pouch.add_child(detail)
     model.set_meta(MEDIC_WAIST_V66,2)
+    return true
+
+const MEDIC_HELMET_V67 := "tarvoka_medic_helmet_identity_v67"
+
+# A single watertight medical plus per side, not two overlapping bars.
+# The upper lateral shell is above the ear protection/rail and leaves
+# the original front faction badge, rear shield and optics untouched.
+static func _refine_medic_helmet_v67(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var shell: MeshInstance3D=_node(model,"V2_CascoEsferoideCerrado") as MeshInstance3D
+    if shell==null or shell.mesh==null:
+        return false
+    var bounds: AABB=shell.mesh.get_aabb()
+    var cy: float=bounds.position.y+bounds.size.y*0.75
+    var cz: float=bounds.get_center().z-0.025
+    var a: float=0.054
+    var s: float=0.018
+    # CCW, star-shaped polygon with no internal duplicate edges.
+    var outline: Array[Vector2]=[
+        Vector2(-s,-a),Vector2(s,-a),Vector2(s,-s),Vector2(a,-s),
+        Vector2(a,s),Vector2(s,s),Vector2(s,a),Vector2(-s,a),
+        Vector2(-s,s),Vector2(-a,s),Vector2(-a,-s),Vector2(-s,-s)]
+    var material: StandardMaterial3D=_mat(Color("#e8efea"),0.01,0.76)
+    for side in [-1,1]:
+        var outside: Array[Vector3]=[]
+        var inside: Array[Vector3]=[]
+        var points: Array[Vector2]=outline.duplicate()
+        points.append(Vector2.ZERO)
+        for p in points:
+            var y: float=cy+p.y
+            var z: float=cz+float(side)*p.x
+            var x: float=Sculpt.side_surface_v34(shell.mesh,side,y,z)
+            if not is_finite(x):
+                return false
+            outside.append(Vector3(x+float(side)*0.005,y,z))
+            inside.append(Vector3(x-float(side)*0.003,y,z))
+        var center: int=outline.size()
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for i in range(center):
+            var j: int=(i+1)%center
+            # Mirroring the local Z coordinate preserves Godot's clockwise
+            # outward winding on both left and right helmet surfaces.
+            for vertex in [outside[center],outside[i],outside[j],
+                    inside[center],inside[j],inside[i],
+                    outside[j],outside[i],inside[i],
+                    outside[j],inside[i],inside[j]]:
+                tool.add_vertex(vertex)
+        tool.generate_normals()
+        var mark:=MeshInstance3D.new()
+        mark.name="V67_MedicHelmetPlus_%d"%side
+        mark.mesh=tool.commit()
+        mark.material_override=material
+        mark.set_meta("tarvoka_v67_shell",str(shell.name))
+        mark.set_meta("tarvoka_v67_side",side)
+        shell.add_child(mark)
+    model.set_meta(MEDIC_HELMET_V67,2)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"

@@ -1522,6 +1522,31 @@ func _run() -> void:
                             check(v66_fit and v66_inner and v66_outer,"V66 actual side relief contact at every vertex")
                             var v66_mat: StandardMaterial3D=v66_part.material_override as StandardMaterial3D
                             check(v66_mat!=null and v66_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v66_part.has_meta(Finish.STAGE_MATS),"V66 opaque material damage stages")
+                        var v67_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_HELMET_V67,0))==(2 if v67_expected else 0),"V67 only detailed medic helmet identity")
+                        var v67_shell: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                        for v67_side in [-1,1]:
+                            var v67_mark: MeshInstance3D=model.find_child("V67_MedicHelmetPlus_%d"%v67_side,true,false) as MeshInstance3D
+                            check((v67_mark!=null)==v67_expected,"V67 exact side mark scope")
+                            if v67_mark==null or v67_shell==null:
+                                continue
+                            check(v67_mark.get_parent()==v67_shell and closed_solid(v67_mark.mesh) and v67_mark.mesh.get_faces().size()==144,"V67 single sealed cross follows head shell")
+                            var v67_fit: bool=true
+                            var v67_inner: bool=false
+                            var v67_outer: bool=false
+                            var v67_cache: Dictionary={}
+                            var v67_bounds: AABB=v67_shell.mesh.get_aabb()
+                            for v67_point in v67_mark.mesh.get_faces():
+                                var v67_key:=Vector2(v67_point.y,v67_point.z)
+                                if not v67_cache.has(v67_key):
+                                    v67_cache[v67_key]=Finish.side_surface_v34(v67_shell.mesh,v67_side,v67_key.x,v67_key.y)
+                                var v67_delta: float=float(v67_side)*(v67_point.x-float(v67_cache[v67_key]))
+                                v67_fit=v67_fit and is_finite(v67_delta) and absf(v67_delta)<=0.0051 and v67_point.y>v67_bounds.position.y+v67_bounds.size.y*0.59
+                                v67_inner=v67_inner or v67_delta< -0.002
+                                v67_outer=v67_outer or v67_delta>0.004
+                            check(v67_fit and v67_inner and v67_outer,"V67 fitted mark above helmet ear and rail")
+                            var v67_mat: StandardMaterial3D=v67_mark.material_override as StandardMaterial3D
+                            check(v67_mat!=null and v67_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v67_mark.has_meta(Finish.STAGE_MATS),"V67 opaque helmet identity with damage stages")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2001,6 +2026,16 @@ func _run() -> void:
                                 camera.position=v66_center+hero.global_transform.basis*Vector3(2.0,0.26,-0.50)
                                 camera.look_at(v66_center,Vector3.UP)
                                 await save_frame(view,"v66_medic_hip_pouch")
+                        if role=="infantry_medic":
+                            var v67_head: Node3D=hero.find_child("V2_CascoEsferoideCerrado",true,false) as Node3D
+                            check(v67_head!=null,"V67 real helmet inspection")
+                            if v67_head!=null:
+                                var v67_center: Vector3=v67_head.to_global(Vector3(0,0.43,0))
+                                camera.size=0.86
+                                for v67_side in [-1,1]:
+                                    camera.position=v67_center+hero.global_transform.basis*Vector3(float(v67_side)*2.0,0.20,-0.36)
+                                    camera.look_at(v67_center,Vector3.UP)
+                                    await save_frame(view,"v67_medic_helmet_%d"%v67_side)
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2072,7 +2107,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==285,"285 real 3D comparison / tactical frames")
+    check(rendered==287,"287 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2094,5 +2129,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 285 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 287 true PNG")
         quit(0)
