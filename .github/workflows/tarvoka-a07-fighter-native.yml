@@ -4,12 +4,22 @@ on:
     paths:
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/BattleTerrain3D.gd"
+      - "scripts/ui/Battle3DMapView.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
       - "scenes/UnitArtStudioWeb.tscn"
       - "tests/test_fighter_native_v1.gd"
       - "tests/test_a07_fighter_shared_studio.gd"
+      - "tests/test_a07_live_battle_actions.gd"
       - "tests/test_studio_full_animation_inventory.gd"
       - ".github/workflows/tarvoka-a07-fighter-native.yml"
+  # Dedicated candidate validation without interrupting PR #820.
+  push:
+    branches: ["art/a07-v33-live-actions"]
+    paths:
+      - ".github/workflows/tarvoka-a07-fighter-native.yml"
+      - "scripts/ui/BattleTerrain3D.gd"
+      - "scripts/ui/Battle3DMapView.gd"
+      - "tests/test_a07_live_battle_actions.gd"
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,6 +60,15 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter-render.log; then exit 1; fi
           grep -F 'PASS A07 fighter V3 native geometry and reversible damage' /tmp/fighter-render.log
           test "$(find build/qa/a07-v3 -name 'a07-*.png' -size +2k | wc -l)" -eq 37
+      - name: Confirm real move and attack in production battle view
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a07_live_battle_actions.gd 2>&1 | tee /tmp/fighter-battle.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter-battle.log; then exit 1; fi
+          grep -F 'PASS A07 real confirmed battle orders' /tmp/fighter-battle.log
+          test -s build/qa/a07-v3/a07-battle-flight.png
+          test -s build/qa/a07-v3/a07-battle-attack.png
       - name: Validate real unified Studio and capture actual controls
         run: |
           set -euo pipefail
@@ -62,10 +81,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: a07-v32-native-review
+          name: a07-v33-native-review
           path: |
             build/qa/a07-v3/
             /tmp/import.log
             /tmp/fighter-render.log
+            /tmp/fighter-battle.log
             /tmp/fighter-studio.log
           if-no-files-found: warn
