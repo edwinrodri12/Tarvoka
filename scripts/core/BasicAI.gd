@@ -115,7 +115,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # Moving no longer spends an attack. Set up a guaranteed elimination
     # *this turn* before wasting that opportunity on a nonlethal hit or relay
     # race. Use only observed enemies and terrain known to this faction.
-    var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied)
+    var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied, bool(options.get("guarded_finish",false)))
     if finish_setup.get("valid", false):
         return finish_setup
 
@@ -528,9 +528,11 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
 # use the legitimate move action and then check if the already observed
 # target remains visible and attackable. Planning never reads a hidden
 # opponent's position, attributes or map terrain.
-static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i], guarded: bool = false) -> Dictionary:
     var none := {"valid": false}
-    if enemies.is_empty():
+    # The move and shot are separate orders; never prepare a shot when
+    # the public opening budget cannot execute it until the next phase.
+    if enemies.is_empty() or (guarded and Opening.remaining(state) == 1):
         return none
     var faction: int = int(state["faction"])
     var fog: bool = Visibility.enabled(state)
@@ -538,8 +540,19 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
     var best_score := -999999
     var best_cell := Vector2i(-1,-1)
     var best_order: Dictionary = {}
+    var pending_relays: Dictionary = {}
+    var pending_sites: Dictionary = {}
+    if guarded:
+        for node in knowledge.get("control",{}).get("nodes",[]):
+            if int(node["owner"]) != faction:
+                pending_relays[node["pos"]] = true
+        for site in knowledge.get("economy",{}).get("sites",[]):
+            if int(site["owner"]) != faction:
+                pending_sites[site["pos"]] = true
     for ally in friends:
         if not Turns.can_move(ally, faction) or not Logistics.can_fire(ally):
+            continue
+        if guarded and ((Domains.domain(ally) == Domains.GROUND and pending_relays.has(ally["pos"])) or (Economy.can_capture(ally) and pending_sites.has(ally["pos"]))):
             continue
         var reachable: Dictionary = _reachable_for(knowledge, ally)
         # Search only legal endpoints. Preserve the exact row-major order
@@ -551,7 +564,16 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
                 candidates.append(cell)
         candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
             return left.y < right.y or (left.y == right.y and left.x < right.x))
+        var guard_survival: bool = guarded and str(ally.get("role","")) not in BattleActions.ONE_WAY_ROLES
+        var before_risk: Dictionary = Influence.assess(knowledge,ally,ally["pos"]) if guard_survival else {}
         for enemy in enemies:
+            var after_kill: Dictionary = {}
+            if guard_survival:
+                # Forecast only an already observed target being removed.
+                # No speculative Session action or hidden unit information.
+                after_kill = knowledge.duplicate()
+                after_kill["units"] = knowledge["units"].filter(func(entry):
+                    return str(entry.get("id","")) != str(enemy["id"]))
             for cell in candidates:
                 var attacker: Dictionary = ally.duplicate(true)
                 attacker["pos"] = cell
@@ -561,6 +583,11 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
                 if not simulated.get("valid",false) or not simulated.get("defeated",false):
                     continue
                 var score: int = 100000 + int(enemy.get("attack", 0)) * 10 - int(reachable[cell])
+                if not after_kill.is_empty():
+                    var risk: Dictionary = Influence.assess(after_kill,ally,cell)
+                    if risk["combined_lethal"] and int(risk["potential_damage"]) > int(before_risk["potential_damage"]):
+                        continue
+                    score -= int(risk["penalty"])
                 if score < best_score or (score == best_score and not _prefer_cell(cell,best_cell,faction)):
                     continue
                 # State transition is authoritative; no simulated
