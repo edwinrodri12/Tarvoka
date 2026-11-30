@@ -116,9 +116,25 @@ func _run() -> void:
         actions.advance(Actions.ATTACK_TIME*0.10)
         var flash: Node3D=model.get_node("ModuloVisualPatrulla/DestelloVisual") as Node3D
         check(flash.visible,"Native action flash")
+        var defender: Node3D=scene.get_node_or_null("Unidad3D_M01-E") as Node3D
+        check(defender!=null and actions.hit_count()>0,"Confirmed damage schedules visible impact")
+        if defender!=null:
+            var defender_effect: Node3D=defender.get_node("DanoPatrulla/ImpactoVisualPatrulla") as Node3D
+            actions.advance_hits(0.20)
+            check(defender_effect.visible and flash.visible,"Defender impact does not override actor flash")
+            check(not actions.play_hit("M01-E"),"Duplicate hit rejected")
+            check(not actions.play_hit("M01-hidden"),"Hidden hit rejected")
+            var defender_damage: int=int(defender.get_meta("patrol_damage",-1))
+            actions.advance_hits(Actions.HIT_TIME)
+            check(not defender_effect.visible and int(defender.get_meta("patrol_damage",-2))==defender_damage,"Impact clears and preserves damage")
         var damage: int=int(model.get_meta("patrol_damage",-1))
         actions.advance(Actions.ATTACK_TIME)
         check(not actions.active() and not flash.visible and int(model.get_meta("patrol_damage",-2))==damage,"Attack cleanup preserves damage")
+        if model.has_meta(Actions.HIT_FLAG):
+            actions.advance_hits(0.06)
+            check((model.get_node("DanoPatrulla/ImpactoVisualPatrulla") as Node3D).visible,"Counter-hit waits until firing ends")
+        actions.advance_hits(Actions.HIT_TIME)
+        check(actions.hit_count()==0 and not model.has_meta(Actions.HIT_FLAG),"All impact feedback cleaned")
         check(board.get("state")==expected_attack["state"],"Playback cannot mutate authoritative combat")
         check(actions.play("M01-H","move",destination-Vector3(0,0,2*Terrain.CELL),Vector2i(0,1),false),"Unrecorded route still gets cosmetic movement")
         actions.set_process(false)

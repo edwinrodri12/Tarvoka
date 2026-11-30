@@ -10,6 +10,9 @@ const ATTACK_TIME: float=0.95
 const SINK_TIME: float=1.7
 const WRECK_FLAG := "tarvoka_m01_wreck_visual"
 const MAX_WRECKS: int=2
+const HIT_TIME: float=0.55
+const HIT_FLAG := "tarvoka_m01_hit_visual"
+const MAX_HITS: int=2
 var _model: Node3D
 var _kind: String=""
 var _elapsed: float=0.0
@@ -18,6 +21,7 @@ var _end: Vector3
 var _rest_yaw: float=0.0
 var _heading: Vector2i=Vector2i.ZERO
 var _wrecks: Array[Dictionary]=[]
+var _hits: Array[Dictionary]=[]
 
 func _ready() -> void:
     set_process(false)
@@ -85,7 +89,7 @@ func advance(delta: float) -> void:
         stop()
 
 func stop() -> void:
-    set_process(not _wrecks.is_empty())
+    set_process(not _wrecks.is_empty() or not _hits.is_empty())
     if active():
         _model.position=_end
         _model.rotation.y=_rest_yaw
@@ -150,9 +154,68 @@ func advance_wrecks(delta: float) -> void:
         else:
             entry["elapsed"]=elapsed
             _wrecks[i]=entry
-    set_process(active() or not _wrecks.is_empty())
+    set_process(active() or not _wrecks.is_empty() or not _hits.is_empty())
+
+# Only called with IDs of previously visible participants that lost HP
+# in the confirmed exchange. Never query or synthesize hidden models.
+func play_hit(unit_id: String, delay: float=0.0) -> bool:
+    var scene: Node=get_parent()
+    if unit_id.is_empty() or scene==null or not bool(scene.get_meta("visual_only",false)) or _hits.size()>=MAX_HITS:
+        return false
+    var model: Node3D=scene.find_child("Unidad3D_"+unit_id,false,false) as Node3D
+    if model==null or not model.has_meta("patrol_art_revision") or int(model.get_meta("patrol_damage",4))>=4 or model.has_meta(HIT_FLAG):
+        return false
+    var cell: Variant=model.get_meta("cell",null)
+    var cells: Dictionary=scene.get_meta("public_cells",{})
+    if not cell is Vector2i or not cells.has(cell) or not bool(cells[cell].get("visible",false)) or not bool(cells[cell].get("seen",false)):
+        return false
+    model.set_meta(HIT_FLAG,true)
+    _hits.append({"model":model,"elapsed":-clampf(delay,0.0,ATTACK_TIME),"started":false})
+    set_process(true)
+    return true
+
+func hit_count() -> int:
+    return _hits.size()
+
+func advance_hits(delta: float) -> void:
+    for i in range(_hits.size()-1,-1,-1):
+        var entry: Dictionary=_hits[i]
+        var model: Node3D=entry["model"] as Node3D
+        if not is_instance_valid(model):
+            _hits.remove_at(i)
+            continue
+        if int(model.get_meta("patrol_damage",4))>=4:
+            model.remove_meta(HIT_FLAG)
+            _hits.remove_at(i)
+            continue
+        # Never override a simultaneous firing/movement pose. The
+        # counterattack feedback begins when that action has finished.
+        if active() and _model==model:
+            continue
+        var elapsed: float=float(entry["elapsed"])+maxf(delta,0.0)
+        entry["elapsed"]=elapsed
+        _hits[i]=entry
+        if elapsed<0.0:
+            continue
+        var phase: float=clampf(elapsed/HIT_TIME,0.0,1.0)
+        if phase>=1.0:
+            Models.set_patrol_damage(model,int(model.get_meta("patrol_damage",0)))
+            Models.restore_model_pose("patrol",model)
+            model.remove_meta(HIT_FLAG)
+            _hits.remove_at(i)
+        else:
+            if not bool(entry["started"]):
+                # Always show one initial impact frame even if a mobile
+                # device had a slow frame when the effect became active.
+                phase=maxf(phase,0.08)
+                entry["started"]=true
+                _hits[i]=entry
+            Models.pose_model("patrol",model,"hit",phase)
+            Models.animate_patrol_damage(model,phase)
+    set_process(active() or not _wrecks.is_empty() or not _hits.is_empty())
 
 func _process(delta: float) -> void:
     if active():
         advance(delta)
     advance_wrecks(delta)
+    advance_hits(delta)

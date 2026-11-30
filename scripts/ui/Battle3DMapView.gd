@@ -756,6 +756,34 @@ func _show_defeated_patrols(wrecks: Array[Node3D]) -> void:
         if is_instance_valid(wreck) and (actions==null or not bool(actions.call("play_wreck",wreck))):
             wreck.free()
 
+# Extract only participant losses from the authoritative before/after
+# snapshots, intersected with models already visible before confirmation.
+func _confirmed_patrol_hits(order: Dictionary, before: Node3D, prior: Dictionary, after: Dictionary) -> Array[Dictionary]:
+    var hits: Array[Dictionary]=[]
+    if not is_instance_valid(before) or str(order.get("kind",""))!="attack":
+        return hits
+    for id in [str(order.get("unit_id","")),str(order.get("target_id",""))]:
+        if id.is_empty():
+            continue
+        var old: Node3D=before.find_child("Unidad3D_"+id,false,false) as Node3D
+        if old==null or not old.has_meta("patrol_art_revision"):
+            continue
+        var hp_before: int=-1
+        for unit in prior.get("units",[]):
+            if unit is Dictionary and str(unit.get("id",""))==id:
+                hp_before=int(unit.get("hp",-1))
+                break
+        for unit in after.get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=id:
+                continue
+            var hp_after: int=int(unit.get("hp",-1))
+            if hp_after>0 and hp_after<hp_before and str(unit.get("role",""))=="patrol":
+                # A surviving defender reacts after the initial shot.
+                # The acting unit's counter-hit waits behind its own pose.
+                hits.append({"id":id,"delay":0.0 if id==str(order.get("unit_id","")) else 0.16})
+            break
+    return hits
+
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
         return
@@ -787,8 +815,11 @@ func _confirm_3d_order() -> void:
     var before_scene: Node3D=_scene
     var committed: bool = Orders.confirm(_live_board,_order_quote)
     var wrecks: Array[Node3D]=[]
+    var patrol_hits: Array[Dictionary]=[]
     if committed:
-        wrecks=_take_defeated_patrols(order,before_scene,_current_state())
+        var after: Dictionary=_current_state()
+        patrol_hits=_confirmed_patrol_hits(order,before_scene,_order_quote.get("state",{}),after)
+        wrecks=_take_defeated_patrols(order,before_scene,after)
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
@@ -829,6 +860,11 @@ func _confirm_3d_order() -> void:
                         actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin)
                 break
+        if _scene!=null and not patrol_hits.is_empty():
+            var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")
+            if patrol_controller!=null:
+                for hit in patrol_hits:
+                    patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."
 
