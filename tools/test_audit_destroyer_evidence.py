@@ -46,18 +46,29 @@ class AuditTests(unittest.TestCase):
                 z.writestr(k, v)
         return path
 
-    def browser_zip(self, error=False):
+    def browser_zip(self, error=False, damage=False, damage_mutator=None):
         path = self.root / "browser.zip"
         reports = []
+        damage_reports = []
         with zipfile.ZipFile(path, "w") as z:
             for width, height in ((1280, 720), (844, 390)):
-                info = {"role": "destroyer", "revision": "1.32", "lod": 13, "stage": 0, "factions": 9, "damage_states": 5}
+                info = {"role": "destroyer", "revision": "1.36" if damage else "1.32", "lod": 13, "stage": 0, "factions": 9, "damage_states": 5}
                 info.update({k: True for k in ("controls_visible", "generic_animation_hidden", "generic_faction_hidden", "naval_controls_in_quick_panel", "water_visible")})
+                if damage:
+                    info.update({"visible_smoke": 0, "visible_fire": 0, "translucent_smoke": 5, "unexpected_alpha": 0})
                 reports.append({"width": width, "height": height, "info": info, "errors": ["injected"] if error else [], "compact_navigation": True})
                 payload = fixture_png(width, height)
                 for suffix in ("", "-menu"):
                     z.writestr(f"destroyer-{width}{suffix}.png", payload)
+                if damage:
+                    damaged = dict(info, stage=3, visible_smoke=5, visible_fire=4)
+                    damage_reports.append({"width": width, "height": height, "info": damaged, "errors": []})
+                    z.writestr(f"destroyer-{width}-D3.png", payload)
             z.writestr("report.json", json.dumps(reports))
+            if damage:
+                if damage_mutator:
+                    damage_mutator(damage_reports)
+                z.writestr("damage-report.json", json.dumps(damage_reports))
         return path
 
     def test_expected_delta(self):
@@ -142,6 +153,38 @@ class AuditTests(unittest.TestCase):
             audit.browser(self.browser_zip(), "131")
         with self.assertRaisesRegex(ValueError, "browser errors"):
             audit.browser(self.browser_zip(error=True), "132")
+
+    def test_browser_damage_complete(self):
+        result = audit.browser(self.browser_zip(damage=True), "136", require_damage=True)
+        self.assertEqual(result["critical_damage_viewports"], [(844, 390), (1280, 720)])
+
+    def test_browser_damage_required(self):
+        with self.assertRaisesRegex(ValueError, "missing critical damage evidence"):
+            audit.browser(self.browser_zip(), "132", require_damage=True)
+
+    def test_browser_damage_missing_fire(self):
+        def mutate(reports):
+            reports[0]["info"]["visible_fire"] = 3
+        with self.assertRaisesRegex(ValueError, "invalid critical damage FX state"):
+            audit.browser(self.browser_zip(damage=True, damage_mutator=mutate), "136")
+
+    def test_browser_damage_unexpected_alpha(self):
+        def mutate(reports):
+            reports[1]["info"]["unexpected_alpha"] = 1
+        with self.assertRaisesRegex(ValueError, "invalid critical damage FX state"):
+            audit.browser(self.browser_zip(damage=True, damage_mutator=mutate), "136")
+
+    def test_browser_damage_wrong_stage(self):
+        def mutate(reports):
+            reports[1]["info"]["stage"] = 2
+        with self.assertRaisesRegex(ValueError, "incorrect critical damage revision/state"):
+            audit.browser(self.browser_zip(damage=True, damage_mutator=mutate), "136")
+
+    def test_browser_damage_duplicate_viewport(self):
+        def mutate(reports):
+            reports[1]["width"], reports[1]["height"] = 1280, 720
+        with self.assertRaisesRegex(ValueError, "invalid critical damage viewport"):
+            audit.browser(self.browser_zip(damage=True, damage_mutator=mutate), "136")
 
 
 if __name__ == "__main__":

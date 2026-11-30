@@ -2374,7 +2374,15 @@ static func _patrol(root: Node3D, detail: int) -> void:
     root.add_child(bridge)
     _destroyer_shell(bridge,"ZocaloCabina",[[-0.56,0.24,0.55,0.68],[-0.39,0.36,0.55,0.68],[0.35,0.36,0.55,0.68],[0.49,0.27,0.55,0.68]],STEEL)
     _destroyer_shell(bridge,"CarcasaCabina",[[-0.44,0.24,0.66,1.05],[-0.29,0.33,0.66,1.05],[0.27,0.33,0.66,1.05],[0.40,0.26,0.66,1.05]],STEEL)
-    _destroyer_shell(bridge,"FaccionTechoCabina",[[-0.46,0.25,1.03,1.10],[-0.28,0.36,1.03,1.10],[0.28,0.36,1.03,1.10],[0.43,0.27,1.03,1.10]],ARMOR)
+    var roof_sections: Array = [[-0.46,0.25,1.03,1.10],[-0.28,0.36,1.03,1.10],
+        [0.28,0.36,1.03,1.10],[0.43,0.27,1.03,1.10]]
+    if detail>=13:
+        roof_sections = [[-0.46,0.25,1.03,1.065],[-0.39,0.31,1.03,1.09],
+            [-0.28,0.36,1.03,1.10],[0.28,0.36,1.03,1.10],
+            [0.36,0.32,1.03,1.09],[0.43,0.27,1.03,1.065]]
+    var roof: MeshInstance3D = _destroyer_shell(bridge,"FaccionTechoCabina",roof_sections,ARMOR)
+    if detail>=13:
+        roof.set_meta("patrol_cabin_roof_v17",true)
     for side in [-1,1]:
         var sign: float = float(side)
         for i in range(2):
@@ -2512,11 +2520,36 @@ static func _patrol(root: Node3D, detail: int) -> void:
     for child in root.get_children():
         if child is Node3D:
             child.set_meta("patrol_rest",child.transform)
-    root.set_meta("patrol_art_revision","1.6")
+    root.set_meta("patrol_art_revision","1.10")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
 
 # Small closed, tapered stylized effects, never transparent billboards.
+# V1.9: stylized visual-only flame sculpture. The same indexed, capped
+# primitive is warped continuously; no new triangles or draw surfaces.
+static func _patrol_flame_sculpt(source: CylinderMesh) -> ArrayMesh:
+    var arrays: Array = source.surface_get_arrays(0)
+    var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+    var height: float = source.height
+    for i in range(vertices.size()):
+        var point: Vector3 = vertices[i]
+        var n: Vector3 = normals[i]
+        var t: float = clampf(point.y/height+0.5,0.0,1.0)
+        var scale: float = 1.0+0.18*sin(PI*t)
+        var slope: float = 0.18*PI*cos(PI*t)/height
+        var bend: float = 0.19*height*t*t
+        var bend_slope: float = 0.38*t
+        vertices[i]=Vector3(point.x*scale+bend,point.y,point.z*scale)
+        normals[i]=Vector3(n.x/scale,n.y-(n.x*(slope*point.x+bend_slope)+n.z*slope*point.z)/scale,n.z/scale).normalized()
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    arrays[Mesh.ARRAY_NORMAL]=normals
+    # No tangent-space textures are used on the flame.
+    arrays[Mesh.ARRAY_TANGENT]=null
+    var result := ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return result
+
 static func _patrol_flame(parent: Node3D, label: String, pos: Vector3, height: float, detail: int) -> void:
     var group := Node3D.new()
     group.name = label
@@ -2525,10 +2558,15 @@ static func _patrol_flame(parent: Node3D, label: String, pos: Vector3, height: f
     var count: int = 3 if detail >= 13 else 2
     for i in range(count):
         var h: float = height*(1.0-float(i)*0.19)
-        var flame: MeshInstance3D = _cylinder(group,"FuegoLengua_%d" % i,Vector3((float(i)-0.7)*0.065,h*0.48,0),h*0.24,h,Color("#E96D29") if i == 0 else Color("#FFBE57"),Vector3(5,0,-12.0+float(i)*15.0),8)
+        var flame: MeshInstance3D = _cylinder(group,"FuegoLengua_%d" % i,Vector3((float(i)-0.7)*0.048,h*0.48,0.008*float(i)),h*0.24,h,Color("#D97C42") if i == 0 else Color("#F2B96C"),Vector3(5,0,-9.0+float(i)*11.0),8)
         var tapered: CylinderMesh = flame.mesh as CylinderMesh
         tapered.top_radius = 0.008
         tapered.bottom_radius = h*0.24
+        if detail>=13:
+            flame.set_meta("patrol_flame_source_faces",tapered.get_faces().size())
+            flame.set_meta("patrol_flame_source_height",h)
+            flame.mesh=_patrol_flame_sculpt(tapered)
+            flame.set_meta("patrol_flame_sculpt_v19",true)
     group.hide()
 
 static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: float, detail: int) -> void:
@@ -2538,7 +2576,8 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
     parent.add_child(group)
     for i in range(3 if detail >= 13 else 2):
         var f: float = float(i)
-        _sphere(group,"HumoNube_%d" % i,Vector3(f*0.040-0.03,f*0.055,f*0.025),Vector3(extent*(1.0+0.12*f),extent*1.08,extent*0.92),Color("#3D4449").lerp(Color("#7A858C"),f/3.0))
+        var cloud: MeshInstance3D = _sphere(group,"HumoNube_%d" % i,Vector3(f*0.035-0.035,f*0.033,f*0.018),Vector3(extent*(1.05+0.08*f),extent*1.32,extent*(0.96+0.04*f)),Color("#505961").lerp(Color("#727C83"),f/3.0))
+        cloud.set_meta("patrol_smoke_finish_v19",true)
     group.hide()
 
 static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> bool:
@@ -2628,6 +2667,95 @@ static func pose_patrol(root: Node3D, kind: String, phase: float, heading: Vecto
     return true
 
 # Patrol-only opaque material finish. The validated destroyer stays untouched.
+# V1.8: decorative grayscale enamel only. The official faction pigment
+# remains the material albedo; no added geometry or real-world equipment.
+static var _patrol_enamel_sheet: ImageTexture
+static func _patrol_ornamental_enamel() -> ImageTexture:
+    if _patrol_enamel_sheet != null:
+        return _patrol_enamel_sheet
+    var image: Image = Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var u: float = absf((float(x)+0.5)/128.0-0.5)
+            var v: float = absf((float(y)+0.5)/128.0-0.5)
+            var edge: float = maxf(u,v)
+            var shade: float = 0.96
+            if edge<0.43 and u+v<0.75:
+                shade=0.75
+            if edge<0.39 and u+v<0.70:
+                shade=0.94
+            if u<0.23 and v<0.27:
+                shade=0.82
+            if u<0.20 and v<0.24:
+                shade=0.96
+            if absf(u-0.32)<0.022 and absf(v-0.32)<0.022:
+                shade=0.68
+            if u<0.055 and absf(v-0.32)<0.015:
+                shade=0.79
+            image.set_pixel(x,y,Color(shade,shade,shade,1.0))
+    image.generate_mipmaps()
+    _patrol_enamel_sheet=ImageTexture.create_from_image(image)
+    return _patrol_enamel_sheet
+
+# V1.10: opaque neutral decorative surfaces. Two cached textures;
+# the official faction vertex/material pigment and geometry stay untouched.
+static var _patrol_hull_sheet: ImageTexture
+static var _patrol_deck_sheet: ImageTexture
+static func _patrol_surface_sheet(deck: bool) -> ImageTexture:
+    if deck and _patrol_deck_sheet != null:
+        return _patrol_deck_sheet
+    if not deck and _patrol_hull_sheet != null:
+        return _patrol_hull_sheet
+    var image: Image=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var u: float=absf((float(x)+0.5)/128.0-0.5)
+            var v: float=absf((float(y)+0.5)/128.0-0.5)
+            var edge: float=maxf(u,v)
+            var shade: float=0.96
+            if deck:
+                if edge<0.43:
+                    shade=0.78
+                if edge<0.40:
+                    shade=0.94
+                if u<0.24 and v<0.30:
+                    shade=0.84
+                if u<0.22 and v<0.28:
+                    shade=0.97
+                if absf(u-0.34)<0.014 and v<0.24:
+                    shade=0.73
+            else:
+                if edge<0.46:
+                    shade=0.91
+                if absf(u-0.31)<0.012 and v<0.41:
+                    shade=0.76
+                if absf(v-0.32)<0.014 and u<0.43:
+                    shade=0.80
+                if edge<0.27:
+                    shade=0.97
+            var grain: float=0.012*sin(float(x*11+y*17))*cos(float(x*7-y*3))
+            shade=clampf(shade+grain,0.0,1.0)
+            image.set_pixel(x,y,Color(shade,shade,shade,1.0))
+    image.generate_mipmaps()
+    var sheet: ImageTexture=ImageTexture.create_from_image(image)
+    if deck:
+        _patrol_deck_sheet=sheet
+    else:
+        _patrol_hull_sheet=sheet
+    return sheet
+
+static func _patrol_fit_surface(part: MeshInstance3D, mat: StandardMaterial3D, deck: bool) -> void:
+    var bounds: AABB=part.get_aabb()
+    var extent: Vector3=bounds.size
+    mat.uv1_scale=Vector3(0.94/maxf(extent.x,0.01),0.94/maxf(extent.y,0.01),0.94/maxf(extent.z,0.01))
+    mat.uv1_offset=Vector3.ONE*0.5-bounds.get_center()*mat.uv1_scale
+    mat.uv1_triplanar=true
+    mat.uv1_triplanar_sharpness=8.0
+    mat.texture_repeat=false
+    mat.albedo_texture=_patrol_surface_sheet(deck)
+    mat.roughness=0.79 if deck else 0.70
+    part.set_meta("patrol_surface_v110",true)
+
 static func _patrol_finish(node: Node, detail: bool) -> void:
     if node is MeshInstance3D:
         var part: MeshInstance3D = node as MeshInstance3D
@@ -2640,18 +2768,55 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
             mat.metallic = 0.12
             mat.roughness = 0.65
             if detail and label=="CascoNaval":
-                mat.albedo_texture = _destroyer_grain()
+                _patrol_fit_surface(part,mat,false)
+            if detail and (label=="FaccionTechoCabina" or label.begins_with("FaccionPanelCabina_")):
+                var enamel_bounds: AABB = part.get_aabb()
+                var enamel_extent: Vector3 = enamel_bounds.size
+                mat.uv1_scale = Vector3(0.94/maxf(enamel_extent.x,0.01),0.94/maxf(enamel_extent.y,0.01),0.94/maxf(enamel_extent.z,0.01))
+                mat.uv1_offset = Vector3.ONE*0.5-enamel_bounds.get_center()*mat.uv1_scale
                 mat.uv1_triplanar = true
-                mat.uv1_triplanar_sharpness = 4.0
-                mat.uv1_scale = Vector3(3.0,3.0,3.0)
+                mat.uv1_triplanar_sharpness = 8.0
+                mat.texture_repeat = false
+                mat.albedo_texture = _patrol_ornamental_enamel()
+                mat.roughness = 0.72
+                part.set_meta("patrol_ornament_v18",true)
             if label.begins_with("Cristal"):
                 mat.metallic = 0.03
                 mat.albedo_color = Color("#41647C")
                 mat.roughness = 0.27
+                if detail:
+                    var bounds: AABB = part.get_aabb()
+                    var extent: Vector3 = bounds.size
+                    mat.uv1_scale = Vector3(0.94/maxf(extent.x,0.01),0.94/maxf(extent.y,0.01),0.94/maxf(extent.z,0.01))
+                    mat.uv1_offset = Vector3.ONE*0.5-bounds.get_center()*mat.uv1_scale
+                    mat.uv1_triplanar = true
+                    mat.uv1_triplanar_sharpness = 8.0
+                    mat.albedo_texture = _destroyer_glass_sheet()
+                    mat.albedo_color = Color("#547C91")
+                    mat.metallic = 0.08
+                    mat.roughness = 0.20
+                    part.set_meta("patrol_optical_finish_v17",true)
+            elif detail and label.begins_with("Marco"):
+                mat.albedo_color = Color("#303C46")
+                mat.metallic = 0.04
+                mat.roughness = 0.80
+            elif detail and label=="ZocaloCabina":
+                mat.albedo_color = Color("#414F5A")
+                mat.albedo_texture = _destroyer_grain()
+                mat.uv1_triplanar = true
+                mat.uv1_scale = Vector3(3,3,3)
+                mat.roughness = 0.80
+                part.set_meta("patrol_cabin_plinth_v17",true)
             elif label.begins_with("Humo") or label.begins_with("Espuma"):
                 mat.metallic = 0.0
                 mat.roughness = 1.0
-            elif label.begins_with("Fuego") or label.begins_with("Impacto") or label == "DestelloVisual" or label.begins_with("LuzNavegacion"):
+            elif label.begins_with("Fuego"):
+                mat.metallic = 0.0
+                mat.roughness = 0.92
+                mat.emission_enabled = true
+                mat.emission = mat.albedo_color
+                mat.emission_energy_multiplier = 0.42
+            elif label.begins_with("Impacto") or label == "DestelloVisual" or label.begins_with("LuzNavegacion"):
                 mat.metallic = 0.0
                 mat.emission_enabled = true
                 mat.emission = mat.albedo_color
@@ -2659,10 +2824,15 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
             elif label.begins_with("RefuerzoCasco") or label.begins_with("DefensaLateral"):
                 mat.metallic = 0.0
                 mat.roughness = 0.94
-            elif detail and label in ["CarcasaCabina","CubiertaPatrulla","ZocaloCabina"]:
+            elif detail and label=="CubiertaPatrulla":
+                _patrol_fit_surface(part,mat,true)
+                part.set_meta("patrol_surface_finish_v17",true)
+            elif detail and label=="CarcasaCabina":
                 mat.albedo_texture = _destroyer_grain()
                 mat.uv1_triplanar = true
                 mat.uv1_scale = Vector3(3,3,3)
+                mat.roughness = 0.62
+                part.set_meta("patrol_surface_finish_v17",true)
     for child in node.get_children():
         _patrol_finish(child,detail)
 
