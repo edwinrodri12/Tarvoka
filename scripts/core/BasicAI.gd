@@ -583,6 +583,14 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
     for ally in friends:
         if not Turns.can_move(ally, faction) or not Logistics.can_fire(ally):
             continue
+        # Domain compatibility does not depend on the candidate position.
+        # Avoid routing units that cannot strike any observed opponent.
+        var compatible: Array = []
+        for enemy in enemies:
+            if Domains.can_attack(ally,enemy):
+                compatible.append(enemy)
+        if compatible.is_empty():
+            continue
         var reachable: Dictionary = _reachable_for(knowledge, ally)
         # Search only legal endpoints. Preserve the exact row-major order
         # of the former full-grid scan (including equal-score tie behavior).
@@ -593,9 +601,11 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
                 candidates.append(cell)
         candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
             return left.y < right.y or (left.y == right.y and left.x < right.x))
-        for enemy in enemies:
+        # Reuse a private projection; preview and range checks are pure.
+        # Only its position changes, never the observed or real unit.
+        var attacker: Dictionary = ally.duplicate(true)
+        for enemy in compatible:
             for cell in candidates:
-                var attacker: Dictionary = ally.duplicate(true)
                 attacker["pos"] = cell
                 if not Turns.in_attack_range(attacker, enemy):
                     continue
