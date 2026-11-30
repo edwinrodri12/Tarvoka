@@ -262,6 +262,11 @@ func _run() -> void:
                         await _render(vp,"a07-view-"+str(key))
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
+                    Models.pose_model("fighter",model,"attack",0.2)
+                    await _render(vp,"a07-action-attack")
+                    Models.pose_model("fighter",model,"hit_explosive",0.2)
+                    await _render(vp,"a07-action-impact")
+                    Models.restore_model_pose("fighter",model)
             var smoke:=rig.get_node("FighterDamageSmoke") as MeshInstance3D
             var flame:=rig.get_node("FighterDamageFlame") as MeshInstance3D
             check(smoke.mesh is ArrayMesh and flame.mesh is ArrayMesh,
@@ -289,6 +294,8 @@ func _run() -> void:
             check(Models.pose_model("fighter",model,"destroy",0.3) and rig.position.y<0.0,"crash pose")
             if debris!=null:
                 check(not debris.transform.is_equal_approx(debris_rest),"fragment moves during crash")
+            if render and faction==0 and lod==13:
+                await _render(vp,"a07-action-crash")
             Models.restore_model_pose("fighter",model)
             check(Models.fighter_damage_stage(model)==4 and rig.rotation_degrees.z>20.0,
                 "Stop settles wreck without repairing")
@@ -316,7 +323,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==26,"16 faction renders, 5 inspection views, 5 damage views")
+        check(captures==29,"16 faction renders, 5 inspection views, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
