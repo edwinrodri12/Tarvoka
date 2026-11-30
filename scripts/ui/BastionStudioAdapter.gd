@@ -373,6 +373,48 @@ func _ready() -> void:
         _engineer_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
         _a02_web_entry_report.call_deferred()
+    if OS.has_feature("web") and launch_role=="fighter":
+        _fighter_web_entry_report.call_deferred()
+
+# A07 publication evidence comes from the loaded native model, never the
+# HTML link label. The same read-only report can be checked in native QA.
+func _fighter_entry_evidence() -> Dictionary:
+    if _role!="fighter" or not is_instance_valid(model_root):
+        return {}
+    var visible_meshes: int=0
+    var triangles: int=0
+    var transparent: Array[String]=[]
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var mesh:=node as MeshInstance3D
+        if not mesh.is_visible_in_tree() or mesh.mesh==null:
+            continue
+        visible_meshes+=1
+        triangles+=int(mesh.mesh.get_faces().size()/3.0)
+        for surface in range(mesh.mesh.get_surface_count()):
+            var mat:=mesh.get_active_material(surface) as StandardMaterial3D
+            if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999:
+                transparent.append(str(mesh.name))
+    var actions: Array[String]=[]
+    for spec in _studio_animation_specs(_role):
+        if spec.has("action"):
+            actions.append(str(spec["action"]))
+    return {"role":_role,"edition":str(model_root.get_meta("fighter_panel_finish_revision","")),
+        "native_model":model_root.has_meta("fighter_art_revision"),
+        "lod":int(model_root.get_meta("fighter_art_lod",0)),
+        "stage":P06Models.fighter_damage_stage(model_root),
+        "visible_meshes":visible_meshes,"triangles":triangles,
+        "transparent_meshes":transparent,"actions":actions,
+        "factions":faction_picker.item_count,"faction_selector":faction_picker.visible,
+        "damage_states":damage_picker.item_count,"same_selector":role_picker.selected==P06Models.ROLES.find("fighter"),
+        "intakes":model_root.find_child("FighterV35_Intake1",true,false)!=null,
+        "wing_panels":model_root.find_child("FighterV35_WingAccess1",true,false)!=null}
+
+func _fighter_web_entry_report() -> void:
+    await get_tree().process_frame
+    var report: Dictionary=_fighter_entry_evidence()
+    if not report.is_empty():
+        JavaScriptBridge.eval("window.__tarvokaA07Entry="+JSON.stringify(report),true)
+
 
 # Read-only evidence from the shared viewport; no alternate art or simulation.
 func _a02_web_entry_report()->void:
