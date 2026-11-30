@@ -90,6 +90,29 @@ jobs:
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_battle_actions.gd 2>&1 | tee /tmp/patrol-live.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol-live.log; then exit 1; fi
           grep -F 'PASS M01 LIVE BATTLE: confirmed move/attack, cancel, fog and exact state parity' /tmp/patrol-live.log
+          python3 - <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'tools')
+          from review_m01_evidence import png_size
+          root = Path('build/qa/patrol-live-v111')
+          manifest = json.loads((root/'evidence.json').read_text())
+          expected = {x+'.png' for x in ('move','attack_impact','slow_impact','sink_start','sink_mid','sink_end','counter_sink')}
+          assert set(manifest) == expected == {p.name for p in root.glob('*.png')}
+          for name, digest in manifest.items():
+              data = (root/name).read_bytes()
+              assert hashlib.sha256(data).hexdigest() == digest, name
+              assert png_size(data) == (900,650), name
+          assert len({manifest[x] for x in ('sink_start.png','sink_mid.png','sink_end.png')}) == 3, 'Identical sinking frames'
+          print('PASS M01 LIVE EVIDENCE: seven actual battle framebuffers and three distinct sinking phases')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m01-v111-live-battle
+          path: build/qa/patrol-live-v111/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
