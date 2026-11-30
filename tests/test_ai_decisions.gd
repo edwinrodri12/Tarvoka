@@ -125,6 +125,20 @@ func _initialize() -> void:
         var incompatible: Dictionary = Session.start(mixed,barrier,side,false)
         assert(not AI.step(incompatible)["valid"])
 
+    # Reconnaissance remains purposeful even though its aircraft has no
+    # attack domains. Keep the established front-observation movement.
+    for side in [0,1]:
+        var start := Vector2i(1,3) if side == 0 else Vector2i(8,3)
+        var goal := Vector2i(8,3) if side == 0 else Vector2i(1,3)
+        var recon: Array = [Roles.make_unit("R",side,start,"uav_recon"),
+            Roles.make_unit("T",1-side,goal,"line")]
+        var mission: Dictionary = Session.start(recon,terrain,side,false)
+        var advance: Dictionary = AI.step(mission)
+        assert(advance.get("valid",false) and advance["action"] == "move")
+        assert(advance["unit_id"] == "R")
+        assert(absi(advance["destination"].x-goal.x) < absi(start.x-goal.x))
+        assert(advance["state"] == Session.move(mission,"R",advance["destination"])["state"])
+
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
     state["winner"] = 1
