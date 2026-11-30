@@ -240,6 +240,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_service_v65(model,role,hero):
         return false
+    if not _refine_medic_waist_v66(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -680,6 +682,62 @@ static func _refine_medic_service_v65(model: Node3D,role: String,hero: bool)->bo
     if not _fit_medical_mark_v42(closure,pouch,Vector2(0,-0.031),Vector2(0.076,0.007),false):
         return false
     model.set_meta(MEDIC_SERVICE_V65,2)
+    return true
+
+const MEDIC_WAIST_V66 := "tarvoka_medic_waist_pouch_v66"
+
+# Sample the actual outward (+X) face of the right hip medical pouch.
+# All coordinates are local to its existing closed mesh.
+static func medic_waist_surface_v66(mesh: Mesh,y: float,z: float)->float:
+    var faces: PackedVector3Array=mesh.get_faces()
+    var origin:=Vector3(mesh.get_aabb().end.x+1.0,y,z)
+    var closest: float=-INF
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.ray_intersects_triangle(origin,Vector3.LEFT,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            closest=maxf(closest,(hit as Vector3).x)
+    return closest
+
+# Two small fitted components on the outside face: lid lip and lock.
+# Reuse the original pouch, parent, center and LOD8 silhouette.
+static func _refine_medic_waist_v66(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var pouch: MeshInstance3D=_node(model,"V4_BotiquinCintura") as MeshInstance3D
+    if pouch==null or pouch.mesh==null:
+        return false
+    var specs: Array[Dictionary]=[
+        {"name":"V66_MedicHipFlap","center":0.060,"w":0.075,"h":0.026,"depth":0.006,"color":Color("#3e6250")},
+        {"name":"V66_MedicHipLatch","center":0.012,"w":0.022,"h":0.019,"depth":0.007,"color":Color("#263c35")}]
+    for spec in specs:
+        var w: float=spec["w"]
+        var h: float=spec["h"]
+        var depth: float=spec["depth"]
+        var center: float=spec["center"]
+        var source: ArrayMesh=Sculpt._organic_mesh([
+            Vector3(w*0.72,-h,depth*0.65),Vector3(w,-h*0.62,depth),
+            Vector3(w,h*0.62,depth),Vector3(w*0.72,h,depth*0.65)],
+            12,PackedFloat32Array(),0.50)
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var samples: Dictionary={}
+        for point in source.get_faces():
+            var yz:=Vector2(point.y+center,-point.x)
+            if not samples.has(yz):
+                samples[yz]=medic_waist_surface_v66(pouch.mesh,yz.x,yz.y)
+            var surface: float=samples[yz]
+            if not is_finite(surface):
+                return false
+            # Rotate +Z into +X, preserving the source mesh winding.
+            tool.add_vertex(Vector3(surface+point.z+0.001,yz.x,yz.y))
+        tool.generate_normals()
+        var detail:=MeshInstance3D.new()
+        detail.name=str(spec["name"])
+        detail.mesh=tool.commit()
+        detail.material_override=_mat(spec["color"],0.02,0.85)
+        detail.set_meta("tarvoka_v66_samples",samples.size())
+        pouch.add_child(detail)
+    model.set_meta(MEDIC_WAIST_V66,2)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
