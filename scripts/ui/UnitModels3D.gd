@@ -1077,6 +1077,19 @@ static func _fighter_wing_points(s: float, plan: Array) -> Array:
                 point.y))
     return vertices
 
+# Physical shallow panels fit the exact planar wing surface. Their buried
+# side stays inside the original solid; no coplanar decal or floating trim.
+static func _fighter_skin_panel(root: Node3D,label: String,side: float,
+        plan: Array,upper: bool,tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    for depth in [-0.009,0.009]:
+        for p in plan:
+            var uv: Vector2=p
+            var surface: float=_fighter_wing_top(uv.x) if upper else _fighter_wing_bottom(uv.x)
+            points.append(Vector3(side*uv.x,surface+float(depth),uv.y))
+    return _fighter_solid(root,label,points,
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
+
 static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> void:
     var s: float=float(side)
     # Interpolate the leading and trailing planform edges at a shared z.
@@ -1178,6 +1191,33 @@ static func _fighter_belly_panel(root: Node3D, sides: int) -> MeshInstance3D:
     faces.append([end_index,count+end_index,3*count+end_index,2*count+end_index])
     return _fighter_cached_hull(root,"FighterBellyAccess",points,faces,Color("#414c53"))
 
+# Fictional shallow intake collar. The front aperture is a genuine annular
+# opening with a recessed dark termination, not a black flat decal.
+static func _fighter_intake(root: Node3D,side: float,detail: int,tint: Color) -> void:
+    var sides: int=8 if detail<13 else 10
+    var points: Array=[]
+    var faces: Array=[]
+    # Two ellipses: broad front lip, tapered rear collar, recessed interior.
+    # Coordinates are artistic only, fitted to the existing wing/nacelle.
+    for section in [Vector4(-0.59,0.14,0.105,0.42),Vector4(-0.27,0.13,0.09,0.36),
+            Vector4(-0.59,0.105,0.072,0.42),Vector4(-0.27,0.086,0.056,0.36)]:
+        for j in range(sides):
+            var angle: float=TAU*float(j)/float(sides)
+            points.append(Vector3(side*section.w+cos(angle)*section.y,
+                0.60+sin(angle)*section.z,section.x))
+    for j in range(sides):
+        var k: int=(j+1)%sides
+        faces.append([j,sides+j,sides+k,k])
+        faces.append([2*sides+j,2*sides+k,3*sides+k,3*sides+j])
+        faces.append([j,k,2*sides+k,2*sides+j])
+        faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
+    var inlet:=_fighter_cached_hull(root,"FighterV35_Intake%s"%int(side),points,faces,tint)
+    _fighter_pbr(inlet,0.30,0.52)
+    var recess:=_fighter_loft(root,"FighterV35_IntakeRecess%s"%int(side),[
+        [-0.295,0.088,0.60,0.058],[-0.265,0.090,0.60,0.060]],sides,Color("#222b31"))
+    recess.position.x=side*0.36
+    _fighter_pbr(recess,0.05,0.88)
+
 static func _fighter_pbr(mesh: MeshInstance3D, metallic: float, roughness: float) -> void:
     var mat:=mesh.material_override as StandardMaterial3D
     if mat!=null:
@@ -1223,6 +1263,21 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     for side in [-1,1]:
         var s: float = float(side)
         _fighter_control_surface(root,side,skin)
+        # Subtle darker material break along the swept leading edge.
+        var trim:=_fighter_skin_panel(root,"FighterV35_WingEdge%s"%side,s,
+            [Vector2(0.52,-0.49),Vector2(1.71,0.48),Vector2(1.65,0.55),Vector2(0.55,-0.37)],
+            true,skin.darkened(0.16))
+        _fighter_pbr(trim,0.30,0.59)
+        if art_level>=8:
+            var panel_top:=_fighter_skin_panel(root,"FighterV35_WingAccess%s"%side,s,
+                [Vector2(0.83,0.15),Vector2(1.09,0.29),Vector2(1.08,0.44),Vector2(0.79,0.35)],
+                true,skin.darkened(0.11))
+            _fighter_pbr(panel_top,0.30,0.62)
+        if hero:
+            var panel_bottom:=_fighter_skin_panel(root,"FighterV35_LowerAccess%s"%side,s,
+                [Vector2(0.76,0.25),Vector2(1.19,0.34),Vector2(1.19,0.57),Vector2(0.73,0.48)],
+                false,skin.darkened(0.19))
+            _fighter_pbr(panel_bottom,0.30,0.65)
         var fin: Array = [
             Vector3(s*0.27,0.66,0.85),Vector3(s*0.25,0.66,1.73),
             Vector3(s*0.52,1.51,1.51),Vector3(s*0.49,1.51,1.19),
@@ -1265,10 +1320,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             [1.53,0.18,0.64,0.14],[1.86,0.145,0.64,0.13]],sides,skin.darkened(0.05))
         nacelle.position.x=s*0.24
         _fighter_pbr(nacelle,0.38,0.56)
-        var inlet:=_fighter_loft(root,"FighterV3_Entrada%s"%side,[
-            [-0.55,0.10,0.65,0.075],[-0.48,0.14,0.65,0.105],
-            [-0.36,0.14,0.65,0.105]],sides,edge)
-        inlet.position.x=s*0.29
+        _fighter_intake(root,s,art_level,edge)
         var nozzle:=_fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
             0.145,0.105,0.15,sides,Color("#505960"))
         _fighter_pbr(nozzle,0.62,0.51)
@@ -1293,6 +1345,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_surface_revision","3.2")
     model.set_meta("fighter_damage_readability_revision","3.2")
     model.set_meta("fighter_effect_finish_revision","3.4")
+    model.set_meta("fighter_panel_finish_revision","3.5")
     # Save instance material colors; do not darken faction markings.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
             "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
@@ -1449,6 +1502,9 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterHinge1",stage<4)
     _fighter_visible(rig,"FaccionFighterFranja1",stage<4)
     _fighter_visible(rig,"FighterV1_Luz1",stage<4)
+    _fighter_visible(rig,"FighterV35_WingEdge1",stage<4)
+    _fighter_visible(rig,"FighterV35_WingAccess1",stage<4)
+    _fighter_visible(rig,"FighterV35_LowerAccess1",stage<4)
     _fighter_visible(rig,"FighterWreckWing",stage==4)
     _fighter_visible(rig,"FighterWreckDebris",stage==4)
     var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
