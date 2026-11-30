@@ -8,6 +8,7 @@ const V1=preload("res://scripts/ui/A01ReconDroneV1.gd")
 const V3=preload("res://scripts/ui/A01ReconFinishV3.gd")
 const WING_L:String="A01_V4_ClosedAirfoil_Left"
 const WING_R:String="A01_V4_ClosedAirfoil_Right"
+static var _v33_neutral_texture:ImageTexture
 
 static func _material(color:Color,metal:float,rough:float)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -43,6 +44,33 @@ static func _wing_pigment(p:Vector3,hero:bool)->Color:
     var trailing_lip:float=smoothstep(0.82,1.0,chord)
     return base.lerp(Color("#647581"),0.35*maxf(lip,trailing_lip))
 
+# V33: abstract printed tonal artwork on the existing game sculpture.
+# One shared image, no geometry, aerodynamics, equipment or simulation changes.
+# The middle artwork field stays white to preserve existing damage scar art.
+static func _v33_neutral_map()->ImageTexture:
+    if _v33_neutral_texture!=null:
+        return _v33_neutral_texture
+    var image:=Image.create(256,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(256):
+            var u:float=(float(x)+0.5)/256.0
+            var v:float=(float(y)+0.5)/128.0
+            var near:float=smoothstep(0.12,0.16,u)*(1.0-smoothstep(0.34,0.39,u))
+            var far:float=smoothstep(0.79,0.83,u)*(1.0-smoothstep(0.94,0.97,u))
+            var body:float=smoothstep(0.17,0.22,v)*(1.0-smoothstep(0.78,0.83,v))
+            var rim:float=(1.0-smoothstep(0.014,0.034,absf(v-0.23)))*maxf(near,far)
+            var trim:float=(1.0-smoothstep(0.013,0.030,absf(v-0.77)))*near
+            var value:float=clampf(1.0-0.12*maxf(near,far)*body-0.15*rim-0.12*trim,0.70,1.0)
+            image.set_pixel(x,y,Color(value,value,value,1.0))
+    image.generate_mipmaps()
+    _v33_neutral_texture=ImageTexture.create_from_image(image)
+    return _v33_neutral_texture
+
+# Shared decorative projection across existing adjoining visual surfaces.
+static func _v33_neutral_uv(point:Vector3)->Vector2:
+    return Vector2(clampf(inverse_lerp(0.175,1.72,absf(point.x)),0.0,1.0),
+        clampf(inverse_lerp(-0.37,0.265,point.z),0.0,1.0))
+
 static func apply_composite_finish(wing:MeshInstance3D,hero:bool)->bool:
     if wing==null or not (wing.mesh is ArrayMesh):
         return false
@@ -52,14 +80,20 @@ static func apply_composite_finish(wing:MeshInstance3D,hero:bool)->bool:
     var arrays:Array=source.surface_get_arrays(0)
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var pigment:=PackedColorArray()
+    var artwork_uv:=PackedVector2Array()
     for vertex in vertices:
         pigment.append(_wing_pigment(vertex,hero))
+        artwork_uv.append(_v33_neutral_uv(vertex))
     arrays[Mesh.ARRAY_COLOR]=pigment
+    arrays[Mesh.ARRAY_TEX_UV]=artwork_uv
     var finished:=ArrayMesh.new()
     finished.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-    var surface:=_material(Color.WHITE,0.12,0.72)
+    var surface:=_material(Color.WHITE,0.12,0.84)
+    surface.metallic_specular=0.18
     surface.vertex_color_use_as_albedo=true
     surface.vertex_color_is_srgb=true
+    surface.albedo_texture=_v33_neutral_map()
+    surface.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     wing.mesh=finished
     wing.material_override=surface
     return true
@@ -233,6 +267,7 @@ static func apply(root:Node3D,hero:bool)->bool:
             "A01_V2_ClosedFlaperon_Starboard",false,false) as MeshInstance3D
         if old_flap!=null:
             old_flap.visible=false
+    root.set_meta("tarvoka_a01_v33_neutral_graphic_art",true)
     root.set_meta("tarvoka_a01_v24_wing_composite",true)
     root.set_meta("tarvoka_a01_v18_conformal_flaperons",true)
     root.set_meta(FLAG,true)

@@ -129,6 +129,7 @@ func _run()->void:
                 "real two wings and sealed D4 replacement exist")
             verify(bool(craft.get_meta("tarvoka_a01_v24_wing_composite",false)),
                 "V24 composite wing finish present")
+            verify(bool(craft.get_meta("tarvoka_a01_v33_neutral_graphic_art",false)),"V33 printed decorative neutral artwork present")
             for wing_node in [real_wing,left_wing,broken]:
                 var foil:=wing_node as MeshInstance3D
                 if foil==null or not (foil.mesh is ArrayMesh):
@@ -140,6 +141,23 @@ func _run()->void:
                     "V24 preserves closed clockwise wing geometry")
                 var data:Array=foil.mesh.surface_get_arrays(0)
                 var wing_vertices:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
+                verify(finish_mat!=null and finish_mat.albedo_texture==Aero._v33_neutral_map() and
+                    is_equal_approx(finish_mat.roughness,0.84) and is_equal_approx(finish_mat.metallic_specular,0.18),
+                    "V33 same matte artwork resource on pristine and damaged display")
+                var graphic_uv:PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
+                verify(graphic_uv.size()==wing_vertices.size(),"V33 complete decorative UV inventory")
+                if graphic_uv.size()==wing_vertices.size():
+                    for idx in range(graphic_uv.size()):
+                        verify(graphic_uv[idx].distance_to(Aero._v33_neutral_uv(wing_vertices[idx]))<0.0001,
+                            "V33 matching decorative UV including damaged display")
+                if faction==0 and lod==8 and foil==real_wing:
+                    var image:Image=Aero._v33_neutral_map().get_image()
+                    verify(image.get_size()==Vector2i(256,128) and image.has_mipmaps(),"V33 compact shared artwork")
+                    verify(image.get_pixel(64,64).r<0.90 and image.get_pixel(220,64).r<0.90 and
+                        absf(image.get_pixel(150,64).r-1.0)<0.009,"V33 ornament fields and neutral central damage area")
+                    for y in range(0,128,5):
+                        for x in range(0,256,5):
+                            verify(image.get_pixel(x,y).a>=0.999,"V33 opaque printed art")
                 var wing_colors:PackedColorArray=data[Mesh.ARRAY_COLOR]
                 verify(wing_colors.size()==wing_vertices.size() and not wing_colors.is_empty(),
                     "V24 all wing vertices carry opaque composite pigment")
