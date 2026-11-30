@@ -290,6 +290,7 @@ func _run() -> void:
                         paint_colors[mat.albedo_color.to_html()]=true
             check(paint==(6 if lod>=8 else 4),"dorsal and tail identity plus detailed ventral enamel")
             check(model.get_meta("fighter_ventral_finish_revision","")=="3.7","V3.7 ventral finish selected")
+            check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -318,6 +319,37 @@ func _run() -> void:
             var opposite: Node3D=rig.get_node("FighterFlap-1") as Node3D
             check(flap!=null and opposite!=null,"two real hinged control surfaces")
             for side in [-1,1]:
+                var cover:=rig.get_node_or_null("FighterV1_PanelServicio%s"%side) as MeshInstance3D
+                check((cover!=null)==(lod==13),"dorsal service cover only at hero LOD")
+                if cover!=null:
+                    check(cover.mesh is ArrayMesh and int(cover.mesh.get_faces().size()/3.0)==12,
+                        "closed conformal cover replaces box within original triangle budget")
+                    var start_angle: float=TAU*float(2 if side>0 else 5)/16.0
+                    var end_angle: float=start_angle+TAU/16.0
+                    for vertex in cover.mesh.get_faces():
+                        var t: float=(vertex.z-0.15)/0.77
+                        var section:=Vector4(0.15,0.48,0.71,0.27).lerp(Vector4(0.92,0.44,0.68,0.24),t)
+                        var a:=Vector2(cos(start_angle)*section.y,section.z+sin(start_angle)*section.w)
+                        var b:=Vector2(cos(end_angle)*section.y,section.z+sin(end_angle)*section.w)
+                        var point:=Vector2(vertex.x,vertex.y)
+                        var u: float=clampf((point-a).dot(b-a)/(b-a).length_squared(),0.0,1.0)
+                        check(t>=0.18 and t<=0.74 and point.distance_to(a.lerp(b,u))<0.015,
+                            "cover remains on actual fuselage polygon skin")
+                    var cover_mat:=cover.material_override as StandardMaterial3D
+                    check(cover_mat!=null and is_equal_approx(cover_mat.metallic,0.26) and
+                        is_equal_approx(cover_mat.roughness,0.62),"distinct service cover finish")
+                var main_wing:=rig.get_node_or_null("FighterV1_Ala%s"%side) as MeshInstance3D
+                var flap_skin:=rig.get_node_or_null("FighterFlap%s/FighterV3_FlapSkin"%side) as MeshInstance3D
+                var hinge:=rig.get_node_or_null("FighterHinge%s"%side) as MeshInstance3D
+                if main_wing!=null and flap_skin!=null and hinge!=null:
+                    var wing_mat:=main_wing.material_override as StandardMaterial3D
+                    var flap_mat:=flap_skin.material_override as StandardMaterial3D
+                    var hinge_mat:=hinge.material_override as StandardMaterial3D
+                    check(wing_mat!=null and flap_mat!=null and hinge_mat!=null and
+                        hinge_mat.metallic>wing_mat.metallic and wing_mat.metallic>flap_mat.metallic and
+                        flap_mat.roughness>wing_mat.roughness,"distinct wing, flap and hinge materials")
+                else:
+                    check(false,"physical wing, flap and hinge required")
                 var edge_panel:=rig.get_node_or_null("FighterV35_WingEdge%s"%side) as MeshInstance3D
                 var upper_panel:=rig.get_node_or_null("FighterV35_WingAccess%s"%side) as MeshInstance3D
                 var lower_panel:=rig.get_node_or_null("FighterV35_LowerAccess%s"%side) as MeshInstance3D
@@ -475,6 +507,14 @@ func _run() -> void:
                     check(not lobe_moved.is_equal_approx(lobe_rest) and not tongue_moved.is_equal_approx(tongue_rest),"layered effects move independently")
                     Models.animate_fighter_damage(model,0.3)
                     check(lobe.transform.is_equal_approx(lobe_moved) and tongue.transform.is_equal_approx(tongue_moved),"layered animation has no cumulative drift")
+                if lod==13:
+                    for side in [-1,1]:
+                        var cover:=rig.get_node_or_null("FighterV1_PanelServicio%s"%side) as MeshInstance3D
+                        if cover!=null:
+                            var base: Color=cover.get_meta("fighter_base_albedo",Color.BLACK)
+                            var cover_mat:=cover.material_override as StandardMaterial3D
+                            check(cover_mat.albedo_color.is_equal_approx(base.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
+                                "dorsal service finish follows reversible damage")
                 check(hull_mat.albedo_color.is_equal_approx(hull_rest.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
                     "deterministic material damage D%d"%stage)
                 if render and faction==0 and lod==13:
