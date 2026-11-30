@@ -1,0 +1,24 @@
+name: TARVOKA destroyer evidence auditor unit tests
+on:
+  pull_request:
+    paths:
+      - 'tools/audit_destroyer_evidence.py'
+      - 'tools/test_audit_destroyer_evidence.py'
+      - '.github/workflows/destroyer-evidence-audit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/audit_destroyer_evidence.py'
+      - 'tools/test_audit_destroyer_evidence.py'
+      - '.github/workflows/destroyer-evidence-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence-auditor:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run offline auditor regression tests
+        run: python3 -m unittest discover -s tools -p test_audit_destroyer_evidence.py -v
