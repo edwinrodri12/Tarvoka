@@ -490,6 +490,8 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                     occupied_goals[target] = id
                 if supplied is Dictionary and supplied.get(id) is Dictionary:
                     var record: Dictionary = supplied[id]
+                    if record.get("phase",-1) != knowledge["economy"]["turn"] or record.get("side",-1) != faction:
+                        continue
                     if record.get("target") == target and record.get("position") == ally["pos"] and bool(ally.get("moved",false)):
                         previous[id] = target
     for unit in friends:
@@ -561,7 +563,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         var commitments: Dictionary = {}
         for id in retained:
             if id == best_id:
-                commitments[id] = {"target":goal,"position":best_cell}
+                commitments[id] = {"target":goal,"position":best_cell,"phase":knowledge["economy"]["turn"],"side":faction}
             else:
                 commitments[id] = supplied[id].duplicate(true)
         order["objective_plan"] = commitments
