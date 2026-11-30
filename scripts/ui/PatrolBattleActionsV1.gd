@@ -197,6 +197,13 @@ func advance_hits(delta: float) -> void:
         _hits[i]=entry
         if elapsed<0.0:
             continue
+        # Present an actual impact frame before allowing cleanup, even
+        # when a slow frame has crossed the entire intended effect window.
+        if not bool(entry["started"]):
+            entry["started"]=true
+            elapsed=clampf(elapsed,HIT_TIME*0.08,HIT_TIME*0.12)
+            entry["elapsed"]=elapsed
+            _hits[i]=entry
         var phase: float=clampf(elapsed/HIT_TIME,0.0,1.0)
         if phase>=1.0:
             Models.set_patrol_damage(model,int(model.get_meta("patrol_damage",0)))
@@ -204,12 +211,6 @@ func advance_hits(delta: float) -> void:
             model.remove_meta(HIT_FLAG)
             _hits.remove_at(i)
         else:
-            if not bool(entry["started"]):
-                # Always show one initial impact frame even if a mobile
-                # device had a slow frame when the effect became active.
-                phase=maxf(phase,0.08)
-                entry["started"]=true
-                _hits[i]=entry
             Models.pose_model("patrol",model,"hit",phase)
             Models.animate_patrol_damage(model,phase)
     set_process(active() or not _wrecks.is_empty() or not _hits.is_empty())
