@@ -725,16 +725,24 @@ func _confirm_3d_order() -> void:
     if str(order.get("kind","")) in ["move","attack"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter"]) and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
+                var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
+                    0,Terrain.height_at(_cells,item["pos"])+0.43,0)
+                if str(item.get("role",""))=="fighter":
+                    var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
+                    if aircraft==null or not aircraft.has_meta("fighter_art_revision"):
+                        break
+                    # Take the authoritative old cell altitude, not a transient pose.
+                    origin_world=Terrain.world_at(item["pos"])+Vector3(
+                        0,Terrain.height_at(_cells,item["pos"])+2.45,0)
                 visual={
                     "unit_id":command_id,
                     "role":str(item.get("role","")),
                     "kind":str(order.get("kind","")),
                     "before":item.get("pos",Vector2i.ZERO),
-                    "from_world":Terrain.world_at(item["pos"])+Vector3(
-                        0,Terrain.height_at(_cells,item["pos"])+0.43,0),
+                    "from_world":origin_world,
                     "target":order.get("cell",Vector2i.ZERO),
                     "faction":_viewing_side}
                 break
@@ -764,6 +772,8 @@ func _confirm_3d_order() -> void:
                 var action_name: String = (
                     "G13V70_AccionesBatalla" if str(visual["role"])=="mobile_aa"
                     else "G11V29_AccionesBatalla")
+                if str(visual["role"])=="fighter":
+                    action_name="A07_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]
