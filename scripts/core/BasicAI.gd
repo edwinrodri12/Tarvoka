@@ -227,6 +227,12 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if enemies.is_empty():
         return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else idle
 
+    var approach: Dictionary = _tactical_approach(state,knowledge,friends,enemies)
+    return approach if approach.get("valid",false) else idle
+
+static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array) -> Dictionary:
+    var idle := {"valid":false}
+    var faction: int = int(state["faction"])
     # Pick the destination that meaningfully reduces route cost toward a
     # firing cell within this specific unit's attack range. Reverse Dijkstra
     # accounts for water and terrain
@@ -258,29 +264,34 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         var route: Dictionary = _approach_costs(knowledge["terrain"], targets, blocked, unit, Weather.from_state(knowledge))
         var from_route := int(route.get(unit["pos"], 999999))
         var from_direct := _closest_enemy_distance(unit["pos"], targets)
-        for y in range(Rules.map_size(knowledge["terrain"]).y):
-            for x in range(Rules.map_size(knowledge["terrain"]).x):
-                var cell := Vector2i(x, y)
-                if cell == unit["pos"] or not reachable.has(cell) or (fog and not visible.has(cell)):
+        # Preserve exact row-major scoring and ties, without scanning every
+        # map tile for a unit that can reach only a small local area.
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not fog or visible.has(cell)):
+                candidates.append(cell)
+        candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
+            return left.y < right.y or (left.y == right.y and left.x < right.x))
+        for cell in candidates:
+            var travel := int(reachable[cell])
+            var score := -99999999
+            if from_route < 999999 and route.has(cell):
+                var remaining := int(route[cell])
+                if remaining >= from_route:
                     continue
-                var travel := int(reachable[cell])
-                var score := -99999999
-                if from_route < 999999 and route.has(cell):
-                    var remaining := int(route[cell])
-                    if remaining >= from_route:
-                        continue
-                    score = 100000 - remaining * 100 - travel
-                elif from_route >= 999999:
-                    # Fallback for disconnected battles. Approach the blockade,
-                    # then hold instead of oscillating endlessly behind the wall.
-                    var direct := _closest_enemy_distance(cell, targets)
-                    if direct >= from_direct:
-                        continue
-                    score = 0 - direct * 100 - travel
-                if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
-                    best_score = score
-                    best_id = str(unit["id"])
-                    best_cell = cell
+                score = 100000 - remaining * 100 - travel
+            elif from_route >= 999999:
+                # Fallback for disconnected battles. Approach the blockade,
+                # then hold instead of oscillating endlessly behind the wall.
+                var direct := _closest_enemy_distance(cell, targets)
+                if direct >= from_direct:
+                    continue
+                score = 0 - direct * 100 - travel
+            if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
+                best_score = score
+                best_id = str(unit["id"])
+                best_cell = cell
     if not best_id.is_empty():
         var moved: Dictionary = Session.move(state, best_id, best_cell)
         if moved.get("valid", false):
