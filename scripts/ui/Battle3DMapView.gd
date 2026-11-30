@@ -722,6 +722,21 @@ func _confirm_3d_order() -> void:
     var visual: Dictionary={}
     var order: Dictionary=_order_quote.get("order",{})
     var command_id: String=str(order.get("unit_id",""))
+    var a07_pre_hp: Dictionary={}
+    if str(order.get("kind",""))=="attack" and _scene!=null:
+        var target_id: String=str(order.get("target_id",""))
+        for unit in _state_snapshot.get("units",[]):
+            if not unit is Dictionary or str(unit.get("role",""))!="fighter":
+                continue
+            var id: String=str(unit.get("id",""))
+            if id.is_empty() or not id in [command_id,target_id]:
+                continue
+            # Both snapshots must expose a real public aircraft. Never
+            # reveal hidden damage, resurrect defeated actors or inspect
+            # unrelated units from a private state snapshot.
+            var public_model:=_scene.find_child("Unidad3D_"+id,false,false) as Node3D
+            if public_model!=null and public_model.has_meta("fighter_art_revision"):
+                a07_pre_hp[id]=int(unit.get("hp",0))
     if str(order.get("kind","")) in ["move","attack"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
@@ -782,6 +797,21 @@ func _confirm_3d_order() -> void:
                     actions.call("play",str(visual["unit_id"]),
                         str(visual["kind"]),start_at,target-origin)
                 break
+        if not a07_pre_hp.is_empty() and _scene!=null:
+            var fighter_actions: Node=_scene.get_node_or_null("A07_AccionesBatalla")
+            if fighter_actions!=null:
+                for unit in _current_state().get("units",[]):
+                    if not unit is Dictionary:
+                        continue
+                    var id: String=str(unit.get("id",""))
+                    if not a07_pre_hp.has(id):
+                        continue
+                    var hp: int=int(unit.get("hp",0))
+                    var loss: int=int(a07_pre_hp[id])-hp
+                    if hp>0 and loss>0:
+                        # The controller checks the rebuilt public model.
+                        # A severity threshold controls visual intensity ONLY.
+                        fighter_actions.call("queue_impact",id,loss>=4,0.25)
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."
 
