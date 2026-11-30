@@ -8,6 +8,8 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Save = preload("res://scripts/core/SaveCodec.gd")
 const Store = preload("res://scripts/core/SaveStore.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Benchmark = preload("res://tests/benchmark_p010_offline.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -29,7 +31,22 @@ func _fixture(first: int, fog: bool) -> Dictionary:
     assert(Economy.valid(state["economy"],terrain))
     return state
 
+func _verify_benchmark_fixture() -> void:
+    var board = Board.new()
+    board.ai_enabled = false
+    board.autosave_enabled = false
+    root.add_child(board)
+    for dimensions in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for fog in [false,true]:
+            board.new_game(Scenarios.RANDOM_SCENARIO_ID,true,fog,true,true,true,true,1,14321,dimensions)
+            var expected: Dictionary = Benchmark.build_fixture(dimensions,fog)
+            assert(board.state == expected,"Benchmark fixture differs from actual match")
+            assert(Save.encode(board.state) == Save.encode(expected))
+    board.queue_free()
+    print("PASS P0-10 fixture parity: six exact board states and saves")
+
 func _run() -> void:
+    _verify_benchmark_fixture()
     for fog in [false,true]:
         var state: Dictionary = _fixture(1,fog)
         var frozen: Dictionary = state.duplicate(true)
