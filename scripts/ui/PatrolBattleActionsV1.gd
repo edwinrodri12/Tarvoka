@@ -7,6 +7,9 @@ const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const FLAG := "tarvoka_m01_live_battle_action"
 const MOVE_TIME: float=0.85
 const ATTACK_TIME: float=0.95
+const SINK_TIME: float=1.7
+const WRECK_FLAG := "tarvoka_m01_wreck_visual"
+const MAX_WRECKS: int=2
 var _model: Node3D
 var _kind: String=""
 var _elapsed: float=0.0
@@ -14,6 +17,7 @@ var _start: Vector3
 var _end: Vector3
 var _rest_yaw: float=0.0
 var _heading: Vector2i=Vector2i.ZERO
+var _wrecks: Array[Dictionary]=[]
 
 func _ready() -> void:
     set_process(false)
@@ -81,7 +85,7 @@ func advance(delta: float) -> void:
         stop()
 
 func stop() -> void:
-    set_process(false)
+    set_process(not _wrecks.is_empty())
     if active():
         _model.position=_end
         _model.rotation.y=_rest_yaw
@@ -95,5 +99,60 @@ func stop() -> void:
     _kind=""
     _elapsed=0.0
 
+# Consume only a previously displayed, detached model from the confirmed
+# attack. No mesh duplication, no lookup of hidden units and no tactical ID.
+# Ownership transfers on success only; the caller frees rejected models.
+func play_wreck(wreck: Node3D) -> bool:
+    var scene: Node=get_parent()
+    if not is_instance_valid(wreck) or wreck.get_parent()!=null or scene==null:
+        return false
+    if not bool(scene.get_meta("visual_only",false)) or _wrecks.size()>=MAX_WRECKS:
+        return false
+    if not wreck.has_meta("patrol_art_revision") or wreck.has_meta(WRECK_FLAG) or not str(wreck.name).begins_with("Unidad3D_"):
+        return false
+    var cell: Variant=wreck.get_meta("cell",null)
+    var cells: Dictionary=scene.get_meta("public_cells",{})
+    if not cell is Vector2i or not cells.has(cell) or not bool(cells[cell].get("visible",false)) or not bool(cells[cell].get("seen",false)):
+        return false
+    if scene.has_node(NodePath(str(wreck.name))):
+        return false
+    wreck.name="EfectoHundimientoM01_"+str(wreck.name).trim_prefix("Unidad3D_")
+    for key in ["cell","selected","faction","visual_layer",FLAG]:
+        if wreck.has_meta(key):
+            wreck.remove_meta(key)
+    wreck.set_meta(WRECK_FLAG,true)
+    scene.add_child(wreck)
+    Models.set_patrol_damage(wreck,4,0.0)
+    _wrecks.append({"model":wreck,"elapsed":0.0})
+    set_process(true)
+    return true
+
+func wreck_count() -> int:
+    return _wrecks.size()
+
+func advance_wrecks(delta: float) -> void:
+    for i in range(_wrecks.size()-1,-1,-1):
+        var entry: Dictionary=_wrecks[i]
+        var wreck: Node3D=entry["model"] as Node3D
+        if not is_instance_valid(wreck):
+            _wrecks.remove_at(i)
+            continue
+        var elapsed: float=float(entry["elapsed"])+maxf(delta,0.0)
+        var phase: float=clampf(elapsed/SINK_TIME,0.0,1.0)
+        Models.set_patrol_damage(wreck,4,phase)
+        if phase>=1.0:
+            # Remove from the scene immediately; no ghost/selection target
+            # remains for subsequent orders. Queue destruction safely.
+            if wreck.get_parent()!=null:
+                wreck.get_parent().remove_child(wreck)
+            wreck.queue_free()
+            _wrecks.remove_at(i)
+        else:
+            entry["elapsed"]=elapsed
+            _wrecks[i]=entry
+    set_process(active() or not _wrecks.is_empty())
+
 func _process(delta: float) -> void:
-    advance(delta)
+    if active():
+        advance(delta)
+    advance_wrecks(delta)

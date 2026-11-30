@@ -715,6 +715,47 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     _update_order_ui()
     return true
 
+# Preserve only real, already-visible models of the two participants
+# explicitly defeated by a confirmed attack. The old scene will be freed.
+# Reparenting preserves geometry and faction finish; no battle state is edited.
+func _take_defeated_patrols(order: Dictionary, before: Node3D, after: Dictionary) -> Array[Node3D]:
+    var wrecks: Array[Node3D]=[]
+    if not is_instance_valid(before) or str(order.get("kind",""))!="attack":
+        return wrecks
+    for id in [str(order.get("unit_id","")),str(order.get("target_id",""))]:
+        if id.is_empty():
+            continue
+        var old: Node3D=before.find_child("Unidad3D_"+id,false,false) as Node3D
+        if old==null or not old.has_meta("patrol_art_revision"):
+            continue
+        for unit in after.get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=id:
+                continue
+            if str(unit.get("role",""))=="patrol" and int(unit.get("hp",1))<=0 and unit.get("pos") == old.get_meta("cell",null):
+                var prior_actions: Node=before.get_node_or_null("M01_AccionesBatalla")
+                if prior_actions!=null:
+                    prior_actions.call("stop")
+                before.remove_child(old)
+                wrecks.append(old)
+            break
+    return wrecks
+
+func _show_defeated_patrols(wrecks: Array[Node3D]) -> void:
+    if wrecks.is_empty():
+        return
+    var actions: Node=null
+    if is_instance_valid(_scene) and _live_board!=null:
+        actions=_scene.get_node_or_null("M01_AccionesBatalla")
+        if actions==null:
+            # If the last visible patrol was defeated, retain only this
+            # bounded visual controller (not a living unit).
+            actions=PatrolActions.new()
+            actions.name="M01_AccionesBatalla"
+            _scene.add_child(actions)
+    for wreck in wrecks:
+        if is_instance_valid(wreck) and (actions==null or not bool(actions.call("play_wreck",wreck))):
+            wreck.free()
+
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
         return
@@ -743,12 +784,17 @@ func _confirm_3d_order() -> void:
                     "target":order.get("cell",Vector2i.ZERO),
                     "faction":_viewing_side}
                 break
+    var before_scene: Node3D=_scene
     var committed: bool = Orders.confirm(_live_board,_order_quote)
+    var wrecks: Array[Node3D]=[]
+    if committed:
+        wrecks=_take_defeated_patrols(order,before_scene,_current_state())
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
     _order_quote.clear()
     _refresh_from_board()
+    _show_defeated_patrols(wrecks)
     if _live_board == null:
         return
     if committed:

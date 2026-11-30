@@ -126,6 +126,52 @@ func _run() -> void:
         check(model.position.is_equal_approx(destination),"No invented long-route interpolation")
         actions.stop()
         check(board.get("state")==expected_attack["state"],"Stop does not mutate gameplay")
+    # Confirm a genuinely lethal order in the same native board. Reuse
+    # the exact previous visible mesh, then remove it after bounded D4.
+    view.call("close_view")
+    var doomed: Array=[
+        Roles.make_unit("M01-H",0,landing,"patrol"),
+        Roles.make_unit("M01-E",1,target,"patrol"),
+        Roles.make_unit("M01-hidden",1,hidden,"patrol")]
+    doomed[1]["hp"]=1
+    var lethal: Dictionary=Session.start(doomed,terrain,0,true)
+    var expected_lethal: Dictionary=Session.attack(lethal,"M01-H","M01-E")
+    check(bool(expected_lethal.get("valid",false)) and int(expected_lethal.get("defender_hp",1))==0,"Lethal fixture")
+    board.set("state",lethal.duplicate(true))
+    board.set("selected_id","")
+    check(view.open_from_board(board),"Reopen lethal battle")
+    scene=view.get("_scene") as Node3D
+    var original_enemy: Node3D=scene.get_node_or_null("Unidad3D_M01-E") as Node3D
+    check(original_enemy!=null,"Previously visible defeated model")
+    var original_enemy_id: int=original_enemy.get_instance_id() if original_enemy!=null else 0
+    check(view.tap_battle_cell(landing) and view.tap_battle_cell(target),"Preview lethal attack")
+    check(board.get("state")==lethal and scene.get_node_or_null("EfectoHundimientoM01_M01-E")==null,"Preview creates no wreck")
+    check(view.tap_battle_cell(target),"Confirm lethal attack")
+    check(board.get("state")==expected_lethal.get("state",{}),"Lethal state exactly authoritative")
+    scene=view.get("_scene") as Node3D
+    actions=scene.get_node_or_null("M01_AccionesBatalla") as Actions
+    var wreck: Node3D=scene.get_node_or_null("EfectoHundimientoM01_M01-E") as Node3D
+    check(actions!=null and wreck!=null,"Actual defeated patrol sinks")
+    if actions!=null and wreck!=null:
+        actions.set_process(false)
+        check(wreck.get_instance_id()==original_enemy_id,"Same rendered model, no duplicate mesh")
+        check(actions.wreck_count()==1 and not scene.has_node("Unidad3D_M01-E") and not scene.has_node("Unidad3D_M01-hidden"),"No dead or hidden tactical unit")
+        check(not wreck.has_meta("cell") and not wreck.has_meta("faction") and bool(wreck.get_meta(Actions.WRECK_FLAG,false)),"Wreck is visual only")
+        check(not actions.play("M01-E","move",Vector3.ZERO),"Wreck cannot receive orders")
+        var hull: Node3D=wreck.get_node("CascoNaval") as Node3D
+        var above: float=hull.position.y
+        actions.advance_wrecks(Actions.SINK_TIME*0.5)
+        check(hull.position.y<above-0.5 and is_equal_approx(float(wreck.get_meta("patrol_sink_phase",-1.0)),0.5),"Native partial sinking")
+        check(board.get("state")==expected_lethal["state"],"Sinking cannot alter combat")
+        actions.advance_wrecks(Actions.SINK_TIME)
+        check(actions.wreck_count()==0 and not scene.has_node("EfectoHundimientoM01_M01-E"),"Wreck removed at end")
+        check(board.get("state")==expected_lethal["state"],"Cleanup preserves exact state")
+        # An orphan from a non-visible cell must be rejected, not added.
+        var private_model: Node3D=preload("res://scripts/ui/UnitModels3D.gd").build("patrol",1,true,6)
+        private_model.name="Unidad3D_M01-test-hidden"
+        private_model.set_meta("cell",hidden)
+        check(not actions.play_wreck(private_model) and private_model.get_parent()==null,"Reject hidden-cell visual")
+        private_model.free()
     view.call("close_view")
     view.queue_free()
     board.queue_free()
