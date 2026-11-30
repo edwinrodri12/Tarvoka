@@ -540,18 +540,19 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
     var best_score := -999999
     var best_cell := Vector2i(-1,-1)
     var best_order: Dictionary = {}
-    var pending: Dictionary = {}
+    var pending_relays: Dictionary = {}
+    var pending_sites: Dictionary = {}
     if guarded:
         for node in knowledge.get("control",{}).get("nodes",[]):
             if int(node["owner"]) != faction:
-                pending[node["pos"]] = true
+                pending_relays[node["pos"]] = true
         for site in knowledge.get("economy",{}).get("sites",[]):
             if int(site["owner"]) != faction:
-                pending[site["pos"]] = true
+                pending_sites[site["pos"]] = true
     for ally in friends:
         if not Turns.can_move(ally, faction) or not Logistics.can_fire(ally):
             continue
-        if guarded and Domains.domain(ally) == Domains.GROUND and pending.has(ally["pos"]):
+        if guarded and ((Domains.domain(ally) == Domains.GROUND and pending_relays.has(ally["pos"])) or (Economy.can_capture(ally) and pending_sites.has(ally["pos"]))):
             continue
         var reachable: Dictionary = _reachable_for(knowledge, ally)
         # Search only legal endpoints. Preserve the exact row-major order
@@ -563,16 +564,16 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
                 candidates.append(cell)
         candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
             return left.y < right.y or (left.y == right.y and left.x < right.x))
+        var guard_survival: bool = guarded and str(ally.get("role","")) not in BattleActions.ONE_WAY_ROLES
+        var before_risk: Dictionary = Influence.assess(knowledge,ally,ally["pos"]) if guard_survival else {}
         for enemy in enemies:
             var after_kill: Dictionary = {}
-            var before_risk: Dictionary = {}
-            if guarded and str(ally.get("role","")) not in BattleActions.ONE_WAY_ROLES:
+            if guard_survival:
                 # Forecast only an already observed target being removed.
                 # No speculative Session action or hidden unit information.
                 after_kill = knowledge.duplicate()
                 after_kill["units"] = knowledge["units"].filter(func(entry):
                     return str(entry.get("id","")) != str(enemy["id"]))
-                before_risk = Influence.assess(knowledge,ally,ally["pos"])
             for cell in candidates:
                 var attacker: Dictionary = ally.duplicate(true)
                 attacker["pos"] = cell
