@@ -292,6 +292,27 @@ func _initialize() -> void:
             assert(not AI.step(actual["state"]).get("valid",false))
             assert(remaining == frozen)
 
+    # Idle responses must still own a deep snapshot even when the copy
+    # is deferred. Mutating the result must never mutate the caller.
+    var invalid_state := {"nested":{"values":[1,2]}}
+    var rejected: Dictionary = AI.step(invalid_state)
+    assert(rejected == {"valid":false,"action":"none","state":invalid_state})
+    rejected["state"]["nested"]["values"][0] = 99
+    assert(invalid_state["nested"]["values"] == [1,2])
+    var held: Dictionary = state.duplicate(true)
+    held["winner"] = 1
+    var ended: Dictionary = AI.step(held)
+    assert(ended == {"valid":false,"action":"none","state":held})
+    ended["state"]["terrain"][0][0] = "water" if held["terrain"][0][0] != "water" else "plain"
+    assert(ended["state"]["terrain"][0][0] != held["terrain"][0][0])
+    var exhausted: Dictionary = state.duplicate(true)
+    exhausted["winner"] = -1
+    exhausted["opening"] = {"starter":int(exhausted["faction"]),"limit":1,"used":1}
+    var budget_idle: Dictionary = AI.step(exhausted)
+    assert(budget_idle == {"valid":false,"action":"none","state":exhausted})
+    budget_idle["state"]["opening"]["used"] = 0
+    assert(exhausted["opening"]["used"] == 1)
+
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
     state["winner"] = 1
