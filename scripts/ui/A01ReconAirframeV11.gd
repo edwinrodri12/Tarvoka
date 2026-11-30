@@ -34,6 +34,8 @@ const SECTIONS=[
     [1.170,0.091,0.077]
 ]
 const CENTER_Y:float=0.950
+static var _v31_ornament_texture:ImageTexture
+static var _v31_roughness_texture:ImageTexture
 
 static func _mat(color:Color,metal:float,rough:float)->StandardMaterial3D:
     var material:=StandardMaterial3D.new()
@@ -72,6 +74,38 @@ static func _hull_pigment(p:Vector3,faction:Color)->Color:
     result.a=1.0
     return result
 
+# V31: an abstract printed game-art motif, with two broad tonal fields
+# and a restrained accent border. No physical detail or functionality.
+# A shared opaque atlas pair preserves the existing mesh/material count.
+static func _v31_surface_maps()->void:
+    if _v31_ornament_texture!=null and _v31_roughness_texture!=null:
+        return
+    var pigment:=Image.create(256,128,false,Image.FORMAT_RGBA8)
+    var finish:=Image.create(256,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(256):
+            var u:float=(float(x)+0.5)/256.0
+            var v:float=(float(y)+0.5)/128.0
+            var field:float=smoothstep(0.16,0.20,u)*(1.0-smoothstep(0.42,0.46,u))
+            var second:float=smoothstep(0.55,0.59,u)*(1.0-smoothstep(0.78,0.82,u))
+            var mid:float=smoothstep(0.43,0.49,v)*(1.0-smoothstep(0.69,0.75,v))
+            var band:float=maxf(field,second)*mid
+            var edge:float=(1.0-smoothstep(0.006,0.017,absf(v-0.49)))*maxf(field,second)
+            var accent:float=(1.0-smoothstep(0.006,0.016,absf(v-0.73)))*field
+            var value:float=clampf(1.0-0.075*band-0.14*edge-0.09*accent,0.76,1.0)
+            var rough:float=clampf(0.91-0.21*band+0.07*edge+0.05*accent,0.70,1.0)
+            pigment.set_pixel(x,y,Color(value,value,value,1.0))
+            finish.set_pixel(x,y,Color(rough,rough,rough,1.0))
+    pigment.generate_mipmaps()
+    finish.generate_mipmaps()
+    _v31_ornament_texture=ImageTexture.create_from_image(pigment)
+    _v31_roughness_texture=ImageTexture.create_from_image(finish)
+
+static func _v31_hull_uv(point:Vector3)->Vector2:
+    var dims:Vector2=_body_dimensions(point.z)
+    return Vector2(clampf(inverse_lerp(-1.355,1.170,point.z),0.0,1.0),
+        clampf(0.5+0.5*(point.y-_center_y(point.z))/maxf(dims.y,0.001),0.0,1.0))
+
 static func _hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,
         outward:Vector3,faction:Color)->void:
     # Same clockwise winding as V16. Color is a deterministic function of
@@ -81,6 +115,7 @@ static func _hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,
         vertices=[a,c,b]
     for vertex in vertices:
         t.set_color(_hull_pigment(vertex,faction))
+        t.set_uv(_v31_hull_uv(vertex))
         t.add_vertex(vertex)
 
 static func _fuselage(body:Node3D,hero:bool,shell:Material,faction:Color)->MeshInstance3D:
@@ -348,9 +383,15 @@ static func apply(root:Node3D,faction_color:Color,hero:bool)->bool:
     for old_name in obsolete:
         if body.find_child(str(old_name),false,false)==null:
             return false
-    var shell:=_mat(Color.WHITE,0.12,0.72)
+    _v31_surface_maps()
+    var shell:=_mat(Color.WHITE,0.12,1.0)
+    shell.metallic_specular=0.20
     shell.vertex_color_use_as_albedo=true
     shell.vertex_color_is_srgb=true
+    shell.albedo_texture=_v31_ornament_texture
+    shell.roughness_texture=_v31_roughness_texture
+    shell.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    shell.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     var paint:=_mat(faction_color,0.12,0.64)
     var graphite:=_mat(Color("#344853"),0.34,0.57)
     var hull:=_fuselage(body,hero,shell,faction_color)
@@ -386,6 +427,7 @@ static func apply(root:Node3D,faction_color:Color,hero:bool)->bool:
     for name in obsolete:
         if not _retire(body,str(name)):
             return false
+    root.set_meta("tarvoka_a01_v31_ornamental_surface",true)
     root.set_meta("tarvoka_a01_v28_continuous_enamel",true)
     root.set_meta("tarvoka_a01_v26_material_coherence",true)
     root.set_meta("tarvoka_a01_v23_service_finish",true)

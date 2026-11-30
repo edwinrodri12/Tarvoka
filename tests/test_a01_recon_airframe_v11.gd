@@ -12,6 +12,8 @@ const Damage=preload("res://scripts/ui/A01ReconDamageV6.gd")
 const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const OUT="res://build/qa/a01-v11"
 var failures:int=0
+var shared_pigment:Texture2D
+var shared_finish:Texture2D
 
 func check(ok:bool,message:String)->void:
     if not ok:
@@ -105,7 +107,37 @@ func _run()->void:
                 if name==V11.HULL and part.mesh is ArrayMesh and mat!=null:
                     check(mat.vertex_color_use_as_albedo,
                         "V19 hull pigment is integrated on the original solid mesh")
+                    check(bool(model.get_meta("tarvoka_a01_v31_ornamental_surface",false)),
+                        "V31 decorative art surface is part of the original hull")
+                    check(mat.albedo_texture!=null and mat.roughness_texture!=null and
+                        is_equal_approx(mat.roughness,1.0) and is_equal_approx(mat.metallic_specular,0.20),
+                        "V31 opaque pigment and spatially varying matte finish")
+                    if shared_pigment==null and mat.albedo_texture!=null and mat.roughness_texture!=null:
+                        shared_pigment=mat.albedo_texture
+                        shared_finish=mat.roughness_texture
+                        var pigment_image:Image=shared_pigment.get_image()
+                        var finish_image:Image=shared_finish.get_image()
+                        check(pigment_image.get_size()==Vector2i(256,128) and finish_image.get_size()==Vector2i(256,128),
+                            "V31 compact shared atlas pair")
+                        check(pigment_image.has_mipmaps() and finish_image.has_mipmaps(),"V31 mipmapped surfaces")
+                        check(absf(pigment_image.get_pixel(5,5).r-1.0)<0.009 and
+                            absf(pigment_image.get_pixel(76,70).r-0.925)<0.009 and
+                            absf(finish_image.get_pixel(5,5).r-0.91)<0.009 and
+                            absf(finish_image.get_pixel(76,70).r-0.70)<0.009,"V31 authored pigment and roughness fields")
+                        for image in [pigment_image,finish_image]:
+                            for y in range(0,128,7):
+                                for x in range(0,256,7):
+                                    check(image.get_pixel(x,y).a>=0.999,"V31 atlas is opaque")
+                    check(mat.albedo_texture==shared_pigment and mat.roughness_texture==shared_finish,
+                        "V31 texture resources shared across factions and LODs")
                     var arrays:Array=part.mesh.surface_get_arrays(0)
+                    var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+                    var uv_vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                    check(uv.size()==uv_vertices.size() and not uv.is_empty(),"V31 authored UV coverage")
+                    if uv.size()==uv_vertices.size():
+                        for i in range(uv.size()):
+                            check(uv[i].distance_to(V11._v31_hull_uv(uv_vertices[i]))<0.0001,
+                                "V31 deterministic UV on unchanged sealed artwork")
                     var pigment:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
                     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
                     check(pigment.size()==vertices.size() and not pigment.is_empty(),
@@ -209,7 +241,10 @@ func _run()->void:
         ["lateral",Vector3(7,2.4,0.1),0,13],
         ["superior",Vector3(0,8,-0.001),0,13],
         ["inferior",Vector3(5,-4,3),0,13],
-        ["android-f7",Vector3(5,4,6),7,8]
+        ["android-f7",Vector3(5,4,6),7,8],
+        ["v31-close-side",Vector3(4,1.8,0.10),0,13,1.85],
+        ["v31-close-crown",Vector3(0,8,-0.001),0,13,1.85],
+        ["v31-close-neutral",Vector3(4,-2,1),7,13,1.85]
     ]
     var captures:int=0
     for shot in shots:
@@ -218,9 +253,10 @@ func _run()->void:
         if model==null:
             continue
         vp.add_child(model)
+        camera.size=float(shot[4]) if shot.size()>4 else 4.5
         camera.position=shot[1]
         camera.look_at(Vector3(0,0.98,0),
-            Vector3.FORWARD if str(shot[0])=="superior" else Vector3.UP)
+            Vector3.FORWARD if str(shot[0]) in ["superior","v31-close-crown"] else Vector3.UP)
         await process_frame
         await process_frame
         await process_frame
@@ -231,7 +267,7 @@ func _run()->void:
                 captures+=1
         vp.remove_child(model)
         model.free()
-    check(captures==6,"six actual Godot V11 rendered captures")
+    check(captures==9,"six full views plus three V31 native surface detail captures")
     check(visual_count==16,"all eight team paints in two visual LODs")
     check(Arsenal.profile("uav_recon")==profile,"recon combat, sight and economy unchanged")
     vp.queue_free()
