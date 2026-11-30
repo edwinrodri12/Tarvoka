@@ -130,6 +130,12 @@ func _initialize() -> void:
 func check_tactical_mesh_cache()->void:
     var profile: Array=[Vector3(0.041,-0.12,0.05),Vector3(0.068,0.01,0.08),Vector3(0.04,0.13,0.046)]
     var before: Dictionary=V13Cache.tactical_cache_stats()
+    check(V13Cache.small_hardware_lod("V8_LenteProtegida",Vector3(0.11,0.09,0.025),false),
+        "small tactical lens selected")
+    check(not V13Cache.small_hardware_lod("V8_LenteProtegida",Vector3(0.11,0.09,0.025),true) and
+        not V13Cache.small_hardware_lod("V8_LenteProtegida",Vector3(0.16,0.09,0.025),false) and
+        not V13Cache.small_hardware_lod("V9_GuanteContacto_1",Vector3(0.1,0.1,0.1),false),
+        "hero, large details and hand contacts excluded")
     var a: ArrayMesh=V13Cache._lathe(profile,false,0.011)
     var b: ArrayMesh=V13Cache._lathe(profile.duplicate(),false,0.011)
     var raw: ArrayMesh=V13Cache._lathe_uncached(profile,false,0.011)

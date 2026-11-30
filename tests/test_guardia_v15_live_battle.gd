@@ -206,12 +206,60 @@ func _run()->void:
         "mean_pose_us":float(total_pose_us)/float(maxi(1,samples)),
         "measurement":"CPU pose and checks, no rendering or device FPS"}
     group.free()
+    # Stress the actual playable G05 path, not the art-only specialist
+    # roster. Same shared slot limit and fog rules as Guardia.
+    var engineer_crowd: Array=[]
+    for i in range(9):
+        engineer_crowd.append(Roles.make_unit("EngineerCrowd%d"%i,0,Vector2i(i,1),"engineer"))
+    engineer_crowd.append(Roles.make_unit("HiddenEngineer",1,Vector2i(0,2),"engineer"))
+    var engineer_state: Dictionary={"units":engineer_crowd,Identity.STATE_FIELD:state[Identity.STATE_FIELD]}
+    var engineer_before: Dictionary=engineer_state.duplicate(true)
+    var engineer_group:=Node3D.new()
+    var engineer_started: int=Time.get_ticks_usec()
+    var engineer_limit: Dictionary=Terrain._make_units(engineer_group,engineer_state,tiles,"EngineerCrowd0",0)
+    var engineer_build_us: int=Time.get_ticks_usec()-engineer_started
+    view.add_child(engineer_group)
+    var engineer_actors: Array[Node3D]=[]
+    var engineer_triangles: int=0
+    for i in range(Terrain.MAX_DETAILED_UNITS):
+        var actor: Node3D=engineer_group.find_child("Unidad3D_EngineerCrowd%d"%i,false,false) as Node3D
+        if actor!=null and Engineer.has_model(actor):
+            engineer_actors.append(actor)
+            var visible_metrics: Dictionary=_metrics(actor)
+            engineer_triangles+=int(visible_metrics["triangles"])
+            check(int(visible_metrics["transparent"])==0,"G05 crowd opaque")
+    check(engineer_actors.size()==Terrain.MAX_DETAILED_UNITS and int(engineer_limit.get("visible",0))==9 and
+        int(engineer_limit.get("detailed",0))==Terrain.MAX_DETAILED_UNITS and int(engineer_limit.get("hidden_enemies",0))==1,
+        "G05 actual eight tactical slots and hidden enemy")
+    var engineer_fallback: Node3D=engineer_group.find_child("Unidad3D_EngineerCrowd8",false,false) as Node3D
+    check(engineer_fallback!=null and not Engineer.has_model(engineer_fallback) and
+        engineer_group.find_child("Unidad3D_HiddenEngineer",false,false)==null,"G05 fallback and fog")
+    var engineer_samples: int=0
+    var engineer_pose_us: int=0
+    var engineer_worst_us: int=0
+    for step in range(1,17):
+        var phase: float=float(step%8)/8.0
+        var batch_start: int=Time.get_ticks_usec()
+        for actor in engineer_actors:
+            check(Models.pose_model("infantry_engineer",actor,"move",phase),"G05 crowd move")
+            engineer_samples+=1
+        var elapsed: int=Time.get_ticks_usec()-batch_start
+        engineer_pose_us+=elapsed
+        engineer_worst_us=maxi(engineer_worst_us,elapsed)
+    for actor in engineer_actors:
+        Models.restore_model_pose("infantry_engineer",actor)
+    check(engineer_state==engineer_before,"G05 crowd render leaves state identical")
+    var engineer_motion: Dictionary={"models":engineer_actors.size(),"visible_triangles":engineer_triangles,
+        "build_us":engineer_build_us,"pose_samples":engineer_samples,"total_pose_us":engineer_pose_us,
+        "worst_batch_us":engineer_worst_us,"mean_pose_us":float(engineer_pose_us)/float(maxi(1,engineer_samples)),
+        "crowd":engineer_limit,"measurement":"CPU pose and checks; not device FPS"}
+    engineer_group.free()
     # Explicitly preserve approval boundary: no new tactical roles.
     for role in ["infantry_commando","infantry_sniper","infantry_logistic","infantry_medic"]:
         check(not Arsenal.valid(role) and not Roles.valid(role),"no accidental gameplay unlock "+role)
     var report: Dictionary={"visible_geometry":metrics,"battle_build_us":build_us,
         "crowd_build_us":crowd_us,"crowd":limit,"motion_v24":motion_metrics,"renderer":"software CI; not Android FPS",
-        "state_unchanged":state==before}
+        "engineer_crowd":engineer_motion,"state_unchanged":state==before}
     var output: FileAccess=FileAccess.open(OUT+"/metrics.json",FileAccess.WRITE)
     if output!=null:
         output.store_string(JSON.stringify(report,"  "))

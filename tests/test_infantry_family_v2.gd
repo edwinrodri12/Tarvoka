@@ -10,6 +10,7 @@ const EngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const Roster = preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const OUT := "res://build/qa/infantry-v2"
+const EngineerSmooth=preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
 var failed: int = 0
 var rendered: int = 0
 var family_receipts: Dictionary={}
@@ -33,12 +34,21 @@ func family_receipt(model: Node3D,role: String,faction: int,lod: int,build_us: i
     var materials: Dictionary={}
     var textures: Dictionary={}
     var texture_bytes: int=0
+    var geometry_parts: Array[Dictionary]=[]
+    var small_hardware: int=0
     for node in model.find_children("*","MeshInstance3D",true,false):
         var part: MeshInstance3D=node as MeshInstance3D
         if part.mesh==null or not receipt_visible(part,model):
             continue
         visible_meshes+=1
-        triangles+=int(part.mesh.get_faces().size()/3)
+        var part_triangles: int=int(part.mesh.get_faces().size()/3)
+        triangles+=part_triangles
+        geometry_parts.append({"name":str(part.name),"triangles":part_triangles,
+            "type":part.mesh.get_class()})
+        if part.has_meta(EngineerSmooth.SMALL_HARDWARE_LOD) and part.mesh is SphereMesh:
+            var sphere: SphereMesh=part.mesh as SphereMesh
+            if sphere.radial_segments==10 and sphere.rings==6:
+                small_hardware+=1
         surfaces+=part.mesh.get_surface_count()
         for surface in range(part.mesh.get_surface_count()):
             var mat: Material=part.get_active_material(surface)
@@ -54,7 +64,9 @@ func family_receipt(model: Node3D,role: String,faction: int,lod: int,build_us: i
                     var image: Image=tex.get_image()
                     if image!=null and not image.is_empty():
                         texture_bytes+=image.get_data().size()
+    geometry_parts.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return int(a["triangles"])>int(b["triangles"]))
     return {"role":role,"faction":faction,"lod":lod,"visible_meshes":visible_meshes,
+        "largest_visible_parts":geometry_parts.slice(0,12),"small_hardware_lod_count":small_hardware,
         "visible_triangles":triangles,"visible_surfaces":surfaces,
         "active_material_resources":materials.size(),"active_albedo_normal_textures":textures.size(),
         "decoded_texture_bytes":texture_bytes,"build_us":build_us}
@@ -422,6 +434,11 @@ func _run() -> void:
             var mobile_receipt: Dictionary=family_receipt(mobile,role,faction,8,mobile_build_us)
             family_receipts[receipt_key(role,faction,13)]=hero_receipt
             family_receipts[receipt_key(role,faction,8)]=mobile_receipt
+            if role=="infantry_engineer":
+                check(int(hero_receipt["visible_triangles"])==96584 and int(hero_receipt["small_hardware_lod_count"])==0,
+                    "G05 hero geometry stays unchanged")
+                check(int(mobile_receipt["visible_triangles"])<34052 and int(mobile_receipt["small_hardware_lod_count"])>0,
+                    "G05 real visible small hardware LOD saves triangles")
             check(int(hero_receipt["visible_triangles"])>0 and int(mobile_receipt["visible_triangles"])>0,"actual visible geometry receipt")
             if role in Finish.FAMILY_ANATOMY_ROLES:
                 check(int(mobile_receipt["visible_triangles"])<int(hero_receipt["visible_triangles"]),"refined LOD8 reduces actual rendered triangles "+role)

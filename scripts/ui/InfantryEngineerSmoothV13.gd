@@ -17,6 +17,21 @@ const TRIM_PREFIX: String="V12_V13_BiselFisico"
 # Reuse the exact material-free resource, without changing any vertex,
 # normal, triangle count or hero mesh. Bound retained resources.
 const TACTICAL_CACHE_LIMIT: int=192
+const SMALL_HARDWARE_LOD: String="tarvoka_engineer_small_hardware_lod"
+const SMALL_HARDWARE_MAX: float=0.15
+
+# Only tiny decorative hardware or lenses, never body seals, articulated
+# contacts, weapons, joints or structural shells. Keep radius/height and
+# instance transform; the hero profile is untouched.
+static func small_hardware_lod(label: String,extent: Vector3,hero: bool)->bool:
+    if hero or maxf(extent.x,maxf(extent.y,extent.z))>SMALL_HARDWARE_MAX:
+        return false
+    return label in ["LenteOptica","V8_LenteProtegida"] or (
+        label.begins_with("V12_RemacheExterior_") or
+        label.begins_with("V12_IdentificadorEstuche_") or
+        label.begins_with("V12_CierrePouchMetalico_") or
+        label.begins_with("V9_BrocheArnesFijo_"))
+
 static var _tactical_mesh_cache: Dictionary={}
 static var _tactical_cache_hits: int=0
 
@@ -342,8 +357,12 @@ static func apply(model: Node3D, hero: bool) -> bool:
             # Retain the exact V12.3 original for same-camera comparison;
             # only the replacement primitive has denser rounded topology.
             var rounded:=sphere.duplicate() as SphereMesh
-            rounded.radial_segments=24 if hero else 14
-            rounded.rings=14 if hero else 8
+            var extent: Vector3=sphere.get_aabb().size*node.scale.abs()
+            var small: bool=small_hardware_lod(str(node.name),extent,hero)
+            rounded.radial_segments=24 if hero else (10 if small else 14)
+            rounded.rings=14 if hero else (6 if small else 8)
+            if small:
+                node.set_meta(SMALL_HARDWARE_LOD,true)
             node.set_meta(OLD_MESH,sphere)
             node.set_meta(NEW_MESH,rounded)
             node.mesh=rounded

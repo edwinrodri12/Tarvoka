@@ -79,6 +79,15 @@ func _run() -> void:
     var altered: Dictionary = fog.duplicate(true)
     altered["economy"]["credits"][0] = 80000
     altered["units"][0]["hp"] = 1
+    altered["units"][0]["pos"] = Vector2i(1,0)
+    # The remote enemy/neutral distinction is unobservable. Never change an
+    # own installation, which legitimately affects the player's knowledge.
+    var remote := Vector2i(2,1)
+    assert(not Visibility.visible_cells(fog,1).has(remote))
+    var remote_site: Dictionary = Economy.site_at(altered["economy"],remote)
+    assert(not remote_site.is_empty() and remote_site["owner"] == 0)
+    remote_site["owner"] = -1
+    assert(Visibility.observed_state(altered,1) == observed)
     assert(not Visibility.is_unit_visible(fog,1,"A"))
     assert(not Visibility.is_unit_visible(altered,1,"A"))
     var first: Dictionary = AI.step(fog)

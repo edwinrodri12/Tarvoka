@@ -1,0 +1,42 @@
+name: TARVOKA economy authoritative replay
+on:
+  pull_request:
+    paths:
+      - 'tests/test_economy_self_play.gd'
+      - 'tests/test_economic_ai.gd'
+      - '.github/workflows/economy-authoritative-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Run full economic matches and adversarial fog
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/economy-replay
+          git rev-parse HEAD > /tmp/economy-replay/commit.txt
+          for suite in test_economy_self_play test_economic_ai; do
+            log="/tmp/economy-replay/$suite.log"
+            timeout --signal=TERM --kill-after=5s 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep -F 'PASS ' "$log"
+          done
+          grep -F 'live_purchase_restores=24' /tmp/economy-replay/test_economy_self_play.log
+          test "$(grep -c '^ECONOMY SELFPLAY ' /tmp/economy-replay/test_economy_self_play.log)" -eq 24
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: economy-authoritative-replay
+          path: /tmp/economy-replay
