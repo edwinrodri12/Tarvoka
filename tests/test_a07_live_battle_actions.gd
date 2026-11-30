@@ -167,10 +167,17 @@ func _run() -> void:
         check(enemy.has_meta("tarvoka_a07_live_hit"),"defender reacts during attack")
         check(not model.has_meta("tarvoka_a07_live_hit"),"counterfire waits for attacker pose")
         await _capture("a07-battle-impact")
-        actions.call("advance",0.75)
+        actions.call("advance",0.74)
         actions.set_process(false)
-        actions.call("advance",0.35)
+        check(bool(actions.call("active")) and not model.has_meta("tarvoka_a07_live_hit"),
+            "no counterfire while primary attack is still active")
+        actions.call("advance",0.02)
         actions.set_process(false)
+        check(not bool(actions.call("active")),"primary attack finishes before its own impact")
+        if int(duel.get("counter_damage",0))>0:
+            actions.call("advance",0.35)
+            actions.set_process(false)
+            check(model.has_meta("tarvoka_a07_live_hit"),"counterfire reaction actually starts after attack")
         # Completing the timeline never changes HP, position or ownership.
         actions.call("advance",1.0)
         actions.set_process(false)
