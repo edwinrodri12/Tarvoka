@@ -34,6 +34,9 @@ const SECTIONS=[
     [1.170,0.091,0.077]
 ]
 const CENTER_Y:float=0.950
+static var _v31_ornament_texture:ImageTexture
+static var _v31_roughness_texture:ImageTexture
+static var _v32_livery_texture:ImageTexture
 
 static func _mat(color:Color,metal:float,rough:float)->StandardMaterial3D:
     var material:=StandardMaterial3D.new()
@@ -72,6 +75,38 @@ static func _hull_pigment(p:Vector3,faction:Color)->Color:
     result.a=1.0
     return result
 
+# V31: an abstract printed game-art motif, with two broad tonal fields
+# and a restrained accent border. No physical detail or functionality.
+# A shared opaque atlas pair preserves the existing mesh/material count.
+static func _v31_surface_maps()->void:
+    if _v31_ornament_texture!=null and _v31_roughness_texture!=null:
+        return
+    var pigment:=Image.create(256,128,false,Image.FORMAT_RGBA8)
+    var finish:=Image.create(256,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(256):
+            var u:float=(float(x)+0.5)/256.0
+            var v:float=(float(y)+0.5)/128.0
+            var field:float=smoothstep(0.16,0.20,u)*(1.0-smoothstep(0.42,0.46,u))
+            var second:float=smoothstep(0.55,0.59,u)*(1.0-smoothstep(0.78,0.82,u))
+            var mid:float=smoothstep(0.43,0.49,v)*(1.0-smoothstep(0.69,0.75,v))
+            var band:float=maxf(field,second)*mid
+            var edge:float=(1.0-smoothstep(0.006,0.017,absf(v-0.49)))*maxf(field,second)
+            var accent:float=(1.0-smoothstep(0.006,0.016,absf(v-0.73)))*field
+            var value:float=clampf(1.0-0.075*band-0.14*edge-0.09*accent,0.76,1.0)
+            var rough:float=clampf(0.91-0.21*band+0.07*edge+0.05*accent,0.70,1.0)
+            pigment.set_pixel(x,y,Color(value,value,value,1.0))
+            finish.set_pixel(x,y,Color(rough,rough,rough,1.0))
+    pigment.generate_mipmaps()
+    finish.generate_mipmaps()
+    _v31_ornament_texture=ImageTexture.create_from_image(pigment)
+    _v31_roughness_texture=ImageTexture.create_from_image(finish)
+
+static func _v31_hull_uv(point:Vector3)->Vector2:
+    var dims:Vector2=_body_dimensions(point.z)
+    return Vector2(clampf(inverse_lerp(-1.355,1.170,point.z),0.0,1.0),
+        clampf(0.5+0.5*(point.y-_center_y(point.z))/maxf(dims.y,0.001),0.0,1.0))
+
 static func _hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,
         outward:Vector3,faction:Color)->void:
     # Same clockwise winding as V16. Color is a deterministic function of
@@ -81,6 +116,7 @@ static func _hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,
         vertices=[a,c,b]
     for vertex in vertices:
         t.set_color(_hull_pigment(vertex,faction))
+        t.set_uv(_v31_hull_uv(vertex))
         t.add_vertex(vertex)
 
 static func _fuselage(body:Node3D,hero:bool,shell:Material,faction:Color)->MeshInstance3D:
@@ -130,6 +166,48 @@ static func _body_surface(z:float,angle_deg:float)->Vector3:
     var d:Vector2=_body_dimensions(z)
     var a:float=deg_to_rad(angle_deg)
     return Vector3(d.x*cos(a),_center_y(z)+d.y*sin(a),z)
+
+# V32: a printed abstract decorative border, three inset graphic fields,
+# and short terminal motifs. Art only; no functional equipment.
+static func _v32_livery_map()->ImageTexture:
+    if _v32_livery_texture!=null:
+        return _v32_livery_texture
+    var image:=Image.create(256,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(256):
+            var u:float=(float(x)+0.5)/256.0
+            var v:float=(float(y)+0.5)/128.0
+            var inset:float=minf(minf(u,1.0-u),minf(v,1.0-v))
+            var border:float=smoothstep(0.026,0.045,inset)*(1.0-smoothstep(0.075,0.10,inset))
+            var axial:float=smoothstep(0.12,0.16,u)*(1.0-smoothstep(0.84,0.88,u))
+            var side_band:float=(1.0-smoothstep(0.035,0.075,absf(absf(v-0.5)-0.29)))*axial
+            var center:float=smoothstep(0.22,0.28,v)*(1.0-smoothstep(0.72,0.78,v))
+            var fields:float=0.0
+            for start in [0.20,0.43,0.66]:
+                fields=maxf(fields,smoothstep(start,start+0.025,u)*(1.0-smoothstep(start+0.13,start+0.155,u))*center)
+            var value:float=clampf(1.0-0.30*border-0.22*side_band-0.13*fields,0.58,1.0)
+            image.set_pixel(x,y,Color(value,value,value,1.0))
+    image.generate_mipmaps()
+    _v32_livery_texture=ImageTexture.create_from_image(image)
+    return _v32_livery_texture
+
+# Apply a planar decorative UV to the exact existing closed mesh arrays.
+# The two lateral prints are mirrored in local artwork, not geometry.
+static func _v32_panel_finish(original:ArrayMesh,wing:bool,mirror:bool)->ArrayMesh:
+    var arrays:Array=original.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var bounds:AABB=original.get_aabb()
+    var uv:=PackedVector2Array()
+    for point in vertices:
+        var u:float=(point.x-bounds.position.x)/maxf(bounds.size.x,0.001) if wing else (point.z-bounds.position.z)/maxf(bounds.size.z,0.001)
+        var v:float=(point.z-bounds.position.z)/maxf(bounds.size.z,0.001) if wing else (point.x-bounds.position.x)/maxf(bounds.size.x,0.001)
+        if mirror:
+            u=1.0-u
+        uv.append(Vector2(clampf(u,0.0,1.0),clampf(v,0.0,1.0)))
+    arrays[Mesh.ARRAY_TEX_UV]=uv
+    var mesh:=ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return mesh
 
 static func _dorsal_skin(body:Node3D,paint:Material,hero:bool)->MeshInstance3D:
     # A four-corner flat decal would sink INSIDE the curved fuselage near
@@ -182,7 +260,7 @@ static func _dorsal_skin(body:Node3D,paint:Material,hero:bool)->MeshInstance3D:
     t.generate_normals()
     var mesh:=MeshInstance3D.new()
     mesh.name=CREST
-    mesh.mesh=t.commit()
+    mesh.mesh=_v32_panel_finish(t.commit(),false,false)
     mesh.material_override=paint
     body.add_child(mesh)
     return mesh
@@ -292,7 +370,7 @@ static func _closed_patch(body:Node3D,name:String,corners:Array,
     t.generate_normals()
     var mesh:=MeshInstance3D.new()
     mesh.name=name
-    mesh.mesh=t.commit()
+    mesh.mesh=_v32_panel_finish(t.commit(),true,name==WING_L)
     mesh.material_override=paint
     body.add_child(mesh)
     return mesh
@@ -348,10 +426,19 @@ static func apply(root:Node3D,faction_color:Color,hero:bool)->bool:
     for old_name in obsolete:
         if body.find_child(str(old_name),false,false)==null:
             return false
-    var shell:=_mat(Color.WHITE,0.12,0.72)
+    _v31_surface_maps()
+    var shell:=_mat(Color.WHITE,0.12,1.0)
+    shell.metallic_specular=0.20
     shell.vertex_color_use_as_albedo=true
     shell.vertex_color_is_srgb=true
-    var paint:=_mat(faction_color,0.12,0.64)
+    shell.albedo_texture=_v31_ornament_texture
+    shell.roughness_texture=_v31_roughness_texture
+    shell.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    shell.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    var paint:=_mat(faction_color,0.12,0.84)
+    paint.metallic_specular=0.18
+    paint.albedo_texture=_v32_livery_map()
+    paint.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     var graphite:=_mat(Color("#344853"),0.34,0.57)
     var hull:=_fuselage(body,hero,shell,faction_color)
     var dorsal:=_dorsal_skin(body,paint,hero)
@@ -386,6 +473,8 @@ static func apply(root:Node3D,faction_color:Color,hero:bool)->bool:
     for name in obsolete:
         if not _retire(body,str(name)):
             return false
+    root.set_meta("tarvoka_a01_v32_livery_art",true)
+    root.set_meta("tarvoka_a01_v31_ornamental_surface",true)
     root.set_meta("tarvoka_a01_v28_continuous_enamel",true)
     root.set_meta("tarvoka_a01_v26_material_coherence",true)
     root.set_meta("tarvoka_a01_v23_service_finish",true)
