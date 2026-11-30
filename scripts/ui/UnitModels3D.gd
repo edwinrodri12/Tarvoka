@@ -1105,14 +1105,15 @@ static func _fighter_annulus(root: Node3D,label: String,center: Vector3,
         faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
     return _hull(root,label,points,faces,tint)
 
-static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
+static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
+    var hero: bool=art_level>=13
     var root := Node3D.new()
     root.name = "FighterAirframe"
     model.add_child(root)
     var skin := Color("#56636d")
     var edge := Color("#343f49")
     var canopy := Color("#263d4c")
-    var sides: int = 16 if hero else 10
+    var sides: int = 16 if hero else (10 if art_level>=8 else 8)
     _fighter_loft(root,"FighterV1_Fuselaje",[
         [-2.43,0.035,0.72,0.035],[-1.98,0.15,0.72,0.12],
         [-1.35,0.30,0.75,0.22],[-0.68,0.43,0.75,0.29],
@@ -1166,7 +1167,15 @@ static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
                 Vector3(0.08,0.055,0.13),Color("#a34c42") if side<0 else Color("#46956c"))
     # Fixed preallocated visuals; only the child rig moves, not the tactical root.
     _fighter_damage_setup(root,hero)
+    if art_level<8:
+        for effect_name in ["FighterDamageScar","FighterDamageScorch","FighterDamageSmoke","FighterDamageFlame","FighterImpactFlash"]:
+            var effect:=root.get_node_or_null(effect_name) as MeshInstance3D
+            if effect!=null and effect.mesh is SphereMesh:
+                var primitive:=effect.mesh as SphereMesh
+                primitive.radial_segments=8
+                primitive.rings=4
     model.set_meta("fighter_art_revision","V3 candidate")
+    model.set_meta("fighter_art_lod",art_level)
     model.set_meta("fighter_damage_stage",0)
     apply_faction_palette(model,faction)
     set_fighter_damage(model,0)
@@ -3101,8 +3110,8 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             if not A02Art.build(model,faction_paint_color(faction),finish_enabled and art_level>=13):
                 return null
         "fighter":
-            if finish_enabled and art_level>=8:
-                _fighter_v1(model,faction,art_level>=13)
+            if finish_enabled and art_level>=6:
+                _fighter_v1(model,faction,art_level)
             else:
                 _fighter(model)
         "patrol":
