@@ -16,7 +16,9 @@ const CITY_COVER := 1
 static func tile_at(terrain: Array, cell: Vector2i) -> String:
     # Terrain bonuses must work at every coordinate in 10x8, 24x18
     # and 40x30 maps, not only within the legacy compact board.
-    if not Rules.inside(cell,terrain):
+    # Rules.inside intentionally defaults an empty array to legacy bounds.
+    # A terrain lookup must not use that fallback to index absent rows.
+    if terrain.is_empty() or not Rules.inside(cell,terrain):
         return ""
     if not terrain[cell.y] is Array or cell.x >= terrain[cell.y].size():
         return ""
