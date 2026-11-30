@@ -13,6 +13,9 @@ const LINK := "V9_AntebrazoHaciaEmpunadura"
 const BACK := "V9_ArnesDorsalFijo"
 const TOOL_GLOVE := "V9_GuanteTrabajoFijadoHerramienta"
 const ROLE := "infantry_engineer"
+const COMPACT_HANDS := "tarvoka_engineer_compact_hands_v18"
+const CUFF_ORIGINAL_ROTATION := "tarvoka_engineer_cuff_original_rotation"
+const CUFF_OFFSET := 0.043
 
 static func _mat(color: Color, metal: float, rough: float,
         clearcoat: bool = false) -> StandardMaterial3D:
@@ -109,6 +112,35 @@ static func _contact(side: int) -> Vector3:
     return (Vector3(-0.04,-0.225,-0.052) if side>0
         else Vector3(0.44,-0.155,-0.065))
 
+# Purely visual wrist alignment. The original palm anchor, weapon/tool
+# transforms and solved forearm endpoints remain unchanged.
+static func sync_compact_cuffs(model: Node3D,kind: String)->void:
+    if not bool(model.get_meta(COMPACT_HANDS,false)):
+        return
+    var enabled: bool=bool(model.get_meta("tarvoka_engineer_v17_visible",true))
+    if not enabled:
+        for label in ["V10_MunecaContactoFusil_-1","V10_MunecaContactoFusil_1","V10_MunecaContactoHerramienta"]:
+            var old_cuff: Node3D=_find(model,label)
+            if old_cuff!=null and old_cuff.has_meta(CUFF_ORIGINAL_ROTATION):
+                old_cuff.quaternion=old_cuff.get_meta(CUFF_ORIGINAL_ROTATION)
+        return
+    var operating: bool=kind in ["work","repair","capture"]
+    for side in [-1,1]:
+        var working: bool=operating and side>0
+        var arm: Node3D=_find(model,"BrazoRig_%d"%side)
+        var hand: Node3D=_find(model,TOOL_GLOVE if working else GRIP+"_%d"%side)
+        var cuff: Node3D=_find(model,"V10_MunecaContactoHerramienta" if working else "V10_MunecaContactoFusil_%d"%side)
+        if arm==null or hand==null or cuff==null or hand.get_parent()!=cuff.get_parent():
+            continue
+        var rig: Node3D=hand.get_parent() as Node3D
+        var palm: Vector3=rig.transform*hand.position
+        var elbow: Vector3=arm.transform*Vector3(0,-0.58,-0.10)
+        var axis: Vector3=(palm-elbow).normalized()
+        if axis.length_squared()<0.5:
+            continue
+        cuff.position=rig.transform.affine_inverse()*(palm-axis*CUFF_OFFSET)
+        cuff.quaternion=Quaternion(Vector3.UP,(rig.transform.basis.inverse()*axis).normalized())
+
 static func sync(model: Node3D, kind: String="idle") -> bool:
     if not has_model(model):
         return false
@@ -159,6 +191,7 @@ static func sync(model: Node3D, kind: String="idle") -> bool:
             distance.normalized() if distance.length()>0.0001 else Vector3.UP)
         link.scale=Vector3(1,length,1)
     model.set_meta("tarvoka_v9_hand_contact_pose",kind)
+    sync_compact_cuffs(model,kind)
     return true
 
 static func apply(model: Node3D, faction_color: Color, hero: bool) -> bool:

@@ -543,6 +543,21 @@ func _run() -> void:
                     (hand.material_override as StandardMaterial3D).transparency==
                         BaseMaterial3D.TRANSPARENCY_DISABLED,
                     "opaque closed glove/cuff/digit "+label)
+            check(bool(model.get_meta(V9.COMPACT_HANDS,false)),"approved compact hands in both LODs")
+            for palm_label in V17.HAND_PALMS:
+                var compact: MeshInstance3D=model.find_child(palm_label,true,false) as MeshInstance3D
+                if compact!=null:
+                    var size: Vector3=compact.mesh.get_aabb().size
+                    check(size.y<=0.123 and size.x>=0.16 and size.z>=0.16 and size.y<size.x*0.76,
+                        "compact broad palm, no elongated glove "+palm_label)
+            for cuff_label in V17.HAND_CUFFS:
+                var compact_cuff: MeshInstance3D=model.find_child(cuff_label,true,false) as MeshInstance3D
+                if compact_cuff!=null:
+                    check(compact_cuff.mesh.get_aabb().size.y<=0.079,"short wrist cuff "+cuff_label)
+            for digit_label in V17.hand_digits(lod==13):
+                var compact_digit: MeshInstance3D=model.find_child(digit_label,true,false) as MeshInstance3D
+                if compact_digit!=null:
+                    check(compact_digit.mesh.get_aabb().size.y<=0.075,"short curved digit "+digit_label)
             var right: MeshInstance3D=model.find_child(V17.HAND_PALMS[1],true,false) as MeshInstance3D
             var work: MeshInstance3D=model.find_child(V17.HAND_PALMS[2],true,false) as MeshInstance3D
             if right!=null and work!=null:
@@ -615,6 +630,15 @@ func _run() -> void:
                     check(wrist.distance_to(target)<0.04 and
                         elbow.distance_to(Vector3(0,-0.58,-0.10))<0.04,
                         "sleeve reaches real wrist and elbow "+pose)
+                    var cuff: MeshInstance3D=model.find_child(V17.HAND_CUFFS[2] if working else V17.HAND_CUFFS[1 if side>0 else 0],true,false) as MeshInstance3D
+                    check(cuff!=null and cuff.visible,"active compact wrist cuff "+pose)
+                    if cuff!=null:
+                        var cuff_rig: Node3D=cuff.get_parent() as Node3D
+                        var cuff_center: Vector3=cuff_rig.transform*cuff.position
+                        var axis: Vector3=(target-arm.transform*Vector3(0,-0.58,-0.10)).normalized()
+                        var cuff_axis: Vector3=(cuff_rig.transform.basis*cuff.transform.basis.y).normalized()
+                        check(cuff_center.distance_to(target-axis*V9.CUFF_OFFSET)<0.0001 and cuff_axis.dot(axis)>0.999,
+                            "short cuff follows real wrist axis "+pose)
                     var link_bounds: AABB=link.mesh.get_aabb()
                     check(link_bounds.size.x>=0.19 and link_bounds.size.x<=0.21 and
                         link_bounds.size.z>=0.18 and link_bounds.size.z<=0.21 and
@@ -1104,9 +1128,22 @@ func _run() -> void:
             camera.look_at(target,Vector3.UP)
             await snapshot(viewport,"v17_anatomy_"+str(spec[0]))
         Models.restore_model_pose("infantry_engineer",hero)
+        # Actual same-model macro views of both grips and active tool hand.
+        # These are native renders, not generated concept images.
+        camera.size=0.62
+        for spec in [["idle",0.0,0,"support"],["idle",0.0,1,"rifle"],["repair",0.42,2,"tool"]]:
+            check(Models.pose_model("infantry_engineer",hero,str(spec[0]),float(spec[1])),"compact hand macro pose")
+            var palm: Node3D=hero.find_child(V17.HAND_PALMS[int(spec[2])],true,false) as Node3D
+            if palm!=null:
+                var target: Vector3=palm.global_position
+                for side in [-1,1]:
+                    camera.position=target+Vector3(float(side)*1.35,0.24,-1.5)
+                    camera.look_at(target,Vector3.UP)
+                    await snapshot(viewport,"v18_hand_%s_%d"%[str(spec[3]),side])
+        Models.restore_model_pose("infantry_engineer",hero)
         hero.queue_free()
         await process_frame
-    check(photos==37,"35 previous views plus two moving limb inspection views")
+    check(photos==43,"37 previous views plus six actual compact hand macros")
     var cache_stats: Dictionary=V13Cache.tactical_cache_stats()
     check(int(cache_stats["hits"])>2 and int(cache_stats["entries"])<=int(cache_stats["limit"]),
         "actual engineer construction reuses tactical shapes")
@@ -1115,5 +1152,5 @@ func _run() -> void:
         push_error("FAIL ENGINEER V17: %d violations"%failed)
         quit(1)
     else:
-        print("PASS ENGINEER V17: 8 factions x 2 LOD, closed hard-surface chest, shoulder, knees, boots; 37 native comparison, pose, helmet, shield, equipment, damage, effects and anatomy renders")
+        print("PASS ENGINEER V17: 8 factions x 2 LOD, closed hard-surface chest, shoulder, knees, boots; 43 native comparison, pose, helmet, shield, equipment, damage, effects, anatomy and hand renders")
         quit(0)
