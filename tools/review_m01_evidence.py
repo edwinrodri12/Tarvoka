@@ -16,7 +16,8 @@ ROOF = {f'patrol_v18_roof_lod{lod}.png' for lod in (8, 13)}
 DAMAGE = {f'patrol_v19_damage_D{stage}.png' for stage in (0, 2, 3)}
 SURFACES = {f'patrol_v110_{view}.png' for view in ('port', 'starboard', 'deck')}
 FULL = {f'patrol_v111_{view}.png' for view in ('port', 'starboard', 'deck', 'stern')}
-VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL}
+HARDWARE = {f'patrol_v112_{v}_lod{lod}.png' for v in ('front', 'aft') for lod in (8, 13)}
+VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE}
 WORKLOAD = ('workload.json', 'workload_lod6.json')
 FIELDS = {'faction', 'lod', 'damage', 'allocated_meshes', 'visible_meshes', 'visible_triangles'}
 
