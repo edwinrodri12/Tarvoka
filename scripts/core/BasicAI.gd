@@ -505,42 +505,44 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
     var best_cell := Vector2i(-1,-1)
     var best_order: Dictionary = {}
     for ally in friends:
-        if not Turns.can_move(ally, faction):
+        if not Turns.can_move(ally, faction) or not Logistics.can_fire(ally):
             continue
-        var blockers: Array[Vector2i] = _blocked_for(knowledge, ally)
         var reachable: Dictionary = _reachable_for(knowledge, ally)
+        # Search only legal endpoints. Preserve the exact row-major order
+        # of the former full-grid scan (including equal-score tie behavior).
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != ally["pos"] and (not fog or visible.has(cell)):
+                candidates.append(cell)
+        candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
+            return left.y < right.y or (left.y == right.y and left.x < right.x))
         for enemy in enemies:
-            if not Logistics.can_fire(ally):
-                continue
-            for y in range(Rules.map_size(knowledge["terrain"]).y):
-                for x in range(Rules.map_size(knowledge["terrain"]).x):
-                    var cell := Vector2i(x, y)
-                    if cell == ally["pos"] or not reachable.has(cell) or (fog and not visible.has(cell)):
-                        continue
-                    var attacker: Dictionary = ally.duplicate(true)
-                    attacker["pos"] = cell
-                    if not Turns.in_attack_range(attacker, enemy):
-                        continue
-                    var simulated: Dictionary = BattleActions.public_preview_exchange(attacker,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
-                    if not simulated.get("valid",false) or not simulated.get("defeated",false):
-                        continue
-                    var score: int = 100000 + int(enemy.get("attack", 0)) * 10 - int(reachable[cell])
-                    if score < best_score or (score == best_score and not _prefer_cell(cell,best_cell,faction)):
-                        continue
-                    # State transition is authoritative; no simulated
-                    # attack is applied, and no speculative discovery is
-                    # returned to the caller or used on other candidates.
-                    var proposed: Dictionary = Session.move(state, str(ally["id"]), cell)
-                    if not proposed.get("valid", false):
-                        continue
-                    if fog and not Visibility.is_unit_visible(proposed["state"], faction, str(enemy["id"])):
-                        continue
-                    best_score = score
-                    best_cell = cell
-                    best_order = proposed
-                    best_order["unit_id"] = str(ally["id"])
-                    best_order["target_id"] = str(enemy["id"])
-                    best_order["destination"] = cell
+            for cell in candidates:
+                var attacker: Dictionary = ally.duplicate(true)
+                attacker["pos"] = cell
+                if not Turns.in_attack_range(attacker, enemy):
+                    continue
+                var simulated: Dictionary = BattleActions.public_preview_exchange(attacker,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+                if not simulated.get("valid",false) or not simulated.get("defeated",false):
+                    continue
+                var score: int = 100000 + int(enemy.get("attack", 0)) * 10 - int(reachable[cell])
+                if score < best_score or (score == best_score and not _prefer_cell(cell,best_cell,faction)):
+                    continue
+                # State transition is authoritative; no simulated
+                # attack is applied, and no speculative discovery is
+                # returned to the caller or used on other candidates.
+                var proposed: Dictionary = Session.move(state, str(ally["id"]), cell)
+                if not proposed.get("valid", false):
+                    continue
+                if fog and not Visibility.is_unit_visible(proposed["state"], faction, str(enemy["id"])):
+                    continue
+                best_score = score
+                best_cell = cell
+                best_order = proposed
+                best_order["unit_id"] = str(ally["id"])
+                best_order["target_id"] = str(enemy["id"])
+                best_order["destination"] = cell
     if best_order.is_empty():
         return none
     best_order["action"] = "move"
