@@ -420,11 +420,16 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
             priorities.append(role)
     for role in ["line","scout","piercer","bulwark","artillery"]:
         priorities.append(role)
+    # Identical rejected purchases cannot become legal until state changes.
+    var unique_priorities: Array[String] = []
+    for role in priorities:
+        if not unique_priorities.has(role):
+            unique_priorities.append(role)
     for site in knowledge["economy"]["sites"]:
         if site["kind"] != "factory" or int(site.get("owner",-1)) != faction:
             continue
         var factory: Vector2i = site["pos"]
-        for role in priorities:
+        for role in unique_priorities:
             # Legality and actual funds are independently rechecked in the
             # authoritative state. No enemy treasury or hidden site owner read.
             if Economy.can_purchase(state, factory, role):
@@ -478,7 +483,8 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
             if int(counts.get(role,0)) < 1:
                 candidates.append(role)
         for role in priorities[kind]:
-            candidates.append(role)
+            if not candidates.has(role):
+                candidates.append(role)
         for role in candidates:
             if not SupplyStrategy.can_spend_on_recruitment(state, faction, role, Economy.cost(role), strategy):
                 continue
