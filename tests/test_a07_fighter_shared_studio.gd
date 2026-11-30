@@ -115,6 +115,55 @@ func _run() -> void:
         var rig := model.get_node_or_null("FighterAirframe") as Node3D
         check(Models.fighter_damage_stage(model)==0 and rig!=null and rig.rotation_degrees.is_zero_approx(),
             "D0 and Stop restore undamaged flight")
+    studio.call("_studio_select_tab",1)
+    var panel:=studio.get("fighter_360_panel") as Control
+    check(panel!=null and panel.is_visible_in_tree(),"same Camera tab shows actual A07 controls")
+    var available: Dictionary={}
+    if panel!=null:
+        for child in panel.find_children("*","Button",true,false):
+            var b:=child as Button
+            available[b.text]=b
+    for label in ["LOD13 · detalle","LOD8 · Android","LOD6 · flota móvil","Frente","Trasera",
+            "Lateral izquierdo","Lateral derecho","Superior","Inferior","Cabina","Motores","Giro 360°","Vista completa"]:
+        check(available.has(label),"physical Camera control "+label)
+    var saved_camera: Transform3D=studio.get("_fighter_camera_saved")
+    if available.has("Inferior") and available.has("LOD6 · flota móvil"):
+        (available["Inferior"] as Button).pressed.emit()
+        var fill:=studio.get("_fighter_inspection_fill") as DirectionalLight3D
+        check(fill!=null and fill.visible and camera.global_position.y<model.global_position.y,
+            "actual underside camera and isolated fill")
+        studio.call("_set_damage",3)
+        (available["LOD6 · flota móvil"] as Button).pressed.emit()
+        await process_frame
+        model=studio.get("model_root") as Node3D
+        check(model!=null and int(model.get_meta("fighter_art_lod",0))==6 and
+            Models.fighter_damage_stage(model)==3,"LOD6 keeps visual D3")
+        check(studio.get("_fighter_review_focus")=="bottom" and fill.visible and
+            camera.global_position.y<model.global_position.y,"quality rebuild keeps underside camera")
+        studio.call("_on_faction",2)
+        check(studio.get("_fighter_review_focus")=="bottom" and
+            Models.fighter_damage_stage(model)==3,"repaint preserves focus and damage")
+        studio.call("_set_damage",0)
+    if available.has("Superior"):
+        (available["Superior"] as Button).pressed.emit()
+        check(camera.global_position.y>model.global_position.y and
+            studio.get("_fighter_review_focus")=="top","real overhead view")
+    if available.has("Cabina") and available.has("Motores"):
+        (available["Cabina"] as Button).pressed.emit()
+        check(camera.size<3.6 and studio.get("_fighter_review_focus")=="cockpit","cockpit closeup")
+        (available["Motores"] as Button).pressed.emit()
+        check(camera.size<3.6 and studio.get("_fighter_review_focus")=="engines","engine closeup")
+    if available.has("Giro 360°"):
+        (available["Giro 360°"] as Button).pressed.emit()
+        var tween:=studio.get("_fighter_spin_tween") as Tween
+        check(tween!=null and tween.is_running(),"actual 360 timed rotation")
+        studio.call("_studio_review_reset_camera")
+        check(studio.get("_fighter_spin_tween")==null and studio.get("_fighter_review_focus")=="general",
+            "camera reset stops spin")
+    if available.has("LOD13 · detalle"):
+        (available["LOD13 · detalle"] as Button).pressed.emit()
+        await process_frame
+        model=studio.get("model_root") as Node3D
     if DisplayServer.get_name()!="headless":
         DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/qa/a07-v3"))
         await process_frame
@@ -124,10 +173,16 @@ func _run() -> void:
         check(shot!=null and not shot.is_empty(),"original Studio actual screenshot")
         if shot!=null and not shot.is_empty():
             check(shot.save_png(OUT)==OK,"saved actual Studio frame")
+    studio.call("_fighter_review_look","bottom")
     studio.call("_display_role","uav_recon")
     await process_frame
     var recon := studio.get("model_root") as Node3D
     check(recon!=null and not recon.has_meta("fighter_art_revision"),"switch away safely to A01")
+    check(not bool(studio.get("_fighter_camera_owned")) and camera.transform.is_equal_approx(saved_camera),
+        "switch away restores original shared camera")
+    var lower_fill:=studio.get("_fighter_inspection_fill") as DirectionalLight3D
+    check(lower_fill==null or not lower_fill.visible,"inspection fill never leaks to A01")
+    check(panel==null or not panel.visible,"A07 inspection panel hides for A01")
     studio.queue_free()
     await process_frame
     if failures==0:
