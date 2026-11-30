@@ -448,6 +448,21 @@ func _run() -> void:
                     camera.position=Vector3(0,5.77,0.35)
                     camera.look_at(Vector3(0,0.77,0.35),Vector3.FORWARD)
                     await _render(vp,"a07-view-wing-panels")
+                    camera.size=2.1
+                    camera.position=Vector3(0,5.8,0.35)
+                    camera.look_at(Vector3(0,0.86,0.50),Vector3.FORWARD)
+                    var dorsal: Image=await _render(vp,"a07-view-dorsal-covers")
+                    for side in [-1,1]:
+                        var cover:=rig.get_node_or_null("FighterV1_PanelServicio%s"%side) as MeshInstance3D
+                        if cover==null:
+                            check(false,"missing dorsal render control")
+                            continue
+                        cover.hide()
+                        var without: Image=await _render(vp,"a07-dorsal-without-%s"%side)
+                        cover.show()
+                        var changed: int=_changed_pixels(dorsal,without)
+                        print("A07 dorsal cover %s visible sampled pixels: %d"%[side,changed])
+                        check(changed>20,"real dorsal cover contributes visible pixels")
                     camera.size=old_frame
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
@@ -567,7 +582,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==41,"24 faction renders, 7 inspection views, 2 enamel controls, 5 damage views and 3 actions")
+        check(captures==44,"24 faction renders, 8 inspection views, 4 surface controls, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
