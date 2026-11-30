@@ -16,6 +16,7 @@ const V3=preload("res://scripts/ui/A01ReconFinishV3.gd")
 const V4=preload("res://scripts/ui/A01ReconAirfoilV4.gd")
 const V5=preload("res://scripts/ui/A01ReconTailV5.gd")
 const V12=preload("res://scripts/ui/A01ReconWingRootV12.gd")
+const V11=preload("res://scripts/ui/A01ReconAirframeV11.gd")
 
 static func _mat(color:Color,metallic:float,rough:float)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -94,7 +95,9 @@ static func _tail_skin(body:Node3D,tag:String,side:float,hero:bool,
     t.generate_normals()
     var out:=MeshInstance3D.new()
     out.name=tag
-    out.mesh=t.commit()
+    # V37: reuse the existing decorative artwork projection, with the
+    # same mirrored graphic orientation as the other faction panels.
+    out.mesh=V11._v32_panel_finish(t.commit(),true,side<0.0)
     out.material_override=enamel
     body.add_child(out)
     return out
@@ -155,7 +158,10 @@ static func apply(root:Node3D,color:Color,hero:bool)->bool:
     if old_pod==null:
         return false
     retired.append(old_pod)
-    var paint:=_mat(color,0.24,0.42)
+    var paint:=_mat(color,0.12,0.84)
+    paint.metallic_specular=0.18
+    paint.albedo_texture=V11._v32_livery_map()
+    paint.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     var composite:=_mat(Color("#8899a5"),0.12,0.72)
     var graphite:=_mat(Color("#303e47"),0.28,0.60)
     for side in [-1,1]:
@@ -176,6 +182,7 @@ static func apply(root:Node3D,color:Color,hero:bool)->bool:
     for obsolete in retired:
         obsolete.visible=false
     root.set_meta(FLAG,true)
+    root.set_meta("tarvoka_a01_v37_cohesive_faction_art",true)
     root.set_meta("tarvoka_a01_v13_lod",13 if hero else 8)
     root.set_meta("tarvoka_a01_v13_visual_only",true)
     return has_model(root)
