@@ -560,7 +560,9 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
 # opponent's position, attributes or map terrain.
 static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i]) -> Dictionary:
     var none := {"valid": false}
-    if enemies.is_empty():
+    # A move plus the promised finishing attack needs two orders. Do not
+    # spend the last limited opening order on an impossible same-phase kill.
+    if Opening.remaining(state) == 1 or enemies.is_empty():
         return none
     var faction: int = int(state["faction"])
     var fog: bool = Visibility.enabled(state)
