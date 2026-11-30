@@ -71,6 +71,7 @@ jobs:
           grep -F 'PASS A07 real confirmed battle orders' /tmp/fighter-battle.log
           test -s build/qa/a07-v3/a07-battle-flight.png
           test -s build/qa/a07-v3/a07-battle-attack.png
+          test -s build/qa/a07-v3/a07-battle-impact.png
       - name: Validate real unified Studio and capture actual controls
         run: |
           set -euo pipefail
