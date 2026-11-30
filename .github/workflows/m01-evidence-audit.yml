@@ -1,0 +1,25 @@
+name: TARVOKA M01 evidence auditor unit tests
+on:
+  pull_request:
+    paths:
+      - 'tools/review_m01_evidence.py'
+      - 'tools/test_review_m01_evidence.py'
+      - '.github/workflows/m01-evidence-audit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/review_m01_evidence.py'
+      - 'tools/test_review_m01_evidence.py'
+      - '.github/workflows/m01-evidence-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run strict native and WebGL evidence regressions
+        working-directory: tools
+        run: python3 -m unittest -v test_review_m01_evidence.py
