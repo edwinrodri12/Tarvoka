@@ -2403,6 +2403,83 @@ static func _patrol_service_plate(root: Node3D, faces: PackedVector3Array, side:
     plate.set_meta("patrol_conformal_plate_v111",true)
     plate.set_meta("patrol_rest",plate.transform)
 
+# V1.12 inspection-only hard-surface finish. A full chamfered box has
+# six central quads, twelve edge quads and eight corner triangles (44
+# triangles). Preserve the original bounds, local transform and material.
+static func _patrol_bevel_face(surface: SurfaceTool, points: Array[Vector3]) -> void:
+    var center := Vector3.ZERO
+    for point in points:
+        center += point
+    # Godot uses clockwise winding for front faces.
+    if (points[1]-points[0]).cross(points[2]-points[0]).dot(center)>0.0:
+        points.reverse()
+    var normal: Vector3=-(points[1]-points[0]).cross(points[2]-points[0]).normalized()
+    for i in range(1,points.size()-1):
+        for point in [points[0],points[i],points[i+1]]:
+            surface.set_normal(normal)
+            surface.set_uv(Vector2(point.x,point.y))
+            surface.add_vertex(point)
+
+static func _patrol_beveled_box(extent: Vector3) -> ArrayMesh:
+    var h: Vector3=extent*0.5
+    var inset: Vector3=h*0.80
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # Main planar faces.
+    for axis in range(3):
+        var b: int=(axis+1)%3
+        var c: int=(axis+2)%3
+        for sign in [-1.0,1.0]:
+            var face: Array[Vector3]=[]
+            for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+                var point := Vector3.ZERO
+                point[axis]=h[axis]*sign
+                point[b]=inset[b]*corner.x
+                point[c]=inset[c]*corner.y
+                face.append(point)
+            _patrol_bevel_face(surface,face)
+    # Beveled edges, each joins two adjacent planar faces.
+    for axis in range(3):
+        var b: int=(axis+1)%3
+        var c: int=(axis+2)%3
+        for sb in [-1.0,1.0]:
+            for sc in [-1.0,1.0]:
+                var p := Vector3.ZERO
+                p[axis]=-inset[axis]
+                p[b]=h[b]*sb
+                p[c]=inset[c]*sc
+                var q: Vector3=p
+                q[axis]=inset[axis]
+                var t: Vector3=q
+                t[b]=inset[b]*sb
+                t[c]=h[c]*sc
+                var u: Vector3=t
+                u[axis]=-inset[axis]
+                var edge: Array[Vector3]=[p,q,t,u]
+                _patrol_bevel_face(surface,edge)
+    # Triangular closed corner caps.
+    for sx in [-1.0,1.0]:
+        for sy in [-1.0,1.0]:
+            for sz in [-1.0,1.0]:
+                var corner: Array[Vector3]=[
+                    Vector3(h.x*sx,inset.y*sy,inset.z*sz),
+                    Vector3(inset.x*sx,h.y*sy,inset.z*sz),
+                    Vector3(inset.x*sx,inset.y*sy,h.z*sz)]
+                _patrol_bevel_face(surface,corner)
+    return surface.commit()
+
+static func _patrol_hard_surface(root: Node3D) -> void:
+    for child in root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=child as MeshInstance3D
+        var label: String=str(part.name)
+        if not (part.mesh is BoxMesh):
+            continue
+        if not (label.begins_with("MarcoPatrulla_") or label.begins_with("MarcoFrontalPatrulla_") or label.begins_with("Cristal") or label in ["MarcoTrasero","PuertaTrasera","ViseraFrontal","RegistroPopaPatrulla"]):
+            continue
+        var extent: Vector3=(part.mesh as BoxMesh).size
+        part.mesh=_patrol_beveled_box(extent)
+        part.set_meta("patrol_bevel_v112",true)
+
 static func _patrol(root: Node3D, detail: int) -> void:
     var stations: Array = [[-1.72,0.045,0.30,0.59],[-1.47,0.20,0.18,0.57],
         [-1.08,0.37,0.105,0.55],[-0.76,0.47,0.09,0.53],
@@ -2563,7 +2640,9 @@ static func _patrol(root: Node3D, detail: int) -> void:
     for child in root.get_children():
         if child is Node3D:
             child.set_meta("patrol_rest",child.transform)
-    root.set_meta("patrol_art_revision","1.11")
+    if detail>=13:
+        _patrol_hard_surface(root)
+    root.set_meta("patrol_art_revision","1.12")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -2803,6 +2882,38 @@ static func _patrol_fit_surface(part: MeshInstance3D, mat: StandardMaterial3D, d
     mat.roughness=0.79 if deck else 0.70
     part.set_meta("patrol_surface_v110",true)
 
+# Shared neutral hardware panel: gasket, raised inner panel and inset
+# fastener heads. No transparency, no separate decal geometry or draw calls.
+static var _patrol_hardware_texture: ImageTexture
+static func _patrol_hardware_sheet() -> ImageTexture:
+    if _patrol_hardware_texture!=null:
+        return _patrol_hardware_texture
+    var image: Image=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var u: float=absf((float(x)+0.5)/128.0-0.5)
+            var v: float=absf((float(y)+0.5)/128.0-0.5)
+            var edge: float=maxf(u,v)
+            var shade: float=0.93
+            if edge<0.43 and u+v<0.78:
+                shade=0.69
+            if edge<0.40 and u+v<0.73:
+                shade=0.87
+            if u<0.32 and v<0.30 and u+v<0.55:
+                shade=0.96
+            var fastener: float=Vector2(u-0.34,v-0.34).length()
+            if fastener<0.031:
+                shade=0.54
+            if fastener<0.020:
+                shade=0.87
+            if fastener<0.009:
+                shade=0.60
+            shade=clampf(shade+0.012*sin(float(x*13+y*3)),0.0,1.0)
+            image.set_pixel(x,y,Color(shade,shade,shade,1.0))
+    image.generate_mipmaps()
+    _patrol_hardware_texture=ImageTexture.create_from_image(image)
+    return _patrol_hardware_texture
+
 static func _patrol_finish(node: Node, detail: bool) -> void:
     if node is MeshInstance3D:
         var part: MeshInstance3D = node as MeshInstance3D
@@ -2885,6 +2996,22 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
                 mat.uv1_scale = Vector3(3,3,3)
                 mat.roughness = 0.62
                 part.set_meta("patrol_surface_finish_v17",true)
+            # V1.12 distinguish coated armor, metal hardware, gaskets and glazing.
+            # Reuse a single opaque panel texture for the two large service covers.
+            if detail:
+                if label in ["PuertaTrasera","RegistroPopaPatrulla"]:
+                    mat.albedo_texture=_patrol_hardware_sheet()
+                    mat.metallic=0.36
+                    mat.roughness=0.55
+                    part.set_meta("patrol_hardware_v112",true)
+                elif label.begins_with("Marco") or label=="ViseraFrontal":
+                    mat.metallic=0.16
+                    mat.roughness=0.68
+                elif label.begins_with("Pasamanos") or label.begins_with("Tirador") or label.begins_with("Amarre") or label.begins_with("Baranda"):
+                    mat.metallic=0.48
+                    mat.roughness=0.44
+                elif label=="CarcasaCabina":
+                    mat.metallic=0.10
     for child in node.get_children():
         _patrol_finish(child,detail)
 
