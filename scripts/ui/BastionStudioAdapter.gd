@@ -401,7 +401,17 @@ func _fighter_entry_evidence() -> Dictionary:
         if spec.has("action"):
             actions.append(str(spec["action"]))
     var framing: Dictionary=_fighter_framing_evidence()
+    var ventral_count: int=0
+    var dorsal_count: int=0
+    for side in [-1,1]:
+        var ventral:=model_root.find_child("FaccionFighterVentral%s"%side,true,false) as MeshInstance3D
+        var dorsal:=model_root.find_child("FighterV1_PanelServicio%s"%side,true,false) as MeshInstance3D
+        if ventral!=null and ventral.is_visible_in_tree() and ventral.mesh is ArrayMesh:
+            ventral_count+=1
+        if dorsal!=null and dorsal.is_visible_in_tree() and dorsal.mesh is ArrayMesh:
+            dorsal_count+=1
     return {"role":_role,"edition":str(model_root.get_meta("fighter_candidate_revision","")),
+        "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),

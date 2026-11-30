@@ -83,6 +83,8 @@ func _run() -> void:
         bool(evidence.get("native_model")) and bool(evidence.get("same_selector")) and
         bool(evidence.get("intakes")) and bool(evidence.get("wing_panels")),
         "native WebGL evidence reports actual current candidate geometry and shared selector")
+    check(int(evidence.get("ventral_panels",-1))==2 and int(evidence.get("dorsal_covers",-1))==2,
+        "actual hero model exposes both pairs of closed surface details")
     check(int(evidence.get("lod",0))==13 and int(evidence.get("stage",-1))==0 and
         int(evidence.get("factions",0))==8 and int(evidence.get("damage_states",0))==5 and
         int(evidence.get("triangles",0))>=2000 and int(evidence.get("triangles",0))<2600 and

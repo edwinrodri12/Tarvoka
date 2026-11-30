@@ -3210,6 +3210,11 @@ jobs:
                     !info.faction_selector||!info.intakes||!info.wing_panels||
                     info.triangles<2000||info.triangles>=2600||info.transparent_meshes.length!==0)
                   throw Error('Wrong actual A07 model: '+JSON.stringify(info));
+                const [major,minor]=revision.split('.').map(Number);
+                if((major>3||(major===3&&minor>=7))&&info.ventral_panels!==2)
+                  throw Error('Missing closed ventral enamel in actual A07 WebGL model');
+                if((major>3||(major===3&&minor>=8))&&info.dorsal_covers!==2)
+                  throw Error('Missing conformal dorsal covers in actual A07 WebGL model');
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
