@@ -128,7 +128,7 @@ class FighterActions extends Node:
 
     func queue_impact(unit_id: String,heavy: bool,delay: float=0.25) -> bool:
         var aircraft:=_public_aircraft(unit_id)
-        if aircraft==null:
+        if aircraft==null or not is_finite(delay):
             return false
         var key: int=aircraft.get_instance_id()
         if _impacts.has(key):
@@ -149,10 +149,18 @@ class FighterActions extends Node:
         _elapsed=0.0
 
     func advance(delta: float) -> void:
-        var step: float=maxf(delta,0.0)
+        if not is_finite(delta) or delta<0.0:
+            return
+        var step: float=delta
+        # Only the unconsumed part of a frame advances a deferred self-hit.
+        # Parallel target impacts continue to use the entire frame interval.
+        var primary_id: int=0
+        var primary_consumed: float=0.0
         if active():
-            _elapsed+=step
+            primary_id=_model.get_instance_id()
             var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
+            primary_consumed=minf(step,maxf(0.0,duration-_elapsed))
+            _elapsed+=step
             var t: float=clampf(_elapsed/duration,0.0,1.0)
             if _kind=="move":
                 var ease: float=t*t*(3.0-2.0*t)
@@ -160,19 +168,26 @@ class FighterActions extends Node:
             Art.pose_model("fighter",_model,_kind,t)
             if t>=1.0:
                 _finish_primary()
-        elif _model!=null:
+        elif not _kind.is_empty():
             _finish_primary()
         # Counterfire against the attacking A07 must wait until its own
         # attack pose is complete; another visible target may react in parallel.
         for key in _impacts.keys():
             var entry: Dictionary=_impacts[key]
-            var aircraft: Node3D=entry["aircraft"]
-            if not is_instance_valid(aircraft) or aircraft.is_queued_for_deletion():
+            var reference: Variant=entry["aircraft"]
+            if not is_instance_valid(reference):
                 _impacts.erase(key)
                 continue
-            if aircraft==_model:
+            var aircraft:=reference as Node3D
+            if aircraft==null or aircraft.is_queued_for_deletion():
+                _impacts.erase(key)
                 continue
-            var elapsed: float=float(entry["elapsed"])+step
+            var impact_step: float=step
+            if int(key)==primary_id:
+                if active():
+                    continue
+                impact_step=maxf(0.0,step-primary_consumed)
+            var elapsed: float=float(entry["elapsed"])+impact_step
             entry["elapsed"]=elapsed
             if elapsed<0.0:
                 continue
@@ -188,15 +203,25 @@ class FighterActions extends Node:
     func advance_ambient(delta: float) -> void:
         if _damaged.is_empty():
             return
-        var step: float=maxf(0.0,delta)
+        if not is_finite(delta) or delta<0.0:
+            return
+        var step: float=delta
         _ambient_time+=step
         _ambient_pending+=step
         if _ambient_pending<AMBIENT_INTERVAL:
             return
         _ambient_pending=fposmod(_ambient_pending,AMBIENT_INTERVAL)
         for i in range(_damaged.size()-1,-1,-1):
-            var aircraft: Node3D=_damaged[i]
-            if not is_instance_valid(aircraft) or aircraft.is_queued_for_deletion() or Art.fighter_damage_stage(aircraft)<2:
+            var reference: Variant=_damaged[i]
+            if not is_instance_valid(reference):
+                _damaged.remove_at(i)
+                continue
+            var aircraft:=reference as Node3D
+            if aircraft==null or aircraft.is_queued_for_deletion():
+                _damaged.remove_at(i)
+                continue
+            var stage: int=Art.fighter_damage_stage(aircraft)
+            if stage<2 or stage>=4:
                 _damaged.remove_at(i)
             else:
                 Art.animate_fighter_damage(aircraft,_ambient_time)
@@ -205,15 +230,18 @@ class FighterActions extends Node:
     func stop() -> void:
         _finish_primary()
         for entry in _impacts.values():
-            var aircraft: Node3D=entry["aircraft"]
-            if is_instance_valid(aircraft) and not aircraft.is_queued_for_deletion():
+            var reference: Variant=entry["aircraft"]
+            if not is_instance_valid(reference):
+                continue
+            var aircraft:=reference as Node3D
+            if aircraft!=null and not aircraft.is_queued_for_deletion():
                 Art.restore_model_pose("fighter",aircraft)
                 aircraft.remove_meta(HIT_FLAG)
         _impacts.clear()
         _refresh_processing()
 
     func _process(delta: float) -> void:
-        if active() or impact_active():
+        if not _kind.is_empty() or impact_active():
             advance(delta)
         advance_ambient(delta)
 
