@@ -29,6 +29,7 @@ const G11BattleLOD = preload("res://scripts/ui/G11BattleLODControllerV25.gd")
 const G11Tactical = preload("res://scripts/ui/G11TacticalReadabilityV24.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const G13ActionsV70 = preload("res://scripts/ui/G13BattleActionsV70.gd")
+const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -922,6 +923,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
         counters["g13_v70_visual_actions"] = true
     else:
         counters["g13_v70_visual_actions"] = false
+    if int(counters["units"].get("patrol_visible",0))>0:
+        var patrol_actions: Node=PatrolActions.new()
+        patrol_actions.name="M01_AccionesBatalla"
+        scene.add_child(patrol_actions)
+        counters["m01_visual_actions"]=true
+    else:
+        counters["m01_visual_actions"]=false
     counters["chunks"] = chunks.size()
     # A shared vertex palette reuses the existing ground mesh/material;
     # no extra render batches for 24x18 or 40x30 mobile boards.

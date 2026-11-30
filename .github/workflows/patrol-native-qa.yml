@@ -4,6 +4,9 @@ on:
     paths:
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/PatrolBattleActionsV1.gd'
+      - 'tests/test_patrol_battle_actions.gd'
       - 'tests/test_patrol_v1.gd'
       - '.github/workflows/patrol-native-qa.yml'
   push:
@@ -11,6 +14,9 @@ on:
     paths:
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/PatrolBattleActionsV1.gd'
+      - 'tests/test_patrol_battle_actions.gd'
       - 'tests/test_patrol_v1.gd'
       - '.github/workflows/patrol-native-qa.yml'
   workflow_dispatch:
@@ -36,6 +42,12 @@ jobs:
           fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/patrol-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/patrol-import.log; then exit 1; fi
+      - name: Check live confirmed M01 orders
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_battle_actions.gd 2>&1 | tee /tmp/patrol-live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol-live.log; then exit 1; fi
+          grep -F 'PASS M01 LIVE BATTLE: confirmed move/attack, cancel, fog and exact state parity' /tmp/patrol-live.log
       - name: Check 27 variants and render 32 native images
         run: |
           set -euo pipefail

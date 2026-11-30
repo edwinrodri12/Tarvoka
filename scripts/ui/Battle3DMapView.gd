@@ -16,6 +16,7 @@ const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
+const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
@@ -725,16 +726,20 @@ func _confirm_3d_order() -> void:
     if str(order.get("kind","")) in ["move","attack"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","patrol"]) and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
+                var is_patrol: bool=str(item.get("role",""))=="patrol"
+                var before_cell: Vector2i=item["pos"]
+                var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
                 visual={
+                    "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
                     "role":str(item.get("role","")),
                     "kind":str(order.get("kind","")),
                     "before":item.get("pos",Vector2i.ZERO),
                     "from_world":Terrain.world_at(item["pos"])+Vector3(
-                        0,Terrain.height_at(_cells,item["pos"])+0.43,0),
+                        0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0),
                     "target":order.get("cell",Vector2i.ZERO),
                     "faction":_viewing_side}
                 break
@@ -761,16 +766,22 @@ func _confirm_3d_order() -> void:
                 if str(visual["kind"])=="move" and (
                         item.get("pos")!=visual["target"]):
                     break
-                var action_name: String = (
-                    "G13V70_AccionesBatalla" if str(visual["role"])=="mobile_aa"
-                    else "G11V29_AccionesBatalla")
+                var action_name: String="G11V29_AccionesBatalla"
+                if str(visual["role"])=="mobile_aa":
+                    action_name="G13V70_AccionesBatalla"
+                elif str(visual["role"])=="patrol":
+                    action_name="M01_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]
                     var target: Vector2i=visual["target"]
                     var start_at: Vector3=visual["from_world"]
-                    actions.call("play",str(visual["unit_id"]),
-                        str(visual["kind"]),start_at,target-origin)
+                    if str(visual["role"])=="patrol":
+                        actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"]))
+                    else:
+                        actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin)
                 break
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."

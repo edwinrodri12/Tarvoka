@@ -1,0 +1,133 @@
+extends SceneTree
+
+# End-to-end native 3D order confirmation for M01. The real engine
+# independently produces expected states; the renderer only plays them.
+const Board = preload("res://scripts/ui/TouchBoard.gd")
+const View = preload("res://scripts/ui/Battle3DMapView.gd")
+const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Actions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+var failures: int=0
+
+func check(ok: bool,label: String) -> void:
+    if not ok:
+        failures+=1
+        push_error("M01 live battle: "+label)
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func finish() -> void:
+    if failures>0:
+        quit(1)
+    else:
+        print("PASS M01 LIVE BATTLE: confirmed move/attack, cancel, fog and exact state parity")
+        quit(0)
+
+func _run() -> void:
+    var terrain: Array=[]
+    for y in range(8):
+        var row: Array=[]
+        for x in range(10):
+            row.append("plain" if y==0 else "water")
+        terrain.append(row)
+    var origin:=Vector2i(1,2)
+    var landing:=Vector2i(2,2)
+    var target:=Vector2i(3,2)
+    var hidden:=Vector2i(9,7)
+    var units: Array=[
+        Roles.make_unit("M01-H",0,origin,"patrol"),
+        Roles.make_unit("M01-E",1,target,"patrol"),
+        Roles.make_unit("M01-hidden",1,hidden,"patrol")]
+    var baseline: Dictionary=Session.start(units,terrain,0,true)
+    var expected_move: Dictionary=Session.move(baseline,"M01-H",landing)
+    check(bool(expected_move.get("valid",false)),"Real naval move fixture")
+    if not bool(expected_move.get("valid",false)):
+        finish()
+        return
+    var expected_attack: Dictionary=Session.attack(expected_move["state"],"M01-H","M01-E")
+    check(bool(expected_attack.get("valid",false)),"Real naval attack fixture")
+    if not bool(expected_attack.get("valid",false)):
+        finish()
+        return
+
+    var board: Control=Board.new()
+    board.set("autosave_enabled",false)
+    board.set("ai_enabled",false)
+    root.add_child(board)
+    board.set("autosave_enabled",false)
+    board.set("ai_enabled",false)
+    board.set("require_order_confirmation",true)
+    board.set("state",baseline.duplicate(true))
+    board.set("selected_id","")
+    var view: Control=View.new()
+    root.add_child(view)
+    await process_frame
+    check(view.open_from_board(board),"Actual immersive battle view")
+    var scene: Node3D=view.get("_scene") as Node3D
+    var actions: Actions=scene.find_child("M01_AccionesBatalla",false,false) as Actions
+    var model: Node3D=scene.find_child("Unidad3D_M01-H",false,false) as Node3D
+    check(actions!=null and model!=null,"Real visible patrol/controller")
+    if actions==null or model==null:
+        finish()
+        return
+    var cells: Dictionary=scene.get_meta("public_cells")
+    check(Actions.can_interpolate(cells,origin,landing),"Adjacent known water may interpolate")
+    check(not Actions.can_interpolate(cells,origin,target),"Longer move has no authoritative route")
+    check(not Actions.can_interpolate(cells,Vector2i(1,1),Vector2i(1,0)),"Never interpolate onto land")
+    check(not Actions.can_interpolate(cells,Vector2i(8,7),hidden),"Never interpolate through fog")
+    check(not scene.has_node("Unidad3D_M01-hidden"),"Hidden enemy absent")
+    check(not actions.play("M01-hidden","attack",model.position),"No hidden model created")
+    check(not actions.play("M01-E","attack",model.position),"Cannot animate opposing unit as friendly")
+    var start_world: Vector3=model.position
+    check(view.tap_battle_cell(origin),"Select actual patrol")
+    check(view.tap_battle_cell(landing),"Preview order")
+    check(board.get("state")==baseline and not actions.active(),"Preview is not execution")
+    view.call("_cancel_3d_order")
+    check(board.get("state")==baseline and not actions.active(),"Cancel no side effects")
+    check(view.tap_battle_cell(landing) and view.tap_battle_cell(landing),"Confirm via two real map taps")
+    check(board.get("state")==expected_move["state"],"Authoritative move exactly matches Session")
+    scene=view.get("_scene") as Node3D
+    actions=scene.find_child("M01_AccionesBatalla",false,false) as Actions
+    model=scene.find_child("Unidad3D_M01-H",false,false) as Node3D
+    check(actions!=null and model!=null and actions.active(),"Committed order invokes actual controller")
+    if actions==null or model==null:
+        finish()
+        return
+    actions.set_process(false)
+    var destination: Vector3=Terrain.world_at(landing)+Vector3(0,Terrain.height_at(scene.get_meta("public_cells"),landing)-0.07,0)
+    check(model.position.is_equal_approx(start_world),"Waterline start (no elevation jump)")
+    actions.advance(Actions.MOVE_TIME*0.45)
+    check(model.position.distance_to(start_world)>0.1 and model.position.distance_to(destination)>0.1,"Interpolates visible one-cell movement")
+    var wake: Node3D=model.get_node("EstelaPatrulla/Espuma_0") as Node3D
+    check(wake.visible,"Real native sailing wake")
+    actions.advance(Actions.MOVE_TIME)
+    check(not actions.active() and not wake.visible and model.position.is_equal_approx(destination),"Restores exact destination and clears wake")
+    check(board.get("state")==expected_move["state"],"Playback cannot mutate turn/fuel/state")
+    check(view.tap_battle_cell(target) and view.tap_battle_cell(target),"Confirm actual adjacent naval attack")
+    check(board.get("state")==expected_attack["state"],"Authoritative attack exactly matches Session")
+    scene=view.get("_scene") as Node3D
+    actions=scene.find_child("M01_AccionesBatalla",false,false) as Actions
+    model=scene.find_child("Unidad3D_M01-H",false,false) as Node3D
+    check(actions!=null and model!=null and actions.active(),"Committed attack invokes native model")
+    if actions!=null and model!=null:
+        actions.set_process(false)
+        actions.advance(Actions.ATTACK_TIME*0.10)
+        var flash: Node3D=model.get_node("ModuloVisualPatrulla/DestelloVisual") as Node3D
+        check(flash.visible,"Native action flash")
+        var damage: int=int(model.get_meta("patrol_damage",-1))
+        actions.advance(Actions.ATTACK_TIME)
+        check(not actions.active() and not flash.visible and int(model.get_meta("patrol_damage",-2))==damage,"Attack cleanup preserves damage")
+        check(board.get("state")==expected_attack["state"],"Playback cannot mutate authoritative combat")
+        check(actions.play("M01-H","move",destination-Vector3(0,0,2*Terrain.CELL),Vector2i(0,1),false),"Unrecorded route still gets cosmetic movement")
+        actions.set_process(false)
+        actions.advance(Actions.MOVE_TIME*0.5)
+        check(model.position.is_equal_approx(destination),"No invented long-route interpolation")
+        actions.stop()
+        check(board.get("state")==expected_attack["state"],"Stop does not mutate gameplay")
+    view.call("close_view")
+    view.queue_free()
+    board.queue_free()
+    await process_frame
+    finish()
