@@ -228,6 +228,10 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # firing cell within this specific unit's attack range. Reverse Dijkstra
     # accounts for water and terrain
     # costs, unlike Manhattan pursuit that runs into impassable walls.
+    # A remembered tile is usable for routing, but Session.move requires
+    # its endpoint to be in current sight. Do not score impossible orders.
+    var fog: bool = Visibility.enabled(state)
+    var visible: Dictionary = Visibility.visible_cells(state,faction) if fog else {}
     var best_score := -99999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
@@ -242,7 +246,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         for y in range(Rules.map_size(knowledge["terrain"]).y):
             for x in range(Rules.map_size(knowledge["terrain"]).x):
                 var cell := Vector2i(x, y)
-                if cell == unit["pos"] or not reachable.has(cell):
+                if cell == unit["pos"] or not reachable.has(cell) or (fog and not visible.has(cell)):
                     continue
                 var travel := int(reachable[cell])
                 var score := -99999999
