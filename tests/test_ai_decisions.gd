@@ -3,6 +3,7 @@ extends SceneTree
 const AI = preload("res://scripts/core/BasicAI.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
 
 func _initialize() -> void:
     var terrain: Array = []
@@ -96,6 +97,47 @@ func _initialize() -> void:
         assert(advance["unit_id"] == "M" and advance["destination"] == legal_end)
         assert(advance["state"] == Session.move(observed,"M",legal_end)["state"])
         assert(observed == before)
+
+    # A nearby aircraft must not lure a ground-only attacker away from
+    # the reachable frontier toward a ground target beyond a sealed wall.
+    # When all targets are incompatible, do not order futile pursuit.
+    for side in [0,1]:
+        var forward: int = 1 if side == 0 else -1
+        var origin := Vector2i(3,3) if side == 0 else Vector2i(6,3)
+        var barrier: Array = terrain.duplicate(true)
+        var wall_x: int = 5 if side == 0 else 4
+        for y in range(8):
+            barrier[y][wall_x] = "water"
+        var mixed: Array = [
+            {"id":"G","faction":side,"hp":10,"pos":origin,"move_points":3,"attack":4,"defense":0,"cover":0,"acted":false},
+            Roles.make_unit("F",1-side,origin-Vector2i(forward,0),"fighter"),
+            {"id":"T","faction":1-side,"hp":10,"pos":Vector2i(8,3) if side == 0 else Vector2i(1,3),"move_points":3,"attack":3,"defense":0,"cover":0,"acted":false}
+        ]
+        var situation: Dictionary = Session.start(mixed,barrier,side,false)
+        var original: Dictionary = situation.duplicate(true)
+        var pursuit: Dictionary = AI.step(situation)
+        var frontier: Vector2i = origin+Vector2i(forward,0)
+        assert(pursuit.get("valid",false) and pursuit["action"] == "move")
+        assert(pursuit["unit_id"] == "G" and pursuit["destination"] == frontier)
+        assert(pursuit["state"] == Session.move(situation,"G",frontier)["state"])
+        assert(situation == original)
+        mixed.remove_at(2)
+        var incompatible: Dictionary = Session.start(mixed,barrier,side,false)
+        assert(not AI.step(incompatible)["valid"])
+
+    # Reconnaissance remains purposeful even though its aircraft has no
+    # attack domains. Keep the established front-observation movement.
+    for side in [0,1]:
+        var start := Vector2i(1,3) if side == 0 else Vector2i(8,3)
+        var goal := Vector2i(8,3) if side == 0 else Vector2i(1,3)
+        var recon: Array = [Roles.make_unit("R",side,start,"uav_recon"),
+            Roles.make_unit("T",1-side,goal,"line")]
+        var mission: Dictionary = Session.start(recon,terrain,side,false)
+        var advance: Dictionary = AI.step(mission)
+        assert(advance.get("valid",false) and advance["action"] == "move")
+        assert(advance["unit_id"] == "R")
+        assert(absi(advance["destination"].x-goal.x) < absi(start.x-goal.x))
+        assert(advance["state"] == Session.move(mission,"R",advance["destination"])["state"])
 
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
