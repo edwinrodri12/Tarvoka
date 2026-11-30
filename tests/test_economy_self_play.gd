@@ -171,7 +171,9 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
                     owner = phase_side
                     break
             assert(int(new_site["owner"]) == owner)
-            assert(new_site["produced_turn"] == old_site["produced_turn"])
+            # Cities intentionally have no production cadence field.
+            assert(new_site.has("produced_turn") == old_site.has("produced_turn"))
+            assert(new_site.get("produced_turn",-1) == old_site.get("produced_turn",-1))
             if int(old_site["owner"]) != owner:
                 total_captures += 1
         if int(next["winner"]) == -1:
