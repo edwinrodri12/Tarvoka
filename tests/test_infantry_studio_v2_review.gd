@@ -101,6 +101,9 @@ func _run() -> void:
             role+" uses genuine native V1 mesh rather than fake overlay")
         must(v1!=null and v1.get_parent()==original_preview,
             role+" V1 comparison remains in same 3D viewport")
+        if role=="infantry_medic":
+            var historic: Dictionary=studio.call("_medic_preview_report")
+            must(historic.get("revision","")=="V1" and not bool(historic.get("review_only",true)), "medical report identifies actual V1 not stale V70")
         studio.call("_infantry_review_version",true)
         var v2: Node3D=studio.get("model_root") as Node3D
         must(v2!=null and bool(v2.get_meta(
@@ -112,6 +115,7 @@ func _run() -> void:
             var medical: Dictionary=studio.call("_medic_preview_report")
             must(str(medical.get("revision",""))=="V70" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
                 "actual V70 medical review in same native Studio viewport")
+            must(str(studio.call("_infantry_review_edition"))=="V70","medical active edition readout identifies V70")
             must(int(medical.get("forearm_parts",0))==2 and int(medical.get("case_hardware",0))==2 and bool(medical.get("protected_collar",false)) and bool(medical.get("panoramic_lens",false)),
                 "V70 actual protective collar, case hardware, lens and forearm plates")
             var tactical: Node3D=Models.build(role,0,true,8)
@@ -135,6 +139,9 @@ func _run() -> void:
             role+" LOD8 shares SAME live unit/building 3D viewport")
         must(view_camera!=null and view_camera.size>7.0,
             role+" tactical distance preview actually moves camera out")
+        if role=="infantry_medic":
+            var low_receipt: Dictionary=studio.call("_medic_preview_report")
+            must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0,"medical tactical comparison does not falsely claim V70 detail")
         studio.call("_on_faction",5)
         var recolored: Node3D=studio.get("model_root") as Node3D
         var badge: MeshInstance3D=recolored.find_child(
@@ -173,6 +180,13 @@ func _run() -> void:
         must(original_mat!=null and original_mat.albedo_color.is_equal_approx(
             Models.faction_paint_color(0)),
             role+" hero colors restore exactly after switching factions")
+        if role=="infantry_medic":
+            var active: Dictionary=studio.call("_medic_preview_report")
+            must(active.get("revision","")=="V70" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
+            studio.call("_display_role","infantry_engineer")
+            must((studio.call("_medic_preview_report") as Dictionary).is_empty(),"switching units clears medical receipt")
+            studio.call("_display_role",role)
+            final_soldier=studio.get("model_root") as Node3D
         if role=="infantry_engineer":
             must(ClosureV7.has_model(final_soldier),
                 "published engineer uses the FULL opaque rear helmet and neck")

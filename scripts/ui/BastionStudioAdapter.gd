@@ -373,8 +373,6 @@ func _ready() -> void:
     _refresh_unified_studio_navigation()
     if OS.has_feature("web") and launch_role=="infantry_engineer":
         _engineer_web_entry_report.call_deferred()
-    if OS.has_feature("web") and launch_role=="infantry_medic":
-        _medic_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
         _a02_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fighter":
@@ -502,7 +500,7 @@ func _engineer_web_entry_report() -> void:
     JavaScriptBridge.eval("window.__tarvokaEngineerEntry="+JSON.stringify(evidence),true)
 
 func _medic_preview_report()->Dictionary:
-    if _role!="infantry_medic" or not is_instance_valid(model_root):
+    if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return {}
     var visible: int=0
     var transparent: Array[String]=[]
@@ -543,17 +541,30 @@ func _medic_preview_report()->Dictionary:
     if lens!=null and lens.mesh!=null:
         var dimensions: Vector3=lens.mesh.get_aabb().size
         panoramic=dimensions.y>0.0 and dimensions.x/dimensions.y>3.5
-    var valid: bool=pieces==10 and curved==2 and guards==2 and hardware==2 and protected and panoramic and bool(model_root.get_meta(P06Models.MEDIC_STUDIO_PREVIEW,false))
-    return {"role":_role,"revision":"V70" if valid else "unverified",
+    var isolated: bool=bool(model_root.get_meta(P06Models.MEDIC_STUDIO_PREVIEW,false))
+    var actual_lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
+    var actual_finish: bool=bool(model_root.get_meta("tarvoka_infantry_sculpt_finish_v2",false))
+    var valid: bool=pieces==10 and curved==2 and guards==2 and hardware==2 and protected and panoramic and isolated and actual_lod==13 and actual_finish
+    var revision: String="unverified"
+    if valid:
+        revision="V70"
+    elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
+        revision="V1"
+    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0:
+        revision="V2-LOD8"
+    return {"role":_role,"revision":revision,
         "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,
-        "review_only":true,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
-        "native_viewport":model_root.get_parent()==preview,"lod":infantry_review_lod}
+        "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
+        "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
 func _medic_web_entry_report()->void:
+    if not OS.has_feature("web"):
+        return
     await get_tree().process_frame
     var report: Dictionary=_medic_preview_report()
-    if not report.is_empty():
-        JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
+    # A stale V70 receipt must never survive selecting a different model,
+    # a building, the historical V1, or the tactical LOD8.
+    JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
 
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
@@ -1562,6 +1573,8 @@ func _studio_run_animation(action: String) -> void:
                     else:
                         P06Models.pose_model(_role,model_root,"idle",0.0)
                     status_label.text="Infantería · daños D%d · solo arte 3D" % selected_stage
+                    if _role=="infantry_medic":
+                        _medic_web_entry_report.call_deferred()
             elif _role=="attack_heli":
                 _heli_select_damage(selected_stage)
             else:
@@ -1849,6 +1862,8 @@ func _infantry_review_focus(closeup: bool) -> void:
 func _infantry_review_edition() -> String:
     if not infantry_review_v2:
         return "V1"
+    if _role=="infantry_medic" and is_instance_valid(model_root):
+        return str(_medic_preview_report().get("revision","unverified"))
     if _role=="infantry_engineer" and model_root!=null:
         if EngineerDorsalV12.is_visible(model_root):
             if EngineerOuterV17.has_model(model_root) and bool(
@@ -2131,6 +2146,9 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     infantry_review_lod=lod
     _update_camera()
     _update_details()
+    if _role=="infantry_medic":
+        _refresh_unified_studio_navigation()
+        _medic_web_entry_report.call_deferred()
     return true
 
 func _infantry_review_version(latest: bool) -> void:
@@ -2532,7 +2550,7 @@ func _refresh_unified_studio_navigation() -> void:
             "infantry_engineer": label="Ingeniero · Campamento defensivo"
             "infantry_sniper": label="Francotirador · Campamento reconocimiento"
             "infantry_logistic": label="Logístico a pie · Campamento suministros"
-            "infantry_medic": label="Médico · Campamento médico"
+            "infantry_medic": label="Médico · %s · Campamento médico"%_infantry_review_edition()
             "infantry_commando": label="Comando especial FS-24 · Infantería"
             "line": label="Infantería básica · Guardia"
             "tank": label="G09 · Tanque · V32 final"
@@ -5495,6 +5513,7 @@ func _display_role(role: String) -> void:
     _sync_p06_controls()
     _update_details()
     _refresh_unified_studio_navigation()
+    _medic_web_entry_report.call_deferred()
 
 func _switch_category(index: int) -> void:
     if index!=0:
@@ -5515,6 +5534,7 @@ func _switch_category(index: int) -> void:
         _display_role("tank")
     _sync_p06_controls()
     _refresh_unified_studio_navigation()
+    _medic_web_entry_report.call_deferred()
 
 func _on_faction(index: int) -> void:
     if _role=="fighter":
