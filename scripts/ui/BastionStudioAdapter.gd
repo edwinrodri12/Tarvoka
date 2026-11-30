@@ -2242,7 +2242,7 @@ func _fighter_viewport_resized() -> void:
     if _role=="fighter" and is_instance_valid(model_root):
         _fighter_camera_update()
 
-func _fighter_camera_update(whole_turn: bool=false) -> void:
+func _fighter_camera_update(conservative_frame: bool=false) -> void:
     if _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
         return
     var target: Vector3=model_root.to_global(Vector3(0,0.72,-0.10))
@@ -2283,7 +2283,8 @@ func _fighter_camera_update(whole_turn: bool=false) -> void:
     var aspect: float=maxf(0.15,viewport_size.x/maxf(1.0,viewport_size.y))
     var full_view: bool=_fighter_review_focus in ["general","front","rear","left","right","top","bottom"]
     var spin_running: bool=_fighter_spin_tween!=null and _fighter_spin_tween.is_running()
-    if full_view and not whole_turn and not spin_running:
+    var action_running: bool=_fighter_preview_tween!=null and _fighter_preview_tween.is_running()
+    if full_view and not conservative_frame and not spin_running and not action_running:
         var bounds: Rect2=_fighter_projected_bounds()
         if bounds.has_area():
             var center: Vector2=bounds.get_center()
@@ -2311,8 +2312,10 @@ func _fighter_camera_update(whole_turn: bool=false) -> void:
 func _fighter_preview_stop() -> void:
     if _fighter_preview_tween!=null and _fighter_preview_tween.is_running():
         _fighter_preview_tween.kill()
+    _fighter_preview_tween=null
     if _role=="fighter" and is_instance_valid(model_root):
         P06Models.restore_model_pose("fighter",model_root)
+        _fighter_camera_update()
 
 func _fighter_preview_tick(t: float, art: Node3D, kind: String) -> void:
     if _role=="fighter" and is_instance_valid(art) and art==model_root:
@@ -2321,6 +2324,8 @@ func _fighter_preview_tick(t: float, art: Node3D, kind: String) -> void:
 func _fighter_preview_done(art: Node3D) -> void:
     if _role=="fighter" and is_instance_valid(art) and art==model_root:
         P06Models.restore_model_pose("fighter",art)
+        _fighter_preview_tween=null
+        _fighter_camera_update()
 
 func _fighter_preview_play(kind: String) -> void:
     if _role!="fighter" or not is_instance_valid(model_root):
@@ -2331,6 +2336,8 @@ func _fighter_preview_play(kind: String) -> void:
     _fighter_preview_stop()
     var art: Node3D=model_root
     P06Models.pose_model("fighter",art,kind,0.0)
+    # Reuse the wider animation-safe frame; no frame-by-frame camera pumping.
+    _fighter_camera_update(true)
     _fighter_preview_tween=create_tween()
     _fighter_preview_tween.tween_method(Callable(self,"_fighter_preview_tick").bind(art,kind),
         0.0,1.0,1.5 if kind=="destroy" else 1.1)
@@ -5589,6 +5596,7 @@ func _set_damage(stage: int) -> void:
         _fighter_preview_stop()
         if P06Models.set_fighter_damage(model_root,stage):
             damage_picker.select(stage)
+            _fighter_camera_update()
             _update_details()
             if stage==4:
                 _fighter_preview_play("destroy")
