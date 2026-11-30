@@ -36,12 +36,12 @@ jobs:
           fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/patrol-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/patrol-import.log; then exit 1; fi
-      - name: Check 18 variants and render twenty native images
+      - name: Check 27 variants and render twenty native images
         run: |
           set -euo pipefail
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_v1.gd 2>&1 | tee /tmp/patrol.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol.log; then exit 1; fi
-          grep -F 'PASS M01 PATROL V1.7: 18 variants, 20 PNGs' /tmp/patrol.log
+          grep -F 'PASS M01 PATROL V1.7: 27 variants, 20 PNGs' /tmp/patrol.log
           test "$(find build/qa/patrol-v1 -name '*.png' | wc -l)" -eq 20
           python3 - <<'PY'
           import hashlib, json
@@ -55,7 +55,16 @@ jobs:
           rows = json.loads((root/'workload.json').read_text())
           states = {(x['faction'],x['lod'],x['damage']) for x in rows}
           assert len(rows) == 90 and states == {(f,l,d) for f in range(-1,8) for l in (8,13) for d in range(5)}
-          print('PASS M01 EVIDENCE: 20 PNG hashes and 90 unique states')
+          low = json.loads((root/'workload_lod6.json').read_text())
+          assert len(low) == 45 and {(x['faction'],x['lod'],x['damage']) for x in low} == {(f,6,d) for f in range(-1,8) for d in range(5)}
+          lod8 = {(x['faction'],x['damage']): x for x in rows if x['lod'] == 8}
+          for x in low:
+              ref = lod8[x['faction'],x['damage']]
+              assert 0 < x['visible_triangles'] <= ref['visible_triangles'], x
+              assert 0 < x['visible_meshes'] <= ref['visible_meshes'], x
+              assert x['allocated_meshes'] <= ref['allocated_meshes'], x
+          assert any(x['visible_triangles'] < lod8[x['faction'],x['damage']]['visible_triangles'] for x in low)
+          print('PASS M01 EVIDENCE: 20 PNG hashes and 135 unique states')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
@@ -64,4 +73,5 @@ jobs:
           path: |
             build/qa/patrol-v1/*.png
             build/qa/patrol-v1/workload.json
+            build/qa/patrol-v1/workload_lod6.json
             build/qa/patrol-v1/evidence.json

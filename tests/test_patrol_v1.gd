@@ -68,10 +68,11 @@ func check_live_battle() -> void:
 func _run() -> void:
     check_live_battle()
     var workload: Array = []
+    var workload_lod6: Array = []
     for faction in range(-1,8):
         var low_meshes: int = 0
         var low_triangles: int = 0
-        for lod in [8,13]:
+        for lod in [6,8,13]:
             var model: Node3D = Art.build("patrol",faction,true,lod)
             check(model != null,"Factory")
             if model == null:
@@ -128,7 +129,11 @@ func _run() -> void:
             var triangles: int = 0
             for piece in model.find_children("*","MeshInstance3D",true,false):
                 triangles += int(float((piece as MeshInstance3D).mesh.get_faces().size())/3.0)
-            if lod == 8:
+            if lod == 6:
+                low_meshes = meshes
+                low_triangles = triangles
+            elif lod == 8:
+                check(low_meshes <= meshes and low_triangles < triangles,"Reduced geometry in LOD6")
                 low_meshes = meshes
                 low_triangles = triangles
             else:
@@ -166,7 +171,11 @@ func _run() -> void:
                         visible_meshes += 1
                         visible_triangles += int(float(visible_part.mesh.get_faces().size())/3.0)
                 check(visible_meshes>0 and visible_meshes<=meshes and visible_triangles>0 and visible_triangles<=triangles,"Sane patrol workload")
-                workload.append({"faction":faction,"lod":lod,"damage":stage,"allocated_meshes":meshes,"visible_meshes":visible_meshes,"visible_triangles":visible_triangles})
+                var row: Dictionary = {"faction":faction,"lod":lod,"damage":stage,"allocated_meshes":meshes,"visible_meshes":visible_meshes,"visible_triangles":visible_triangles}
+                if lod == 6:
+                    workload_lod6.append(row)
+                else:
+                    workload.append(row)
                 if stage in [2,3]:
                     check(absf(hatch.rotation_degrees.z)>10,"Physical hatch damage")
                     var smoke: Node3D = model.get_node("DanoPatrulla/Humo") as Node3D
@@ -308,6 +317,12 @@ func _run() -> void:
     if workload_file!=null:
         workload_file.store_string(JSON.stringify(workload))
         workload_file.close()
+    check(workload_lod6.size()==45,"Complete patrol LOD6 workload states")
+    var lod6_file: FileAccess = FileAccess.open(output+"/workload_lod6.json",FileAccess.WRITE)
+    check(lod6_file!=null,"LOD6 workload evidence file")
+    if lod6_file!=null:
+        lod6_file.store_string(JSON.stringify(workload_lod6))
+        lod6_file.close()
     var evidence: Dictionary = {}
     for i in range(16):
         var filename: String = "patrol_%d.png" % i
@@ -325,5 +340,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.7: 18 variants, 20 PNGs")
+        print("PASS M01 PATROL V1.7: 27 variants, 20 PNGs")
         quit(0)
