@@ -4,6 +4,7 @@ on:
     paths:
       - 'tests/benchmark_p010_offline.gd'
       - 'tests/test_p010_route_parity.gd'
+      - 'tests/test_p010_finishing_parity.gd'
       - 'tests/test_p010_visibility_parity.gd'
       - 'tests/fixtures/P010ReferenceVisibility.gd'
       - 'scripts/core/**'
@@ -41,6 +42,12 @@ jobs:
           timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_route_parity.gd 2>&1 | tee /tmp/p010/parity.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/parity.log; then exit 1; fi
           grep -F 'PASS P0-10 route parity: 153' /tmp/p010/parity.log
+      - name: Compare finishing-hit setup against frozen full-grid search
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_finishing_parity.gd 2>&1 | tee /tmp/p010/finishing.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/finishing.log; then exit 1; fi
+          grep -F 'PASS P0-10 finishing setup parity: 144' /tmp/p010/finishing.log
       - name: Compare fog, exploration and contacts against frozen implementation
         run: |
           set -euo pipefail
