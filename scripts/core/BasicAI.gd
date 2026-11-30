@@ -238,13 +238,16 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     for unit in friends:
         if bool(unit.get("moved", false)):
             continue
-        # A disconnected route may still justify a direct approach, but
-        # only toward a domain this unit can actually attack. Unarmed units
-        # already had their legal supply/capture/relay opportunity above.
+        # Keep established support/recon movement: an unarmed observer is
+        # allowed to approach the front to reveal it. Armed units, however,
+        # should never chase an incompatible combat domain.
         var targets: Array = []
-        for enemy in enemies:
-            if Domains.can_attack(unit,enemy):
-                targets.append(enemy)
+        if Domains.targets(unit).is_empty():
+            targets = enemies
+        else:
+            for enemy in enemies:
+                if Domains.can_attack(unit,enemy):
+                    targets.append(enemy)
         if targets.is_empty():
             continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
