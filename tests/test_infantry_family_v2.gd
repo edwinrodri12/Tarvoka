@@ -1,5 +1,7 @@
 extends SceneTree
 
+const EngineerHands=preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
+
 # Authentic Godot 4.3 procedural V2 acceptance test. Checks native 3D,
 # opaque closed surfaces, material response, all 8 factions/6 variants/2 LOD.
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
@@ -71,6 +73,18 @@ func closed_solid(mesh: Mesh) -> bool:
             if int(uses)!=2:
                 return false
     return true
+
+# V19 uses a two-segment anatomical solution, so the historical Euler
+# angles no longer describe actual palm contact. Preserve legacy checks
+# for every other model and validate physical endpoints for G05.
+func engineer_grip_contact(model: Node3D,side: int)->bool:
+    var arm: Node3D=model.find_child("BrazoRig_%d"%side,true,false) as Node3D
+    var palm: Node3D=model.find_child(EngineerHands.GRIP+"_%d"%side,true,false) as Node3D
+    var link: MeshInstance3D=model.find_child(EngineerHands.LINK+"_%d"%side,true,false) as MeshInstance3D
+    if arm==null or palm==null or link==null or not palm.visible or not link.visible:
+        return false
+    var grip: Vector3=palm.get_parent().transform*palm.position
+    return (arm.transform*link.transform*Vector3(0,0.5,0)).distance_to(grip)<0.003
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -261,8 +275,11 @@ func _run() -> void:
                 check(Models.pose_model(role,model,"move",0.27),
                     "V2 physical walking pose runs")
                 var arm: Node3D=model.find_child("BrazoRig_1",true,false) as Node3D
-                check(arm!=null and arm.rotation_degrees.x>35,
-                    "hands held up near weapon, no hanging floating-arm bug")
+                if role=="infantry_engineer" and bool(model.get_meta(EngineerHands.COMPACT_ARMS,false)):
+                    check(engineer_grip_contact(model,1),"G05 compact right arm reaches its actual grip")
+                else:
+                    check(arm!=null and arm.rotation_degrees.x>35,
+                        "hands held up near weapon, no hanging floating-arm bug")
                 var weapon: Node3D=model.find_child("ArmamentoRig",true,false) as Node3D
                 check(weapon!=null and weapon.rotation_degrees.y>55,
                     "weapon no longer points horizontally to the side")
@@ -281,9 +298,13 @@ func _run() -> void:
                     check(brass==null,
                         "mobile LOD and rocket launcher avoid extra casings")
                 var left: Node3D=model.find_child("BrazoRig_-1",true,false) as Node3D
-                check(left!=null and left.rotation_degrees.z>30 and
-                    arm.rotation_degrees.z< -20,
-                    "both shoulders converge hands on actual rifle grips")
+                if role=="infantry_engineer" and bool(model.get_meta(EngineerHands.COMPACT_ARMS,false)):
+                    check(engineer_grip_contact(model,-1) and engineer_grip_contact(model,1),
+                        "G05 both compact arms maintain their actual recoil grips")
+                else:
+                    check(left!=null and arm!=null and left.rotation_degrees.z>30 and
+                        arm.rotation_degrees.z< -20,
+                        "both shoulders converge hands on actual rifle grips")
                 check(Models.pose_model(role,model,"idle",0.0) and
                     flash!=null and not flash.visible,
                     "shot flash ends cleanly after attack, never stuck on")
