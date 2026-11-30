@@ -124,7 +124,7 @@ func _run() -> void:
             var b:=child as Button
             available[b.text]=b
     for label in ["LOD13 · detalle","LOD8 · Android","LOD6 · flota móvil","Frente","Trasera",
-            "Lateral izquierdo","Lateral derecho","Superior","Inferior","Cabina","Motores","Giro 360°","Vista completa"]:
+            "Lateral izquierdo","Lateral derecho","Superior","Inferior","Cabina","Motores","Tomas de aire","Paneles alares","Giro 360°","Vista completa"]:
         check(available.has(label),"physical Camera control "+label)
     var saved_camera: Transform3D=studio.get("_fighter_camera_saved")
     if available.has("Inferior") and available.has("LOD6 · flota móvil"):
@@ -153,6 +153,16 @@ func _run() -> void:
         check(camera.size<3.6 and studio.get("_fighter_review_focus")=="cockpit","cockpit closeup")
         (available["Motores"] as Button).pressed.emit()
         check(camera.size<3.6 and studio.get("_fighter_review_focus")=="engines","engine closeup")
+    if available.has("Tomas de aire") and available.has("Paneles alares"):
+        (available["Tomas de aire"] as Button).pressed.emit()
+        check(studio.get("_fighter_review_focus")=="intakes" and camera.size<3.5,
+            "native intake closeup")
+        var previous: Transform3D=camera.transform
+        studio.call("_rotate",30.0)
+        check(not camera.transform.is_equal_approx(previous),"manual rotation tracks intake target")
+        (available["Paneles alares"] as Button).pressed.emit()
+        check(studio.get("_fighter_review_focus")=="wings" and camera.position.y>model.position.y,
+            "native wing panel closeup")
     if available.has("Giro 360°"):
         (available["Giro 360°"] as Button).pressed.emit()
         var tween:=studio.get("_fighter_spin_tween") as Tween
