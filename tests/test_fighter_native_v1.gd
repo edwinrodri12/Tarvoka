@@ -182,7 +182,8 @@ func _run() -> void:
                 continue
             if render:
                 vp.add_child(model)
-            check(model.get_meta("fighter_art_revision","")=="V3 candidate","native candidate selected")
+            check(model.get_meta("fighter_art_revision","")=="V3 candidate" and
+                model.get_meta("fighter_fx_revision","")=="3.1","native V3.1 candidate selected")
             var rig := model.get_node_or_null("FighterAirframe") as Node3D
             check(rig!=null,"independent visual rig")
             if rig==null:
@@ -234,7 +235,14 @@ func _run() -> void:
                 "pose affects child rig, never tactical root")
             check(Models.pose_model("fighter",model,"hit",0.2) and
                 _visible(rig,"FighterImpactFlash"),"actual impact flash")
+            var flash:=rig.get_node("FighterImpactFlash") as MeshInstance3D
+            var light_scale: Vector3=flash.scale
+            check(Models.pose_model("fighter",model,"hit_explosive",0.2) and
+                flash.visible and flash.scale.length()>light_scale.length(),"separate explosive response")
+            check(Models.pose_model("fighter",model,"attack",0.2) and
+                _visible(rig,"FighterAttackFlash") and not flash.visible,"attack flash distinct from impact")
             Models.restore_model_pose("fighter",model)
+            check(not _visible(rig,"FighterAttackFlash"),"attack effect clears on stop")
             check(rig.position.is_zero_approx() and rig.rotation_degrees.is_zero_approx() and
                 not _visible(rig,"FighterImpactFlash"),"stop restores flight pose and flash")
             check(flap!=null and flap.basis.is_equal_approx(Basis.IDENTITY),"flap resets exactly")
@@ -254,6 +262,14 @@ func _run() -> void:
                         await _render(vp,"a07-view-"+str(key))
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
+            var smoke:=rig.get_node("FighterDamageSmoke") as MeshInstance3D
+            var flame:=rig.get_node("FighterDamageFlame") as MeshInstance3D
+            check(smoke.mesh is ArrayMesh and flame.mesh is ArrayMesh,
+                "closed sculpted smoke and flame, no sphere placeholders")
+            var smoke_rest: Transform3D=smoke.transform
+            var flame_rest: Transform3D=flame.transform
+            var debris:=rig.get_node_or_null("FighterWreckDebris") as MeshInstance3D
+            var debris_rest: Transform3D=debris.transform if debris!=null else Transform3D.IDENTITY
             for stage in range(5):
                 check(Models.set_fighter_damage(model,stage) and Models.fighter_damage_stage(model)==stage,"state D%d"%stage)
                 check(_visible(rig,"FighterDamageScar")== (stage>=1),"scar D%d"%stage)
@@ -263,9 +279,16 @@ func _run() -> void:
                 check(_visible(rig,"FighterFlap1")== (stage<4) and _visible(rig,"FighterHinge1")== (stage<4),"fractured wing joint D%d"%stage)
                 check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
                 check(Models.animate_fighter_damage(model,0.3),"damage animation")
+                if stage>=2:
+                    var moved: Transform3D=smoke.transform
+                    check(not moved.is_equal_approx(smoke_rest),"smoke moves")
+                    Models.animate_fighter_damage(model,0.3)
+                    check(smoke.transform.is_equal_approx(moved),"no ambient animation drift")
                 if render and faction==0 and lod==13:
                     await _render(vp,"a07-damage-d%d"%stage)
             check(Models.pose_model("fighter",model,"destroy",0.3) and rig.position.y<0.0,"crash pose")
+            if debris!=null:
+                check(not debris.transform.is_equal_approx(debris_rest),"fragment moves during crash")
             Models.restore_model_pose("fighter",model)
             check(Models.fighter_damage_stage(model)==4 and rig.rotation_degrees.z>20.0,
                 "Stop settles wreck without repairing")
@@ -273,6 +296,10 @@ func _run() -> void:
                 wing.visible and flap!=null and rig.get_node("FighterFlap1")==flap and flap.visible and
                 not _visible(rig,"FighterWreckWing") and rig.position.is_zero_approx(),
                 "exact D0 restoration of original wing instance")
+            check(smoke.transform.is_equal_approx(smoke_rest) and flame.transform.is_equal_approx(flame_rest),
+                "repair restores effect transforms")
+            if debris!=null:
+                check(debris.transform.is_equal_approx(debris_rest) and not debris.visible,"repair restores and hides debris")
             check(model.transform.is_equal_approx(base_transform),"damage never modifies tactical root")
             check(not Models.set_fighter_damage(model,-1) and not Models.set_fighter_damage(model,5),
                 "invalid damage rejected")
