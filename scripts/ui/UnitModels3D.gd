@@ -1105,6 +1105,33 @@ static func _fighter_annulus(root: Node3D,label: String,center: Vector3,
         faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
     return _hull(root,label,points,faces,tint)
 
+# Narrow opaque canopy bands are closed annular solids fitted to the
+# underlying canopy stations. Glass and enamel keep independent PBR materials.
+static func _fighter_canopy_band(root: Node3D, label: String, start: Vector4,
+        finish: Vector4, sides: int, tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    var faces: Array=[]
+    for ring in [Vector2(1.035,0.0),Vector2(1.035,1.0),
+            Vector2(0.965,0.0),Vector2(0.965,1.0)]:
+        var section: Vector4=start.lerp(finish,ring.y)
+        for j in range(sides):
+            var angle: float=TAU*float(j)/float(sides)
+            points.append(Vector3(cos(angle)*section.y*ring.x,
+                section.z+sin(angle)*section.w*ring.x,section.x))
+    for j in range(sides):
+        var k: int=(j+1)%sides
+        faces.append([j,sides+j,sides+k,k])
+        faces.append([2*sides+j,2*sides+k,3*sides+k,3*sides+j])
+        faces.append([j,k,2*sides+k,2*sides+j])
+        faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
+    return _hull(root,label,points,faces,tint)
+
+static func _fighter_pbr(mesh: MeshInstance3D, metallic: float, roughness: float) -> void:
+    var mat:=mesh.material_override as StandardMaterial3D
+    if mat!=null:
+        mat.metallic=metallic
+        mat.roughness=roughness
+
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var hero: bool=art_level>=13
     var root := Node3D.new()
@@ -1114,11 +1141,12 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var edge := Color("#343f49")
     var canopy := Color("#263d4c")
     var sides: int = 16 if hero else (10 if art_level>=8 else 8)
-    _fighter_loft(root,"FighterV1_Fuselaje",[
+    var body:=_fighter_loft(root,"FighterV1_Fuselaje",[
         [-2.43,0.035,0.72,0.035],[-1.98,0.15,0.72,0.12],
         [-1.35,0.30,0.75,0.22],[-0.68,0.43,0.75,0.29],
         [0.15,0.48,0.71,0.27],[0.92,0.44,0.68,0.24],
         [1.53,0.35,0.67,0.19],[1.88,0.27,0.67,0.15]],sides,skin)
+    _fighter_pbr(body,0.42,0.52)
     var glazing := _fighter_loft(root,"FighterV1_Cabina",[
         [-1.34,0.075,0.93,0.035],[-1.03,0.21,0.98,0.15],
         [-0.62,0.23,1.00,0.19],[-0.22,0.18,0.94,0.10],
@@ -1126,6 +1154,19 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var glass_mat := glazing.material_override as StandardMaterial3D
     glass_mat.roughness = 0.24
     glass_mat.metallic = 0.35
+    # Both band sections are linearly interpolated from the real glass loft.
+    # Avoid a free-floating strip or full cap over the glass.
+    var front_a:=Vector4(-1.34,0.075,0.93,0.035)
+    var front_b:=Vector4(-1.03,0.21,0.98,0.15)
+    var band:=_fighter_canopy_band(root,"FighterCanopyFrameFront",
+        front_a.lerp(front_b,0.86),front_b,sides,edge)
+    _fighter_pbr(band,0.58,0.45)
+    if hero:
+        var rear_a:=Vector4(-0.62,0.23,1.00,0.19)
+        var rear_b:=Vector4(-0.22,0.18,0.94,0.10)
+        var rear_band:=_fighter_canopy_band(root,"FighterCanopyFrameRear",
+            rear_a.lerp(rear_b,0.88),rear_b,sides,edge)
+        _fighter_pbr(rear_band,0.58,0.45)
     for side in [-1,1]:
         var s: float = float(side)
         _fighter_control_surface(root,side,skin)
@@ -1134,8 +1175,24 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             Vector3(s*0.52,1.51,1.51),Vector3(s*0.49,1.51,1.19),
             Vector3(s*0.35,0.66,0.85),Vector3(s*0.33,0.66,1.73),
             Vector3(s*0.56,1.51,1.51),Vector3(s*0.53,1.51,1.19)]
-        _fighter_solid(root,"FighterV1_Deriva%s"%side,fin,
+        var tail:=_fighter_solid(root,"FighterV1_Deriva%s"%side,fin,
             [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],edge)
+        _fighter_pbr(tail,0.37,0.55)
+        # Side livery lies inside the actual outer tail triangle; visible
+        # from low tactical camera angles as well as the dorsal wing panels.
+        var a: Vector3=fin[4]
+        var b: Vector3=fin[5]
+        var d: Vector3=fin[6]
+        var badge_points: Array=[]
+        var outward: Vector3=(b-a).cross(d-a).normalized()
+        if outward.x*s<0.0:
+            outward=-outward
+        for offset in [-0.004,0.008]:
+            for uv in [Vector2(0.18,0.40),Vector2(0.46,0.40),Vector2(0.19,0.72)]:
+                badge_points.append(a+(b-a)*uv.x+(d-a)*uv.y+outward*float(offset))
+        var tail_badge:=_fighter_solid(root,"FaccionFighterDeriva%s"%side,badge_points,
+            [[0,1,2],[3,5,4],[0,3,4,1],[1,4,5,2],[2,5,3,0]],faction_paint_color(faction))
+        _fighter_pbr(tail_badge,0.12,0.53)
         # Physical sealed enamel panel follows the exact planar upper skin.
         var panel: Array = []
         for offset in [-0.008,0.008]:
@@ -1152,12 +1209,14 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             [0.15,0.23,0.64,0.18],[0.98,0.23,0.64,0.17],
             [1.53,0.18,0.64,0.14],[1.86,0.145,0.64,0.13]],sides,skin.darkened(0.05))
         nacelle.position.x=s*0.24
+        _fighter_pbr(nacelle,0.38,0.56)
         var inlet:=_fighter_loft(root,"FighterV3_Entrada%s"%side,[
             [-0.55,0.10,0.65,0.075],[-0.48,0.14,0.65,0.105],
             [-0.36,0.14,0.65,0.105]],sides,edge)
         inlet.position.x=s*0.29
-        _fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
+        var nozzle:=_fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
             0.145,0.105,0.15,sides,METAL)
+        _fighter_pbr(nozzle,0.74,0.43)
         _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.24,0.64,1.84),
             0.104,0.024,BLACK,Vector3(90,0,0),sides)
         if hero:
@@ -1176,6 +1235,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
                 primitive.rings=4
     model.set_meta("fighter_art_revision","V3 candidate")
     model.set_meta("fighter_fx_revision","3.1")
+    model.set_meta("fighter_surface_revision","3.2")
     model.set_meta("fighter_art_lod",art_level)
     model.set_meta("fighter_damage_stage",0)
     apply_faction_palette(model,faction)
