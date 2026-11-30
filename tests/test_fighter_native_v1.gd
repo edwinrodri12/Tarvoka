@@ -365,7 +365,16 @@ func _run() -> void:
                 "closed sculpted smoke and flame, no sphere placeholders")
             var smoke_rest: Transform3D=smoke.transform
             var flame_rest: Transform3D=flame.transform
+            var lobe:=rig.get_node_or_null("FighterSmokeLobe") as MeshInstance3D
+            var tongue:=rig.get_node_or_null("FighterFlameTongue") as MeshInstance3D
+            check((lobe!=null)==(lod>=8) and (tongue!=null)==(lod>=8),"layered effects only on detailed LODs")
+            var lobe_rest: Transform3D=lobe.transform if lobe!=null else Transform3D.IDENTITY
+            var tongue_rest: Transform3D=tongue.transform if tongue!=null else Transform3D.IDENTITY
+            if lobe!=null and tongue!=null:
+                check(lobe.mesh==smoke.mesh and tongue.mesh==flame.mesh,"layered effects reuse immutable meshes")
+                check(lobe.material_override!=smoke.material_override and tongue.material_override!=flame.material_override,"distinct layer colors and emission")
             var debris:=rig.get_node_or_null("FighterWreckDebris") as MeshInstance3D
+            check(debris!=null,"all LODs include physical wreck fragment")
             var debris_rest: Transform3D=debris.transform if debris!=null else Transform3D.IDENTITY
             var hull_mat:=hull.material_override as StandardMaterial3D
             var hull_rest: Color=hull_mat.albedo_color
@@ -375,6 +384,9 @@ func _run() -> void:
                 check(_visible(rig,"FighterDamageScar")== (stage>=1),"scar D%d"%stage)
                 check(_visible(rig,"FighterDamageSmoke")== (stage>=2),"smoke D%d"%stage)
                 check(_visible(rig,"FighterDamageFlame")== (stage>=3),"fire D%d"%stage)
+                check(_visible(rig,"FighterSmokeLobe")== (lod>=8 and stage>=2),"second smoke lobe D%d"%stage)
+                check(_visible(rig,"FighterFlameTongue")== (lod>=8 and stage>=3),"second flame tongue D%d"%stage)
+                check(_visible(rig,"FighterWreckDebris")== (stage==4),"wreck fragment D%d"%stage)
                 check(_visible(rig,"FighterV1_Ala1")== (stage<4),"intact wing D%d"%stage)
                 check(_visible(rig,"FighterFlap1")== (stage<4) and _visible(rig,"FighterHinge1")== (stage<4),"fractured wing joint D%d"%stage)
                 check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
@@ -384,6 +396,12 @@ func _run() -> void:
                     check(not moved.is_equal_approx(smoke_rest),"smoke moves")
                     Models.animate_fighter_damage(model,0.3)
                     check(smoke.transform.is_equal_approx(moved),"no ambient animation drift")
+                if lobe!=null and tongue!=null and stage>=3:
+                    var lobe_moved: Transform3D=lobe.transform
+                    var tongue_moved: Transform3D=tongue.transform
+                    check(not lobe_moved.is_equal_approx(lobe_rest) and not tongue_moved.is_equal_approx(tongue_rest),"layered effects move independently")
+                    Models.animate_fighter_damage(model,0.3)
+                    check(lobe.transform.is_equal_approx(lobe_moved) and tongue.transform.is_equal_approx(tongue_moved),"layered animation has no cumulative drift")
                 check(hull_mat.albedo_color.is_equal_approx(hull_rest.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
                     "deterministic material damage D%d"%stage)
                 if render and faction==0 and lod==13:
@@ -412,6 +430,8 @@ func _run() -> void:
             check(hull_mat.albedo_color.is_equal_approx(hull_rest),"D0 restores original airframe color")
             check(smoke.transform.is_equal_approx(smoke_rest) and flame.transform.is_equal_approx(flame_rest),
                 "repair restores effect transforms")
+            if lobe!=null and tongue!=null:
+                check(lobe.transform.is_equal_approx(lobe_rest) and tongue.transform.is_equal_approx(tongue_rest) and not lobe.visible and not tongue.visible,"repair restores and hides layered effects")
             if debris!=null:
                 check(debris.transform.is_equal_approx(debris_rest) and not debris.visible,"repair restores and hides debris")
             check(model.transform.is_equal_approx(base_transform),"damage never modifies tactical root")
