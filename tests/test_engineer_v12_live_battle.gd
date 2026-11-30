@@ -24,6 +24,31 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
     call_deferred("_run")
 
+# Inspect the actual visible meshes, not a proxy or an estimated budget.
+func _visible_metrics(model: Node3D) -> Dictionary:
+    var triangles: int=0
+    var meshes: int=0
+    var transparent: int=0
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if not part.is_visible_in_tree() or part.mesh==null:
+            continue
+        meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3)
+        for surface in range(part.mesh.get_surface_count()):
+            var mat: Material=part.get_active_material(surface)
+            if mat is StandardMaterial3D:
+                if mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999:
+                    transparent+=1
+            else:
+                transparent+=1
+    return {"triangles":triangles,"meshes":meshes,"transparent":transparent}
+
+func _has_compact_anatomy(model: Node3D) -> bool:
+    return model!=null and OuterV17.has_model(model) and bool(
+        model.get_meta("tarvoka_engineer_compact_hands_v18",false)) and bool(
+        model.get_meta("tarvoka_engineer_compact_arms_v19",false))
+
 func _run() -> void:
     var profile: Dictionary=Arsenal.profile("engineer")
     check(str(profile.get("code",""))=="G05" and
@@ -100,6 +125,8 @@ func _run() -> void:
             knee!=null and knee.mesh is ArrayMesh and
             knee.get_parent().name=="PiernaRig_1",
             "playable G05 has truly contoured chest and knee LOD8 meshes")
+        check(_has_compact_anatomy(soldier),
+            "playable G05 uses actual V19 arms and V18 hands")
         check(int(soldier.get_meta("tarvoka_infantry_lod",0))==8,
             "LOD8 lightweight native soldier, not LOD13 hero or fallback disc")
         check(str(soldier.get_meta("tarvoka_engineer_game_role",""))=="engineer"
@@ -161,15 +188,65 @@ func _run() -> void:
         crowded.append(Roles.make_unit(
             "G05-C%d"%i,0,place,"engineer"))
         crowded_cells[place]={"kind":"plain","seen":true,"visible":true}
+    crowded.append(Roles.make_unit(
+        "G05-Hidden",1,Vector2i(0,2),"engineer"))
+    crowded_cells[Vector2i(0,2)]={"kind":"plain","seen":true,"visible":false}
+    var crowd_state: Dictionary={"units":crowded,Identity.STATE_FIELD:state[Identity.STATE_FIELD]}
+    var crowd_before: Dictionary=crowd_state.duplicate(true)
     var group:=Node3D.new()
-    var limit: Dictionary=Terrain._make_units(group,{"units":crowded},
+    var build_started: int=Time.get_ticks_usec()
+    var limit: Dictionary=Terrain._make_units(group,crowd_state,
         crowded_cells,"G05-C0",0)
+    var build_us: int=Time.get_ticks_usec()-build_started
+    view.add_child(group)
     check(int(limit.get("detailed",0))==Terrain.MAX_DETAILED_UNITS and
         int(limit.get("visible",0))==9,
         "the original Android budget caps detailed LOD8 troops at eight")
     var ninth: Node3D=group.find_child("Unidad3D_G05-C8",false,false) as Node3D
     check(ninth!=null and not Engineer.has_model(ninth),
         "over-budget soldier uses the old fallback rather than heavy art")
+    check(int(limit.get("hidden_enemies",0))==1 and
+        group.find_child("Unidad3D_G05-Hidden",false,false)==null,
+        "crowded G05 view never instantiates hidden enemy")
+    var actors: Array[Node3D]=[]
+    var total_triangles: int=0
+    var total_meshes: int=0
+    for i in range(Terrain.MAX_DETAILED_UNITS):
+        var actor: Node3D=group.find_child("Unidad3D_G05-C%d"%i,false,false) as Node3D
+        check(_has_compact_anatomy(actor),"crowd detailed G05 V19 %d"%i)
+        if actor==null:
+            continue
+        actors.append(actor)
+        var metrics: Dictionary=_visible_metrics(actor)
+        total_triangles+=int(metrics["triangles"])
+        total_meshes+=int(metrics["meshes"])
+        # Historical measured V17/V18 budget, not an Android FPS estimate.
+        check(int(metrics["triangles"])>0 and int(metrics["triangles"])<=34052 and
+            int(metrics["transparent"])==0,"G05 crowd triangle and opacity budget %d"%i)
+        check(int(actor.get_meta("tarvoka_infantry_lod",0))==8,"G05 crowd LOD8 %d"%i)
+    check(actors.size()==Terrain.MAX_DETAILED_UNITS,"all eight detailed models inspected")
+    var total_pose_us: int=0
+    var worst_batch_us: int=0
+    var samples: int=0
+    for frame in range(16):
+        var phase: float=(float(frame)+0.5)/16.0
+        var pose_started: int=Time.get_ticks_usec()
+        for actor in actors:
+            check(Models.pose_model("infantry_engineer",actor,"move",phase),
+                "G05 crowd movement rig")
+            samples+=1
+        var elapsed: int=Time.get_ticks_usec()-pose_started
+        total_pose_us+=elapsed
+        worst_batch_us=maxi(worst_batch_us,elapsed)
+    for actor in actors:
+        Models.restore_model_pose("infantry_engineer",actor)
+    check(crowd_state==crowd_before,"crowd build and movement keep game state unchanged")
+    print("G05_V19_CROWD_RECEIPT "+JSON.stringify({
+        "models":actors.size(),"triangles":total_triangles,"meshes":total_meshes,
+        "build_us":build_us,"pose_samples":samples,"total_pose_us":total_pose_us,
+        "worst_batch_us":worst_batch_us,"mean_pose_us":float(total_pose_us)/float(maxi(samples,1)),
+        "visible":limit.get("visible",0),"hidden":limit.get("hidden_enemies",0),
+        "state_unchanged":crowd_state==crowd_before,"measurement":"CPU pose and checks, not Android FPS"}))
     group.free()
 
     # Real renderer screenshot, not a simulated illustration.
