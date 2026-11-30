@@ -400,7 +400,9 @@ func _fighter_entry_evidence() -> Dictionary:
     for spec in _studio_animation_specs(_role):
         if spec.has("action"):
             actions.append(str(spec["action"]))
+    var framing: Dictionary=_fighter_framing_evidence()
     return {"role":_role,"edition":str(model_root.get_meta("fighter_candidate_revision","")),
+        "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
         "stage":P06Models.fighter_damage_stage(model_root),
@@ -412,6 +414,8 @@ func _fighter_entry_evidence() -> Dictionary:
         "wing_panels":model_root.find_child("FighterV35_WingAccess1",true,false)!=null}
 
 func _fighter_web_entry_report() -> void:
+    # Let the actual shared SubViewport finish layout before reading its frame.
+    await get_tree().process_frame
     await get_tree().process_frame
     var report: Dictionary=_fighter_entry_evidence()
     if not report.is_empty():
@@ -2212,6 +2216,20 @@ func _fighter_projected_bounds() -> Rect2:
             maximum.y=maxf(maximum.y,point.y)
             count+=1
     return Rect2(minimum,maximum-minimum) if count>0 else Rect2()
+
+func _fighter_framing_evidence() -> Dictionary:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or camera.size<=0.0 or preview.size.y<=0:
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    if aspect<=0.0:
+        return {}
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var bounds: Rect2=_fighter_projected_bounds()
+    return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
+        "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "focus":_fighter_review_focus,"zoom":_zoom}
 
 func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     # Horizontal/vertical safe areas reserve room for wing tips and tail.
