@@ -110,6 +110,7 @@ func _run()->void:
                         "V19 hull pigment is integrated on the original solid mesh")
                     check(bool(model.get_meta("tarvoka_a01_v31_ornamental_surface",false)),
                         "V31 decorative art surface is part of the original hull")
+                    check(bool(model.get_meta("tarvoka_a01_v36_underbody_art",false)),"V36 shared underside decorative finish")
                     check(mat.albedo_texture!=null and mat.roughness_texture!=null and
                         is_equal_approx(mat.roughness,1.0) and is_equal_approx(mat.metallic_specular,0.20),
                         "V31 opaque pigment and spatially varying matte finish")
@@ -125,6 +126,11 @@ func _run()->void:
                             absf(pigment_image.get_pixel(76,70).r-0.925)<0.009 and
                             absf(finish_image.get_pixel(5,5).r-0.91)<0.009 and
                             absf(finish_image.get_pixel(76,70).r-0.70)<0.009,"V31 authored pigment and roughness fields")
+                        check(absf(pigment_image.get_pixel(76,24).r-0.80)<0.009 and
+                            absf(pigment_image.get_pixel(76,15).r-0.62)<0.009 and
+                            absf(finish_image.get_pixel(76,24).r-0.80)<0.009 and
+                            absf(pigment_image.get_pixel(128,24).r-1.0)<0.009,
+                            "V36 distinct broad lower graphics, border and neutral gap")
                         for image in [pigment_image,finish_image]:
                             for y in range(0,128,7):
                                 for x in range(0,256,7):
@@ -204,6 +210,22 @@ func _run()->void:
                     if panel!=null and panel.mesh is ArrayMesh:
                         check(_closed(panel.mesh) and panel.position.is_equal_approx(Vector3.ZERO),
                             "V23 panel uses true hull coordinates and closed geometry")
+                        if panel_name=="A01_V2_SensorIdentificationPlate":
+                            var badge_faces:PackedVector3Array=panel.mesh.get_faces()
+                            check(badge_faces.size()==96,"V36 same 32-triangle closed decorative badge")
+                            var desired_y:float=V11._body_surface(-0.940,270.0).y-0.0165
+                            var center_found:bool=false
+                            for vertex in badge_faces:
+                                if absf(vertex.x)<0.0001 and absf(vertex.z+0.940)<0.0001 and absf(vertex.y-desired_y)<0.0001:
+                                    center_found=true
+                            check(center_found,"V36 bounded existing badge embossment")
+                            var badge_arrays:Array=panel.mesh.surface_get_arrays(0)
+                            var badge_uv:PackedVector2Array=badge_arrays[Mesh.ARRAY_TEX_UV]
+                            var badge_vertices:PackedVector3Array=badge_arrays[Mesh.ARRAY_VERTEX]
+                            check(not badge_uv.is_empty() and badge_uv.size()==badge_vertices.size(),"V36 printed artwork on closed badge")
+                            var badge_material:=panel.material_override as StandardMaterial3D
+                            check(badge_material!=null and badge_material.albedo_texture==shared_livery,
+                                "V36 badge shares existing faction artwork resource")
                 else:
                     check(panel==null,"V23 no extra hero panel in Android LOD8")
             var crest:=body.find_child(V11.CREST,false,false) as MeshInstance3D
@@ -292,7 +314,9 @@ func _run()->void:
         ["android-f7",Vector3(5,4,6),7,8],
         ["v31-close-side",Vector3(4,1.8,0.10),0,13,1.85],
         ["v31-close-crown",Vector3(0,8,-0.001),0,13,1.85],
-        ["v31-close-neutral",Vector3(4,-2,1),7,13,1.85]
+        ["v31-close-neutral",Vector3(4,-2,1),7,13,1.85],
+        ["v36-close-belly",Vector3(0,-8,-0.001),0,13,2.5],
+        ["v36-close-belly-android",Vector3(1.2,-7,0.4),7,8,2.5]
     ]
     var captures:int=0
     for shot in shots:
@@ -304,7 +328,7 @@ func _run()->void:
         camera.size=float(shot[4]) if shot.size()>4 else 4.5
         camera.position=shot[1]
         camera.look_at(Vector3(0,0.98,0),
-            Vector3.FORWARD if str(shot[0]) in ["superior","v31-close-crown"] else Vector3.UP)
+            Vector3.FORWARD if str(shot[0]) in ["superior","v31-close-crown","v36-close-belly"] else Vector3.UP)
         await process_frame
         await process_frame
         await process_frame
@@ -315,7 +339,7 @@ func _run()->void:
                 captures+=1
         vp.remove_child(model)
         model.free()
-    check(captures==9,"six full views plus three V31 native surface detail captures")
+    check(captures==11,"six full views plus five real native surface detail captures")
     check(visual_count==16,"all eight team paints in two visual LODs")
     check(Arsenal.profile("uav_recon")==profile,"recon combat, sight and economy unchanged")
     vp.queue_free()
