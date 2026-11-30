@@ -65,6 +65,16 @@ func _run() -> void:
         await process_frame
         quit(1)
         return
+    var evidence: Dictionary=studio.call("_fighter_entry_evidence")
+    check(evidence.get("role")=="fighter" and evidence.get("edition")=="3.5" and
+        bool(evidence.get("native_model")) and bool(evidence.get("same_selector")) and
+        bool(evidence.get("intakes")) and bool(evidence.get("wing_panels")),
+        "native WebGL evidence reports actual V3.5 geometry and shared selector")
+    check(int(evidence.get("lod",0))==13 and int(evidence.get("stage",-1))==0 and
+        int(evidence.get("factions",0))==8 and int(evidence.get("damage_states",0))==5 and
+        int(evidence.get("triangles",0))>=2000 and int(evidence.get("triangles",0))<2600 and
+        evidence.get("transparent_meshes",["missing"]).is_empty(),
+        "real initial preview detail, faction states and opaque geometry")
     var hit := _action_button(studio,"Reacción a impacto")
     var explosive := _action_button(studio,"Impacto explosivo")
     var attack := _action_button(studio,"Maniobra de ataque y destello")
