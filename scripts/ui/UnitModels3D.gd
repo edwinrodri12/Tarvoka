@@ -1037,6 +1037,74 @@ static func _fighter_loft(root: Node3D, label: String, stations: Array,
 static func _fighter_wing_top(x: float) -> float:
     return 0.80-(x-0.28)*0.12/1.64
 
+static func _fighter_wing_bottom(x: float) -> float:
+    return 0.65-(x-0.28)*0.01/1.64
+
+# Closed faceted control surface, aligned to the same physical hinge line.
+# No tactical movement or collision information lives in these joints.
+static func _fighter_wing_points(s: float, plan: Array) -> Array:
+    var vertices: Array = []
+    for upper in [false,true]:
+        for p in plan:
+            var point: Vector2=p
+            vertices.append(Vector3(s*point.x,
+                _fighter_wing_top(point.x) if upper else _fighter_wing_bottom(point.x),
+                point.y))
+    return vertices
+
+static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> void:
+    var s: float=float(side)
+    # Interpolate the leading and trailing planform edges at a shared z.
+    var hinge_z: float=0.78
+    var inner_x: float=lerpf(0.28,0.34,(hinge_z+0.79)/1.83)
+    var outer_x: float=lerpf(1.92,1.80,(hinge_z-0.55)/0.38)
+    var main_plan: Array=[Vector2(0.28,-0.79),Vector2(1.92,0.55),
+        Vector2(outer_x,hinge_z),Vector2(inner_x,hinge_z)]
+    var faces: Array=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]
+    _fighter_solid(root,"FighterV1_Ala%s"%side,
+        _fighter_wing_points(s,main_plan),faces,tint)
+    var joint:=Node3D.new()
+    joint.name="FighterFlap%s"%side
+    joint.position=Vector3(s*inner_x,
+        (_fighter_wing_top(inner_x)+_fighter_wing_bottom(inner_x))*0.5,hinge_z)
+    var axis_end:=Vector3(s*outer_x,
+        (_fighter_wing_top(outer_x)+_fighter_wing_bottom(outer_x))*0.5,hinge_z)
+    joint.set_meta("fighter_hinge_axis",(axis_end-joint.position).normalized())
+    root.add_child(joint)
+    var rear: Array=_fighter_wing_points(s,[Vector2(inner_x,hinge_z+0.008),
+        Vector2(outer_x-0.004,hinge_z+0.008),Vector2(1.80,0.93),Vector2(0.34,1.04)])
+    for i in range(rear.size()):
+        var v: Vector3=rear[i]
+        rear[i]=v-joint.position
+    _fighter_solid(joint,"FighterV3_FlapSkin",rear,faces,tint.darkened(0.08))
+    # The tiny closed hinge body bridges the deliberate seam at neutral.
+    var hinge_points: Array=[]
+    for v in _fighter_wing_points(s,[Vector2(inner_x+0.025,hinge_z-0.008),
+            Vector2(outer_x-0.025,hinge_z-0.008),Vector2(outer_x-0.025,hinge_z+0.010),
+            Vector2(inner_x+0.025,hinge_z+0.010)]):
+        var point: Vector3=v
+        point.y=lerpf(point.y,joint.position.y,0.75)
+        hinge_points.append(point)
+    _fighter_solid(root,"FighterHinge%s"%side,hinge_points,faces,tint.darkened(0.18))
+
+# Closed annular decorative nozzle: real circular opening, not a black sticker.
+static func _fighter_annulus(root: Node3D,label: String,center: Vector3,
+        radius: float,inner: float,depth: float,sides: int,tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    var faces: Array=[]
+    for ring in [[radius,-depth*0.5],[radius,depth*0.5],
+            [inner,-depth*0.5],[inner,depth*0.5]]:
+        for j in range(sides):
+            var angle: float=TAU*float(j)/float(sides)
+            points.append(center+Vector3(cos(angle)*float(ring[0]),sin(angle)*float(ring[0]),float(ring[1])))
+    for j in range(sides):
+        var k: int=(j+1)%sides
+        faces.append([j,sides+j,sides+k,k])
+        faces.append([2*sides+j,2*sides+k,3*sides+k,3*sides+j])
+        faces.append([j,k,2*sides+k,2*sides+j])
+        faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
+    return _hull(root,label,points,faces,tint)
+
 static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
     var root := Node3D.new()
     root.name = "FighterAirframe"
@@ -1059,13 +1127,7 @@ static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
     glass_mat.metallic = 0.35
     for side in [-1,1]:
         var s: float = float(side)
-        var wing: Array = [
-            Vector3(s*0.28,0.65,-0.79),Vector3(s*1.92,0.64,0.55),
-            Vector3(s*1.80,0.64,0.93),Vector3(s*0.34,0.65,1.04),
-            Vector3(s*0.28,_fighter_wing_top(0.28),-0.79),Vector3(s*1.92,_fighter_wing_top(1.92),0.55),
-            Vector3(s*1.80,_fighter_wing_top(1.80),0.93),Vector3(s*0.34,_fighter_wing_top(0.34),1.04)]
-        _fighter_solid(root,"FighterV1_Ala%s"%side,wing,
-            [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],skin)
+        _fighter_control_surface(root,side,skin)
         var fin: Array = [
             Vector3(s*0.27,0.66,0.85),Vector3(s*0.25,0.66,1.73),
             Vector3(s*0.52,1.51,1.51),Vector3(s*0.49,1.51,1.19),
@@ -1077,15 +1139,26 @@ static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
         var panel: Array = []
         for offset in [-0.008,0.008]:
             for p in [Vector2(1.24,0.52),Vector2(1.55,0.52),
-                    Vector2(1.55,0.79),Vector2(1.24,0.79)]:
+                    Vector2(1.55,0.70),Vector2(1.24,0.70)]:
                 panel.append(Vector3(s*p.x,_fighter_wing_top(p.x)+float(offset),p.y))
         _fighter_solid(root,"FaccionFighterFranja%s"%side,panel,
             [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],
             faction_paint_color(faction))
-        _cylinder(root,"FighterV1_Tobera%s"%side,Vector3(s*0.16,0.67,1.85),
-            0.125,0.30,METAL,Vector3(90,0,0),sides)
-        _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.16,0.67,2.01),
-            0.094,0.035,BLACK,Vector3(90,0,0),sides)
+        # Twin closed side volumes merge into the central fuselage; low
+        # contrast inset dark openings keep a recognizable aircraft silhouette.
+        var nacelle:=_fighter_loft(root,"FighterV3_Nacela%s"%side,[
+            [-0.82,0.035,0.66,0.045],[-0.46,0.17,0.65,0.14],
+            [0.15,0.23,0.64,0.18],[0.98,0.23,0.64,0.17],
+            [1.53,0.18,0.64,0.14],[1.86,0.145,0.64,0.13]],sides,skin.darkened(0.05))
+        nacelle.position.x=s*0.24
+        var inlet:=_fighter_loft(root,"FighterV3_Entrada%s"%side,[
+            [-0.55,0.10,0.65,0.075],[-0.48,0.14,0.65,0.105],
+            [-0.36,0.14,0.65,0.105]],sides,edge)
+        inlet.position.x=s*0.29
+        _fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
+            0.145,0.105,0.15,sides,METAL)
+        _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.24,0.64,1.84),
+            0.104,0.024,BLACK,Vector3(90,0,0),sides)
         if hero:
             _box(root,"FighterV1_PanelServicio%s"%side,Vector3(s*0.10,0.935,0.51),
                 Vector3(0.12,0.025,0.26),edge)
@@ -1093,7 +1166,7 @@ static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
                 Vector3(0.08,0.055,0.13),Color("#a34c42") if side<0 else Color("#46956c"))
     # Fixed preallocated visuals; only the child rig moves, not the tactical root.
     _fighter_damage_setup(root,hero)
-    model.set_meta("fighter_art_revision","V2 candidate")
+    model.set_meta("fighter_art_revision","V3 candidate")
     model.set_meta("fighter_damage_stage",0)
     apply_faction_palette(model,faction)
     set_fighter_damage(model,0)
@@ -1158,6 +1231,8 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterDamageSmoke",stage>=2)
     _fighter_visible(rig,"FighterDamageFlame",stage>=3)
     _fighter_visible(rig,"FighterV1_Ala1",stage<4)
+    _fighter_visible(rig,"FighterFlap1",stage<4)
+    _fighter_visible(rig,"FighterHinge1",stage<4)
     _fighter_visible(rig,"FaccionFighterFranja1",stage<4)
     _fighter_visible(rig,"FighterV1_Luz1",stage<4)
     _fighter_visible(rig,"FighterWreckWing",stage==4)
@@ -1181,6 +1256,17 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
     var wave: float = sin(PI*t)
     rig.position = Vector3.ZERO
     rig.rotation_degrees = Vector3.ZERO
+    for side in [-1,1]:
+        var flap:=rig.get_node_or_null("FighterFlap%s"%side) as Node3D
+        if flap!=null:
+            var axis: Vector3=flap.get_meta("fighter_hinge_axis",Vector3.RIGHT)
+            var angle: float=0.0
+            if fighter_damage_stage(model)<4:
+                if kind in ["move","hover"]:
+                    angle=12.0*sin(TAU*t)
+                elif kind in ["aim","attack"]:
+                    angle=9.0*wave*float(side)
+            flap.basis=Basis(axis,deg_to_rad(angle))
     _fighter_visible(rig,"FighterImpactFlash",false)
     if fighter_damage_stage(model)==4:
         var fall: float = t if kind in ["destroy","sink"] else 1.0
