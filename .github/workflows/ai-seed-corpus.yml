@@ -5,6 +5,8 @@ on:
       - 'tests/test_ai_seed_corpus.gd'
       - 'tests/test_core_ai_relay_urgency_league.gd'
       - '.github/workflows/ai-seed-corpus.yml'
+      - 'tools/aggregate_ai_seed_corpus.py'
+      - 'tools/test_aggregate_ai_seed_corpus.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,3 +48,27 @@ jobs:
         with:
           name: seed-corpus-${{ matrix.template }}-${{ matrix.size }}
           path: /tmp/seed-corpus
+
+  summary:
+    needs: corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Validate aggregation contract
+        run: python3 tools/test_aggregate_ai_seed_corpus.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: seed-corpus-*
+          path: /tmp/seed-corpus-artifacts
+      - name: Verify all 96 actual game records and publish summary
+        run: |
+          set -euo pipefail
+          python3 tools/aggregate_ai_seed_corpus.py /tmp/seed-corpus-artifacts --commit "$(git rev-parse HEAD)" --output /tmp/seed-corpus-summary
+          cat /tmp/seed-corpus-summary/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seed-corpus-summary
+          path: /tmp/seed-corpus-summary
