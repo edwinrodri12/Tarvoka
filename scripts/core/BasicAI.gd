@@ -759,6 +759,10 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
     var best_score := -999999
+    # Reachability is identical for every relay in this immutable decision.
+    # Cache by unique unit ID only for this call; never across state changes.
+    var enemy_reach: Dictionary = {}
+    var friendly_reach: Dictionary = {}
     for relay in knowledge["control"]["nodes"]:
         if int(relay.get("owner", -1)) != faction:
             continue
@@ -771,9 +775,12 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
                 continue
             # Assume a visible hostile platform can use its public movement
             # allowance, not its private remaining fuel. No new action is made.
-            var threat: Dictionary = enemy.duplicate(true)
-            threat.erase("fuel")
-            var approach: Dictionary = _reachable_for(knowledge, threat)
+            var enemy_id: String = str(enemy["id"])
+            if not enemy_reach.has(enemy_id):
+                var threat: Dictionary = enemy.duplicate(true)
+                threat.erase("fuel")
+                enemy_reach[enemy_id] = _reachable_for(knowledge,threat)
+            var approach: Dictionary = enemy_reach[enemy_id]
             if approach.has(cell):
                 threatened = true
                 break
@@ -790,8 +797,10 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
                     break
             if guard_needed_elsewhere:
                 continue
-            var own_blockers: Array[Vector2i] = _blocked_for(knowledge, ally)
-            var reachable: Dictionary = _reachable_for(knowledge, ally)
+            var ally_id: String = str(ally["id"])
+            if not friendly_reach.has(ally_id):
+                friendly_reach[ally_id] = _reachable_for(knowledge,ally)
+            var reachable: Dictionary = friendly_reach[ally_id]
             if not reachable.has(cell) or cell == ally["pos"]:
                 continue
             var score: int = 10000 - int(reachable[cell]) * 100 + int(ally.get("hp", 0))
