@@ -2,6 +2,9 @@ extends SceneTree
 
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const OUT = "res://build/qa/a07-v3"
 var failures: int = 0
 var captures: int = 0
@@ -71,7 +74,68 @@ func _render(vp: SubViewport, filename: String) -> void:
     else:
         check(false,"save render "+filename)
 
+func _visible_triangles(model: Node3D) -> int:
+    var triangles: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh!=null and part.visible:
+            triangles+=int(part.mesh.get_faces().size()/3.0)
+    return triangles
+
+func _check_live_battle() -> void:
+    var parent:=Node3D.new()
+    var state: Dictionary={"units":[]}
+    state[Identity.STATE_FIELD]={"0":"dominio_turquesa","1":"orden_onix"}
+    var cells: Dictionary={}
+    for i in range(12):
+        var cell:=Vector2i(i,0)
+        var unit: Dictionary=Roles.make_unit("A07-%d"%i,0,cell,"fighter")
+        if i==10:
+            unit["hp"]=2
+        state["units"].append(unit)
+        cells[cell]={"kind":"plain","seen":true,"visible":true}
+    # A ground unit may coexist on the same cell without changing air altitude.
+    state["units"].append(Roles.make_unit("A07-ground",0,Vector2i.ZERO,"line"))
+    var hidden_cell:=Vector2i(12,0)
+    state["units"].append(Roles.make_unit("A07-hidden",1,hidden_cell,"fighter"))
+    cells[hidden_cell]={"kind":"plain","seen":true,"visible":false}
+    var dead_cell:=Vector2i(13,0)
+    var dead: Dictionary=Roles.make_unit("A07-dead",0,dead_cell,"fighter")
+    dead["hp"]=0
+    state["units"].append(dead)
+    cells[dead_cell]={"kind":"plain","seen":true,"visible":true}
+    var original: Dictionary=state.duplicate(true)
+    var stats: Dictionary=Terrain._make_units(parent,state,cells,"A07-0",0)
+    check(int(stats.get("fighter_visible",0))==12 and int(stats.get("fighter_lod8",0))==8,
+        "all visible fighters use native geometry with exactly eight LOD8 slots")
+    check(int(stats.get("hidden_enemies",0))==1,"hidden air enemy excluded")
+    check(not parent.has_node("Unidad3D_A07-hidden") and not parent.has_node("Unidad3D_A07-dead"),
+        "hidden and destroyed units never instantiated")
+    var hero:=parent.get_node_or_null("Unidad3D_A07-0") as Node3D
+    var fleet:=parent.get_node_or_null("Unidad3D_A07-10") as Node3D
+    var ground:=parent.get_node_or_null("Unidad3D_A07-ground") as Node3D
+    check(hero!=null and fleet!=null and ground!=null,"real air and ground geometry")
+    if hero!=null and fleet!=null and ground!=null:
+        check(int(hero.get_meta("fighter_art_lod",0))==8 and int(fleet.get_meta("fighter_art_lod",0))==6,
+            "real factory LOD8/6 mapping")
+        check(Models.fighter_damage_stage(fleet)==3,"HP2 maps to D3, not destroyed")
+        Models.set_fighter_damage(fleet,0)
+        check(_visible_triangles(fleet)<_visible_triangles(hero),"fleet lower geometry at equal D0")
+        Models.set_fighter_damage(fleet,3)
+        check(int(hero.get_meta("tarvoka_fighter_visual_faction",-1))==6 and
+            int(hero.get_meta("faction",-1))==0,"selected art faction distinct from logical side")
+        check(bool(hero.get_meta("selected",false)) and str(hero.get_meta("visual_layer",""))=="air",
+            "selection and air layer preserved")
+        check(hero.scale.is_equal_approx(Vector3.ONE*0.50) and
+            hero.position.y>ground.position.y+1.5,"fits grid and remains above ground layer")
+        check(hero.position.is_equal_approx(Terrain.world_at(Vector2i.ZERO)+
+            Vector3(0,Terrain.height_at(cells,Vector2i.ZERO)+2.45,0)),"existing altitude contract")
+        print("A07 tactical triangle count: LOD8=",_visible_triangles(hero)," LOD6 D3=",_visible_triangles(fleet))
+    check(state==original,"read-only tactical state")
+    parent.free()
+
 func _run() -> void:
+    _check_live_battle()
     check(Arsenal.code("fighter")=="A07" and Arsenal.code("uav_recon")=="A01",
         "existing tactical identities remain distinct")
     var profile: Dictionary=Arsenal.profile("fighter")
