@@ -21,6 +21,8 @@ func _run() -> void:
     var successful := 0
     var candidate_reduction := 0
     for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var baseline_us: Array[int] = []
+        var optimized_us: Array[int] = []
         var terrain: Array = []
         for y in range(dims.y):
             var row: Array = []
@@ -56,18 +58,45 @@ func _run() -> void:
                             occupied.append(unit["pos"])
                             if int(unit["faction"]) == side:
                                 friends.append(unit)
-                                if Turns.can_move(unit,side) and Logistics.can_fire(unit):
-                                    candidate_reduction += dims.x*dims.y - AI._reachable_for(knowledge,unit).size()
                             else:
                                 enemies.append(unit)
-                        var expected: Dictionary = reference_finish(state,knowledge,friends,enemies,occupied)
-                        var actual: Dictionary = AI._advance_finishing_hit(state,knowledge,friends,enemies,occupied)
+                        var visible: Dictionary = Visibility.visible_cells(state,side) if fog else {}
+                        for ally in friends:
+                            if not Turns.can_move(ally,side) or not Logistics.can_fire(ally):
+                                continue
+                            var eligible := 0
+                            for cell in AI._reachable_for(knowledge,ally):
+                                if cell != ally["pos"] and (not fog or visible.has(cell)):
+                                    eligible += 1
+                            candidate_reduction += (dims.x*dims.y-eligible)*enemies.size()
+                        var expected: Dictionary
+                        var actual: Dictionary
+                        var started: int = Time.get_ticks_usec()
+                        if comparisons % 2 == 0:
+                            expected = reference_finish(state,knowledge,friends,enemies,occupied)
+                            baseline_us.append(Time.get_ticks_usec()-started)
+                            started = Time.get_ticks_usec()
+                            actual = AI._advance_finishing_hit(state,knowledge,friends,enemies,occupied)
+                            optimized_us.append(Time.get_ticks_usec()-started)
+                        else:
+                            actual = AI._advance_finishing_hit(state,knowledge,friends,enemies,occupied)
+                            optimized_us.append(Time.get_ticks_usec()-started)
+                            started = Time.get_ticks_usec()
+                            expected = reference_finish(state,knowledge,friends,enemies,occupied)
+                            baseline_us.append(Time.get_ticks_usec()-started)
                         assert(actual == expected,"Finishing-hit selection differs from frozen reference")
                         assert(state == snapshot)
                         if actual.get("valid",false):
                             successful += 1
                             assert(Session.move(state,actual["unit_id"],actual["destination"])["state"] == actual["state"])
                         comparisons += 1
+        assert(baseline_us.size() == 48 and optimized_us.size() == 48)
+        baseline_us.sort()
+        optimized_us.sort()
+        print("P010_FINISHING_AB " + JSON.stringify({"map":"%dx%d" % [dims.x,dims.y],
+            "samples":48,"baseline_median_us":(baseline_us[23]+baseline_us[24])/2.0,
+            "optimized_median_us":(optimized_us[23]+optimized_us[24])/2.0,
+            "baseline_p95_us":baseline_us[45],"optimized_p95_us":optimized_us[45]}))
     assert(comparisons == 144 and successful > 0 and successful < comparisons)
     assert(candidate_reduction > 0)
     print("PASS P0-10 finishing setup parity: %d exact comparisons, %d valid moves, %d full-grid candidate slots avoided" % [comparisons,successful,candidate_reduction])
