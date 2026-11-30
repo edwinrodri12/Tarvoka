@@ -1292,6 +1292,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_fx_revision","3.1")
     model.set_meta("fighter_surface_revision","3.2")
     model.set_meta("fighter_damage_readability_revision","3.2")
+    model.set_meta("fighter_effect_finish_revision","3.4")
     # Save instance material colors; do not darken faction markings.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
             "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
@@ -1330,7 +1331,22 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         [-0.50,0.14,0.0,0.14],[-0.32,0.25,0.015,0.27],
         [-0.12,0.39,-0.015,0.32],[0.08,0.46,0.04,0.42],
         [0.30,0.38,0.10,0.36],[0.50,0.13,0.16,0.15]],fx_sides,Color("#505458"))
+    _fighter_pbr(smoke,0.0,0.95)
     smoke.visible = false
+    # At LOD8/13, split the previous single smoke blob into two overlapping
+    # rising lobes. Reuse the sealed mesh; only the transform/material differs.
+    if art_level>=8:
+        var lobe:=MeshInstance3D.new()
+        lobe.name="FighterSmokeLobe"
+        lobe.mesh=smoke.mesh
+        lobe.material_override=_material(Color("#62666a"),0.0)
+        _fighter_pbr(lobe,0.0,0.96)
+        root.add_child(lobe)
+        lobe.position=Vector3(0.76,1.70,0.79)
+        lobe.rotation_degrees=Vector3(-79,0,-16)
+        lobe.scale=Vector3(0.47,0.47,0.58)
+        lobe.set_meta("fighter_fx_rest",lobe.transform)
+        lobe.visible=false
     var flame := _fighter_effect_volume(root,"FighterDamageFlame",Vector3(0.62,1.02,0.48),
         Vector3(0.34,0.35,0.58),[
         [-0.50,0.21,0.0,0.20],[-0.30,0.46,0.0,0.43],
@@ -1341,6 +1357,24 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     glow.emission = Color("#f06e20")
     glow.emission_energy_multiplier=1.2
     flame.visible = false
+    if art_level>=8:
+        # The smaller brighter tongue protrudes from the outer shape rather
+        # than being completely enclosed/occluded like the former D3 flame.
+        var core:=MeshInstance3D.new()
+        core.name="FighterFlameTongue"
+        core.mesh=flame.mesh
+        core.material_override=_material(Color("#ffc16b"),0.0)
+        var core_mat:=core.material_override as StandardMaterial3D
+        core_mat.roughness=0.88
+        core_mat.emission_enabled=true
+        core_mat.emission=Color("#ffac44")
+        core_mat.emission_energy_multiplier=0.9
+        root.add_child(core)
+        core.position=Vector3(0.73,0.99,0.40)
+        core.rotation_degrees=Vector3(-105,0,10)
+        core.scale=Vector3(0.18,0.18,0.43)
+        core.set_meta("fighter_fx_rest",core.transform)
+        core.visible=false
     var impact := _sphere(root,"FighterImpactFlash",Vector3(0.0,0.98,0.18),
         Vector3(0.28,0.28,0.28),Color("#f4c56a"))
     var flash_mat: StandardMaterial3D = impact.material_override as StandardMaterial3D
@@ -1365,15 +1399,14 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     var wreck := _fighter_solid(root,"FighterWreckWing",stump,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#41474c"))
     wreck.visible = false
-    if hero:
-        var debris := _fighter_solid(root,"FighterWreckDebris",[
-            Vector3(-0.22,-0.035,-0.12),Vector3(0.22,-0.035,0.01),
-            Vector3(0.13,-0.035,0.13),Vector3(-0.16,-0.035,0.08),
-            Vector3(-0.22,0.035,-0.12),Vector3(0.22,0.035,0.01),
-            Vector3(0.13,0.035,0.13),Vector3(-0.16,0.035,0.08)],
-            [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#454b51"))
-        debris.position=Vector3(1.02,0.69,0.56)
-        debris.visible = false
+    var debris := _fighter_solid(root,"FighterWreckDebris",[
+        Vector3(-0.22,-0.035,-0.12),Vector3(0.22,-0.035,0.01),
+        Vector3(0.13,-0.035,0.13),Vector3(-0.16,-0.035,0.08),
+        Vector3(-0.22,0.035,-0.12),Vector3(0.22,0.035,0.01),
+        Vector3(0.13,0.035,0.13),Vector3(-0.16,0.035,0.08)],
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#454b51"))
+    debris.position=Vector3(1.02,0.69,0.56)
+    debris.visible = false
 
 static func fighter_damage_stage(model: Node3D) -> int:
     return int(model.get_meta("fighter_damage_stage",0)) if is_instance_valid(model) else 0
@@ -1405,6 +1438,12 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterDamageScorch",stage>=2)
     _fighter_visible(rig,"FighterDamageSmoke",stage>=2)
     _fighter_visible(rig,"FighterDamageFlame",stage>=3)
+    _fighter_visible(rig,"FighterSmokeLobe",stage>=2)
+    _fighter_visible(rig,"FighterFlameTongue",stage>=3)
+    for name_ in ["FighterSmokeLobe","FighterFlameTongue"]:
+        var fx:=rig.get_node_or_null(name_) as Node3D
+        if fx!=null:
+            fx.transform=fx.get_meta("fighter_fx_rest",fx.transform)
     _fighter_visible(rig,"FighterV1_Ala1",stage<4)
     _fighter_visible(rig,"FighterFlap1",stage<4)
     _fighter_visible(rig,"FighterHinge1",stage<4)
@@ -1494,6 +1533,16 @@ static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
     if fire!=null and fire.visible:
         fire.scale = Vector3(0.34,0.35,0.58)*(1.0+0.12*sin(seconds*9.0))
         fire.rotation_degrees.z=7.0*sin(seconds*7.0)
+    var lobe:=rig.get_node_or_null("FighterSmokeLobe") as Node3D
+    if lobe!=null and lobe.visible:
+        lobe.transform=lobe.get_meta("fighter_fx_rest",lobe.transform)
+        lobe.position+=Vector3(0.04*sin(seconds*2.4),0.035*sin(seconds*3.1),0.035*cos(seconds*2.0))
+        lobe.scale*=1.0+0.10*sin(seconds*2.7+1.1)
+    var core:=rig.get_node_or_null("FighterFlameTongue") as Node3D
+    if core!=null and core.visible:
+        core.transform=core.get_meta("fighter_fx_rest",core.transform)
+        core.scale*=1.0+0.14*sin(seconds*11.0+0.9)
+        core.rotation_degrees.z+=9.0*sin(seconds*8.0)
     return true
 
 # V1 naval silhouette: joined closed transverse stations, with a separate
