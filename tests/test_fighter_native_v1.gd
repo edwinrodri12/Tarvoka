@@ -2,7 +2,7 @@ extends SceneTree
 
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
-const OUT = "res://build/qa/a07-v2"
+const OUT = "res://build/qa/a07-v3"
 var failures: int = 0
 var captures: int = 0
 
@@ -118,7 +118,7 @@ func _run() -> void:
                 continue
             if render:
                 vp.add_child(model)
-            check(model.get_meta("fighter_art_revision","")=="V2 candidate","native candidate selected")
+            check(model.get_meta("fighter_art_revision","")=="V3 candidate","native candidate selected")
             var rig := model.get_node_or_null("FighterAirframe") as Node3D
             check(rig!=null,"independent visual rig")
             if rig==null:
@@ -151,7 +151,21 @@ func _run() -> void:
             check(triangles>0 and triangles<4000 and visible_triangles<2600,"bounded visible and allocated triangles")
             counts.append(visible_triangles)
             var wing: Node3D=rig.get_node("FighterV1_Ala1") as Node3D
+            var flap: Node3D=rig.get_node("FighterFlap1") as Node3D
+            var opposite: Node3D=rig.get_node("FighterFlap-1") as Node3D
+            check(flap!=null and opposite!=null,"two real hinged control surfaces")
+            for side in [-1,1]:
+                var nozzle:=rig.get_node_or_null("FighterV1_Tobera%s"%side) as MeshInstance3D
+                check(nozzle!=null and nozzle.mesh is ArrayMesh,"closed annular engine geometry")
+                if nozzle!=null and nozzle.mesh!=null:
+                    var vertices: PackedVector3Array=nozzle.mesh.get_faces()
+                    for i in range(0,vertices.size(),3):
+                        var centroid: Vector3=(vertices[i]+vertices[i+1]+vertices[i+2])/3.0
+                        var radial: Vector2=Vector2(centroid.x-float(side)*0.24,centroid.y-0.64)
+                        check(radial.length()>0.09,"annular nozzle does not cap the opening")
             check(Models.pose_model("fighter",model,"move",0.3),"flight pose")
+            check(flap!=null and opposite!=null and not flap.basis.is_equal_approx(Basis.IDENTITY) and
+                not opposite.basis.is_equal_approx(Basis.IDENTITY),"both physical flaps articulate")
             check(not rig.rotation_degrees.is_zero_approx() and model.transform.is_equal_approx(base_transform),
                 "pose affects child rig, never tactical root")
             check(Models.pose_model("fighter",model,"hit",0.2) and
@@ -159,6 +173,7 @@ func _run() -> void:
             Models.restore_model_pose("fighter",model)
             check(rig.position.is_zero_approx() and rig.rotation_degrees.is_zero_approx() and
                 not _visible(rig,"FighterImpactFlash"),"stop restores flight pose and flash")
+            check(flap!=null and flap.basis.is_equal_approx(Basis.IDENTITY),"flap resets exactly")
             if render:
                 await _render(vp,"a07-f%d-lod%d"%[faction,lod])
                 if faction==0 and lod==13:
@@ -181,6 +196,7 @@ func _run() -> void:
                 check(_visible(rig,"FighterDamageSmoke")== (stage>=2),"smoke D%d"%stage)
                 check(_visible(rig,"FighterDamageFlame")== (stage>=3),"fire D%d"%stage)
                 check(_visible(rig,"FighterV1_Ala1")== (stage<4),"intact wing D%d"%stage)
+                check(_visible(rig,"FighterFlap1")== (stage<4) and _visible(rig,"FighterHinge1")== (stage<4),"fractured wing joint D%d"%stage)
                 check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
                 check(Models.animate_fighter_damage(model,0.3),"damage animation")
                 if render and faction==0 and lod==13:
@@ -190,7 +206,8 @@ func _run() -> void:
             check(Models.fighter_damage_stage(model)==4 and rig.rotation_degrees.z>20.0,
                 "Stop settles wreck without repairing")
             check(Models.set_fighter_damage(model,0) and rig.get_node("FighterV1_Ala1")==wing and
-                wing.visible and not _visible(rig,"FighterWreckWing") and rig.position.is_zero_approx(),
+                wing.visible and flap!=null and rig.get_node("FighterFlap1")==flap and flap.visible and
+                not _visible(rig,"FighterWreckWing") and rig.position.is_zero_approx(),
                 "exact D0 restoration of original wing instance")
             check(model.transform.is_equal_approx(base_transform),"damage never modifies tactical root")
             check(not Models.set_fighter_damage(model,-1) and not Models.set_fighter_damage(model,5),
@@ -212,5 +229,5 @@ func _run() -> void:
         vp.queue_free()
         await process_frame
     if failures==0:
-        print("PASS A07 fighter V2 native geometry and reversible damage")
+        print("PASS A07 fighter V3 native geometry and reversible damage")
     quit(0 if failures==0 else 1)
