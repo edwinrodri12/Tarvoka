@@ -86,3 +86,7 @@ CI 46367330721 / 141675956769 aprobada: 27 variantes, 32 PNG, 135 estados exacto
 ### Reparación de dependencia del empaquetador unificado
 
 Studio V1.11 46367330587, job 141675956994 falló en exportación por `Preload file res://scripts/ui/PatrolBattleActionsV1.gd does not exist` en el proyecto compuesto del visor, aunque la partida nativa pasó. Causa: se superpone BattleTerrain3D.gd al proyecto histórico del visor mediante lista de archivos; faltaba su nueva dependencia M01. Copia condicional del mismo checkout exacto `hq-android-v15` cuando BattleTerrain3D la requiere, verificación `cmp` y comprobación antes de exportar; añade ruta al disparador. Respeta snapshots anteriores y no altera escenas/piezas de otras unidades. Requiere nueva CI compartida, no se publica V1.11 hasta verificarla. V1.10 main continúa en publicación 46367806047.
+
+### Reparación de la comprobación tardía del exportador
+
+Studio 46368693658 job 141680256730: copia del nuevo archivo aprobada (`PASS M01 shared Studio dependency matches source`), luego paso Select native 3D scene falló con salida 2; la segunda comparación usaba `hq-android-v15` eliminado previamente. Se registra SHA256 del archivo exacto tras `cmp` inicial y se verifica después de eliminar la fuente temporal y antes de generar manifiesto. Conserva los controles de integridad y soporta snapshots sin controlador M01. No altera modelo ni reglas. Pendiente nueva ejecución Studio.

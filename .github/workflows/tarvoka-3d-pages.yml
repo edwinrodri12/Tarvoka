@@ -355,6 +355,7 @@ jobs:
             test -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd
             cp hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
             cmp -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+            sha256sum scripts/ui/PatrolBattleActionsV1.gd > /tmp/tarvoka-patrol-actions.sha256
             echo 'PASS M01 shared Studio dependency matches source'
           fi
           # The pinned HQ 3D release scene predates the Workshop battle
@@ -1225,7 +1226,8 @@ jobs:
           test -s scripts/ui/BattleTerrain3D.gd
           if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
             test -s scripts/ui/PatrolBattleActionsV1.gd
-            cmp -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+            test -s /tmp/tarvoka-patrol-actions.sha256
+            sha256sum -c /tmp/tarvoka-patrol-actions.sha256
           fi
           test -s scripts/ui/TerrainVisualMapBridge3D.gd
           test -s scripts/ui/WinterBattleBiome.gd
@@ -2812,6 +2814,9 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c /tmp/tarvoka-engineer-source.sha256
+          if test -s /tmp/tarvoka-patrol-actions.sha256; then
+            sha256sum -c /tmp/tarvoka-patrol-actions.sha256
+          fi
           grep -Fq 'InfantryEngineerV17.apply' scripts/ui/UnitModels3D.gd
           source_sha="$(cat /tmp/tarvoka-studio-source-sha)"
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
