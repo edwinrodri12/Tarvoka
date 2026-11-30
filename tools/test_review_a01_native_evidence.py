@@ -57,6 +57,36 @@ class ReviewTests(unittest.TestCase):
         fixture(self.b, tweak=lambda d: d['states'][0]['geometry'].update(triangles=2825))
         self.assertFalse(compare(self.a, self.b)['passed'])
 
+    def test_exact_hero_only_delta(self):
+        def relief(data):
+            for row in data['states']:
+                if row['lod'] == 13:
+                    row['geometry']['triangles'] += 80
+        fixture(self.b, tweak=relief)
+        self.assertFalse(compare(self.a, self.b)['passed'])
+        report = compare(self.a, self.b, hero_triangle_delta=80)
+        self.assertTrue(report['passed'])
+        self.assertEqual(report['equal_resource_states'], 40)
+        self.assertEqual(report['expected_resource_states'], 80)
+        self.assertFalse(compare(self.a, self.b, hero_triangle_delta=79)['passed'])
+
+    def test_hero_allowance_rejects_other_changes(self):
+        def relief(data):
+            for row in data['states']:
+                if row['lod'] == 13:
+                    row['geometry']['triangles'] += 80
+            data['states'][0]['geometry']['triangles'] += 1
+            data['states'][-1]['geometry']['materials'] += 1
+        fixture(self.b, tweak=relief)
+        report = compare(self.a, self.b, hero_triangle_delta=80)
+        self.assertFalse(report['passed'])
+        self.assertEqual(len(report['resource_mismatches']), 2)
+
+    def test_negative_delta_rejected(self):
+        fixture(self.b)
+        with self.assertRaises(ValueError):
+            compare(self.a, self.b, hero_triangle_delta=-1)
+
     def test_duplicate_state_rejected(self):
         fixture(self.b, tweak=lambda d: d['states'].append(d['states'][0]))
         with self.assertRaises(ValueError):
