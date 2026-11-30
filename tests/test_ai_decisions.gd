@@ -171,6 +171,127 @@ func _initialize() -> void:
             assert(strike["state"]["units"][0]["hp"] == 0)
             assert(mission == frozen)
 
+    # A legal strike may deal zero damage due to elevation, or because a
+    # customized expendable platform has zero attack. The AI must not waste
+    # its action (or the one-use unit) when another useful order is available.
+    for side in [0,1]:
+        for fog in [false,true]:
+            for expendable in [false,true]:
+                var forward := Vector2i.RIGHT if side == 0 else Vector2i.LEFT
+                var origin := Vector2i(3,3) if side == 0 else Vector2i(6,3)
+                var target: Vector2i = origin+forward
+                var support: Vector2i = origin-forward*2
+                var battlefield: Array = terrain.duplicate(true)
+                battlefield[target.y][target.x] = "mountain"
+                var attacker: Dictionary = {"id":"A","faction":side,"hp":10,"pos":origin,
+                    "move_points":1,"attack":1,"defense":0,"cover":0,"vision":3,"acted":false}
+                if expendable:
+                    attacker = Roles.make_unit("A",side,origin,"fpv")
+                    attacker["attack"] = 0
+                var army: Array = [attacker,
+                    {"id":"B","faction":side,"hp":10,"pos":support,"move_points":1,"attack":5,
+                        "defense":0,"cover":0,"vision":3,"acted":false},
+                    {"id":"X","faction":1-side,"hp":10,"pos":target,"move_points":1,"attack":0,
+                        "defense":0,"cover":0,"vision":3,"acted":false}]
+                var mission: Dictionary = Session.start(army,battlefield,side,fog)
+                var frozen: Dictionary = mission.duplicate(true)
+                var useless: Dictionary = Session.attack(mission,"A","X")
+                assert(useless.get("valid",false) and int(useless["damage"]) == 0)
+                if expendable:
+                    assert(int(useless["state"]["units"][0]["hp"]) == 0)
+                var useful: Dictionary = AI.step(mission)
+                assert(useful.get("valid",false) and useful["action"] == "move")
+                assert(useful["unit_id"] == "B")
+                assert(useful["state"] == Session.move(mission,"B",useful["destination"])["state"])
+                assert(int(useful["state"]["units"][0]["hp"]) == int(frozen["units"][0]["hp"]))
+                assert(mission == frozen)
+
+                # A real strike remains preferred over this support move.
+                army[0]["attack"] = 3
+                var armed: Dictionary = Session.start(army,battlefield,side,fog)
+                var strike: Dictionary = AI.step(armed)
+                assert(strike.get("valid",false) and strike["action"] == "attack")
+                assert(strike["attacker_id"] == "A" and strike["defender_id"] == "X")
+                assert(int(strike["damage"]) > 0)
+                assert(strike["state"] == Session.attack(armed,"A","X")["state"])
+
+    # Relay ownership is awarded at end-turn, not on movement. A ground
+    # unit already on a neutral or hostile node must not abandon it for
+    # another objective; already-owned nodes remain available to maneuver.
+    for side in [0,1]:
+        for fog in [false,true]:
+            var node := Vector2i(4,2) if side == 0 else Vector2i(5,5)
+            var other := Vector2i(5,5) if side == 0 else Vector2i(4,2)
+            var far := Vector2i(9,7) if side == 0 else Vector2i(0,0)
+            var army: Array = [
+                {"id":"A","faction":side,"hp":10,"pos":node,"move_points":4,"attack":5,
+                    "defense":0,"cover":0,"vision":5,"acted":false},
+                {"id":"X","faction":1-side,"hp":10,"pos":far,"move_points":1,"attack":1,
+                    "defense":0,"cover":0,"vision":3,"acted":false}]
+            for owner in [-1,1-side,side]:
+                var relay_state: Dictionary = Session.start(army,terrain,side,fog,true)
+                for entry in relay_state["control"]["nodes"]:
+                    if entry["pos"] == node:
+                        entry["owner"] = owner
+                var frozen: Dictionary = relay_state.duplicate(true)
+                assert(Session.move(relay_state,"A",other)["valid"])
+                var action: Dictionary = AI.step(relay_state)
+                assert(relay_state == frozen)
+                if owner == side:
+                    assert(action.get("valid",false) and action["reason"] == "relay")
+                    assert(action["destination"] == other)
+                    assert(action["state"] == Session.move(relay_state,"A",other)["state"])
+                else:
+                    assert(not action.get("valid",false))
+                    var ended: Dictionary = Session.end_turn(relay_state)["state"]
+                    for entry in ended["control"]["nodes"]:
+                        if entry["pos"] == node:
+                            assert(entry["owner"] == side)
+                    assert(int(ended["control"]["scores"][side]) == 1)
+            # Combat takes priority over remaining stationary. The lethal
+            # strike is still selected with the unit standing on a relay.
+            army[1]["pos"] = node + Vector2i.DOWN
+            army[1]["hp"] = 2
+            var battle: Dictionary = Session.start(army,terrain,side,fog,true)
+            var strike: Dictionary = AI.step(battle)
+            assert(strike.get("valid",false) and strike["action"] == "attack")
+            assert(strike["attacker_id"] == "A" and strike["defender_id"] == "X")
+            assert(strike["state"] == Session.attack(battle,"A","X")["state"])
+
+    # Finishing setup needs a move AND an attack. With only one initial
+    # order left, prefer an immediately useful legal attack instead.
+    for side in [0,1]:
+        for fog in [false,true]:
+            var forward := Vector2i.RIGHT if side == 0 else Vector2i.LEFT
+            var origin := Vector2i(3,2) if side == 0 else Vector2i(6,2)
+            var reserve: Vector2i = origin + Vector2i.DOWN*4
+            var engagement: Vector2i = reserve + Vector2i.UP
+            var army: Array = [
+                {"id":"A","faction":side,"hp":10,"pos":origin,"move_points":2,"attack":5,"defense":0,"cover":0,"vision":4,"acted":false},
+                {"id":"B","faction":side,"hp":10,"pos":reserve,"move_points":2,"attack":3,"defense":0,"cover":0,"vision":4,"acted":false},
+                {"id":"X","faction":1-side,"hp":2,"pos":origin+forward*2,"move_points":1,"attack":1,"defense":0,"cover":0,"vision":3,"acted":false},
+                {"id":"Y","faction":1-side,"hp":10,"pos":engagement+forward,"move_points":1,"attack":1,"defense":0,"cover":0,"vision":3,"acted":false}]
+            var start: Dictionary = Session.start(army,terrain,side,fog,false,false,false,true)
+            assert(start["opening"]["limit"] == 2)
+            var initial: Dictionary = AI.step(start)
+            assert(initial.get("valid",false) and initial.get("reason","") == "finish_setup")
+            assert(initial["unit_id"] == "A" and initial["target_id"] == "X")
+            assert(Session.attack(initial["state"],"A","X").get("valid",false))
+            var spent: Dictionary = Session.move(start,"B",engagement)
+            assert(spent.get("valid",false))
+            var remaining: Dictionary = spent["state"]
+            assert(remaining["opening"]["used"] == remaining["opening"]["limit"]-1)
+            var hypothetical: Dictionary = Session.move(remaining,"A",origin+forward)
+            assert(hypothetical.get("valid",false))
+            assert(not Session.attack(hypothetical["state"],"A","X").get("valid",false))
+            var frozen: Dictionary = remaining.duplicate(true)
+            var actual: Dictionary = AI.step(remaining)
+            assert(actual.get("valid",false) and actual["action"] == "attack")
+            assert(actual["attacker_id"] == "B" and actual["defender_id"] == "Y")
+            assert(actual["state"] == Session.attack(remaining,"B","Y")["state"])
+            assert(not AI.step(actual["state"]).get("valid",false))
+            assert(remaining == frozen)
+
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
     state["winner"] = 1

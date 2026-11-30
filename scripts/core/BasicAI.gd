@@ -65,7 +65,9 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             # the visible enemy MAY still have ammo/reaction. Never inspect
             # its private stock or readiness to make a planning decision.
             var preview: Dictionary = BattleActions.public_preview_exchange(unit, enemy, knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
-            if not preview.get("valid", false):
+            # A legal zero-damage strike is not a useful tactical order.
+            # Keep the action and ammunition for movement, supply or a real hit.
+            if not preview.get("valid", false) or int(preview["damage"]) <= 0:
                 continue
             var damage := int(preview["damage"])
             var score := damage * 12 - int(preview["counter_damage"]) * 9
@@ -99,7 +101,8 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             # Match the actual strike, including cover and terrain. A one-use
             # platform cannot afford to rank targets using bare base stats.
             var impact: Dictionary = BattleActions.public_preview_exchange(ally,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
-            if not impact.get("valid", false):
+            # A one-use platform must never consume itself for zero damage.
+            if not impact.get("valid", false) or int(impact["damage"]) <= 0:
                 continue
             var score: int = int(impact["damage"]) * 10 + int(enemy.get("attack", 0))
             if score > expendable_score:
@@ -171,6 +174,19 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             back["destination"] = return_plan["destination"]
             back["supply_site"] = return_plan["site"]
             return back
+
+    # A living ground occupant secures a relay only at phase end.
+    # Retain a pending capture before discretionary objective movement.
+    # Combat, retreat and essential supply orders above still take priority.
+    # This marker is local to the observed copy, not a real movement order.
+    if knowledge.get("control") is Dictionary:
+        for ally in friends:
+            if Domains.domain(ally) != Domains.GROUND or not Turns.can_move(ally,faction):
+                continue
+            for node in knowledge["control"]["nodes"]:
+                if node["pos"] == ally["pos"] and int(node.get("owner",-1)) != faction:
+                    ally["moved"] = true
+                    break
 
     # Safeguard one already-owned, empty relay when an *observed* enemy can
     # legally take that tile on its next turn. This comes after lethal attacks
@@ -544,7 +560,9 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
 # opponent's position, attributes or map terrain.
 static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i]) -> Dictionary:
     var none := {"valid": false}
-    if enemies.is_empty():
+    # A move plus the promised finishing attack needs two orders. Do not
+    # spend the last limited opening order on an impossible same-phase kill.
+    if Opening.remaining(state) == 1 or enemies.is_empty():
         return none
     var faction: int = int(state["faction"])
     var fog: bool = Visibility.enabled(state)
