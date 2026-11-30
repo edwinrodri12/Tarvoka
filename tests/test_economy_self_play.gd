@@ -15,6 +15,8 @@ func _initialize() -> void:
     var credits_spent := 0
     var turns_total := 0
     var first_wins := 0
+    var replayed := 0
+    var restored := 0
     var symmetric_results := [0,0]
     var training_results := [0,0]
     var start: int = Time.get_ticks_msec()
@@ -29,6 +31,8 @@ func _initialize() -> void:
                     purchases += int(played["purchases"])
                     captured += int(played["captured"])
                     credits_spent += int(played["spent"])
+                    replayed += int(played["replayed"])
+                    restored += int(played["restored"])
                     turns_total += int(played["turns"])
                     if int(played["winner"]) == first:
                         first_wins += 1
@@ -44,6 +48,8 @@ func _initialize() -> void:
         float(turns_total)/float(finished),Time.get_ticks_msec()-start
     ])
     print("ECONOMY MATRIX training_wins=%s symmetric_wins=%s" % [str(training_results),str(symmetric_results)])
+    assert(replayed >= purchases and restored == 24)
+    print("ECONOMY REPLAY actions=%d midpoint_restores=%d" % [replayed,restored])
     print("PASS economy AI self-play: 24 full games, legal city capture and budgeted reinforcement, fair fog")
     quit(0)
 
@@ -54,11 +60,14 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
     var credits_spent := 0
     var turns := 0
     var idle_turns := 0
+    var replayed := 0
+    var restored := 0
     for phase in range(90):
         if int(state["winner"]) != -1:
             break
         var phase_side: int = int(state["faction"])
         var phase_actions := 0
+        var used_producers: Dictionary = {}
         var budget: int = state["units"].size()*2 + state["economy"]["sites"].size()
         for action_index in range(budget+1):
             var old: Dictionary = state.duplicate(true)
@@ -72,12 +81,22 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
             assert(next["economy"]["turn"] == old["economy"]["turn"])
             assert(Economy.valid(next["economy"],next["terrain"]))
             assert(not Codec.encode(next).is_empty())
+            var replay: Dictionary = {}
+            var next_credits: Array = next["economy"]["credits"]
+            assert(int(next_credits[0]) >= 0 and int(next_credits[1]) >= 0)
+            assert(next_credits[1-phase_side] == old["economy"]["credits"][1-phase_side])
+            for i in range(old["economy"]["sites"].size()):
+                assert(next["economy"]["sites"][i]["owner"] == old["economy"]["sites"][i]["owner"])
             match str(result.get("action","")):
                 "move":
+                    replay = Session.move(old,str(result["unit_id"]),result["destination"])
+                    assert(next["economy"] == old["economy"])
                     if fog:
                         assert(seen.has(result["destination"]))
                     assert(next["units"].size() == old["units"].size())
                 "attack":
+                    replay = Session.attack(old,str(result["attacker_id"]),str(result["defender_id"]))
+                    assert(next["economy"] == old["economy"])
                     # A normal shot can now damage TWO units: defender
                     # and attacking platform struck by a legal single counter.
                     var damaged_ids: Array[String] = []
@@ -96,6 +115,12 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
                                 assert(int(old["units"][i]["hp"])-int(next["units"][i]["hp"]) == answer_damage)
                 "produce":
                     var price: int = int(result["cost"])
+                    var factory: Vector2i = result["factory"]
+                    assert(not used_producers.has(factory))
+                    used_producers[factory] = true
+                    assert(Economy.site_at(old["economy"],factory)["owner"] == phase_side)
+                    assert(Economy.site_at(next["economy"],factory)["produced_turn"] == old["economy"]["turn"])
+                    replay = Session.purchase(old,factory,str(result["role"]))
                     assert(next["units"].size() == old["units"].size()+1)
                     assert(price == Economy.cost(str(result["role"])))
                     assert(int(next["economy"]["credits"][phase_side]) == int(old["economy"]["credits"][phase_side])-price)
@@ -106,6 +131,8 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
                     total_purchases += 1
                 _:
                     assert(false)
+            assert(replay.get("valid",false) and replay["state"] == next)
+            replayed += 1
             state = next
             phase_actions += 1
             assert(phase_actions <= budget)
@@ -127,7 +154,16 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
         assert(Economy.valid(next["economy"],next["terrain"]))
         assert(next["economy"]["turn"] == state["economy"]["turn"]+1)
         for i in range(old_sites.size()):
-            if old_sites[i]["owner"] != phase_side and next["economy"]["sites"][i]["owner"] == phase_side:
+            var old_site: Dictionary = old_sites[i]
+            var new_site: Dictionary = next["economy"]["sites"][i]
+            var owner: int = int(old_site["owner"])
+            for unit in state["units"]:
+                if int(unit["faction"]) == phase_side and unit["pos"] == old_site["pos"] and Economy.can_capture(unit):
+                    owner = phase_side
+                    break
+            assert(int(new_site["owner"]) == owner)
+            assert(new_site["produced_turn"] == old_site["produced_turn"])
+            if int(old_site["owner"]) != owner:
                 total_captures += 1
         if int(next["winner"]) == -1:
             var new_side: int = 1-phase_side
@@ -137,8 +173,17 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
         assert(not Codec.encode(next).is_empty())
         state = next
         turns += 1
+        # Restore one live checkpoint per battle, then continue the actual match.
+        if restored == 0 and int(state["winner"]) == -1:
+            var encoded: String = Codec.encode(state)
+            var loaded: Dictionary = Codec.decode(encoded)
+            assert(loaded == state)
+            assert(AI.step(loaded) == AI.step(state))
+            state = loaded
+            restored += 1
     if int(state["winner"]) == -1:
         print("ECONOMY UNFINISHED map=%d first=%d fog=%s turns=%d buys=%d captures=%d state=%s" % [
             map_id,first,str(fog),turns,total_purchases,total_captures,str(state["economy"])
         ])
-    return {"winner":int(state["winner"]),"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent}
+    assert(Codec.decode(Codec.encode(state)) == state)
+    return {"winner":int(state["winner"]),"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored}
