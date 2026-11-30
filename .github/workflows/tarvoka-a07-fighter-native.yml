@@ -17,6 +17,8 @@ on:
     branches: ["art/a07-v33-live-actions"]
     paths:
       - ".github/workflows/tarvoka-a07-fighter-native.yml"
+      - "scripts/ui/UnitModels3D.gd"
+      - "tests/test_fighter_native_v1.gd"
       - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/Battle3DMapView.gd"
       - "tests/test_a07_live_battle_actions.gd"
