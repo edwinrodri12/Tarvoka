@@ -1650,7 +1650,7 @@ static func _finish_kind(label: String) -> String:
         return "armor"
     if label.begins_with("V17_Fabric") or label.begins_with("V64_MedicalCaseSeam_") or label.begins_with("V64_MedicalRollBand_") or label=="V4_VendaEsteril":
         return "fabric"
-    if label in ["V9_MantleSeam_-1","V9_MantleSeam_1","V6_MedicalPouch","V6_MedicalBandage","V65_MedicalPouchClosure"]:
+    if label in ["V9_MantleSeam_-1","V9_MantleSeam_1","V6_MedicalPouch","V65_MedicalPouchClosure"]:
         return "fabric"
     if label in ["V9_CargaAsa","V6_ServiceHandle","V2_CierreMochila"]:
         return "rubber"
@@ -1747,6 +1747,8 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
     for item in model.find_children("*","MeshInstance3D",true,false):
         var part: MeshInstance3D=item as MeshInstance3D
         var kind: String=_finish_kind(str(part.name))
+        if hero and str(part.name)=="V6_MedicalBandage":
+            kind="fabric"
         var equipment_surface: String=_equipment_surface_v59(str(part.name)) if hero else ""
         if not equipment_surface.is_empty():
             kind=str(EQUIPMENT_KIND_V59[str(part.name)])
