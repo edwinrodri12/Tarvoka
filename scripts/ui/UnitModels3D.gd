@@ -1034,6 +1034,9 @@ static func _fighter_loft(root: Node3D, label: String, stations: Array,
     faces[faces.size()-1].reverse()
     return _hull(root,label,points,faces,tint)
 
+static func _fighter_wing_top(x: float) -> float:
+    return 0.80-(x-0.28)*0.12/1.64
+
 static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
     var root := Node3D.new()
     root.name = "FighterAirframe"
@@ -1047,17 +1050,20 @@ static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
         [-1.35,0.30,0.75,0.22],[-0.68,0.43,0.75,0.29],
         [0.15,0.48,0.71,0.27],[0.92,0.44,0.68,0.24],
         [1.53,0.35,0.67,0.19],[1.88,0.27,0.67,0.15]],sides,skin)
-    _fighter_loft(root,"FighterV1_Cabina",[
+    var glazing := _fighter_loft(root,"FighterV1_Cabina",[
         [-1.34,0.075,0.93,0.035],[-1.03,0.21,0.98,0.15],
         [-0.62,0.23,1.00,0.19],[-0.22,0.18,0.94,0.10],
         [-0.04,0.07,0.91,0.035]],sides,canopy)
+    var glass_mat := glazing.material_override as StandardMaterial3D
+    glass_mat.roughness = 0.24
+    glass_mat.metallic = 0.35
     for side in [-1,1]:
         var s: float = float(side)
         var wing: Array = [
             Vector3(s*0.28,0.65,-0.79),Vector3(s*1.92,0.64,0.55),
             Vector3(s*1.80,0.64,0.93),Vector3(s*0.34,0.65,1.04),
-            Vector3(s*0.28,0.80,-0.79),Vector3(s*1.92,0.68,0.55),
-            Vector3(s*1.80,0.68,0.93),Vector3(s*0.34,0.77,1.04)]
+            Vector3(s*0.28,_fighter_wing_top(0.28),-0.79),Vector3(s*1.92,_fighter_wing_top(1.92),0.55),
+            Vector3(s*1.80,_fighter_wing_top(1.80),0.93),Vector3(s*0.34,_fighter_wing_top(0.34),1.04)]
         _fighter_solid(root,"FighterV1_Ala%s"%side,wing,
             [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],skin)
         var fin: Array = [
@@ -1067,15 +1073,22 @@ static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
             Vector3(s*0.56,1.51,1.51),Vector3(s*0.53,1.51,1.19)]
         _fighter_solid(root,"FighterV1_Deriva%s"%side,fin,
             [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],edge)
-        _box(root,"FaccionFighterFranja%s"%side,Vector3(s*1.39,0.695,0.65),
-            Vector3(0.28,0.035,0.22),faction_paint_color(faction))
+        # Physical sealed enamel panel follows the exact planar upper skin.
+        var panel: Array = []
+        for offset in [-0.008,0.008]:
+            for p in [Vector2(1.24,0.52),Vector2(1.55,0.52),
+                    Vector2(1.55,0.79),Vector2(1.24,0.79)]:
+                panel.append(Vector3(s*p.x,_fighter_wing_top(p.x)+float(offset),p.y))
+        _fighter_solid(root,"FaccionFighterFranja%s"%side,panel,
+            [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],
+            faction_paint_color(faction))
         _cylinder(root,"FighterV1_Tobera%s"%side,Vector3(s*0.16,0.67,1.85),
             0.125,0.30,METAL,Vector3(90,0,0),sides)
         _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.16,0.67,2.01),
             0.094,0.035,BLACK,Vector3(90,0,0),sides)
         if hero:
-            _box(root,"FighterV1_PanelServicio%s"%side,Vector3(s*0.31,0.89,0.51),
-                Vector3(0.16,0.035,0.32),edge)
+            _box(root,"FighterV1_PanelServicio%s"%side,Vector3(s*0.10,0.935,0.51),
+                Vector3(0.12,0.025,0.26),edge)
             _sphere(root,"FighterV1_Luz%s"%side,Vector3(s*1.86,0.67,0.73),
                 Vector3(0.08,0.055,0.13),Color("#a34c42") if side<0 else Color("#46956c"))
     # Fixed preallocated visuals; only the child rig moves, not the tactical root.
@@ -1149,12 +1162,21 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterV1_Luz1",stage<4)
     _fighter_visible(rig,"FighterWreckWing",stage==4)
     _fighter_visible(rig,"FighterWreckDebris",stage==4)
+    var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
+    var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
+    if smoke!=null:
+        smoke.scale = Vector3(0.42,0.72,0.43)
+    if fire!=null:
+        fire.scale = Vector3(0.19,0.35,0.23)
     return pose_fighter(model,"idle",0.0)
 
 static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
     var rig := _fighter_rig(model)
     if rig==null or not kind in ["idle","move","hover","aim","attack","hit","hit_bullet","hit_explosive","damage","damaged","destroy","sink"]:
         return false
+    if kind in ["destroy","sink"] and fighter_damage_stage(model)<4:
+        if not set_fighter_damage(model,4):
+            return false
     var t: float = clampf(progress,0.0,1.0)
     var wave: float = sin(PI*t)
     rig.position = Vector3.ZERO
