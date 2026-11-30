@@ -217,6 +217,75 @@ class FighterActions extends Node:
             advance(delta)
         advance_ambient(delta)
 
+# Transient crash effect: adopt only an already rendered, detached model
+# after a confirmed defeat. No new unit ID, gameplay actor, save or collider.
+class FighterWrecks extends Node3D:
+    const Art=preload("res://scripts/ui/UnitModels3D.gd")
+    const FALL_TIME: float=1.0
+    const HOLD_TIME: float=0.65
+    const MAX_WRECKS: int=2
+    var _entries: Array[Dictionary]=[]
+
+    func _ready() -> void:
+        set_process(false)
+
+    func count() -> int:
+        return _entries.size()
+
+    # Ownership transfers only on success. Caller frees on rejection.
+    func adopt(aircraft: Node3D, origin: Vector3, ground_y: float,
+            delay: float=0.25) -> bool:
+        if not is_instance_valid(aircraft) or aircraft.get_parent()!=null or (
+                not aircraft.has_meta("fighter_art_revision") or
+                not origin.is_finite() or not is_finite(ground_y) or
+                ground_y>=origin.y or _entries.size()>=MAX_WRECKS):
+            return false
+        # Never let visual remains impersonate a selectable tactical unit.
+        aircraft.name="A07_CrashFX_%d"%aircraft.get_instance_id()
+        for key in ["cell","faction","selected","visual_layer",
+                "tarvoka_a07_live_action","tarvoka_a07_live_hit",
+                "tarvoka_fighter_visual_faction"]:
+            aircraft.remove_meta(key)
+        aircraft.set_meta("tarvoka_a07_crash_visual_only",true)
+        add_child(aircraft)
+        aircraft.position=origin
+        Art.set_fighter_damage(aircraft,4)
+        Art.pose_fighter(aircraft,"destroy",0.0)
+        aircraft.hide()
+        _entries.append({"model":aircraft,"origin":origin,"ground_y":ground_y,
+            "elapsed":-maxf(0.0,delay)})
+        set_process(true)
+        return true
+
+    func advance(delta: float) -> void:
+        for i in range(_entries.size()-1,-1,-1):
+            var entry: Dictionary=_entries[i]
+            var aircraft: Node3D=entry["model"]
+            if not is_instance_valid(aircraft) or aircraft.is_queued_for_deletion():
+                _entries.remove_at(i)
+                continue
+            var elapsed: float=float(entry["elapsed"])+maxf(0.0,delta)
+            entry["elapsed"]=elapsed
+            if elapsed<0.0:
+                continue
+            if elapsed>=FALL_TIME+HOLD_TIME:
+                aircraft.queue_free()
+                _entries.remove_at(i)
+                continue
+            aircraft.show()
+            var t: float=clampf(elapsed/FALL_TIME,0.0,1.0)
+            var origin: Vector3=entry["origin"]
+            aircraft.position=origin
+            aircraft.position.y=lerpf(origin.y,float(entry["ground_y"]),t*t)
+            Art.pose_fighter(aircraft,"destroy",t)
+            Art.animate_fighter_damage(aircraft,elapsed)
+        if _entries.is_empty():
+            set_process(false)
+            queue_free()
+
+    func _process(delta: float) -> void:
+        advance(delta)
+
 static func world_at(cell: Vector2i) -> Vector3:
     return Vector3(float(cell.x)*CELL,0.0,float(cell.y)*CELL)
 
