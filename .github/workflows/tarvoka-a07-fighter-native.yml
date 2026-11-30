@@ -51,8 +51,16 @@ jobs:
           G=/tmp/Godot_v4.3-stable_linux.x86_64
           test -s scenes/UnitArtStudioWeb.tscn
           grep -Fq 'res://scripts/ui/BastionStudioAdapter.gd' scenes/UnitArtStudioWeb.tscn
-          "$G" --headless --path . --editor --quit 2>&1 | tee /tmp/import.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed loading resource' /tmp/import.log; then exit 1; fi
+          # --editor --quit can exit after the first frame before texture
+          # import finishes. --import waits until all assets are imported.
+          "$G" --headless --path . --editor --import --quit 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed loading resource|Import failed' /tmp/import.log; then exit 1; fi
+          # Require both official atlas artifacts before running the real UI.
+          for atlas in official_first_four_atlas official_last_four_atlas; do
+            test -s "assets/factions/${atlas}.webp"
+            test -s "assets/factions/${atlas}.webp.import"
+            find .godot/imported -name "${atlas}.webp-*.ctex" -size +0c | grep -q .
+          done
       # Godot dummy rendering storage emits null-mesh errors on primitive teardown.
       # Run the identical full assertions using real GL, with all errors fatal.
       - name: Validate geometry and render eight factions, exterior, damage and actions
