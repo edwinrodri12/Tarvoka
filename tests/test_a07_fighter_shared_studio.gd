@@ -22,6 +22,17 @@ func _action_button(studio: Control,label: String) -> Button:
             return button
     return null
 
+func _check_full_framing(studio: Control,camera: Camera3D,viewport: SubViewport,label: String) -> void:
+    var bounds: Rect2=studio.call("_fighter_projected_bounds")
+    var aspect: float=float(viewport.size.x)/maxf(1.0,float(viewport.size.y))
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var occupancy:=Vector2(bounds.size.x/width,bounds.size.y/height)
+    check(bounds.has_area() and bounds.get_center().length()<0.01,label+" centered actual mesh bounds")
+    check(occupancy.x<=0.83 and occupancy.y<=0.79 and maxf(occupancy.x,occupancy.y)>=0.75,
+        label+" fills safe viewing area without clipping")
+    print("A07 actual frame ",label," viewport=",viewport.size," occupancy=",occupancy)
+
 func _run() -> void:
     var packed := load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
     check(packed!=null,"original scene")
@@ -57,7 +68,7 @@ func _run() -> void:
     studio.call("_studio_select_tab",0)
     await process_frame
     var model := studio.get("model_root") as Node3D
-    var preview := studio.get("preview") as Node
+    var preview := studio.get("preview") as SubViewport
     var camera := studio.get("camera") as Camera3D
     check(model!=null and model.get_meta("fighter_art_revision","")=="V3 candidate","real native model")
     check(factions!=null and factions.visible and factions.item_count==8,"eight faction picker")
@@ -77,6 +88,33 @@ func _run() -> void:
         int(evidence.get("triangles",0))>=2000 and int(evidence.get("triangles",0))<2600 and
         evidence.get("transparent_meshes",["missing"]).is_empty(),
         "real initial preview detail, faction states and opaque geometry")
+    if camera!=null and preview!=null:
+        studio.call("_fighter_review_look","general")
+        _check_full_framing(studio,camera,preview,"general desktop")
+        var default_size: float=camera.size
+        studio.call("_change_zoom",1)
+        check(is_equal_approx(camera.size,default_size/1.2),"manual zoom still multiplies fitted frame")
+        studio.call("_fighter_review_look","front")
+        _check_full_framing(studio,camera,preview,"front")
+        studio.call("_fighter_review_look","top")
+        _check_full_framing(studio,camera,preview,"top")
+        studio.call("_fighter_review_look","general")
+        var original_window: Vector2i=root.size
+        var original_preview: Vector2i=preview.size
+        if DisplayServer.get_name()!="headless":
+            root.size=Vector2i(844,390)
+            for frame in range(5):
+                await process_frame
+            check(preview.size!=original_preview,"actual shared viewport resized")
+            _check_full_framing(studio,camera,preview,"resized landscape")
+            DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/qa/a07-v3"))
+            var mobile: Image=root.get_texture().get_image()
+            if mobile!=null and not mobile.is_empty():
+                check(mobile.save_png("res://build/qa/a07-v3/a07-studio-adaptive-mobile.png")==OK,"save fitted landscape frame")
+            root.size=original_window
+            for frame in range(5):
+                await process_frame
+            _check_full_framing(studio,camera,preview,"restored desktop")
     var hit := _action_button(studio,"Reacción a impacto")
     var explosive := _action_button(studio,"Impacto explosivo")
     var attack := _action_button(studio,"Maniobra de ataque y destello")

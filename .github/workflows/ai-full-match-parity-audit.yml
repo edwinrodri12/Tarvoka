@@ -1,0 +1,70 @@
+name: TARVOKA full-match regression evidence audit
+on:
+  pull_request:
+    paths:
+      - 'tools/aggregate_ai_full_match_parity.py'
+      - 'tools/test_aggregate_ai_full_match_parity.py'
+      - '.github/workflows/ai-full-match-parity-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Validate evidence contract
+        run: python3 tools/test_aggregate_ai_full_match_parity.py
+      - name: Verify immutable source runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          for run, sha in (
+              (46374090242,"5af37ea601b62aabf0e60e251a4b6fb85906bdcf"),
+              (46375219873,"a2a970e5d8ad8f60476fcece14874f01c543b01d"),
+              (46376439054,"4a4f58b32b2c27b6d974854b7e81d56d7d4b23b4"),
+          ):
+              data=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run}"]))
+              assert data["head_sha"] == sha
+              assert data["name"] == "TARVOKA isolated relay candidate"
+              assert data["status"] == "completed" and data["conclusion"] == "success"
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: relay-candidate-*
+          path: /tmp/full-match/base
+          run-id: 46374090242
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: relay-candidate-*
+          path: /tmp/full-match/idle
+          run-id: 46375219873
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: relay-candidate-*
+          path: /tmp/full-match/production
+          run-id: 46376439054
+          github-token: ${{ github.token }}
+      - name: Compare all deterministic fields across 144 real records
+        run: |
+          set -euo pipefail
+          python3 tools/aggregate_ai_full_match_parity.py \
+            --baseline /tmp/full-match/base 5af37ea601b62aabf0e60e251a4b6fb85906bdcf \
+            --candidate lazy_idle /tmp/full-match/idle a2a970e5d8ad8f60476fcece14874f01c543b01d \
+            --candidate production /tmp/full-match/production 4a4f58b32b2c27b6d974854b7e81d56d7d4b23b4 \
+            --output /tmp/full-match-report | tee /tmp/full-match.log
+          grep -F 'PASS full-match parity: 96 exact matched comparisons' /tmp/full-match.log
+          cat /tmp/full-match-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-match-parity-report
+          path: /tmp/full-match-report

@@ -90,7 +90,7 @@ static func _orb(parent: Node3D, part: String, pos: Vector3,
 
 static func apply(model: Node3D, role: String, faction_color: Color,
         hero: bool) -> bool:
-    if role!="infantry_medic" or model==null or not supports(role):
+    if model==null or not supports(role):
         return false
     if not bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)):
         return false
@@ -243,6 +243,10 @@ static func apply(model: Node3D, role: String, faction_color: Color,
     if not _refine_medic_waist_v66(model,role,hero):
         return false
     if not _refine_medic_helmet_v67(model,role,hero):
+        return false
+    if not _refine_medic_armor_v69(model,role,hero):
+        return false
+    if not _refine_medic_case_v70(model,role,hero):
         return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
@@ -830,6 +834,76 @@ static func _refine_medic_helmet_v67(model: Node3D,role: String,hero: bool)->boo
         shell.add_child(mark)
     model.set_meta(MEDIC_HELMET_SURFACE_V68,2)
     model.set_meta(MEDIC_HELMET_V67,2)
+    return true
+
+const MEDIC_COMMERCIAL_V69 := "tarvoka_medic_commercial_finish_v69"
+
+# Closed armor plate projected to the existing outward arm surface.
+# Four contour rings and 20 sectors define a beveled, tapered silhouette;
+# all points lie in the central section of the actual forearm shell.
+static func _medic_forearm_plate_v69(shell: MeshInstance3D,side: int,mat: StandardMaterial3D)->bool:
+    var bounds: AABB=shell.mesh.get_aabb()
+    var center: Vector3=bounds.get_center()
+    var half_y: float=bounds.size.y*0.31
+    var half_z: float=bounds.size.z*0.32
+    var depth: float=0.010
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(0.003,-half_y,half_z*0.61),
+        Vector3(depth*0.76,-half_y*0.74,half_z*0.91),
+        Vector3(depth,-half_y*0.27,half_z),
+        Vector3(depth,half_y*0.27,half_z),
+        Vector3(depth*0.76,half_y*0.74,half_z*0.91),
+        Vector3(0.003,half_y,half_z*0.61)],20,PackedFloat32Array(),0.54)
+    var samples: Dictionary={}
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for point in source.get_faces():
+        var yz:=Vector2(center.y+point.y,center.z+point.z)
+        if not samples.has(yz):
+            samples[yz]=Sculpt.side_surface_v34(shell.mesh,side,yz.x,yz.y)
+        var surface: float=samples[yz]
+        if not is_finite(surface):
+            return false
+        # Source X is thickness; no reflection of the triangle winding.
+        tool.add_vertex(Vector3(surface+point.x+float(side)*0.002,yz.x,yz.y))
+    tool.generate_normals()
+    var plate:=MeshInstance3D.new()
+    plate.name="V69_ArmorForearm_%d"%side
+    plate.mesh=tool.commit()
+    plate.material_override=mat
+    plate.set_meta("tarvoka_v69_samples",samples.size())
+    shell.add_child(plate)
+    return true
+
+static func _refine_medic_armor_v69(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var ceramic: StandardMaterial3D=_mat(Color("#8c9d99"),0.11,0.64)
+    for side in [-1,1]:
+        var shell: MeshInstance3D=_node(model,"V2_AntebrazoCerrado_%d"%side) as MeshInstance3D
+        if shell==null or shell.mesh==null or not _medic_forearm_plate_v69(shell,side,ceramic):
+            return false
+    model.set_meta(MEDIC_COMMERCIAL_V69,2)
+    return true
+
+const MEDIC_CASE_V70 := "tarvoka_medic_case_hardware_v70"
+
+# Keep the closed case and fitted white cross; two low-profile rounded
+# fasteners sit on the actual rear surface above and outside the symbol.
+static func _refine_medic_case_v70(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var bag: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if bag==null or bag.mesh==null:
+        return false
+    bag.material_override=_mat(Color("#405c50"),0.12,0.62)
+    var hardware: StandardMaterial3D=_mat(Color("#293b3a"),0.27,0.51)
+    for side in [-1,1]:
+        var latch: MeshInstance3D=_box(bag.get_parent() as Node3D,
+            "V70_MedicCaseLatch_%d"%side,Vector3.ZERO,Vector3(0.070,0.040,0.009),hardware)
+        if not _fit_medical_mark_v42(latch,bag,Vector2(float(side)*0.105,0.184),Vector2(0.035,0.020),true):
+            return false
+    model.set_meta(MEDIC_CASE_V70,2)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"

@@ -2864,7 +2864,8 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'medic_preview_revision': 'V68',
+              'medic_preview_revision': 'V70',
+              'medic_art_source_commit': '38fe8ac29e18e6c4777ecd22424629d084062226',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -2899,7 +2900,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
-              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V68 en el mismo visor">Médico V68</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V70 en el mismo visor">Médico V70</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -2990,9 +2991,9 @@ jobs:
               await medicPage.waitForFunction(()=>window.__tarvokaMedicEntry!==undefined,null,{timeout:180000});
               const medic=await medicPage.evaluate(()=>window.__tarvokaMedicEntry);
               const medicalLink=await medicPage.locator('a[href="?unidad=medico"]').count();
-              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
+              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
                 throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({medic,medicErrors,medicalLink}));
-              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v68-shared-webgl.png'});
+              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v70-shared-webgl.png'});
               fs.writeFileSync('build/qa/engineer-browser/medic-report.json',JSON.stringify({medic,medicErrors,medicalLink,source_commit:manifest.source_commit},null,2));
               await medicPage.close();
             } finally {await browser.close();}
@@ -3235,6 +3236,14 @@ jobs:
                     !info.faction_selector||!info.intakes||!info.wing_panels||
                     info.triangles<2000||info.triangles>=2600||info.transparent_meshes.length!==0)
                   throw Error('Wrong actual A07 model: '+JSON.stringify(info));
+                const frame=info.framing||{};
+                const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
+                if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
+                    frame.viewport_width<=0||frame.viewport_height<=0||
+                    frame.width_ratio>0.83||frame.height_ratio>0.79||
+                    Math.max(frame.width_ratio,frame.height_ratio)<0.75||
+                    Math.abs(frame.center_x_ratio)>0.01||Math.abs(frame.center_y_ratio)>0.01)
+                  throw Error('A07 model is too small, clipped or off-center in actual WebGL viewport: '+JSON.stringify(frame));
                 for(const action of ['fighter_move','fighter_attack','fighter_hit','fighter_hit_explosive','damage_0','damage_1','damage_2','damage_3','damage_4','stop'])
                   if(!info.actions.includes(action))throw Error('Missing A07 action '+action);
                 const menu=page.locator('#tarvoka-a02-compact-nav');

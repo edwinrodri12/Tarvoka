@@ -22,7 +22,7 @@ const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
 # Isolated art-review route. The shipped tactical models remain unchanged.
 const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
-const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v68"
+const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v70"
 const InfantryEngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const InfantryEngineerV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const InfantryEngineerV7 = preload("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
@@ -999,7 +999,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.5"
+const FIGHTER_CANDIDATE_REVISION: String="3.6"
 static var _fighter_mesh_cache: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
@@ -4027,7 +4027,7 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             BastionDamage.prepare(model)
     return model
 
-# Review the native, validated medical V68 mesh in the same shared Studio.
+# Review the native, validated medical V70 mesh in the same shared Studio.
 # Never selected by build(), and never by the tactical map or gameplay.
 static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
     if role!="infantry_medic":

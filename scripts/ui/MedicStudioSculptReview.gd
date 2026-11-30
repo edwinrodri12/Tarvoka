@@ -227,8 +227,8 @@ static func _refine_v18_visor(model: Node3D,hero: bool)->bool:
         "infantry_logistic":
             width=1.03
         "infantry_medic":
-            width=0.96
-            height=1.03
+            width=1.11 if hero else 0.96
+            height=0.83 if hero else 1.03
     visor.mesh=_organic_mesh([
         Vector3(0.140*width,-0.071*height,0.031),
         Vector3(0.171*width,-0.055*height,0.052),
@@ -239,7 +239,8 @@ static func _refine_v18_visor(model: Node3D,hero: bool)->bool:
         24 if hero else 12,PackedFloat32Array([0.014,0.004,0.0,0.0,0.008,0.016]),0.73)
     visor.position=Vector3(0,0.235,-0.267)
     visor.scale=Vector3.ONE
-    visor.material_override=_coat(OPTICS_TONES_V18[role],0.16,0.085,true)
+    var lens_tone: Color=Color("#1f414e") if hero and role=="infantry_medic" else OPTICS_TONES_V18[role]
+    visor.material_override=_coat(lens_tone,0.16,0.085,true)
     model.set_meta(OPTICS_V18,role)
     return true
 
@@ -496,6 +497,17 @@ static func _refine_collar_v35(model: Node3D,hero: bool)->bool:
         Vector3(0.159,0.006,0.138),Vector3(0.167,0.040,0.148),
         Vector3(0.167,0.067,0.151),Vector3(0.153,0.098,0.140),
         Vector3(0.14,0.125,0.13)],24,PackedFloat32Array(),1.0)
+    if str(model.get_meta("tarvoka_infantry_role",""))=="infantry_medic":
+        # V70: a protective collar rather than an exposed textile neck.
+        # Keep longitudinal endpoints and the same nine-ring topology.
+        collar.mesh=_organic_mesh([
+            Vector3(0.168,-0.10,0.146),Vector3(0.188,-0.080,0.162),
+            Vector3(0.207,-0.052,0.176),Vector3(0.202,-0.027,0.172),
+            Vector3(0.193,0.006,0.165),Vector3(0.194,0.040,0.166),
+            Vector3(0.188,0.067,0.161),Vector3(0.170,0.098,0.148),
+            Vector3(0.153,0.125,0.136)],24,PackedFloat32Array(),1.0)
+        collar.material_override=_coat(Color("#354945"),0.06,0.72)
+        collar.set_meta("tarvoka_v70_collar",true)
     collar.set_meta("tarvoka_v35_original_bounds",before)
     model.set_meta(COLLAR_V35,str(model.get_meta("tarvoka_infantry_role","")))
     return true
@@ -856,7 +868,7 @@ const LIVERY_V26 := {
     "infantry_commando":Vector3(0.44,0.64,0.76),
     "infantry_sniper":Vector3(0.36,0.32,0.55),
     "infantry_logistic":Vector3(0.60,0.55,0.67),
-    "infantry_medic":Vector3(0.67,0.58,0.74)
+    "infantry_medic":Vector3(0.25,0.27,0.32)
 }
 
 static func faction_armor_weight_v26(role: String,label: String)->float:
@@ -892,6 +904,18 @@ static func _refine_faction_armor_v26(model: Node3D,paint: Color,hero: bool)->bo
         var source: StandardMaterial3D=part.material_override as StandardMaterial3D
         var coat: StandardMaterial3D=source.duplicate() as StandardMaterial3D
         var original: Color=source.albedo_color
+        # V69: make the armor a readable ceramic shell rather than one
+        # uninterrupted bright faction-colored surface. Exact badges stay.
+        if role=="infantry_medic":
+            # V70: distinguish sanitary helmet from structural body armor.
+            if label=="V2_CascoEsferoideCerrado":
+                original=Color("#a5b5b0")
+            elif label=="V2_CorazaPectoralHermetica":
+                original=Color("#7d918d")
+            elif label.begins_with("Hombrera_"):
+                original=Color("#879b96")
+            else:
+                original=Color("#677b76")
         var weight: float=faction_armor_weight_v26(role,label)
         coat.albedo_color=Color(original.r,original.g,original.b,1.0).lerp(paint,weight)
         part.material_override=coat
@@ -1135,9 +1159,11 @@ static func _refine_face_and_profile(model: Node3D,hero: bool) -> bool:
             brow_width=0.229
             mask_color=Color("#545d4a")
         "infantry_medic":
-            mask_width=0.177
+            mask_width=0.196 if hero else 0.177
             brow_width=0.214
-            mask_color=Color("#62716c")
+            mask_color=Color("#2c3c40") if hero else Color("#62716c")
+            if hero:
+                mask_depth=0.118
         _:
             return false
     if not _resculpt(model,"V2_ProteccionBarbilla",[
@@ -1646,7 +1672,7 @@ static func _family_texture(kind: String,role: String) -> ImageTexture:
 static func _finish_kind(label: String) -> String:
     if label=="V2_VisorOpacoPBR" or label=="V4_CristalPrecision" or label.begins_with("V4_CristalNV_"):
         return "optic"
-    if label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
+    if label.begins_with("V70_MedicCaseLatch") or label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
         return "armor"
     if label.begins_with("V17_Fabric") or label.begins_with("V64_MedicalCaseSeam_") or label.begins_with("V64_MedicalRollBand_") or label in ["V4_VendaEsteril","V66_MedicHipFlap"]:
         return "fabric"

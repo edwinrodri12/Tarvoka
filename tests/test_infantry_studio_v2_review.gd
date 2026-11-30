@@ -110,14 +110,16 @@ func _run() -> void:
             role+" V2 comparison remains in same 3D viewport")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
-            must(str(medical.get("revision",""))=="V68" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
-                "actual V68 medical review in same native Studio viewport")
+            must(str(medical.get("revision",""))=="V70" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
+                "actual V70 medical review in same native Studio viewport")
+            must(int(medical.get("forearm_parts",0))==2 and int(medical.get("case_hardware",0))==2 and bool(medical.get("protected_collar",false)) and bool(medical.get("panoramic_lens",false)),
+                "V70 actual protective collar, case hardware, lens and forearm plates")
             var tactical: Node3D=Models.build(role,0,true,8)
             must(tactical!=null and not bool(tactical.get_meta(Models.MEDIC_STUDIO_PREVIEW,false)),
                 "medical Studio review never leaks into tactical build")
             if tactical!=null:
                 tactical.free()
-            must(Models.pose_model(role,v2,"work",0.5),"medical V68 real work pose")
+            must(Models.pose_model(role,v2,"work",0.5),"medical V70 real work pose")
             Models.restore_model_pose(role,v2)
         # Switch between genuine dense 3D hero and smaller tactical LOD8
         # without changing the original Godot SubViewport or controls.
