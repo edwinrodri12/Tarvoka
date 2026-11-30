@@ -512,7 +512,8 @@ func _engineer_web_entry_report() -> void:
 func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
-        "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false}
+        "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
+        "medic_case_hardware":0,"medic_protected_collar":false}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -568,6 +569,18 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_neutral_ceramic"]=ceramic
         if guards==2 and panoramic and ceramic:
             result["medic_art_revision"]="V69"
+    if result["medic_art_revision"]=="V69" and int(model_root.get_meta("tarvoka_medic_case_hardware_v70",0))==2:
+        var hardware: int=0
+        for side in [-1,1]:
+            var latch: MeshInstance3D=model_root.find_child("V70_MedicCaseLatch_%d"%side,true,false) as MeshInstance3D
+            if latch!=null and latch.mesh is ArrayMesh and str(latch.get_meta("tarvoka_v42_surface",""))=="V4_KitMedicoVerde":
+                hardware+=1
+        var collar: MeshInstance3D=model_root.find_child("CuelloProtegido",true,false) as MeshInstance3D
+        var protected: bool=collar!=null and collar.mesh is ArrayMesh and bool(collar.get_meta("tarvoka_v70_collar",false)) and collar.mesh.get_aabb().size.x>=0.40
+        result["medic_case_hardware"]=hardware
+        result["medic_protected_collar"]=protected
+        if hardware==2 and protected:
+            result["medic_art_revision"]="V70"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:

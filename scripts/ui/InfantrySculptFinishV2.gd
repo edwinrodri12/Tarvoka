@@ -497,6 +497,17 @@ static func _refine_collar_v35(model: Node3D,hero: bool)->bool:
         Vector3(0.159,0.006,0.138),Vector3(0.167,0.040,0.148),
         Vector3(0.167,0.067,0.151),Vector3(0.153,0.098,0.140),
         Vector3(0.14,0.125,0.13)],24,PackedFloat32Array(),1.0)
+    if str(model.get_meta("tarvoka_infantry_role",""))=="infantry_medic":
+        # V70: a protective collar rather than an exposed textile neck.
+        # Keep longitudinal endpoints and the same nine-ring topology.
+        collar.mesh=_organic_mesh([
+            Vector3(0.168,-0.10,0.146),Vector3(0.188,-0.080,0.162),
+            Vector3(0.207,-0.052,0.176),Vector3(0.202,-0.027,0.172),
+            Vector3(0.193,0.006,0.165),Vector3(0.194,0.040,0.166),
+            Vector3(0.188,0.067,0.161),Vector3(0.170,0.098,0.148),
+            Vector3(0.153,0.125,0.136)],24,PackedFloat32Array(),1.0)
+        collar.material_override=_coat(Color("#354945"),0.06,0.72)
+        collar.set_meta("tarvoka_v70_collar",true)
     collar.set_meta("tarvoka_v35_original_bounds",before)
     model.set_meta(COLLAR_V35,str(model.get_meta("tarvoka_infantry_role","")))
     return true
@@ -896,7 +907,15 @@ static func _refine_faction_armor_v26(model: Node3D,paint: Color,hero: bool)->bo
         # V69: make the armor a readable ceramic shell rather than one
         # uninterrupted bright faction-colored surface. Exact badges stay.
         if role=="infantry_medic":
-            original=Color("#a5b5b0") if label=="V2_CascoEsferoideCerrado" or label=="V2_CorazaPectoralHermetica" or label.begins_with("Hombrera_") else Color("#677b76")
+            # V70: distinguish sanitary helmet from structural body armor.
+            if label=="V2_CascoEsferoideCerrado":
+                original=Color("#a5b5b0")
+            elif label=="V2_CorazaPectoralHermetica":
+                original=Color("#7d918d")
+            elif label.begins_with("Hombrera_"):
+                original=Color("#879b96")
+            else:
+                original=Color("#677b76")
         var weight: float=faction_armor_weight_v26(role,label)
         coat.albedo_color=Color(original.r,original.g,original.b,1.0).lerp(paint,weight)
         part.material_override=coat
@@ -1653,7 +1672,7 @@ static func _family_texture(kind: String,role: String) -> ImageTexture:
 static func _finish_kind(label: String) -> String:
     if label=="V2_VisorOpacoPBR" or label=="V4_CristalPrecision" or label.begins_with("V4_CristalNV_"):
         return "optic"
-    if label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
+    if label.begins_with("V70_MedicCaseLatch") or label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
         return "armor"
     if label.begins_with("V17_Fabric") or label.begins_with("V64_MedicalCaseSeam_") or label.begins_with("V64_MedicalRollBand_") or label in ["V4_VendaEsteril","V66_MedicHipFlap"]:
         return "fabric"

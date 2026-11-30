@@ -246,6 +246,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_armor_v69(model,role,hero):
         return false
+    if not _refine_medic_case_v70(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -882,6 +884,26 @@ static func _refine_medic_armor_v69(model: Node3D,role: String,hero: bool)->bool
         if shell==null or shell.mesh==null or not _medic_forearm_plate_v69(shell,side,ceramic):
             return false
     model.set_meta(MEDIC_COMMERCIAL_V69,2)
+    return true
+
+const MEDIC_CASE_V70 := "tarvoka_medic_case_hardware_v70"
+
+# Keep the closed case and fitted white cross; two low-profile rounded
+# fasteners sit on the actual rear surface above and outside the symbol.
+static func _refine_medic_case_v70(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var bag: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if bag==null or bag.mesh==null:
+        return false
+    bag.material_override=_mat(Color("#405c50"),0.12,0.62)
+    var hardware: StandardMaterial3D=_mat(Color("#293b3a"),0.27,0.51)
+    for side in [-1,1]:
+        var latch: MeshInstance3D=_box(bag.get_parent() as Node3D,
+            "V70_MedicCaseLatch_%d"%side,Vector3.ZERO,Vector3(0.070,0.040,0.009),hardware)
+        if not _fit_medical_mark_v42(latch,bag,Vector2(float(side)*0.105,0.184),Vector2(0.035,0.020),true):
+            return false
+    model.set_meta(MEDIC_CASE_V70,2)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
