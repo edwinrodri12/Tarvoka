@@ -1,0 +1,37 @@
+name: TARVOKA contact focus budget contract
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/AIFocusFire.gd'
+      - 'tests/test_ai_contact_focus_budget.gd'
+      - '.github/workflows/ai-contact-focus-budget.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify contact focus and opening budget
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/contact-focus
+          git rev-parse HEAD > /tmp/contact-focus/commit.txt
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_ai_contact_focus_budget.gd 2>&1 | tee /tmp/contact-focus/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/contact-focus/results.log; then exit 1; fi
+          grep -F 'PASS contact focus budget: 36 paired tactical fixtures and 36 last-order controls' /tmp/contact-focus/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: contact-focus-budget-contract
+          path: /tmp/contact-focus
