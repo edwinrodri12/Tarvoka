@@ -93,8 +93,13 @@ static func _v31_surface_maps()->void:
             var band:float=maxf(field,second)*mid
             var edge:float=(1.0-smoothstep(0.006,0.017,absf(v-0.49)))*maxf(field,second)
             var accent:float=(1.0-smoothstep(0.006,0.016,absf(v-0.73)))*field
-            var value:float=clampf(1.0-0.075*band-0.14*edge-0.09*accent,0.76,1.0)
-            var rough:float=clampf(0.91-0.21*band+0.07*edge+0.05*accent,0.70,1.0)
+            # V36: broad underside decorative artwork, sharing the same
+            # atlas and neutral edge pixels with the original upper motif.
+            var lower_span:float=smoothstep(0.035,0.07,v)*(1.0-smoothstep(0.28,0.34,v))
+            var lower_field:float=maxf(field,second)*lower_span
+            var lower_border:float=(1.0-smoothstep(0.008,0.025,absf(v-0.12)))*maxf(field,second)
+            var value:float=clampf(1.0-0.075*band-0.14*edge-0.09*accent-0.20*lower_field-0.18*lower_border,0.60,1.0)
+            var rough:float=clampf(0.91-0.21*band+0.07*edge+0.05*accent-0.11*lower_field+0.07*lower_border,0.70,1.0)
             pigment.set_pixel(x,y,Color(value,value,value,1.0))
             finish.set_pixel(x,y,Color(rough,rough,rough,1.0))
     pigment.generate_mipmaps()
@@ -293,7 +298,12 @@ static func _flush_service_panel(body:Node3D,tag:String,zs:Array,angles:Array,
             var base:Vector3=_body_surface(z,lo).lerp(
                 _body_surface(z,lo+step),(angle-lo)/step)
             var n:=Vector3(cos(deg_to_rad(angle)),sin(deg_to_rad(angle)),0)
-            outer_row.append(base+n*0.0035)
+            # A purely ornamental embossed center of the existing
+            # inspection-only decorative badge. All boundary samples stay put.
+            var ornament:float=0.0
+            if tag=="A01_V2_SensorIdentificationPlate" and hero and is_equal_approx(z,-0.940) and is_equal_approx(angle,270.0):
+                ornament=0.013
+            outer_row.append(base+n*(0.0035+ornament))
             inner_row.append(base-n*0.004)
         outer.append(outer_row)
         inner.append(inner_row)
@@ -323,7 +333,8 @@ static func _flush_service_panel(body:Node3D,tag:String,zs:Array,angles:Array,
     t.generate_normals()
     var part:=body.find_child(tag,false,false) as MeshInstance3D
     if part!=null:
-        part.mesh=t.commit()
+        var closed_mesh:ArrayMesh=t.commit()
+        part.mesh=_v32_panel_finish(closed_mesh,false,false) if tag=="A01_V2_SensorIdentificationPlate" else closed_mesh
         part.position=Vector3.ZERO
         part.material_override=material
 
@@ -485,6 +496,7 @@ static func apply(root:Node3D,faction_color:Color,hero:bool)->bool:
     for name in obsolete:
         if not _retire(body,str(name)):
             return false
+    root.set_meta("tarvoka_a01_v36_underbody_art",true)
     root.set_meta("tarvoka_a01_v34_decorative_relief",hero)
     root.set_meta("tarvoka_a01_v32_livery_art",true)
     root.set_meta("tarvoka_a01_v31_ornamental_surface",true)
