@@ -1,0 +1,46 @@
+name: TARVOKA economic initiative isolation
+on:
+  pull_request:
+    paths:
+      - 'tests/test_economy_self_play.gd'
+      - 'tests/test_economy_initiative_isolation.gd'
+      - '.github/workflows/economy-initiative-isolation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        fixture: [legacy, round_scoring, opening_only, elimination]
+    env:
+      TARVOKA_INITIATIVE_FIXTURE: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Run twelve equal-army battles
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/initiative
+          git rev-parse HEAD > /tmp/initiative/commit.txt
+          timeout --signal=TERM --kill-after=10s 480s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_economy_initiative_isolation.gd 2>&1 | tee /tmp/initiative/games.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/initiative/games.log; then exit 1; fi
+          grep '^ECONOMY_INITIATIVE ' /tmp/initiative/games.log | sed 's/^ECONOMY_INITIATIVE //' > /tmp/initiative/games.jsonl
+          test "$(wc -l < /tmp/initiative/games.jsonl)" -eq 12
+          grep -F 'PASS initiative isolation' /tmp/initiative/games.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: economy-initiative-${{ matrix.fixture }}
+          path: /tmp/initiative

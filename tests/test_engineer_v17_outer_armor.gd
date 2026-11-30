@@ -127,6 +127,24 @@ func image_diff(a: Image, b: Image) -> int:
 func _initialize() -> void:
     call_deferred("_run")
 
+# A point must be inside the actual closed mesh, not merely its AABB.
+# The palm/cuff are convex along this central ray. Use both directions
+# to distinguish a real overlap from two visually adjacent components.
+func hand_contains(mesh: Mesh,point: Vector3)->bool:
+    if mesh==null or not mesh.get_aabb().has_point(point):
+        return false
+    var vertices: PackedVector3Array=mesh.get_faces()
+    var plus: bool=false
+    var minus: bool=false
+    for i in range(0,vertices.size(),3):
+        if not plus:
+            plus=Geometry3D.segment_intersects_triangle(point,point+Vector3.RIGHT,vertices[i],vertices[i+1],vertices[i+2])!=null
+        if not minus:
+            minus=Geometry3D.segment_intersects_triangle(point,point-Vector3.RIGHT,vertices[i],vertices[i+1],vertices[i+2])!=null
+        if plus and minus:
+            return true
+    return false
+
 func check_tactical_mesh_cache()->void:
     var profile: Array=[Vector3(0.041,-0.12,0.05),Vector3(0.068,0.01,0.08),Vector3(0.04,0.13,0.046)]
     var before: Dictionary=V13Cache.tactical_cache_stats()
@@ -639,6 +657,14 @@ func _run() -> void:
                         var cuff_axis: Vector3=(cuff_rig.transform.basis*cuff.transform.basis.y).normalized()
                         check(cuff_center.distance_to(target-axis*V9.CUFF_OFFSET)<0.0001 and cuff_axis.dot(axis)>0.999,
                             "short cuff follows real wrist axis "+pose)
+                        # The cuff's inner tip and sleeve shaft overlap the
+                        # actual palm/cuff solids at their respective joins.
+                        var overlap_palm: Vector3=hand.transform.affine_inverse()*(cuff.transform*Vector3(0,0.027,0))
+                        var overlap_sleeve: Vector3=link.transform.affine_inverse()*(arm.transform.affine_inverse()*cuff_center)
+                        check(hand_contains(cuff.mesh,Vector3(0,0.027,0)) and hand_contains(hand.mesh,overlap_palm),
+                            "physical palm-to-cuff overlap "+pose)
+                        check(hand_contains(cuff.mesh,Vector3.ZERO) and hand_contains(link.mesh,overlap_sleeve),
+                            "physical sleeve-to-cuff overlap "+pose)
                     var link_bounds: AABB=link.mesh.get_aabb()
                     check(link_bounds.size.x>=0.19 and link_bounds.size.x<=0.21 and
                         link_bounds.size.z>=0.18 and link_bounds.size.z<=0.21 and
