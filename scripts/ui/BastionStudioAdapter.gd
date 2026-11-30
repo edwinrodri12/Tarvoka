@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -589,6 +589,18 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_fitted_optics"]=fitted
         if fitted:
             result["medic_art_revision"]="V71"
+    if result["medic_art_revision"]=="V71" and int(model_root.get_meta("tarvoka_medic_armor_v72",0))==3:
+        var armor: int=0
+        var chest: MeshInstance3D=model_root.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
+        if chest!=null and chest.mesh is ArrayMesh and chest.has_meta("tarvoka_v72_original_bounds") and chest.mesh.get_faces().size()==1080:
+            armor+=1
+        for side in [-1,1]:
+            var shoulder: MeshInstance3D=model_root.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
+            if shoulder!=null and shoulder.mesh is ArrayMesh and bool(shoulder.get_meta("tarvoka_v72_shoulder",false)) and shoulder.mesh.get_aabb().size.x>=0.319:
+                armor+=1
+        result["medic_sculpted_armor"]=armor
+        if armor==3:
+            result["medic_art_revision"]="V72"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:

@@ -376,10 +376,25 @@ static func _refine_joints_v37(model: Node3D,hero: bool)->bool:
             Vector3(0.136,0.05,0.124),
             Vector3(0.091,0.091,0.087),
             Vector3(0.052,0.113,0.054)]
+        # V72 uses a broader protective crown and a stepped lower rim.
+        # Keep the original arm pivot, endpoints and ten-ring topology.
+        if role=="infantry_medic":
+            profile=[
+                Vector3(0.105,-0.145,0.108),
+                Vector3(0.139,-0.133,0.131),
+                Vector3(0.145,-0.110,0.140),
+                Vector3(0.129,-0.098,0.125),
+                Vector3(0.150,-0.073,0.144),
+                Vector3(0.154,-0.02,0.147),
+                Vector3(0.153,0.022,0.145),
+                Vector3(0.148,0.05,0.140),
+                Vector3(0.116,0.091,0.110),
+                Vector3(0.070,0.113,0.066)]
+            shoulder.set_meta("tarvoka_v72_shoulder",true)
         var rings: Array[Vector3]=[]
         for ring in profile:
             rings.append(Vector3(ring.x*sw,ring.y,ring.z*sd))
-        shoulder.mesh=_organic_mesh(rings,24,PackedFloat32Array(),0.84)
+        shoulder.mesh=_organic_mesh(rings,24,PackedFloat32Array(),0.70 if role=="infantry_medic" else 0.84)
         shoulder.set_meta("tarvoka_v36_original_bounds",shell_bounds)
         # The elbow guard is a single sealed, stepped rubber piece. Its
         # center and extents derive from the original asymmetric 14-side
@@ -1263,8 +1278,8 @@ static func _refine_outer_armor(model: Node3D,hero: bool) -> bool:
             shoulder_width=0.96
             chest_depth=0.91
         "infantry_medic":
-            shoulder_width=0.92
-            shoulder_depth=0.94
+            shoulder_width=1.04 if hero else 0.92
+            shoulder_depth=1.07 if hero else 0.94
             chest_width=0.96
             chest_depth=0.91
         _:
@@ -1300,6 +1315,23 @@ static func _refine_outer_armor(model: Node3D,hero: bool) -> bool:
         Vector3(0.295*chest_width,0.207,0.060*chest_depth),
         Vector3(0.205*chest_width,0.266,0.038*chest_depth)],
         sides,PackedFloat32Array([0.012,0.002,-0.006,-0.006,0.0,0.018]),0.55)
+    # V72: a continuous molded chest with a stronger shoulder transition
+    # and a stepped lower edge. Keep the original envelope and badge mount.
+    if hero and role=="infantry_medic":
+        var before: AABB=chest.mesh.get_aabb()
+        chest.mesh=_organic_mesh([
+            Vector3(0.235*chest_width,-0.265,0.045*chest_depth),
+            Vector3(0.268*chest_width,-0.238,0.057*chest_depth),
+            Vector3(0.282*chest_width,-0.205,0.063*chest_depth),
+            Vector3(0.308*chest_width,-0.143,0.068*chest_depth),
+            Vector3(0.319*chest_width,-0.055,0.079*chest_depth),
+            Vector3(0.337*chest_width,0.10,0.083*chest_depth),
+            Vector3(0.315*chest_width,0.172,0.072*chest_depth),
+            Vector3(0.295*chest_width,0.207,0.060*chest_depth),
+            Vector3(0.205*chest_width,0.266,0.038*chest_depth)],
+            sides,PackedFloat32Array([0.012,0.008,0.002,-0.002,-0.006,-0.006,-0.003,0.0,0.018]),0.48)
+        chest.set_meta("tarvoka_v72_original_bounds",before)
+        model.set_meta("tarvoka_medic_armor_v72",3)
     chest.scale=Vector3.ONE
     var mark: Node3D=_find(model,"V2_FaccionPechoArticulada")
     if mark!=null:

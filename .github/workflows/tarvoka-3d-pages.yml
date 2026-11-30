@@ -2859,6 +2859,8 @@ jobs:
               medic_revision = candidate
           if medic_revision == 'V70' and 'model.set_meta("tarvoka_medic_optics_v71",2)' in Path('scripts/ui/InfantrySculptFinishV2.gd').read_text(encoding='utf-8'):
               medic_revision = 'V71'
+          if medic_revision == 'V71' and 'model.set_meta("tarvoka_medic_armor_v72",3)' in Path('scripts/ui/InfantrySculptFinishV2.gd').read_text(encoding='utf-8'):
+              medic_revision = 'V72'
           if medic_revision != 'V47':
               assert '_medic_revision_evidence' in adapter_text, 'Missing runtime medical revision proof'
           info = {
@@ -3017,12 +3019,12 @@ jobs:
                     const specialV40=['infantry_sniper','infantry_medic'].includes(role);
                     const medicExpected=manifest.medic_art_revision;
                     if(role==='infantry_medic'&&medicExpected!=='V47'){
-                      const expectedCounts={V64:[4,0,0,0],V65:[4,2,0,0],V66:[4,2,2,0],V67:[4,2,2,2],V68:[4,2,2,2],V69:[4,2,2,2],V70:[4,2,2,2],V71:[4,2,2,2]}[medicExpected];
+                      const expectedCounts={V64:[4,0,0,0],V65:[4,2,0,0],V66:[4,2,2,0],V67:[4,2,2,2],V68:[4,2,2,2],V69:[4,2,2,2],V70:[4,2,2,2],V71:[4,2,2,2],V72:[4,2,2,2]}[medicExpected];
                       const actualCounts=[model.medic_case_parts,model.medic_service_parts,model.medic_waist_parts,model.medic_helmet_parts];
-                      if(!expectedCounts||model.medic_art_revision!==medicExpected||actualCounts.some((n,i)=>n!==expectedCounts[i])||model.medic_curved_helmet_parts!==(['V68','V69','V70','V71'].includes(medicExpected)?2:0)||
-                        (['V69','V70','V71'].includes(medicExpected)&&(model.medic_commercial_parts!==2||!model.medic_panoramic_lens||!model.medic_neutral_ceramic))||(['V70','V71'].includes(medicExpected)&&(model.medic_case_hardware!==2||!model.medic_protected_collar))||(medicExpected==='V71'&&!model.medic_fitted_optics))
+                      if(!expectedCounts||model.medic_art_revision!==medicExpected||actualCounts.some((n,i)=>n!==expectedCounts[i])||model.medic_curved_helmet_parts!==(['V68','V69','V70','V71','V72'].includes(medicExpected)?2:0)||
+                        (['V69','V70','V71','V72'].includes(medicExpected)&&(model.medic_commercial_parts!==2||!model.medic_panoramic_lens||!model.medic_neutral_ceramic))||(['V70','V71','V72'].includes(medicExpected)&&(model.medic_case_hardware!==2||!model.medic_protected_collar))||(['V71','V72'].includes(medicExpected)&&!model.medic_fitted_optics)||(medicExpected==='V72'&&model.medic_sculpted_armor!==3))
                         throw Error('Medical revision/real mesh mismatch: '+JSON.stringify({medicExpected,actualCounts,model}));
-                    }else if(role!=='infantry_medic'&&(model.medic_art_revision!==''||[model.medic_case_parts,model.medic_service_parts,model.medic_waist_parts,model.medic_helmet_parts,model.medic_curved_helmet_parts,model.medic_commercial_parts,model.medic_case_hardware].some(n=>n!==0)||model.medic_panoramic_lens||model.medic_neutral_ceramic||model.medic_protected_collar||model.medic_fitted_optics)){
+                    }else if(role!=='infantry_medic'&&(model.medic_art_revision!==''||[model.medic_case_parts,model.medic_service_parts,model.medic_waist_parts,model.medic_helmet_parts,model.medic_curved_helmet_parts,model.medic_commercial_parts,model.medic_case_hardware].some(n=>n!==0)||model.medic_panoramic_lens||model.medic_neutral_ceramic||model.medic_protected_collar||model.medic_fitted_optics||model.medic_sculpted_armor!==0)){
                       throw Error('Medical geometry leaked into another role: '+JSON.stringify(model));
                     }
                     if(model.family_art_revision!=='V62'||!model.glove_fit_v53||model.equipment_count_v59!==7||model.belt_samples_v61<=16||!model.matte_v62||!Number.isFinite(model.entry_front_angle)||Math.abs(model.entry_front_angle-40)>0.1)
