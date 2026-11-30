@@ -7,6 +7,7 @@ const V6=preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const V12=preload("res://scripts/ui/InfantryEngineerDorsalV12.gd")
 const V9=preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
 const V16=preload("res://scripts/ui/InfantryEngineerSilhouetteV16.gd")
+const V13Cache=preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
 const V17=preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 const DamageFamily=preload("res://scripts/ui/InfantryFamilyV1.gd")
 const OUT: String="res://build/qa/engineer-v17"
@@ -126,7 +127,30 @@ func image_diff(a: Image, b: Image) -> int:
 func _initialize() -> void:
     call_deferred("_run")
 
+func check_tactical_mesh_cache()->void:
+    var profile: Array=[Vector3(0.041,-0.12,0.05),Vector3(0.068,0.01,0.08),Vector3(0.04,0.13,0.046)]
+    var before: Dictionary=V13Cache.tactical_cache_stats()
+    var a: ArrayMesh=V13Cache._lathe(profile,false,0.011)
+    var b: ArrayMesh=V13Cache._lathe(profile.duplicate(),false,0.011)
+    var raw: ArrayMesh=V13Cache._lathe_uncached(profile,false,0.011)
+    check(a==b and a!=raw and a.surface_get_arrays(0)==raw.surface_get_arrays(0),
+        "tactical lathe cache exact mesh and normals")
+    check(a!=V13Cache._lathe(profile,false,0.012),"lathe cache distinguishes shift")
+    var press: ArrayMesh=V13Cache._rounded_press(0.127,0.163,0.041,0.022,0.007,false)
+    var press_same: ArrayMesh=V13Cache._rounded_press(0.127,0.163,0.041,0.022,0.007,false)
+    var press_raw: ArrayMesh=V13Cache._rounded_press_uncached(0.127,0.163,0.041,0.022,0.007,false)
+    check(press==press_same and press!=press_raw and press.surface_get_arrays(0)==press_raw.surface_get_arrays(0),
+        "tactical press cache exact mesh and normals")
+    check(a.surface_get_material(0)==null and press.surface_get_material(0)==null,
+        "shared mesh resources carry no faction material")
+    check(V13Cache._lathe(profile,true)!=V13Cache._lathe(profile,true),
+        "hero construction not changed by tactical cache")
+    var after: Dictionary=V13Cache.tactical_cache_stats()
+    check(int(after["hits"])>=int(before["hits"])+2 and int(after["entries"])<=int(after["limit"]),
+        "bounded cache real reuse")
+
 func _run() -> void:
+    check_tactical_mesh_cache()
     check(DirAccess.make_dir_recursive_absolute(
         ProjectSettings.globalize_path(OUT))==OK,
         "Godot V17 QA output folder")
@@ -1077,6 +1101,10 @@ func _run() -> void:
         hero.queue_free()
         await process_frame
     check(photos==37,"35 previous views plus two moving limb inspection views")
+    var cache_stats: Dictionary=V13Cache.tactical_cache_stats()
+    check(int(cache_stats["hits"])>2 and int(cache_stats["entries"])<=int(cache_stats["limit"]),
+        "actual engineer construction reuses tactical shapes")
+    print("ENGINEER TACTICAL MESH CACHE: "+JSON.stringify(cache_stats))
     if failed>0:
         push_error("FAIL ENGINEER V17: %d violations"%failed)
         quit(1)

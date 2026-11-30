@@ -13,6 +13,28 @@ const OLD_MESH: String="tarvoka_engineer_v13_previous_mesh"
 const NEW_MESH: String="tarvoka_engineer_v13_smooth_mesh"
 const TRIM_PREFIX: String="V12_V13_BiselFisico"
 
+# Tactical shapes are pure geometry; paint remains on each mesh instance.
+# Reuse the exact material-free resource, without changing any vertex,
+# normal, triangle count or hero mesh. Bound retained resources.
+const TACTICAL_CACHE_LIMIT: int=192
+static var _tactical_mesh_cache: Dictionary={}
+static var _tactical_cache_hits: int=0
+
+static func tactical_cache_stats()->Dictionary:
+    return {"entries":_tactical_mesh_cache.size(),"hits":_tactical_cache_hits,
+        "limit":TACTICAL_CACHE_LIMIT}
+
+static func _cached_tactical(key: String)->ArrayMesh:
+    if _tactical_mesh_cache.has(key):
+        _tactical_cache_hits+=1
+        return _tactical_mesh_cache[key] as ArrayMesh
+    return null
+
+static func _remember_tactical(key: String,mesh: ArrayMesh)->ArrayMesh:
+    if mesh!=null and _tactical_mesh_cache.size()<TACTICAL_CACHE_LIMIT:
+        _tactical_mesh_cache[key]=mesh
+    return mesh
+
 static func _emit(st: SurfaceTool, p: Vector3, n: Vector3) -> void:
     st.set_normal(n)
     st.add_vertex(p)
@@ -34,6 +56,16 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3,
 # Local exterior is -Z, as on the original V11 press. V12's existing
 # Y=180° transform makes the outside face the rear-facing +Z surface.
 static func _rounded_press(w: float, h: float, thick: float,
+        corner: float, bulge: float, hero: bool) -> ArrayMesh:
+    if hero:
+        return _rounded_press_uncached(w,h,thick,corner,bulge,hero)
+    var key: String=Marshalls.raw_to_base64(var_to_bytes(["press",w,h,thick,corner,bulge]))
+    var cached: ArrayMesh=_cached_tactical(key)
+    if cached!=null:
+        return cached
+    return _remember_tactical(key,_rounded_press_uncached(w,h,thick,corner,bulge,hero))
+
+static func _rounded_press_uncached(w: float, h: float, thick: float,
         corner: float, bulge: float, hero: bool) -> ArrayMesh:
     var radius: float=minf(corner,minf(w,h)*0.28)
     var cx: float=w*0.5-radius
@@ -111,6 +143,17 @@ static func _catmull(a: float, b: float, c: float,
         (-a+3.0*b-3.0*c+d)*t*t*t)
 
 static func _lathe(rings: Array, hero: bool,
+        z_shift: float=0.0) -> ArrayMesh:
+    if hero:
+        return _lathe_uncached(rings,hero,z_shift)
+    # Encode exact input values, not rounded string representations.
+    var key: String=Marshalls.raw_to_base64(var_to_bytes(["lathe",rings,z_shift]))
+    var cached: ArrayMesh=_cached_tactical(key)
+    if cached!=null:
+        return cached
+    return _remember_tactical(key,_lathe_uncached(rings,hero,z_shift))
+
+static func _lathe_uncached(rings: Array, hero: bool,
         z_shift: float=0.0) -> ArrayMesh:
     var sections: int=3 if hero else 2
     var slices: int=24 if hero else 14
