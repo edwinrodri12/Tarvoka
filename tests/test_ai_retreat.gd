@@ -67,6 +67,38 @@ func _initialize() -> void:
     assert(fog_retreat["reason"] == "retreat")
     assert(Vision.visible_cells(fog, 0).has(fog_retreat["destination"]))
     assert(Codecless_position(fog, "A") == Vector2i(3,3)) # No mutation.
+    # The only useful retreat endpoint is in reach of a harmless
+    # zero-damage enemy. Range alone must not prevent the legal withdrawal.
+    for side in [0,1]:
+        var direction := Vector2i.RIGHT if side == 0 else Vector2i.LEFT
+        var origin := Vector2i(4,3) if side == 0 else Vector2i(5,3)
+        var escape_cell: Vector2i = origin-direction
+        var weak_cell: Vector2i = escape_cell+Vector2i.UP
+        for use_fog in [false,true]:
+            var fixture: Array = [
+                {"id":"A","faction":side,"hp":2,"pos":origin,"move_points":1,"attack":2,"defense":0,"cover":0,"vision":3,"acted":false},
+                {"id":"X","faction":1-side,"hp":10,"pos":origin+direction,"move_points":3,"attack":5,"defense":0,"cover":0,"vision":3,"acted":false},
+                {"id":"B","faction":side,"hp":10,"pos":origin-direction*2,"move_points":1,"attack":1,"defense":0,"cover":0,"vision":3,"acted":false},
+                {"id":"Z","faction":1-side,"hp":10,"pos":weak_cell,"move_points":1,"attack":0,"defense":0,"cover":0,"vision":3,"acted":false}]
+            var safe: Dictionary = Session.start(fixture,terrain,side,use_fog)
+            var snapshot: Dictionary = safe.duplicate(true)
+            var retreat: Dictionary = AI.step(safe)
+            assert(retreat.get("valid",false) and retreat["reason"] == "retreat")
+            assert(retreat["unit_id"] == "A" and retreat["destination"] == escape_cell)
+            assert(retreat["state"] == Session.move(safe,"A",escape_cell)["state"])
+            assert(safe == snapshot)
+            # Even zero base attack can become dangerous from high ground.
+            var elevation: Array = terrain.duplicate(true)
+            elevation[weak_cell.y][weak_cell.x] = "mountain"
+            var risky: Dictionary = Session.start(fixture,elevation,side,use_fog)
+            assert(AI.step(risky).get("reason","") != "retreat")
+            # Positive attack must remain a threat despite empty private ammo.
+            fixture[3]["attack"] = 1
+            var armed: Dictionary = Session.start(fixture,terrain,side,use_fog)
+            var depleted: Dictionary = armed.duplicate(true)
+            depleted["units"][3]["ammo"] = 0
+            assert(AI.step(armed).get("reason","") != "retreat")
+            assert(AI.step(depleted).get("reason","") != "retreat")
     print("PASS AI defense: visible lethal threat retreat, legal move, kill priority and fog fairness")
     quit(0)
 
