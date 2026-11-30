@@ -511,7 +511,8 @@ func _engineer_web_entry_report() -> void:
 
 func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
-        "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0}
+        "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
+        "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -545,6 +546,28 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_curved_helmet_parts"]=curved
         if curved==2:
             result["medic_art_revision"]="V68"
+    if result["medic_art_revision"]=="V68" and int(model_root.get_meta("tarvoka_medic_commercial_finish_v69",0))==2:
+        var guards: int=0
+        for side in [-1,1]:
+            var guard: MeshInstance3D=model_root.find_child("V69_ArmorForearm_%d"%side,true,false) as MeshInstance3D
+            var arm: MeshInstance3D=model_root.find_child("V2_AntebrazoCerrado_%d"%side,true,false) as MeshInstance3D
+            if guard!=null and arm!=null and guard.get_parent()==arm and guard.mesh is ArrayMesh:
+                guards+=1
+        var lens: MeshInstance3D=model_root.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+        var helmet: MeshInstance3D=model_root.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+        var panoramic: bool=false
+        var ceramic: bool=false
+        if lens!=null and lens.mesh!=null:
+            var size: Vector3=lens.mesh.get_aabb().size
+            panoramic=size.y>0.0 and size.x/size.y>3.5
+        if helmet!=null:
+            var original: Color=helmet.get_meta("tarvoka_v26_base_paint",Color.BLACK)
+            ceramic=original.is_equal_approx(Color("#a5b5b0")) and is_equal_approx(float(helmet.get_meta("tarvoka_v26_livery_weight",0.0)),0.25)
+        result["medic_commercial_parts"]=guards
+        result["medic_panoramic_lens"]=panoramic
+        result["medic_neutral_ceramic"]=ceramic
+        if guards==2 and panoramic and ceramic:
+            result["medic_art_revision"]="V69"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
