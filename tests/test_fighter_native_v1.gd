@@ -51,14 +51,14 @@ func _visible(rig: Node3D, name_: String) -> bool:
     var part := rig.get_node_or_null(name_) as Node3D
     return part!=null and part.visible
 
-func _render(vp: SubViewport, filename: String) -> void:
+func _render(vp: SubViewport, filename: String) -> Image:
     await process_frame
     await process_frame
     await process_frame
     var shot: Image = vp.get_texture().get_image()
     check(shot!=null and not shot.is_empty(),"render exists: "+filename)
     if shot==null or shot.is_empty():
-        return
+        return null
     var background: Color = shot.get_pixel(10,10)
     var colors: Dictionary = {}
     var foreground: int = 0
@@ -73,6 +73,33 @@ func _render(vp: SubViewport, filename: String) -> void:
         captures+=1
     else:
         check(false,"save render "+filename)
+    return shot
+
+# A visible state cannot be certified solely from MeshInstance.visible.
+# V3.1 D2 and D3 produced byte-identical real captures despite passing
+# geometry checks; require distinct actual pixels and visible fire.
+func _changed_pixels(previous: Image, current: Image) -> int:
+    if previous==null or current==null or previous.get_size()!=current.get_size():
+        return 0
+    var count: int=0
+    for y in range(0,current.get_height(),2):
+        for x in range(0,current.get_width(),2):
+            var a: Color=previous.get_pixel(x,y)
+            var b: Color=current.get_pixel(x,y)
+            if maxf(absf(a.r-b.r),maxf(absf(a.g-b.g),absf(a.b-b.b)))>0.04:
+                count+=1
+    return count
+
+func _warm_pixels(image: Image) -> int:
+    if image==null:
+        return 0
+    var count: int=0
+    for y in range(0,image.get_height(),2):
+        for x in range(0,image.get_width(),2):
+            var p: Color=image.get_pixel(x,y)
+            if p.r>0.45 and p.r>p.g*1.2 and p.g>p.b*1.15:
+                count+=1
+    return count
 
 func _visible_triangles(model: Node3D) -> int:
     var triangles: int=0
@@ -220,6 +247,8 @@ func _run() -> void:
             check(hull!=null and glazing!=null and band!=null and band.mesh is ArrayMesh,
                 "sealed conformal canopy frame")
             check((rig.get_node_or_null("FighterCanopyFrameRear")!=null)==(lod==13),"extra hero canopy frame only")
+            var belly:=rig.get_node_or_null("FighterBellyAccess") as MeshInstance3D
+            check(belly!=null and belly.mesh is ArrayMesh,"sealed underside detail")
             if hull!=null and glazing!=null and band!=null:
                 var metal:=hull.material_override as StandardMaterial3D
                 var glass:=glazing.material_override as StandardMaterial3D
@@ -290,6 +319,9 @@ func _run() -> void:
             var flame_rest: Transform3D=flame.transform
             var debris:=rig.get_node_or_null("FighterWreckDebris") as MeshInstance3D
             var debris_rest: Transform3D=debris.transform if debris!=null else Transform3D.IDENTITY
+            var hull_mat:=hull.material_override as StandardMaterial3D
+            var hull_rest: Color=hull_mat.albedo_color
+            var previous_damage: Image=null
             for stage in range(5):
                 check(Models.set_fighter_damage(model,stage) and Models.fighter_damage_stage(model)==stage,"state D%d"%stage)
                 check(_visible(rig,"FighterDamageScar")== (stage>=1),"scar D%d"%stage)
@@ -304,8 +336,19 @@ func _run() -> void:
                     check(not moved.is_equal_approx(smoke_rest),"smoke moves")
                     Models.animate_fighter_damage(model,0.3)
                     check(smoke.transform.is_equal_approx(moved),"no ambient animation drift")
+                check(hull_mat.albedo_color.is_equal_approx(hull_rest.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
+                    "deterministic material damage D%d"%stage)
                 if render and faction==0 and lod==13:
-                    await _render(vp,"a07-damage-d%d"%stage)
+                    var current_damage: Image=await _render(vp,"a07-damage-d%d"%stage)
+                    if stage>0:
+                        var changed: int=_changed_pixels(previous_damage,current_damage)
+                        print("A07 D%d to D%d sampled changed pixels: %d"%[stage-1,stage,changed])
+                        check(changed>20,"distinct actual damage pixels D%d"%stage)
+                    if stage==3:
+                        var warm_delta: int=_warm_pixels(current_damage)-_warm_pixels(previous_damage)
+                        print("A07 D3 added warm flame pixels: %d"%warm_delta)
+                        check(warm_delta>12,"D3 flame actually appears in rendered frame")
+                    previous_damage=current_damage
             check(Models.pose_model("fighter",model,"destroy",0.3) and rig.position.y<0.0,"crash pose")
             if debris!=null:
                 check(not debris.transform.is_equal_approx(debris_rest),"fragment moves during crash")
@@ -318,6 +361,7 @@ func _run() -> void:
                 wing.visible and flap!=null and rig.get_node("FighterFlap1")==flap and flap.visible and
                 not _visible(rig,"FighterWreckWing") and rig.position.is_zero_approx(),
                 "exact D0 restoration of original wing instance")
+            check(hull_mat.albedo_color.is_equal_approx(hull_rest),"D0 restores original airframe color")
             check(smoke.transform.is_equal_approx(smoke_rest) and flame.transform.is_equal_approx(flame_rest),
                 "repair restores effect transforms")
             if debris!=null:
