@@ -2520,11 +2520,36 @@ static func _patrol(root: Node3D, detail: int) -> void:
     for child in root.get_children():
         if child is Node3D:
             child.set_meta("patrol_rest",child.transform)
-    root.set_meta("patrol_art_revision","1.8")
+    root.set_meta("patrol_art_revision","1.9")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
 
 # Small closed, tapered stylized effects, never transparent billboards.
+# V1.9: stylized visual-only flame sculpture. The same indexed, capped
+# primitive is warped continuously; no new triangles or draw surfaces.
+static func _patrol_flame_sculpt(source: CylinderMesh) -> ArrayMesh:
+    var arrays: Array = source.surface_get_arrays(0)
+    var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+    var height: float = source.height
+    for i in range(vertices.size()):
+        var point: Vector3 = vertices[i]
+        var n: Vector3 = normals[i]
+        var t: float = clampf(point.y/height+0.5,0.0,1.0)
+        var scale: float = 1.0+0.18*sin(PI*t)
+        var slope: float = 0.18*PI*cos(PI*t)/height
+        var bend: float = 0.19*height*t*t
+        var bend_slope: float = 0.38*t
+        vertices[i]=Vector3(point.x*scale+bend,point.y,point.z*scale)
+        normals[i]=Vector3(n.x/scale,n.y-(n.x*(slope*point.x+bend_slope)+n.z*slope*point.z)/scale,n.z/scale).normalized()
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    arrays[Mesh.ARRAY_NORMAL]=normals
+    # No tangent-space textures are used on the flame.
+    arrays[Mesh.ARRAY_TANGENT]=null
+    var result := ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return result
+
 static func _patrol_flame(parent: Node3D, label: String, pos: Vector3, height: float, detail: int) -> void:
     var group := Node3D.new()
     group.name = label
@@ -2533,10 +2558,15 @@ static func _patrol_flame(parent: Node3D, label: String, pos: Vector3, height: f
     var count: int = 3 if detail >= 13 else 2
     for i in range(count):
         var h: float = height*(1.0-float(i)*0.19)
-        var flame: MeshInstance3D = _cylinder(group,"FuegoLengua_%d" % i,Vector3((float(i)-0.7)*0.065,h*0.48,0),h*0.24,h,Color("#E96D29") if i == 0 else Color("#FFBE57"),Vector3(5,0,-12.0+float(i)*15.0),8)
+        var flame: MeshInstance3D = _cylinder(group,"FuegoLengua_%d" % i,Vector3((float(i)-0.7)*0.048,h*0.48,0.008*float(i)),h*0.24,h,Color("#D97C42") if i == 0 else Color("#F2B96C"),Vector3(5,0,-9.0+float(i)*11.0),8)
         var tapered: CylinderMesh = flame.mesh as CylinderMesh
         tapered.top_radius = 0.008
         tapered.bottom_radius = h*0.24
+        if detail>=13:
+            flame.set_meta("patrol_flame_source_faces",tapered.get_faces().size())
+            flame.set_meta("patrol_flame_source_height",h)
+            flame.mesh=_patrol_flame_sculpt(tapered)
+            flame.set_meta("patrol_flame_sculpt_v19",true)
     group.hide()
 
 static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: float, detail: int) -> void:
@@ -2546,7 +2576,8 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
     parent.add_child(group)
     for i in range(3 if detail >= 13 else 2):
         var f: float = float(i)
-        _sphere(group,"HumoNube_%d" % i,Vector3(f*0.040-0.03,f*0.055,f*0.025),Vector3(extent*(1.0+0.12*f),extent*1.08,extent*0.92),Color("#3D4449").lerp(Color("#7A858C"),f/3.0))
+        var cloud: MeshInstance3D = _sphere(group,"HumoNube_%d" % i,Vector3(f*0.035-0.035,f*0.033,f*0.018),Vector3(extent*(1.05+0.08*f),extent*1.32,extent*(0.96+0.04*f)),Color("#505961").lerp(Color("#727C83"),f/3.0))
+        cloud.set_meta("patrol_smoke_finish_v19",true)
     group.hide()
 
 static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> bool:
@@ -2723,7 +2754,13 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
             elif label.begins_with("Humo") or label.begins_with("Espuma"):
                 mat.metallic = 0.0
                 mat.roughness = 1.0
-            elif label.begins_with("Fuego") or label.begins_with("Impacto") or label == "DestelloVisual" or label.begins_with("LuzNavegacion"):
+            elif label.begins_with("Fuego"):
+                mat.metallic = 0.0
+                mat.roughness = 0.92
+                mat.emission_enabled = true
+                mat.emission = mat.albedo_color
+                mat.emission_energy_multiplier = 0.42
+            elif label.begins_with("Impacto") or label == "DestelloVisual" or label.begins_with("LuzNavegacion"):
                 mat.metallic = 0.0
                 mat.emission_enabled = true
                 mat.emission = mat.albedo_color

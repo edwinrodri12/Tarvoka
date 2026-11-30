@@ -78,7 +78,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.8","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.9","Correct revision")
             for path in ["CascoNaval","CubiertaPatrulla","CabinaPatrulla/CarcasaCabina","CabinaPatrulla/FaccionTechoCabina"]:
                 var part: MeshInstance3D = model.get_node_or_null(path) as MeshInstance3D
                 check(part != null and closed(part.mesh),"Closed "+path)
@@ -173,8 +173,40 @@ func _run() -> void:
             check(model.has_node("RotorPatrulla_1/CentroRotor"),"Visible underbody rotor")
             check(model.has_node("UnionRotor_1"),"Rotor shaft joins stern")
             check(model.has_node("MastilPatrulla/AntenaVisual_1") == (lod >= 13),"Mast detail LOD")
-            var tongue: MeshInstance3D = model.get_node("DanoPatrulla/Fuego/FuegoLengua_0") as MeshInstance3D
-            check((tongue.mesh as CylinderMesh).top_radius < (tongue.mesh as CylinderMesh).bottom_radius,"Tapered flame, not sphere")
+            var fx: Node3D = model.get_node("DanoPatrulla") as Node3D
+            var cloud_bounds: Array[AABB] = []
+            for group_name in ["Humo","HumoSuperior"]:
+                var group: Node3D = fx.get_node(group_name) as Node3D
+                check(group.get_child_count()==(3 if lod>=13 else 2),"Smoke mesh inventory")
+                var merged := AABB()
+                var previous := AABB()
+                for j in range(group.get_child_count()):
+                    var cloud: MeshInstance3D=group.get_child(j) as MeshInstance3D
+                    var bounds_cloud: AABB=group.transform*cloud.transform*cloud.get_aabb()
+                    var cloud_mat: StandardMaterial3D=cloud.material_override as StandardMaterial3D
+                    check(cloud.get_meta("patrol_smoke_finish_v19",false) and is_equal_approx(cloud_mat.roughness,1.0),"Matte smoke V1.9")
+                    if j==0:
+                        merged=bounds_cloud
+                    else:
+                        check(previous.intersects(bounds_cloud),"Connected smoke lobes")
+                        merged=merged.merge(bounds_cloud)
+                    previous=bounds_cloud
+                cloud_bounds.append(merged)
+            check(cloud_bounds[0].intersects(cloud_bounds[1]),"Lower and upper smoke groups overlap")
+            for group_name in ["Fuego","FuegoSecundario"]:
+                var group: Node3D=fx.get_node(group_name) as Node3D
+                check(group.get_child_count()==(3 if lod>=13 else 2),"Flame mesh inventory")
+                for candidate in group.get_children():
+                    var tongue: MeshInstance3D=candidate as MeshInstance3D
+                    var flame_mat: StandardMaterial3D=tongue.material_override as StandardMaterial3D
+                    check(flame_mat.emission_enabled and is_equal_approx(flame_mat.emission_energy_multiplier,0.42),"Restrained flame glow")
+                    if lod>=13:
+                        check(tongue.mesh is ArrayMesh and tongue.get_meta("patrol_flame_sculpt_v19",false),"Sculpted inspection flame")
+                        check(tongue.mesh.get_faces().size()==int(tongue.get_meta("patrol_flame_source_faces",0)),"Unchanged flame triangle inventory")
+                        check(is_equal_approx(tongue.get_aabb().size.y,float(tongue.get_meta("patrol_flame_source_height",0.0))),"Flame retains original height")
+                    else:
+                        var tapered: CylinderMesh=tongue.mesh as CylinderMesh
+                        check(tapered!=null and tapered.top_radius<tapered.bottom_radius,"Tactical tapered flame")
             for part in model.find_children("*","MeshInstance3D",true,false):
                 var mat: StandardMaterial3D = (part as MeshInstance3D).material_override as StandardMaterial3D
                 check(mat != null and mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque material")
@@ -319,6 +351,20 @@ func _run() -> void:
                 check(macro.save_png(output+"/patrol_v18_roof_lod%d.png"%macro_lod)==OK,"Saved ornament macro")
         tactical.queue_free()
         model.show()
+    # Fixed-camera damage comparison: no changes to historical 22 views.
+    camera.size=1.7
+    camera.position=Vector3(2.6,2.0,3.4)
+    camera.look_at(Vector3(0,1.0,0.45),Vector3.UP)
+    for macro_stage in [0,2,3]:
+        Art.set_patrol_damage(model,macro_stage)
+        await process_frame
+        await process_frame
+        await process_frame
+        var damage_macro: Image=view.get_texture().get_image()
+        check(damage_macro!=null and not damage_macro.is_empty(),"Damage macro")
+        if damage_macro!=null and not damage_macro.is_empty():
+            check(damage_macro.save_png(output+"/patrol_v19_damage_D%d.png"%macro_stage)==OK,"Saved damage macro")
+    Art.set_patrol_damage(model,0)
     camera.size = 2.8
     camera.position = Vector3(4,3,-5)
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
@@ -381,6 +427,9 @@ func _run() -> void:
     for macro_lod in [13,8]:
         var macro_filename: String = "patrol_v18_roof_lod%d.png"%macro_lod
         evidence[macro_filename]=FileAccess.get_sha256(output+"/"+macro_filename)
+    for macro_stage in [0,2,3]:
+        var damage_filename: String="patrol_v19_damage_D%d.png"%macro_stage
+        evidence[damage_filename]=FileAccess.get_sha256(output+"/"+damage_filename)
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -391,5 +440,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.8: 27 variants, 22 PNGs")
+        print("PASS M01 PATROL V1.9: 27 variants, 25 PNGs")
         quit(0)

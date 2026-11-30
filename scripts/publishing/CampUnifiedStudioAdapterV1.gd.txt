@@ -714,8 +714,24 @@ func _destroyer_studio_select_from_url() -> void:
         role_picker.select(NavalArt.ROLES.find("patrol"))
         _display_role("patrol")
         _studio_select_tab(0)
+        var patrol_damage_key: String = str(JavaScriptBridge.eval(
+            "(new URLSearchParams(window.location.search)).get('dano') || ''",true))
+        if patrol_damage_key in ["0","1","2","3","4"]:
+            _patrol_studio_damage(patrol_damage_key.to_int())
         if is_instance_valid(model_root):
+            var visible_smoke: int=0
+            var visible_fire: int=0
+            var unexpected_alpha: int=0
+            for candidate in model_root.find_children("*","MeshInstance3D",true,false):
+                var part: MeshInstance3D=candidate as MeshInstance3D
+                if part.is_visible_in_tree():
+                    visible_smoke+=int(str(part.name).begins_with("HumoNube_"))
+                    visible_fire+=int(str(part.name).begins_with("FuegoLengua_"))
+                var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+                if mat!=null and mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+                    unexpected_alpha+=1
             var info: Dictionary = {
+                "visible_smoke":visible_smoke,"visible_fire":visible_fire,"unexpected_alpha":unexpected_alpha,
                 "role":_role,"revision":str(model_root.get_meta("patrol_art_revision","")),
                 "lod":int(model_root.get_meta("patrol_lod",0)),
                 "stage":int(model_root.get_meta("patrol_damage",-1)),
@@ -949,7 +965,7 @@ func _patrol_studio_create() -> void:
     var idx: int = NavalArt.ROLES.find("patrol")
     if role_picker == null or idx < 0 or idx >= role_picker.item_count:
         return
-    role_picker.set_item_text(idx,"M01 · Patrullero V1.8")
+    role_picker.set_item_text(idx,"M01 · Patrullero V1.9")
     patrol_controls = VBoxContainer.new()
     patrol_controls.name = "PatrulleroControlesNativos"
     if studio_quick_panel != null:
@@ -1003,7 +1019,7 @@ func _patrol_studio_sync() -> void:
             if studio_animation_panel != null:
                 studio_animation_panel.hide()
             if studio_overview_label != null:
-                studio_overview_label.text = "M01 · Patrullero V1.8"
+                studio_overview_label.text = "M01 · Patrullero V1.9"
             if faction_picker != null:
                 if not _destroyer_generic_faction_hidden:
                     _destroyer_generic_faction_previous = faction_picker.visible
