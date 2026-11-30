@@ -1569,6 +1569,13 @@ func _studio_review_reset_camera() -> void:
         _a01_review_tween.kill()
     _g16_review_focus="general"
     _a01_review_focus="general"
+    _infantry_review_stop_spin()
+    _infantry_helmet_focus=false
+    if InfantryV1.supports(_role) and is_instance_valid(model_root):
+        # Reset the current quality, not the model, faction or damage.
+        _zoom=0.38 if infantry_review_lod==8 else 1.0
+        _infantry_review_look(145.0,"3/4 frontal")
+        return
     _reset_camera()
 
 # A02 inspection operates on the original viewport and existing sculpture.
@@ -1957,11 +1964,15 @@ func _engineer_v17_compare(refined: bool) -> void:
             "Ingeniero V16 · coraza exterior anterior, mismo visor")
 
 
+func _infantry_review_stop_spin() -> void:
+    if infantry_360_tween!=null and infantry_360_tween.is_running():
+        infantry_360_tween.kill()
+    infantry_360_tween=null
+
 func _infantry_review_look(yaw: float, perspective: String) -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
-    if infantry_360_tween!=null and infantry_360_tween.is_running():
-        infantry_360_tween.kill()
+    _infantry_review_stop_spin()
     _yaw=yaw
     model_root.rotation_degrees.y=yaw
     _update_camera()
@@ -4767,13 +4778,15 @@ func _update_camera() -> void:
             camera.look_at(target,Vector3(0,0,-1 if top else 1))
             camera.size=2.75/maxf(0.65,_zoom)
     _a02_sync_inspection_fill()
-    if (model_root!=null and camera!=null and InfantryV1.supports(_role) and
-            infantry_review_lod==13):
-        if _infantry_helmet_focus:
+    if model_root!=null and camera!=null and InfantryV1.supports(_role):
+        if _infantry_helmet_focus and infantry_review_lod==13:
             camera.size=2.15
             camera.look_at(Vector3(0,2.06,0),Vector3.UP)
-        elif _role=="infantry_engineer":
-            camera.size=3.8 / maxf(0.90,_zoom)
+        else:
+            # Base _update_camera changes only size, not the look target.
+            # Restore the full body after helmet close-up, including LOD8.
+            if _role=="infantry_engineer" and infantry_review_lod==13:
+                camera.size=3.8 / maxf(0.90,_zoom)
             camera.look_at(Vector3(0,1.18,0),Vector3.UP)
     if _role=="uav_recon" and model_root!=null and camera!=null:
         if _a01_review_focus=="optica":
@@ -4918,6 +4931,11 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _infantry_review_stop_spin()
+    # Close-up and aim are local to infantry, not inherited by vehicles.
+    if InfantryV1.supports(_role) and not InfantryV1.supports(role) and camera!=null:
+        camera.position=Vector3(5.3,4.2,6.3)
+        camera.look_at(Vector3(0,0.35,0),Vector3.UP)
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -5001,8 +5019,8 @@ func _display_role(role: String) -> void:
         faction_picker.select(_faction)
         _update_camera()
     if InfantryV1.supports(role):
-        if infantry_360_tween!=null and infantry_360_tween.is_running():
-            infantry_360_tween.kill()
+        if camera!=null:
+            camera.position=Vector3(5.3,4.2,6.3)
         infantry_review_v2=true
         infantry_review_lod=13
         # Swap the base low-detail preview for the hero-grade native geometry
