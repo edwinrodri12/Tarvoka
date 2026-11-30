@@ -1432,6 +1432,72 @@ func _run() -> void:
                         check(str(model.get_meta(Specialist.KIT_V14,""))==role,"V14 individual accessory finish")
                         check(str(model.get_meta(Specialist.KIT_V20,""))==role,"V20 specialist accessory identity")
                         var premium: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                        var v64_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_V64,0))==(4 if v64_expected else 0),"V64 only detailed medic case finish")
+                        if v64_expected:
+                            var v64_bag: MeshInstance3D=model.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
+                            var v64_roll: MeshInstance3D=model.find_child("V4_VendaEsteril",true,false) as MeshInstance3D
+                            check(v64_bag!=null and v64_roll!=null and v64_roll.mesh is ArrayMesh and closed_solid(v64_roll.mesh),"V64 closed shaped sterile roll")
+                            if v64_roll!=null:
+                                check(v64_roll.mesh.get_aabb().size.y<=0.26001 and v64_roll.mesh.get_aabb().size.x<=0.18001,"V64 preserves original roll envelope")
+                            for v64_side in [-1,1]:
+                                var v64_seam: MeshInstance3D=model.find_child("V64_MedicalCaseSeam_%d"%v64_side,true,false) as MeshInstance3D
+                                var v64_band: MeshInstance3D=model.find_child("V64_MedicalRollBand_%d"%v64_side,true,false) as MeshInstance3D
+                                check(v64_seam!=null and v64_bag!=null and v64_seam.get_parent()==v64_bag and closed_solid(v64_seam.mesh),"V64 actual closed case seam")
+                                check(v64_band!=null and v64_roll!=null and v64_band.get_parent()==v64_roll and closed_solid(v64_band.mesh),"V64 retaining band on existing sterile roll pivot")
+                                if v64_seam!=null and v64_bag!=null:
+                                    var v64_inner: bool=false
+                                    var v64_outer: bool=false
+                                    var v64_fit: bool=true
+                                    var v64_cache: Dictionary={}
+                                    for v64_point in v64_seam.mesh.get_faces():
+                                        var v64_key:=Vector2(v64_point.x,v64_point.y)
+                                        if not v64_cache.has(v64_key):
+                                            v64_cache[v64_key]=Finish.kit_rear_surface(v64_bag.mesh,v64_key.x,v64_key.y)
+                                        var v64_delta: float=v64_point.z-float(v64_cache[v64_key])
+                                        v64_fit=v64_fit and is_finite(v64_delta) and absf(v64_delta)<=0.0042 and absf(v64_point.x)>0.15
+                                        v64_inner=v64_inner or v64_delta< -0.001
+                                        v64_outer=v64_outer or v64_delta>0.001
+                                    check(v64_fit and v64_inner and v64_outer,"V64 seams physically seated and leave central medical cross clear")
+                                if v64_band!=null:
+                                    check(is_equal_approx(v64_band.position.y,float(v64_side)*0.060) and v64_band.mesh.get_aabb().size.x<=0.18001,"V64 band stays within original roll envelope")
+                                for v64_part in [v64_seam,v64_band]:
+                                    if v64_part!=null:
+                                        var v64_mat: StandardMaterial3D=v64_part.material_override as StandardMaterial3D
+                                        check(v64_mat!=null and v64_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v64_part.has_meta(Finish.STAGE_MATS),"V64 opaque finish and reversible damage palette")
+                        else:
+                            check(model.find_child("V64_MedicalCaseSeam_1",true,false)==null and model.find_child("V64_MedicalRollBand_1",true,false)==null,"V64 no added meshes in tactical or other roles")
+                        var v65_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_SERVICE_V65,0))==(2 if v65_expected else 0),"V65 exclusive detailed medical service finish")
+                        if v65_expected:
+                            var v65_pouch: MeshInstance3D=model.find_child("V6_MedicalPouch",true,false) as MeshInstance3D
+                            var v65_rig: Node3D=model.find_child(Finish.SERVICE_RIG,true,false) as Node3D
+                            for v65_label in ["V6_MedicalBandage","V65_MedicalPouchClosure"]:
+                                var v65_relief: MeshInstance3D=model.find_child(v65_label,true,false) as MeshInstance3D
+                                check(v65_relief!=null and v65_pouch!=null and v65_rig!=null and v65_relief.get_parent()==v65_rig and closed_solid(v65_relief.mesh),"V65 closed relief attached to original service rig")
+                                if v65_relief==null or v65_pouch==null:
+                                    continue
+                                var v65_fit: bool=true
+                                var v65_inner: bool=false
+                                var v65_outer: bool=false
+                                var v65_cache: Dictionary={}
+                                for v65_point in v65_relief.mesh.get_faces():
+                                    var v65_local: Vector3=v65_pouch.transform.affine_inverse()*v65_point
+                                    var v65_key:=Vector2(v65_local.x,v65_local.y)
+                                    if not v65_cache.has(v65_key):
+                                        v65_cache[v65_key]=Finish.boot_front_surface_v32(v65_pouch.mesh,v65_key.x,v65_key.y)
+                                    var v65_delta: float=v65_local.z-float(v65_cache[v65_key])
+                                    v65_fit=v65_fit and is_finite(v65_delta) and absf(v65_delta)<=0.0042
+                                    v65_inner=v65_inner or v65_delta>0.001
+                                    v65_outer=v65_outer or v65_delta< -0.001
+                                check(v65_fit and v65_inner and v65_outer,"V65 every relief vertex physically seated in pouch")
+                                var v65_mat: StandardMaterial3D=v65_relief.material_override as StandardMaterial3D
+                                check(v65_mat!=null and v65_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v65_relief.has_meta(Finish.STAGE_MATS),"V65 opaque service relief with damage palette")
+                            check(Models.pose_model(role,model,"work",0.5) and v65_rig!=null and v65_rig.visible and family_grip_contact(model,1) and v54_prop_contact(model,1,true),"V65 actual work pose maintains original tool contact")
+                            Models.restore_model_pose(role,model)
+                            check(v65_rig!=null and not v65_rig.visible and family_grip_contact(model,1),"V65 tool hides and grip restores")
+                        else:
+                            check(model.find_child("V65_MedicalPouchClosure",true,false)==null,"V65 does not add parts in other roles or mobile")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -1879,6 +1945,29 @@ func _run() -> void:
                             camera.position=v61_center+hero.global_transform.basis*Vector3(0.95,0.1,-1.4)
                             camera.look_at(v61_center,Vector3.UP)
                             await save_frame(view,"v61_%s_belt"%role)
+                        if role=="infantry_medic":
+                            hero.rotation_degrees.y=0.0
+                            camera.size=0.90
+                            for v64_label in ["V4_KitMedicoVerde","V4_VendaEsteril"]:
+                                var v64_focus: Node3D=hero.find_child(v64_label,true,false) as Node3D
+                                check(v64_focus!=null,"V64 actual medic kit close-up")
+                                if v64_focus!=null:
+                                    var v64_center: Vector3=v64_focus.global_position
+                                    camera.position=v64_center+Vector3(0.65,0.25,2.2)
+                                    camera.look_at(v64_center,Vector3.UP)
+                                    await save_frame(view,"v64_medic_"+v64_label)
+                        if role=="infantry_medic":
+                            hero.rotation_degrees.y=180.0
+                            check(Models.pose_model(role,hero,"work",0.5),"V65 medical service pose")
+                            var v65_pouch_focus: Node3D=hero.find_child("V6_MedicalPouch",true,false) as Node3D
+                            check(v65_pouch_focus!=null,"V65 held case closeup")
+                            if v65_pouch_focus!=null:
+                                var v65_center: Vector3=v65_pouch_focus.global_position
+                                camera.size=0.60
+                                camera.position=v65_center+hero.global_transform.basis*Vector3(0.55,0.22,-2.0)
+                                camera.look_at(v65_center,Vector3.UP)
+                                await save_frame(view,"v65_medic_held_case")
+                            Models.restore_model_pose(role,hero)
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -1950,7 +2039,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==281,"281 real 3D comparison / tactical frames")
+    check(rendered==284,"284 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -1972,5 +2061,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 281 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 284 true PNG")
         quit(0)

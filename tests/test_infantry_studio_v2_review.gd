@@ -512,10 +512,17 @@ func _run() -> void:
             role+" rear view")
     studio.call("_infantry_review_spin")
     var exit_spin: Tween=studio.get("infantry_360_tween") as Tween
+    studio.call("_infantry_review_focus",true)
+    studio.call("_infantry_play","move")
+    var exit_pose: Tween=studio.get("_infantry_tween") as Tween
     studio.call("_studio_jump_category",1)
     await process_frame
-    must(exit_spin!=null and not exit_spin.is_running(),
+    must(exit_spin!=null and not exit_spin.is_running() and
+        studio.get("infantry_360_tween")==null,
         "leaving infantry cancels its running camera tween")
+    must(exit_pose!=null and not exit_pose.is_running() and
+        not bool(studio.get("_infantry_helmet_focus")),
+        "leaving infantry cancels its pose tween and close-up")
     must(camera_panel!=null and not camera_panel.is_visible_in_tree(),
         "infantry comparison correctly hides in the buildings gallery")
     must(studio.get("preview")==original_preview,

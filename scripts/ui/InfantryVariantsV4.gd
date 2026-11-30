@@ -236,6 +236,10 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_v20_accessories(model,role,hero):
         return false
+    if not _refine_medic_v64(model,role,hero):
+        return false
+    if not _refine_medic_service_v65(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -586,6 +590,96 @@ static func _refine_medical_front_v44(model: Node3D,role: String,hero: bool)->bo
     if not _fit_medical_mark_v42(horizontal,backing,Vector2.ZERO,Vector2(0.048,0.016),false):
         return false
     model.set_meta(MEDICAL_FRONT_V44,true)
+    return true
+
+const MEDIC_V64 := "tarvoka_medic_case_finish_v64"
+
+# High-detail medic only: two closed, surface-fitted seams on the
+# original medical case, plus a compact wrapped sterile roll. Keep
+# the white medical identity, animation mounts and Android LOD8 intact.
+static func _refine_medic_v64(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var bag: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    var roll: MeshInstance3D=_node(model,"V4_VendaEsteril") as MeshInstance3D
+    if bag==null or bag.mesh==null or roll==null or not roll.mesh is CylinderMesh:
+        return false
+    var seam_material: StandardMaterial3D=_mat(Color("#304d42"),0.02,0.83)
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(0.009,-0.169,0.002),
+        Vector3(0.014,-0.144,0.004),
+        Vector3(0.014,0.144,0.004),
+        Vector3(0.009,0.169,0.002)],12,PackedFloat32Array(),0.50)
+    var vertices: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    for side in [-1,1]:
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var samples: Dictionary={}
+        for point in vertices:
+            var xy:=Vector2(point.x+float(side)*0.175,point.y)
+            if not samples.has(xy):
+                samples[xy]=Sculpt.kit_rear_surface(bag.mesh,xy.x,xy.y)
+            var rear: float=samples[xy]
+            if not is_finite(rear):
+                return false
+            tool.add_vertex(Vector3(xy.x,xy.y,rear+point.z))
+        tool.generate_normals()
+        var seam:=MeshInstance3D.new()
+        seam.name="V64_MedicalCaseSeam_%d"%side
+        seam.mesh=tool.commit()
+        seam.material_override=seam_material
+        seam.set_meta("tarvoka_v64_surface_samples",samples.size())
+        bag.add_child(seam)
+    # The former uniform white cylinder gains shaped caps and two
+    # dark retaining bands. The original pivot/size envelope stays fixed.
+    roll.mesh=Sculpt._organic_mesh([
+        Vector3(0.054,-0.13,0.054),Vector3(0.075,-0.113,0.075),
+        Vector3(0.081,-0.087,0.081),Vector3(0.081,0.087,0.081),
+        Vector3(0.075,0.113,0.075),Vector3(0.054,0.13,0.054)],
+        20,PackedFloat32Array(),1.0)
+    roll.material_override=_mat(Color("#d3dfd3"),0.0,0.86)
+    var band_material: StandardMaterial3D=_mat(Color("#3c5147"),0.02,0.88)
+    for side in [-1,1]:
+        var band:=MeshInstance3D.new()
+        band.name="V64_MedicalRollBand_%d"%side
+        band.mesh=Sculpt._organic_mesh([
+            Vector3(0.079,-0.016,0.079),Vector3(0.088,-0.012,0.088),
+            Vector3(0.088,0.012,0.088),Vector3(0.079,0.016,0.079)],
+            16,PackedFloat32Array(),1.0)
+        band.position.y=float(side)*0.060
+        band.material_override=band_material
+        roll.add_child(band)
+    model.set_meta(MEDIC_V64,4)
+    return true
+
+const MEDIC_SERVICE_V65 := "tarvoka_medic_service_finish_v65"
+
+# Sculpt the held medical pouch rather than altering the hand/prop rig.
+# Both reliefs conform to the actual curved front face and retain the
+# original opaque cloth palette; no extra geometry in tactical LOD8.
+static func _refine_medic_service_v65(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var pouch: MeshInstance3D=_node(model,"V6_MedicalPouch") as MeshInstance3D
+    var dressing: MeshInstance3D=_node(model,"V6_MedicalBandage") as MeshInstance3D
+    var holder: Node3D=_node(model,Sculpt.SERVICE_RIG)
+    var handle: Node3D=_node(model,"V6_ServiceHandle")
+    if pouch==null or dressing==null or holder==null or handle==null:
+        return false
+    if pouch.get_parent()!=holder or dressing.get_parent()!=holder or handle.get_parent()!=holder:
+        return false
+    # The dressing remains the original mesh node, now a rounded
+    # sealed relief instead of a floating rectangular strip.
+    if not _fit_medical_mark_v42(dressing,pouch,Vector2(0,0.030),Vector2(0.062,0.020),false):
+        return false
+    dressing.material_override=_mat(Color("#d8e2d7"),0.0,0.88)
+    var closure:=MeshInstance3D.new()
+    closure.name="V65_MedicalPouchClosure"
+    closure.material_override=_mat(Color("#2c473c"),0.0,0.86)
+    holder.add_child(closure)
+    if not _fit_medical_mark_v42(closure,pouch,Vector2(0,-0.031),Vector2(0.076,0.007),false):
+        return false
+    model.set_meta(MEDIC_SERVICE_V65,2)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"

@@ -5240,6 +5240,15 @@ func _display_role(role: String) -> void:
     _refresh_unified_studio_navigation()
 
 func _switch_category(index: int) -> void:
+    if index==1:
+        # CombinedArtStudioWeb calls _display_headquarters directly;
+        # it bypasses _display_role and therefore its tween cleanup.
+        _infantry_review_stop_spin()
+        _infantry_helmet_focus=false
+        if _infantry_tween!=null and _infantry_tween.is_running():
+            _infantry_tween.kill()
+        if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
+            _engineer_v6_tween.kill()
     if index!=0:
         _a02_hide_inspection_fill()
         _a02_review_stop()
