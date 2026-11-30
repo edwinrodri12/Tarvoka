@@ -117,6 +117,21 @@ func _run() -> void:
         if role!="infantry_engineer":
             var v40_expected: bool=role in ["infantry_sniper","infantry_medic"]
             var expected_edition: String="V47"
+            var medical_proof: Dictionary=studio.call("_medic_revision_evidence")
+            if role=="infantry_medic":
+                must(str(medical_proof.get("medic_art_revision",""))=="V67" and
+                    int(medical_proof.get("medic_case_parts",0))==4 and
+                    int(medical_proof.get("medic_service_parts",0))==2 and
+                    int(medical_proof.get("medic_waist_parts",0))==2 and
+                    int(medical_proof.get("medic_helmet_parts",0))==2,
+                    "V67 all actual medical kit meshes in the shared Studio")
+            else:
+                must(str(medical_proof.get("medic_art_revision",""))=="" and
+                    int(medical_proof.get("medic_case_parts",-1))==0 and
+                    int(medical_proof.get("medic_service_parts",-1))==0 and
+                    int(medical_proof.get("medic_waist_parts",-1))==0 and
+                    int(medical_proof.get("medic_helmet_parts",-1))==0,
+                    role+" no leaked medical revision or parts")
             must(int(v2.get_meta("tarvoka_infantry_nape_fit_v47",0))==1,
                 role+" real fitted rear helmet shield V47")
             must(int(v2.get_meta("tarvoka_infantry_helmet_front_v46",0))==2,

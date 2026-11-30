@@ -310,3 +310,7 @@ V64 native 46365128282 y V65 native 46366497179 aprobadas, Android y reglas apro
 ## Médico V67 — identificación del casco por ambos perfiles
 
 Se refuerza la identidad médica en ángulos laterales mediante dos signos sanitarios blancos cerrados, uno por lado de casco, sin usar símbolos de cruz roja ni sustituir distintivos de facción. Cada signo es un único sólido triangulado de 48 triángulos (sin dos barras superpuestas), conformado a la superficie real superior, separado de la orejera y carril. Mismo casco, rig, óptica, paleta táctica y LOD8. Pruebas de topología, ajuste de vértices, alcance exacto, materiales de daño y dos nuevas macros laterales; 287 imágenes de familia previstas. V66 sigue pendiente de QA nativa, por lo que V67 queda separado y no se fusiona sin imágenes reales.
+
+## Médico — identidad verificable del visor
+
+G05 V19 FINAL fusionado en main: 59fabd69 (PR #830), candidato 66303c8e con todas las pruebas aprobadas y sin solapamiento con los tres commits posteriores de IA. No más cambios artísticos G05. El visor debe certificar V64–V67 del médico mediante conteos de mallas ArrayMesh opacas y metadatos de las cuatro capas, manteniendo la edición histórica V47 para A/B. El manifiesto deriva revisión y SHA256 desde InfantryVariantsV4.gd, Chromium verifica conteos exactos y ausencia en otros roles; prueba nativa verifica el mismo método en el SubViewport. No altera arte ni reglas. Pendiente CI; no afirmar que el despliegue público contiene V67.
