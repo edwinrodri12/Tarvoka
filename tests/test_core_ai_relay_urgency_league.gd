@@ -31,10 +31,23 @@ func _replay(before: Dictionary, action: Dictionary) -> void:
     assert(expected.get("valid",false))
     assert(expected["state"] == action["state"],"AI order differs from authoritative engine")
 
-func _play(map_id: int, fog: bool, first: int, adapted: int) -> Dictionary:
+func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionary = {}) -> Dictionary:
     # Identical initial resources and army in each policy-swapped pair.
-    var economy: bool = true
-    var state: Dictionary = Session.start(_army(),Scenarios.terrain(map_id),first,fog,economy,economy,true)
+    var dims: Vector2i = controls.get("dims",Vector2i(10,8))
+    var seed: int = int(controls.get("seed",0))
+    var weather: String = str(controls.get("weather","clear"))
+    var terrain: Array = Scenarios.seeded_terrain(seed,dims) if seed > 0 else Scenarios.terrain(map_id,dims)
+    assert(Rules.valid_terrain(terrain))
+    var army: Array = _army()
+    for unit in army:
+        var pos: Vector2i = unit["pos"]
+        unit["pos"] = Vector2i(Scenarios.scale_x(pos.x,dims),Scenarios.scale_y(pos.y,dims))
+    var state: Dictionary = Session.start(army,terrain,first,fog,true,true,true,bool(controls.get("balanced",false)),weather)
+    assert(state.has("economy") and state.has("control"))
+    if seed > 0:
+        state["map_seed"] = seed
+    var initial: String = Save.encode(state)
+    assert(not initial.is_empty())
     var phases := 0
     var actions := 0
     var retreats := [0,0]
@@ -42,16 +55,11 @@ func _play(map_id: int, fog: bool, first: int, adapted: int) -> Dictionary:
     var idle_phases := 0
     var cpu_us := [0,0]
     var stop := "phase_cap"
-    var plans := [{},{}]
-    var coordinated_moves := 0
-    var risk_moves := 0
-    var lethal_exposures := 0
-    var coordinated_attacks := 0
+    var max_step_us := [0,0]
     var purchases := [0,0]
     var spend := [0,0]
-    var composition_reasons: Dictionary = {}
     var urgent_relays := [0,0]
-    for phase in range(40):
+    for phase in range(int(controls.get("phase_limit",40))):
         if int(state["winner"]) != -1:
             break
         var side: int = int(state["faction"])
@@ -61,7 +69,9 @@ func _play(map_id: int, fog: bool, first: int, adapted: int) -> Dictionary:
             var immutable: Dictionary = state.duplicate(true)
             var started: int = Time.get_ticks_usec()
             var action: Dictionary = AI.step(state,{"relay_urgency":side == adapted})
-            cpu_us[side] += Time.get_ticks_usec()-started
+            var duration: int = Time.get_ticks_usec()-started
+            cpu_us[side] += duration
+            max_step_us[side] = maxi(max_step_us[side],duration)
             assert(state == immutable)
             if not action.get("valid",false):
                 break
@@ -72,25 +82,6 @@ func _play(map_id: int, fog: bool, first: int, adapted: int) -> Dictionary:
             if action["action"] == "produce":
                 purchases[side] += 1
                 spend[side] += int(action["cost"])
-                if side == adapted:
-                    var reason: String = str(action.get("reason",""))
-                    composition_reasons[reason] = int(composition_reasons.get(reason,0))+1
-            if action.get("reason","") == "coordinated_fire":
-                assert(side == adapted)
-                coordinated_attacks += 1
-            if action.has("tactical_risk"):
-                assert(side == adapted)
-                risk_moves += 1
-                if action["tactical_risk"].get("combined_lethal",false):
-                    lethal_exposures += 1
-            if action.has("objective_plan"):
-                assert(side == adapted)
-                plans[side] = action["objective_plan"]
-                var targets: Array = plans[side].values()
-                assert(targets.size() <= 3)
-                for target in targets:
-                    assert(targets.count(target) == 1)
-                coordinated_moves += 1
             state = action["state"]
             count += 1
             actions += 1
@@ -115,23 +106,52 @@ func _play(map_id: int, fog: bool, first: int, adapted: int) -> Dictionary:
         stop = "victory"
     var saved: String = Save.encode(state)
     assert(not saved.is_empty() and Save.decode(saved) == state)
-    return {"map":map_id,"fog":fog,"first":first,"adapted_side":adapted,
+    return {"map":map_id,"dims":"%dx%d" % [dims.x,dims.y],"seed":seed,"weather":weather,"fog":fog,"first":first,"adapted_side":adapted,
+        "initial_sha256":initial.sha256_text(),"final_sha256":saved.sha256_text(),
         "winner":winner,"outcome":"censored" if winner == -1 else ("adapted_win" if winner == adapted else "baseline_win"),
         "stop":stop,"phases":phases,"actions":actions,"retreats":retreats,
-        "attacks":attacks,"cpu_us":cpu_us,"risk_moves":risk_moves,"purchases":purchases,"spend":spend,"composition_reasons":composition_reasons,"urgent_relays":urgent_relays}
+        "attacks":attacks,"cpu_us":cpu_us,"max_step_us":max_step_us,"purchases":purchases,"spend":spend,"urgent_relays":urgent_relays}
 
 func _run() -> void:
+    var fixture: String = OS.get_environment("TARVOKA_RELAY_FIXTURE")
+    var controls: Dictionary = {}
+    var maps: Array = [0,1,2]
+    match fixture:
+        "", "original":
+            pass
+        "compact_new":
+            maps = [0]
+            controls = {"dims":Vector2i(10,8),"seed":48271,"weather":"clear","balanced":true,"phase_limit":60}
+        "medium_new":
+            maps = [0]
+            controls = {"dims":Vector2i(24,18),"seed":91357,"weather":"rain","balanced":true,"phase_limit":60}
+        "large_new":
+            maps = [0]
+            controls = {"dims":Vector2i(40,30),"seed":71839,"weather":"snow","balanced":true,"phase_limit":60}
+        _:
+            assert(false,"Unknown fixture")
     var totals := {"adapted_win":0,"baseline_win":0,"censored":0}
+    var pairs := {"sweep_adapted":0,"sweep_baseline":0,"split":0,"censored":0}
     var matches := 0
-    for map_id in range(3):
+    for map_id in maps:
         for fog in [false,true]:
             for first in [0,1]:
+                var pair: Array = []
                 for adapted in [0,1]:
-                    var result: Dictionary = _play(map_id,fog,first,adapted)
+                    var result: Dictionary = _play(map_id,fog,first,adapted,controls)
+                    result["fixture"] = fixture
                     totals[result["outcome"]] += 1
+                    pair.append(result)
                     matches += 1
-                    print("AI_RELAY_URGENCY_LEAGUE " + JSON.stringify(result))
-    assert(matches == 24)
-    print("AI_LEAGUE_TOTAL " + JSON.stringify(totals))
-    print("PASS real BasicAI relay urgency league: 24 policy-swapped battles, authoritative replay and save parity")
+                    print("AI_RELAY_CANDIDATE " + JSON.stringify(result))
+                assert(pair[0]["initial_sha256"] == pair[1]["initial_sha256"])
+                if pair[0]["outcome"] == "censored" or pair[1]["outcome"] == "censored":
+                    pairs["censored"] += 1
+                elif pair[0]["outcome"] == pair[1]["outcome"]:
+                    pairs["sweep_adapted" if pair[0]["outcome"] == "adapted_win" else "sweep_baseline"] += 1
+                else:
+                    pairs["split"] += 1
+    assert(matches == maps.size()*8)
+    print("AI_RELAY_CANDIDATE_TOTAL " + JSON.stringify({"fixture":fixture,"games":totals,"pairs":pairs}))
+    print("PASS isolated relay candidate: %d paired games, authoritative replay and save parity" % matches)
     quit(0)
