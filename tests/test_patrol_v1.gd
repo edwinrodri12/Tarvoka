@@ -637,6 +637,32 @@ func _run() -> void:
         check(full_macro!=null and not full_macro.is_empty(),"Full surface view")
         if full_macro!=null and not full_macro.is_empty():
             check(full_macro.save_png(output+"/patrol_v111_"+full_view+".png")==OK,"Saved full surface view")
+    # Identical front/rear cameras for visual comparison of LOD13 hardware
+    # against the unchanged tactical LOD8. Keep the earlier 32 camera names.
+    var hardware_tactical: Node3D=Art.build("patrol",0,true,8)
+    check(hardware_tactical!=null,"Hardware macro tactical factory")
+    if hardware_tactical!=null:
+        view.add_child(hardware_tactical)
+        for hardware_view in ["front","aft"]:
+            camera.size=1.05 if hardware_view=="front" else 1.25
+            if hardware_view=="front":
+                camera.position=Vector3(1.4,1.45,-3.2)
+                camera.look_at(Vector3(0,0.93,-0.20),Vector3.UP)
+            else:
+                camera.position=Vector3(1.35,2.2,3.1)
+                camera.look_at(Vector3(0,0.72,0.58),Vector3.UP)
+            for hardware_lod in [13,8]:
+                model.visible=hardware_lod==13
+                hardware_tactical.visible=hardware_lod==8
+                await process_frame
+                await process_frame
+                await RenderingServer.frame_post_draw
+                var hardware_image: Image=view.get_texture().get_image()
+                check(hardware_image!=null and not hardware_image.is_empty(),"Real hardware macro")
+                if hardware_image!=null and not hardware_image.is_empty():
+                    check(hardware_image.save_png(output+"/patrol_v112_%s_lod%d.png"%[hardware_view,hardware_lod])==OK,"Saved hardware macro")
+        hardware_tactical.queue_free()
+        model.show()
     camera.size = 2.8
     camera.position = Vector3(4,3,-5)
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
@@ -708,6 +734,12 @@ func _run() -> void:
     for full_view in ["port","starboard","deck","stern"]:
         var full_filename: String="patrol_v111_"+full_view+".png"
         evidence[full_filename]=FileAccess.get_sha256(output+"/"+full_filename)
+    for hardware_view in ["front","aft"]:
+        for hardware_lod in [13,8]:
+            var hardware_filename: String="patrol_v112_%s_lod%d.png"%[hardware_view,hardware_lod]
+            evidence[hardware_filename]=FileAccess.get_sha256(output+"/"+hardware_filename)
+        check(evidence["patrol_v112_%s_lod13.png"%hardware_view]!=evidence["patrol_v112_%s_lod8.png"%hardware_view],"Real inspection/tactical visual difference "+hardware_view)
+    check(evidence.size()==36,"Complete historical and new hardware captures")
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -718,5 +750,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.12: 27 variants, 32 PNGs")
+        print("PASS M01 PATROL V1.12: 27 variants, 36 PNGs")
         quit(0)
