@@ -189,10 +189,19 @@ static func _compatible(domain: String, kind: String) -> bool:
 
 static func _distance_to_target(terrain: Array, target: Vector2i, blocked: Array[Vector2i], domain: String, known: Dictionary, fog: bool, weather: String = "clear", traction: String = "foot", motorized: bool = false) -> Dictionary:
     var distances := {}
-    if not Rules.inside(target,terrain) or target in blocked:
+    var dims: Vector2i = Rules.map_size(terrain)
+    if target.x < 0 or target.y < 0 or target.x >= dims.x or target.y >= dims.y:
         return distances
-    if fog and not known.has(target):
+    var blockers: Dictionary = {}
+    for cell in blocked:
+        blockers[cell] = true
+    if blockers.has(target) or (fog and not known.has(target)):
         return distances
+    # Five terrain kinds, same unit and weather throughout this search.
+    # Cache the rule results locally; never reuse across observations.
+    var entry_costs: Dictionary = {}
+    for kind in Rules.TERRAIN_COST:
+        entry_costs[kind] = Rules.entry_cost_half(kind,domain,motorized,weather,traction)
     distances[target] = 0
     var frontier: Array[Vector2i] = [target]
     var cursor := 0
@@ -200,14 +209,14 @@ static func _distance_to_target(terrain: Array, target: Vector2i, blocked: Array
         var cell: Vector2i = frontier[cursor]
         cursor += 1
         # Reverse graph: moving from a neighbor into cell costs cell's terrain.
-        var entry: int = Rules.entry_cost_half(str(terrain[cell.y][cell.x]), domain, motorized, weather, traction)
+        var entry: int = int(entry_costs.get(str(terrain[cell.y][cell.x]),-1))
         if entry < 0:
             continue
         for direction in Rules.DIRECTIONS:
             var previous: Vector2i = cell + direction
-            if not Rules.inside(previous,terrain) or previous in blocked or (fog and not known.has(previous)):
+            if previous.x < 0 or previous.y < 0 or previous.x >= dims.x or previous.y >= dims.y or blockers.has(previous) or (fog and not known.has(previous)):
                 continue
-            if Rules.entry_cost_half(str(terrain[previous.y][previous.x]), domain, motorized, weather, traction) < 0:
+            if int(entry_costs.get(str(terrain[previous.y][previous.x]),-1)) < 0:
                 continue
             var distance: int = int(distances[cell]) + entry
             if distances.has(previous) and int(distances[previous]) <= distance:

@@ -60,6 +60,7 @@ func _ready() -> void:
     _camp_create_controls()
     camp_controls.visible = false
     _destroyer_studio_create_controls()
+    _patrol_studio_create()
     if OS.has_feature("web"):
         call_deferred("_destroyer_studio_select_from_url")
     # Deep links open a camp INSIDE the one original Pages 3D scene:
@@ -226,6 +227,11 @@ func _camp_restore_prior_controls() -> void:
         camp_controls.visible = false
 
 func _change_selected_building(index: int) -> void:
+    _patrol_studio_stop()
+    _patrol_restore_floor()
+    _patrol_underwater = false
+    if patrol_controls != null:
+        patrol_controls.hide()
     _destroyer_restore_generic_faction()
     _destroyer_studio_stop()
     _destroyer_studio_restore_floor()
@@ -247,6 +253,9 @@ func _change_selected_building(index: int) -> void:
 
 func _switch_category(index: int) -> void:
     if index != 0:
+        _patrol_studio_stop()
+        _patrol_restore_floor()
+        _patrol_underwater = false
         _destroyer_restore_generic_faction()
         _destroyer_studio_stop()
         _destroyer_studio_restore_floor()
@@ -535,6 +544,12 @@ func _camp_advance_damage(expected_model: int, generation: int) -> void:
         _camp_play_fx("idle")
 
 func _update_camera() -> void:
+    if _role == "patrol" and camera != null:
+        camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+        camera.size = 2.7 / clampf(_zoom,0.65,2.8)
+        camera.position = Vector3(4.5,-2.8,5.2) if _patrol_underwater else Vector3(4.5,3.4,5.2)
+        camera.look_at(Vector3(0,0.35,0),Vector3.UP)
+        return
     if _role == "destroyer" and camera != null and destroyer_controls != null:
         camera.projection = Camera3D.PROJECTION_ORTHOGONAL
         camera.size = 3.7 / clampf(_zoom,0.65,2.8)
@@ -693,14 +708,72 @@ func _destroyer_studio_select_from_url() -> void:
         return
     var key: String = str(JavaScriptBridge.eval(
         "(new URLSearchParams(window.location.search)).get('unidad') || ''",true))
-    if key == "destroyer" and destroyer_controls != null:
+    if key == "patrol" and patrol_controls != null:
+        category_picker.select(0)
+        _switch_category(0)
+        role_picker.select(NavalArt.ROLES.find("patrol"))
+        _display_role("patrol")
+        _studio_select_tab(0)
+        var patrol_damage_key: String = str(JavaScriptBridge.eval(
+            "(new URLSearchParams(window.location.search)).get('dano') || ''",true))
+        if patrol_damage_key in ["0","1","2","3","4"]:
+            _patrol_studio_damage(patrol_damage_key.to_int())
+        if is_instance_valid(model_root):
+            var visible_smoke: int=0
+            var visible_fire: int=0
+            var unexpected_alpha: int=0
+            for candidate in model_root.find_children("*","MeshInstance3D",true,false):
+                var part: MeshInstance3D=candidate as MeshInstance3D
+                if part.is_visible_in_tree():
+                    visible_smoke+=int(str(part.name).begins_with("HumoNube_"))
+                    visible_fire+=int(str(part.name).begins_with("FuegoLengua_"))
+                var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+                if mat!=null and mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+                    unexpected_alpha+=1
+            var info: Dictionary = {
+                "visible_smoke":visible_smoke,"visible_fire":visible_fire,"unexpected_alpha":unexpected_alpha,
+                "role":_role,"revision":str(model_root.get_meta("patrol_art_revision","")),
+                "lod":int(model_root.get_meta("patrol_lod",0)),
+                "stage":int(model_root.get_meta("patrol_damage",-1)),
+                "factions":patrol_faction.item_count,"damage_states":patrol_damage.item_count,
+                "controls_visible":patrol_controls.is_visible_in_tree(),
+                "controls_in_quick_panel":patrol_controls.get_parent()==studio_quick_panel,
+                "water_visible":is_instance_valid(_destroyer_water) and _destroyer_water.visible,
+                "generic_animation_hidden":not studio_animation_panel.visible,
+                "generic_faction_hidden":not faction_picker.visible
+            }
+            JavaScriptBridge.eval("window.__tarvokaPatrolEntry = "+JSON.stringify(info),true)
+    elif key == "destroyer" and destroyer_controls != null:
         category_picker.select(0)
         _switch_category(0)
         role_picker.select(NavalArt.ROLES.find("destroyer"))
         _display_role("destroyer")
         _studio_select_tab(0)
+        # Optional inspection permalink; only five exact stage values are accepted.
+        var damage_key: String = str(JavaScriptBridge.eval(
+            "(new URLSearchParams(window.location.search)).get('dano') || ''",true))
+        if damage_key in ["0","1","2","3","4"]:
+            _destroyer_studio_damage_changed(damage_key.to_int())
         # Publish evidence from the instantiated native model, not the URL alone.
         if is_instance_valid(model_root) and _role == "destroyer":
+            var visible_smoke: int = 0
+            var visible_fire: int = 0
+            var translucent_smoke: int = 0
+            var unexpected_alpha: int = 0
+            var effects: Node = model_root.get_node_or_null("DanoNavalVisual")
+            for candidate in model_root.find_children("*","MeshInstance3D",true,false):
+                var piece: MeshInstance3D = candidate as MeshInstance3D
+                var is_smoke: bool = piece.get_parent()==effects and str(piece.name).begins_with("Humo_")
+                var is_fire: bool = piece.get_parent()==effects and str(piece.name).begins_with("Fuego_")
+                if piece.is_visible_in_tree():
+                    visible_smoke += int(is_smoke)
+                    visible_fire += int(is_fire)
+                var mat: StandardMaterial3D = piece.material_override as StandardMaterial3D
+                if mat != null and mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+                    if is_smoke and piece.get_meta("destroyer_soft_smoke_v136",false):
+                        translucent_smoke += 1
+                    else:
+                        unexpected_alpha += 1
             var info: Dictionary = {
                 "role": _role,
                 "revision": str(model_root.get_meta("destroyer_art_revision", "")),
@@ -708,6 +781,10 @@ func _destroyer_studio_select_from_url() -> void:
                 "lod": 8 if destroyer_lod_picker.selected == 0 else 13,
                 "factions": destroyer_faction_picker.item_count,
                 "damage_states": destroyer_damage_picker.item_count,
+                "visible_smoke": visible_smoke,
+                "visible_fire": visible_fire,
+                "translucent_smoke": translucent_smoke,
+                "unexpected_alpha": unexpected_alpha,
                 "controls_visible": destroyer_controls.is_visible_in_tree(),
                 "naval_controls_in_quick_panel": destroyer_controls.get_parent() == studio_quick_panel,
                 "generic_animation_hidden": not studio_animation_panel.visible,
@@ -728,6 +805,7 @@ func _refresh_unified_studio_navigation() -> void:
 
 func _destroyer_studio_sync_visibility() -> void:
     var active: bool = _role == "destroyer" and category_picker != null and category_picker.selected == 0
+    var patrol_active: bool = _role == "patrol" and category_picker != null and category_picker.selected == 0
     if destroyer_controls != null:
         destroyer_controls.visible = active and studio_active_tab == 0
         if active:
@@ -740,16 +818,21 @@ func _destroyer_studio_sync_visibility() -> void:
                     _destroyer_generic_faction_previous = faction_picker.visible
                     _destroyer_generic_faction_hidden = true
                 faction_picker.hide()
-        else:
+        elif not patrol_active:
             _destroyer_restore_generic_faction()
     if is_instance_valid(_destroyer_water):
-        _destroyer_water.visible = _role == "destroyer" and category_picker != null and category_picker.selected == 0 and not _destroyer_underwater
+        _destroyer_water.visible = (active and not _destroyer_underwater) or (patrol_active and not _patrol_underwater)
+    _patrol_studio_sync()
     if is_instance_valid(_destroyer_inspection_light):
         _destroyer_inspection_light.visible = active and _destroyer_light_enabled
     if is_instance_valid(_destroyer_lower_fill):
-        _destroyer_lower_fill.visible = active and _destroyer_underwater
+        _destroyer_lower_fill.visible = (active and _destroyer_underwater) or (patrol_active and _patrol_underwater)
 
 func _display_role(role: String) -> void:
+    _patrol_studio_stop()
+    if role != "patrol" or _role != "patrol":
+        _patrol_restore_floor()
+        _patrol_underwater = false
     _destroyer_studio_stop()
     if role != "destroyer":
         _destroyer_restore_generic_faction()
@@ -760,6 +843,8 @@ func _display_role(role: String) -> void:
     super._display_role(role)
     if role == "destroyer" and destroyer_controls != null:
         _destroyer_studio_rebuild()
+    elif role == "patrol" and patrol_controls != null:
+        _patrol_studio_rebuild()
     _destroyer_studio_sync_visibility()
 
 func _destroyer_studio_rebuild() -> void:
@@ -862,3 +947,155 @@ func _process(delta: float) -> void:
     if _role == "destroyer" and is_instance_valid(model_root):
         _destroyer_fx_time = fposmod(_destroyer_fx_time+delta*0.65,1.0)
         NavalArt.animate_destroyer_damage(model_root,_destroyer_fx_time)
+    elif _role == "patrol" and is_instance_valid(model_root):
+        _patrol_fx_time = fposmod(_patrol_fx_time+delta*0.65,1.0)
+        NavalArt.animate_patrol_damage(model_root,_patrol_fx_time)
+
+# M01 uses the same unit selector and native viewport, not a second scene.
+var patrol_controls: VBoxContainer
+var patrol_faction: OptionButton
+var patrol_lod: OptionButton
+var patrol_damage: OptionButton
+var _patrol_tween: Tween
+var _patrol_fx_time: float = 0.0
+var _patrol_underwater: bool = false
+var _patrol_hidden_floor: Array[MeshInstance3D] = []
+
+func _patrol_studio_create() -> void:
+    var idx: int = NavalArt.ROLES.find("patrol")
+    if role_picker == null or idx < 0 or idx >= role_picker.item_count:
+        return
+    role_picker.set_item_text(idx,"M01 · Patrullero V1.10")
+    patrol_controls = VBoxContainer.new()
+    patrol_controls.name = "PatrulleroControlesNativos"
+    if studio_quick_panel != null:
+        studio_quick_panel.add_child(patrol_controls)
+        studio_quick_panel.move_child(patrol_controls,studio_animation_panel.get_index()+1)
+    else:
+        role_picker.get_parent().add_child(patrol_controls)
+    _title(patrol_controls,"M01 · PATRULLERO",14)
+    patrol_faction = OptionButton.new()
+    patrol_faction.add_item("Neutral")
+    for faction in CampStyle.FACTIONS:
+        patrol_faction.add_item(str(faction["name"]))
+    patrol_faction.select(1)
+    patrol_faction.item_selected.connect(func(_i: int): _patrol_studio_rebuild())
+    patrol_controls.add_child(patrol_faction)
+    patrol_lod = OptionButton.new()
+    patrol_lod.add_item("LOD6 · Ligero")
+    patrol_lod.add_item("LOD8 · Táctico")
+    patrol_lod.add_item("LOD13 · Inspección")
+    patrol_lod.select(2)
+    patrol_lod.item_selected.connect(func(_i: int): _patrol_studio_rebuild())
+    patrol_controls.add_child(patrol_lod)
+    patrol_damage = OptionButton.new()
+    for i in range(5):
+        patrol_damage.add_item("D%d" % i)
+    patrol_damage.select(0)
+    patrol_damage.item_selected.connect(_patrol_studio_damage)
+    patrol_controls.add_child(patrol_damage)
+    _add_paired(patrol_controls,"NAVEGAR",func(): _patrol_studio_play("move"),
+        "DETENER",_patrol_studio_stop)
+    _add_paired(patrol_controls,"DISPARO",func(): _patrol_studio_play("attack"),
+        "IMPACTO",func(): _patrol_studio_play("hit"))
+    _add_paired(patrol_controls,"RADAR",func(): _patrol_studio_play("idle"),
+        "REPARAR",func(): _patrol_studio_damage(0))
+    _add_paired(patrol_controls,"VISTA MAR",func(): _patrol_studio_view(false),
+        "VISTA INFERIOR",func(): _patrol_studio_view(true))
+    _add_paired(patrol_controls,"HUNDIMIENTO",func(): _patrol_studio_play("sink"),
+        "D0 INTACTO",func(): _patrol_studio_damage(0))
+    for candidate in patrol_controls.find_children("*","Button",true,false):
+        var button: Button = candidate as Button
+        button.clip_text = true
+        button.custom_minimum_size = Vector2(0,44)
+        button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _patrol_studio_sync()
+
+func _patrol_studio_sync() -> void:
+    if patrol_controls != null:
+        var active: bool = _role=="patrol" and category_picker!=null and category_picker.selected==0
+        patrol_controls.visible = active and studio_active_tab==0
+        if active:
+            if studio_animation_panel != null:
+                studio_animation_panel.hide()
+            if studio_overview_label != null:
+                studio_overview_label.text = "M01 · Patrullero V1.10"
+            if faction_picker != null:
+                if not _destroyer_generic_faction_hidden:
+                    _destroyer_generic_faction_previous = faction_picker.visible
+                    _destroyer_generic_faction_hidden = true
+                faction_picker.hide()
+
+func _patrol_studio_stop() -> void:
+    if _patrol_tween != null and _patrol_tween.is_running():
+        _patrol_tween.kill()
+    if _role == "patrol" and is_instance_valid(model_root):
+        NavalArt.pose_patrol(model_root,"idle",0.0)
+
+func _patrol_studio_rebuild() -> void:
+    if _role != "patrol" or patrol_controls == null or preview == null:
+        return
+    _patrol_studio_stop()
+    if is_instance_valid(model_root):
+        if model_root.get_parent()!=null:
+            model_root.get_parent().remove_child(model_root)
+        model_root.queue_free()
+    var level: int = [6,8,13][patrol_lod.selected]
+    model_root = NavalArt.build("patrol",patrol_faction.selected-1,true,level)
+    if model_root==null:
+        return
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y = _yaw
+    _patrol_studio_damage(patrol_damage.selected)
+    _update_camera()
+
+func _patrol_studio_damage(stage: int) -> void:
+    if _role != "patrol" or not is_instance_valid(model_root):
+        return
+    _patrol_studio_stop()
+    patrol_damage.select(clampi(stage,0,4))
+    _patrol_fx_time = 0.0
+    NavalArt.set_patrol_damage(model_root,stage,0.5 if stage == 4 else 0.0)
+
+func _patrol_restore_floor() -> void:
+    for floor_mesh in _patrol_hidden_floor:
+        if is_instance_valid(floor_mesh):
+            floor_mesh.show()
+    _patrol_hidden_floor.clear()
+
+func _patrol_studio_view(underwater: bool) -> void:
+    if _role != "patrol":
+        return
+    _patrol_restore_floor()
+    _patrol_underwater = underwater
+    if underwater and is_instance_valid(preview) and is_instance_valid(model_root):
+        for candidate in preview.find_children("*","MeshInstance3D",true,false):
+            var floor_mesh: MeshInstance3D = candidate as MeshInstance3D
+            if floor_mesh == null or floor_mesh == _destroyer_water or model_root.is_ancestor_of(floor_mesh):
+                continue
+            var label: String = str(floor_mesh.name).to_lower()
+            if floor_mesh.visible and (floor_mesh.mesh is PlaneMesh or label.contains("suelo") or label.contains("floor") or label.contains("ground")):
+                _patrol_hidden_floor.append(floor_mesh)
+                floor_mesh.hide()
+    _destroyer_studio_sync_visibility()
+    _update_camera()
+
+func _patrol_studio_play(kind: String) -> void:
+    if _role != "patrol" or not is_instance_valid(model_root):
+        return
+    _patrol_studio_stop()
+    if kind != "sink" and int(model_root.get_meta("patrol_damage",0)) >= 4:
+        return
+    if kind == "sink":
+        _patrol_studio_view(false)
+        patrol_damage.select(4)
+    _patrol_tween = create_tween()
+    _patrol_tween.tween_method(func(t: float):
+        if _role == "patrol" and is_instance_valid(model_root):
+            if kind == "sink":
+                NavalArt.set_patrol_damage(model_root,4,t)
+            else:
+                NavalArt.pose_patrol(model_root,kind,t),0.0,1.0,2.5 if kind == "sink" else 1.5)
+    _patrol_tween.finished.connect(func():
+        if kind != "sink" and _role == "patrol" and is_instance_valid(model_root):
+            NavalArt.pose_patrol(model_root,"idle",0.0))

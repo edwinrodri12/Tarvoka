@@ -8,6 +8,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Observation = preload("res://scripts/core/AIObservation.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const SupplyNavigation = preload("res://scripts/core/SupplyNavigation.gd")
 const BattleActions = preload("res://scripts/core/BattleActions.gd")
@@ -29,7 +30,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if faction not in [0, 1]:
         return idle
     # Decide from the currently observable units; do not inspect hidden targets.
-    var knowledge: Dictionary = Visibility.observed_state(state, faction)
+    var knowledge: Dictionary = Observation.for_faction(state, faction)
     var friends: Array = []
     var enemies: Array = []
     var occupied: Array[Vector2i] = []
@@ -95,7 +96,9 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         for enemy in enemies:
             if not Turns.in_attack_range(ally, enemy):
                 continue
-            var impact: Dictionary = Roles.resolve(ally, enemy)
+            # Match the actual strike, including cover and terrain. A one-use
+            # platform cannot afford to rank targets using bare base stats.
+            var impact: Dictionary = BattleActions.public_preview_exchange(ally,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
             if not impact.get("valid", false):
                 continue
             var score: int = int(impact["damage"]) * 10 + int(enemy.get("attack", 0))
@@ -756,6 +759,10 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
     var best_score := -999999
+    # Reachability is identical for every relay in this immutable decision.
+    # Cache by unique unit ID only for this call; never across state changes.
+    var enemy_reach: Dictionary = {}
+    var friendly_reach: Dictionary = {}
     for relay in knowledge["control"]["nodes"]:
         if int(relay.get("owner", -1)) != faction:
             continue
@@ -768,9 +775,12 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
                 continue
             # Assume a visible hostile platform can use its public movement
             # allowance, not its private remaining fuel. No new action is made.
-            var threat: Dictionary = enemy.duplicate(true)
-            threat.erase("fuel")
-            var approach: Dictionary = _reachable_for(knowledge, threat)
+            var enemy_id: String = str(enemy["id"])
+            if not enemy_reach.has(enemy_id):
+                var threat: Dictionary = enemy.duplicate(true)
+                threat.erase("fuel")
+                enemy_reach[enemy_id] = _reachable_for(knowledge,threat)
+            var approach: Dictionary = enemy_reach[enemy_id]
             if approach.has(cell):
                 threatened = true
                 break
@@ -787,8 +797,10 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
                     break
             if guard_needed_elsewhere:
                 continue
-            var own_blockers: Array[Vector2i] = _blocked_for(knowledge, ally)
-            var reachable: Dictionary = _reachable_for(knowledge, ally)
+            var ally_id: String = str(ally["id"])
+            if not friendly_reach.has(ally_id):
+                friendly_reach[ally_id] = _reachable_for(knowledge,ally)
+            var reachable: Dictionary = friendly_reach[ally_id]
             if not reachable.has(cell) or cell == ally["pos"]:
                 continue
             var score: int = 10000 - int(reachable[cell]) * 100 + int(ally.get("hp", 0))

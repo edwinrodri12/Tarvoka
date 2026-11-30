@@ -777,6 +777,14 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-ai-public-resources.log; then exit 1; fi
           grep -F 'PASS AI public threat resources' /tmp/tarvoka-ai-public-resources.log
 
+      - name: Verify private stock is absent from planner observation
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_ai_observation_stock.gd 2>&1 | tee /tmp/tarvoka-ai-observation.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-ai-observation.log; then exit 1; fi
+          grep -F 'PASS AI observation stock boundary' /tmp/tarvoka-ai-observation.log
+
       - name: Run terrain-aware tactical AI decision tests
         shell: bash
         run: |

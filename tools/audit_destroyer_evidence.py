@@ -106,13 +106,15 @@ def compare(before, after, detail_delta, tactical_delta):
     return result
 
 
-def browser(path, revision):
+def browser(path, revision, require_damage=False):
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
         require(len(names) == len(set(names)), "WebGL: duplicate ZIP entries")
         reports = json.loads(z.read("report.json"))
         require(isinstance(reports, list) and len(reports) == 2, "WebGL: expected two viewport reports")
         viewports = set()
+        damage_available = "damage-report.json" in names
+        require(not require_damage or damage_available, "WebGL: missing critical damage evidence")
         for r in reports:
             size = (r["width"], r["height"])
             require(size in {(1280, 720), (844, 390)} and size not in viewports, "WebGL: invalid viewport")
@@ -121,10 +123,29 @@ def browser(path, revision):
             require(i["role"] == "destroyer" and i["revision"].replace(".", "") == revision and i["lod"] == 13 and i["stage"] == 0, "WebGL: incorrect model revision/state")
             require(i["factions"] == 9 and i["damage_states"] == 5 and r["errors"] == [], "WebGL: missing variants or browser errors")
             require(all(i[k] is True for k in ("controls_visible", "generic_animation_hidden", "generic_faction_hidden", "naval_controls_in_quick_panel", "water_visible")) and r["compact_navigation"] is True, "WebGL: incorrect controls/layout")
+            if damage_available:
+                require(i["visible_smoke"] == 0 and i["visible_fire"] == 0 and i["translucent_smoke"] == 5 and i["unexpected_alpha"] == 0, "WebGL: invalid intact FX state")
             for suffix in ("", "-menu"):
                 payload = z.read(f"destroyer-{size[0]}{suffix}.png")
                 require(png_dimensions(payload) == size, "WebGL: incorrect PNG dimensions")
-        return {"viewports": sorted(viewports), "errors": 0, "sha256": file_digest(path)}
+        result = {"viewports": sorted(viewports), "errors": 0, "sha256": file_digest(path)}
+        if damage_available:
+            damage_reports = json.loads(z.read("damage-report.json"))
+            require(isinstance(damage_reports, list) and len(damage_reports) == 2, "WebGL: expected two critical damage reports")
+            damage_viewports = set()
+            for r in damage_reports:
+                size = (r["width"], r["height"])
+                require(size in viewports and size not in damage_viewports, "WebGL: invalid critical damage viewport")
+                damage_viewports.add(size)
+                i = r["info"]
+                require(i["role"] == "destroyer" and i["revision"].replace(".", "") == revision and i["lod"] == 13 and i["stage"] == 3, "WebGL: incorrect critical damage revision/state")
+                require(i["visible_smoke"] == 5 and i["visible_fire"] == 4 and i["translucent_smoke"] == 5 and i["unexpected_alpha"] == 0, "WebGL: invalid critical damage FX state")
+                require(r["errors"] == [] and i["factions"] == 9 and i["damage_states"] == 5, "WebGL: critical damage browser errors or variants")
+                require(all(i[k] is True for k in ("controls_visible", "generic_animation_hidden", "generic_faction_hidden", "naval_controls_in_quick_panel", "water_visible")), "WebGL: critical damage controls/layout")
+                require(png_dimensions(z.read(f"destroyer-{size[0]}-D3.png")) == size, "WebGL: incorrect critical damage PNG dimensions")
+            require(damage_viewports == viewports, "WebGL: incomplete critical damage coverage")
+            result["critical_damage_viewports"] = sorted(damage_viewports)
+        return result
 
 
 def main():
@@ -136,14 +157,17 @@ def main():
     parser.add_argument("--detail-delta", type=int, default=0)
     parser.add_argument("--tactical-delta", type=int, default=0)
     parser.add_argument("--webgl")
+    parser.add_argument("--require-damage", action="store_true", help="Require real WebGL D3 evidence in both viewports")
     args = parser.parse_args()
+    if args.require_damage and not args.webgl:
+        parser.error("--require-damage needs --webgl")
     try:
         old = native(args.before, args.before_sha256)
         new = native(args.after, args.after_sha256)
         result = compare(old, new, args.detail_delta, args.tactical_delta)
         result.update({"before": old["revision"], "after": new["revision"], "verified_images": old["images"] + new["images"], "before_sha256": old["sha256"], "after_sha256": new["sha256"], "after_d0": [new["states"][(-1, lod, 0)] for lod in (8, 13)]})
         if args.webgl:
-            result["webgl"] = browser(args.webgl, new["revision"])
+            result["webgl"] = browser(args.webgl, new["revision"], args.require_damage)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
