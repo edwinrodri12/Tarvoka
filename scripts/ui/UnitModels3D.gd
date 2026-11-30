@@ -22,7 +22,7 @@ const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
 # Isolated art-review route. The shipped tactical models remain unchanged.
 const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
-const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v70"
+const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v71"
 const InfantryEngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const InfantryEngineerV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const InfantryEngineerV7 = preload("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
@@ -999,7 +999,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.6"
+const FIGHTER_CANDIDATE_REVISION: String="3.7"
 static var _fighter_mesh_cache: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
@@ -1195,7 +1195,7 @@ static func _fighter_belly_panel(root: Node3D, sides: int) -> MeshInstance3D:
     var end_index: int=count-1
     faces.append([0,2*count,3*count,count])
     faces.append([end_index,count+end_index,3*count+end_index,2*count+end_index])
-    return _fighter_cached_hull(root,"FighterBellyAccess",points,faces,Color("#414c53"))
+    return _fighter_cached_hull(root,"FighterBellyAccess",points,faces,Color("#59666e"))
 
 # Fictional shallow intake collar. The front aperture is a genuine annular
 # opening with a recessed dark termination, not a black flat decal.
@@ -1245,7 +1245,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         [0.15,0.48,0.71,0.27],[0.92,0.44,0.68,0.24],
         [1.53,0.35,0.67,0.19],[1.88,0.27,0.67,0.15]],sides,skin)
     _fighter_pbr(body,0.42,0.52)
-    _fighter_pbr(_fighter_belly_panel(root,sides),0.30,0.64)
+    _fighter_pbr(_fighter_belly_panel(root,sides),0.20,0.68)
     var glazing := _fighter_loft(root,"FighterV1_Cabina",[
         [-1.34,0.075,0.93,0.035],[-1.03,0.21,0.98,0.15],
         [-0.62,0.23,1.00,0.19],[-0.22,0.18,0.94,0.10],
@@ -1282,8 +1282,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         if hero:
             var panel_bottom:=_fighter_skin_panel(root,"FighterV35_LowerAccess%s"%side,s,
                 [Vector2(0.76,0.25),Vector2(1.19,0.34),Vector2(1.19,0.57),Vector2(0.73,0.48)],
-                false,skin.darkened(0.19))
-            _fighter_pbr(panel_bottom,0.30,0.65)
+                false,skin.darkened(0.07))
+            _fighter_pbr(panel_bottom,0.20,0.68)
         var fin: Array = [
             Vector3(s*0.27,0.66,0.85),Vector3(s*0.25,0.66,1.73),
             Vector3(s*0.52,1.51,1.51),Vector3(s*0.49,1.51,1.19),
@@ -1318,6 +1318,15 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         _fighter_solid(root,"FaccionFighterFranja%s"%side,panel,
             [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],
             faction_paint_color(faction))
+        # Matching ventral enamel is part of the closed wing skin, not a floating decal.
+        # Retain the low-cost fleet silhouette; detailed tactical and review LODs
+        # expose faction identity even when the aircraft banks or is seen below.
+        if art_level>=8:
+            var ventral:=_fighter_skin_panel(root,"FaccionFighterVentral%s"%side,s,
+                [Vector2(1.24,0.52),Vector2(1.55,0.52),Vector2(1.55,0.70),Vector2(1.24,0.70)],
+                false,faction_paint_color(faction))
+            ventral.set_meta(TANK_PAINT_META,"dark")
+            _fighter_pbr(ventral,0.12,0.64)
         # Twin closed side volumes merge into the central fuselage; low
         # contrast inset dark openings keep a recognizable aircraft silhouette.
         var nacelle:=_fighter_loft(root,"FighterV3_Nacela%s"%side,[
@@ -1352,6 +1361,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_damage_readability_revision","3.2")
     model.set_meta("fighter_effect_finish_revision","3.4")
     model.set_meta("fighter_panel_finish_revision","3.5")
+    model.set_meta("fighter_ventral_finish_revision","3.7")
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
     # Save instance material colors; do not darken faction markings.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
@@ -1508,6 +1518,7 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterFlap1",stage<4)
     _fighter_visible(rig,"FighterHinge1",stage<4)
     _fighter_visible(rig,"FaccionFighterFranja1",stage<4)
+    _fighter_visible(rig,"FaccionFighterVentral1",stage<4)
     _fighter_visible(rig,"FighterV1_Luz1",stage<4)
     _fighter_visible(rig,"FighterV35_WingEdge1",stage<4)
     _fighter_visible(rig,"FighterV35_WingAccess1",stage<4)
@@ -4027,7 +4038,7 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             BastionDamage.prepare(model)
     return model
 
-# Review the native, validated medical V70 mesh in the same shared Studio.
+# Review the native, validated medical V71 mesh in the same shared Studio.
 # Never selected by build(), and never by the tactical map or gameplay.
 static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
     if role!="infantry_medic":

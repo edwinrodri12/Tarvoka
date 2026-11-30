@@ -2864,8 +2864,8 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'medic_preview_revision': 'V70',
-              'medic_art_source_commit': '38fe8ac29e18e6c4777ecd22424629d084062226',
+              'medic_preview_revision': 'V71',
+              'medic_art_source_commit': 'bd1623af38fc2dcd03e4b853c4cb2d0f51d0d3be',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -2900,7 +2900,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
-              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V70 en el mismo visor">Médico V70</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V71 en el mismo visor">Médico V71</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -2991,9 +2991,9 @@ jobs:
               await medicPage.waitForFunction(()=>window.__tarvokaMedicEntry!==undefined,null,{timeout:180000});
               const medic=await medicPage.evaluate(()=>window.__tarvokaMedicEntry);
               const medicalLink=await medicPage.locator('a[href="?unidad=medico"]').count();
-              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
+              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
                 throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({medic,medicErrors,medicalLink}));
-              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v70-shared-webgl.png'});
+              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v71-shared-webgl.png'});
               fs.writeFileSync('build/qa/engineer-browser/medic-report.json',JSON.stringify({medic,medicErrors,medicalLink,source_commit:manifest.source_commit},null,2));
               await medicPage.close();
             } finally {await browser.close();}

@@ -597,6 +597,25 @@ static func _refine_helmet_front_v46(model: Node3D,hero: bool)->bool:
     if not _fit_helmet_front_v46(brow,shell,0.354,
             bounds.size.x*0.36,0.031,0.022,0.009):
         return false
+    # V71: the medical visor used to protrude as a separate rounded
+    # capsule below the brow. Form an integrated opaque optic assembly
+    # directly on the real curved shell, using the existing head pivot.
+    if str(model.get_meta("tarvoka_infantry_role",""))=="infantry_medic":
+        var lens: MeshInstance3D=_find(model,"V2_VisorOpacoPBR") as MeshInstance3D
+        if lens==null:
+            return false
+        var frame:=MeshInstance3D.new()
+        frame.name="V71_MedicOpticsFrame"
+        frame.material_override=_coat(Color("#29373c"),0.12,0.62)
+        shell.get_parent().add_child(frame)
+        # The backing and lens share the same surface, with the lens
+        # slightly proud of the larger frame. The brow stays in place.
+        if not _fit_helmet_front_v46(frame,shell,0.268,0.237,0.071,0.017,0.009):
+            return false
+        if not _fit_helmet_front_v46(lens,shell,0.268,0.220,0.060,0.025,0.014):
+            return false
+        lens.set_meta("tarvoka_v71_conformal_optics",true)
+        model.set_meta("tarvoka_medic_optics_v71",2)
     model.set_meta(HELMET_FRONT_V46,2)
     return true
 
@@ -1672,7 +1691,7 @@ static func _family_texture(kind: String,role: String) -> ImageTexture:
 static func _finish_kind(label: String) -> String:
     if label=="V2_VisorOpacoPBR" or label=="V4_CristalPrecision" or label.begins_with("V4_CristalNV_"):
         return "optic"
-    if label.begins_with("V70_MedicCaseLatch") or label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
+    if label=="V71_MedicOpticsFrame" or label.begins_with("V70_MedicCaseLatch") or label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
         return "armor"
     if label.begins_with("V17_Fabric") or label.begins_with("V64_MedicalCaseSeam_") or label.begins_with("V64_MedicalRollBand_") or label in ["V4_VendaEsteril","V66_MedicHipFlap"]:
         return "fabric"

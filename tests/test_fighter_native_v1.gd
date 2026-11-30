@@ -288,7 +288,8 @@ func _run() -> void:
                     if mat!=null:
                         check(mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction).darkened(0.31)),"faction pigment")
                         paint_colors[mat.albedo_color.to_html()]=true
-            check(paint==4,"two wing panels and two lateral tail panels")
+            check(paint==(6 if lod>=8 else 4),"dorsal and tail identity plus detailed ventral enamel")
+            check(model.get_meta("fighter_ventral_finish_revision","")=="3.7","V3.7 ventral finish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -297,6 +298,11 @@ func _run() -> void:
             check((rig.get_node_or_null("FighterCanopyFrameRear")!=null)==(lod==13),"extra hero canopy frame only")
             var belly:=rig.get_node_or_null("FighterBellyAccess") as MeshInstance3D
             check(belly!=null and belly.mesh is ArrayMesh,"sealed underside detail")
+            if belly!=null and belly.material_override is StandardMaterial3D:
+                var belly_mat:=belly.material_override as StandardMaterial3D
+                check(belly_mat.albedo_color.is_equal_approx(Color("#59666e")) and
+                    is_equal_approx(belly_mat.metallic,0.20) and is_equal_approx(belly_mat.roughness,0.68),
+                    "ventral access uses readable non-emissive satin finish")
             if hull!=null and glazing!=null and band!=null:
                 var metal:=hull.material_override as StandardMaterial3D
                 var glass:=glazing.material_override as StandardMaterial3D
@@ -317,7 +323,12 @@ func _run() -> void:
                 var lower_panel:=rig.get_node_or_null("FighterV35_LowerAccess%s"%side) as MeshInstance3D
                 check(edge_panel!=null and (upper_panel!=null)==(lod>=8) and (lower_panel!=null)==(lod==13),
                     "surface details follow actual LOD")
-                for panel in [edge_panel,upper_panel,lower_panel]:
+                var ventral:=rig.get_node_or_null("FaccionFighterVentral%s"%side) as MeshInstance3D
+                check((ventral!=null)==(lod>=8),"ventral enamel respects mobile LOD")
+                if ventral!=null:
+                    check(ventral.mesh is ArrayMesh and int(ventral.mesh.get_faces().size()/3.0)==12,
+                        "low-cost closed ventral enamel")
+                for panel in [edge_panel,upper_panel,lower_panel,ventral]:
                     if panel==null:
                         continue
                     for point in panel.mesh.get_faces():
@@ -325,7 +336,7 @@ func _run() -> void:
                         var leading: float=-0.79+(x-0.28)*1.34/1.64
                         var upper: float=0.80-(x-0.28)*0.12/1.64
                         var lower: float=0.65-(x-0.28)*0.01/1.64
-                        var skin: float=lower if panel==lower_panel else upper
+                        var skin: float=lower if panel==lower_panel or panel==ventral else upper
                         check(x>=0.34 and x<=1.84 and point.z>=leading and point.z<=0.78 and
                             absf(point.y-skin)<=0.0091,"panel conforms to actual wing skin")
                 var intake:=rig.get_node_or_null("FighterV35_Intake%s"%side) as MeshInstance3D
@@ -381,7 +392,21 @@ func _run() -> void:
                     for key in views:
                         camera.position=views[key]
                         camera.look_at(Vector3(0,0.48,0),Vector3.FORWARD if key=="top" else (Vector3.BACK if key=="underside" else Vector3.UP))
-                        await _render(vp,"a07-view-"+str(key))
+                        var inspection: Image=await _render(vp,"a07-view-"+str(key))
+                        if key=="underside":
+                            # Prove the visible paint itself changes native pixels, not just
+                            # that two nodes exist. Hide one at a time at the identical pose.
+                            for side in [-1,1]:
+                                var marking:=rig.get_node_or_null("FaccionFighterVentral%s"%side) as MeshInstance3D
+                                if marking==null:
+                                    check(false,"missing ventral render control")
+                                    continue
+                                marking.hide()
+                                var without: Image=await _render(vp,"a07-underside-without-%s"%side)
+                                marking.show()
+                                var changed: int=_changed_pixels(inspection,without)
+                                print("A07 ventral enamel %s visible sampled pixels: %d"%[side,changed])
+                                check(changed>20,"real underside enamel contributes visible pixels")
                     var old_frame: float=camera.size
                     camera.size=1.65
                     camera.position=Vector3(1.35,-0.05,-4.25)
@@ -435,6 +460,9 @@ func _run() -> void:
                     _visible(rig,"FighterV35_LowerAccess1")== (lod==13 and stage<4),
                     "fracture removes attached right wing panels without floating geometry")
                 check(_visible(rig,"FighterV35_WingEdge-1"),"opposite wing finish remains")
+                check(_visible(rig,"FaccionFighterVentral1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FaccionFighterVentral-1")== (lod>=8),
+                    "ventral marking follows its own wing through destruction")
                 check(Models.animate_fighter_damage(model,0.3),"damage animation")
                 if stage>=2:
                     var moved: Transform3D=smoke.transform
@@ -476,6 +504,7 @@ func _run() -> void:
             check(_visible(rig,"FighterV35_WingEdge1") and
                 _visible(rig,"FighterV35_WingAccess1")== (lod>=8) and
                 _visible(rig,"FighterV35_LowerAccess1")== (lod==13),"repair restores all original panels")
+            check(_visible(rig,"FaccionFighterVentral1")== (lod>=8),"repair restores ventral marking")
             check(smoke.transform.is_equal_approx(smoke_rest) and flame.transform.is_equal_approx(flame_rest),
                 "repair restores effect transforms")
             if lobe!=null and tongue!=null:
@@ -498,7 +527,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==39,"24 faction renders, 7 inspection views, 5 damage views and 3 actions")
+        check(captures==41,"24 faction renders, 7 inspection views, 2 enamel controls, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

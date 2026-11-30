@@ -345,7 +345,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ MÉDICO · V70 EN REVISIÓN"],
+        ["infantry_medic","★ MÉDICO · V71 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -545,15 +545,18 @@ func _medic_preview_report()->Dictionary:
     var actual_lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
     var actual_finish: bool=bool(model_root.get_meta("tarvoka_infantry_sculpt_finish_v2",false))
     var valid: bool=pieces==10 and curved==2 and guards==2 and hardware==2 and protected and panoramic and isolated and actual_lod==13 and actual_finish
+    var frame: MeshInstance3D=model_root.find_child("V71_MedicOpticsFrame",true,false) as MeshInstance3D
+    var shell: MeshInstance3D=model_root.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+    var fitted: bool=frame!=null and lens!=null and shell!=null and frame.mesh is ArrayMesh and lens.mesh is ArrayMesh and frame.get_parent()==shell.get_parent() and lens.get_parent()==shell.get_parent() and bool(lens.get_meta("tarvoka_v71_conformal_optics",false))
     var revision: String="unverified"
-    if valid:
-        revision="V70"
+    if valid and fitted:
+        revision="V71"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
     elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 

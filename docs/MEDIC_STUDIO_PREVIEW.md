@@ -5,3 +5,7 @@ Snapshot aislado de `38fe8ac29e18e6c4777ecd22424629d084062226` (Godot nativo 463
 ## Identidad dinámica de la revisión
 
 La evidencia del modelo ya no queda congelada al entrar por enlace: se vuelve a publicar al seleccionar otra unidad, categoría, facción, LOD o daño. La edición real V1/V2-LOD8/V70 se deriva de la malla y sus metadatos, no del título del selector. Se comprueba el restablecimiento al detalle y la ausencia de recibos médicos en otras unidades. Cambio independiente de la geometría y de la candidatura V70 en validación.
+
+## Candidato V71 consolidado
+
+V71 bd1623af38fc2dcd03e4b853c4cb2d0f51d0d3be: native 46383905146, Android 46383905057 y reglas 46383905305 PASS; Pages pendiente. V70 Pages 46379744919 PASS. Se conserva el recibo dinámico e753bbe0 y se incorpora main 8318ec346257aa58bdfb977c39ec3b6c87a1a5e9 (A07 V3.7) por hunks exactos. El V71 aislado requiere su propia validación combinada; no cambia modelos tácticos. 
