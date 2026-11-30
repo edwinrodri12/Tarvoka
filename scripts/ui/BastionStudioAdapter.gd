@@ -306,6 +306,8 @@ func _ready() -> void:
     _install_heli_mobile_bar()
     _install_unified_studio_navigation()
     get_viewport().size_changed.connect(_heli_on_viewport_resize)
+    if preview!=null:
+        preview.size_changed.connect(_fighter_viewport_resized)
     _install_p06_lighting_v22()
     _install_g11_lighting_v23()
     _install_heli_lighting_v10()
@@ -2181,12 +2183,48 @@ func _fighter_review_spin() -> void:
     _fighter_stop_spin()
     _fighter_review_focus="general"
     _zoom=1.0
-    _update_camera()
+    # Keep one conservative frame throughout the turn, no zoom pumping.
+    _fighter_camera_update(true)
     _fighter_spin_tween=create_tween()
     _fighter_spin_tween.tween_method(Callable(self,"_fighter_spin_tick").bind(model_root),
         _yaw,_yaw+360.0,7.0).set_trans(Tween.TRANS_LINEAR)
 
-func _fighter_camera_update() -> void:
+# Read actual visible 3D mesh bounds in camera-plane coordinates. This is
+# evaluated only on camera controls/resizes, not every rendered frame.
+func _fighter_projected_bounds() -> Rect2:
+    if not is_instance_valid(camera) or not is_instance_valid(model_root):
+        return Rect2()
+    var inverse: Transform3D=camera.global_transform.affine_inverse()
+    var minimum:=Vector2(INF,INF)
+    var maximum:=Vector2(-INF,-INF)
+    var count: int=0
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part==null or part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var bounds: AABB=part.get_aabb()
+        var transform: Transform3D=inverse*part.global_transform
+        for corner in range(8):
+            var point: Vector3=transform*bounds.get_endpoint(corner)
+            minimum.x=minf(minimum.x,point.x)
+            minimum.y=minf(minimum.y,point.y)
+            maximum.x=maxf(maximum.x,point.x)
+            maximum.y=maxf(maximum.y,point.y)
+            count+=1
+    return Rect2(minimum,maximum-minimum) if count>0 else Rect2()
+
+func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
+    # Horizontal/vertical safe areas reserve room for wing tips and tail.
+    # Orthographic Camera3D uses KEEP_HEIGHT; adapt if another preset uses width.
+    var safe_aspect: float=maxf(0.15,aspect)
+    var height: float=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*safe_aspect))
+    return maxf(1.0,height*(safe_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))
+
+func _fighter_viewport_resized() -> void:
+    if _role=="fighter" and is_instance_valid(model_root):
+        _fighter_camera_update()
+
+func _fighter_camera_update(whole_turn: bool=false) -> void:
     if _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
         return
     var target: Vector3=model_root.to_global(Vector3(0,0.72,-0.10))
@@ -2223,9 +2261,24 @@ func _fighter_camera_update() -> void:
             frame=3.95
     camera.global_position=target+offset
     camera.look_at(target,up)
-    var viewport_size: Vector2=model_holder.size if model_holder!=null else Vector2(680,480)
-    var aspect: float=maxf(0.55,viewport_size.x/maxf(220.0,viewport_size.y))
-    camera.size=maxf(frame,frame/aspect)/maxf(0.65,_zoom)
+    var viewport_size: Vector2=Vector2(preview.size) if is_instance_valid(preview) else Vector2(680,480)
+    var aspect: float=maxf(0.15,viewport_size.x/maxf(1.0,viewport_size.y))
+    var full_view: bool=_fighter_review_focus in ["general","front","rear","left","right","top","bottom"]
+    var spin_running: bool=_fighter_spin_tween!=null and _fighter_spin_tween.is_running()
+    if full_view and not whole_turn and not spin_running:
+        var bounds: Rect2=_fighter_projected_bounds()
+        if bounds.has_area():
+            var center: Vector2=bounds.get_center()
+            camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+            frame=_fighter_fit_full_view(aspect,bounds)
+        else:
+            frame=maxf(frame,frame/aspect)
+    else:
+        # Fixed close-ups deliberately crop the airframe; keep them stable.
+        frame=maxf(frame,frame/aspect)
+        if camera.keep_aspect==Camera3D.KEEP_WIDTH:
+            frame*=aspect
+    camera.size=frame/maxf(0.65,_zoom)
     if _fighter_review_focus in ["bottom","intakes"]:
         if not is_instance_valid(_fighter_inspection_fill):
             _fighter_inspection_fill=DirectionalLight3D.new()
