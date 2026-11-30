@@ -723,6 +723,7 @@ func _confirm_3d_order() -> void:
     var order: Dictionary=_order_quote.get("order",{})
     var command_id: String=str(order.get("unit_id",""))
     var a07_pre_hp: Dictionary={}
+    var a07_public_models: Dictionary={}
     if str(order.get("kind",""))=="attack" and _scene!=null:
         var target_id: String=str(order.get("target_id",""))
         for unit in _state_snapshot.get("units",[]):
@@ -737,6 +738,7 @@ func _confirm_3d_order() -> void:
             var public_model:=_scene.find_child("Unidad3D_"+id,false,false) as Node3D
             if public_model!=null and public_model.has_meta("fighter_art_revision"):
                 a07_pre_hp[id]=int(unit.get("hp",0))
+                a07_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
     if str(order.get("kind","")) in ["move","attack"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
@@ -765,14 +767,19 @@ func _confirm_3d_order() -> void:
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
+    var wrecks: Array[Dictionary]=[]
+    if committed:
+        wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
     _order_quote.clear()
     _refresh_from_board()
+    _adopt_a07_public_wrecks(wrecks)
     if _live_board == null:
         return
     if committed:
         _order_note.text = str(_live_board.get("message"))
         # Playback is AFTER the authoritative engine commit and scene rebuild.
-        # Failed orders and defeated/hidden units never animate.
+        # Failed orders and hidden units never animate; defeated aircraft
+        # are no longer units, only the isolated, short-lived crash effect.
         if not visual.is_empty() and _scene!=null:
             var follow: Dictionary=_current_state()
             for item in follow.get("units",[]):
@@ -814,6 +821,53 @@ func _confirm_3d_order() -> void:
                         fighter_actions.call("queue_impact",id,loss>=4,0.25)
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."
+
+# Detach the actual old public model only AFTER the engine confirms HP=0.
+# A stale, rejected or non-public actor is never moved or manufactured.
+func _take_a07_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) -> Array[Dictionary]:
+    var wrecks: Array[Dictionary]=[]
+    if _scene==null:
+        return wrecks
+    for unit in _current_state().get("units",[]):
+        if not unit is Dictionary:
+            continue
+        var id: String=str(unit.get("id",""))
+        if not public_models.has(id) or int(pre_hp.get(id,0))<=0 or int(unit.get("hp",0))>0:
+            continue
+        var record: Dictionary=public_models[id]
+        var aircraft: Node3D=record["model"]
+        var cell: Vector2i=record["cell"]
+        if not is_instance_valid(aircraft) or aircraft.get_parent()!=_scene or not _cells.has(cell):
+            continue
+        # A rebuild is synchronous. The old action driver is about to be
+        # freed, but its exact already-public aircraft becomes the FX mesh.
+        var origin: Vector3=Terrain.world_at(cell)+Vector3(0,
+            Terrain.height_at(_cells,cell)+2.45,0)
+        _scene.remove_child(aircraft)
+        wrecks.append({"model":aircraft,"cell":cell,"origin":origin})
+    return wrecks
+
+func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
+    var driver: Node3D=null
+    for record in wrecks:
+        var aircraft: Node3D=record["model"]
+        if not is_instance_valid(aircraft):
+            continue
+        var cell: Vector2i=record["cell"]
+        # The new public snapshot must also show the cell; no crash leaks
+        # information through fog or a failed scene rebuild.
+        if _scene==null or _live_board==null or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+            aircraft.free()
+            continue
+        if driver==null:
+            driver=Terrain.FighterWrecks.new()
+            driver.name="A07_CrashEffects"
+            _scene.add_child(driver)
+        var ground_y: float=Terrain.height_at(_cells,cell)+0.23
+        if not bool(driver.call("adopt",aircraft,record["origin"],ground_y,0.25)):
+            aircraft.free()
+    if driver!=null and int(driver.call("count"))==0:
+        driver.queue_free()
 
 func _refresh_from_board() -> void:
     if _live_board == null:
