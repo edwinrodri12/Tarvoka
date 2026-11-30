@@ -5,6 +5,7 @@ on:
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
+      - "scenes/UnitArtStudioWeb.tscn"
       - "tests/test_fighter_native_v1.gd"
       - "tests/test_a07_fighter_shared_studio.gd"
       - "tests/test_studio_full_animation_inventory.gd"
@@ -31,10 +32,12 @@ jobs:
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
-      - name: Import resources
+      - name: Import resources and assert native Studio scene
         run: |
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
+          test -s scenes/UnitArtStudioWeb.tscn
+          grep -Fq 'res://scripts/ui/BastionStudioAdapter.gd' scenes/UnitArtStudioWeb.tscn
           "$G" --headless --path . --editor --quit 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed loading resource' /tmp/import.log; then exit 1; fi
       # Godot dummy rendering storage emits null-mesh errors on primitive teardown.
