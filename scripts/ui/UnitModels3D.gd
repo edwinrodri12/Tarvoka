@@ -2374,7 +2374,15 @@ static func _patrol(root: Node3D, detail: int) -> void:
     root.add_child(bridge)
     _destroyer_shell(bridge,"ZocaloCabina",[[-0.56,0.24,0.55,0.68],[-0.39,0.36,0.55,0.68],[0.35,0.36,0.55,0.68],[0.49,0.27,0.55,0.68]],STEEL)
     _destroyer_shell(bridge,"CarcasaCabina",[[-0.44,0.24,0.66,1.05],[-0.29,0.33,0.66,1.05],[0.27,0.33,0.66,1.05],[0.40,0.26,0.66,1.05]],STEEL)
-    _destroyer_shell(bridge,"FaccionTechoCabina",[[-0.46,0.25,1.03,1.10],[-0.28,0.36,1.03,1.10],[0.28,0.36,1.03,1.10],[0.43,0.27,1.03,1.10]],ARMOR)
+    var roof_sections: Array = [[-0.46,0.25,1.03,1.10],[-0.28,0.36,1.03,1.10],
+        [0.28,0.36,1.03,1.10],[0.43,0.27,1.03,1.10]]
+    if detail>=13:
+        roof_sections = [[-0.46,0.25,1.03,1.065],[-0.39,0.31,1.03,1.09],
+            [-0.28,0.36,1.03,1.10],[0.28,0.36,1.03,1.10],
+            [0.36,0.32,1.03,1.09],[0.43,0.27,1.03,1.065]]
+    var roof: MeshInstance3D = _destroyer_shell(bridge,"FaccionTechoCabina",roof_sections,ARMOR)
+    if detail>=13:
+        roof.set_meta("patrol_cabin_roof_v17",true)
     for side in [-1,1]:
         var sign: float = float(side)
         for i in range(2):
@@ -2512,7 +2520,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
     for child in root.get_children():
         if child is Node3D:
             child.set_meta("patrol_rest",child.transform)
-    root.set_meta("patrol_art_revision","1.6")
+    root.set_meta("patrol_art_revision","1.7")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
 
@@ -2648,6 +2656,29 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
                 mat.metallic = 0.03
                 mat.albedo_color = Color("#41647C")
                 mat.roughness = 0.27
+                if detail:
+                    var bounds: AABB = part.get_aabb()
+                    var extent: Vector3 = bounds.size
+                    mat.uv1_scale = Vector3(0.94/maxf(extent.x,0.01),0.94/maxf(extent.y,0.01),0.94/maxf(extent.z,0.01))
+                    mat.uv1_offset = Vector3.ONE*0.5-bounds.get_center()*mat.uv1_scale
+                    mat.uv1_triplanar = true
+                    mat.uv1_triplanar_sharpness = 8.0
+                    mat.albedo_texture = _destroyer_glass_sheet()
+                    mat.albedo_color = Color("#547C91")
+                    mat.metallic = 0.08
+                    mat.roughness = 0.20
+                    part.set_meta("patrol_optical_finish_v17",true)
+            elif detail and label.begins_with("Marco"):
+                mat.albedo_color = Color("#303C46")
+                mat.metallic = 0.04
+                mat.roughness = 0.80
+            elif detail and label=="ZocaloCabina":
+                mat.albedo_color = Color("#414F5A")
+                mat.albedo_texture = _destroyer_grain()
+                mat.uv1_triplanar = true
+                mat.uv1_scale = Vector3(3,3,3)
+                mat.roughness = 0.80
+                part.set_meta("patrol_cabin_plinth_v17",true)
             elif label.begins_with("Humo") or label.begins_with("Espuma"):
                 mat.metallic = 0.0
                 mat.roughness = 1.0
@@ -2659,10 +2690,12 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
             elif label.begins_with("RefuerzoCasco") or label.begins_with("DefensaLateral"):
                 mat.metallic = 0.0
                 mat.roughness = 0.94
-            elif detail and label in ["CarcasaCabina","CubiertaPatrulla","ZocaloCabina"]:
+            elif detail and label in ["CarcasaCabina","CubiertaPatrulla"]:
                 mat.albedo_texture = _destroyer_grain()
                 mat.uv1_triplanar = true
                 mat.uv1_scale = Vector3(3,3,3)
+                mat.roughness = 0.76 if label=="CubiertaPatrulla" else 0.62
+                part.set_meta("patrol_surface_finish_v17",true)
     for child in node.get_children():
         _patrol_finish(child,detail)
 
