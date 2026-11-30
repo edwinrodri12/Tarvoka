@@ -811,6 +811,53 @@ static func _sculpt_contact_links(model: Node3D, hero: bool) -> bool:
         link.mesh=sleeve
     return true
 
+const UPPER_ARM_ORIGINAL := "tarvoka_v19_upper_arm_original"
+const UPPER_ARM_COMPACT := "tarvoka_v19_upper_arm_compact"
+const OLD_FOREARM_VISIBLE := "tarvoka_v19_old_forearm_visible"
+
+# Keep the shoulder armor and rig origins. Compact only the textile upper
+# sleeve and its existing elbow fittings. The old fixed forearm must not
+# protrude as a second, unrelated limb beside the solved forearm.
+static func _compact_upper_arms(model: Node3D)->bool:
+    var hidden_triangles: int=0
+    for side in [-1,1]:
+        var suffix: String="_%d"%side
+        var arm: Node3D=model.find_child("BrazoRig"+suffix,true,false) as Node3D
+        if arm==null:
+            return false
+        var sleeve: MeshInstance3D=_find(model,"V2_MangaCerrada"+suffix)
+        var forearm: MeshInstance3D=_find(model,"V2_AntebrazoCerrado"+suffix)
+        if sleeve==null or forearm==null or sleeve.get_parent()!=arm or forearm.get_parent()!=arm:
+            return false
+        if not sleeve.has_meta(UPPER_ARM_ORIGINAL):
+            sleeve.set_meta(UPPER_ARM_ORIGINAL,sleeve.transform)
+            sleeve.position.y*=V9Hands.UPPER_Y_SCALE
+            sleeve.scale.y*=V9Hands.UPPER_Y_SCALE
+            sleeve.set_meta(UPPER_ARM_COMPACT,sleeve.transform)
+        else:
+            sleeve.transform=sleeve.get_meta(UPPER_ARM_COMPACT)
+        for prefix in ["V9_CodoBlindado","V10_CodoSellado","V10_CubiertaCodo","V12_SelladoUniónAntebrazo"]:
+            var part: MeshInstance3D=_find(model,prefix+suffix)
+            if part==null or part.get_parent()!=arm:
+                return false
+            if not part.has_meta(UPPER_ARM_ORIGINAL):
+                part.set_meta(UPPER_ARM_ORIGINAL,part.transform)
+                if prefix=="V12_SelladoUniónAntebrazo":
+                    part.position=V9Hands.ELBOW_COMPACT
+                else:
+                    part.position+=V9Hands.ELBOW_COMPACT-V9Hands.ELBOW_PREVIOUS
+                part.set_meta(UPPER_ARM_COMPACT,part.transform)
+            else:
+                part.transform=part.get_meta(UPPER_ARM_COMPACT)
+        if not forearm.has_meta(OLD_FOREARM_VISIBLE):
+            forearm.set_meta(OLD_FOREARM_VISIBLE,forearm.visible)
+        if bool(forearm.get_meta(OLD_FOREARM_VISIBLE,false)):
+            hidden_triangles+=int(forearm.mesh.get_faces().size()/3)
+        forearm.visible=false
+    model.set_meta("tarvoka_v19_hidden_forearm_triangles",hidden_triangles)
+    model.set_meta(V9Hands.COMPACT_ARMS,true)
+    return true
+
 static func show_finish(model: Node3D, enabled: bool) -> bool:
     if not has_model(model):
         return false
@@ -829,6 +876,8 @@ static func show_finish(model: Node3D, enabled: bool) -> bool:
         part.scale=data["scale"]
         part.position=data["position"]
     model.set_meta("tarvoka_engineer_v17_visible",enabled)
+    if bool(model.get_meta(V9Hands.COMPACT_ARMS,false)):
+        _compact_upper_arms(model)
     V9Hands.sync_compact_cuffs(model,str(model.get_meta("tarvoka_v9_hand_contact_pose","idle")))
     sync_damage_visuals(model,"idle",0.0,true)
     return true
@@ -969,6 +1018,9 @@ static func polish_pose(model: Node3D, kind: String, progress: float) -> bool:
         return false
     var t: float=clampf(progress,0.0,1.0)
     var stage: int=int(model.get_meta("tarvoka_infantry_damage",0))
+    # Approved centered hold: compact reach for both shoulders.
+    gun.position=V9Hands.GUN_REST
+    gun.rotation_degrees=Vector3(-6.0,V9Hands.GUN_YAW,0)
     # V1 leaves previous hit roll on later idle/move samples. Explicitly
     # clear only transient roll, never resurrect a wreck.
     if stage>=4:
@@ -976,7 +1028,7 @@ static func polish_pose(model: Node3D, kind: String, progress: float) -> bool:
         soldier.position.y=-0.22
         torso.rotation_degrees=Vector3.ZERO
         head.rotation_degrees=Vector3.ZERO
-        gun.position=Vector3(0.23,-0.09,-0.48)
+        gun.position=V9Hands.GUN_REST
         for side in [-1,1]:
             var leg: Node3D=model.find_child("PiernaRig_%d"%side,true,false) as Node3D
             if leg!=null:
@@ -998,11 +1050,11 @@ static func polish_pose(model: Node3D, kind: String, progress: float) -> bool:
                 if leg==null:
                     return false
                 leg.rotation_degrees.x=22.0*stride*float(side)*envelope
-            gun.position.y=-0.09+0.010*counter*envelope
+            gun.position.y=V9Hands.GUN_REST.y+0.010*counter*envelope
         "aim":
             var ready: float=smoothstep(0.0,0.30,t)
             torso.rotation_degrees.y=-10.0*ready
-            gun.position.y=-0.09+0.018*ready
+            gun.position.y=V9Hands.GUN_REST.y+0.018*ready
             gun.rotation_degrees.x=-6.0-1.8*ready
             head.rotation_degrees.x=-3.0*ready
         "attack":
@@ -1012,8 +1064,7 @@ static func polish_pose(model: Node3D, kind: String, progress: float) -> bool:
             # Real kick toward the torso (+Z), followed by a slower
             # recovery. V2 still owns flash and casing timing.
             torso.rotation_degrees=Vector3(-3.0*recoil,-10.0*ready*settle,0)
-            gun.position=Vector3(0.23,-0.09+0.015*ready*settle,
-                -0.48+0.065*recoil)
+            gun.position=V9Hands.GUN_REST+Vector3(0,0.015*ready*settle,0.065*recoil)
             gun.rotation_degrees.x=-6.0-7.0*recoil
             head.rotation_degrees.x=-2.5*ready*settle
         "work","repair","capture":
@@ -1688,12 +1739,11 @@ static func apply(model: Node3D, hero: bool) -> bool:
         return false
     if not _local_wear(model,hero) or not _surface_finish(model,hero):
         return false
-    if not _sculpt_damage_marks(model,hero):
+    if not _sculpt_damage_marks(model,hero) or not _compact_upper_arms(model):
         return false
 
     # No new MeshInstance3D; all faction materials and collision bodies stay.
     model.set_meta(FLAG,true)
     model.set_meta("tarvoka_engineer_v17_visible",true)
     model.set_meta("tarvoka_engineer_v17_hero",hero)
-    V9Hands.sync_compact_cuffs(model,str(model.get_meta("tarvoka_v9_hand_contact_pose","idle")))
-    return true
+    return V9Hands.sync(model,"idle")

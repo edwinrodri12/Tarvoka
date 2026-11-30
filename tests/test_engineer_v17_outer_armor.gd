@@ -492,10 +492,17 @@ func _run() -> void:
                     continue
                 var old: Dictionary=cloth.get_meta(V17.OLD)
                 var original: Mesh=old["mesh"]
+                var expected_position: Vector3=old["position"]
+                var expected_scale: Vector3=old["scale"]
+                if label.begins_with("V2_MangaCerrada_"):
+                    expected_position.y*=V9.UPPER_Y_SCALE
+                    expected_scale.y*=V9.UPPER_Y_SCALE
                 check(cloth.mesh!=original and
                     face_count(cloth.mesh)==face_count(original) and
-                    cloth.position==old["position"] and cloth.scale==old["scale"],
-                    "cloth deformation retains triangle budget and rig transform "+label)
+                    cloth.position.is_equal_approx(expected_position) and cloth.scale.is_equal_approx(expected_scale),
+                    "cloth triangle budget and exact compact upper sleeve transform "+label)
+                if label.begins_with("V2_AntebrazoCerrado_"):
+                    check(not cloth.visible and cloth.has_meta(V17.OLD_FOREARM_VISIBLE),"no duplicate fixed forearm "+label)
                 var a: AABB=original.get_aabb()
                 var z: AABB=cloth.mesh.get_aabb()
                 # Extremal radii can occur at the unchanged end caps:
@@ -646,14 +653,14 @@ func _run() -> void:
                     var target: Vector3=hand.get_parent().transform*hand.position
                     var elbow: Vector3=link.transform*Vector3(0,-0.5,0)
                     check(wrist.distance_to(target)<0.04 and
-                        elbow.distance_to(Vector3(0,-0.58,-0.10))<0.04,
+                        elbow.distance_to(V9.ELBOW_COMPACT)<0.001,
                         "sleeve reaches real wrist and elbow "+pose)
                     var cuff: MeshInstance3D=model.find_child(V17.HAND_CUFFS[2] if working else V17.HAND_CUFFS[1 if side>0 else 0],true,false) as MeshInstance3D
                     check(cuff!=null and cuff.visible,"active compact wrist cuff "+pose)
                     if cuff!=null:
                         var cuff_rig: Node3D=cuff.get_parent() as Node3D
                         var cuff_center: Vector3=cuff_rig.transform*cuff.position
-                        var axis: Vector3=(target-arm.transform*Vector3(0,-0.58,-0.10)).normalized()
+                        var axis: Vector3=(target-arm.transform*V9.ELBOW_COMPACT).normalized()
                         var cuff_axis: Vector3=(cuff_rig.transform.basis*cuff.transform.basis.y).normalized()
                         check(cuff_center.distance_to(target-axis*V9.CUFF_OFFSET)<0.0001 and cuff_axis.dot(axis)>0.999,
                             "short cuff follows real wrist axis "+pose)
@@ -752,8 +759,18 @@ func _run() -> void:
                             if arm!=null and link!=null and hand!=null:
                                 var wrist: Vector3=arm.transform*link.transform*Vector3(0,0.5,0)
                                 var grip: Vector3=hand.get_parent().transform*hand.position
-                                check(wrist.distance_to(grip)<0.04 and hand.visible,
-                                    "visible hand retains grip through native pose "+action)
+                                check(wrist.distance_to(grip)<0.003 and hand.visible and link.visible,
+                                    "both visible hands retain grip through native pose "+action)
+                                var actual_elbow: Vector3=arm.transform*link.transform*Vector3(0,-0.5,0)
+                                check(actual_elbow.distance_to(arm.transform*V9.ELBOW_COMPACT)<0.001 and
+                                    absf(actual_elbow.distance_to(arm.position)-V9.ELBOW_COMPACT.length())<0.001,
+                                    "compact upper segment exact real elbow "+action)
+                                check(actual_elbow.x*float(side)>0.22 and wrist.distance_to(actual_elbow)<=0.58,
+                                    "outboard elbow and bounded actual forearm reach "+action)
+                                var arm_pose: Transform3D=arm.transform
+                                var link_pose: Transform3D=link.transform
+                                check(V9.sync(model,action) and arm.transform.is_equal_approx(arm_pose) and
+                                    link.transform.is_equal_approx(link_pose),"two-bone solution deterministic "+action)
                 Models.pose_model("infantry_engineer",model,"move",0.0)
                 check(absf(left_leg.rotation_degrees.x)<0.001,
                     "gait starts from rest instead of snapping to full stride")
@@ -761,9 +778,9 @@ func _run() -> void:
                 check(absf(left_leg.rotation_degrees.x)<0.001 and absf(soldier.position.y)<0.001,
                     "gait ends at stable rest")
                 Models.pose_model("infantry_engineer",model,"attack",0.22)
-                check(gun.position.z>-0.44,"shot has real backward recoil")
+                check(gun.position.z>V9.GUN_REST.z+0.04,"shot has real backward recoil")
                 Models.pose_model("infantry_engineer",model,"attack",1.0)
-                check(absf(gun.position.z+0.48)<0.001,"recoil returns to neutral")
+                check(gun.position.is_equal_approx(V9.GUN_REST),"recoil returns to compact neutral")
                 Models.pose_model("infantry_engineer",model,"hit_explosive",0.2)
                 check(absf(soldier.rotation_degrees.z)>10.0,"explosive impulse visibly staggers")
                 Models.pose_model("infantry_engineer",model,"idle",0.0)
@@ -1167,9 +1184,20 @@ func _run() -> void:
                     camera.look_at(target,Vector3.UP)
                     await snapshot(viewport,"v18_hand_%s_%d"%[str(spec[3]),side])
         Models.restore_model_pose("infantry_engineer",hero)
+        # Same live rig, front and both three-quarter views; full shoulder,
+        # elbow and hand must fit in the frame for both arms simultaneously.
+        camera.size=1.85
+        for spec in [["idle",0.0],["aim",0.8],["repair",0.42]]:
+            check(Models.pose_model("infantry_engineer",hero,str(spec[0]),float(spec[1])),"compact arm macro pose")
+            var center: Vector3=hero.find_child("TorsoRig",true,false).global_position+Vector3(0,-0.08,0)
+            for angle in [-1,0,1]:
+                camera.position=center+Vector3(float(angle)*1.55,0.38,-3.4)
+                camera.look_at(center,Vector3.UP)
+                await snapshot(viewport,"v19_arms_%s_%d"%[str(spec[0]),angle])
+        Models.restore_model_pose("infantry_engineer",hero)
         hero.queue_free()
         await process_frame
-    check(photos==43,"37 previous views plus six actual compact hand macros")
+    check(photos==52,"43 previous views plus nine actual compact arms macros")
     var cache_stats: Dictionary=V13Cache.tactical_cache_stats()
     check(int(cache_stats["hits"])>2 and int(cache_stats["entries"])<=int(cache_stats["limit"]),
         "actual engineer construction reuses tactical shapes")
@@ -1178,5 +1206,5 @@ func _run() -> void:
         push_error("FAIL ENGINEER V17: %d violations"%failed)
         quit(1)
     else:
-        print("PASS ENGINEER V17: 8 factions x 2 LOD, closed hard-surface chest, shoulder, knees, boots; 43 native comparison, pose, helmet, shield, equipment, damage, effects, anatomy and hand renders")
+        print("PASS ENGINEER V17: 8 factions x 2 LOD, closed hard-surface chest, shoulder, knees, boots; 52 native comparison, pose, helmet, shield, equipment, damage, effects, anatomy, hand and arm renders")
         quit(0)

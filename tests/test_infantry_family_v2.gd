@@ -11,6 +11,8 @@ const Roster = preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const OUT := "res://build/qa/infantry-v2"
 const EngineerSmooth=preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
+const EngineerHands=preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
+const EngineerArmor=preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 var failed: int = 0
 var rendered: int = 0
 var family_receipts: Dictionary={}
@@ -135,6 +137,15 @@ func closed_solid(mesh: Mesh) -> bool:
 
 # The actual forearm endpoint must meet the actual palm after every
 # native pose, not merely appear close in one camera view.
+func engineer_grip_contact(model: Node3D,side: int)->bool:
+    var arm: Node3D=model.find_child("BrazoRig_%d"%side,true,false) as Node3D
+    var palm: Node3D=model.find_child(EngineerHands.GRIP+"_%d"%side,true,false) as Node3D
+    var link: MeshInstance3D=model.find_child(EngineerHands.LINK+"_%d"%side,true,false) as MeshInstance3D
+    if arm==null or palm==null or link==null or not palm.visible or not link.visible:
+        return false
+    var grip: Vector3=palm.get_parent().transform*palm.position
+    return (arm.transform*link.transform*Vector3(0,0.5,0)).distance_to(grip)<0.003
+
 func family_grip_contact(model: Node3D, side: int) -> bool:
     var gun: Node3D=model.find_child("ArmamentoRig",true,false) as Node3D
     var arm: Node3D=model.find_child("BrazoRig_%d"%side,true,false) as Node3D
@@ -435,10 +446,10 @@ func _run() -> void:
             family_receipts[receipt_key(role,faction,13)]=hero_receipt
             family_receipts[receipt_key(role,faction,8)]=mobile_receipt
             if role=="infantry_engineer":
-                check(int(hero_receipt["visible_triangles"])==96584 and int(hero_receipt["small_hardware_lod_count"])==0,
-                    "G05 hero geometry stays unchanged")
-                check(int(mobile_receipt["visible_triangles"])<34052 and int(mobile_receipt["small_hardware_lod_count"])>0,
-                    "G05 real visible small hardware LOD saves triangles")
+                check(int(hero_receipt["visible_triangles"])==96584-int(hero.get_meta("tarvoka_v19_hidden_forearm_triangles",0)) and int(hero_receipt["small_hardware_lod_count"])==0,
+                    "G05 hero triangles change only by hidden duplicate forearms")
+                check(int(mobile_receipt["visible_triangles"])==33828-int(mobile.get_meta("tarvoka_v19_hidden_forearm_triangles",0)) and int(mobile_receipt["small_hardware_lod_count"])>0,
+                    "G05 mobile preserves hardware savings and hides duplicate forearms")
             check(int(hero_receipt["visible_triangles"])>0 and int(mobile_receipt["visible_triangles"])>0,"actual visible geometry receipt")
             if role in Finish.FAMILY_ANATOMY_ROLES:
                 check(int(mobile_receipt["visible_triangles"])<int(hero_receipt["visible_triangles"]),"refined LOD8 reduces actual rendered triangles "+role)
@@ -1613,6 +1624,8 @@ func _run() -> void:
                 var arm: Node3D=model.find_child("BrazoRig_1",true,false) as Node3D
                 if model.has_meta(Finish.FIT_V15):
                     check(arm!=null and family_grip_contact(model,1),"V15 real solved right grip")
+                elif role=="infantry_engineer" and model.has_meta(EngineerHands.COMPACT_ARMS):
+                    check(engineer_grip_contact(model,1),"G05 compact right arm reaches its actual grip")
                 else:
                     check(arm!=null and arm.rotation_degrees.x>35,
                         "hands held up near weapon, no hanging floating-arm bug")
@@ -1641,6 +1654,9 @@ func _run() -> void:
                 if model.has_meta(Finish.FIT_V15):
                     check(left!=null and family_grip_contact(model,-1) and family_grip_contact(model,1),
                         "both V15 solved shoulders maintain actual grips during recoil")
+                elif role=="infantry_engineer" and model.has_meta(EngineerHands.COMPACT_ARMS):
+                    check(engineer_grip_contact(model,-1) and engineer_grip_contact(model,1),
+                        "G05 both compact arms maintain their actual recoil grips")
                 else:
                     check(left!=null and left.rotation_degrees.z>30 and
                         arm.rotation_degrees.z< -20,
