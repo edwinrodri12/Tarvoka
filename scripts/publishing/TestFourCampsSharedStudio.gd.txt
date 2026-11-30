@@ -497,8 +497,56 @@ func _run() -> void:
         _check(naval_image != null and not naval_image.is_empty(),"Destroyer real viewport image")
         if naval_image != null and not naval_image.is_empty():
             _check(naval_image.save_png(naval_dir+"/destroyer_v136_shared.png") == OK,"Destroyer shared capture")
+    # M01 must share the original viewport, while M05 remains approved and intact.
+    studio.call("_display_role","patrol")
+    studio.call("_studio_select_tab",0)
+    await _frames(5)
+    var patrol: Node3D = studio.get("model_root") as Node3D
+    var patrol_controls: Control = studio.get("patrol_controls") as Control
+    var patrol_factions: OptionButton = studio.get("patrol_faction") as OptionButton
+    var patrol_lods: OptionButton = studio.get("patrol_lod") as OptionButton
+    var patrol_damage: OptionButton = studio.get("patrol_damage") as OptionButton
+    _check(patrol!=null and patrol.get_meta("patrol_art_revision","")=="1.7","M01 V1.7 native factory")
+    _check(patrol_controls!=null and patrol_controls.visible and patrol_controls.get_parent()==quick_panel,"Patrol native controls in common panel")
+    _check(patrol_factions!=null and patrol_factions.item_count==9 and patrol_lods!=null and patrol_lods.item_count==3 and patrol_damage!=null and patrol_damage.item_count==5,"All M01 factions, LODs and damage states")
+    _check(not generic_animation.visible and not generic_faction.visible and not destroyer_controls.visible,"No duplicate controls in patrol")
+    _check(destroyer_water!=null and destroyer_water.visible,"Shared sea visible in patrol")
+    if patrol_controls!=null:
+        for button in patrol_controls.find_children("*","Button",true,false):
+            _check((button as Button).custom_minimum_size.y>=44,"Patrol minimum touch target")
+    studio.call("_studio_select_tab",1)
+    await _frames(3)
+    _check(patrol_controls!=null and not patrol_controls.visible,"Patrol camera tab accessible")
+    studio.call("_studio_select_tab",0)
+    await _frames(3)
+    if patrol_lods!=null:
+        for i in range(3):
+            patrol_lods.select(i)
+            patrol_lods.item_selected.emit(i)
+            await _frames(3)
+            patrol=studio.get("model_root") as Node3D
+            _check(patrol!=null and int(patrol.get_meta("patrol_lod",0))==[6,8,13][i],"Patrol LOD selection")
+    studio.call("_patrol_studio_view",true)
+    await _frames(3)
+    _check(not destroyer_water.visible and lower_fill.visible and original_camera.position.y<0,"Patrol underbody lighting and camera")
+    studio.call("_patrol_studio_view",false)
+    _check(destroyer_water.visible and not lower_fill.visible and original_camera.position.y>0,"Patrol surface view restored")
+    var patrol_dir: String = ProjectSettings.globalize_path("res://build/qa/patrol-shared-studio")
+    _check(DirAccess.make_dir_recursive_absolute(patrol_dir)==OK,"Patrol shared output path")
+    if patrol!=null:
+        for stage in [0,3]:
+            studio.call("_patrol_studio_damage",stage)
+            await _frames(5)
+            _check(int(patrol.get_meta("patrol_damage",-1))==stage,"Patrol stage selected")
+            var patrol_image: Image = original_viewport.get_texture().get_image()
+            _check(patrol_image!=null and not patrol_image.is_empty(),"Patrol real shared viewport image")
+            if patrol_image!=null and not patrol_image.is_empty():
+                _check(patrol_image.save_png(patrol_dir+"/patrol_v17_D%d.png"%stage)==OK,"Patrol shared capture")
+        studio.call("_patrol_studio_damage",0)
+    _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M01 uses exact original viewport and camera")
     studio.call("_display_role","tank")
     await _frames(4)
+    _check(patrol_controls==null or not patrol_controls.visible,"Patrol controls hidden for tank")
     _check(destroyer_controls == null or not destroyer_controls.visible,"Destroyer controls hidden for tank")
     _check(generic_animation.visible and generic_faction.visible,"Tank shared controls restored")
     _check(destroyer_water == null or not destroyer_water.visible,"Water never leaks into tank inspection")
