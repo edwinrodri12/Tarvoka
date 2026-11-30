@@ -65,7 +65,9 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             # the visible enemy MAY still have ammo/reaction. Never inspect
             # its private stock or readiness to make a planning decision.
             var preview: Dictionary = BattleActions.public_preview_exchange(unit, enemy, knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
-            if not preview.get("valid", false):
+            # A legal zero-damage strike is not a useful tactical order.
+            # Keep the action and ammunition for movement, supply or a real hit.
+            if not preview.get("valid", false) or int(preview["damage"]) <= 0:
                 continue
             var damage := int(preview["damage"])
             var score := damage * 12 - int(preview["counter_damage"]) * 9
@@ -99,7 +101,8 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             # Match the actual strike, including cover and terrain. A one-use
             # platform cannot afford to rank targets using bare base stats.
             var impact: Dictionary = BattleActions.public_preview_exchange(ally,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
-            if not impact.get("valid", false):
+            # A one-use platform must never consume itself for zero damage.
+            if not impact.get("valid", false) or int(impact["damage"]) <= 0:
                 continue
             var score: int = int(impact["damage"]) * 10 + int(enemy.get("attack", 0))
             if score > expendable_score:
