@@ -334,7 +334,19 @@ func _run() -> void:
                 if stage == 4:
                     check(hull.position.y < -1.0,"Sinking")
                     check(not Art.pose_patrol(model,"move",0.25),"No resurrection")
+                    check(is_equal_approx(float(model.get_meta("patrol_sink_phase",-1.0)),0.7),"Partial sink progress stored")
+                    var sunk_pose: Transform3D=hull.transform
+                    Art.set_patrol_damage(model,4,0.7)
+                    check(hull.transform.is_equal_approx(sunk_pose),"Repeated sink phase never drifts")
+                    Art.set_patrol_damage(model,4,1.5)
+                    check(is_equal_approx(float(model.get_meta("patrol_sink_phase",-1.0)),1.0),"Sink progress clamps")
+                    check(hull.position.y < -2.0,"Complete sink remains below water")
+                    var complete: Transform3D=hull.transform
+                    Art.restore_model_pose("patrol",model)
+                    check(hull.transform.is_equal_approx(complete),"Restoring action does not resurrect wreck")
+                    check(not Art.animate_patrol_damage(model,0.4),"No effect motion on sunk wreck")
             Art.set_patrol_damage(model,0)
+            check(is_zero_approx(float(model.get_meta("patrol_sink_phase",-1.0))),"Repair clears sink progress")
             check(hull.transform.is_equal_approx(rest),"Restore")
             check(hatch.transform.is_equal_approx(hatch_rest),"Hatch restored")
             check(not Art.animate_patrol_damage(model,0.25),"No effect animation after repair")

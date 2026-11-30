@@ -2562,6 +2562,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
     root.set_meta("patrol_art_revision","1.11")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
+    root.set_meta("patrol_sink_phase",0.0)
 
 # Small closed, tapered stylized effects, never transparent billboards.
 # V1.9: stylized visual-only flame sculpture. The same indexed, capped
@@ -2624,6 +2625,9 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
         return false
     var d: int = clampi(stage,0,4)
     root.set_meta("patrol_damage",d)
+    # Cosmetic sink progress belongs to the model, not its current LOD.
+    var sink_phase: float=clampf(phase,0.0,1.0) if d==4 else 0.0
+    root.set_meta("patrol_sink_phase",sink_phase)
     root.rotation_degrees.x = 0.0
     root.rotation_degrees.z = 0.0
     for child in root.get_children():
@@ -2652,7 +2656,7 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
     var mast: Node3D = root.get_node("MastilPatrulla") as Node3D
     mast.rotation_degrees.z = 0.0 if d < 2 else (13.0 if d == 2 else 30.0)
     if d == 4:
-        var t: float = clampf(phase,0.0,1.0)
+        var t: float=sink_phase
         var tilt := Basis(Vector3.BACK,deg_to_rad(25.0*t))
         for child in root.get_children():
             if child is Node3D:
