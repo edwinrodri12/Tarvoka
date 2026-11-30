@@ -1,0 +1,48 @@
+name: TARVOKA AI controlled holdout
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/AIComposition.gd'
+      - 'tests/test_ai_controlled_holdout.gd'
+      - 'tests/test_core_ai_policy_matrix.gd'
+      - '.github/workflows/ai-controlled-holdout.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        fixture: [medium_control, seed_holdout, compact_size, large_size, rain_only, snow_only, elimination_only, baseline_control]
+    env:
+      TARVOKA_AI_HOLDOUT: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Run eight paired full-engine games
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ai-matrix
+          git rev-parse HEAD > /tmp/ai-matrix/commit.txt
+          timeout --signal=TERM --kill-after=10s 720s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_ai_controlled_holdout.gd 2>&1 | tee /tmp/ai-matrix/games.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/ai-matrix/games.log; then exit 1; fi
+          grep '^AI_HOLDOUT ' /tmp/ai-matrix/games.log | sed 's/^AI_HOLDOUT //' > /tmp/ai-matrix/games.jsonl
+          test "$(wc -l < /tmp/ai-matrix/games.jsonl)" -eq 8
+          grep -F 'PASS AI controlled holdout' /tmp/ai-matrix/games.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-holdout-${{ matrix.fixture }}
+          path: /tmp/ai-matrix
