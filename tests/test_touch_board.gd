@@ -169,6 +169,143 @@ func _run() -> void:
     var human_snapshot: Dictionary = vs_ai.state.duplicate(true)
     vs_ai._play_ai_turn()
     assert(vs_ai.state == human_snapshot)
+    # P0-07: the pacing preference never changes authoritative decisions.
+    for options in [[false,false,false,false],[true,true,true,false],[true,true,true,true]]:
+        var fast = Board.new()
+        var paced = Board.new()
+        fast.size = Vector2(800,640)
+        paced.size = fast.size
+        root.add_child(fast)
+        root.add_child(paced)
+        fast.new_game(0,true,options[0],options[1],options[2],options[2],options[3])
+        paced.state = fast.state.duplicate(true)
+        paced.set_ai_detailed(true)
+        var fast_actions: Array = []
+        var paced_actions: Array = []
+        var fast_phases: Array = []
+        var paced_phases: Array = []
+        fast.tactical_action_committed.connect(func(facts: Dictionary): fast_actions.append(facts.duplicate(true)))
+        paced.tactical_action_committed.connect(func(facts: Dictionary): paced_actions.append(facts.duplicate(true)))
+        fast.tactical_phase_completed.connect(func(side: int): fast_phases.append(side))
+        paced.tactical_phase_completed.connect(func(side: int): paced_phases.append(side))
+        fast.finish_turn()
+        paced.finish_turn()
+        assert(paced._ai_running)
+        assert(int(paced.state["faction"]) == 1)
+        var locked_state: Dictionary = paced.state.duplicate(true)
+        paced.finish_turn()
+        paced._tap(Vector2(120,200))
+        assert(not paced.save_game("user://tarvoka_paced_partial_test.json"))
+        assert(paced.state == locked_state)
+        # Large delta still consumes at most one action per frame.
+        paced._process(10.0)
+        assert(paced_actions.size() <= 1)
+        if options[3]:
+            paced.set_ai_detailed(false)
+        else:
+            for frame in range(256):
+                if not paced._ai_running:
+                    break
+                paced._process(1.0)
+        assert(not paced._ai_running)
+        assert(paced.state == fast.state)
+        assert(paced_actions == fast_actions)
+        assert(paced_phases == fast_phases)
+        assert(paced.last_enemy_turn_report == fast.last_enemy_turn_report)
+        assert(paced.last_economy_report == fast.last_economy_report)
+        assert(paced.message == fast.message)
+        var completed: Dictionary = paced.state.duplicate(true)
+        paced._process(10.0)
+        assert(paced.state == completed)
+        fast.queue_free()
+        paced.queue_free()
+    # Fog presentation must not disclose hidden source, production or counts.
+    var fog_board = Board.new()
+    root.add_child(fog_board)
+    fog_board.new_game(0,true,true)
+    fog_board.set_isometric(true)
+    var concealed: Dictionary = fog_board.state.duplicate(true)
+    for unit in concealed["units"]:
+        if int(unit["faction"]) == 0:
+            unit["vision"] = 1
+    var hidden_move: Dictionary = concealed.duplicate(true)
+    for unit in hidden_move["units"]:
+        if str(unit["id"]) == "X":
+            unit["pos"] = Vector2i(7,2)
+    var hidden_order := {"action":"move","unit_id":"X","state":hidden_move}
+    assert(not Board._ai_action_observable(concealed,hidden_order))
+    fog_board._record_move_effect(concealed,hidden_move,"X")
+    assert(fog_board.motion_effects.is_empty())
+    var visible_move: Dictionary = concealed.duplicate(true)
+    for unit in visible_move["units"]:
+        if str(unit["id"]) == "X":
+            unit["pos"] = Vector2i(2,2)
+    assert(Board._ai_action_observable(concealed,{"action":"move","unit_id":"X","state":visible_move}))
+    fog_board._record_move_effect(concealed,visible_move,"X")
+    assert(fog_board.motion_effects.is_empty()) # Never draw a hidden starting point.
+    var hidden_attack: Dictionary = concealed.duplicate(true)
+    for unit in hidden_attack["units"]:
+        if str(unit["id"]) == "A":
+            unit["hp"] = 7
+    var shot := {"action":"attack","attacker_id":"X","defender_id":"A","state":hidden_attack,"counter_damage":2,"consumed_unit_id":"X"}
+    assert(Board._ai_action_observable(concealed,shot))
+    fog_board._record_attack_effect(concealed,shot,"X","A")
+    assert(fog_board.combat_effects.size() == 1)
+    var visible_impact: Dictionary = fog_board.combat_effects[0]
+    assert(visible_impact["origin"] == Vector2i(-1,-1))
+    assert(visible_impact["attacker_role"] == "")
+    assert(visible_impact["counter_damage"] == 0 and not visible_impact["consumed"])
+    assert(visible_impact["damage"] == 3)
+    var produced: Dictionary = concealed.duplicate(true)
+    produced["units"].append({"id":"new_hidden","faction":1,"pos":Vector2i(9,2),"hp":10})
+    assert(not Board._ai_action_observable(concealed,{"action":"produce","state":produced}))
+    fog_board.state = concealed
+    fog_board.finish_turn()
+    assert(fog_board.last_enemy_turn_report.begins_with("Turno enemigo finalizado. Inteligencia limitada por niebla."))
+    assert(not fog_board.last_enemy_turn_report.contains("refuerzos"))
+    fog_board.queue_free()
+    # Interruption/recovery: checkpoint at start of AI phase, not after an
+    # arbitrary number of actions. Reopening must replay exactly once.
+    var checkpoint_path := "user://tarvoka_paced_checkpoint_test.json"
+    var checkpoint_fast = Board.new()
+    var checkpoint_paced = Board.new()
+    var checkpoint_recovered = Board.new()
+    for checkpoint_board in [checkpoint_fast,checkpoint_paced,checkpoint_recovered]:
+        root.add_child(checkpoint_board)
+    checkpoint_fast.new_game(0,true,true,true,true,true,true)
+    checkpoint_paced.state = checkpoint_fast.state.duplicate(true)
+    checkpoint_paced.autosave_path = checkpoint_path
+    checkpoint_paced.autosave_enabled = true
+    checkpoint_paced.set_ai_detailed(true)
+    checkpoint_fast.finish_turn()
+    checkpoint_paced.finish_turn()
+    var phase_start: Dictionary = SaveStore.load(checkpoint_path)
+    assert(int(phase_start.get("faction",-1)) == 1)
+    checkpoint_paced._process(1.0)
+    assert(SaveStore.load(checkpoint_path) == phase_start)
+    checkpoint_recovered.autosave_path = checkpoint_path
+    checkpoint_recovered.set_ai_detailed(true)
+    assert(checkpoint_recovered.resume_autosave())
+    assert(not checkpoint_recovered._ai_running)
+    assert(checkpoint_recovered.state == checkpoint_fast.state)
+    for frame in range(256):
+        if not checkpoint_paced._ai_running:
+            break
+        checkpoint_paced._process(1.0)
+    assert(checkpoint_paced.state == checkpoint_fast.state)
+    assert(SaveStore.load(checkpoint_path) == checkpoint_fast.state)
+    # Replacing a running battle cancels all remaining paced work.
+    checkpoint_paced.finish_turn()
+    checkpoint_paced.autosave_enabled = false
+    checkpoint_paced.new_game()
+    var fresh_state: Dictionary = checkpoint_paced.state.duplicate(true)
+    checkpoint_paced._process(10.0)
+    assert(not checkpoint_paced._ai_running and checkpoint_paced.state == fresh_state)
+    for checkpoint_board in [checkpoint_fast,checkpoint_paced,checkpoint_recovered]:
+        checkpoint_board.queue_free()
+    for suffix in ["",".bak",".tmp"]:
+        if FileAccess.file_exists(checkpoint_path + suffix):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(checkpoint_path + suffix))
     # Input ownership: a loaded computer turn must not accept human taps.
     var locked = Board.new()
     locked.size = Vector2(800, 640)
