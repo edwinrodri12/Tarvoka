@@ -2191,6 +2191,13 @@ func _fighter_spin_tick(angle: float, art: Node3D) -> void:
         _yaw=angle
         art.rotation_degrees.y=angle
 
+func _fighter_spin_done(art: Node3D) -> void:
+    if _fighter_camera_owned and _role=="fighter" and is_instance_valid(art) and art==model_root:
+        _fighter_spin_tween=null
+        _yaw=wrapf(_yaw,-180.0,180.0)
+        art.rotation_degrees.y=_yaw
+        _fighter_camera_update()
+
 func _fighter_review_spin() -> void:
     if _role!="fighter" or not is_instance_valid(model_root):
         return
@@ -2202,6 +2209,7 @@ func _fighter_review_spin() -> void:
     _fighter_spin_tween=create_tween()
     _fighter_spin_tween.tween_method(Callable(self,"_fighter_spin_tick").bind(model_root),
         _yaw,_yaw+360.0,7.0).set_trans(Tween.TRANS_LINEAR)
+    _fighter_spin_tween.tween_callback(Callable(self,"_fighter_spin_done").bind(model_root))
 
 # Read actual visible 3D mesh bounds in camera-plane coordinates. This is
 # evaluated only on camera controls/resizes, not every rendered frame.
@@ -2239,7 +2247,9 @@ func _fighter_framing_evidence() -> Dictionary:
     return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
         "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
-        "focus":_fighter_review_focus,"zoom":_zoom}
+        "focus":_fighter_review_focus,"zoom":_zoom,
+        "nose_facing":(-model_root.global_transform.basis.z.normalized()).dot(
+            (camera.global_position-model_root.global_position).normalized()) if is_instance_valid(model_root) else 0.0}
 
 func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     # Horizontal/vertical safe areas reserve room for wing tips and tail.
@@ -2259,7 +2269,8 @@ func _fighter_camera_update(conservative_frame: bool=false) -> void:
     if not _fighter_camera_owned or _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
         return
     var target: Vector3=model_root.to_global(Vector3(0,0.72,-0.10))
-    var offset: Vector3=Vector3(5.3,4.2,6.3)
+    # A07 nose points toward local -Z; present the cockpit first.
+    var offset: Vector3=Vector3(5.3,4.2,-6.3)
     var up: Vector3=Vector3.UP
     var frame: float=4.65
     match _fighter_review_focus:

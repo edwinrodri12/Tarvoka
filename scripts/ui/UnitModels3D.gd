@@ -995,7 +995,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.8"
+const FIGHTER_CANDIDATE_REVISION: String="3.9"
 static var _fighter_mesh_cache: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
@@ -1261,7 +1261,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.add_child(root)
     var skin := Color("#56636d")
     var edge := Color("#343f49")
-    var canopy := Color("#263d4c")
+    var canopy := Color("#345263")
     var sides: int = 16 if hero else (10 if art_level>=8 else 8)
     var body:=_fighter_loft(root,"FighterV1_Fuselaje",[
         [-2.43,0.035,0.72,0.035],[-1.98,0.15,0.72,0.12],
@@ -1275,8 +1275,10 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         [-0.62,0.23,1.00,0.19],[-0.22,0.18,0.94,0.10],
         [-0.04,0.07,0.91,0.035]],sides,canopy)
     var glass_mat := glazing.material_override as StandardMaterial3D
-    glass_mat.roughness = 0.24
-    glass_mat.metallic = 0.35
+    # Opaque blue-gray optical coating: dielectric-biased highlights, not chrome.
+    glass_mat.roughness = 0.29
+    glass_mat.metallic = 0.18
+    glass_mat.metallic_specular = 0.62
     # Both band sections are linearly interpolated from the real glass loft.
     # Avoid a free-floating strip or full cap over the glass.
     var front_a:=Vector4(-1.34,0.075,0.93,0.035)
@@ -1362,7 +1364,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         _fighter_intake(root,s,art_level,edge)
         var nozzle:=_fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
             0.145,0.105,0.15,sides,Color("#505960"))
-        _fighter_pbr(nozzle,0.62,0.51)
+        _fighter_pbr(nozzle,0.64,0.43)
         _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.24,0.64,1.84),
             0.104,0.024,BLACK,Vector3(90,0,0),sides)
         if hero:
@@ -1387,6 +1389,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_panel_finish_revision","3.5")
     model.set_meta("fighter_ventral_finish_revision","3.7")
     model.set_meta("fighter_dorsal_finish_revision","3.8")
+    model.set_meta("fighter_optical_finish_revision","3.9")
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
     # Save instance material colors; do not darken faction markings.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",

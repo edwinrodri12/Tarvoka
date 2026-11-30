@@ -3223,6 +3223,8 @@ jobs:
                     Math.max(frame.width_ratio,frame.height_ratio)<0.75||
                     Math.abs(frame.center_x_ratio)>0.01||Math.abs(frame.center_y_ratio)>0.01)
                   throw Error('A07 model is too small, clipped or off-center in actual WebGL viewport: '+JSON.stringify(frame));
+                if((major>3||(major===3&&minor>=9))&&!(frame.nose_facing>0.7))
+                  throw Error('A07 default view must expose nose and cockpit: '+JSON.stringify(frame));
                 for(const action of ['fighter_move','fighter_attack','fighter_hit','fighter_hit_explosive','damage_0','damage_1','damage_2','damage_3','damage_4','stop'])
                   if(!info.actions.includes(action))throw Error('Missing A07 action '+action);
                 const menu=page.locator('#tarvoka-a02-compact-nav');

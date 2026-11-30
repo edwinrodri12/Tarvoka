@@ -291,6 +291,7 @@ func _run() -> void:
             check(paint==(6 if lod>=8 else 4),"dorsal and tail identity plus detailed ventral enamel")
             check(model.get_meta("fighter_ventral_finish_revision","")=="3.7","V3.7 ventral finish selected")
             check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
+            check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -312,6 +313,9 @@ func _run() -> void:
                     metal.metallic>0.3 and glass.roughness<metal.roughness and
                     frame_mat.metallic>metal.metallic,"separate native PBR materials")
                 check(metal!=glass and frame_mat!=glass and frame_mat!=metal,"materials not shared between surfaces")
+                check(glass.albedo_color.is_equal_approx(Color("#345263")) and
+                    is_equal_approx(glass.metallic,0.18) and is_equal_approx(glass.roughness,0.29) and
+                    is_equal_approx(glass.metallic_specular,0.62),"opaque optical coating distinct from painted metal")
             check(triangles>0 and triangles<4000 and visible_triangles<2600,"bounded visible and allocated triangles")
             counts.append(visible_triangles)
             var wing: Node3D=rig.get_node("FighterV1_Ala1") as Node3D
@@ -388,6 +392,9 @@ func _run() -> void:
                 var nozzle:=rig.get_node_or_null("FighterV1_Tobera%s"%side) as MeshInstance3D
                 check(nozzle!=null and nozzle.mesh is ArrayMesh,"closed annular engine geometry")
                 if nozzle!=null and nozzle.mesh!=null:
+                    var nozzle_mat:=nozzle.material_override as StandardMaterial3D
+                    check(nozzle_mat!=null and is_equal_approx(nozzle_mat.metallic,0.64) and
+                        is_equal_approx(nozzle_mat.roughness,0.43),"distinct satin engine rim")
                     var vertices: PackedVector3Array=nozzle.mesh.get_faces()
                     for i in range(0,vertices.size(),3):
                         var centroid: Vector3=(vertices[i]+vertices[i+1]+vertices[i+2])/3.0
@@ -463,6 +470,14 @@ func _run() -> void:
                         var changed: int=_changed_pixels(dorsal,without)
                         print("A07 dorsal cover %s visible sampled pixels: %d"%[side,changed])
                         check(changed>20,"real dorsal cover contributes visible pixels")
+                    camera.size=1.8
+                    camera.position=Vector3(2.7,2.2,-3.75)
+                    camera.look_at(Vector3(0,1.02,-0.75),Vector3.UP)
+                    await _render(vp,"a07-view-optical-coating")
+                    camera.size=1.95
+                    camera.position=Vector3(1.8,1.68,5.35)
+                    camera.look_at(Vector3(0,0.68,1.65),Vector3.UP)
+                    await _render(vp,"a07-view-engine-finish")
                     camera.size=old_frame
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
@@ -582,7 +597,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==44,"24 faction renders, 8 inspection views, 4 surface controls, 5 damage views and 3 actions")
+        check(captures==46,"24 faction renders, 10 inspection views, 4 surface controls, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
