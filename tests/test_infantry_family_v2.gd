@@ -12,6 +12,55 @@ const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const OUT := "res://build/qa/infantry-v2"
 var failed: int = 0
 var rendered: int = 0
+var family_receipts: Dictionary={}
+
+# Read the actual rest-pose model before it enters the viewport. Account
+# for hidden ancestors: Node3D.is_visible_in_tree() cannot be used yet.
+func receipt_visible(part: Node3D,model: Node3D)->bool:
+    var cursor: Node=part
+    while cursor!=null:
+        if cursor is Node3D and not (cursor as Node3D).visible:
+            return false
+        if cursor==model:
+            return true
+        cursor=cursor.get_parent()
+    return false
+
+func family_receipt(model: Node3D,role: String,faction: int,lod: int,build_us: int)->Dictionary:
+    var visible_meshes: int=0
+    var triangles: int=0
+    var surfaces: int=0
+    var materials: Dictionary={}
+    var textures: Dictionary={}
+    var texture_bytes: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or not receipt_visible(part,model):
+            continue
+        visible_meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3)
+        surfaces+=part.mesh.get_surface_count()
+        for surface in range(part.mesh.get_surface_count()):
+            var mat: Material=part.get_active_material(surface)
+            if mat==null:
+                continue
+            materials[mat.get_instance_id()]=true
+            if mat is StandardMaterial3D:
+                var pbr: StandardMaterial3D=mat as StandardMaterial3D
+                for tex in [pbr.albedo_texture,pbr.normal_texture]:
+                    if tex==null or textures.has(tex.get_instance_id()):
+                        continue
+                    textures[tex.get_instance_id()]=true
+                    var image: Image=tex.get_image()
+                    if image!=null and not image.is_empty():
+                        texture_bytes+=image.get_data().size()
+    return {"role":role,"faction":faction,"lod":lod,"visible_meshes":visible_meshes,
+        "visible_triangles":triangles,"visible_surfaces":surfaces,
+        "active_material_resources":materials.size(),"active_albedo_normal_textures":textures.size(),
+        "decoded_texture_bytes":texture_bytes,"build_us":build_us}
+
+func receipt_key(role: String,faction: int,lod: int)->String:
+    return "%s:%d:%d"%[role,faction,lod]
 
 func check(ok: bool, reason: String) -> void:
     if not ok:
@@ -358,13 +407,24 @@ func _run() -> void:
     baseline.free()
     for faction in range(8):
         for role in Infantry.ROLES:
+            var receipt_started: int=Time.get_ticks_usec()
             var hero: Node3D=Models.build(role,faction,true,13)
+            var hero_build_us: int=Time.get_ticks_usec()-receipt_started
+            receipt_started=Time.get_ticks_usec()
             var mobile: Node3D=Models.build(role,faction,true,8)
+            var mobile_build_us: int=Time.get_ticks_usec()-receipt_started
             check(hero!=null and mobile!=null,"both native LODs %s F%d"%[role,faction])
             if hero==null or mobile==null:
                 continue
             var n_hero: int=count_meshes(hero)
             var n_lite: int=count_meshes(mobile)
+            var hero_receipt: Dictionary=family_receipt(hero,role,faction,13,hero_build_us)
+            var mobile_receipt: Dictionary=family_receipt(mobile,role,faction,8,mobile_build_us)
+            family_receipts[receipt_key(role,faction,13)]=hero_receipt
+            family_receipts[receipt_key(role,faction,8)]=mobile_receipt
+            check(int(hero_receipt["visible_triangles"])>0 and int(mobile_receipt["visible_triangles"])>0,"actual visible geometry receipt")
+            if role in Finish.FAMILY_ANATOMY_ROLES:
+                check(int(mobile_receipt["visible_triangles"])<int(hero_receipt["visible_triangles"]),"refined LOD8 reduces actual rendered triangles "+role)
             check(Finish.has_model(hero) and Finish.has_model(mobile),
                 "V2 actually installed on both real meshes")
             if Specialist.supports(role):
@@ -1527,8 +1587,12 @@ func _run() -> void:
                 var old_chest: Node3D=model.find_child("CorazaFrontal",true,false) as Node3D
                 check(old_chest!=null and not old_chest.visible,
                     "flat square chest plate replaced instead of overlaid")
-                check(Models.pose_model(role,model,"move",0.27),
-                    "V2 physical walking pose runs")
+                var receipt_pose_started: int=Time.get_ticks_usec()
+                var receipt_pose_ok: bool=Models.pose_model(role,model,"move",0.27)
+                var receipt_pose_us: int=Time.get_ticks_usec()-receipt_pose_started
+                var receipt_id: String=receipt_key(role,faction,13 if model==hero else 8)
+                family_receipts[receipt_id]["move_pose_us"]=receipt_pose_us
+                check(receipt_pose_ok,"V2 physical walking pose runs")
                 var arm: Node3D=model.find_child("BrazoRig_1",true,false) as Node3D
                 if model.has_meta(Finish.FIT_V15):
                     check(arm!=null and family_grip_contact(model,1),"V15 real solved right grip")
@@ -1854,6 +1918,17 @@ func _run() -> void:
     for unit in lineup:
         unit.free()
     check(rendered==281,"281 real 3D comparison / tactical frames")
+    check(family_receipts.size()==160,"performance receipt includes every model configuration")
+    for receipt in family_receipts.values():
+        check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
+    var receipt_file: FileAccess=FileAccess.open(OUT+"/family-performance.json",FileAccess.WRITE)
+    if receipt_file!=null:
+        receipt_file.store_string(JSON.stringify({"schema":1,"configurations":family_receipts.size(),
+            "measurement":"software CI; visible rest geometry, active albedo/normal decoded image payload, CPU build and single existing pose; not GPU memory or device FPS",
+            "models":family_receipts},"  "))
+        receipt_file.close()
+    else:
+        check(false,"write family performance receipt")
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
             "infantry_antitank","infantry_engineer",
