@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "scripts/ui/UnitModels3D.gd"
+      - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
       - "tests/test_fighter_native_v1.gd"
       - "tests/test_a07_fighter_shared_studio.gd"
