@@ -161,8 +161,56 @@ func _check_live_battle() -> void:
     check(state==original,"read-only tactical state")
     parent.free()
 
+func _check_immutable_cache() -> void:
+    for lod in [6,8,13]:
+        var first: Node3D=Models.build("fighter",0,true,lod)
+        var second: Node3D=Models.build("fighter",7,true,lod)
+        check(first!=null and second!=null,"cache test real aircraft")
+        if first==null or second==null:
+            if first!=null:
+                first.free()
+            if second!=null:
+                second.free()
+            continue
+        var first_hull:=first.find_child("FighterV1_Fuselaje",true,false) as MeshInstance3D
+        var second_hull:=second.find_child("FighterV1_Fuselaje",true,false) as MeshInstance3D
+        var first_mark:=first.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
+        var second_mark:=second.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
+        check(first_hull!=null and second_hull!=null and first_mark!=null and second_mark!=null,
+            "cached real hull and paint surfaces")
+        if first_hull!=null and second_hull!=null and first_mark!=null and second_mark!=null:
+            check(first_hull.mesh==second_hull.mesh and first_mark.mesh==second_mark.mesh,
+                "same immutable GPU geometry, separate aircraft")
+            var a:=first_hull.material_override as StandardMaterial3D
+            var b:=second_hull.material_override as StandardMaterial3D
+            var paint:=second_mark.material_override as StandardMaterial3D
+            var before: Color=b.albedo_color
+            var original_livery: Color=paint.albedo_color
+            check(a!=b and first_mark.material_override!=second_mark.material_override,
+                "never share mutable materials")
+            Models.set_fighter_damage(first,4)
+            Models.apply_faction_palette(first,3)
+            check(b.albedo_color.is_equal_approx(before) and paint.albedo_color.is_equal_approx(original_livery) and
+                Models.fighter_damage_stage(second)==0,"damage and faction cannot leak to second plane")
+            Models.set_fighter_damage(first,0)
+            check(first_hull.mesh==second_hull.mesh and a.albedo_color.is_equal_approx(before),
+                "repair keeps shared immutable geometry")
+        var cache_size: int=Models.fighter_cached_mesh_count()
+        for faction in range(8):
+            var again: Node3D=Models.build("fighter",faction,true,lod)
+            check(again!=null,"repeated faction build")
+            if again!=null:
+                again.free()
+        check(Models.fighter_cached_mesh_count()==cache_size,"repeated rebuilds do not grow cache")
+        first.free()
+        second.free()
+    check(Models.fighter_cached_mesh_count()>0 and Models.fighter_cached_mesh_count()<=Models.FIGHTER_MESH_CACHE_LIMIT,
+        "finite A07 immutable mesh resource budget")
+    print("A07 immutable ArrayMesh cache count: ",Models.fighter_cached_mesh_count())
+
 func _run() -> void:
     _check_live_battle()
+    _check_immutable_cache()
     check(Arsenal.code("fighter")=="A07" and Arsenal.code("uav_recon")=="A01",
         "existing tactical identities remain distinct")
     var profile: Dictionary=Arsenal.profile("fighter")
