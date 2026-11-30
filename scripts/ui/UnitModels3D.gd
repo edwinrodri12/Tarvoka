@@ -20,9 +20,9 @@ const InfantryFamily = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const InfantryFinishV2 = preload("res://scripts/ui/InfantrySculptFinishV2.gd")
 const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
 # Isolated art-review route. The shipped tactical models remain unchanged.
-const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptV66.gd")
-const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitV66.gd")
-const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v66"
+const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
+const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
+const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v68"
 const InfantryEngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const InfantryEngineerV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const InfantryEngineerV7 = preload("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
@@ -991,6 +991,622 @@ static func _fighter(root: Node3D) -> void:
                 0.072,0.85,METAL,Vector3(90,0,0),10)
     _cylinder(root,"Tobera",Vector3(0,0.62,1.62),
         0.24,0.23,BLACK,Vector3(90,0,0),16)
+
+# Fighter V1: native, opaque aerodynamic volumes. Visual-only candidate.
+# Godot front faces are clockwise: orient each convex face toward the solid.
+# A07 fixed geometry has a finite vocabulary (three real LODs).
+# Cache Mesh resources, NEVER Nodes, materials, transforms or damage.
+# A full serialized shape key avoids relying on a truncated hash.
+const FIGHTER_MESH_CACHE_LIMIT: int=160
+# One canonical candidate revision shared by native art, Studio and Pages.
+const FIGHTER_CANDIDATE_REVISION: String="3.5"
+static var _fighter_mesh_cache: Dictionary={}
+
+static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
+        faces: Array,tint: Color) -> MeshInstance3D:
+    var key: String=Marshalls.raw_to_base64(var_to_bytes([label,points,faces]))
+    var shared: ArrayMesh=_fighter_mesh_cache.get(key) as ArrayMesh
+    if shared==null:
+        var created:=_hull(root,label,points,faces,tint)
+        if _fighter_mesh_cache.size()<FIGHTER_MESH_CACHE_LIMIT:
+            _fighter_mesh_cache[key]=created.mesh
+        return created
+    var item:=MeshInstance3D.new()
+    item.name=label
+    item.mesh=shared
+    item.material_override=_material(tint,0.20)
+    root.add_child(item)
+    return item
+
+static func fighter_cached_mesh_count() -> int:
+    return _fighter_mesh_cache.size()
+
+static func _fighter_solid(root: Node3D, label: String, points: Array,
+        faces: Array, tint: Color) -> MeshInstance3D:
+    var center := Vector3.ZERO
+    for p in points:
+        center += p as Vector3
+    center /= float(points.size())
+    var corrected: Array = []
+    for source in faces:
+        var face: Array = source.duplicate()
+        var a: Vector3 = points[face[0]]
+        var b: Vector3 = points[face[1]]
+        var c: Vector3 = points[face[2]]
+        if (b-a).cross(c-a).dot(a-center)>0.0:
+            face.reverse()
+        corrected.append(face)
+    return _fighter_cached_hull(root,label,points,corrected,tint)
+
+static func _fighter_loft(root: Node3D, label: String, stations: Array,
+        sides: int, tint: Color) -> MeshInstance3D:
+    var points: Array = []
+    var faces: Array = []
+    for station in stations:
+        for j in range(sides):
+            var angle: float = TAU*float(j)/float(sides)
+            points.append(Vector3(cos(angle)*float(station[1]),
+                float(station[2])+sin(angle)*float(station[3]),float(station[0])))
+    for i in range(stations.size()-1):
+        for j in range(sides):
+            var k: int = (j+1)%sides
+            faces.append([i*sides+j,i*sides+k,(i+1)*sides+k,(i+1)*sides+j])
+    var first: Array = []
+    var last: Array = []
+    for j in range(sides):
+        first.append(j)
+        last.append((stations.size()-1)*sides+j)
+    faces.append(first)
+    faces.append(last)
+    # Axial ring order is deterministic even on non-convex taper changes.
+    # Side faces above use mathematical outward normals; Godot needs reverse.
+    for i in range(faces.size()-2):
+        faces[i].reverse()
+    faces[faces.size()-1].reverse()
+    return _fighter_cached_hull(root,label,points,faces,tint)
+
+static func _fighter_wing_top(x: float) -> float:
+    return 0.80-(x-0.28)*0.12/1.64
+
+static func _fighter_wing_bottom(x: float) -> float:
+    return 0.65-(x-0.28)*0.01/1.64
+
+# Closed faceted control surface, aligned to the same physical hinge line.
+# No tactical movement or collision information lives in these joints.
+static func _fighter_wing_points(s: float, plan: Array) -> Array:
+    var vertices: Array = []
+    for upper in [false,true]:
+        for p in plan:
+            var point: Vector2=p
+            vertices.append(Vector3(s*point.x,
+                _fighter_wing_top(point.x) if upper else _fighter_wing_bottom(point.x),
+                point.y))
+    return vertices
+
+# Physical shallow panels fit the exact planar wing surface. Their buried
+# side stays inside the original solid; no coplanar decal or floating trim.
+static func _fighter_skin_panel(root: Node3D,label: String,side: float,
+        plan: Array,upper: bool,tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    for depth in [-0.009,0.009]:
+        for p in plan:
+            var uv: Vector2=p
+            var surface: float=_fighter_wing_top(uv.x) if upper else _fighter_wing_bottom(uv.x)
+            points.append(Vector3(side*uv.x,surface+float(depth),uv.y))
+    return _fighter_solid(root,label,points,
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
+
+static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> void:
+    var s: float=float(side)
+    # Interpolate the leading and trailing planform edges at a shared z.
+    var hinge_z: float=0.78
+    var inner_x: float=lerpf(0.28,0.34,(hinge_z+0.79)/1.83)
+    var outer_x: float=lerpf(1.92,1.80,(hinge_z-0.55)/0.38)
+    var main_plan: Array=[Vector2(0.28,-0.79),Vector2(1.92,0.55),
+        Vector2(outer_x,hinge_z),Vector2(inner_x,hinge_z)]
+    var faces: Array=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]
+    _fighter_solid(root,"FighterV1_Ala%s"%side,
+        _fighter_wing_points(s,main_plan),faces,tint)
+    var joint:=Node3D.new()
+    joint.name="FighterFlap%s"%side
+    joint.position=Vector3(s*inner_x,
+        (_fighter_wing_top(inner_x)+_fighter_wing_bottom(inner_x))*0.5,hinge_z)
+    var axis_end:=Vector3(s*outer_x,
+        (_fighter_wing_top(outer_x)+_fighter_wing_bottom(outer_x))*0.5,hinge_z)
+    joint.set_meta("fighter_hinge_axis",(axis_end-joint.position).normalized())
+    root.add_child(joint)
+    var rear: Array=_fighter_wing_points(s,[Vector2(inner_x,hinge_z+0.008),
+        Vector2(outer_x-0.004,hinge_z+0.008),Vector2(1.80,0.93),Vector2(0.34,1.04)])
+    for i in range(rear.size()):
+        var v: Vector3=rear[i]
+        rear[i]=v-joint.position
+    _fighter_solid(joint,"FighterV3_FlapSkin",rear,faces,tint.darkened(0.08))
+    # The tiny closed hinge body bridges the deliberate seam at neutral.
+    var hinge_points: Array=[]
+    for v in _fighter_wing_points(s,[Vector2(inner_x+0.025,hinge_z-0.008),
+            Vector2(outer_x-0.025,hinge_z-0.008),Vector2(outer_x-0.025,hinge_z+0.010),
+            Vector2(inner_x+0.025,hinge_z+0.010)]):
+        var point: Vector3=v
+        point.y=lerpf(point.y,joint.position.y,0.75)
+        hinge_points.append(point)
+    _fighter_solid(root,"FighterHinge%s"%side,hinge_points,faces,tint.darkened(0.18))
+
+# Closed annular decorative nozzle: real circular opening, not a black sticker.
+static func _fighter_annulus(root: Node3D,label: String,center: Vector3,
+        radius: float,inner: float,depth: float,sides: int,tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    var faces: Array=[]
+    for ring in [[radius,-depth*0.5],[radius,depth*0.5],
+            [inner,-depth*0.5],[inner,depth*0.5]]:
+        for j in range(sides):
+            var angle: float=TAU*float(j)/float(sides)
+            points.append(center+Vector3(cos(angle)*float(ring[0]),sin(angle)*float(ring[0]),float(ring[1])))
+    for j in range(sides):
+        var k: int=(j+1)%sides
+        faces.append([j,sides+j,sides+k,k])
+        faces.append([2*sides+j,2*sides+k,3*sides+k,3*sides+j])
+        faces.append([j,k,2*sides+k,2*sides+j])
+        faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
+    return _fighter_cached_hull(root,label,points,faces,tint)
+
+# Narrow opaque canopy bands are closed annular solids fitted to the
+# underlying canopy stations. Glass and enamel keep independent PBR materials.
+static func _fighter_canopy_band(root: Node3D, label: String, start: Vector4,
+        finish: Vector4, sides: int, tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    var faces: Array=[]
+    for ring in [Vector2(1.035,0.0),Vector2(1.035,1.0),
+            Vector2(0.965,0.0),Vector2(0.965,1.0)]:
+        var section: Vector4=start.lerp(finish,ring.y)
+        for j in range(sides):
+            var angle: float=TAU*float(j)/float(sides)
+            points.append(Vector3(cos(angle)*section.y*ring.x,
+                section.z+sin(angle)*section.w*ring.x,section.x))
+    for j in range(sides):
+        var k: int=(j+1)%sides
+        faces.append([j,sides+j,sides+k,k])
+        faces.append([2*sides+j,2*sides+k,3*sides+k,3*sides+j])
+        faces.append([j,k,2*sides+k,2*sides+j])
+        faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
+    return _fighter_cached_hull(root,label,points,faces,tint)
+
+# Sealed underside access panel follows the real polygon rings.
+static func _fighter_belly_panel(root: Node3D, sides: int) -> MeshInstance3D:
+    var front:=Vector4(0.15,0.48,0.71,0.27)
+    var rear:=Vector4(0.92,0.44,0.68,0.24)
+    var first: int=int(ceil(float(sides)*0.60))
+    var last: int=int(floor(float(sides)*0.90))
+    var count: int=last-first+1
+    var points: Array=[]
+    var faces: Array=[]
+    for ring in [Vector2(1.045,0.20),Vector2(1.045,0.72),
+            Vector2(0.985,0.20),Vector2(0.985,0.72)]:
+        var section: Vector4=front.lerp(rear,ring.y)
+        for j in range(first,last+1):
+            var angle: float=TAU*float(j)/float(sides)
+            points.append(Vector3(cos(angle)*section.y*ring.x,
+                section.z+sin(angle)*section.w*ring.x,section.x))
+    for j in range(count-1):
+        var k: int=j+1
+        faces.append([j,count+j,count+k,k])
+        faces.append([2*count+j,2*count+k,3*count+k,3*count+j])
+        faces.append([j,k,2*count+k,2*count+j])
+        faces.append([count+j,3*count+j,3*count+k,count+k])
+    var end_index: int=count-1
+    faces.append([0,2*count,3*count,count])
+    faces.append([end_index,count+end_index,3*count+end_index,2*count+end_index])
+    return _fighter_cached_hull(root,"FighterBellyAccess",points,faces,Color("#414c53"))
+
+# Fictional shallow intake collar. The front aperture is a genuine annular
+# opening with a recessed dark termination, not a black flat decal.
+static func _fighter_intake(root: Node3D,side: float,detail: int,tint: Color) -> void:
+    var sides: int=8 if detail<13 else 10
+    var points: Array=[]
+    var faces: Array=[]
+    # Two ellipses: broad front lip, tapered rear collar, recessed interior.
+    # Coordinates are artistic only, fitted to the existing wing/nacelle.
+    for section in [Vector4(-0.59,0.14,0.105,0.42),Vector4(-0.27,0.13,0.09,0.36),
+            Vector4(-0.59,0.105,0.072,0.42),Vector4(-0.27,0.086,0.056,0.36)]:
+        for j in range(sides):
+            var angle: float=TAU*float(j)/float(sides)
+            points.append(Vector3(side*section.w+cos(angle)*section.y,
+                0.60+sin(angle)*section.z,section.x))
+    for j in range(sides):
+        var k: int=(j+1)%sides
+        faces.append([j,sides+j,sides+k,k])
+        faces.append([2*sides+j,2*sides+k,3*sides+k,3*sides+j])
+        faces.append([j,k,2*sides+k,2*sides+j])
+        faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
+    var inlet:=_fighter_cached_hull(root,"FighterV35_Intake%s"%int(side),points,faces,tint)
+    _fighter_pbr(inlet,0.30,0.52)
+    var recess:=_fighter_loft(root,"FighterV35_IntakeRecess%s"%int(side),[
+        [-0.295,0.088,0.60,0.058],[-0.265,0.090,0.60,0.060]],sides,Color("#222b31"))
+    recess.position.x=side*0.36
+    _fighter_pbr(recess,0.05,0.88)
+
+static func _fighter_pbr(mesh: MeshInstance3D, metallic: float, roughness: float) -> void:
+    var mat:=mesh.material_override as StandardMaterial3D
+    if mat!=null:
+        mat.metallic=metallic
+        mat.roughness=roughness
+
+static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
+    var hero: bool=art_level>=13
+    var root := Node3D.new()
+    root.name = "FighterAirframe"
+    model.add_child(root)
+    var skin := Color("#56636d")
+    var edge := Color("#343f49")
+    var canopy := Color("#263d4c")
+    var sides: int = 16 if hero else (10 if art_level>=8 else 8)
+    var body:=_fighter_loft(root,"FighterV1_Fuselaje",[
+        [-2.43,0.035,0.72,0.035],[-1.98,0.15,0.72,0.12],
+        [-1.35,0.30,0.75,0.22],[-0.68,0.43,0.75,0.29],
+        [0.15,0.48,0.71,0.27],[0.92,0.44,0.68,0.24],
+        [1.53,0.35,0.67,0.19],[1.88,0.27,0.67,0.15]],sides,skin)
+    _fighter_pbr(body,0.42,0.52)
+    _fighter_pbr(_fighter_belly_panel(root,sides),0.30,0.64)
+    var glazing := _fighter_loft(root,"FighterV1_Cabina",[
+        [-1.34,0.075,0.93,0.035],[-1.03,0.21,0.98,0.15],
+        [-0.62,0.23,1.00,0.19],[-0.22,0.18,0.94,0.10],
+        [-0.04,0.07,0.91,0.035]],sides,canopy)
+    var glass_mat := glazing.material_override as StandardMaterial3D
+    glass_mat.roughness = 0.24
+    glass_mat.metallic = 0.35
+    # Both band sections are linearly interpolated from the real glass loft.
+    # Avoid a free-floating strip or full cap over the glass.
+    var front_a:=Vector4(-1.34,0.075,0.93,0.035)
+    var front_b:=Vector4(-1.03,0.21,0.98,0.15)
+    var band:=_fighter_canopy_band(root,"FighterCanopyFrameFront",
+        front_a.lerp(front_b,0.86),front_b,sides,edge)
+    _fighter_pbr(band,0.58,0.45)
+    if hero:
+        var rear_a:=Vector4(-0.62,0.23,1.00,0.19)
+        var rear_b:=Vector4(-0.22,0.18,0.94,0.10)
+        var rear_band:=_fighter_canopy_band(root,"FighterCanopyFrameRear",
+            rear_a.lerp(rear_b,0.88),rear_b,sides,edge)
+        _fighter_pbr(rear_band,0.58,0.45)
+    for side in [-1,1]:
+        var s: float = float(side)
+        _fighter_control_surface(root,side,skin)
+        # Subtle darker material break along the swept leading edge.
+        var trim:=_fighter_skin_panel(root,"FighterV35_WingEdge%s"%side,s,
+            [Vector2(0.52,-0.49),Vector2(1.71,0.48),Vector2(1.65,0.55),Vector2(0.55,-0.37)],
+            true,skin.darkened(0.16))
+        _fighter_pbr(trim,0.30,0.59)
+        if art_level>=8:
+            var panel_top:=_fighter_skin_panel(root,"FighterV35_WingAccess%s"%side,s,
+                [Vector2(0.83,0.15),Vector2(1.09,0.29),Vector2(1.08,0.44),Vector2(0.79,0.35)],
+                true,skin.darkened(0.11))
+            _fighter_pbr(panel_top,0.30,0.62)
+        if hero:
+            var panel_bottom:=_fighter_skin_panel(root,"FighterV35_LowerAccess%s"%side,s,
+                [Vector2(0.76,0.25),Vector2(1.19,0.34),Vector2(1.19,0.57),Vector2(0.73,0.48)],
+                false,skin.darkened(0.19))
+            _fighter_pbr(panel_bottom,0.30,0.65)
+        var fin: Array = [
+            Vector3(s*0.27,0.66,0.85),Vector3(s*0.25,0.66,1.73),
+            Vector3(s*0.52,1.51,1.51),Vector3(s*0.49,1.51,1.19),
+            Vector3(s*0.35,0.66,0.85),Vector3(s*0.33,0.66,1.73),
+            Vector3(s*0.56,1.51,1.51),Vector3(s*0.53,1.51,1.19)]
+        var tail:=_fighter_solid(root,"FighterV1_Deriva%s"%side,fin,
+            [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],edge)
+        _fighter_pbr(tail,0.37,0.55)
+        # Side livery lies inside the actual outer tail triangle; visible
+        # from low tactical camera angles as well as the dorsal wing panels.
+        var a: Vector3=fin[4]
+        var b: Vector3=fin[5]
+        var d: Vector3=fin[6]
+        var badge_points: Array=[]
+        var outward: Vector3=(b-a).cross(d-a).normalized()
+        if outward.x*s<0.0:
+            outward=-outward
+        for offset in [-0.004,0.008]:
+            for uv in [Vector2(0.18,0.40),Vector2(0.46,0.40),Vector2(0.19,0.72)]:
+                badge_points.append(a+(b-a)*uv.x+(d-a)*uv.y+outward*float(offset))
+        var tail_badge:=_fighter_solid(root,"FaccionFighterDeriva%s"%side,badge_points,
+            [[0,1,2],[3,5,4],[0,3,4,1],[1,4,5,2],[2,5,3,0]],faction_paint_color(faction))
+        # Match the same muted official livery as the dorsal markings.
+        tail_badge.set_meta(TANK_PAINT_META,"dark")
+        _fighter_pbr(tail_badge,0.12,0.53)
+        # Physical sealed enamel panel follows the exact planar upper skin.
+        var panel: Array = []
+        for offset in [-0.008,0.008]:
+            for p in [Vector2(1.24,0.52),Vector2(1.55,0.52),
+                    Vector2(1.55,0.70),Vector2(1.24,0.70)]:
+                panel.append(Vector3(s*p.x,_fighter_wing_top(p.x)+float(offset),p.y))
+        _fighter_solid(root,"FaccionFighterFranja%s"%side,panel,
+            [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],
+            faction_paint_color(faction))
+        # Twin closed side volumes merge into the central fuselage; low
+        # contrast inset dark openings keep a recognizable aircraft silhouette.
+        var nacelle:=_fighter_loft(root,"FighterV3_Nacela%s"%side,[
+            [-0.82,0.035,0.66,0.045],[-0.46,0.17,0.65,0.14],
+            [0.15,0.23,0.64,0.18],[0.98,0.23,0.64,0.17],
+            [1.53,0.18,0.64,0.14],[1.86,0.145,0.64,0.13]],sides,skin.darkened(0.05))
+        nacelle.position.x=s*0.24
+        _fighter_pbr(nacelle,0.38,0.56)
+        _fighter_intake(root,s,art_level,edge)
+        var nozzle:=_fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
+            0.145,0.105,0.15,sides,Color("#505960"))
+        _fighter_pbr(nozzle,0.62,0.51)
+        _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.24,0.64,1.84),
+            0.104,0.024,BLACK,Vector3(90,0,0),sides)
+        if hero:
+            _box(root,"FighterV1_PanelServicio%s"%side,Vector3(s*0.10,0.935,0.51),
+                Vector3(0.12,0.025,0.26),edge)
+            _sphere(root,"FighterV1_Luz%s"%side,Vector3(s*1.86,0.67,0.73),
+                Vector3(0.08,0.055,0.13),Color("#a34c42") if side<0 else Color("#46956c"))
+    # Fixed preallocated visuals; only the child rig moves, not the tactical root.
+    _fighter_damage_setup(root,art_level)
+    if art_level<8:
+        for effect_name in ["FighterDamageScar","FighterDamageScorch","FighterImpactFlash","FighterAttackFlash"]:
+            var effect:=root.get_node_or_null(effect_name) as MeshInstance3D
+            if effect!=null and effect.mesh is SphereMesh:
+                var primitive:=effect.mesh as SphereMesh
+                primitive.radial_segments=8
+                primitive.rings=4
+    model.set_meta("fighter_art_revision","V3 candidate")
+    model.set_meta("fighter_fx_revision","3.1")
+    model.set_meta("fighter_surface_revision","3.2")
+    model.set_meta("fighter_damage_readability_revision","3.2")
+    model.set_meta("fighter_effect_finish_revision","3.4")
+    model.set_meta("fighter_panel_finish_revision","3.5")
+    model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
+    # Save instance material colors; do not darken faction markings.
+    for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
+            "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
+        var part:=root.get_node_or_null(part_name) as MeshInstance3D
+        if part!=null and part.material_override is StandardMaterial3D:
+            part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
+    model.set_meta("fighter_art_lod",art_level)
+    model.set_meta("fighter_damage_stage",0)
+    apply_faction_palette(model,faction)
+    set_fighter_damage(model,0)
+
+# All effects are stylized 3D presentation. No tactical HP or damage calculation.
+static func _fighter_effect_volume(root: Node3D, label: String, pos: Vector3,
+        extent: Vector3, stations: Array, sides: int, tint: Color) -> MeshInstance3D:
+    # The existing closed loft uses Z as its long axis. Rotate it upright;
+    # scale and animation stay in local coordinates with no new mesh per frame.
+    var mesh := _fighter_loft(root,label,stations,sides,tint)
+    mesh.position=pos
+    mesh.rotation_degrees.x=-90.0
+    mesh.scale=extent
+    return mesh
+
+static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
+    var hero: bool=art_level>=13
+    var fx_sides: int=12 if hero else (10 if art_level>=8 else 8)
+    var scar := _sphere(root,"FighterDamageScar",Vector3(0.72,_fighter_wing_top(0.72)+0.012,0.39),
+        Vector3(0.27,0.04,0.24),Color("#292d30"))
+    scar.visible = false
+    var scorch := _sphere(root,"FighterDamageScorch",Vector3(0.64,_fighter_wing_top(0.64)+0.013,0.58),
+        Vector3(0.36,0.045,0.34),Color("#382e29"))
+    scorch.visible = false
+    # V3.1 D3 was entirely occluded in the actual render. Keep smoke above
+    # the wing-root damage rather than inside the twin fins.
+    var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.65,1.46,0.64),
+        Vector3(0.60,0.50,0.92),[
+        [-0.50,0.14,0.0,0.14],[-0.32,0.25,0.015,0.27],
+        [-0.12,0.39,-0.015,0.32],[0.08,0.46,0.04,0.42],
+        [0.30,0.38,0.10,0.36],[0.50,0.13,0.16,0.15]],fx_sides,Color("#505458"))
+    _fighter_pbr(smoke,0.0,0.95)
+    smoke.visible = false
+    # At LOD8/13, split the previous single smoke blob into two overlapping
+    # rising lobes. Reuse the sealed mesh; only the transform/material differs.
+    if art_level>=8:
+        var lobe:=MeshInstance3D.new()
+        lobe.name="FighterSmokeLobe"
+        lobe.mesh=smoke.mesh
+        lobe.material_override=_material(Color("#62666a"),0.0)
+        _fighter_pbr(lobe,0.0,0.96)
+        root.add_child(lobe)
+        lobe.position=Vector3(0.76,1.70,0.79)
+        lobe.rotation_degrees=Vector3(-79,0,-16)
+        lobe.scale=Vector3(0.47,0.47,0.58)
+        lobe.set_meta("fighter_fx_rest",lobe.transform)
+        lobe.visible=false
+    var flame := _fighter_effect_volume(root,"FighterDamageFlame",Vector3(0.62,1.02,0.48),
+        Vector3(0.34,0.35,0.58),[
+        [-0.50,0.21,0.0,0.20],[-0.30,0.46,0.0,0.43],
+        [-0.04,0.35,0.035,0.31],[0.20,0.21,0.08,0.18],
+        [0.50,0.035,0.16,0.035]],fx_sides,Color("#e28335"))
+    var glow: StandardMaterial3D = flame.material_override as StandardMaterial3D
+    glow.emission_enabled = true
+    glow.emission = Color("#f06e20")
+    glow.emission_energy_multiplier=1.2
+    flame.visible = false
+    if art_level>=8:
+        # The smaller brighter tongue protrudes from the outer shape rather
+        # than being completely enclosed/occluded like the former D3 flame.
+        var core:=MeshInstance3D.new()
+        core.name="FighterFlameTongue"
+        core.mesh=flame.mesh
+        core.material_override=_material(Color("#ffc16b"),0.0)
+        var core_mat:=core.material_override as StandardMaterial3D
+        core_mat.roughness=0.88
+        core_mat.emission_enabled=true
+        core_mat.emission=Color("#ffac44")
+        core_mat.emission_energy_multiplier=0.9
+        root.add_child(core)
+        core.position=Vector3(0.73,0.99,0.40)
+        core.rotation_degrees=Vector3(-105,0,10)
+        core.scale=Vector3(0.18,0.18,0.43)
+        core.set_meta("fighter_fx_rest",core.transform)
+        core.visible=false
+    var impact := _sphere(root,"FighterImpactFlash",Vector3(0.0,0.98,0.18),
+        Vector3(0.28,0.28,0.28),Color("#f4c56a"))
+    var flash_mat: StandardMaterial3D = impact.material_override as StandardMaterial3D
+    flash_mat.emission_enabled = true
+    flash_mat.emission = Color("#f4c56a")
+    impact.visible = false
+    var attack_flash:=_sphere(root,"FighterAttackFlash",Vector3(0.0,0.72,-2.47),
+        Vector3(0.15,0.15,0.22),Color("#f2d28a"))
+    var attack_mat:=attack_flash.material_override as StandardMaterial3D
+    attack_mat.emission_enabled=true
+    attack_mat.emission=Color("#e9bb68")
+    var attack_mesh:=attack_flash.mesh as SphereMesh
+    attack_mesh.radial_segments=8
+    attack_mesh.rings=4
+    attack_flash.visible=false
+    # A distinct closed stub replaces the intact right wing at D4.
+    var stump: Array = [
+        Vector3(0.28,0.65,-0.79),Vector3(0.86,0.65,-0.18),
+        Vector3(0.72,0.65,0.40),Vector3(0.34,0.65,1.04),
+        Vector3(0.28,0.80,-0.79),Vector3(0.86,0.75,-0.18),
+        Vector3(0.72,0.73,0.40),Vector3(0.34,0.77,1.04)]
+    var wreck := _fighter_solid(root,"FighterWreckWing",stump,
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#41474c"))
+    wreck.visible = false
+    var debris := _fighter_solid(root,"FighterWreckDebris",[
+        Vector3(-0.22,-0.035,-0.12),Vector3(0.22,-0.035,0.01),
+        Vector3(0.13,-0.035,0.13),Vector3(-0.16,-0.035,0.08),
+        Vector3(-0.22,0.035,-0.12),Vector3(0.22,0.035,0.01),
+        Vector3(0.13,0.035,0.13),Vector3(-0.16,0.035,0.08)],
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#454b51"))
+    debris.position=Vector3(1.02,0.69,0.56)
+    debris.visible = false
+
+static func fighter_damage_stage(model: Node3D) -> int:
+    return int(model.get_meta("fighter_damage_stage",0)) if is_instance_valid(model) else 0
+
+static func _fighter_rig(model: Node3D) -> Node3D:
+    if not is_instance_valid(model) or not model.has_meta("fighter_art_revision"):
+        return null
+    return model.get_node_or_null("FighterAirframe") as Node3D
+
+static func _fighter_visible(rig: Node3D, part: String, enabled: bool) -> void:
+    var node := rig.get_node_or_null(part) as Node3D
+    if node != null:
+        node.visible = enabled
+
+static func set_fighter_damage(model: Node3D, stage: int) -> bool:
+    var rig := _fighter_rig(model)
+    if rig==null or stage<0 or stage>4:
+        return false
+    model.set_meta("fighter_damage_stage",stage)
+    # Readable D3/D4 at tactical zoom, with no cumulative color drift.
+    for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
+            "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
+        var part:=rig.get_node_or_null(part_name) as MeshInstance3D
+        if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
+            var base_color: Color=part.get_meta("fighter_base_albedo")
+            var char_amount: float=0.0 if stage<3 else (0.15 if stage==3 else 0.43)
+            (part.material_override as StandardMaterial3D).albedo_color=base_color.darkened(char_amount)
+    _fighter_visible(rig,"FighterDamageScar",stage>=1)
+    _fighter_visible(rig,"FighterDamageScorch",stage>=2)
+    _fighter_visible(rig,"FighterDamageSmoke",stage>=2)
+    _fighter_visible(rig,"FighterDamageFlame",stage>=3)
+    _fighter_visible(rig,"FighterSmokeLobe",stage>=2)
+    _fighter_visible(rig,"FighterFlameTongue",stage>=3)
+    for name_ in ["FighterSmokeLobe","FighterFlameTongue"]:
+        var fx:=rig.get_node_or_null(name_) as Node3D
+        if fx!=null:
+            fx.transform=fx.get_meta("fighter_fx_rest",fx.transform)
+    _fighter_visible(rig,"FighterV1_Ala1",stage<4)
+    _fighter_visible(rig,"FighterFlap1",stage<4)
+    _fighter_visible(rig,"FighterHinge1",stage<4)
+    _fighter_visible(rig,"FaccionFighterFranja1",stage<4)
+    _fighter_visible(rig,"FighterV1_Luz1",stage<4)
+    _fighter_visible(rig,"FighterV35_WingEdge1",stage<4)
+    _fighter_visible(rig,"FighterV35_WingAccess1",stage<4)
+    _fighter_visible(rig,"FighterV35_LowerAccess1",stage<4)
+    _fighter_visible(rig,"FighterWreckWing",stage==4)
+    _fighter_visible(rig,"FighterWreckDebris",stage==4)
+    var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
+    var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
+    if smoke!=null:
+        smoke.scale = Vector3(0.60,0.50,0.92)
+        smoke.rotation_degrees=Vector3(-90,0,0)
+    if fire!=null:
+        fire.scale = Vector3(0.34,0.35,0.58)
+        fire.rotation_degrees=Vector3(-90,0,0)
+    return pose_fighter(model,"idle",0.0)
+
+static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
+    var rig := _fighter_rig(model)
+    if rig==null or not kind in ["idle","move","hover","aim","attack","hit","hit_bullet","hit_explosive","damage","damaged","destroy","sink"]:
+        return false
+    if kind in ["destroy","sink"] and fighter_damage_stage(model)<4:
+        if not set_fighter_damage(model,4):
+            return false
+    var t: float = clampf(progress,0.0,1.0)
+    var wave: float = sin(PI*t)
+    rig.position = Vector3.ZERO
+    rig.rotation_degrees = Vector3.ZERO
+    for side in [-1,1]:
+        var flap:=rig.get_node_or_null("FighterFlap%s"%side) as Node3D
+        if flap!=null:
+            var axis: Vector3=flap.get_meta("fighter_hinge_axis",Vector3.RIGHT)
+            var angle: float=0.0
+            if fighter_damage_stage(model)<4:
+                if kind in ["move","hover"]:
+                    angle=12.0*sin(TAU*t)
+                elif kind in ["aim","attack"]:
+                    angle=9.0*wave*float(side)
+            flap.basis=Basis(axis,deg_to_rad(angle))
+    _fighter_visible(rig,"FighterImpactFlash",false)
+    _fighter_visible(rig,"FighterAttackFlash",false)
+    var debris:=rig.get_node_or_null("FighterWreckDebris") as Node3D
+    if debris!=null:
+        debris.position=Vector3(1.02,0.69,0.56)
+        debris.rotation_degrees=Vector3.ZERO
+    var impact:=rig.get_node_or_null("FighterImpactFlash") as MeshInstance3D
+    if impact!=null:
+        impact.scale=Vector3.ONE*0.28
+        impact.position=Vector3(0.0,0.98,0.18)
+    if fighter_damage_stage(model)==4:
+        var fall: float = t if kind in ["destroy","sink"] else 1.0
+        rig.rotation_degrees = Vector3(13.0*fall,0.0,24.0*fall)
+        rig.position.y = -0.32*fall
+        if debris!=null:
+            debris.position+=Vector3(0.40,-0.42,0.17)*fall
+            debris.rotation_degrees=Vector3(42,63,70)*fall
+        return true
+    match kind:
+        "move","hover":
+            rig.position.y = 0.12*wave
+            rig.rotation_degrees.x = -6.0*wave
+            rig.rotation_degrees.z = 8.0*sin(TAU*t)
+        "aim","attack":
+            rig.rotation_degrees.x = -9.0*wave
+            rig.position.y = 0.08*wave
+            _fighter_visible(rig,"FighterAttackFlash",kind=="attack" and t>0.14 and t<0.28)
+        "hit","hit_bullet","hit_explosive","damage","damaged":
+            var heavy: bool=kind=="hit_explosive"
+            rig.rotation_degrees.z = (16.0 if heavy else 10.0)*wave
+            rig.position.x = (0.07 if heavy else 0.035)*sin(TAU*t)
+            if impact!=null:
+                impact.position=Vector3(0.24,0.85,0.95) if heavy else Vector3(0.0,0.98,0.18)
+                impact.scale=Vector3.ONE*((0.36+0.24*wave) if heavy else 0.28)
+            _fighter_visible(rig,"FighterImpactFlash",t>0.04 and t<(0.55 if heavy else 0.38))
+    return true
+
+static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
+    var rig := _fighter_rig(model)
+    if rig==null:
+        return false
+    var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
+    var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
+    if smoke!=null and smoke.visible:
+        var puff: float = 1.0+0.12*sin(seconds*3.4)
+        smoke.scale = Vector3(0.60,0.50,0.92)*puff
+        smoke.rotation_degrees.z=5.0*sin(seconds*1.8)
+    if fire!=null and fire.visible:
+        fire.scale = Vector3(0.34,0.35,0.58)*(1.0+0.12*sin(seconds*9.0))
+        fire.rotation_degrees.z=7.0*sin(seconds*7.0)
+    var lobe:=rig.get_node_or_null("FighterSmokeLobe") as Node3D
+    if lobe!=null and lobe.visible:
+        lobe.transform=lobe.get_meta("fighter_fx_rest",lobe.transform)
+        lobe.position+=Vector3(0.04*sin(seconds*2.4),0.035*sin(seconds*3.1),0.035*cos(seconds*2.0))
+        lobe.scale*=1.0+0.10*sin(seconds*2.7+1.1)
+    var core:=rig.get_node_or_null("FighterFlameTongue") as Node3D
+    if core!=null and core.visible:
+        core.transform=core.get_meta("fighter_fx_rest",core.transform)
+        core.scale*=1.0+0.14*sin(seconds*11.0+0.9)
+        core.rotation_degrees.z+=9.0*sin(seconds*8.0)
+    return true
 
 # V1 naval silhouette: joined closed transverse stations, with a separate
 # conformal deck and opaque faction markings. Presentation only.
@@ -2963,7 +3579,10 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             if not A02Art.build(model,faction_paint_color(faction),finish_enabled and art_level>=13):
                 return null
         "fighter":
-            _fighter(model)
+            if finish_enabled and art_level>=6:
+                _fighter_v1(model,faction,art_level)
+            else:
+                _fighter(model)
         "patrol":
             _patrol(model,art_level)
             apply_faction_palette(model,faction)
@@ -3408,7 +4027,7 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             BastionDamage.prepare(model)
     return model
 
-# Review the native, validated medical V66 mesh in the same shared Studio.
+# Review the native, validated medical V68 mesh in the same shared Studio.
 # Never selected by build(), and never by the tactical map or gameplay.
 static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
     if role!="infantry_medic":
@@ -3477,6 +4096,8 @@ static func pose_model(role: String, model: Node3D, kind: String,
             if kind == "sink" or kind == "destroy":
                 return set_destroyer_damage(model,4,progress)
             return pose_destroyer(model,kind,progress,target_heading)
+        "fighter":
+            return pose_fighter(model,kind,progress)
         "uav_recon":
             return A01Recon.pose(model,kind,progress)
         "fpv":
@@ -3541,6 +4162,8 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
             pose_patrol(model,"idle",0.0)
         "destroyer":
             restore_destroyer_pose(model)
+        "fighter":
+            pose_fighter(model,"idle",0.0)
         "uav_recon":
             A01Recon.restore(model)
         "fpv":

@@ -223,6 +223,15 @@ var g13_android_probe: Node = null
 var _g13_v4_tween: Tween
 var _g15_tween: Tween
 var _g16_tween: Tween
+var _fighter_preview_tween: Tween = null
+var _fighter_review_lod: int = 13
+var _fighter_review_focus: String = "general"
+var _fighter_camera_saved: Transform3D = Transform3D.IDENTITY
+var _fighter_camera_owned: bool = false
+var _fighter_spin_tween: Tween
+var _fighter_inspection_fill: DirectionalLight3D
+var fighter_360_panel: VBoxContainer
+var fighter_lod_readout: Label
 var _a01_tween: Tween = null
 var _a02_preview_tween: Tween = null
 var a02_360_panel:VBoxContainer
@@ -316,6 +325,9 @@ func _ready() -> void:
             role_picker.add_item(P06Models.ROLES[role_picker.item_count])
         role_picker.set_item_text(recon_index,
             "A01 · Dron de reconocimiento · V30 FINAL")
+    var fighter_index: int=P06Models.ROLES.find("fighter")
+    if fighter_index>=0 and role_picker!=null:
+        role_picker.set_item_text(fighter_index,("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION))
     var fpv_index:int=P06Models.ROLES.find("fpv")
     if fpv_index>=0 and role_picker!=null:
         while role_picker.item_count<=fpv_index:
@@ -331,7 +343,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ MÉDICO · V66 EN REVISIÓN"],
+        ["infantry_medic","★ MÉDICO · V68 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -363,6 +375,48 @@ func _ready() -> void:
         _medic_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
         _a02_web_entry_report.call_deferred()
+    if OS.has_feature("web") and launch_role=="fighter":
+        _fighter_web_entry_report.call_deferred()
+
+# A07 publication evidence comes from the loaded native model, never the
+# HTML link label. The same read-only report can be checked in native QA.
+func _fighter_entry_evidence() -> Dictionary:
+    if _role!="fighter" or not is_instance_valid(model_root):
+        return {}
+    var visible_meshes: int=0
+    var triangles: int=0
+    var transparent: Array[String]=[]
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var mesh:=node as MeshInstance3D
+        if not mesh.is_visible_in_tree() or mesh.mesh==null:
+            continue
+        visible_meshes+=1
+        triangles+=int(mesh.mesh.get_faces().size()/3.0)
+        for surface in range(mesh.mesh.get_surface_count()):
+            var mat:=mesh.get_active_material(surface) as StandardMaterial3D
+            if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999:
+                transparent.append(str(mesh.name))
+    var actions: Array[String]=[]
+    for spec in _studio_animation_specs(_role):
+        if spec.has("action"):
+            actions.append(str(spec["action"]))
+    return {"role":_role,"edition":str(model_root.get_meta("fighter_candidate_revision","")),
+        "native_model":model_root.has_meta("fighter_art_revision"),
+        "lod":int(model_root.get_meta("fighter_art_lod",0)),
+        "stage":P06Models.fighter_damage_stage(model_root),
+        "visible_meshes":visible_meshes,"triangles":triangles,
+        "transparent_meshes":transparent,"actions":actions,
+        "factions":faction_picker.item_count,"faction_selector":faction_picker.visible,
+        "damage_states":damage_picker.item_count,"same_selector":role_picker.selected==P06Models.ROLES.find("fighter"),
+        "intakes":model_root.find_child("FighterV35_Intake1",true,false)!=null,
+        "wing_panels":model_root.find_child("FighterV35_WingAccess1",true,false)!=null}
+
+func _fighter_web_entry_report() -> void:
+    await get_tree().process_frame
+    var report: Dictionary=_fighter_entry_evidence()
+    if not report.is_empty():
+        JavaScriptBridge.eval("window.__tarvokaA07Entry="+JSON.stringify(report),true)
+
 
 # Read-only evidence from the shared viewport; no alternate art or simulation.
 func _a02_web_entry_report()->void:
@@ -447,13 +501,16 @@ func _medic_preview_report()->Dictionary:
     var visible: int=0
     var transparent: Array[String]=[]
     var pieces: int=0
-    var parts: Array[String]=["V64_MedicalCaseSeam_-1","V64_MedicalCaseSeam_1","V64_MedicalRollBand_-1","V64_MedicalRollBand_1","V6_MedicalBandage","V65_MedicalPouchClosure","V66_MedicHipFlap","V66_MedicHipLatch"]
+    var curved: int=0
+    var parts: Array[String]=["V64_MedicalCaseSeam_-1","V64_MedicalCaseSeam_1","V64_MedicalRollBand_-1","V64_MedicalRollBand_1","V6_MedicalBandage","V65_MedicalPouchClosure","V66_MedicHipFlap","V66_MedicHipLatch","V67_MedicHelmetPlus_-1","V67_MedicHelmetPlus_1"]
     for item in model_root.find_children("*","MeshInstance3D",true,false):
         var part: MeshInstance3D=item as MeshInstance3D
         if part.mesh==null:
             continue
         if str(part.name) in parts and part.mesh is ArrayMesh:
             pieces+=1
+            if str(part.name).begins_with("V67_MedicHelmetPlus_") and part.mesh.get_faces().size()==1440 and int(part.get_meta("tarvoka_v68_samples",0))>90:
+                curved+=1
         if not part.is_visible_in_tree():
             continue
         visible+=1
@@ -463,8 +520,8 @@ func _medic_preview_report()->Dictionary:
                 var pbr: StandardMaterial3D=material as StandardMaterial3D
                 if pbr.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or pbr.albedo_color.a<0.999:
                     transparent.append(str(part.name))
-    return {"role":_role,"revision":"V66" if pieces==8 and bool(model_root.get_meta(P06Models.MEDIC_STUDIO_PREVIEW,false)) else "unverified",
-        "review_only":true,"pieces":pieces,"visible_meshes":visible,"transparent_meshes":transparent,
+    return {"role":_role,"revision":"V68" if pieces==10 and curved==2 and bool(model_root.get_meta(P06Models.MEDIC_STUDIO_PREVIEW,false)) else "unverified",
+        "review_only":true,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":infantry_review_lod}
 
 func _medic_web_entry_report()->void:
@@ -482,6 +539,8 @@ func _studio_role_from_link_key(value:String) -> String:
             return "uav_recon"
         "a02", "fpv":
             return "fpv"
+        "a07", "fighter", "caza":
+            return "fighter"
         "g05", "ingeniero", "infantry_engineer":
             return "infantry_engineer"
         "medico", "infantry_medic":
@@ -565,6 +624,30 @@ func _install_unified_studio_navigation() -> void:
     _add_paired(studio_camera_panel,"Alejar",func(): _change_zoom(-1),
         "Acercar",func(): _change_zoom(1))
     _button(studio_camera_panel,"Restablecer cámara",_studio_review_reset_camera)
+    fighter_360_panel=VBoxContainer.new()
+    fighter_360_panel.name="A07_InspeccionNativa360"
+    fighter_360_panel.add_theme_constant_override("separation",6)
+    studio_camera_panel.add_child(fighter_360_panel)
+    _title(fighter_360_panel,"A07 · INSPECCIÓN FÍSICA",13)
+    _add_paired(fighter_360_panel,"LOD13 · detalle",func(): _fighter_preview_lod(13),
+        "LOD8 · Android",func(): _fighter_preview_lod(8))
+    _button(fighter_360_panel,"LOD6 · flota móvil",func(): _fighter_preview_lod(6))
+    fighter_lod_readout=Label.new()
+    fighter_lod_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    fighter_360_panel.add_child(fighter_lod_readout)
+    _add_paired(fighter_360_panel,"Frente",func(): _fighter_review_look("front"),
+        "Trasera",func(): _fighter_review_look("rear"))
+    _add_paired(fighter_360_panel,"Lateral izquierdo",func(): _fighter_review_look("left"),
+        "Lateral derecho",func(): _fighter_review_look("right"))
+    _add_paired(fighter_360_panel,"Superior",func(): _fighter_review_look("top"),
+        "Inferior",func(): _fighter_review_look("bottom"))
+    _add_paired(fighter_360_panel,"Cabina",func(): _fighter_review_look("cockpit"),
+        "Motores",func(): _fighter_review_look("engines"))
+    _add_paired(fighter_360_panel,"Tomas de aire",func(): _fighter_review_look("intakes"),
+        "Paneles alares",func(): _fighter_review_look("wings"))
+    _add_paired(fighter_360_panel,"Giro 360°",_fighter_review_spin,
+        "Vista completa",func(): _fighter_review_look("general"))
+    fighter_360_panel.hide()
     a02_360_panel=VBoxContainer.new()
     a02_360_panel.name="A02_InspeccionV16_3"
     a02_360_panel.add_theme_constant_override("separation",6)
@@ -869,6 +952,23 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
         ])
         return actions
     match role:
+        "fighter":
+            return [
+                {"group":"A07 V%s · VUELO Y REVISIÓN 3D"%P06Models.FIGHTER_CANDIDATE_REVISION},
+                {"title":"Vuelo y alabeo", "action":"fighter_move"},
+                {"title":"Maniobra de ataque y destello", "action":"fighter_attack"},
+                {"title":"Reacción a impacto", "action":"fighter_hit"},
+                {"title":"Impacto explosivo", "action":"fighter_hit_explosive"},
+                {"title":"LOD8 · Android", "action":"fighter_lod8"},
+                {"title":"LOD13 · detalle", "action":"fighter_lod13"},
+                {"group":"DAÑO VISUAL · SIN CAMBIOS A HP"},
+                {"title":"D0 · reparar", "action":"damage_0"},
+                {"title":"D1 · impactos", "action":"damage_1"},
+                {"title":"D2 · humo", "action":"damage_2"},
+                {"title":"D3 · fuego", "action":"damage_3"},
+                {"title":"D4 · caída y ala rota", "action":"damage_4"},
+                {"title":"Detener / conservar daño", "action":"stop"}
+            ]
         "fpv":
             return [
                 {"group":"A02 V31 · ANIMACIONES VISUALES"},
@@ -1128,6 +1228,12 @@ func _studio_run_animation(action: String) -> void:
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
         return
     match action:
+        "fighter_move","fighter_attack","fighter_hit","fighter_hit_explosive":
+            if _role=="fighter":
+                _fighter_preview_play(action.trim_prefix("fighter_"))
+        "fighter_lod8","fighter_lod13":
+            if _role=="fighter":
+                _fighter_preview_lod(8 if action=="fighter_lod8" else 13)
         "stop":
             _studio_quick_stop()
         "a02_d0","a02_d1","a02_d2","a02_d3","a02_d4":
@@ -1516,6 +1622,8 @@ func _studio_g11_turn_done(art: Node3D) -> void:
 # Reset the original Godot camera AND any specialized G16 close-up.
 # Otherwise the shared "Restablecer cámara" button did not exit hose view.
 func _studio_review_reset_camera() -> void:
+    _fighter_stop_spin()
+    _fighter_review_focus="general"
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -2067,10 +2175,163 @@ func _infantry_play(kind: String) -> void:
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
         "3D "+_infantry_review_edition()]
 
+func _rotate(degrees: float) -> void:
+    if _role=="fighter":
+        _fighter_stop_spin()
+    super._rotate(degrees)
+    if _role=="fighter":
+        _update_camera()
+
+func _fighter_stop_spin() -> void:
+    if _fighter_spin_tween!=null and _fighter_spin_tween.is_running():
+        _fighter_spin_tween.kill()
+    _fighter_spin_tween=null
+
+func _fighter_release_camera() -> void:
+    _fighter_stop_spin()
+    if is_instance_valid(_fighter_inspection_fill):
+        _fighter_inspection_fill.hide()
+    if _fighter_camera_owned and is_instance_valid(camera):
+        camera.transform=_fighter_camera_saved
+    _fighter_camera_owned=false
+    _fighter_review_focus="general"
+
+func _fighter_review_look(focus: String) -> void:
+    if _role!="fighter" or not is_instance_valid(model_root):
+        return
+    if not focus in ["general","front","rear","left","right","top","bottom","cockpit","engines","intakes","wings"]:
+        return
+    _fighter_stop_spin()
+    _fighter_review_focus=focus
+    _yaw=0.0 if focus!="general" else -32.0
+    _zoom=1.0
+    model_root.rotation_degrees.y=_yaw
+    _update_camera()
+    _update_details()
+
+func _fighter_spin_tick(angle: float, art: Node3D) -> void:
+    if _role=="fighter" and is_instance_valid(art) and art==model_root:
+        _yaw=angle
+        art.rotation_degrees.y=angle
+
+func _fighter_review_spin() -> void:
+    if _role!="fighter" or not is_instance_valid(model_root):
+        return
+    _fighter_stop_spin()
+    _fighter_review_focus="general"
+    _zoom=1.0
+    _update_camera()
+    _fighter_spin_tween=create_tween()
+    _fighter_spin_tween.tween_method(Callable(self,"_fighter_spin_tick").bind(model_root),
+        _yaw,_yaw+360.0,7.0).set_trans(Tween.TRANS_LINEAR)
+
+func _fighter_camera_update() -> void:
+    if _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
+        return
+    var target: Vector3=model_root.to_global(Vector3(0,0.72,-0.10))
+    var offset: Vector3=Vector3(5.3,4.2,6.3)
+    var up: Vector3=Vector3.UP
+    var frame: float=4.65
+    match _fighter_review_focus:
+        "front": offset=Vector3(0,1.0,-6.0)
+        "rear": offset=Vector3(0,1.0,6.0)
+        "left": offset=Vector3(-6.0,1.0,0)
+        "right": offset=Vector3(6.0,1.0,0)
+        "top":
+            offset=Vector3(0,6.0,0)
+            up=Vector3.FORWARD
+        "bottom":
+            offset=Vector3(0,-6.0,0)
+            up=Vector3.BACK
+        "cockpit":
+            target=model_root.to_global(Vector3(0,1.02,-0.75))
+            offset=Vector3(2.7,2.2,-3.0)
+            frame=1.8
+        "engines":
+            target=model_root.to_global(Vector3(0,0.68,1.65))
+            offset=Vector3(1.8,1.0,3.7)
+            frame=1.95
+        "intakes":
+            target=model_root.to_global(Vector3(0,0.60,-0.45))
+            offset=Vector3(1.35,-0.65,-3.8)
+            frame=1.65
+        "wings":
+            target=model_root.to_global(Vector3(0,0.77,0.35))
+            offset=Vector3(0,5.0,0)
+            up=Vector3.FORWARD
+            frame=3.95
+    camera.global_position=target+offset
+    camera.look_at(target,up)
+    var viewport_size: Vector2=model_holder.size if model_holder!=null else Vector2(680,480)
+    var aspect: float=maxf(0.55,viewport_size.x/maxf(220.0,viewport_size.y))
+    camera.size=maxf(frame,frame/aspect)/maxf(0.65,_zoom)
+    if _fighter_review_focus in ["bottom","intakes"]:
+        if not is_instance_valid(_fighter_inspection_fill):
+            _fighter_inspection_fill=DirectionalLight3D.new()
+            _fighter_inspection_fill.name="A07_LowerInspectionFill"
+            _fighter_inspection_fill.light_energy=0.6
+            _fighter_inspection_fill.shadow_enabled=false
+            camera.add_child(_fighter_inspection_fill)
+        _fighter_inspection_fill.show()
+    elif is_instance_valid(_fighter_inspection_fill):
+        _fighter_inspection_fill.hide()
+
+func _fighter_preview_stop() -> void:
+    if _fighter_preview_tween!=null and _fighter_preview_tween.is_running():
+        _fighter_preview_tween.kill()
+    if _role=="fighter" and is_instance_valid(model_root):
+        P06Models.restore_model_pose("fighter",model_root)
+
+func _fighter_preview_tick(t: float, art: Node3D, kind: String) -> void:
+    if _role=="fighter" and is_instance_valid(art) and art==model_root:
+        P06Models.pose_model("fighter",art,kind,t)
+
+func _fighter_preview_done(art: Node3D) -> void:
+    if _role=="fighter" and is_instance_valid(art) and art==model_root:
+        P06Models.restore_model_pose("fighter",art)
+
+func _fighter_preview_play(kind: String) -> void:
+    if _role!="fighter" or not is_instance_valid(model_root):
+        return
+    if P06Models.fighter_damage_stage(model_root)==4 and kind!="destroy":
+        status_label.text="A07 · restaurar D0 antes de reproducir vuelo."
+        return
+    _fighter_preview_stop()
+    var art: Node3D=model_root
+    P06Models.pose_model("fighter",art,kind,0.0)
+    _fighter_preview_tween=create_tween()
+    _fighter_preview_tween.tween_method(Callable(self,"_fighter_preview_tick").bind(art,kind),
+        0.0,1.0,1.5 if kind=="destroy" else 1.1)
+    _fighter_preview_tween.tween_callback(Callable(self,"_fighter_preview_done").bind(art))
+    status_label.text="A07 V%s · demostración visual: %s"%[P06Models.FIGHTER_CANDIDATE_REVISION,kind]
+
+func _fighter_preview_lod(lod: int) -> void:
+    if _role!="fighter" or not is_instance_valid(model_root) or not lod in [6,8,13]:
+        return
+    if lod==_fighter_review_lod:
+        return
+    var stage: int=P06Models.fighter_damage_stage(model_root)
+    var yaw: float=_yaw
+    var zoom: float=_zoom
+    var focus: String=_fighter_review_focus
+    _fighter_review_lod=lod
+    _display_role("fighter")
+    if is_instance_valid(model_root):
+        P06Models.set_fighter_damage(model_root,stage)
+        _yaw=yaw
+        _zoom=zoom
+        _fighter_review_focus=focus
+        model_root.rotation_degrees.y=_yaw
+        damage_picker.select(stage)
+        _update_camera()
+        _update_details()
+
 func _studio_quick_action(kind: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
     match _role:
+        "fighter":
+            _fighter_preview_play(kind)
         "line","scout","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando":
             _infantry_play("hit_bullet" if kind=="hit" else kind)
         "fpv":
@@ -2113,7 +2374,9 @@ func _studio_quick_action(kind: String) -> void:
             status_label.text="Este modelo no tiene animación propia implementada."
 
 func _studio_quick_stop() -> void:
-    if _role=="fpv":
+    if _role=="fighter":
+        _fighter_preview_stop()
+    elif _role=="fpv":
         _a02_preview_stop()
     elif _role=="uav_recon":
         if _a01_tween!=null and _a01_tween.is_running():
@@ -2178,6 +2441,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
+            "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
             "ew_mobile": label="G15 · Guerra electrónica · V11 (neumáticos, óptica y electrónica 3D)"
             "aa_mobile": label="G13 · Antiaéreo · V54 caucho y rodadura 3D"
@@ -2218,6 +2482,8 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
     if g16_360_panel!=null:
         g16_360_panel.visible=not building and _role=="logistics_mobile"
+    if fighter_360_panel!=null:
+        fighter_360_panel.visible=not building and _role=="fighter"
     if a02_360_panel!=null:
         a02_360_panel.visible=not building and _role=="fpv"
     if a01_360_panel!=null:
@@ -4658,6 +4924,8 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="fighter":
+        _fighter_camera_update()
     if _role=="fpv" and is_instance_valid(model_root) and camera!=null:
         if _a02_review_focus in ["superior","inferior"]:
             var target:=model_root.to_global(Vector3(0,0.95,0))
@@ -4800,6 +5068,12 @@ func _sync_p06_controls() -> void:
     if _role=="aa_mobile" and damage_picker!=null:
         damage_picker.visible=false
         faction_picker.visible=true
+    if _role=="fighter" and damage_picker!=null:
+        damage_picker.visible=true
+        faction_picker.visible=true
+        for i in range(5):
+            damage_picker.set_item_text(i,["D0 · intacto","D1 · impactos","D2 · humo","D3 · incendio","D4 · ala rota"][i])
+        damage_picker.select(P06Models.fighter_damage_stage(model_root))
     if g11_controls != null:
         g11_controls.visible = _role == "mlrs" and (
             category_picker == null or category_picker.selected == 0)
@@ -4817,6 +5091,14 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _fighter_preview_stop()
+    _fighter_stop_spin()
+    if role!="fighter":
+        _fighter_release_camera()
+    elif _role!="fighter" and is_instance_valid(camera):
+        _fighter_camera_saved=camera.transform
+        _fighter_camera_owned=true
+        _fighter_review_focus="general"
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -4866,6 +5148,21 @@ func _display_role(role: String) -> void:
     if not _g13_reflection_saved_v53.is_empty():
         _g13_v53_set_reflections(false)
     super._display_role(role)
+    if role=="fighter":
+        if model_root!=null:
+            preview.remove_child(model_root)
+            model_root.queue_free()
+        model_root=P06Models.build("fighter",_faction,true,_fighter_review_lod)
+        if model_root==null or not model_root.has_meta("fighter_art_revision"):
+            push_error("A07 native candidate missing")
+            return
+        preview.add_child(model_root)
+        model_root.rotation_degrees.y=_yaw
+        faction_picker.visible=true
+        faction_picker.select(_faction)
+        damage_picker.visible=true
+        damage_picker.select(0)
+        _update_camera()
     if role=="fpv":
         if model_root!=null:
             preview.remove_child(model_root)
@@ -5101,6 +5398,9 @@ func _display_role(role: String) -> void:
 
 func _switch_category(index: int) -> void:
     if index!=0:
+        _fighter_preview_stop()
+        _fighter_release_camera()
+    if index!=0:
         _a02_hide_inspection_fill()
         _a02_review_stop()
         _a02_review_focus="general"
@@ -5117,6 +5417,14 @@ func _switch_category(index: int) -> void:
     _refresh_unified_studio_navigation()
 
 func _on_faction(index: int) -> void:
+    if _role=="fighter":
+        if index<0 or index>=Factions.FACTIONS.size() or not is_instance_valid(model_root):
+            return
+        _faction=index
+        P06Models.apply_faction_palette(model_root,index)
+        faction_picker.select(index)
+        _update_details()
+        return
     if _role=="fpv":
         if index<0 or index>=Factions.FACTIONS.size():
             return
@@ -5248,6 +5556,14 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _role=="fighter":
+        _fighter_preview_stop()
+        if P06Models.set_fighter_damage(model_root,stage):
+            damage_picker.select(stage)
+            _update_details()
+            if stage==4:
+                _fighter_preview_play("destroy")
+        return
     if _role == "mlrs":
         _g11_stop()
         if G11Art.apply_stage(model_root,stage):
@@ -5705,6 +6021,9 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _role=="fighter":
+        _fighter_preview_stop()
+        return
     if _role == "attack_heli":
         _heli_stop()
         return
@@ -5724,6 +6043,9 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
+        _effect_time+=maxf(0.0,delta)
+        P06Models.animate_fighter_damage(model_root,_effect_time)
     # A01 V6 is checked once during model build/selection. Avoid a deep
     # model tree audit sixty times per second on mobile browsers.
     if _role=="uav_recon" and model_root!=null and bool(model_root.get_meta(A01DamageV6.FLAG,false)):
@@ -5826,6 +6148,13 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _role=="fighter" and model_root!=null and detail_label!=null and status_label!=null:
+        if fighter_lod_readout!=null:
+            fighter_lod_readout.text="Calidad activa: LOD%d · %s"%[_fighter_review_lod,_fighter_review_focus]
+        detail_label.text="A07 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4" % [
+            str(model_root.get_meta("fighter_candidate_revision","?")),_fighter_review_lod,P06Models.inspect_meshes(model_root),P06Models.fighter_damage_stage(model_root)]
+        status_label.text="A07 · %s · modelo y daños exclusivamente visuales" % str(Factions.FACTIONS[_faction]["name"])
+        return
     if _role=="uav_recon" and model_root!=null and detail_label!=null and status_label!=null:
         var ready_a01:bool=A01NoseOpticsV10.has_model(model_root)
         var current_damage:int=A01DamageV6.stage(model_root) if ready_a01 else -1

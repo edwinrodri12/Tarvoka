@@ -1,0 +1,506 @@
+extends SceneTree
+
+const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const OUT = "res://build/qa/a07-v3"
+var failures: int = 0
+var captures: int = 0
+
+func check(ok: bool, message: String) -> void:
+    if not ok:
+        failures += 1
+        push_error("A07 QA: "+message)
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+# Exact snapped edge inventory plus consistently exterior-facing Godot triangles.
+func _closed_clockwise(mesh: Mesh) -> bool:
+    var vertices: PackedVector3Array = mesh.get_faces()
+    if vertices.size()<12 or vertices.size()%3!=0:
+        return false
+    var edges: Dictionary = {}
+    var volume: float = 0.0
+    for i in range(0,vertices.size(),3):
+        var a: Vector3 = vertices[i]
+        var b: Vector3 = vertices[i+1]
+        var c: Vector3 = vertices[i+2]
+        if (b-a).cross(c-a).length_squared()<0.000000000001:
+            return false
+        volume += a.dot(b.cross(c))/6.0
+        for pair in [[a,b],[b,c],[c,a]]:
+            var u: Vector3 = pair[0]
+            var v: Vector3 = pair[1]
+            var su: String = str(u.snapped(Vector3.ONE*0.00001))
+            var sv: String = str(v.snapped(Vector3.ONE*0.00001))
+            var key: String = su+"|"+sv if su<sv else sv+"|"+su
+            var orientation: int = 1 if su<sv else -1
+            var previous: Vector2i = edges.get(key,Vector2i.ZERO)
+            edges[key] = previous+Vector2i(1,orientation)
+    if volume>=-0.000001:
+        return false
+    for count in edges.values():
+        if count!=Vector2i(2,0):
+            return false
+    return true
+
+func _visible(rig: Node3D, name_: String) -> bool:
+    var part := rig.get_node_or_null(name_) as Node3D
+    return part!=null and part.visible
+
+func _render(vp: SubViewport, filename: String) -> Image:
+    await process_frame
+    await process_frame
+    await process_frame
+    var shot: Image = vp.get_texture().get_image()
+    check(shot!=null and not shot.is_empty(),"render exists: "+filename)
+    if shot==null or shot.is_empty():
+        return null
+    var background: Color = shot.get_pixel(10,10)
+    var colors: Dictionary = {}
+    var foreground: int = 0
+    for y in range(40,shot.get_height()-40,12):
+        for x in range(40,shot.get_width()-40,12):
+            var px: Color = shot.get_pixel(x,y)
+            if absf(px.r-background.r)+absf(px.g-background.g)+absf(px.b-background.b)>0.18:
+                foreground += 1
+                colors["%d-%d-%d"%[int(px.r*12.0),int(px.g*12.0),int(px.b*12.0)]]=true
+    check(foreground>35 and colors.size()>5,"real nonblank shaded geometry: "+filename)
+    if shot.save_png(OUT+"/"+filename+".png")==OK:
+        captures+=1
+    else:
+        check(false,"save render "+filename)
+    return shot
+
+# A visible state cannot be certified solely from MeshInstance.visible.
+# V3.1 D2 and D3 produced byte-identical real captures despite passing
+# geometry checks; require distinct actual pixels and visible fire.
+func _changed_pixels(previous: Image, current: Image) -> int:
+    if previous==null or current==null or previous.get_size()!=current.get_size():
+        return 0
+    var count: int=0
+    for y in range(0,current.get_height(),2):
+        for x in range(0,current.get_width(),2):
+            var a: Color=previous.get_pixel(x,y)
+            var b: Color=current.get_pixel(x,y)
+            if maxf(absf(a.r-b.r),maxf(absf(a.g-b.g),absf(a.b-b.b)))>0.04:
+                count+=1
+    return count
+
+func _warm_pixels(image: Image) -> int:
+    if image==null:
+        return 0
+    var count: int=0
+    for y in range(0,image.get_height(),2):
+        for x in range(0,image.get_width(),2):
+            var p: Color=image.get_pixel(x,y)
+            if p.r>0.45 and p.r>p.g*1.2 and p.g>p.b*1.15:
+                count+=1
+    return count
+
+func _visible_triangles(model: Node3D) -> int:
+    var triangles: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh!=null and part.visible:
+            triangles+=int(part.mesh.get_faces().size()/3.0)
+    return triangles
+
+func _check_live_battle() -> void:
+    var parent:=Node3D.new()
+    var state: Dictionary={"units":[]}
+    state[Identity.STATE_FIELD]={"0":"dominio_turquesa","1":"orden_onix"}
+    var cells: Dictionary={}
+    for i in range(12):
+        var cell:=Vector2i(i,0)
+        var unit: Dictionary=Roles.make_unit("A07-%d"%i,0,cell,"fighter")
+        if i==10:
+            unit["hp"]=2
+        state["units"].append(unit)
+        cells[cell]={"kind":"plain","seen":true,"visible":true}
+    # A ground unit may coexist on the same cell without changing air altitude.
+    state["units"].append(Roles.make_unit("A07-ground",0,Vector2i.ZERO,"line"))
+    var hidden_cell:=Vector2i(12,0)
+    state["units"].append(Roles.make_unit("A07-hidden",1,hidden_cell,"fighter"))
+    cells[hidden_cell]={"kind":"plain","seen":true,"visible":false}
+    var dead_cell:=Vector2i(13,0)
+    var dead: Dictionary=Roles.make_unit("A07-dead",0,dead_cell,"fighter")
+    dead["hp"]=0
+    state["units"].append(dead)
+    cells[dead_cell]={"kind":"plain","seen":true,"visible":true}
+    var original: Dictionary=state.duplicate(true)
+    var stats: Dictionary=Terrain._make_units(parent,state,cells,"A07-0",0)
+    check(int(stats.get("fighter_visible",0))==12 and int(stats.get("fighter_lod8",0))==8,
+        "all visible fighters use native geometry with exactly eight LOD8 slots")
+    check(int(stats.get("hidden_enemies",0))==1,"hidden air enemy excluded")
+    check(not parent.has_node("Unidad3D_A07-hidden") and not parent.has_node("Unidad3D_A07-dead"),
+        "hidden and destroyed units never instantiated")
+    var hero:=parent.get_node_or_null("Unidad3D_A07-0") as Node3D
+    var fleet:=parent.get_node_or_null("Unidad3D_A07-10") as Node3D
+    var ground:=parent.get_node_or_null("Unidad3D_A07-ground") as Node3D
+    check(hero!=null and fleet!=null and ground!=null,"real air and ground geometry")
+    if hero!=null and fleet!=null and ground!=null:
+        check(int(hero.get_meta("fighter_art_lod",0))==8 and int(fleet.get_meta("fighter_art_lod",0))==6,
+            "real factory LOD8/6 mapping")
+        check(Models.fighter_damage_stage(fleet)==3,"HP2 maps to D3, not destroyed")
+        Models.set_fighter_damage(fleet,0)
+        check(_visible_triangles(fleet)<_visible_triangles(hero),"fleet lower geometry at equal D0")
+        Models.set_fighter_damage(fleet,3)
+        check(int(hero.get_meta("tarvoka_fighter_visual_faction",-1))==6 and
+            int(hero.get_meta("faction",-1))==0,"selected art faction distinct from logical side")
+        check(bool(hero.get_meta("selected",false)) and str(hero.get_meta("visual_layer",""))=="air",
+            "selection and air layer preserved")
+        check(hero.scale.is_equal_approx(Vector3.ONE*0.50) and
+            hero.position.y>ground.position.y+1.5,"fits grid and remains above ground layer")
+        check(hero.position.is_equal_approx(Terrain.world_at(Vector2i.ZERO)+
+            Vector3(0,Terrain.height_at(cells,Vector2i.ZERO)+2.45,0)),"existing altitude contract")
+        print("A07 tactical triangle count: LOD8=",_visible_triangles(hero)," LOD6 D3=",_visible_triangles(fleet))
+    check(state==original,"read-only tactical state")
+    parent.free()
+
+func _check_immutable_cache() -> void:
+    for lod in [6,8,13]:
+        var first: Node3D=Models.build("fighter",0,true,lod)
+        var second: Node3D=Models.build("fighter",7,true,lod)
+        check(first!=null and second!=null,"cache test real aircraft")
+        if first==null or second==null:
+            if first!=null:
+                first.free()
+            if second!=null:
+                second.free()
+            continue
+        var first_hull:=first.find_child("FighterV1_Fuselaje",true,false) as MeshInstance3D
+        var second_hull:=second.find_child("FighterV1_Fuselaje",true,false) as MeshInstance3D
+        var first_mark:=first.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
+        var second_mark:=second.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
+        check(first_hull!=null and second_hull!=null and first_mark!=null and second_mark!=null,
+            "cached real hull and paint surfaces")
+        if first_hull!=null and second_hull!=null and first_mark!=null and second_mark!=null:
+            check(first_hull.mesh==second_hull.mesh and first_mark.mesh==second_mark.mesh,
+                "same immutable GPU geometry, separate aircraft")
+            var a:=first_hull.material_override as StandardMaterial3D
+            var b:=second_hull.material_override as StandardMaterial3D
+            var paint:=second_mark.material_override as StandardMaterial3D
+            var before: Color=b.albedo_color
+            var original_livery: Color=paint.albedo_color
+            check(a!=b and first_mark.material_override!=second_mark.material_override,
+                "never share mutable materials")
+            Models.set_fighter_damage(first,4)
+            Models.apply_faction_palette(first,3)
+            check(b.albedo_color.is_equal_approx(before) and paint.albedo_color.is_equal_approx(original_livery) and
+                Models.fighter_damage_stage(second)==0,"damage and faction cannot leak to second plane")
+            Models.set_fighter_damage(first,0)
+            check(first_hull.mesh==second_hull.mesh and a.albedo_color.is_equal_approx(before),
+                "repair keeps shared immutable geometry")
+        var cache_size: int=Models.fighter_cached_mesh_count()
+        for faction in range(8):
+            var again: Node3D=Models.build("fighter",faction,true,lod)
+            check(again!=null,"repeated faction build")
+            if again!=null:
+                again.free()
+        check(Models.fighter_cached_mesh_count()==cache_size,"repeated rebuilds do not grow cache")
+        first.free()
+        second.free()
+    check(Models.fighter_cached_mesh_count()>0 and Models.fighter_cached_mesh_count()<=Models.FIGHTER_MESH_CACHE_LIMIT,
+        "finite A07 immutable mesh resource budget")
+    print("A07 immutable ArrayMesh cache count: ",Models.fighter_cached_mesh_count())
+
+func _run() -> void:
+    _check_live_battle()
+    _check_immutable_cache()
+    check(Arsenal.code("fighter")=="A07" and Arsenal.code("uav_recon")=="A01",
+        "existing tactical identities remain distinct")
+    var profile: Dictionary=Arsenal.profile("fighter")
+    check(str(profile.get("domain",""))=="air" and int(profile.get("cost",0))==1000 and
+        int(profile.get("attack",0))==9,"existing A07 tactical values unchanged")
+    var render: bool=DisplayServer.get_name()!="headless"
+    var vp: SubViewport = null
+    var camera: Camera3D = null
+    if render:
+        check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,
+            "render directory")
+        vp=SubViewport.new()
+        vp.size=Vector2i(960,680)
+        vp.own_world_3d=true
+        vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+        root.add_child(vp)
+        var world:=WorldEnvironment.new()
+        var env:=Environment.new()
+        env.background_mode=Environment.BG_COLOR
+        env.background_color=Color("#172b3a")
+        env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+        env.ambient_light_color=Color("#e9f2fa")
+        env.ambient_light_energy=0.72
+        world.environment=env
+        vp.add_child(world)
+        var sun:=DirectionalLight3D.new()
+        sun.rotation_degrees=Vector3(-45,-35,0)
+        sun.light_energy=2.0
+        vp.add_child(sun)
+        camera=Camera3D.new()
+        camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+        camera.size=4.6
+        camera.position=Vector3(4.8,3.4,-5.5)
+        vp.add_child(camera)
+        camera.look_at(Vector3(0,0.48,0),Vector3.UP)
+        camera.current=true
+    var paint_colors: Dictionary={}
+    for faction in range(8):
+        var counts: Array[int] = []
+        for lod in [6,8,13]:
+            var model: Node3D = Models.build("fighter",faction,true,lod)
+            check(model!=null,"factory must return a model")
+            if model==null:
+                continue
+            if render:
+                vp.add_child(model)
+            check(model.get_meta("fighter_art_revision","")=="V3 candidate" and
+                model.get_meta("fighter_fx_revision","")=="3.1" and
+                model.get_meta("fighter_surface_revision","")=="3.2","native V3.2 candidate selected")
+            var rig := model.get_node_or_null("FighterAirframe") as Node3D
+            check(rig!=null,"independent visual rig")
+            if rig==null:
+                model.free()
+                continue
+            var base_transform: Transform3D = model.transform
+            var paint: int = 0
+            var triangles: int = 0
+            var visible_triangles: int = 0
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var part := node as MeshInstance3D
+                if part.mesh==null:
+                    check(false,"missing mesh "+str(part.name))
+                    continue
+                var count: int = int(part.mesh.get_faces().size()/3.0)
+                triangles += count
+                if part.visible:
+                    visible_triangles+=count
+                var mat := part.material_override as StandardMaterial3D
+                check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque material "+str(part.name))
+                if part.mesh is ArrayMesh:
+                    check(_closed_clockwise(part.mesh),"closed exterior "+str(part.name))
+                if str(part.name).begins_with("Faccion"):
+                    paint += 1
+                    check(part.mesh is ArrayMesh,"conformal solid faction panel")
+                    if mat!=null:
+                        check(mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction).darkened(0.31)),"faction pigment")
+                        paint_colors[mat.albedo_color.to_html()]=true
+            check(paint==4,"two wing panels and two lateral tail panels")
+            var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
+            var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
+            var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
+            check(hull!=null and glazing!=null and band!=null and band.mesh is ArrayMesh,
+                "sealed conformal canopy frame")
+            check((rig.get_node_or_null("FighterCanopyFrameRear")!=null)==(lod==13),"extra hero canopy frame only")
+            var belly:=rig.get_node_or_null("FighterBellyAccess") as MeshInstance3D
+            check(belly!=null and belly.mesh is ArrayMesh,"sealed underside detail")
+            if hull!=null and glazing!=null and band!=null:
+                var metal:=hull.material_override as StandardMaterial3D
+                var glass:=glazing.material_override as StandardMaterial3D
+                var frame_mat:=band.material_override as StandardMaterial3D
+                check(metal!=null and glass!=null and frame_mat!=null and
+                    metal.metallic>0.3 and glass.roughness<metal.roughness and
+                    frame_mat.metallic>metal.metallic,"separate native PBR materials")
+                check(metal!=glass and frame_mat!=glass and frame_mat!=metal,"materials not shared between surfaces")
+            check(triangles>0 and triangles<4000 and visible_triangles<2600,"bounded visible and allocated triangles")
+            counts.append(visible_triangles)
+            var wing: Node3D=rig.get_node("FighterV1_Ala1") as Node3D
+            var flap: Node3D=rig.get_node("FighterFlap1") as Node3D
+            var opposite: Node3D=rig.get_node("FighterFlap-1") as Node3D
+            check(flap!=null and opposite!=null,"two real hinged control surfaces")
+            for side in [-1,1]:
+                var edge_panel:=rig.get_node_or_null("FighterV35_WingEdge%s"%side) as MeshInstance3D
+                var upper_panel:=rig.get_node_or_null("FighterV35_WingAccess%s"%side) as MeshInstance3D
+                var lower_panel:=rig.get_node_or_null("FighterV35_LowerAccess%s"%side) as MeshInstance3D
+                check(edge_panel!=null and (upper_panel!=null)==(lod>=8) and (lower_panel!=null)==(lod==13),
+                    "surface details follow actual LOD")
+                for panel in [edge_panel,upper_panel,lower_panel]:
+                    if panel==null:
+                        continue
+                    for point in panel.mesh.get_faces():
+                        var x: float=absf(point.x)
+                        var leading: float=-0.79+(x-0.28)*1.34/1.64
+                        var upper: float=0.80-(x-0.28)*0.12/1.64
+                        var lower: float=0.65-(x-0.28)*0.01/1.64
+                        var skin: float=lower if panel==lower_panel else upper
+                        check(x>=0.34 and x<=1.84 and point.z>=leading and point.z<=0.78 and
+                            absf(point.y-skin)<=0.0091,"panel conforms to actual wing skin")
+                var intake:=rig.get_node_or_null("FighterV35_Intake%s"%side) as MeshInstance3D
+                var recess:=rig.get_node_or_null("FighterV35_IntakeRecess%s"%side) as MeshInstance3D
+                check(intake!=null and recess!=null and intake.mesh is ArrayMesh and recess.mesh is ArrayMesh,
+                    "physical intake with separate recessed interior")
+                if intake!=null and intake.mesh!=null:
+                    var points: PackedVector3Array=intake.mesh.get_faces()
+                    for k in range(0,points.size(),3):
+                        var center: Vector3=(points[k]+points[k+1]+points[k+2])/3.0
+                        var z_ratio: float=clampf((center.z+0.59)/0.32,0.0,1.0)
+                        var inner_x: float=lerpf(0.105,0.086,z_ratio)
+                        var inner_y: float=lerpf(0.072,0.056,z_ratio)
+                        var axis_x: float=float(side)*lerpf(0.42,0.36,z_ratio)
+                        var radial:=Vector2((center.x-axis_x)/inner_x,(center.y-0.60)/inner_y)
+                        check(radial.length()>0.80,"intake collar does not cover aperture")
+                var nozzle:=rig.get_node_or_null("FighterV1_Tobera%s"%side) as MeshInstance3D
+                check(nozzle!=null and nozzle.mesh is ArrayMesh,"closed annular engine geometry")
+                if nozzle!=null and nozzle.mesh!=null:
+                    var vertices: PackedVector3Array=nozzle.mesh.get_faces()
+                    for i in range(0,vertices.size(),3):
+                        var centroid: Vector3=(vertices[i]+vertices[i+1]+vertices[i+2])/3.0
+                        var radial: Vector2=Vector2(centroid.x-float(side)*0.24,centroid.y-0.64)
+                        check(radial.length()>0.09,"annular nozzle does not cap the opening")
+            check(Models.pose_model("fighter",model,"move",0.3),"flight pose")
+            check(flap!=null and opposite!=null and not flap.basis.is_equal_approx(Basis.IDENTITY) and
+                not opposite.basis.is_equal_approx(Basis.IDENTITY),"both physical flaps articulate")
+            check(not rig.rotation_degrees.is_zero_approx() and model.transform.is_equal_approx(base_transform),
+                "pose affects child rig, never tactical root")
+            check(Models.pose_model("fighter",model,"hit",0.2) and
+                _visible(rig,"FighterImpactFlash"),"actual impact flash")
+            var flash:=rig.get_node("FighterImpactFlash") as MeshInstance3D
+            var light_scale: Vector3=flash.scale
+            check(Models.pose_model("fighter",model,"hit_explosive",0.2) and
+                flash.visible and flash.scale.length()>light_scale.length(),"separate explosive response")
+            check(Models.pose_model("fighter",model,"attack",0.2) and
+                _visible(rig,"FighterAttackFlash") and not flash.visible,"attack flash distinct from impact")
+            Models.restore_model_pose("fighter",model)
+            check(not _visible(rig,"FighterAttackFlash"),"attack effect clears on stop")
+            check(rig.position.is_zero_approx() and rig.rotation_degrees.is_zero_approx() and
+                not _visible(rig,"FighterImpactFlash"),"stop restores flight pose and flash")
+            check(flap!=null and flap.basis.is_equal_approx(Basis.IDENTITY),"flap resets exactly")
+            if render:
+                await _render(vp,"a07-f%d-lod%d"%[faction,lod])
+                if faction==0 and lod==13:
+                    var views: Dictionary={
+                        "front":Vector3(0,2.2,-6),
+                        "rear":Vector3(0,2.2,6),
+                        "side":Vector3(6,1.8,0),
+                        "top":Vector3(0,6,0),
+                        "underside":Vector3(0,-5,0)
+                    }
+                    for key in views:
+                        camera.position=views[key]
+                        camera.look_at(Vector3(0,0.48,0),Vector3.FORWARD if key=="top" else (Vector3.BACK if key=="underside" else Vector3.UP))
+                        await _render(vp,"a07-view-"+str(key))
+                    var old_frame: float=camera.size
+                    camera.size=1.65
+                    camera.position=Vector3(1.35,-0.05,-4.25)
+                    camera.look_at(Vector3(0,0.60,-0.45),Vector3.UP)
+                    await _render(vp,"a07-view-intakes")
+                    camera.size=3.95
+                    camera.position=Vector3(0,5.77,0.35)
+                    camera.look_at(Vector3(0,0.77,0.35),Vector3.FORWARD)
+                    await _render(vp,"a07-view-wing-panels")
+                    camera.size=old_frame
+                    camera.position=Vector3(4.8,3.4,-5.5)
+                    camera.look_at(Vector3(0,0.48,0),Vector3.UP)
+                    Models.pose_model("fighter",model,"attack",0.2)
+                    await _render(vp,"a07-action-attack")
+                    Models.pose_model("fighter",model,"hit_explosive",0.2)
+                    await _render(vp,"a07-action-impact")
+                    Models.restore_model_pose("fighter",model)
+            var smoke:=rig.get_node("FighterDamageSmoke") as MeshInstance3D
+            var flame:=rig.get_node("FighterDamageFlame") as MeshInstance3D
+            check(smoke.mesh is ArrayMesh and flame.mesh is ArrayMesh,
+                "closed sculpted smoke and flame, no sphere placeholders")
+            var smoke_rest: Transform3D=smoke.transform
+            var flame_rest: Transform3D=flame.transform
+            var lobe:=rig.get_node_or_null("FighterSmokeLobe") as MeshInstance3D
+            var tongue:=rig.get_node_or_null("FighterFlameTongue") as MeshInstance3D
+            check((lobe!=null)==(lod>=8) and (tongue!=null)==(lod>=8),"layered effects only on detailed LODs")
+            var lobe_rest: Transform3D=lobe.transform if lobe!=null else Transform3D.IDENTITY
+            var tongue_rest: Transform3D=tongue.transform if tongue!=null else Transform3D.IDENTITY
+            if lobe!=null and tongue!=null:
+                check(lobe.mesh==smoke.mesh and tongue.mesh==flame.mesh,"layered effects reuse immutable meshes")
+                check(lobe.material_override!=smoke.material_override and tongue.material_override!=flame.material_override,"distinct layer colors and emission")
+            var debris:=rig.get_node_or_null("FighterWreckDebris") as MeshInstance3D
+            check(debris!=null,"all LODs include physical wreck fragment")
+            var debris_rest: Transform3D=debris.transform if debris!=null else Transform3D.IDENTITY
+            var hull_mat:=hull.material_override as StandardMaterial3D
+            var hull_rest: Color=hull_mat.albedo_color
+            var previous_damage: Image=null
+            for stage in range(5):
+                check(Models.set_fighter_damage(model,stage) and Models.fighter_damage_stage(model)==stage,"state D%d"%stage)
+                check(_visible(rig,"FighterDamageScar")== (stage>=1),"scar D%d"%stage)
+                check(_visible(rig,"FighterDamageSmoke")== (stage>=2),"smoke D%d"%stage)
+                check(_visible(rig,"FighterDamageFlame")== (stage>=3),"fire D%d"%stage)
+                check(_visible(rig,"FighterSmokeLobe")== (lod>=8 and stage>=2),"second smoke lobe D%d"%stage)
+                check(_visible(rig,"FighterFlameTongue")== (lod>=8 and stage>=3),"second flame tongue D%d"%stage)
+                check(_visible(rig,"FighterWreckDebris")== (stage==4),"wreck fragment D%d"%stage)
+                check(_visible(rig,"FighterV1_Ala1")== (stage<4),"intact wing D%d"%stage)
+                check(_visible(rig,"FighterFlap1")== (stage<4) and _visible(rig,"FighterHinge1")== (stage<4),"fractured wing joint D%d"%stage)
+                check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
+                check(_visible(rig,"FighterV35_WingEdge1")== (stage<4) and
+                    _visible(rig,"FighterV35_WingAccess1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FighterV35_LowerAccess1")== (lod==13 and stage<4),
+                    "fracture removes attached right wing panels without floating geometry")
+                check(_visible(rig,"FighterV35_WingEdge-1"),"opposite wing finish remains")
+                check(Models.animate_fighter_damage(model,0.3),"damage animation")
+                if stage>=2:
+                    var moved: Transform3D=smoke.transform
+                    check(not moved.is_equal_approx(smoke_rest),"smoke moves")
+                    Models.animate_fighter_damage(model,0.3)
+                    check(smoke.transform.is_equal_approx(moved),"no ambient animation drift")
+                if lobe!=null and tongue!=null and stage>=3:
+                    var lobe_moved: Transform3D=lobe.transform
+                    var tongue_moved: Transform3D=tongue.transform
+                    check(not lobe_moved.is_equal_approx(lobe_rest) and not tongue_moved.is_equal_approx(tongue_rest),"layered effects move independently")
+                    Models.animate_fighter_damage(model,0.3)
+                    check(lobe.transform.is_equal_approx(lobe_moved) and tongue.transform.is_equal_approx(tongue_moved),"layered animation has no cumulative drift")
+                check(hull_mat.albedo_color.is_equal_approx(hull_rest.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
+                    "deterministic material damage D%d"%stage)
+                if render and faction==0 and lod==13:
+                    var current_damage: Image=await _render(vp,"a07-damage-d%d"%stage)
+                    if stage>0:
+                        var changed: int=_changed_pixels(previous_damage,current_damage)
+                        print("A07 D%d to D%d sampled changed pixels: %d"%[stage-1,stage,changed])
+                        check(changed>20,"distinct actual damage pixels D%d"%stage)
+                    if stage==3:
+                        var warm_delta: int=_warm_pixels(current_damage)-_warm_pixels(previous_damage)
+                        print("A07 D3 added warm flame pixels: %d"%warm_delta)
+                        check(warm_delta>12,"D3 flame actually appears in rendered frame")
+                    previous_damage=current_damage
+            check(Models.pose_model("fighter",model,"destroy",0.3) and rig.position.y<0.0,"crash pose")
+            if debris!=null:
+                check(not debris.transform.is_equal_approx(debris_rest),"fragment moves during crash")
+            if render and faction==0 and lod==13:
+                await _render(vp,"a07-action-crash")
+            Models.restore_model_pose("fighter",model)
+            check(Models.fighter_damage_stage(model)==4 and rig.rotation_degrees.z>20.0,
+                "Stop settles wreck without repairing")
+            check(Models.set_fighter_damage(model,0) and rig.get_node("FighterV1_Ala1")==wing and
+                wing.visible and flap!=null and rig.get_node("FighterFlap1")==flap and flap.visible and
+                not _visible(rig,"FighterWreckWing") and rig.position.is_zero_approx(),
+                "exact D0 restoration of original wing instance")
+            check(hull_mat.albedo_color.is_equal_approx(hull_rest),"D0 restores original airframe color")
+            check(_visible(rig,"FighterV35_WingEdge1") and
+                _visible(rig,"FighterV35_WingAccess1")== (lod>=8) and
+                _visible(rig,"FighterV35_LowerAccess1")== (lod==13),"repair restores all original panels")
+            check(smoke.transform.is_equal_approx(smoke_rest) and flame.transform.is_equal_approx(flame_rest),
+                "repair restores effect transforms")
+            if lobe!=null and tongue!=null:
+                check(lobe.transform.is_equal_approx(lobe_rest) and tongue.transform.is_equal_approx(tongue_rest) and not lobe.visible and not tongue.visible,"repair restores and hides layered effects")
+            if debris!=null:
+                check(debris.transform.is_equal_approx(debris_rest) and not debris.visible,"repair restores and hides debris")
+            check(model.transform.is_equal_approx(base_transform),"damage never modifies tactical root")
+            check(not Models.set_fighter_damage(model,-1) and not Models.set_fighter_damage(model,5),
+                "invalid damage rejected")
+            if render:
+                vp.remove_child(model)
+            model.free()
+        if counts.size()==3:
+            check(counts[0]<counts[1] and counts[1]<counts[2],"fleet and Android LOD reduce actual visible triangles")
+            if faction==0:
+                print("A07 visible triangles D0: LOD6=%d LOD8=%d LOD13=%d"%counts)
+    check(paint_colors.size()==8,"all eight distinct faction colors")
+    var legacy: Node3D = Models.build("fighter",0,false,8)
+    check(legacy!=null and not legacy.has_meta("fighter_art_revision"),"legacy fallback preserved")
+    if legacy!=null:
+        legacy.free()
+    if render:
+        check(captures==39,"24 faction renders, 7 inspection views, 5 damage views and 3 actions")
+        vp.queue_free()
+        await process_frame
+    if failures==0:
+        print("PASS A07 fighter V3 native geometry and reversible damage")
+    quit(0 if failures==0 else 1)

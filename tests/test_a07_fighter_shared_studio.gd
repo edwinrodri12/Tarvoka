@@ -1,0 +1,227 @@
+extends SceneTree
+
+const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const OUT="res://build/qa/a07-v3/a07-shared-studio.png"
+var failures: int=0
+
+func check(ok: bool,message: String) -> void:
+    if not ok:
+        failures+=1
+        push_error("A07 shared Studio: "+message)
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _action_button(studio: Control,label: String) -> Button:
+    var inventory := studio.get("studio_animation_inventory") as Control
+    if inventory==null:
+        return null
+    for node in inventory.find_children("*","Button",true,false):
+        var button := node as Button
+        if button.text==label:
+            return button
+    return null
+
+func _run() -> void:
+    var packed := load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
+    check(packed!=null,"original scene")
+    if packed==null:
+        quit(1)
+        return
+    var studio := packed.instantiate() as Control
+    check(studio!=null,"original Studio instantiated")
+    if studio==null:
+        quit(1)
+        return
+    root.add_child(studio)
+    await process_frame
+    await process_frame
+    var roles := studio.get("role_picker") as OptionButton
+    var factions := studio.get("faction_picker") as OptionButton
+    var damage := studio.get("damage_picker") as OptionButton
+    var index: int=Models.ROLES.find("fighter")
+    check(roles!=null and index>=0 and index<roles.item_count,"existing unit picker")
+    if roles==null or index<0 or index>=roles.item_count:
+        studio.queue_free()
+        await process_frame
+        quit(1)
+        return
+    check(roles.get_item_text(index).contains("A07") and
+        roles.get_item_text(index).contains("V"+Models.FIGHTER_CANDIDATE_REVISION+" EN REVISIÓN"),
+        "candidate not labeled final")
+    check(studio.call("_studio_role_from_link_key","a07")=="fighter","safe existing Studio deep link")
+    check(studio.call("_studio_role_from_link_key","a01")=="uav_recon","A01 deep link preserved")
+    # Exercise the real UI signal, not a direct private model replacement.
+    roles.select(index)
+    roles.item_selected.emit(index)
+    studio.call("_studio_select_tab",0)
+    await process_frame
+    var model := studio.get("model_root") as Node3D
+    var preview := studio.get("preview") as Node
+    var camera := studio.get("camera") as Camera3D
+    check(model!=null and model.get_meta("fighter_art_revision","")=="V3 candidate","real native model")
+    check(factions!=null and factions.visible and factions.item_count==8,"eight faction picker")
+    check(damage!=null and damage.visible,"damage picker")
+    if model==null or factions==null or damage==null:
+        studio.queue_free()
+        await process_frame
+        quit(1)
+        return
+    var evidence: Dictionary=studio.call("_fighter_entry_evidence")
+    check(evidence.get("role")=="fighter" and evidence.get("edition")==Models.FIGHTER_CANDIDATE_REVISION and
+        bool(evidence.get("native_model")) and bool(evidence.get("same_selector")) and
+        bool(evidence.get("intakes")) and bool(evidence.get("wing_panels")),
+        "native WebGL evidence reports actual current candidate geometry and shared selector")
+    check(int(evidence.get("lod",0))==13 and int(evidence.get("stage",-1))==0 and
+        int(evidence.get("factions",0))==8 and int(evidence.get("damage_states",0))==5 and
+        int(evidence.get("triangles",0))>=2000 and int(evidence.get("triangles",0))<2600 and
+        evidence.get("transparent_meshes",["missing"]).is_empty(),
+        "real initial preview detail, faction states and opaque geometry")
+    var hit := _action_button(studio,"Reacción a impacto")
+    var explosive := _action_button(studio,"Impacto explosivo")
+    var attack := _action_button(studio,"Maniobra de ataque y destello")
+    var lod8 := _action_button(studio,"LOD8 · Android")
+    var lod13 := _action_button(studio,"LOD13 · detalle")
+    var stop := _action_button(studio,"Detener / conservar daño")
+    var d4 := _action_button(studio,"D4 · caída y ala rota")
+    var d0 := _action_button(studio,"D0 · reparar")
+    check(hit!=null and explosive!=null and attack!=null and lod8!=null and lod13!=null and stop!=null and d4!=null and d0!=null,
+        "real action buttons on original Studio")
+    studio.call("_on_faction",5)
+    var mark := model.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
+    check(mark!=null and mark.material_override is StandardMaterial3D and
+        (mark.material_override as StandardMaterial3D).albedo_color.is_equal_approx(
+            Models.faction_paint_color(5).darkened(0.31)),"actual faction repaint")
+    studio.call("_set_damage",3)
+    check(Models.fighter_damage_stage(model)==3,"D3 through shared damage picker path")
+    if lod8!=null:
+        lod8.pressed.emit()
+        await process_frame
+        model=studio.get("model_root") as Node3D
+        check(model!=null and int(studio.get("_fighter_review_lod"))==8 and
+            Models.fighter_damage_stage(model)==3,"LOD8 preserves D3")
+        check(studio.get("preview")==preview and studio.get("camera")==camera,"same viewport and camera")
+        if model!=null:
+            mark=model.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
+            check(mark!=null and (mark.material_override as StandardMaterial3D).albedo_color.is_equal_approx(
+                Models.faction_paint_color(5).darkened(0.31)),"LOD8 preserves actual palette")
+    if lod13!=null:
+        lod13.pressed.emit()
+        await process_frame
+        model=studio.get("model_root") as Node3D
+        check(model!=null and int(studio.get("_fighter_review_lod"))==13 and
+            Models.fighter_damage_stage(model)==3,"LOD13 restores full detail without resetting damage")
+    if d4!=null and stop!=null and model!=null:
+        d4.pressed.emit()
+        await process_frame
+        check(Models.fighter_damage_stage(model)==4,"D4 action")
+        stop.pressed.emit()
+        var rig := model.get_node_or_null("FighterAirframe") as Node3D
+        check(rig!=null and rig.rotation_degrees.z>20.0 and Models.fighter_damage_stage(model)==4,
+            "Stop settles D4 without repair")
+    if d0!=null and hit!=null and stop!=null and model!=null:
+        d0.pressed.emit()
+        hit.pressed.emit()
+        await process_frame
+        stop.pressed.emit()
+        var rig := model.get_node_or_null("FighterAirframe") as Node3D
+        check(Models.fighter_damage_stage(model)==0 and rig!=null and rig.rotation_degrees.is_zero_approx(),
+            "D0 and Stop restore undamaged flight")
+    studio.call("_studio_select_tab",1)
+    var panel:=studio.get("fighter_360_panel") as Control
+    check(panel!=null and panel.is_visible_in_tree(),"same Camera tab shows actual A07 controls")
+    var available: Dictionary={}
+    if panel!=null:
+        for child in panel.find_children("*","Button",true,false):
+            var b:=child as Button
+            available[b.text]=b
+    for label in ["LOD13 · detalle","LOD8 · Android","LOD6 · flota móvil","Frente","Trasera",
+            "Lateral izquierdo","Lateral derecho","Superior","Inferior","Cabina","Motores","Tomas de aire","Paneles alares","Giro 360°","Vista completa"]:
+        check(available.has(label),"physical Camera control "+label)
+    var saved_camera: Transform3D=studio.get("_fighter_camera_saved")
+    if available.has("Inferior") and available.has("LOD6 · flota móvil"):
+        (available["Inferior"] as Button).pressed.emit()
+        var fill:=studio.get("_fighter_inspection_fill") as DirectionalLight3D
+        check(fill!=null and fill.visible and camera.global_position.y<model.global_position.y,
+            "actual underside camera and isolated fill")
+        studio.call("_set_damage",3)
+        (available["LOD6 · flota móvil"] as Button).pressed.emit()
+        await process_frame
+        model=studio.get("model_root") as Node3D
+        check(model!=null and int(model.get_meta("fighter_art_lod",0))==6 and
+            Models.fighter_damage_stage(model)==3,"LOD6 keeps visual D3")
+        check(studio.get("_fighter_review_focus")=="bottom" and fill.visible and
+            camera.global_position.y<model.global_position.y,"quality rebuild keeps underside camera")
+        studio.call("_on_faction",2)
+        check(studio.get("_fighter_review_focus")=="bottom" and
+            Models.fighter_damage_stage(model)==3,"repaint preserves focus and damage")
+        studio.call("_set_damage",0)
+    if available.has("Superior"):
+        (available["Superior"] as Button).pressed.emit()
+        check(camera.global_position.y>model.global_position.y and
+            studio.get("_fighter_review_focus")=="top","real overhead view")
+    if available.has("Cabina") and available.has("Motores"):
+        (available["Cabina"] as Button).pressed.emit()
+        check(camera.size<3.6 and studio.get("_fighter_review_focus")=="cockpit","cockpit closeup")
+        (available["Motores"] as Button).pressed.emit()
+        check(camera.size<3.6 and studio.get("_fighter_review_focus")=="engines","engine closeup")
+    if available.has("Tomas de aire") and available.has("Paneles alares"):
+        (available["Tomas de aire"] as Button).pressed.emit()
+        check(studio.get("_fighter_review_focus")=="intakes" and camera.size<3.5,
+            "native intake closeup")
+        var previous: Transform3D=camera.transform
+        studio.call("_rotate",30.0)
+        check(not camera.transform.is_equal_approx(previous),"manual rotation tracks intake target")
+        (available["Paneles alares"] as Button).pressed.emit()
+        check(studio.get("_fighter_review_focus")=="wings" and camera.position.y>model.position.y,
+            "native wing panel closeup")
+    if available.has("Giro 360°"):
+        (available["Giro 360°"] as Button).pressed.emit()
+        var tween:=studio.get("_fighter_spin_tween") as Tween
+        check(tween!=null and tween.is_running(),"actual 360 timed rotation")
+        studio.call("_studio_review_reset_camera")
+        check(studio.get("_fighter_spin_tween")==null and studio.get("_fighter_review_focus")=="general",
+            "camera reset stops spin")
+    if available.has("LOD13 · detalle"):
+        (available["LOD13 · detalle"] as Button).pressed.emit()
+        await process_frame
+        model=studio.get("model_root") as Node3D
+    if DisplayServer.get_name()!="headless":
+        DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/qa/a07-v3"))
+        await process_frame
+        await process_frame
+        await process_frame
+        var shot: Image=root.get_texture().get_image()
+        check(shot!=null and not shot.is_empty(),"original Studio actual screenshot")
+        if shot!=null and not shot.is_empty():
+            check(shot.save_png(OUT)==OK,"saved actual Studio frame")
+    studio.call("_fighter_review_look","bottom")
+    var recon_index: int=Models.ROLES.find("uav_recon")
+    check(recon_index>=0,"A01 remains in shared selector")
+    roles.select(recon_index)
+    roles.item_selected.emit(recon_index)
+    await process_frame
+    var recon := studio.get("model_root") as Node3D
+    check(recon!=null and not recon.has_meta("fighter_art_revision"),"switch away safely to A01")
+    check(not bool(studio.get("_fighter_camera_owned")) and camera.transform.is_equal_approx(saved_camera),
+        "switch away restores original shared camera")
+    var lower_fill:=studio.get("_fighter_inspection_fill") as DirectionalLight3D
+    check(lower_fill==null or not lower_fill.visible,"inspection fill never leaks to A01")
+    check(panel==null or not panel.visible,"A07 inspection panel hides for A01")
+    var other_evidence: Dictionary=studio.call("_fighter_entry_evidence")
+    check(other_evidence.is_empty(),"no A07 identity on another unit")
+    var recon_instance_id: int=recon.get_instance_id() if is_instance_valid(recon) else 0
+    roles.select(index)
+    roles.item_selected.emit(index)
+    await process_frame
+    var selected_again:=studio.get("model_root") as Node3D
+    var reentry: Dictionary=studio.call("_fighter_entry_evidence")
+    check(selected_again!=null and selected_again.get_instance_id()!=recon_instance_id and reentry.get("edition")==Models.FIGHTER_CANDIDATE_REVISION and
+        bool(reentry.get("same_selector")) and int(reentry.get("stage",-1))==0,
+        "return through the same picker selects current model, never stale A01 or old A07")
+    check(studio.get("preview")==preview and studio.get("camera")==camera,"single viewport throughout catalog navigation")
+    studio.queue_free()
+    await process_frame
+    if failures==0:
+        print("PASS A07 shared Studio V3")
+    quit(0 if failures==0 else 1)

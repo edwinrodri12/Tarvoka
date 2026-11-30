@@ -1,5 +1,5 @@
 extends RefCounted
-class_name TarvokaMedicStudioKitV66
+class_name TarvokaMedicStudioKitReview
 
 # Four distinct physical 3D specialist kits plus existing native Engineer
 # (five camp/specialist-related models including Engineer; six core including Guard) for infantry
@@ -11,7 +11,7 @@ const ROLES := [
 ]
 const FLAG := "tarvoka_infantry_variant_v4"
 const KIT_V5 := "tarvoka_infantry_specialist_kit_v5"
-const Sculpt = preload("res://scripts/ui/MedicStudioSculptV66.gd")
+const Sculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const ROUNDED_KIT := ["V4_CapaCamuflajePrecision","V4_BolsaSuministros","V4_KitMedicoVerde",
     "V4_BotiquinCintura","V4_FundaInstrumentos"]
 const MARKER := {
@@ -241,6 +241,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
     if not _refine_medic_service_v65(model,role,hero):
         return false
     if not _refine_medic_waist_v66(model,role,hero):
+        return false
+    if not _refine_medic_helmet_v67(model,role,hero):
         return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
@@ -738,6 +740,96 @@ static func _refine_medic_waist_v66(model: Node3D,role: String,hero: bool)->bool
         detail.set_meta("tarvoka_v66_samples",samples.size())
         pouch.add_child(detail)
     model.set_meta(MEDIC_WAIST_V66,2)
+    return true
+
+const MEDIC_HELMET_V67 := "tarvoka_medic_helmet_identity_v67"
+const MEDIC_HELMET_SURFACE_V68 := "tarvoka_medic_helmet_surface_v68"
+const MEDIC_HELMET_SUBDIVISIONS_V68 := 4
+
+# Canonicalize shared sample coordinates so adjacent fan triangles and
+# perimeter walls use exactly the same surface vertices.
+static func _medic_helmet_sample_v68(shell: Mesh,side: int,cy: float,cz: float,
+        p: Vector2,cache: Dictionary)->Vector3:
+    var key:=Vector2(snappedf(p.x,0.000001),snappedf(p.y,0.000001))
+    if not cache.has(key):
+        var y: float=cy+key.y
+        var z: float=cz+float(side)*key.x
+        var x: float=Sculpt.side_surface_v34(shell,side,y,z)
+        cache[key]=Vector3(x,y,z)
+    return cache[key]
+
+static func _medic_helmet_face_v68(tool: SurfaceTool,side: int,a: Vector3,b: Vector3,c: Vector3)->void:
+    var outside:=Vector3(float(side)*0.005,0,0)
+    var inside:=Vector3(-float(side)*0.003,0,0)
+    for vertex in [a+outside,b+outside,c+outside,a+inside,c+inside,b+inside]:
+        tool.add_vertex(vertex)
+
+# A single watertight medical plus per side, not two overlapping bars.
+# The upper lateral shell is above the ear protection/rail and leaves
+# the original front faction badge, rear shield and optics untouched.
+static func _refine_medic_helmet_v67(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var shell: MeshInstance3D=_node(model,"V2_CascoEsferoideCerrado") as MeshInstance3D
+    if shell==null or shell.mesh==null:
+        return false
+    var bounds: AABB=shell.mesh.get_aabb()
+    var cy: float=bounds.position.y+bounds.size.y*0.75
+    var cz: float=bounds.get_center().z-0.025
+    var reach: float=0.054
+    var half_stroke: float=0.018
+    # CCW, star-shaped polygon with no internal duplicate edges.
+    var outline: Array[Vector2]=[
+        Vector2(-half_stroke,-reach),Vector2(half_stroke,-reach),Vector2(half_stroke,-half_stroke),Vector2(reach,-half_stroke),
+        Vector2(reach,half_stroke),Vector2(half_stroke,half_stroke),Vector2(half_stroke,reach),Vector2(-half_stroke,reach),
+        Vector2(-half_stroke,half_stroke),Vector2(-reach,half_stroke),Vector2(-reach,-half_stroke),Vector2(-half_stroke,-half_stroke)]
+    var material: StandardMaterial3D=_mat(Color("#e8efea"),0.01,0.76)
+    for side in [-1,1]:
+        var cache: Dictionary={}
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var n: int=MEDIC_HELMET_SUBDIVISIONS_V68
+        var outside:=Vector3(float(side)*0.005,0,0)
+        var inside:=Vector3(-float(side)*0.003,0,0)
+        # A single coarse fan could cut through the curved helmet even
+        # though all its vertices were above the shell. Subdivide the
+        # actual projected surface and its matching perimeter, not merely
+        # the outline. Keep the original symbol dimensions and node names.
+        for i in range(outline.size()):
+            var j: int=(i+1)%outline.size()
+            var edge_start: Vector2=outline[i]
+            var edge_end: Vector2=outline[j]
+            for u in range(n):
+                for v in range(n-u):
+                    var sample_origin: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(edge_start*float(u)+edge_end*float(v))/float(n),cache)
+                    var sample_u: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(edge_start*float(u+1)+edge_end*float(v))/float(n),cache)
+                    var sample_v: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(edge_start*float(u)+edge_end*float(v+1))/float(n),cache)
+                    if not sample_origin.is_finite() or not sample_u.is_finite() or not sample_v.is_finite():
+                        return false
+                    _medic_helmet_face_v68(tool,side,sample_origin,sample_u,sample_v)
+                    if u+v<n-1:
+                        var sample_uv: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(edge_start*float(u+1)+edge_end*float(v+1))/float(n),cache)
+                        if not sample_uv.is_finite():
+                            return false
+                        _medic_helmet_face_v68(tool,side,sample_u,sample_uv,sample_v)
+            for k in range(n):
+                var sample_origin: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,edge_start.lerp(edge_end,float(k)/float(n)),cache)
+                var sample_u: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,edge_start.lerp(edge_end,float(k+1)/float(n)),cache)
+                if not sample_origin.is_finite() or not sample_u.is_finite():
+                    return false
+                for vertex in [sample_u+outside,sample_origin+outside,sample_origin+inside,sample_u+outside,sample_origin+inside,sample_u+inside]:
+                    tool.add_vertex(vertex)
+        tool.generate_normals()
+        var mark:=MeshInstance3D.new()
+        mark.name="V67_MedicHelmetPlus_%d"%side
+        mark.mesh=tool.commit()
+        mark.material_override=material
+        mark.set_meta("tarvoka_v67_shell",str(shell.name))
+        mark.set_meta("tarvoka_v67_side",side)
+        mark.set_meta("tarvoka_v68_samples",cache.size())
+        shell.add_child(mark)
+    model.set_meta(MEDIC_HELMET_SURFACE_V68,2)
+    model.set_meta(MEDIC_HELMET_V67,2)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"

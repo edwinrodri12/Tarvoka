@@ -722,19 +722,44 @@ func _confirm_3d_order() -> void:
     var visual: Dictionary={}
     var order: Dictionary=_order_quote.get("order",{})
     var command_id: String=str(order.get("unit_id",""))
+    var a07_pre_hp: Dictionary={}
+    var a07_public_models: Dictionary={}
+    if str(order.get("kind",""))=="attack" and _scene!=null:
+        var target_id: String=str(order.get("target_id",""))
+        for unit in _state_snapshot.get("units",[]):
+            if not unit is Dictionary or str(unit.get("role",""))!="fighter":
+                continue
+            var id: String=str(unit.get("id",""))
+            if id.is_empty() or not id in [command_id,target_id]:
+                continue
+            # Both snapshots must expose a real public aircraft. Never
+            # reveal hidden damage, resurrect defeated actors or inspect
+            # unrelated units from a private state snapshot.
+            var public_model:=_scene.find_child("Unidad3D_"+id,false,false) as Node3D
+            if public_model!=null and public_model.has_meta("fighter_art_revision"):
+                a07_pre_hp[id]=int(unit.get("hp",0))
+                a07_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
     if str(order.get("kind","")) in ["move","attack"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter"]) and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
+                var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
+                    0,Terrain.height_at(_cells,item["pos"])+0.43,0)
+                if str(item.get("role",""))=="fighter":
+                    var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
+                    if aircraft==null or not aircraft.has_meta("fighter_art_revision"):
+                        break
+                    # Take the authoritative old cell altitude, not a transient pose.
+                    origin_world=Terrain.world_at(item["pos"])+Vector3(
+                        0,Terrain.height_at(_cells,item["pos"])+2.45,0)
                 visual={
                     "unit_id":command_id,
                     "role":str(item.get("role","")),
                     "kind":str(order.get("kind","")),
                     "before":item.get("pos",Vector2i.ZERO),
-                    "from_world":Terrain.world_at(item["pos"])+Vector3(
-                        0,Terrain.height_at(_cells,item["pos"])+0.43,0),
+                    "from_world":origin_world,
                     "target":order.get("cell",Vector2i.ZERO),
                     "faction":_viewing_side}
                 break
@@ -742,14 +767,19 @@ func _confirm_3d_order() -> void:
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
+    var wrecks: Array[Dictionary]=[]
+    if committed:
+        wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
     _order_quote.clear()
     _refresh_from_board()
+    _adopt_a07_public_wrecks(wrecks)
     if _live_board == null:
         return
     if committed:
         _order_note.text = str(_live_board.get("message"))
         # Playback is AFTER the authoritative engine commit and scene rebuild.
-        # Failed orders and defeated/hidden units never animate.
+        # Failed orders and hidden units never animate; defeated aircraft
+        # are no longer units, only the isolated, short-lived crash effect.
         if not visual.is_empty() and _scene!=null:
             var follow: Dictionary=_current_state()
             for item in follow.get("units",[]):
@@ -764,6 +794,8 @@ func _confirm_3d_order() -> void:
                 var action_name: String = (
                     "G13V70_AccionesBatalla" if str(visual["role"])=="mobile_aa"
                     else "G11V29_AccionesBatalla")
+                if str(visual["role"])=="fighter":
+                    action_name="A07_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]
@@ -772,8 +804,70 @@ func _confirm_3d_order() -> void:
                     actions.call("play",str(visual["unit_id"]),
                         str(visual["kind"]),start_at,target-origin)
                 break
+        if not a07_pre_hp.is_empty() and _scene!=null:
+            var fighter_actions: Node=_scene.get_node_or_null("A07_AccionesBatalla")
+            if fighter_actions!=null:
+                for unit in _current_state().get("units",[]):
+                    if not unit is Dictionary:
+                        continue
+                    var id: String=str(unit.get("id",""))
+                    if not a07_pre_hp.has(id):
+                        continue
+                    var hp: int=int(unit.get("hp",0))
+                    var loss: int=int(a07_pre_hp[id])-hp
+                    if hp>0 and loss>0:
+                        # The controller checks the rebuilt public model.
+                        # A severity threshold controls visual intensity ONLY.
+                        fighter_actions.call("queue_impact",id,loss>=4,0.25)
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."
+
+# Detach the actual old public model only AFTER the engine confirms HP=0.
+# A stale, rejected or non-public actor is never moved or manufactured.
+func _take_a07_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) -> Array[Dictionary]:
+    var wrecks: Array[Dictionary]=[]
+    if _scene==null:
+        return wrecks
+    for unit in _current_state().get("units",[]):
+        if not unit is Dictionary:
+            continue
+        var id: String=str(unit.get("id",""))
+        if not public_models.has(id) or int(pre_hp.get(id,0))<=0 or int(unit.get("hp",0))>0:
+            continue
+        var record: Dictionary=public_models[id]
+        var aircraft: Node3D=record["model"]
+        var cell: Vector2i=record["cell"]
+        if not is_instance_valid(aircraft) or aircraft.get_parent()!=_scene or not _cells.has(cell):
+            continue
+        # A rebuild is synchronous. The old action driver is about to be
+        # freed, but its exact already-public aircraft becomes the FX mesh.
+        var origin: Vector3=Terrain.world_at(cell)+Vector3(0,
+            Terrain.height_at(_cells,cell)+2.45,0)
+        _scene.remove_child(aircraft)
+        wrecks.append({"model":aircraft,"cell":cell,"origin":origin})
+    return wrecks
+
+func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
+    var driver: Node3D=null
+    for record in wrecks:
+        var aircraft: Node3D=record["model"]
+        if not is_instance_valid(aircraft):
+            continue
+        var cell: Vector2i=record["cell"]
+        # The new public snapshot must also show the cell; no crash leaks
+        # information through fog or a failed scene rebuild.
+        if _scene==null or _live_board==null or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+            aircraft.free()
+            continue
+        if driver==null:
+            driver=Terrain.FighterWrecks.new()
+            driver.name="A07_CrashEffects"
+            _scene.add_child(driver)
+        var ground_y: float=Terrain.height_at(_cells,cell)+0.23
+        if not bool(driver.call("adopt",aircraft,record["origin"],ground_y,0.25)):
+            aircraft.free()
+    if driver!=null and int(driver.call("count"))==0:
+        driver.queue_free()
 
 func _refresh_from_board() -> void:
     if _live_board == null:
