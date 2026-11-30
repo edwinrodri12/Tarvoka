@@ -476,8 +476,8 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     var previous: Dictionary = {}
     var occupied_goals: Dictionary = {}
     var candidates: Array = []
+    var supplied = options.get("objective_plan",{})
     if coordinated:
-        var supplied = options.get("objective_plan",{})
         for site in knowledge["economy"]["sites"]:
             var target: Vector2i = site["pos"]
             if int(site["owner"]) == faction or (fog and not explored.has(target)):
@@ -488,8 +488,10 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 var id: String = str(ally["id"])
                 if ally["pos"] == target:
                     occupied_goals[target] = id
-                if supplied is Dictionary and supplied.get(id) == target:
-                    previous[id] = target
+                if supplied is Dictionary and supplied.get(id) is Dictionary:
+                    var record: Dictionary = supplied[id]
+                    if record.get("target") == target and record.get("position") == ally["pos"] and bool(ally.get("moved",false)):
+                        previous[id] = target
     for unit in friends:
         if not Economy.can_capture(unit) or not Turns.can_move(unit,faction):
             continue
@@ -555,7 +557,14 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     order["action"] = "move"
     order["reason"] = "capture_city" if best_kind == "city" else "capture_factory"
     if coordinated:
-        order["objective_plan"] = Director.confirmed(previous,best_id,goal)
+        var retained: Dictionary = Director.confirmed(previous,best_id,goal)
+        var commitments: Dictionary = {}
+        for id in retained:
+            if id == best_id:
+                commitments[id] = {"target":goal,"position":best_cell}
+            else:
+                commitments[id] = supplied[id].duplicate(true)
+        order["objective_plan"] = commitments
         order["objective_target"] = goal
     order["unit_id"] = best_id
     order["destination"] = best_cell
