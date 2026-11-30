@@ -107,7 +107,7 @@ class FighterActions extends Node:
         var candidate:=_public_aircraft(unit_id)
         if candidate==null:
             return false
-        if kind=="move" and from_position.distance_to(candidate.position)<0.005 and candidate!=_model:
+        if kind=="move" and from_position.distance_to(candidate.position)<0.005 and (not active() or candidate!=_model):
             return false
         stop()
         if kind=="move" and from_position.distance_to(candidate.position)<0.005:
@@ -263,9 +263,9 @@ class FighterWrecks extends Node3D:
     # Ownership transfers only on success. Caller frees on rejection.
     func adopt(aircraft: Node3D, origin: Vector3, ground_y: float,
             delay: float=0.25) -> bool:
-        if not is_instance_valid(aircraft) or aircraft.get_parent()!=null or (
+        if not is_instance_valid(aircraft) or aircraft.is_queued_for_deletion() or aircraft.get_parent()!=null or (
                 not aircraft.has_meta("fighter_art_revision") or
-                not origin.is_finite() or not is_finite(ground_y) or
+                not origin.is_finite() or not is_finite(ground_y) or not is_finite(delay) or
                 ground_y>=origin.y or _entries.size()>=MAX_WRECKS):
             return false
         # Never let visual remains impersonate a selectable tactical unit.
@@ -286,13 +286,19 @@ class FighterWrecks extends Node3D:
         return true
 
     func advance(delta: float) -> void:
+        if not is_finite(delta) or delta<0.0:
+            return
         for i in range(_entries.size()-1,-1,-1):
             var entry: Dictionary=_entries[i]
-            var aircraft: Node3D=entry["model"]
-            if not is_instance_valid(aircraft) or aircraft.is_queued_for_deletion():
+            var reference: Variant=entry["model"]
+            if not is_instance_valid(reference):
                 _entries.remove_at(i)
                 continue
-            var elapsed: float=float(entry["elapsed"])+maxf(0.0,delta)
+            var aircraft:=reference as Node3D
+            if aircraft==null or aircraft.is_queued_for_deletion():
+                _entries.remove_at(i)
+                continue
+            var elapsed: float=float(entry["elapsed"])+delta
             entry["elapsed"]=elapsed
             if elapsed<0.0:
                 continue
