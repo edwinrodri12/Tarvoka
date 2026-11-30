@@ -46,8 +46,8 @@ func _run() -> void:
         await process_frame
         quit(1)
         return
-    check(roles.get_item_text(index).contains("A07 V"+Models.FIGHTER_CANDIDATE_REVISION) or
-        (roles.get_item_text(index).contains("A07") and roles.get_item_text(index).contains("V"+Models.FIGHTER_CANDIDATE_REVISION+" EN REVISIÓN")),
+    check(roles.get_item_text(index).contains("A07") and
+        roles.get_item_text(index).contains("V"+Models.FIGHTER_CANDIDATE_REVISION+" EN REVISIÓN"),
         "candidate not labeled final")
     check(studio.call("_studio_role_from_link_key","a07")=="fighter","safe existing Studio deep link")
     check(studio.call("_studio_role_from_link_key","a01")=="uav_recon","A01 deep link preserved")
@@ -208,13 +208,15 @@ func _run() -> void:
     var lower_fill:=studio.get("_fighter_inspection_fill") as DirectionalLight3D
     check(lower_fill==null or not lower_fill.visible,"inspection fill never leaks to A01")
     check(panel==null or not panel.visible,"A07 inspection panel hides for A01")
-    check((studio.call("_fighter_entry_evidence") as Dictionary).is_empty(),"no A07 identity on another unit")
+    var other_evidence: Dictionary=studio.call("_fighter_entry_evidence")
+    check(other_evidence.is_empty(),"no A07 identity on another unit")
+    var recon_instance_id: int=recon.get_instance_id() if is_instance_valid(recon) else 0
     roles.select(index)
     roles.item_selected.emit(index)
     await process_frame
     var selected_again:=studio.get("model_root") as Node3D
     var reentry: Dictionary=studio.call("_fighter_entry_evidence")
-    check(selected_again!=null and selected_again!=recon and reentry.get("edition")==Models.FIGHTER_CANDIDATE_REVISION and
+    check(selected_again!=null and selected_again.get_instance_id()!=recon_instance_id and reentry.get("edition")==Models.FIGHTER_CANDIDATE_REVISION and
         bool(reentry.get("same_selector")) and int(reentry.get("stage",-1))==0,
         "return through the same picker selects current model, never stale A01 or old A07")
     check(studio.get("preview")==preview and studio.get("camera")==camera,"single viewport throughout catalog navigation")
