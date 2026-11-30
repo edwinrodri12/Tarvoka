@@ -2823,6 +2823,9 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
+              'medic_preview_revision': 'V66',
+              'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptV66.gd').read_bytes()).hexdigest(),
+              'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitV66.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
               'engineer_art_revision': revision,
               'engineer_base_edition': 'V17',
@@ -2848,6 +2851,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V66 en el mismo visor">Médico V66</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -2856,7 +2860,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','medico','infantry_medic'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -2927,6 +2931,20 @@ jobs:
               fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,errors},null,2));
               if(errors.length)throw Error(errors.join('\n'));
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
+              await page.close();
+              const medicPage=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
+              const medicErrors=[];
+              medicPage.on('pageerror',e=>medicErrors.push(String(e)));
+              medicPage.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))medicErrors.push(m.text());});
+              await medicPage.goto('http://127.0.0.1:8123/?unidad=medico',{waitUntil:'domcontentloaded',timeout:60000});
+              await medicPage.waitForFunction(()=>window.__tarvokaMedicEntry!==undefined,null,{timeout:180000});
+              const medic=await medicPage.evaluate(()=>window.__tarvokaMedicEntry);
+              const medicalLink=await medicPage.locator('a[href="?unidad=medico"]').count();
+              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==8||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
+                throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({medic,medicErrors,medicalLink}));
+              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v66-shared-webgl.png'});
+              fs.writeFileSync('build/qa/engineer-browser/medic-report.json',JSON.stringify({medic,medicErrors,medicalLink,source_commit:manifest.source_commit},null,2));
+              await medicPage.close();
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS

@@ -19,6 +19,10 @@ const G15EW = preload("res://scripts/ui/G15ElectronicWarfareV1.gd")
 const InfantryFamily = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const InfantryFinishV2 = preload("res://scripts/ui/InfantrySculptFinishV2.gd")
 const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
+# Isolated art-review route. The shipped tactical models remain unchanged.
+const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptV66.gd")
+const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitV66.gd")
+const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v66"
 const InfantryEngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const InfantryEngineerV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const InfantryEngineerV7 = preload("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
@@ -3404,11 +3408,30 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             BastionDamage.prepare(model)
     return model
 
+# Review the native, validated medical V66 mesh in the same shared Studio.
+# Never selected by build(), and never by the tactical map or gameplay.
+static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
+    if role!="infantry_medic":
+        return build(role,faction,true,lod)
+    if lod not in [8,13]:
+        return null
+    var model:=Node3D.new()
+    model.name="Modelo3D_infantry_medic"
+    var paint: Color=faction_paint_color(faction)
+    if not InfantryFamily.build(model,role,paint,lod>=13) or not MedicStudioSculpt.apply(model,paint,lod>=13) or not MedicStudioKit.apply(model,role,paint,lod>=13):
+        model.free()
+        return null
+    model.set_meta(MEDIC_STUDIO_PREVIEW,true)
+    return model
+
 # Single entrypoint for battle/studio visual poses. No gameplay state is changed.
 # Old unit roles keep their existing renderer and pose behavior.
 static func pose_model(role: String, model: Node3D, kind: String,
         progress: float, target_heading: Vector2i = Vector2i(0,-1)) -> bool:
     if InfantryFamily.supports(role) and InfantryFamily.has_model(model):
+        if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
+            var base_kind: String="move" if kind=="run" else kind
+            return InfantryFamily.pose(model,base_kind,progress,target_heading) and MedicStudioSculpt.pose(model,kind,progress)
         var posed: bool=InfantryFamily.pose(model,kind,progress,target_heading)
         if posed and InfantryFinishV2.has_model(model):
             InfantryFinishV2.pose(model,kind,progress)
@@ -3485,6 +3508,9 @@ static func pose_model(role: String, model: Node3D, kind: String,
 static func restore_model_pose(role: String, model: Node3D) -> void:
     if InfantryFamily.supports(role) and InfantryFamily.has_model(model):
         InfantryFamily.restore(model)
+        if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
+            MedicStudioSculpt.restore(model)
+            return
         if InfantryFinishV2.has_model(model):
             InfantryFinishV2.restore(model)
         if role=="infantry_engineer" and InfantryEngineerV6.has_model(model):
