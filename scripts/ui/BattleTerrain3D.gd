@@ -659,6 +659,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var g13_lod8 := 0
     var patrol_visible := 0
     var patrol_lod8 := 0
+    var fighter_visible := 0
+    var fighter_lod8 := 0
     var hidden_enemies := 0
     var player: int = viewer
     for unit in state.get("units",[]):
@@ -681,6 +683,25 @@ static func _make_units(parent: Node3D,state: Dictionary,
             model = Models.build("apc",faction,false,8)
             if model!=null:
                 apc_lod+=1
+        elif role=="fighter":
+            # A07 uses the same native factory as Studio; the eight detailed
+            # slots are bounded, but additional aircraft never become discs.
+            var fighter_faction: int=FactionIdentity.index_for(
+                FactionIdentity.key_for(state,faction))
+            if fighter_faction<0:
+                fighter_faction=faction
+            var fighter_level: int=8 if fighter_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build("fighter",fighter_faction,true,fighter_level)
+            if model!=null:
+                fighter_visible+=1
+                if fighter_level==8:
+                    fighter_lod8+=1
+                model.set_meta("tarvoka_fighter_visual_faction",fighter_faction)
+                model.scale=Vector3.ONE*0.50
+                # Living HP maps to D0-D3 only; dead units were filtered above.
+                var hp_a07: int=int(unit.get("hp",0))
+                var damage_a07: int=0 if hp_a07>=8 else (1 if hp_a07>=5 else (2 if hp_a07>=3 else 3))
+                Models.set_fighter_damage(model,damage_a07)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
@@ -773,6 +794,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
         "g13_visible":g13_visible,"g13_lod8":g13_lod8,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
+        "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "hidden_enemies":hidden_enemies}
 
 static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) -> Node3D:
