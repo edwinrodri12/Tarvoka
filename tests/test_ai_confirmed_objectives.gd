@@ -54,7 +54,7 @@ func _initialize() -> void:
                 {"kind":"city","pos":target+Vector2i.DOWN*2,"owner":-1}]
             assert(Economy.valid(state["economy"],terrain))
             var snapshot: Dictionary = state.duplicate(true)
-            var phantom: Dictionary = {"B":{"target":target,"position":origin}}
+            var phantom: Dictionary = {"B":{"target":target,"position":units[1]["pos"],"phase":0,"side":side}}
             var plain: Dictionary = _capture(state,{},true)
             assert(plain.get("valid",false))
             assert(_capture(state,phantom,true) == plain)
@@ -67,6 +67,15 @@ func _initialize() -> void:
             assert(next.get("valid",false) and next["unit_id"] != id)
             assert(next["objective_target"] != plain["objective_target"])
             assert(next["objective_plan"].size() == 2)
+            assert(plan[id]["phase"] == state["economy"]["turn"] and plan[id]["side"] == side)
+            var stale: Dictionary = plan.duplicate(true)
+            stale[id]["phase"] = -1
+            var replanned: Dictionary = _capture(plain["state"],stale,true)
+            assert(replanned.get("valid",false) and not replanned["objective_plan"].has(id))
+            stale[id]["phase"] = state["economy"]["turn"]
+            stale[id]["side"] = 1-side
+            replanned = _capture(plain["state"],stale,true)
+            assert(replanned.get("valid",false) and not replanned["objective_plan"].has(id))
             assert(state == snapshot)
             assert(AI.step(state,{"confirmed_objectives":false}) == AI.step(state))
     print("PASS confirmed objectives: physical priority, soft reservations, no phantom locks, legal mirrored captures")
