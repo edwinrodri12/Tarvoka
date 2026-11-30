@@ -392,7 +392,21 @@ func _run() -> void:
                     for key in views:
                         camera.position=views[key]
                         camera.look_at(Vector3(0,0.48,0),Vector3.FORWARD if key=="top" else (Vector3.BACK if key=="underside" else Vector3.UP))
-                        await _render(vp,"a07-view-"+str(key))
+                        var inspection: Image=await _render(vp,"a07-view-"+str(key))
+                        if key=="underside":
+                            # Prove the visible paint itself changes native pixels, not just
+                            # that two nodes exist. Hide one at a time at the identical pose.
+                            for side in [-1,1]:
+                                var marking:=rig.get_node_or_null("FaccionFighterVentral%s"%side) as MeshInstance3D
+                                if marking==null:
+                                    check(false,"missing ventral render control")
+                                    continue
+                                marking.hide()
+                                var without: Image=await _render(vp,"a07-underside-without-%s"%side)
+                                marking.show()
+                                var changed: int=_changed_pixels(inspection,without)
+                                print("A07 ventral enamel %s visible sampled pixels: %d"%[side,changed])
+                                check(changed>20,"real underside enamel contributes visible pixels")
                     var old_frame: float=camera.size
                     camera.size=1.65
                     camera.position=Vector3(1.35,-0.05,-4.25)
@@ -513,7 +527,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==39,"24 faction renders, 7 inspection views, 5 damage views and 3 actions")
+        check(captures==41,"24 faction renders, 7 inspection views, 2 enamel controls, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
