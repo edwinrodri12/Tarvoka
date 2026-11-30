@@ -332,3 +332,8 @@ V69 exacto 735079e4: Godot nativo 46377192507, Android 46377192374 y reglas 4637
 ## Médico V71 — óptica conformada al casco
 
 V70 38fe8ac2: CI nativa 46379744642 (455 PNG, 160 configuraciones), Android 46379744588 y reglas 46379744683 exitosos. Capturas comparativas con G05 muestran lente redondeada sobresaliente y separación de la ceja. V71 reutiliza lente y pivote, proyecta marco y lente a la superficie real del casco con geometría cerrada, profundidad controlada y material de daño; mantiene distintivos, ceja, mandíbula, animaciones, LOD8 y demás roles. Añade comprobaciones por vértice y macro frontal (291 PNG familia), evidencia runtime V71 y gate Chromium. Revisión artística y CI exacta pendientes; no sustituir V70 del PR público hasta validar. #864 actualizado a b73f6a2c, snapshot V70 aislado sobre main 740718ce.
+
+
+## Médico V72 — coraza y hombreras esculpidas
+
+V71 bd1623af: native 46383905146 PASS, 160 configuraciones, 291 PNG familia, 456 PNG totales; Android y reglas PASS. La comparación de capturas reales V70/V71/G05 muestra mejor integración de óptica, pero hombreras estrechas y pectoral aún simple. V72 ensancha las hombreras solo de médico LOD13 (0.32032 x 0.31458), añade transición superior y borde escalonado sin nuevas mallas; coraza de nueve anillos con la misma envolvente y material D0-D4, sin tocar distintivos ni rig. Prueba de sólidos, tamaño, alcance, 292 PNG familia, recibo runtime y Chromium. Candidato de integración V71 563779e0 (#882) preserva A07 V3.7 y actualización dinámica; V72 permanece independiente hasta validar. No aprobado visualmente.

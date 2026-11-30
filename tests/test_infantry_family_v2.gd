@@ -1651,6 +1651,20 @@ func _run() -> void:
                                         v71_inner=v71_inner or v71_delta< -0.001
                                         v71_outer=v71_outer or v71_delta>0.001
                                     check(v71_fit and v71_inner and v71_outer,"V71 every real optical vertex fitted to shell")
+                        var v72_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta("tarvoka_medic_armor_v72",0))==(3 if v72_expected else 0),"V72 sculpt only detailed medical role")
+                        var v72_chest: MeshInstance3D=model.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
+                        check(v72_chest!=null and v72_chest.has_meta("tarvoka_v72_original_bounds")==v72_expected,"V72 chest exclusive to hero medic")
+                        if v72_expected and v72_chest!=null:
+                            var v72_before: AABB=v72_chest.get_meta("tarvoka_v72_original_bounds")
+                            var v72_after: AABB=v72_chest.mesh.get_aabb()
+                            check(v72_before.size.is_equal_approx(v72_after.size) and v72_before.get_center().is_equal_approx(v72_after.get_center()) and closed_solid(v72_chest.mesh) and v72_chest.mesh.get_faces().size()==1080 and v72_chest.has_meta(Finish.STAGE_MATS),"V72 closed contoured chest retains original envelope and stages")
+                        for v72_side in [-1,1]:
+                            var v72_shoulder: MeshInstance3D=model.find_child("Hombrera_%d"%v72_side,true,false) as MeshInstance3D
+                            check(v72_shoulder!=null and bool(v72_shoulder.get_meta("tarvoka_v72_shoulder",false))==v72_expected,"V72 shoulder isolated by role and LOD")
+                            if v72_expected and v72_shoulder!=null:
+                                var v72_bounds: AABB=v72_shoulder.mesh.get_aabb()
+                                check(v72_bounds.size.x>=0.319 and v72_bounds.size.x<=0.322 and v72_bounds.size.z>=0.313 and v72_bounds.size.z<=0.316 and v72_shoulder.mesh.get_faces().size()==1440 and closed_solid(v72_shoulder.mesh) and v72_shoulder.has_meta(Finish.STAGE_MATS),"V72 protective shoulder retains ten-ring budget and wider real silhouette")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2161,6 +2175,12 @@ func _run() -> void:
                                 camera.position=v71_center+hero.global_transform.basis*Vector3(0.65,0.05,-2.4)
                                 camera.look_at(v71_center,Vector3.UP)
                                 await save_frame(view,"v71_medic_conformal_optics")
+                            if v69_torso!=null:
+                                var v72_center: Vector3=v69_torso.global_position+Vector3(0,0.05,0)
+                                camera.size=1.48
+                                camera.position=v72_center+hero.global_transform.basis*Vector3(-1.5,0.22,-2.0)
+                                camera.look_at(v72_center,Vector3.UP)
+                                await save_frame(view,"v72_medic_shoulders_chest")
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2232,7 +2252,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==291,"291 real 3D comparison / tactical frames")
+    check(rendered==292,"292 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2254,5 +2274,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 291 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 292 true PNG")
         quit(0)
