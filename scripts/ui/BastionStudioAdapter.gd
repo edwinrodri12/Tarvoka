@@ -497,6 +497,7 @@ func _engineer_web_entry_report() -> void:
         evidence["belt_samples_v61"]=belt_samples
         evidence["matte_v62"]=matte
         evidence["family_art_revision"]="V62" if glove_fit and equipment_count==7 and belt_samples>16 and matte else str(evidence["edition"])
+    evidence.merge(_medic_revision_evidence())
     JavaScriptBridge.eval("window.__tarvokaInfantryEntry="+JSON.stringify(evidence),true)
     if _role=="infantry_engineer":
         # Keep the legacy sculpture edition for existing consumers; certify the
@@ -507,6 +508,44 @@ func _engineer_web_entry_report() -> void:
         evidence["engineer_compact_arms"]=compact_arms
         evidence["engineer_art_revision"]="V19" if compact_arms and compact_hands else ("V18" if compact_hands else str(evidence["edition"]))
         JavaScriptBridge.eval("window.__tarvokaEngineerEntry="+JSON.stringify(evidence),true)
+
+func _medic_revision_evidence() -> Dictionary:
+    var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
+        "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0}
+    if _role!="infantry_medic" or not is_instance_valid(model_root):
+        return result
+    var groups: Array[Dictionary]=[
+        {"key":"medic_case_parts","meta":"tarvoka_medic_case_finish_v64","names":["V64_MedicalCaseSeam_-1","V64_MedicalCaseSeam_1","V64_MedicalRollBand_-1","V64_MedicalRollBand_1"],"revision":"V64"},
+        {"key":"medic_service_parts","meta":"tarvoka_medic_service_finish_v65","names":["V6_MedicalBandage","V65_MedicalPouchClosure"],"revision":"V65"},
+        {"key":"medic_waist_parts","meta":"tarvoka_medic_waist_pouch_v66","names":["V66_MedicHipFlap","V66_MedicHipLatch"],"revision":"V66"},
+        {"key":"medic_helmet_parts","meta":"tarvoka_medic_helmet_identity_v67","names":["V67_MedicHelmetPlus_-1","V67_MedicHelmetPlus_1"],"revision":"V67"}]
+    var complete: bool=true
+    for group in groups:
+        var names: Array=group["names"]
+        var count: int=0
+        if int(model_root.get_meta(str(group["meta"]),0))==names.size():
+            for label in names:
+                var part: MeshInstance3D=model_root.find_child(str(label),true,false) as MeshInstance3D
+                if part==null or not part.mesh is ArrayMesh:
+                    continue
+                var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+                if mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a>=0.999:
+                    count+=1
+        result[str(group["key"])]=count
+        complete=complete and count==names.size()
+        if complete:
+            result["medic_art_revision"]=str(group["revision"])
+    # V68 preserves the two V67 nodes but certifies their new tessellation.
+    if str(result["medic_art_revision"])=="V67" and int(model_root.get_meta("tarvoka_medic_helmet_surface_v68",0))==2:
+        var curved: int=0
+        for side in [-1,1]:
+            var part: MeshInstance3D=model_root.find_child("V67_MedicHelmetPlus_%d"%side,true,false) as MeshInstance3D
+            if part!=null and part.mesh is ArrayMesh and part.mesh.get_faces().size()==1440 and int(part.get_meta("tarvoka_v68_samples",0))>90:
+                curved+=1
+        result["medic_curved_helmet_parts"]=curved
+        if curved==2:
+            result["medic_art_revision"]="V68"
+    return result
 
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
