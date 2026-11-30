@@ -37,6 +37,8 @@ const EXPECTED := {
         "g11_battle_move","g11_battle_attack","g11_battle_close","stop"],
     "aa_mobile":["move","g13_scan","g13_aim_legacy","g13_aim_air",
         "g13_aim_ground","g13_attack_air","g13_attack_ground","stop"],
+    "fighter":["fighter_move","fighter_attack","fighter_hit","fighter_lod8","fighter_lod13",
+        "damage_0","damage_1","damage_2","damage_3","damage_4","stop"],
     "attack_heli":["move","hover","attack","fire_missiles",
         "hit_bullet","heli_bullet_slow","hit_explosive","heli_missile_slow",
         "damage_0","damage_1","damage_2","damage_3","damage_4",
@@ -155,6 +157,21 @@ func _run() -> void:
                 _check(str(model.get_meta("tarvoka_g13_v1_pose",""))=="attack_ground",
                     "G13 animated ground firing works")
                 studio.call("_studio_run_animation","stop")
+            "fighter":
+                _check(model.get_meta("fighter_art_revision","")=="V3 candidate",
+                    "A07 native sculpt is active")
+                studio.call("_studio_run_animation","fighter_move")
+                _check(studio.get("_fighter_preview_tween")!=null,
+                    "A07 flight has real timed playback")
+                studio.call("_studio_run_animation","damage_4")
+                _check(int(model.get_meta("fighter_damage_stage",-1))==4,
+                    "A07 destruction uses actual damage state")
+                studio.call("_studio_run_animation","stop")
+                _check(int(model.get_meta("fighter_damage_stage",-1))==4,
+                    "A07 stop preserves destruction")
+                studio.call("_studio_run_animation","damage_0")
+                _check(int(model.get_meta("fighter_damage_stage",-1))==0,
+                    "A07 restores original airframe")
             "attack_heli":
                 studio.call("_studio_run_animation","hover")
                 _check(str(studio.get("_heli_animation"))=="hover",
@@ -177,7 +194,7 @@ func _run() -> void:
                     "HAT-29 destruction plays including rotor fragments, slowed")
                 studio.call("_studio_run_animation","stop")
                 studio.call("_studio_run_animation","damage_0")
-    for role in ["fighter","destroyer"]:
+    for role in ["destroyer"]:
         _check((studio.call("_studio_animation_specs",role) as Array).is_empty(),
             "%s honestly reports no dedicated animation rig" % role)
     # Single real studio, also keeps full HQ/building catalogue intact.
