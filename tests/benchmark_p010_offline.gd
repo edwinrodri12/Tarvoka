@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Board = preload("res://scripts/ui/TouchBoard.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
 const AI = preload("res://scripts/core/BasicAI.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Save = preload("res://scripts/core/SaveCodec.gd")
@@ -45,15 +45,23 @@ func _sample(seed_state: Dictionary) -> Dictionary:
         "max_step_us":times.back() if not times.is_empty() else 0,
         "save_bytes":saved.to_utf8_buffer().size(),"state_sha256":saved.sha256_text()}
 
+# Same seeded modern match as TouchBoard.new_game, without loading UI scripts.
+# Verified against the real board by the phase adapter regression suite.
+static func build_fixture(dimensions: Vector2i, fog: bool) -> Dictionary:
+    var units: Array = Roles.modern_armies(true)
+    if dimensions != Vector2i(10,8):
+        for unit in units:
+            var old: Vector2i = unit["pos"]
+            unit["pos"] = Vector2i(Scenarios.scale_x(old.x,dimensions),Scenarios.scale_y(old.y,dimensions))
+    var state: Dictionary = Session.start(units,Scenarios.seeded_terrain(14321,dimensions),1,fog,true,true,true,true,"clear",false)
+    state["map_seed"] = 14321
+    return state
+
 func _run() -> void:
-    var board = Board.new()
-    board.ai_enabled = false
-    board.autosave_enabled = false
-    root.add_child(board)
     for dimensions in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
         for fog in [false,true]:
-            board.new_game(Scenarios.RANDOM_SCENARIO_ID,true,fog,true,true,true,true,1,14321,dimensions)
-            var original: Dictionary = board.state.duplicate(true)
+            var original: Dictionary = build_fixture(dimensions,fog)
+            var frozen: Dictionary = original.duplicate(true)
             var reference: Dictionary = {}
             for repetition in range(3):
                 var sample: Dictionary = _sample(original)
@@ -61,7 +69,7 @@ func _run() -> void:
                     reference = sample["state"]
                 else:
                     assert(sample["state"] == reference)
-                assert(board.state == original)
+                assert(original == frozen)
                 sample.erase("state")
                 sample["map"] = "%dx%d" % [dimensions.x,dimensions.y]
                 sample["fog"] = fog
@@ -69,7 +77,5 @@ func _run() -> void:
                 sample["repetition"] = repetition + 1
                 sample["static_memory_bytes"] = Performance.get_monitor(Performance.MEMORY_STATIC)
                 print("P010_METRIC " + JSON.stringify(sample))
-    board.queue_free()
-    await process_frame
     print("PASS P0-10 offline deterministic AI benchmark: 18 samples")
     quit(0)
