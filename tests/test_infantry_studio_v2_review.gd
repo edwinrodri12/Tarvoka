@@ -60,6 +60,12 @@ func _run() -> void:
         str(studio.call("_studio_role_from_link_key","a01"))=="uav_recon" and
         str(studio.call("_studio_role_from_link_key","unknown"))=="apc",
         "existing safe public review routes and fallback preserved")
+    for key in {"guardia":"line","fs24":"infantry_commando","francotirador":"infantry_sniper",
+            "logistico":"infantry_logistic","medico":"infantry_medic"}:
+        must(str(studio.call("_studio_role_from_link_key",key))==
+            {"guardia":"line","fs24":"infantry_commando","francotirador":"infantry_sniper",
+            "logistico":"infantry_logistic","medico":"infantry_medic"}[key],
+            "direct infantry link selects exact role "+key)
     var entry_role: String=str(studio.call("_studio_role_from_link_key","ingeniero"))
     studio.call("_display_role",entry_role)
     await process_frame
@@ -108,6 +114,69 @@ func _run() -> void:
             role+" restores real improved V2 sculpt")
         must(v2!=null and v2.get_parent()==original_preview,
             role+" V2 comparison remains in same 3D viewport")
+        if role!="infantry_engineer":
+            var v40_expected: bool=role in ["infantry_sniper","infantry_medic"]
+            var expected_edition: String="V47"
+            must(int(v2.get_meta("tarvoka_infantry_nape_fit_v47",0))==1,
+                role+" real fitted rear helmet shield V47")
+            must(int(v2.get_meta("tarvoka_infantry_helmet_front_v46",0))==2,
+                role+" real front helmet reliefs V46")
+            must(int(v2.get_meta("tarvoka_infantry_helmet_attachments_v45",0))==6,
+                role+" real fitted helmet attachments V45")
+            must(bool(v2.get_meta("tarvoka_infantry_medical_front_v44",false))==(role=="infantry_medic"),
+                role+" exact V44 upper medical identity scope")
+            must(str(v2.get_meta("tarvoka_infantry_sole_helmet_surface_v43",""))==role,
+                role+" dedicated V43 outsole and helmet maps")
+            must(int(v2.get_meta("tarvoka_infantry_medical_marks_v42",0))==(4 if role=="infantry_medic" else 0),
+                role+" exact V42 medical relief scope")
+            must((str(v2.get_meta("tarvoka_infantry_specialty_signature_v40",""))==role)==v40_expected,
+                role+" exact V40 signature scope in shared viewport")
+            must(str(v2.get_meta("tarvoka_infantry_material_hierarchy_v38",""))==role,
+                role+" actual V38 role-specific PBR materials in shared viewport")
+            must(str(v2.get_meta("tarvoka_infantry_shoulder_layers_v36",""))==role and
+                str(v2.get_meta("tarvoka_infantry_elbow_contour_v37",""))==role and
+                int(v2.get_meta("tarvoka_infantry_joint_mesh_count_v37",0))==4,
+                role+" actual V36/V37 joint sculpt in shared viewport")
+            must(str(v2.get_meta("tarvoka_infantry_fitted_badges_v34",""))==role and
+                int(v2.get_meta("tarvoka_infantry_fitted_badge_count_v34",0))==4 and
+                str(v2.get_meta("tarvoka_infantry_collar_finish_v35",""))==role,
+                role+" actual fitted badges and neck seal in shared viewport")
+            must(str(v2.get_meta("tarvoka_infantry_boot_finish_v32",""))==role and
+                int(v2.get_meta("tarvoka_infantry_boot_detail_count_v32",0))==4,
+                role+" actual V32 boot armor in shared viewport")
+            must(str(v2.get_meta("tarvoka_infantry_textile_finish_v29",""))==role and
+                str(v2.get_meta("tarvoka_infantry_equipment_finish_v30",""))==role and
+                int(v2.get_meta("tarvoka_infantry_equipment_count_v30",0))==7,
+                role+" V29 textile and V30 equipment in shared viewport")
+            must(str(v2.get_meta("tarvoka_infantry_anatomical_contours_v27",""))==role and
+                int(v2.get_meta("tarvoka_infantry_anatomical_count_v27",0))==8 and
+                str(v2.get_meta("tarvoka_infantry_helmet_profile_v28",""))==role,
+                role+" actual V27 limbs and V28 helmet in shared viewport")
+            must(str(v2.get_meta("tarvoka_infantry_faction_armor_v26",""))==role and
+                int(v2.get_meta("tarvoka_infantry_faction_armor_count_v26",0))==10,
+                role+" actual V26 faction livery in shared viewport")
+            must(str(v2.get_meta("tarvoka_infantry_validation_v24",""))==role and
+                str(v2.get_meta("tarvoka_infantry_role_surfaces_v19",""))==role and
+                str(v2.get_meta("tarvoka_infantry_role_motion_v21",""))==role and
+                str(v2.get_meta("tarvoka_infantry_impact_fx_v22",""))==role,
+                role+" V24 native identity evidence")
+            if Specialist.supports(role):
+                must(str(v2.get_meta(Specialist.KIT_V20,""))==role,
+                    role+" V20 actual specialist accessories")
+            must(str(studio.call("_infantry_review_edition"))==expected_edition and
+                str(v2.get_meta("tarvoka_infantry_integrated_face_v8",""))==role and
+                bool(v2.get_meta("tarvoka_infantry_material_finish_v7",false)),
+                role+" real new version correctly identified by studio")
+            var specs: Array=studio.call("_studio_animation_specs",role)
+            must(specs.any(func(spec: Dictionary)->bool: return str(spec.get("action",""))=="run"),
+                role+" real run preview control exposed")
+            studio.call("_infantry_pose_tick",0.5,"run")
+            var knee: Node3D=v2.find_child("V11_RodillaRig_1",true,false) as Node3D
+            var other: Node3D=v2.find_child("V11_RodillaRig_-1",true,false) as Node3D
+            must(knee!=null and other!=null and
+                maxf(absf(knee.rotation_degrees.x),absf(other.rotation_degrees.x))>33.0,
+                role+" run preview drives the actual native knee rig")
+            Models.restore_model_pose(role,v2)
         # Switch between genuine dense 3D hero and smaller tactical LOD8
         # without changing the original Godot SubViewport or controls.
         studio.call("_infantry_review_lod",8)

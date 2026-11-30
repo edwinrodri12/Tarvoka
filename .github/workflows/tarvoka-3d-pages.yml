@@ -2,7 +2,7 @@ name: Publish TARVOKA native 3D art studio
 
 on:
   push:
-    branches: [main, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
+    branches: [main, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125, art/infantry-integration-v25-20261126, art/infantry-premium-v26-20261126, art/infantry-anatomy-v27-28-20261126, art/infantry-uniform-v29-30-20261126, art/infantry-boots-v32-20261126, art/infantry-integration-v33-20261126, art/infantry-fit-v34-35-20261126, art/infantry-joints-v36-37-20261126, art/infantry-material-v38-20261126, art/infantry-review-v39-20261127, art/infantry-specialty-v40-41-20261128, art/infantry-medical-v42-20261128, art/infantry-surface-v43-20261128, art/infantry-medical-v44-20261128, art/infantry-helmet-v45-20261128, art/infantry-helmet-front-v46-20261128, art/infantry-nape-v47-20261128, art/infantry-integration-v48-20261128]
     paths:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
@@ -110,6 +110,8 @@ on:
       - "scripts/ui/InfantryEngineerOuterArmorV17.gd"
       - "tests/test_infantry_family_v2.gd"
       - "scripts/ui/InfantrySculptFinishV2.gd"
+      - "scripts/ui/GuardiaBattleActionsV16.gd"
+      - "scripts/ui/InfantryVariantsV4.gd"
       - "tests/test_bastion_v16_joint_finish.gd"
       - "tests/test_bastion_v17_contours.gd"
       - "tests/test_bastion_v17_360_capture.gd"
@@ -250,6 +252,10 @@ on:
       - "scripts/ui/CampDefenseFinishV2.gd"
       - "scripts/ui/CampMedicalFinishV2.gd"
       - "scripts/ui/CampMedicalSculptV3.gd"
+      - "scripts/ui/InfantrySculptFinishV2.gd"
+      - "scripts/ui/GuardiaBattleActionsV16.gd"
+      - "scripts/ui/InfantryVariantsV4.gd"
+      - "tests/test_infantry_family_v2.gd"
       # Independently validate the Engineer's original shared Godot Studio.
       - "scripts/ui/BastionStudioAdapter.gd"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
@@ -303,7 +309,7 @@ concurrency:
   # deployment, and the city preview's workflow_run follows native success.
   # Preserve the dedicated city V16 publish slot and ignored-check isolation.
   group: >-
-    ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
+    ${{ (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-integration-v48-20261128') && 'tarvoka-infantry-v48-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-nape-v47-20261128') && 'tarvoka-infantry-v47-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-helmet-front-v46-20261128') && 'tarvoka-infantry-v46-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-helmet-v45-20261128') && 'tarvoka-infantry-v45-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-medical-v44-20261128') && 'tarvoka-infantry-v44-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-surface-v43-20261128') && 'tarvoka-infantry-v43-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-medical-v42-20261128') && 'tarvoka-infantry-v42-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-specialty-v40-41-20261128') && 'tarvoka-infantry-v41-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-review-v39-20261127') && 'tarvoka-infantry-v39-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-material-v38-20261126') && 'tarvoka-infantry-v38-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-joints-v36-37-20261126') && 'tarvoka-infantry-v37-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-fit-v34-35-20261126') && 'tarvoka-infantry-v35-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-integration-v33-20261126') && 'tarvoka-infantry-v33-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-boots-v32-20261126') && 'tarvoka-infantry-v32-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-uniform-v29-30-20261126') && 'tarvoka-infantry-v30-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-anatomy-v27-28-20261126') && 'tarvoka-infantry-v28-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-premium-v26-20261126') && 'tarvoka-infantry-v26-preview' || (github.event_name == 'push' && github.ref == 'refs/heads/art/infantry-integration-v25-20261126') && 'tarvoka-infantry-v25-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
   cancel-in-progress: false
 
 jobs:
@@ -323,7 +329,7 @@ jobs:
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125' || github.ref == 'refs/heads/art/infantry-integration-v25-20261126' || github.ref == 'refs/heads/art/infantry-premium-v26-20261126' || github.ref == 'refs/heads/art/infantry-anatomy-v27-28-20261126' || github.ref == 'refs/heads/art/infantry-uniform-v29-30-20261126' || github.ref == 'refs/heads/art/infantry-boots-v32-20261126' || github.ref == 'refs/heads/art/infantry-integration-v33-20261126' || github.ref == 'refs/heads/art/infantry-fit-v34-35-20261126' || github.ref == 'refs/heads/art/infantry-joints-v36-37-20261126' || github.ref == 'refs/heads/art/infantry-material-v38-20261126' || github.ref == 'refs/heads/art/infantry-review-v39-20261127' || github.ref == 'refs/heads/art/infantry-specialty-v40-41-20261128' || github.ref == 'refs/heads/art/infantry-medical-v42-20261128' || github.ref == 'refs/heads/art/infantry-surface-v43-20261128' || github.ref == 'refs/heads/art/infantry-medical-v44-20261128' || github.ref == 'refs/heads/art/infantry-helmet-v45-20261128' || github.ref == 'refs/heads/art/infantry-helmet-front-v46-20261128' || github.ref == 'refs/heads/art/infantry-nape-v47-20261128' || github.ref == 'refs/heads/art/infantry-integration-v48-20261128') && github.sha || 'main' }}
           path: hq-android-v15
           persist-credentials: false
       - name: Include V15 source PNGs in the HQ 3D showroom before import
@@ -347,6 +353,20 @@ jobs:
             if [ ! -s "hq-android-v15/scripts/ui/${item}" ]; then echo "::error::Missing combined Studio file: ${item}"; exit 1; fi
             cp "hq-android-v15/scripts/ui/${item}" "scripts/ui/${item}"
           done
+          # Guardia V16 is a new preload of the current battle renderer.
+          # Older Studio snapshots do not require it; current snapshots must
+          # use the matching source file, never a dummy or a stale old branch.
+          if grep -Fq 'res://scripts/ui/GuardiaBattleActionsV16.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s hq-android-v15/scripts/ui/GuardiaBattleActionsV16.gd
+            cp hq-android-v15/scripts/ui/GuardiaBattleActionsV16.gd scripts/ui/GuardiaBattleActionsV16.gd
+            cmp -s hq-android-v15/scripts/ui/GuardiaBattleActionsV16.gd scripts/ui/GuardiaBattleActionsV16.gd
+            # This driver imports only these three matching native modules.
+            for guardia_dep in UnitModels3D.gd InfantryFamilyV1.gd InfantrySculptFinishV2.gd; do
+              test -s "scripts/ui/$guardia_dep"
+              cmp -s "hq-android-v15/scripts/ui/$guardia_dep" "scripts/ui/$guardia_dep"
+            done
+            echo "Guardia native battle dependency closure verified before Godot import"
+          fi
           # The pinned HQ 3D release scene predates the Workshop battle
           # integration. Its Studio adapter now preloads these two real
           # mainline battle/LOD scripts. Ship them from the SAME tested main
@@ -1835,7 +1855,20 @@ jobs:
             echo '::error::A02 shared Studio selector or actions failed' >&2; exit 1
           fi
           grep -F 'PASS A02 V31 SHARED STUDIO:' /tmp/a02-studio.log
-          test "$(find build/qa/a02-shared-studio -name '*.png' -size +2k | wc -l)" -eq 5
+          # Explicit expected files and diagnostics: keep the exact five
+          # screenshot requirement; never silently accept missing evidence.
+          a02_count="$(find build/qa/a02-shared-studio -name '*.png' -size +2k | wc -l)"
+          echo "A02 shared Studio valid PNG count: $a02_count"
+          find build/qa/a02-shared-studio -name '*.png' -printf '%f %s bytes\n'
+          if [ "$a02_count" -ne 5 ]; then
+            echo "::error::Expected exactly five A02 screenshots over 2 KiB; found $a02_count" >&2
+            exit 1
+          fi
+          for a02_frame in d0 d4 return top bottom; do
+            if [ ! -s "build/qa/a02-shared-studio/a02-v16-studio-$a02_frame.png" ]; then
+              echo "::error::Missing A02 shared Studio frame $a02_frame" >&2; exit 1
+            fi
+          done
           # Web export must not publish a blank civilian-city selection.
           xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
             /tmp/Godot_v4.3-stable_linux.x86_64 \
@@ -2781,7 +2814,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Verify and expose exact Engineer V17 web build identity
+      - name: Verify and expose exact Engineer web build identity
         id: studio_identity
         shell: bash
         run: |
@@ -2800,8 +2833,22 @@ jobs:
           root = Path('build/web')
           source = Path('scripts/ui/InfantryEngineerOuterArmorV17.gd')
           commit = os.environ['STUDIO_SOURCE_SHA']
+          rig = Path('scripts/ui/InfantryEngineerFinishV9.gd')
+          sculpt_text = source.read_text(encoding='utf-8')
+          rig_text = rig.read_text(encoding='utf-8')
+          adapter_text = Path('scripts/ui/BastionStudioAdapter.gd').read_text(encoding='utf-8')
+          v19 = ('model.set_meta(V9Hands.COMPACT_ARMS,true)' in sculpt_text and
+                 'tarvoka_engineer_compact_arms_v19' in rig_text)
+          v18 = ('model.set_meta(V9Hands.COMPACT_HANDS,true)' in sculpt_text and
+                 'tarvoka_engineer_compact_hands_v18' in rig_text)
+          revision = 'V19' if v19 else ('V18' if v18 else 'V17')
+          if revision != 'V17':
+              assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'engineer': 'G05 V17',
+              'engineer': 'G05 ' + revision,
+              'engineer_art_revision': revision,
+              'engineer_base_edition': 'V17',
+              'engineer_rig_sha256': hashlib.sha256(rig.read_bytes()).hexdigest(),
               'a02': 'V31 EN REVISION',
               'a02_source_sha256': hashlib.sha256(Path('scripts/ui/A02FpvArtV1.gd').read_bytes()).hexdigest(),
               'source_commit': commit,
@@ -2819,18 +2866,21 @@ jobs:
               'style="position:fixed;right:8px;bottom:8px;z-index:950;'
               'padding:4px 7px;background:#14202acc;color:#ffe3a5;'
               'font:600 11px system-ui,Arial,sans-serif">'
-              'Estudio · G05 V17 incluido · ' + html.escape(commit[:12])
+              'Estudio · ' + html.escape(info['engineer']) + ' incluido · ' + html.escape(commit[:12])
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
-          # On A02 and destroyer inspection URLs the floating navigation obscures
+          # On direct model inspection URLs the floating navigation obscures
           # the native model, especially on landscape phones. Preserve every
           # destination in a collapsed native HTML details menu, only here.
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer'].includes(alias)) return;
+            const inspectionAliases = ['a02','fpv','destroyer','g05','ingeniero','infantry_engineer',
+              'guardia','line','fs24','fs-24','comando','infantry_commando','francotirador',
+              'infantry_sniper','logistico','infantry_logistic','medico','infantry_medic'];
+            if (!inspectionAliases.includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -2860,10 +2910,10 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('source_commit=' + commit + '\n')
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
-          print('Verified Engineer V17 export source:', commit)
+          print('Verified Engineer export source:', info['engineer'], commit)
           PY
 
-      - name: Capture real Engineer V17 WebGL canvas in Chromium
+      - name: Capture real Engineer WebGL canvas in Chromium
         shell: bash
         run: |
           set -euo pipefail
@@ -2887,16 +2937,74 @@ jobs:
               await page.goto('http://127.0.0.1:8123/?unidad=ingeniero',{waitUntil:'domcontentloaded',timeout:60000});
               await page.waitForFunction(()=>window.__tarvokaEngineerEntry!==undefined,null,{timeout:180000});
               const info=await page.evaluate(()=>window.__tarvokaEngineerEntry);
+              const checkNavigation=async(p)=>{
+                const menu=p.locator('#tarvoka-a02-compact-nav');
+                if(await menu.count()!==1)throw Error('Missing compact inspection navigation');
+                if(await menu.evaluate(e=>e.open))throw Error('Inspection menu must start collapsed');
+                const links=await p.evaluate(()=>{
+                  const all=[...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
+                  return {total:all.length,inside:all.filter(e=>e.closest('#tarvoka-a02-compact-nav')).length};
+                });
+                if(!links.total||links.total!==links.inside)throw Error('Floating inspection links not fully consolidated');
+                await menu.locator('summary').click();
+                if(!await menu.evaluate(e=>e.open))throw Error('Inspection navigation cannot be opened');
+                await menu.locator('summary').click();
+                if(await menu.evaluate(e=>e.open))throw Error('Inspection navigation cannot be closed');
+                return links;
+              };
+              const navigation=await checkNavigation(page);
               console.log('G05 actual browser model',JSON.stringify(info));
-              if(info.role!=='infantry_engineer'||info.edition!=='V17'||info.visible_meshes<20)
+              if(!Number.isFinite(info.entry_yaw)||Math.abs(info.entry_yaw-145)>0.05)
+                throw Error('G05 direct entry did not use native front three-quarter view');
+              const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+              const expected=manifest.engineer_art_revision;
+              if(info.role!=='infantry_engineer'||info.edition!==manifest.engineer_base_edition||info.visible_meshes<20)
                 throw Error('Actual WebGL entry does not load current G05');
+              if(expected!=='V17'&&(info.engineer_art_revision!==expected||!info.engineer_compact_hands||(expected==='V19'&&!info.engineer_compact_arms)))
+                throw Error('Actual WebGL G05 does not apply the expected anatomy: '+JSON.stringify({expected,info}));
               await page.waitForTimeout(1500);
               const png=await page.screenshot({path:'build/qa/engineer-browser/g05-v17-real-webgl.png'});
               const image=PNG.sync.read(png);
               if(image.width!==1280||image.height!==720)throw Error('Bad screenshot dimensions');
-              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,errors},null,2));
+              await page.setViewportSize({width:844,height:390});
+              await page.waitForTimeout(800);
+              const mobileNavigation=await checkNavigation(page);
+              await page.screenshot({path:'build/qa/engineer-browser/g05-v19-landscape-844x390.png'});
+              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,navigation,mobileNavigation,errors},null,2));
               if(errors.length)throw Error(errors.join('\n'));
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
+              // The five current infantry links must select genuine native
+              // models in this exact exported WebGL package, not another viewer.
+              if(fs.readFileSync('scripts/ui/BastionStudioAdapter.gd','utf8').includes('window.__tarvokaInfantryEntry=')){
+                const entries=[['guardia','line'],['fs24','infantry_commando'],
+                  ['francotirador','infantry_sniper'],['logistico','infantry_logistic'],
+                  ['medico','infantry_medic']];
+                const family=[];
+                await page.close();
+                for(const [key,role] of entries){
+                  const p=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
+                  const faults=[];
+                  p.on('pageerror',e=>faults.push(String(e)));
+                  p.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))faults.push(m.text());});
+                  try{
+                    await p.goto('http://127.0.0.1:8123/?unidad='+key,{waitUntil:'domcontentloaded',timeout:60000});
+                    await p.waitForFunction(()=>window.__tarvokaInfantryEntry!==undefined,null,{timeout:180000});
+                    const model=await p.evaluate(()=>window.__tarvokaInfantryEntry);
+                    const navigation=await checkNavigation(p);
+                    await p.waitForTimeout(1000);
+                    await p.screenshot({path:'build/qa/engineer-browser/infantry-'+key+'-real-webgl.png'});
+                    family.push({key,model,navigation,faults});
+                    fs.writeFileSync('build/qa/engineer-browser/infantry-report.json',JSON.stringify(family,null,2));
+                    const specialV40=['infantry_sniper','infantry_medic'].includes(role);
+                    if(model.family_art_revision!=='V62'||!model.glove_fit_v53||model.equipment_count_v59!==7||model.belt_samples_v61<=16||!model.matte_v62||!Number.isFinite(model.entry_yaw)||Math.abs(model.entry_yaw-145)>0.05)
+                      throw Error('Missing latest hero art or native three-quarter view: '+JSON.stringify({key,model}));
+                    if(model.role!==role||model.edition!=='V47'||model.nape_v47!==1||model.helmet_front_v46!==2||model.helmet_fit_v45!==6||model.medical_front_v44!==(role==='infantry_medic')||!model.surface_v43||model.medical_marks_v42!==(role==='infantry_medic'?4:0)||model.signature_v40!==specialV40||!model.material_v38||!model.shoulder_v36||!model.elbow_v37||model.joint_count_v37!==4||!model.badges_v34||model.badge_count_v34!==4||!model.collar_v35||!model.boots_v32||model.boot_count_v32!==4||!model.textile_v29||!model.equipment_v30||model.equipment_count_v30!==7||!model.anatomy_v27||model.anatomy_count_v27!==8||!model.helmet_v28||!model.faction_armor_v26||model.faction_armor_count_v26!==10||!model.motion_v12||!model.contacts_v13||!model.relief_v14||!model.fit_v15||!model.premium_v16||model.premium_meshes_v16!==7||!model.kit_v17||model.kit_meshes_v17!==3||!model.optics_v18||!model.surfaces_v19||!model.motion_v21||!model.effects_v22||!model.validation_v24||!model.native_viewport||
+                        (role!=='line'&&(!model.accessories_v20||model.accessory_count_v20!==({infantry_commando:2,infantry_sniper:2,infantry_logistic:3,infantry_medic:4}[role])))||
+                        model.visible_meshes<20||model.transparent_meshes.length||faults.length)
+                      throw Error('Wrong or non-opaque native infantry entry: '+JSON.stringify({key,model,faults}));
+                  }finally{await p.close();}
+                }
+              }
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS

@@ -10,8 +10,71 @@ const EngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const Roster = preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const OUT := "res://build/qa/infantry-v2"
+const EngineerSmooth=preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
+const EngineerHands=preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
+const EngineerArmor=preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 var failed: int = 0
 var rendered: int = 0
+var family_receipts: Dictionary={}
+
+# Read the actual rest-pose model before it enters the viewport. Account
+# for hidden ancestors: Node3D.is_visible_in_tree() cannot be used yet.
+func receipt_visible(part: Node3D,model: Node3D)->bool:
+    var cursor: Node=part
+    while cursor!=null:
+        if cursor is Node3D and not (cursor as Node3D).visible:
+            return false
+        if cursor==model:
+            return true
+        cursor=cursor.get_parent()
+    return false
+
+func family_receipt(model: Node3D,role: String,faction: int,lod: int,build_us: int)->Dictionary:
+    var visible_meshes: int=0
+    var triangles: int=0
+    var surfaces: int=0
+    var materials: Dictionary={}
+    var textures: Dictionary={}
+    var texture_bytes: int=0
+    var geometry_parts: Array[Dictionary]=[]
+    var small_hardware: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or not receipt_visible(part,model):
+            continue
+        visible_meshes+=1
+        var part_triangles: int=int(part.mesh.get_faces().size()/3)
+        triangles+=part_triangles
+        geometry_parts.append({"name":str(part.name),"triangles":part_triangles,
+            "type":part.mesh.get_class()})
+        if part.has_meta(EngineerSmooth.SMALL_HARDWARE_LOD) and part.mesh is SphereMesh:
+            var sphere: SphereMesh=part.mesh as SphereMesh
+            if sphere.radial_segments==10 and sphere.rings==6:
+                small_hardware+=1
+        surfaces+=part.mesh.get_surface_count()
+        for surface in range(part.mesh.get_surface_count()):
+            var mat: Material=part.get_active_material(surface)
+            if mat==null:
+                continue
+            materials[mat.get_instance_id()]=true
+            if mat is StandardMaterial3D:
+                var pbr: StandardMaterial3D=mat as StandardMaterial3D
+                for tex in [pbr.albedo_texture,pbr.normal_texture]:
+                    if tex==null or textures.has(tex.get_instance_id()):
+                        continue
+                    textures[tex.get_instance_id()]=true
+                    var image: Image=tex.get_image()
+                    if image!=null and not image.is_empty():
+                        texture_bytes+=image.get_data().size()
+    geometry_parts.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return int(a["triangles"])>int(b["triangles"]))
+    return {"role":role,"faction":faction,"lod":lod,"visible_meshes":visible_meshes,
+        "largest_visible_parts":geometry_parts.slice(0,12),"small_hardware_lod_count":small_hardware,
+        "visible_triangles":triangles,"visible_surfaces":surfaces,
+        "active_material_resources":materials.size(),"active_albedo_normal_textures":textures.size(),
+        "decoded_texture_bytes":texture_bytes,"build_us":build_us}
+
+func receipt_key(role: String,faction: int,lod: int)->String:
+    return "%s:%d:%d"%[role,faction,lod]
 
 func check(ok: bool, reason: String) -> void:
     if not ok:
@@ -72,6 +135,245 @@ func closed_solid(mesh: Mesh) -> bool:
                 return false
     return true
 
+# The actual forearm endpoint must meet the actual palm after every
+# native pose, not merely appear close in one camera view.
+func engineer_grip_contact(model: Node3D,side: int)->bool:
+    var arm: Node3D=model.find_child("BrazoRig_%d"%side,true,false) as Node3D
+    var palm: Node3D=model.find_child(EngineerHands.GRIP+"_%d"%side,true,false) as Node3D
+    var link: MeshInstance3D=model.find_child(EngineerHands.LINK+"_%d"%side,true,false) as MeshInstance3D
+    if arm==null or palm==null or link==null or not palm.visible or not link.visible:
+        return false
+    var grip: Vector3=palm.get_parent().transform*palm.position
+    return (arm.transform*link.transform*Vector3(0,0.5,0)).distance_to(grip)<0.003
+
+func family_grip_contact(model: Node3D, side: int) -> bool:
+    var gun: Node3D=model.find_child("ArmamentoRig",true,false) as Node3D
+    var arm: Node3D=model.find_child("BrazoRig_%d"%side,true,false) as Node3D
+    var palm: Node3D=model.find_child("V2_PalmaGuante_%d"%side,true,false) as Node3D
+    var link: Node3D=model.find_child("V2_AntebrazoCerrado_%d"%side,true,false) as Node3D
+    if gun==null or arm==null or palm==null or link==null or link.get_parent()!=arm:
+        return false
+    var active: bool=bool(model.get_meta(Finish.SERVICE_FLAG,false)) and side>0
+    var holder: Node3D=model.find_child(Finish.SERVICE_RIG,true,false) as Node3D if active else gun
+    if holder==null or palm.get_parent()!=holder:
+        return false
+    var endpoint: Vector3=arm.transform*(link.transform*Vector3(0,0.5,0))
+    var contact: Vector3=holder.transform*palm.position
+    return endpoint.distance_to(contact)<0.0001 and palm.visible and link.visible
+
+# V49: use the actual triangulated palm, not just a center or AABB.
+# At fixed Y/Z the sculpted palm is a single solid interval along X.
+func v49_inside_palm(palm: MeshInstance3D, point: Vector3) -> bool:
+    return palm!=null and v58_inside_convex_mesh(palm.mesh,point)
+
+# Both V13 palms and V20 organic service handles are single-interval
+# solids on a line parallel to X. Require a real intersection on each side.
+func v58_inside_convex_mesh(mesh: Mesh, point: Vector3) -> bool:
+    if mesh==null or not mesh.get_aabb().has_point(point):
+        return false
+    var faces: PackedVector3Array=mesh.get_faces()
+    var left: bool=false
+    var right: bool=false
+    for i in range(0,faces.size(),3):
+        if not left:
+            left=Geometry3D.segment_intersects_triangle(point,point-Vector3.RIGHT,faces[i],faces[i+1],faces[i+2])!=null
+        if not right:
+            right=Geometry3D.segment_intersects_triangle(point,point+Vector3.RIGHT,faces[i],faces[i+1],faces[i+2])!=null
+        if left and right:
+            return true
+    return false
+
+# Use the center of the actual upper cap of each digit, in palm space.
+func v49_digit_root_inside(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
+    if palm==null or digit==null or digit.mesh==null or digit.get_parent()!=palm.get_parent():
+        return false
+    var top: float=digit.mesh.get_aabb().end.y
+    var sum: Vector3=Vector3.ZERO
+    var count: int=0
+    for vertex in digit.mesh.get_faces():
+        if absf(vertex.y-top)<0.00001:
+            sum+=vertex
+            count+=1
+    if count==0:
+        return false
+    return v49_inside_palm(palm,palm.transform.affine_inverse()*(digit.transform*(sum/float(count))))
+
+# V53 verifies the entire root cap, including a minimum 0.007-unit
+# inward horizontal margin. No AABB-only acceptance of the palm surface.
+func v53_root_cap_margin(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
+    if palm==null or digit==null or digit.mesh==null or digit.get_parent()!=palm.get_parent():
+        return false
+    var top: float=digit.mesh.get_aabb().end.y
+    var seen: Dictionary={}
+    for vertex in digit.mesh.get_faces():
+        if absf(vertex.y-top)>0.00001:
+            continue
+        var key: String=_vkey(vertex)
+        if seen.has(key):
+            continue
+        seen[key]=true
+        var point: Vector3=palm.transform.affine_inverse()*(digit.transform*vertex)
+        for offset in [-0.007,0.0,0.007]:
+            if not v49_inside_palm(palm,point+Vector3.RIGHT*float(offset)):
+                return false
+    return seen.size()==11
+
+# V55: full embedded thumb cap and smaller rounded tip.
+func v55_thumb_profile(palm: MeshInstance3D, thumb: MeshInstance3D) -> bool:
+    if palm==null or thumb==null or thumb.get_parent()!=palm or not thumb.mesh is ArrayMesh:
+        return false
+    var bounds: AABB=thumb.mesh.get_aabb()
+    if not is_equal_approx(bounds.position.y,-0.055) or not is_equal_approx(bounds.end.y,0.060):
+        return false
+    var root: Dictionary={}
+    var tip: Dictionary={}
+    for vertex in thumb.mesh.get_faces():
+        if absf(vertex.y-bounds.end.y)<0.00001:
+            var key: String=_vkey(vertex)
+            if root.has(key):
+                continue
+            root[key]=true
+            for offset in [-0.02,0.0,0.02]:
+                if not v49_inside_palm(palm,thumb.transform*vertex+Vector3.RIGHT*float(offset)):
+                    return false
+        elif absf(vertex.y-bounds.position.y)<0.00001:
+            if absf(vertex.x)>0.01101 or absf(vertex.z+0.009)>0.01301:
+                return false
+            tip[_vkey(vertex)]=true
+    return root.size()==13 and tip.size()==13 and thumb.mesh.get_faces().size()==504
+
+# V56: sample the physical wrist cap in palm coordinates.
+func v56_wrist_overlap(model: Node3D, side: int) -> bool:
+    var palm: MeshInstance3D=model.find_child("V2_PalmaGuante_%d"%side,true,false) as MeshInstance3D
+    var link: MeshInstance3D=model.find_child("V2_AntebrazoCerrado_%d"%side,true,false) as MeshInstance3D
+    if palm==null or link==null or link.mesh==null:
+        return false
+    var arm: Node3D=link.get_parent() as Node3D
+    var holder: Node3D=palm.get_parent() as Node3D
+    if arm==null or holder==null or arm.get_parent()!=holder.get_parent():
+        return false
+    var top: float=link.mesh.get_aabb().end.y
+    var relative: Transform3D=(holder.transform*palm.transform).affine_inverse()*arm.transform*link.transform
+    var center: Vector3=Vector3(0,top,0)
+    if not v49_inside_palm(palm,relative*center):
+        return false
+    var sampled: Dictionary={}
+    for vertex in link.mesh.get_faces():
+        if absf(vertex.y-top)<0.00001:
+            var key: String=_vkey(vertex)
+            if sampled.has(key):
+                continue
+            sampled[key]=true
+            if not v49_inside_palm(palm,relative*(center.lerp(vertex,0.4))):
+                return false
+    return sampled.size()>=11
+
+# V54: demonstrate actual shared volume between the closed palm and
+# existing box-shaped equipment, not just a hand rig's local coordinates.
+func v54_prop_contact(model: Node3D, side: int, active: bool) -> bool:
+    var palm: MeshInstance3D=model.find_child("V2_PalmaGuante_%d"%side,true,false) as MeshInstance3D
+    var name: String="V6_ServiceHandle" if active and side>0 else ("V2_Empunadura" if side>0 else "V2_GuardamanosFusil")
+    var prop: MeshInstance3D=model.find_child(name,true,false) as MeshInstance3D
+    if palm==null or prop==null or prop.mesh==null or prop.get_parent()!=palm.get_parent():
+        return false
+    # V20 replaced the hero service handle with a closed ArrayMesh.
+    # Never accept an AABB sample alone for that curved geometry.
+    if not (prop.mesh is BoxMesh or (prop.mesh is ArrayMesh and name=="V6_ServiceHandle" and bool(prop.get_meta(Specialist.KIT_V20,false)))):
+        return false
+    var bounds: AABB=prop.mesh.get_aabb()
+    var relative: Transform3D=palm.transform.affine_inverse()*prop.transform
+    for x in [-0.375,0.0,0.375]:
+        for y in [-0.49,-0.25,0.0,0.25,0.49]:
+            for z in [-0.375,0.0,0.375]:
+                var sample: Vector3=bounds.get_center()+bounds.size*Vector3(float(x),float(y),float(z))
+                if v58_inside_convex_mesh(prop.mesh,sample) and v49_inside_palm(palm,relative*sample):
+                    return true
+    return false
+
+# V50: verify each digit stays on its intended holder across service
+# entry/exit. The actual physical handle center must sit inside the palm.
+func v50_hand_holder(model: Node3D, side: int, active: bool) -> bool:
+    var palm: MeshInstance3D=model.find_child("V2_PalmaGuante_%d"%side,true,false) as MeshInstance3D
+    var holder: Node3D=model.find_child(Finish.SERVICE_RIG if active and side>0 else "ArmamentoRig",true,false) as Node3D
+    if palm==null or holder==null or palm.get_parent()!=holder:
+        return false
+    var center: Vector3=Vector3(0.0,-0.065,0.018) if active and side>0 else Finish.family_grip_point(side)
+    if palm.position.distance_to(center)>0.00001:
+        return false
+    if bool(model.get_meta("tarvoka_infantry_v2_hero",false)):
+        var thumb: Node3D=model.find_child("V13_Pulgar_%d"%side,true,false) as Node3D
+        if thumb==null or thumb.get_parent()!=palm:
+            return false
+        for finger in range(4):
+            var digit: Node3D=model.find_child("V2_DedoGuante_%d_%d"%[side,finger],true,false) as Node3D
+            var expected: Vector3=center+Vector3((float(finger)-1.5)*0.041,-0.071,-0.046)
+            if digit==null or digit.get_parent()!=holder or digit.position.distance_to(expected)>0.00001:
+                return false
+    if active and side>0:
+        var handle: MeshInstance3D=holder.find_child("V6_ServiceHandle",true,false) as MeshInstance3D
+        if handle==null or handle.mesh==null or handle.get_parent()!=holder:
+            return false
+        if not v49_inside_palm(palm,palm.transform.affine_inverse()*(handle.transform*handle.mesh.get_aabb().get_center())):
+            return false
+    return true
+
+# V19: shared cache across factions, unique pixel data for each role.
+func check_v19_surfaces() -> void:
+    for kind in ["fabric","rubber","armor"]:
+        var albedos: Array[ImageTexture]=[]
+        var normals: Array[ImageTexture]=[]
+        for role in Finish.FAMILY_ANATOMY_ROLES:
+            var tex: ImageTexture=Finish._family_texture(kind,role)
+            var normal: ImageTexture=Finish._family_normal(kind,role)
+            check(tex==Finish._family_texture(kind,role) and normal==Finish._family_normal(kind,role),
+                "V19 reuses resources for same role and material")
+            var img: Image=tex.get_image()
+            var nimg: Image=normal.get_image()
+            check(img.get_size()==Vector2i(64,64) and nimg.get_size()==Vector2i(64,64) and
+                img.has_mipmaps() and nimg.has_mipmaps(),"V19 compact mipmapped textures")
+            check(img.detect_alpha()==Image.ALPHA_NONE and nimg.detect_alpha()==Image.ALPHA_NONE,
+                "V19 every texture pixel opaque")
+            for other in albedos:
+                check(tex!=other and img.get_data()!=other.get_image().get_data(),
+                    "V19 role-specific albedo pixel content "+role+" "+kind)
+            for other in normals:
+                check(normal!=other and nimg.get_data()!=other.get_image().get_data(),
+                    "V19 role-specific normal pixel content "+role+" "+kind)
+            albedos.append(tex)
+            normals.append(normal)
+
+# Independent reference: transform every actual vertex, including
+# duplicates, rather than using the production cached Y projection.
+func reference_sole_floor_v24(model: Node3D) -> float:
+    var soldier: Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
+    var result: float=INF
+    for side in [-1,1]:
+        var sole: MeshInstance3D=model.find_child("V2_Suela_%d"%side,true,false) as MeshInstance3D
+        if sole==null or sole.mesh==null:
+            return INF
+        var relative:=Transform3D.IDENTITY
+        var node: Node3D=sole
+        while node!=null and node!=soldier:
+            relative=node.transform*relative
+            node=node.get_parent() as Node3D
+        var points: PackedVector3Array=sole.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+        for vertex in points:
+            result=minf(result,(relative*vertex).y)
+    return result
+
+func expected_dust_v24(model: Node3D,side: int,t: float) -> Vector3:
+    var sole: MeshInstance3D=model.find_child("V2_Suela_%d"%side,true,false) as MeshInstance3D
+    if sole==null or sole.mesh==null:
+        return Vector3.INF
+    var bounds: AABB=sole.mesh.get_aabb()
+    var point:=Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)
+    var node: Node3D=sole
+    while node!=null and node!=model:
+        point=node.transform*point
+        node=node.get_parent() as Node3D
+    var p: float=clampf((t-0.08)/0.77,0.0,1.0)
+    return point+Vector3(float(side)*0.10*p,0.04+0.10*p,0.15*p)
+
 func _initialize() -> void:
     call_deferred("_run")
 
@@ -85,6 +387,7 @@ func save_frame(view: SubViewport, name: String) -> void:
         rendered+=1
 
 func _run() -> void:
+    check_v19_surfaces()
     check(DirAccess.make_dir_recursive_absolute(
         ProjectSettings.globalize_path(OUT))==OK,"create QA image directory")
     var view := SubViewport.new()
@@ -101,10 +404,10 @@ func _run() -> void:
     env.ambient_light_energy=0.75
     world.environment=env
     view.add_child(world)
-    var key := DirectionalLight3D.new()
-    key.rotation_degrees=Vector3(-48,-37,0)
-    key.light_energy=2.5
-    view.add_child(key)
+    var key_light := DirectionalLight3D.new()
+    key_light.rotation_degrees=Vector3(-48,-37,0)
+    key_light.light_energy=2.5
+    view.add_child(key_light)
     var rim := DirectionalLight3D.new()
     rim.rotation_degrees=Vector3(-24,145,0)
     rim.light_energy=1.5
@@ -127,13 +430,29 @@ func _run() -> void:
     baseline.free()
     for faction in range(8):
         for role in Infantry.ROLES:
+            var receipt_started: int=Time.get_ticks_usec()
             var hero: Node3D=Models.build(role,faction,true,13)
+            var hero_build_us: int=Time.get_ticks_usec()-receipt_started
+            receipt_started=Time.get_ticks_usec()
             var mobile: Node3D=Models.build(role,faction,true,8)
+            var mobile_build_us: int=Time.get_ticks_usec()-receipt_started
             check(hero!=null and mobile!=null,"both native LODs %s F%d"%[role,faction])
             if hero==null or mobile==null:
                 continue
             var n_hero: int=count_meshes(hero)
             var n_lite: int=count_meshes(mobile)
+            var hero_receipt: Dictionary=family_receipt(hero,role,faction,13,hero_build_us)
+            var mobile_receipt: Dictionary=family_receipt(mobile,role,faction,8,mobile_build_us)
+            family_receipts[receipt_key(role,faction,13)]=hero_receipt
+            family_receipts[receipt_key(role,faction,8)]=mobile_receipt
+            if role=="infantry_engineer":
+                check(int(hero_receipt["visible_triangles"])==96584-int(hero.get_meta("tarvoka_v19_hidden_forearm_triangles",0)) and int(hero_receipt["small_hardware_lod_count"])==0,
+                    "G05 hero triangles change only by hidden duplicate forearms")
+                check(int(mobile_receipt["visible_triangles"])==33828-int(mobile.get_meta("tarvoka_v19_hidden_forearm_triangles",0)) and int(mobile_receipt["small_hardware_lod_count"])>0,
+                    "G05 mobile preserves hardware savings and hides duplicate forearms")
+            check(int(hero_receipt["visible_triangles"])>0 and int(mobile_receipt["visible_triangles"])>0,"actual visible geometry receipt")
+            if role in Finish.FAMILY_ANATOMY_ROLES:
+                check(int(mobile_receipt["visible_triangles"])<int(hero_receipt["visible_triangles"]),"refined LOD8 reduces actual rendered triangles "+role)
             check(Finish.has_model(hero) and Finish.has_model(mobile),
                 "V2 actually installed on both real meshes")
             if Specialist.supports(role):
@@ -207,6 +526,1044 @@ func _run() -> void:
                             "nondegenerate dimensional geometry "+name)
                         check(closed_solid(part.mesh),
                             "watertight non-open full 360 degree "+name)
+                var refined: bool=role in Finish.FAMILY_ANATOMY_ROLES
+                check(bool(model.get_meta(Finish.FAMILY_ANATOMY_V5,false))==refined,
+                    "V5 anatomy limited to five intended core roles "+role)
+                if refined:
+                    check(str(model.get_meta(Finish.FAMILY_IDENTITY_V6,""))==role,
+                        "V6 role-specific head and chest")
+                    check(bool(model.get_meta(Finish.SURFACE_V7,false)),
+                        "V7 native material finish applied")
+                    check(str(model.get_meta(Finish.SCULPT_V8,""))==role,
+                        "V8 face integrated on exact role")
+                    check(str(model.get_meta(Finish.ARMOR_V10,""))==role,
+                        "V10 role-specific closed armor and fitted arms")
+                    check(bool(model.get_meta(Finish.GAIT_V11,false)),
+                        "V11 articulated knees and ankles")
+                    for side in [-1,1]:
+                        var knee: Node3D=model.find_child("V11_RodillaRig_%d"%side,true,false) as Node3D
+                        var ankle: Node3D=model.find_child("V11_TobilloRig_%d"%side,true,false) as Node3D
+                        var sole: Node3D=model.find_child("V2_Suela_%d"%side,true,false) as Node3D
+                        check(knee!=null and ankle!=null and sole!=null and
+                            ankle.get_parent()==knee and sole.get_parent()==ankle,
+                            "closed boot follows independent ankle and knee")
+                    var body: Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
+                    var rest_floor: float=float(model.get_meta(Finish.GROUND_V11,INF))
+                    var knee_motion: bool=false
+                    for phase in [0.0,0.125,0.25,0.375,0.5,0.625,0.75,0.875,1.0]:
+                        check(Models.pose_model(role,model,"move",phase),"articulated gait sample")
+                        var lowest: float=Finish.family_sole_floor(model)
+                        var reference_floor: float=reference_sole_floor_v24(model)
+                        check(is_finite(reference_floor) and absf(lowest-reference_floor)<0.00001,
+                            "V24 optimized sole projection equals full native mesh")
+                        check(body!=null and is_finite(rest_floor) and
+                            absf(lowest+body.position.y-rest_floor)<0.0001,
+                            "stance sole remains at original floor level")
+                        for side in [-1,1]:
+                            var knee: Node3D=model.find_child("V11_RodillaRig_%d"%side,true,false) as Node3D
+                            var ankle: Node3D=model.find_child("V11_TobilloRig_%d"%side,true,false) as Node3D
+                            if knee!=null and ankle!=null:
+                                knee_motion=knee_motion or absf(knee.rotation_degrees.x)>5.0
+                                check(knee.rotation_degrees.x>=-33.01 and knee.rotation_degrees.x<=0.001 and
+                                    absf(ankle.rotation_degrees.x)<=20.01,
+                                    "bounded knee flex and ankle compensation")
+                    check(knee_motion,"independent knees really animate")
+                    check(str(model.get_meta(Finish.MOTION_V12,""))==role,"V12 exact role")
+                    check(str(model.get_meta(Finish.CONTACT_V13,""))==role,"V13 anatomy identity")
+                    check(str(model.get_meta(Finish.RELIEF_V14,""))==role,"V14 native material relief")
+                    check(str(model.get_meta(Finish.FIT_V15,""))==role,"V15 proportion fit")
+                    check(str(model.get_meta(Finish.PREMIUM_V16,""))==role,"V16 premium art identity")
+                    check(str(model.get_meta(Finish.GEAR_V17,""))==role,"V17 role-specific kit")
+                    check(str(model.get_meta(Finish.OPTICS_V18,""))==role,"V18 optics identity")
+                    check(str(model.get_meta(Finish.SURFACES_V19,""))==role,"V19 individual surface identity")
+                    var v47_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(int(model.get_meta(Finish.NAPE_V47,0))==(1 if v47_hero else 0),
+                        "V47 fitted rear shield hero only")
+                    if v47_hero:
+                        var v47_nape: MeshInstance3D=model.find_child("V16_ArmorNape",true,false) as MeshInstance3D
+                        var v47_shell: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                        check(v47_nape!=null and v47_shell!=null and v47_nape.get_parent()==v47_shell.get_parent() and
+                            v47_nape.has_meta("tarvoka_v47_surface") and closed_solid(v47_nape.mesh) and
+                            v47_nape.mesh.get_faces().size()==864 and v47_nape.has_meta(Finish.STAGE_MATS),
+                            "V47 closed actual staged rear shield")
+                        if v47_nape!=null and v47_shell!=null:
+                            var v47_cache: Dictionary={}
+                            var v47_fit: bool=true
+                            var v47_inner: bool=false
+                            var v47_outer: bool=false
+                            for v47_point in v47_nape.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+                                var v47_local: Vector3=v47_shell.transform.affine_inverse()*v47_point
+                                var v47_key:=Vector2(v47_local.x,v47_local.y)
+                                if not v47_cache.has(v47_key):
+                                    v47_cache[v47_key]=Finish.kit_rear_surface(v47_shell.mesh,v47_key.x,v47_key.y)
+                                var v47_delta: float=v47_local.z-float(v47_cache[v47_key])
+                                v47_fit=v47_fit and is_finite(v47_delta) and v47_delta>=-0.0152 and v47_delta<=0.0232
+                                v47_inner=v47_inner or v47_delta< -0.001
+                                v47_outer=v47_outer or v47_delta>0.012
+                            check(v47_fit and v47_inner and v47_outer,
+                                "V47 rear armor vertices retain continuous fitted relief")
+                    var v46_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(int(model.get_meta(Finish.HELMET_FRONT_V46,0))==(2 if v46_hero else 0),
+                        "V46 two frontal helmet reliefs only in LOD13")
+                    if v46_hero:
+                        for v46_label in ["V2_FaccionCasco","V2_BordeFrontalCasco"]:
+                            var v46_part: MeshInstance3D=model.find_child(v46_label,true,false) as MeshInstance3D
+                            check(v46_part!=null and v46_part.has_meta("tarvoka_v46_shell") and
+                                closed_solid(v46_part.mesh) and v46_part.mesh.get_faces().size()==576,
+                                "V46 closed fitted frontal helmet part")
+                            if v46_part==null or not v46_part.has_meta("tarvoka_v46_shell"):
+                                continue
+                            var v46_shell: MeshInstance3D=model.find_child(str(v46_part.get_meta("tarvoka_v46_shell")),true,false) as MeshInstance3D
+                            check(v46_shell!=null and v46_shell.get_parent()==v46_part.get_parent() and
+                                str(v46_part.get_parent().name)=="CabezaRig","V46 actual shared head rig")
+                            if v46_shell==null:
+                                continue
+                            var v46_fit: bool=true
+                            var v46_inside: bool=false
+                            var v46_outside: bool=false
+                            var v46_cache: Dictionary={}
+                            var v46_limit: float=0.0092 if v46_label=="V2_FaccionCasco" else 0.0312
+                            for v46_point in v46_part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+                                var v46_local: Vector3=v46_shell.transform.affine_inverse()*v46_point
+                                var v46_key:=Vector2(v46_local.x,v46_local.y)
+                                if not v46_cache.has(v46_key):
+                                    v46_cache[v46_key]=Finish.boot_front_surface_v32(v46_shell.mesh,v46_key.x,v46_key.y)
+                                var v46_delta: float=float(v46_cache[v46_key])-v46_local.z
+                                v46_fit=v46_fit and is_finite(v46_delta) and absf(v46_delta)<=v46_limit
+                                v46_inside=v46_inside or v46_delta< -0.001
+                                v46_outside=v46_outside or v46_delta>0.001
+                            check(v46_fit and v46_inside and v46_outside,
+                                "V46 both relief sides conform to actual front shell")
+                            if v46_label=="V2_FaccionCasco":
+                                var v46_paint: StandardMaterial3D=v46_part.material_override as StandardMaterial3D
+                                check(v46_paint!=null and v46_paint.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and
+                                    v46_paint.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,
+                                    "V46 exact opaque faction identifier preserved")
+                    var v45_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(int(model.get_meta(Finish.HELMET_FIT_V45,0))==(6 if v45_hero else 0),
+                        "V45 six fitted helmet pieces only in hero LOD")
+                    if v45_hero:
+                        for v45_side in [-1,1]:
+                            for v45_prefix in ["V2_OrejeraMoldeada","V2_OrejerasFijacion","V16_RubberHelmetRail"]:
+                                var v45_part: MeshInstance3D=model.find_child(v45_prefix+"_%d"%v45_side,true,false) as MeshInstance3D
+                                check(v45_part!=null and v45_part.has_meta("tarvoka_v45_surface") and
+                                    closed_solid(v45_part.mesh) and v45_part.mesh.get_faces().size()==576,
+                                    "V45 real closed helmet attachment")
+                                if v45_part==null or not v45_part.has_meta("tarvoka_v45_surface"):
+                                    continue
+                                var v45_shell: MeshInstance3D=model.find_child(str(v45_part.get_meta("tarvoka_v45_surface")),true,false) as MeshInstance3D
+                                check(v45_shell!=null and v45_shell.get_parent()==v45_part.get_parent() and
+                                    str(v45_part.get_parent().name)=="CabezaRig",
+                                    "V45 attachment shares real head pivot")
+                                if v45_shell==null:
+                                    continue
+                                var v45_cache: Dictionary={}
+                                var v45_fit: bool=true
+                                var v45_inner: bool=false
+                                var v45_outer: bool=false
+                                var v45_limit: float=0.0341 if v45_prefix=="V2_OrejeraMoldeada" else (0.0165 if v45_prefix=="V16_RubberHelmetRail" else 0.0091)
+                                for v45_point in v45_part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+                                    var v45_local: Vector3=v45_point-v45_shell.position
+                                    var v45_key:=Vector2(v45_local.y,v45_local.z)
+                                    if not v45_cache.has(v45_key):
+                                        v45_cache[v45_key]=Finish.side_surface_v34(v45_shell.mesh,v45_side,v45_key.x,v45_key.y)
+                                    var v45_delta: float=(v45_local.x-float(v45_cache[v45_key]))*float(v45_side)
+                                    v45_fit=v45_fit and is_finite(v45_delta) and absf(v45_delta)<=v45_limit
+                                    v45_inner=v45_inner or v45_delta< -0.001
+                                    v45_outer=v45_outer or v45_delta>0.001
+                                check(v45_fit and v45_inner and v45_outer,
+                                    "V45 lateral relief embedded and surface-conforming")
+                    var v43_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.SURFACE_V43)==v43_hero,"V43 hero-only surface maps")
+                    if v43_hero:
+                        check(str(model.get_meta(Finish.SURFACE_V43,""))==role,"V43 actual role identity")
+                        for v43_label in ["V2_Suela_-1","V2_Suela_1","V2_CascoEsferoideCerrado"]:
+                            var v43_part: MeshInstance3D=model.find_child(v43_label,true,false) as MeshInstance3D
+                            check(v43_part!=null and v43_part.has_meta(Finish.STAGE_MATS),"V43 staged surface")
+                            if v43_part==null or not v43_part.has_meta(Finish.STAGE_MATS):
+                                continue
+                            var v43_kind: String="sole_v43" if v43_label.begins_with("V2_Suela") else "helmet_v43"
+                            var v43_base: String="rubber" if v43_kind=="sole_v43" else "armor"
+                            var v43_tex: ImageTexture=Finish._family_texture(v43_kind,role)
+                            var v43_norm: ImageTexture=Finish._family_normal(v43_kind,role)
+                            check(v43_tex.get_image().get_data()!=Finish._family_texture(v43_base,role).get_image().get_data() and
+                                v43_norm.get_image().get_data()!=Finish._family_normal(v43_base,role).get_image().get_data() and
+                                v43_tex.get_image().has_mipmaps() and v43_norm.get_image().has_mipmaps() and
+                                v43_tex.get_image().detect_alpha()==Image.ALPHA_NONE and
+                                v43_norm.get_image().detect_alpha()==Image.ALPHA_NONE,
+                                "V43 distinct opaque mipmapped maps")
+                            var v43_palette: Array=v43_part.get_meta(Finish.STAGE_MATS)
+                            for v43_stage in range(5):
+                                var v43_mat: StandardMaterial3D=v43_palette[v43_stage]
+                                check(v43_mat.albedo_texture==v43_tex and v43_mat.normal_texture==v43_norm and
+                                    v43_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
+                                    is_equal_approx(v43_mat.normal_scale,(0.65 if v43_kind=="sole_v43" else 0.32)*(1.0+0.035*float(v43_stage))),
+                                    "V43 exact dedicated maps across damage stages")
+                    # V59/V60 preserve all tactical materials, faction
+                    # paint, gear anchors and damage reversibility.
+                    for v59_label in Finish.EQUIPMENT_KIND_V59.keys():
+                        var v59_part: MeshInstance3D=model.find_child(str(v59_label),true,false) as MeshInstance3D
+                        check(v59_part!=null and v59_part.has_meta(Finish.EQUIPMENT_FINISH_V59)==v43_hero,"V59 detailed-only equipment "+str(v59_label))
+                        if v59_part==null or not v43_hero:
+                            continue
+                        var v59_kind: String=str(Finish.EQUIPMENT_KIND_V59[v59_label])
+                        var v59_surface: String="equipment_"+v59_kind+"_v59"
+                        var v59_palette: Array=v59_part.get_meta(Finish.STAGE_MATS,[])
+                        check(v59_palette.size()==5 and str(v59_part.get_meta(Finish.EQUIPMENT_FINISH_V59,""))==v59_surface,"V59 correct staged surface")
+                        if v59_palette.size()!=5:
+                            continue
+                        var v59_clean: StandardMaterial3D=v59_palette[0]
+                        check(is_equal_approx(v59_clean.roughness,0.74 if v59_kind=="armor" else 0.91) and is_equal_approx(v59_clean.metallic,0.26 if v59_kind=="armor" else 0.0),"V59 differentiated equipment response")
+                        for v59_stage in range(5):
+                            var v59_mat: StandardMaterial3D=v59_palette[v59_stage]
+                            check(v59_mat.albedo_texture==Finish._family_texture(v59_surface,role) and v59_mat.normal_texture==Finish._family_normal(v59_surface,role) and v59_mat.normal_enabled and v59_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V59 opaque cached maps across stages")
+                        check(Infantry.set_damage(model,3) and Models.pose_model(role,model,"idle",0.0) and v59_part.material_override==v59_palette[3],"V59 actual damaged equipment")
+                        Models.restore_model_pose(role,model)
+                        check(v59_part.material_override==v59_clean,"V59 restore exact equipment material")
+                    var v60_belt: MeshInstance3D=model.find_child("FaccionCinturon",true,false) as MeshInstance3D
+                    check(v60_belt!=null and v60_belt.has_meta(Finish.BELT_FINISH_V60)==v43_hero,"V60 hero-only belt contour")
+                    if v60_belt!=null:
+                        check(str(v60_belt.get_parent().name)=="CaderaRig" and v60_belt.position.is_equal_approx(Vector3(0,0,-0.183)),"V60 preserves waist anchor")
+                        var v60_mat: StandardMaterial3D=v60_belt.material_override as StandardMaterial3D
+                        check(v60_mat!=null and v60_mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),"V60 exact faction paint")
+                        if v43_hero:
+                            var v60_before: AABB=v60_belt.get_meta(Finish.BELT_FINISH_V60,AABB())
+                            var v60_after: AABB=v60_belt.mesh.get_aabb()
+                            check(closed_solid(v60_belt.mesh) and Vector2(v60_before.size.x,v60_before.size.y).is_equal_approx(Vector2(v60_after.size.x,v60_after.size.y)) and v60_belt.mesh.get_faces().size()==480,"V61 closed 160-triangle plate with original width and height")
+                            var v61_waist: MeshInstance3D=model.find_child("CinturaEquipo",true,false) as MeshInstance3D
+                            check(v61_waist!=null and int(v60_belt.get_meta(Finish.BELT_FIT_V61,0))>16,"V61 actual waist surface sampling")
+                            if v61_waist!=null:
+                                var v61_relative: Transform3D=v61_waist.transform.affine_inverse()*v60_belt.transform
+                                var v61_samples: Dictionary={}
+                                var v61_inner: bool=false
+                                var v61_outer: bool=false
+                                var v61_fit: bool=true
+                                for v61_vertex in v60_belt.mesh.get_faces():
+                                    var v61_point: Vector3=v61_relative*v61_vertex
+                                    var v61_key:=Vector2(v61_point.x,v61_point.y)
+                                    if not v61_samples.has(v61_key):
+                                        v61_samples[v61_key]=Finish.boot_front_surface_v32(v61_waist.mesh,v61_key.x,v61_key.y)
+                                    var v61_offset: float=v61_point.z-float(v61_samples[v61_key])
+                                    v61_fit=v61_fit and is_finite(v61_offset) and v61_offset>=-0.0182 and v61_offset<=0.0082
+                                    v61_inner=v61_inner or v61_offset>0.002
+                                    v61_outer=v61_outer or v61_offset< -0.002
+                                check(v61_fit and v61_inner and v61_outer,"V61 plate conforms and penetrates waist rather than floating")
+                        else:
+                            check(v60_belt.mesh is BoxMesh,"V60 tactical belt remains original")
+                    check(model.has_meta(Finish.MATTE_FINISH_V62)==v43_hero,"V62 detailed-only matte finish")
+                    if v43_hero:
+                        var v62_textile: Vector3=Finish.TEXTILE_PROFILES_V29[role]
+                        var v62_armor: Vector4=Finish.material_profile_v38(role,"armor")
+                        # Vector3/4 components and material properties are float32.
+                        # Accept only rounding at the exact design boundary.
+                        const V62_EPS: float=0.000001
+                        check(v62_textile.x>=0.92-V62_EPS and v62_textile.y<=0.20+V62_EPS and v62_textile.z>=5.4-V62_EPS and v62_armor.x>=0.70-V62_EPS and v62_armor.z<=0.27+V62_EPS,"V62 restrained textile relief and painted armor response")
+                        var v62_texture: Image=Finish._family_texture("fabric",role).get_image()
+                        var v62_min: float=1.0
+                        var v62_max: float=0.0
+                        for v62_y in range(v62_texture.get_height()):
+                            for v62_x in range(v62_texture.get_width()):
+                                var v62_tone: float=v62_texture.get_pixel(v62_x,v62_y).r
+                                v62_min=minf(v62_min,v62_tone)
+                                v62_max=maxf(v62_max,v62_tone)
+                        check(v62_max-v62_min<0.08 and v62_texture.has_mipmaps(),"V62 subtle actual fabric pixels")
+                        if v60_belt!=null and v60_belt.has_meta(Finish.STAGE_MATS):
+                            var v62_belt_palette: Array=v60_belt.get_meta(Finish.STAGE_MATS)
+                            check(v62_belt_palette.size()==5 and v62_belt_palette[0].roughness>=0.70-V62_EPS,"V62 matte waist plate shares staged armor finish")
+                        else:
+                            check(false,"V62 actual waist material")
+                    var v38_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.MATERIAL_V38)==v38_hero,
+                        "V38 material hierarchy only on hero models")
+                    if v38_hero:
+                        check(str(model.get_meta(Finish.MATERIAL_V38,""))==role,"V38 real role identity")
+                        for v38_kind in ["armor","rubber"]:
+                            var v38_name: String="V2_CorazaPectoralHermetica" if v38_kind=="armor" else "V2_BotaMoldeada_1"
+                            var v38_part: MeshInstance3D=model.find_child(v38_name,true,false) as MeshInstance3D
+                            check(v38_part!=null and v38_part.has_meta(Finish.STAGE_MATS),"V38 staged physical material")
+                            if v38_part==null or not v38_part.has_meta(Finish.STAGE_MATS):
+                                continue
+                            var v38_palette: Array=v38_part.get_meta(Finish.STAGE_MATS)
+                            check(v38_palette.size()==5,"V38 five damage stages")
+                            if v38_palette.size()!=5:
+                                continue
+                            var v38_profile: Vector4=Finish.material_profile_v38(role,v38_kind)
+                            var v38_clean: StandardMaterial3D=v38_palette[0]
+                            for v38_stage in range(5):
+                                var v38_mat: StandardMaterial3D=v38_palette[v38_stage]
+                                var v38_expected_rough: float=minf(1.0,v38_profile.x+float(v38_stage)*0.065)
+                                check(is_equal_approx(v38_mat.roughness,v38_expected_rough) and
+                                    is_equal_approx(v38_mat.metallic,v38_profile.y*(1.0-0.06*float(v38_stage))) and
+                                    is_equal_approx(v38_mat.metallic_specular,v38_profile.z*(1.0-0.075*float(v38_stage))) and
+                                    is_equal_approx(v38_mat.normal_scale,v38_profile.w*(1.0+0.035*float(v38_stage))),
+                                    "V38 actual PBR profile and progressive damage")
+                                check(v38_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
+                                    v38_mat.albedo_color.a==1.0 and v38_mat.normal_enabled and
+                                    v38_mat.normal_texture==v38_clean.normal_texture and
+                                    v38_mat.albedo_texture==v38_clean.albedo_texture,
+                                    "V38 opaque shared textures through all stages")
+                    else:
+                        var v38_tactical: MeshInstance3D=model.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
+                        if v38_tactical!=null and v38_tactical.has_meta(Finish.STAGE_MATS):
+                            var v38_legacy: Array=v38_tactical.get_meta(Finish.STAGE_MATS)
+                            check(is_equal_approx(v38_legacy[0].roughness,0.58) and
+                                is_equal_approx(v38_legacy[0].metallic,0.09) and
+                                not v38_legacy[0].normal_enabled,"V38 untouched tactical material")
+                    var v37_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.SHOULDER_V36)==v37_hero and
+                        model.has_meta(Finish.ELBOW_V37)==v37_hero,
+                        "V36/V37 hero-only joint sculpt")
+                    if v37_hero:
+                        check(str(model.get_meta(Finish.SHOULDER_V36,""))==role and
+                            str(model.get_meta(Finish.ELBOW_V37,""))==role and
+                            int(model.get_meta(Finish.JOINT_COUNT_V37,0))==4,
+                            "V36/V37 four real refined joint meshes")
+                        for v37_side in [-1,1]:
+                            var v37_suffix: String="_%d"%v37_side
+                            var v37_arm: Node3D=model.find_child("BrazoRig"+v37_suffix,true,false) as Node3D
+                            for v37_prefix in ["Hombrera","V13_CodoProtegido"]:
+                                var v37_part: MeshInstance3D=model.find_child(v37_prefix+v37_suffix,true,false) as MeshInstance3D
+                                var v37_key: String="tarvoka_v36_original_bounds" if v37_prefix=="Hombrera" else "tarvoka_v37_original_bounds"
+                                check(v37_part!=null and v37_part.has_meta(v37_key) and
+                                    v37_part.get_parent()==v37_arm and closed_solid(v37_part.mesh) and
+                                    v37_part.has_meta(Finish.STAGE_MATS),"V37 sealed staged joint on actual arm")
+                                if v37_part==null or not v37_part.has_meta(v37_key):
+                                    continue
+                                var v37_before: AABB=v37_part.get_meta(v37_key)
+                                var v37_after: AABB=v37_part.mesh.get_aabb()
+                                check(v37_before.size.is_equal_approx(v37_after.size) and
+                                    v37_before.get_center().is_equal_approx(v37_after.get_center()),
+                                    "V37 joint original envelope preserved")
+                                var v37_expected: int=1440 if v37_prefix=="Hombrera" else 1152
+                                check(v37_part.mesh.get_faces().size()==v37_expected,
+                                    "V37 actual revised triangle count")
+                                if v37_prefix=="V13_CodoProtegido":
+                                    check(v37_part.position.is_equal_approx(Finish.ELBOW_LOCAL),
+                                        "V37 unchanged solved elbow pivot")
+                    else:
+                        check(not model.has_meta(Finish.JOINT_COUNT_V37),"V37 tactical joint geometry untouched")
+                    var v35_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.BADGES_V34)==v35_hero and
+                        model.has_meta(Finish.COLLAR_V35)==v35_hero,
+                        "V34/V35 only detailed infantry")
+                    if v35_hero:
+                        check(str(model.get_meta(Finish.BADGES_V34,""))==role and
+                            int(model.get_meta(Finish.BADGE_COUNT_V34,0))==4 and
+                            str(model.get_meta(Finish.COLLAR_V35,""))==role,
+                            "V34/V35 fitted badges and neck seal identity")
+                        for v34_side in [-1,1]:
+                            for v34_prefix in ["FaccionHombro","V2_FaccionParcheManga"]:
+                                var v34_badge: MeshInstance3D=model.find_child(v34_prefix+"_%d"%v34_side,true,false) as MeshInstance3D
+                                check(v34_badge!=null and v34_badge.has_meta("tarvoka_v34_shell") and
+                                    int(v34_badge.get_meta("tarvoka_v34_sample_count",0))>12 and
+                                    closed_solid(v34_badge.mesh),"V34 actual closed fitted badge")
+                                if v34_badge==null or not v34_badge.has_meta("tarvoka_v34_shell"):
+                                    continue
+                                var v34_shell: MeshInstance3D=model.find_child(str(v34_badge.get_meta("tarvoka_v34_shell")),true,false) as MeshInstance3D
+                                check(v34_shell!=null and v34_shell.get_parent()==v34_badge.get_parent(),
+                                    "V34 shell and emblem share animated rig")
+                                var v34_mat: StandardMaterial3D=v34_badge.material_override as StandardMaterial3D
+                                check(v34_mat!=null and v34_mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and
+                                    v34_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,
+                                    "V34 exact faction paint retained")
+                                if v34_shell!=null:
+                                    var v34_points: PackedVector3Array=v34_badge.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+                                    var v34_fit: bool=true
+                                    var v34_inside: bool=false
+                                    var v34_outside: bool=false
+                                    var v34_cache: Dictionary={}
+                                    for v34_point in v34_points:
+                                        var v34_local: Vector3=v34_point-v34_shell.position
+                                        var v34_key:=Vector2(v34_local.y,v34_local.z)
+                                        if not v34_cache.has(v34_key):
+                                            v34_cache[v34_key]=Finish.side_surface_v34(v34_shell.mesh,v34_side,v34_local.y,v34_local.z)
+                                        var v34_delta: float=(v34_local.x-float(v34_cache[v34_key]))*float(v34_side)
+                                        v34_fit=v34_fit and is_finite(v34_delta) and absf(v34_delta)<=0.0091
+                                        v34_inside=v34_inside or v34_delta< -0.001
+                                        v34_outside=v34_outside or v34_delta>0.001
+                                    check(v34_fit and v34_inside and v34_outside,
+                                        "V34 all real vertices follow shell, embedded inner surface")
+                        var v35_neck: MeshInstance3D=model.find_child("CuelloProtegido",true,false) as MeshInstance3D
+                        check(v35_neck!=null and v35_neck.has_meta("tarvoka_v35_original_bounds") and
+                            closed_solid(v35_neck.mesh),"V35 sealed neck contour")
+                        if v35_neck!=null and v35_neck.has_meta("tarvoka_v35_original_bounds"):
+                            var v35_before: AABB=v35_neck.get_meta("tarvoka_v35_original_bounds")
+                            var v35_after: AABB=v35_neck.mesh.get_aabb()
+                            check(v35_before.size.is_equal_approx(v35_after.size) and
+                                v35_before.get_center().is_equal_approx(v35_after.get_center()) and
+                                v35_neck.mesh.get_faces().size()==1296,
+                                "V35 original envelope and 432 triangles")
+                    else:
+                        check(not model.has_meta(Finish.BADGE_COUNT_V34),
+                            "V34 no tactical changes")
+                    var v32_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.BOOTS_V32)==v32_hero,
+                        "V32 detail only on hero boots")
+                    if v32_hero:
+                        check(str(model.get_meta(Finish.BOOTS_V32,""))==role and
+                            int(model.get_meta(Finish.BOOT_COUNT_V32,0))==4,
+                            "V32 four actual fitted boot parts")
+                    for v32_side in [-1,1]:
+                        var v32_suffix: String="_%d"%v32_side
+                        var v32_boot: MeshInstance3D=model.find_child("V2_BotaMoldeada"+v32_suffix,true,false) as MeshInstance3D
+                        var v32_sole: MeshInstance3D=model.find_child("V2_Suela"+v32_suffix,true,false) as MeshInstance3D
+                        check(v32_boot!=null and v32_sole!=null and
+                            v32_boot.get_parent()==v32_sole.get_parent() and
+                            is_equal_approx(v32_sole.mesh.get_aabb().position.y,-0.9675),
+                            "V32 unchanged outsole and real ankle pivot")
+                        if v32_hero and v32_boot!=null:
+                            var v32_before: AABB=v32_boot.get_meta("tarvoka_v32_original_bounds",AABB())
+                            var v32_after: AABB=v32_boot.mesh.get_aabb()
+                            check(closed_solid(v32_boot.mesh) and
+                                v32_boot.mesh.get_faces().size()==1152 and
+                                is_equal_approx(v32_before.position.y,v32_after.position.y) and
+                                is_equal_approx(v32_before.end.y,v32_after.end.y),
+                                "V32 closed 384-triangle boot with original height")
+                        for v32_prefix in ["V32_ArmorToe","V32_RubberInstep"]:
+                            var v32_detail: MeshInstance3D=model.find_child(v32_prefix+v32_suffix,true,false) as MeshInstance3D
+                            if not v32_hero:
+                                check(v32_detail==null,"V32 no extra tactical boot meshes")
+                                continue
+                            check(v32_detail!=null and v32_detail.get_parent()==v32_boot and
+                                closed_solid(v32_detail.mesh) and v32_detail.has_meta(Finish.STAGE_MATS),
+                                "V32 sealed staged protection follows actual boot")
+                            if v32_detail==null or v32_boot==null:
+                                continue
+                            var v32_contact: Vector3=v32_detail.get_meta("tarvoka_v32_contact",Vector3.INF)
+                            check(v32_contact.is_finite() and
+                                is_equal_approx(v32_contact.z,Finish.boot_front_surface_v32(v32_boot.mesh,
+                                    v32_contact.x,v32_contact.y)) and
+                                v32_detail.mesh.get_aabb().has_point(v32_contact-v32_detail.position),
+                                "V32 sampled boot contact lies inside armor envelope")
+                    var v30_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.TEXTILE_V29)==v30_hero and
+                        model.has_meta(Finish.EQUIPMENT_V30)==v30_hero,
+                        "V29/V30 hero-only finish")
+                    if v30_hero:
+                        check(str(model.get_meta(Finish.TEXTILE_V29,""))==role and
+                            str(model.get_meta(Finish.EQUIPMENT_V30,""))==role and
+                            int(model.get_meta(Finish.EQUIPMENT_COUNT_V30,0))==7,
+                            "V29/V30 real textile and seven equipment parts")
+                        var v29_fabric: MeshInstance3D=model.find_child("V2_MangaCerrada_1",true,false) as MeshInstance3D
+                        var v29_profile: Vector3=Finish.TEXTILE_PROFILES_V29[role]
+                        check(v29_fabric!=null and v29_fabric.material_override is StandardMaterial3D,
+                            "V29 textile exists on actual arm")
+                        if v29_fabric!=null and v29_fabric.material_override is StandardMaterial3D:
+                            var v29_mat: StandardMaterial3D=v29_fabric.material_override
+                            check(v29_mat.uv1_triplanar and not v29_mat.uv1_world_triplanar and
+                                is_equal_approx(v29_mat.roughness,v29_profile.x) and
+                                is_equal_approx(v29_mat.normal_scale,v29_profile.y) and
+                                v29_mat.uv1_scale.is_equal_approx(Vector3.ONE*v29_profile.z),
+                                "V29 actual role-specific PBR and local mapping")
+                        var v30_labels: Array[String]=["V2_CierreMochila"]
+                        for v30_side in [-1,1]:
+                            for v30_prefix in ["V2_BolsilloCurvo","V2_BolsilloPeitoral","V2_CinchaPortaequipo"]:
+                                v30_labels.append(v30_prefix+"_%d"%v30_side)
+                        for v30_label in v30_labels:
+                            var v30_part: MeshInstance3D=model.find_child(v30_label,true,false) as MeshInstance3D
+                            check(v30_part!=null and v30_part.has_meta("tarvoka_v30_original_bounds") and
+                                v30_part.has_meta(Finish.STAGE_MATS) and closed_solid(v30_part.mesh),
+                                "V30 closed staged equipment "+v30_label)
+                            if v30_part==null or not v30_part.has_meta("tarvoka_v30_original_bounds"):
+                                continue
+                            var v30_before: AABB=v30_part.get_meta("tarvoka_v30_original_bounds")
+                            var v30_after: AABB=v30_part.mesh.get_aabb()
+                            check(v30_after.size.is_equal_approx(v30_before.size) and
+                                v30_after.get_center().is_equal_approx(v30_before.get_center()) and
+                                v30_part.mesh.get_faces().size()==576,
+                                "V30 original envelope with 192 closed triangles")
+                            if v30_label.begins_with("V2_BolsilloCurvo"):
+                                check(absf(v30_before.get_center().x)>0.0001 and
+                                    is_equal_approx(v30_after.get_center().x,v30_before.get_center().x),
+                                    "V30.1 asymmetric nine-sided original pocket center preserved")
+                    else:
+                        check(not model.has_meta(Finish.EQUIPMENT_COUNT_V30),
+                            "V30 tactical equipment unchanged")
+                    var v28_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.ANATOMY_V27)==v28_hero and
+                        model.has_meta(Finish.HELMET_V28)==v28_hero,
+                        "V27/V28 detailed-only shape refinements")
+                    if v28_hero:
+                        check(str(model.get_meta(Finish.ANATOMY_V27,""))==role and
+                            int(model.get_meta(Finish.ANATOMY_COUNT_V27,0))==8 and
+                            str(model.get_meta(Finish.HELMET_V28,""))==role,
+                            "V27/V28 real anatomy and helmet identity")
+                        for v27_side in [-1,1]:
+                            for v27_prefix in ["V2_MangaCerrada","V2_AntebrazoCerrado","V2_MusloTaper","V2_PantorrillaTaper"]:
+                                var v27_part: MeshInstance3D=model.find_child(v27_prefix+"_%d"%v27_side,true,false) as MeshInstance3D
+                                check(v27_part!=null and v27_part.has_meta("tarvoka_v27_original_bounds") and
+                                    closed_solid(v27_part.mesh),"V27 actual watertight limb "+v27_prefix)
+                                if v27_part==null or not v27_part.has_meta("tarvoka_v27_original_bounds"):
+                                    continue
+                                var v27_before: AABB=v27_part.get_meta("tarvoka_v27_original_bounds")
+                                var v27_after: AABB=v27_part.mesh.get_aabb()
+                                check(is_equal_approx(v27_before.position.y,v27_after.position.y) and
+                                    is_equal_approx(v27_before.end.y,v27_after.end.y),
+                                    "V27 original longitudinal endpoints retained")
+                                check(v27_part.mesh.get_faces().size()==960,
+                                    "V27 twenty sides and eight capped contour rings")
+                        var v28_shell: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                        check(v28_shell!=null and v28_shell.has_meta("tarvoka_v28_original_bounds") and
+                            closed_solid(v28_shell.mesh),"V28 helmet stays sealed")
+                        if v28_shell!=null and v28_shell.has_meta("tarvoka_v28_original_bounds"):
+                            var v28_before: AABB=v28_shell.get_meta("tarvoka_v28_original_bounds")
+                            var v28_after: AABB=v28_shell.mesh.get_aabb()
+                            var v281_arrays: Array=v28_shell.mesh.surface_get_arrays(0)
+                            var v281_vertices: PackedVector3Array=v281_arrays[Mesh.ARRAY_VERTEX]
+                            check(v281_vertices.size()==int(v28_shell.get_meta("tarvoka_v28_source_face_count")),
+                                "V28.1 same original helmet vertex count")
+                            check(is_equal_approx(v28_before.position.y,v28_after.position.y) and
+                                is_equal_approx(v28_before.end.y,v28_after.end.y),
+                                "V28.1 unchanged height "+role+" before="+str(v28_before)+" after="+str(v28_after))
+                            check(is_equal_approx(v28_before.position.z,v28_after.position.z),
+                                "V28.1 unchanged front edge "+role+" before="+str(v28_before.position.z)+" after="+str(v28_after.position.z))
+                            var v281_indices: PackedInt32Array=v28_shell.get_meta("tarvoka_v281_front_indices",PackedInt32Array())
+                            var v281_front: PackedVector3Array=v28_shell.get_meta("tarvoka_v281_front_vertices",PackedVector3Array())
+                            var v281_same: bool=not v281_front.is_empty() and v281_indices.size()==v281_front.size()
+                            if v281_same:
+                                for v281_i in range(v281_indices.size()):
+                                    var v281_index: int=v281_indices[v281_i]
+                                    if v281_index<0 or v281_index>=v281_vertices.size() or not v281_vertices[v281_index].is_equal_approx(v281_front[v281_i]):
+                                        v281_same=false
+                                        break
+                            check(v281_same,"V28.1 every original front vertex preserved "+role)
+                            var v28_front: Vector3=Vector3(0.1,v28_before.get_center().y,v28_before.position.z)
+                            check(Finish._helmet_vertex_v28(v28_front,v28_before,Finish.HELMET_PROFILE_V28[role]).is_equal_approx(v28_front),
+                                "V28 front visor seat unchanged")
+                    else:
+                        check(not model.has_meta(Finish.ANATOMY_COUNT_V27),"V27 no tactical contour changes")
+                    var v26_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(model.has_meta(Finish.FACTION_ARMOR_V26)==v26_hero,
+                        "V26 livery restricted to detailed models")
+                    if v26_hero:
+                        check(str(model.get_meta(Finish.FACTION_ARMOR_V26,""))==role and
+                            int(model.get_meta(Finish.FACTION_COUNT_V26,0))==10,
+                            "V26 ten real faction armor surfaces")
+                        var v26_labels: Array[String]=["V2_CascoEsferoideCerrado","V2_CorazaPectoralHermetica"]
+                        for v26_side in [-1,1]:
+                            for v26_prefix in ["Hombrera","V16_ArmorWaist","V16_ArmorShin","V2_CostillaArmadura"]:
+                                v26_labels.append(v26_prefix+"_%d"%v26_side)
+                        for v26_label in v26_labels:
+                            var v26_part: MeshInstance3D=model.find_child(v26_label,true,false) as MeshInstance3D
+                            check(v26_part!=null and v26_part.has_meta(Finish.STAGE_MATS) and
+                                v26_part.has_meta("tarvoka_v26_base_paint"),
+                                "V26 actual staged armor "+v26_label)
+                            if v26_part==null or not v26_part.has_meta(Finish.STAGE_MATS):
+                                continue
+                            var v26_base: Color=v26_part.get_meta("tarvoka_v26_base_paint",Color.BLACK)
+                            var v26_expected: Color=v26_base.lerp(Models.faction_paint_color(faction),
+                                Finish.faction_armor_weight_v26(role,v26_label))
+                            var v26_palette: Array=v26_part.get_meta(Finish.STAGE_MATS)
+                            check(v26_palette.size()==5 and v26_palette[0].albedo_color.is_equal_approx(v26_expected),
+                                "V26 actual faction coat on physical shell")
+                            for v26_material in v26_palette:
+                                check(v26_material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
+                                    v26_material.albedo_color.a==1.0,"V26 all armor damage stages opaque")
+                            if v26_label.begins_with("V2_CostillaArmadura"):
+                                var v26_bounds: AABB=v26_part.get_meta("tarvoka_v26_rib_bounds",AABB())
+                                check(closed_solid(v26_part.mesh) and
+                                    v26_part.mesh.get_aabb().size.is_equal_approx(v26_bounds.size) and
+                                    v26_part.mesh.get_aabb().get_center().is_equal_approx(v26_bounds.get_center()),
+                                    "V26 rib is closed and original envelope preserved")
+                    else:
+                        check(not model.has_meta(Finish.FACTION_COUNT_V26),
+                            "V26 no tactical livery or geometry change")
+                    check(str(model.get_meta(Finish.MOTION_V21,""))==role,"V21 role motion identity")
+                    check(str(model.get_meta(Finish.FX_V22,""))==role,"V22 role effect identity")
+                    check(str(model.get_meta("tarvoka_infantry_validation_v24",""))==role,
+                        "V25 integrated candidate exposes actual V24 pose implementation")
+                    var optic_names: Array[String]=["V2_VisorOpacoPBR"]
+                    if role=="infantry_commando":
+                        for side in [-1,0,1]:
+                            optic_names.append("V4_CristalNV_%d"%side)
+                    elif role=="infantry_sniper":
+                        optic_names.append("V4_CristalPrecision")
+                    for optic_name in optic_names:
+                        var optic: MeshInstance3D=model.find_child(optic_name,true,false) as MeshInstance3D
+                        check(optic!=null and optic.has_meta(Finish.STAGE_MATS),"opaque staged optic "+optic_name)
+                        if optic==null or not optic.has_meta(Finish.STAGE_MATS):
+                            continue
+                        var optical_palette: Array=optic.get_meta(Finish.STAGE_MATS)
+                        check(optical_palette.size()==5,"five optical damage states")
+                        if optical_palette.size()!=5:
+                            continue
+                        var pristine: StandardMaterial3D=optical_palette[0] as StandardMaterial3D
+                        var worn: StandardMaterial3D=optical_palette[3] as StandardMaterial3D
+                        check(pristine!=null and worn!=null and pristine.roughness<0.15 and
+                            worn.roughness>0.45 and worn.clearcoat<pristine.clearcoat,
+                            "lens gradually loses gloss, not geometry")
+                        for optic_mat in optical_palette:
+                            check(optic_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
+                                optic_mat.albedo_color.a==1.0 and not optic_mat.normal_enabled,
+                                "all lens stages remain opaque and smooth")
+                        check(Infantry.set_damage(model,3) and Models.pose_model(role,model,"idle",0.0) and
+                            optic.material_override==worn,"real D3 optic material applied")
+                        Models.restore_model_pose(role,model)
+                        check(optic.material_override==pristine,"D0 exact optic material restored")
+                    var is_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    check(int(model.get_meta(Finish.GEAR_COUNT_V17,-1))==(3 if is_hero else 0),
+                        "three premium kit meshes, zero tactical additions")
+                    for gear_name in ["V17_FabricKitFlap","V17_RubberKitLatch_-1","V17_RubberKitLatch_1"]:
+                        var gear: MeshInstance3D=model.find_child(gear_name,true,false) as MeshInstance3D
+                        if is_hero:
+                            check(gear!=null and gear.mesh is ArrayMesh and closed_solid(gear.mesh) and
+                                str(gear.get_parent().name)==str(Finish.GEAR_PARENT_V17[role]) and
+                                gear.has_meta(Finish.STAGE_MATS),"sealed opaque kit follows real gear "+gear_name)
+                            if gear!=null:
+                                var attached: MeshInstance3D=gear.get_parent() as MeshInstance3D
+                                var contact: Vector3=gear.get_meta("tarvoka_v17_surface_contact",Vector3.ZERO)
+                                check(attached!=null and is_equal_approx(
+                                    Finish.kit_rear_surface(attached.mesh,contact.x,contact.y),contact.z),
+                                    "V17 contact sampled on actual kit mesh")
+                                check(gear.mesh.get_aabb().has_point(contact-gear.position),
+                                    "fastener physically overlaps the sampled surface")
+                        else:
+                            check(gear==null,"no new tactical geometry "+gear_name)
+                    var high: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    var expected_parts: Dictionary={"V16_ArmorNape":"CabezaRig"}
+                    for side in [-1,1]:
+                        var suffix: String="_%d"%side
+                        expected_parts["V16_RubberHelmetRail"+suffix]="CabezaRig"
+                        expected_parts["V16_ArmorWaist"+suffix]="TorsoRig"
+                        expected_parts["V16_ArmorShin"+suffix]="V11_RodillaRig"+suffix
+                    check(int(model.get_meta(Finish.PREMIUM_COUNT_V16,-1))==(7 if high else 0),
+                        "V16 fixed premium budget and no tactical meshes")
+                    for key in expected_parts:
+                        var detail: MeshInstance3D=model.find_child(str(key),true,false) as MeshInstance3D
+                        if high:
+                            check(detail!=null and detail.mesh is ArrayMesh and closed_solid(detail.mesh) and
+                                str(detail.get_parent().name)==str(expected_parts[key]) and
+                                detail.has_meta(Finish.STAGE_MATS),
+                                "closed premium plate follows actual pivot "+str(key))
+                        else:
+                            check(detail==null,"LOD8 excludes premium plate "+str(key))
+                    check(model.scale.is_equal_approx(Vector3.ONE*0.83),"same canonical model scale")
+                    for side in [-1,1]:
+                        var pad: MeshInstance3D=model.find_child("Rodillera_%d"%side,true,false) as MeshInstance3D
+                        check(pad!=null and closed_solid(pad.mesh) and pad.mesh.get_aabb().size.z<0.085,
+                            "thin closed knee pad instead of projecting ball")
+                    var cloth: MeshInstance3D=model.find_child("V2_MusloTaper_1",true,false) as MeshInstance3D
+                    var glove: MeshInstance3D=model.find_child("V2_PalmaGuante_1",true,false) as MeshInstance3D
+                    var detailed: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                    if cloth!=null and glove!=null:
+                        var fabric_mat: StandardMaterial3D=cloth.material_override as StandardMaterial3D
+                        var rubber_mat: StandardMaterial3D=glove.material_override as StandardMaterial3D
+                        check(fabric_mat.normal_enabled==detailed and rubber_mat.normal_enabled==detailed,
+                            "normal mapping only on detailed LOD")
+                        if detailed:
+                            check(fabric_mat.normal_texture!=null and rubber_mat.normal_texture!=null and
+                                fabric_mat.normal_texture!=rubber_mat.normal_texture and
+                                fabric_mat.normal_texture.get_width()==64 and fabric_mat.normal_texture.get_height()==64 and
+                                fabric_mat.normal_texture.get_image().has_mipmaps(),
+                                "distinct cached mipmapped fabric and rubber relief")
+                            check(fabric_mat.albedo_texture==Finish._family_texture("fabric",role) and
+                                fabric_mat.normal_texture==Finish._family_normal("fabric",role) and
+                                rubber_mat.albedo_texture==Finish._family_texture("rubber",role) and
+                                rubber_mat.normal_texture==Finish._family_normal("rubber",role),
+                                "V19 model uses its actual role textures")
+                        else:
+                            check(fabric_mat.albedo_texture==null and rubber_mat.albedo_texture==null and
+                                fabric_mat.normal_texture==null and rubber_mat.normal_texture==null,
+                                "V19 tactical LOD remains texture free")
+                    for side in [-1,1]:
+                        var suffix: String="_%d"%side
+                        var palm: MeshInstance3D=model.find_child("V2_PalmaGuante"+suffix,true,false) as MeshInstance3D
+                        var thumb: MeshInstance3D=model.find_child("V13_Pulgar"+suffix,true,false) as MeshInstance3D
+                        var elbow: MeshInstance3D=model.find_child("V13_CodoProtegido"+suffix,true,false) as MeshInstance3D
+                        var cuff: MeshInstance3D=model.find_child("V13_CanaBota"+suffix,true,false) as MeshInstance3D
+                        var hero_detail: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                        check(palm!=null and palm.mesh is ArrayMesh and closed_solid(palm.mesh),
+                            "V13 sealed sculpted glove")
+                        if hero_detail:
+                            check(thumb!=null and thumb.get_parent()==palm and closed_solid(thumb.mesh),
+                                "physical closed thumb follows palm")
+                            check(thumb!=null and bool(thumb.get_meta(Finish.THUMB_FINISH_V55,false)) and v55_thumb_profile(palm,thumb),"V55 rounded thumb and embedded cap "+role)
+                            check(elbow!=null and str(elbow.get_parent().name)=="BrazoRig"+suffix and closed_solid(elbow.mesh),
+                                "fitted closed elbow stays on arm")
+                            check(cuff!=null and str(cuff.get_parent().name)=="V11_TobilloRig"+suffix and closed_solid(cuff.mesh),
+                                "boot cuff follows ankle")
+                            for finger in range(4):
+                                var digit: MeshInstance3D=model.find_child("V2_DedoGuante_%d_%d"%[side,finger],true,false) as MeshInstance3D
+                                check(digit!=null and digit.get_parent()==palm.get_parent() and closed_solid(digit.mesh),
+                                    "four curved glove fingers with shared grip holder")
+                                check(v49_digit_root_inside(palm,digit),"V49 actual digit root enters solid palm "+role+" "+str(side)+" "+str(finger))
+                                check(digit!=null and bool(digit.get_meta(Finish.GLOVE_ROOT_V53,false)) and v53_root_cap_margin(palm,digit),"V53 complete closed cap embedded with margin "+role)
+                                if digit!=null and finger==0:
+                                    var v49_original: Vector3=digit.position
+                                    digit.position.x+=0.5
+                                    check(not v49_digit_root_inside(palm,digit),"V49 rejects detached finger negative control")
+                                    digit.position=v49_original
+                        else:
+                            check(thumb==null and elbow==null and cuff==null,"no new detail draw nodes on Android LOD8")
+                            var badge: Node3D=model.find_child("V3_IdentidadRodillaMapa"+suffix,true,false) as Node3D
+                            check(badge!=null and str(badge.get_parent().name)=="V11_RodillaRig"+suffix,
+                                "tactical faction marker follows moving knee")
+                    var helmet_badge: MeshInstance3D=model.find_child("V2_FaccionCasco",true,false) as MeshInstance3D
+                    check(helmet_badge!=null and helmet_badge.mesh is ArrayMesh and
+                        closed_solid(helmet_badge.mesh) and helmet_badge.mesh.get_aabb().size.y<0.060,
+                        "shallow closed faction helmet badge")
+                    var run_flex: float=0.0
+                    for action in ["run","aim","attack"]:
+                        for phase in [0.0,0.17,0.34,0.5,0.67,0.83,1.0]:
+                            check(Models.pose_model(role,model,action,phase),"V12 distinct visual pose "+action)
+                            check(absf(Finish.family_sole_floor(model)+body.position.y-rest_floor)<0.0001,
+                                "actual outsole vertices preserve floor "+action)
+                            for side in [-1,1]:
+                                check(family_grip_contact(model,side),"hand contact during "+action)
+                                if phase==0.5:
+                                    check(v56_wrist_overlap(model,side),"V56 physical wrist cap "+role+" "+action)
+                                var knee: Node3D=model.find_child("V11_RodillaRig_%d"%side,true,false) as Node3D
+                                if action=="run" and knee!=null:
+                                    run_flex=maxf(run_flex,absf(knee.rotation_degrees.x))
+                    check(run_flex>33.0 and run_flex<=52.01,"run differs from march")
+                    Models.restore_model_pose(role,model)
+                    for side in [-1,1]:
+                        var knee: Node3D=model.find_child("V11_RodillaRig_%d"%side,true,false) as Node3D
+                        var ankle: Node3D=model.find_child("V11_TobilloRig_%d"%side,true,false) as Node3D
+                        check(knee!=null and ankle!=null and is_zero_approx(knee.rotation_degrees.x) and
+                            is_zero_approx(ankle.rotation_degrees.x),"rest restores both joints")
+                    if role=="line":
+                        check(is_zero_approx(model.position.y) and
+                            str(model.get_meta(Finish.SCULPT_V8,""))=="line",
+                            "Guardia native role string is compared exactly; no legacy proxy offset")
+                    for name in ["V2_ProteccionBarbilla","V2_BordeFrontalCasco"]:
+                        var face: MeshInstance3D=model.find_child(name,true,false) as MeshInstance3D
+                        check(face!=null and face.visible and face.mesh is ArrayMesh and closed_solid(face.mesh),
+                            "V8 integrated sealed face part "+name)
+                    for side in [-1,1]:
+                        var cheek: Node3D=model.find_child("V2_Mejilla_%d"%side,true,false) as Node3D
+                        check(cheek!=null and not cheek.visible,"old floating cheek removed")
+                    var helmet_surface: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                    if helmet_surface!=null:
+                        var clean: StandardMaterial3D=helmet_surface.material_override as StandardMaterial3D
+                        check(clean!=null and clean.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
+                            (clean.albedo_texture!=null)==bool(model.get_meta("tarvoka_infantry_v2_hero",false)),
+                            "native texture on LOD13 only; opacity preserved")
+                        if clean!=null and detailed:
+                            check(clean.albedo_texture==Finish._family_texture("helmet_v43",role) and
+                                clean.normal_texture==Finish._family_normal("helmet_v43",role),
+                                "V43 actual helmet uses dedicated role coating")
+                        for damage in range(5):
+                            check(Infantry.set_damage(model,damage) and Models.pose_model(role,model,"idle",0.0),
+                                "V7 stage update "+str(damage))
+                            var worn: StandardMaterial3D=helmet_surface.material_override as StandardMaterial3D
+                            check(int(model.get_meta(Finish.DAMAGE_V7,-1))==damage and
+                                worn!=null and worn.albedo_color.a==1.0 and
+                                ((worn==clean)==(damage==0)),
+                                "stage-specific opaque materials")
+                            if worn!=null and clean!=null:
+                                check(worn.albedo_texture==clean.albedo_texture and
+                                    worn.normal_texture==clean.normal_texture,
+                                    "V19 D0-D4 share texture resources")
+                            if damage>0:
+                                check(worn.albedo_color!=clean.albedo_color,
+                                    "damage has distinct surface color")
+                        Models.restore_model_pose(role,model)
+                        check(helmet_surface.material_override==clean and int(model.get_meta(Finish.DAMAGE_V7,-1))==0,
+                            "exact original surface restored after D4")
+                    for name in ["V2_CascoEsferoideCerrado","V2_VisorOpacoPBR","CuelloProtegido"]:
+                        var head_piece: MeshInstance3D=model.find_child(name,true,false) as MeshInstance3D
+                        check(head_piece!=null and head_piece.mesh is ArrayMesh and closed_solid(head_piece.mesh),
+                            "closed helmet, collar and visor V6 "+name)
+                    for side in [-1,1]:
+                        var suffix: String="_%d"%side
+                        for prefix in ["Hombrera","V2_MangaCerrada","V2_AntebrazoCerrado",
+                                "Rodillera","V2_BotaMoldeada","V2_Suela"]:
+                            var sculpt: MeshInstance3D=model.find_child(prefix+suffix,true,false) as MeshInstance3D
+                            check(sculpt!=null and sculpt.visible and sculpt.mesh is ArrayMesh and
+                                closed_solid(sculpt.mesh) and bool(sculpt.get_meta(Finish.FAMILY_ANATOMY_V5,false)),
+                                "V5 closed actual anatomical part "+prefix+suffix)
+                        var boot: MeshInstance3D=model.find_child("V2_BotaMoldeada"+suffix,true,false) as MeshInstance3D
+                        var sole: MeshInstance3D=model.find_child("V2_Suela"+suffix,true,false) as MeshInstance3D
+                        var toe: Node3D=model.find_child("V2_PunteraProtegida"+suffix,true,false) as Node3D
+                        if boot!=null and sole!=null:
+                            check(boot.get_parent()==sole.get_parent() and
+                                boot.mesh.get_aabb().position.y < sole.mesh.get_aabb().end.y and
+                                is_equal_approx(sole.mesh.get_aabb().position.y,-0.9675),
+                                "boot and outsole overlap; original floor contact retained")
+                        check(toe!=null and not toe.visible,"old detached toe hidden")
+                    check(bool(model.get_meta(Finish.FAMILY_GRIPS_V5,false)),
+                        "V5 physical hand contacts installed")
+                    check(bool(model.get_meta(Finish.GLOVE_ROOT_V53,false))==detailed,"V53 only the detailed five-family models")
+                    check(v54_prop_contact(model,-1,false) and v54_prop_contact(model,1,false),"V54 actual palm intersects both weapon grips")
+                    for action in ["idle","move","aim","attack","capture","work"]:
+                        for phase in [0.0,0.27,0.5,0.91]:
+                            check(Models.pose_model(role,model,action,phase),
+                                "family contact pose "+action)
+                            for side in [-1,1]:
+                                check(family_grip_contact(model,side),
+                                    "no floating hand "+role+" "+action)
+                                var link: Node3D=model.find_child("V2_AntebrazoCerrado_%d"%side,true,false) as Node3D
+                                check(link!=null and link.scale.y>=0.30 and link.scale.y<=0.60,
+                                    "bounded anatomical lower arm "+role+" "+action)
+                            if role in ["infantry_logistic","infantry_medic"]:
+                                var service: Node3D=model.find_child(Finish.SERVICE_RIG,true,false) as Node3D
+                                var expected: bool=action=="work" and phase>0.04 and phase<0.96
+                                check(service!=null and service.visible==expected and
+                                    bool(model.get_meta(Finish.SERVICE_FLAG,false))==expected,
+                                    "service tool appears only during work phase")
+                    Models.restore_model_pose(role,model)
+                    check(family_grip_contact(model,-1) and family_grip_contact(model,1),
+                        "restore retains physical grips")
+                    # Repeated service transitions in both directions, including
+                    # just outside and inside the actual activation boundaries.
+                    if role in ["infantry_logistic","infantry_medic"]:
+                        # V51 compare the actual rest transforms before and
+                        # after repeated tool/weapon transitions.
+                        var v51_nodes: Array[Node3D]=[]
+                        var v51_transforms: Array[Transform3D]=[]
+                        for v51_name in ["ArmamentoRig","V2_PalmaGuante_-1","V2_PalmaGuante_1","V2_AntebrazoCerrado_-1","V2_AntebrazoCerrado_1"]:
+                            var v51_part: Node3D=model.find_child(v51_name,true,false) as Node3D
+                            if v51_part!=null:
+                                v51_nodes.append(v51_part)
+                                v51_transforms.append(v51_part.transform)
+                        check(v51_nodes.size()==5,"V51 sample weapon and both physical hand chains")
+                        for v50_action in ["work","repair","aim","work"]:
+                            for v50_phase in [0.0,0.039,0.041,0.5,0.959,0.961,1.0,0.5,0.0]:
+                                check(Models.pose_model(role,model,v50_action,v50_phase),"V50 transition pose")
+                                var v50_active: bool=v50_action in ["work","repair"] and v50_phase>0.04 and v50_phase<0.96
+                                var v50_service: Node3D=model.find_child(Finish.SERVICE_RIG,true,false) as Node3D
+                                check(v50_service!=null and v50_service.visible==v50_active and bool(model.get_meta(Finish.SERVICE_FLAG,false))==v50_active,"V50 service boundary")
+                                for v50_side in [-1,1]:
+                                    check(v50_hand_holder(model,v50_side,v50_active) and family_grip_contact(model,v50_side),"V50 animated hand/tool contact "+role)
+                                    if v50_phase==0.5:
+                                        check(v56_wrist_overlap(model,v50_side),"V56 wrist overlap during service")
+                                    if v50_phase==0.5 or v50_phase==0.0:
+                                        check(v54_prop_contact(model,v50_side,v50_active),"V58 actual equipment overlap "+role+" side="+str(v50_side)+" active="+str(v50_active)+" hero="+str(detailed))
+                                        if v50_side==1 and v50_active and v50_action=="repair":
+                                            var v58_handle: Node3D=model.find_child("V6_ServiceHandle",true,false) as Node3D
+                                            if v58_handle!=null:
+                                                var v58_position: Vector3=v58_handle.position
+                                                v58_handle.position.x+=0.5
+                                                check(not v54_prop_contact(model,1,true),"V58 rejects displaced actual service handle")
+                                                v58_handle.position=v58_position
+                        Models.restore_model_pose(role,model)
+                        check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V50 restore weapon holders")
+                        for v51_index in range(v51_nodes.size()):
+                            check(v51_nodes[v51_index].transform.is_equal_approx(v51_transforms[v51_index]),"V51 exact rest transform after repeated service transitions")
+                    check(Models.pose_model(role,model,"move",0.5),"V21 exact mid-stride sample")
+                    for side in [-1,1]:
+                        var hip: Node3D=model.find_child("PiernaRig_%d"%side,true,false) as Node3D
+                        var expected_hip: float=20.0*float(side)*float(Finish.GAIT_GAIN_V21[role])
+                        check(hip!=null and absf(hip.rotation_degrees.x-expected_hip)<0.001,
+                            "V21 role-specific gait amplitude")
+                    Models.restore_model_pose(role,model)
+                    for action in ["move","hit_bullet","hit_explosive"]:
+                        check(Models.pose_model(role,model,action,0.4),"V10 effect pose "+action)
+                        var batch: MultiMeshInstance3D=model.get_node_or_null(Finish.FX_V10) as MultiMeshInstance3D
+                        var budget: int=8 if bool(model.get_meta("tarvoka_infantry_v2_hero",false)) else 4
+                        check(batch!=null and batch.visible and batch.multimesh.instance_count==budget and
+                            batch.multimesh.visible_instance_count>0 and batch.multimesh.visible_instance_count<=budget,
+                            "one bounded native effect batch "+action)
+                        if batch!=null and batch.multimesh.visible_instance_count>0:
+                            var basis: Basis=batch.multimesh.get_instance_transform(0).basis
+                            if action=="hit_bullet":
+                                check(basis.z.length()>basis.x.length()*3.0,"V22 narrow bullet streak")
+                            elif action=="hit_explosive":
+                                check(is_equal_approx(basis.x.length(),basis.z.length()),
+                                    "V22 radial explosive plume")
+                            else:
+                                check(basis.y.length()<basis.x.length(),"V22 low outsole dust")
+                                for particle in range(batch.multimesh.visible_instance_count):
+                                    var dust_side: int=-1 if particle%2==0 else 1
+                                    var actual_contact: Vector3=batch.multimesh.get_instance_transform(particle).origin
+                                    check(actual_contact.distance_to(expected_dust_v24(model,dust_side,0.4))<0.0001,
+                                        "V24 cached dust anchor matches animated sole")
+                    check(Infantry.set_damage(model,3) and Models.pose_model(role,model,"idle",0.4),"equipment smoke pose")
+                    var smoke: MultiMeshInstance3D=model.get_node_or_null(Finish.FX_V10) as MultiMeshInstance3D
+                    check(smoke!=null and smoke.visible and smoke.multimesh.visible_instance_count>0,
+                        "D3 persistent equipment smoke")
+                    if smoke!=null:
+                        check(model.has_meta(Finish.SMOKE_V63)==detailed,"V63 detailed-only smoke change")
+                        if detailed:
+                            var v63_lobes: Array[Vector2]=[]
+                            var v63_pool: MultiMesh=smoke.multimesh
+                            for v63_i in range(v63_pool.visible_instance_count):
+                                var v63_tf: Transform3D=v63_pool.get_instance_transform(v63_i)
+                                var v63_color: Color=v63_pool.get_instance_color(v63_i)
+                                v63_lobes.append(Vector2(v63_tf.origin.y,v63_tf.basis.y.length()*0.5))
+                                check(v63_tf.basis.y.length()>v63_tf.basis.x.length() and v63_color.r<0.49 and v63_color.a==1.0,"V63 opaque darker smoke lobe")
+                            v63_lobes.sort_custom(func(a: Vector2,b: Vector2)->bool: return a.x<b.x)
+                            check(v63_lobes.size()==4,"V63 same four detailed smoke instances")
+                            for v63_i in range(1,v63_lobes.size()):
+                                check(v63_lobes[v63_i].x-v63_lobes[v63_i-1].x<v63_lobes[v63_i].y+v63_lobes[v63_i-1].y,"V63 vertically overlapping plume lobes")
+                        check(Models.pose_model(role,model,"hit_explosive",0.4) and
+                            smoke.multimesh.visible_instance_count==smoke.multimesh.instance_count,
+                            "V24 mixed D3 smoke plus explosive effects use fixed capacity")
+                        check(Infantry.set_damage(model,4) and Models.pose_model(role,model,"attack",0.4),
+                            "V24 destroyed pose remains valid")
+                        check(smoke.multimesh.visible_instance_count==(smoke.multimesh.instance_count >> 1),
+                            "V24 destroyed model shows smoke only")
+                        var destroyed_flash: Node3D=model.find_child("V2_DestelloDisparo3D",true,false) as Node3D
+                        check(destroyed_flash!=null and not destroyed_flash.visible,
+                            "V24 destroyed model cannot show attack flash")
+                        var wreck_nodes: Array[Node3D]=[]
+                        var wreck_transforms: Array[Transform3D]=[]
+                        for wreck_name in ["Infanteria_3D","TorsoRig","CabezaRig","ArmamentoRig",
+                                "BrazoRig_-1","BrazoRig_1","PiernaRig_-1","PiernaRig_1",
+                                "V11_RodillaRig_-1","V11_RodillaRig_1"]:
+                            var wreck_part: Node3D=model.find_child(wreck_name,true,false) as Node3D
+                            if wreck_part!=null:
+                                wreck_nodes.append(wreck_part)
+                                wreck_transforms.append(wreck_part.transform)
+                        check(wreck_nodes.size()==10,"V25.2 full destroyed rig sampled")
+                        for wreck_action in ["idle","move","run","aim","attack","capture","work","repair","hit_bullet","hit_explosive"]:
+                            check(Models.pose_model(role,model,wreck_action,0.62),
+                                "V25.2 destroyed pose accepts preview request")
+                            for wreck_index in range(wreck_nodes.size()):
+                                check(wreck_nodes[wreck_index].transform.is_equal_approx(wreck_transforms[wreck_index]),
+                                    "V25.2 destroyed rig remains static "+wreck_action)
+                            check(Infantry.damage_stage(model)==4 and family_grip_contact(model,-1) and
+                                family_grip_contact(model,1),"V25.2 persistent D4 and hand contact")
+                            if role in ["infantry_logistic","infantry_medic"]:
+                                var v52_service: Node3D=model.find_child(Finish.SERVICE_RIG,true,false) as Node3D
+                                check(v52_service!=null and not v52_service.visible and not bool(model.get_meta(Finish.SERVICE_FLAG,false)),"V52 destroyed specialist cannot activate service tool")
+                                check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V52 destroyed specialist keeps complete weapon grips")
+                        check(smoke.visible and smoke.multimesh.visible_instance_count==(smoke.multimesh.instance_count >> 1),
+                            "V25.2 destroyed rig still has independent smoke")
+                    Models.restore_model_pose(role,model)
+                    check(smoke!=null and not smoke.visible and smoke.multimesh.visible_instance_count==0,
+                        "D0 clears effect batch without resource churn")
+                    if Specialist.supports(role):
+                        check(bool(model.get_meta(Specialist.KIT_V5,false)),
+                            "specialist kit revision present")
+                        check(str(model.get_meta(Specialist.KIT_V9,""))==role,
+                            "V9 unique specialist silhouette")
+                        check(str(model.get_meta(Specialist.KIT_V14,""))==role,"V14 individual accessory finish")
+                        check(str(model.get_meta(Specialist.KIT_V20,""))==role,"V20 specialist accessory identity")
+                        var premium: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
+                        var v44_expected: bool=premium and role=="infantry_medic"
+                        check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
+                            "V44 exact medic hero scope")
+                        var v44_back: MeshInstance3D=model.find_child("V44_MedicalBacking",true,false) as MeshInstance3D
+                        check((v44_back!=null)==v44_expected,"V44 one backing only in detailed medic")
+                        if v44_back!=null:
+                            var v44_plate: MeshInstance3D=model.find_child("V4_InsigniaMedicaFaccion",true,false) as MeshInstance3D
+                            var v44_material: StandardMaterial3D=v44_back.material_override as StandardMaterial3D
+                            check(v44_plate!=null and v44_back.get_parent()==v44_plate.get_parent() and
+                                closed_solid(v44_back.mesh) and v44_back.mesh.get_faces().size()==384 and
+                                v44_material!=null and v44_material.albedo_color.is_equal_approx(Color("#233c34")) and
+                                v44_material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,
+                                "V44 closed contrast backing on the real upper faction plate")
+                            if v44_plate!=null:
+                                var v44_contact: Vector3=v44_back.get_meta("tarvoka_v44_contact",Vector3.INF)
+                                var v44_local: Vector3=v44_plate.transform.affine_inverse()*v44_back.position
+                                check(is_equal_approx(v44_contact.z,Finish.boot_front_surface_v32(v44_plate.mesh,0.0,0.0)) and
+                                    v44_local.is_equal_approx(v44_contact+Vector3(0,0,0.0015)) and
+                                    v44_back.mesh.get_aabb().size.x<v44_plate.mesh.get_aabb().size.x and
+                                    v44_back.mesh.get_aabb().size.y<v44_plate.mesh.get_aabb().size.y,
+                                    "V44 seated backing leaves faction surround")
+                                var v44_paint: StandardMaterial3D=v44_plate.material_override as StandardMaterial3D
+                                check(v44_paint!=null and v44_paint.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),
+                                    "V44 original exact faction plate retained")
+                            for v44_label in ["V9_MedicalFrontVertical","V9_MedicalFrontHorizontal"]:
+                                var v44_mark: MeshInstance3D=model.find_child(v44_label,true,false) as MeshInstance3D
+                                check(v44_mark!=null and str(v44_mark.get_meta("tarvoka_v42_surface",""))=="V44_MedicalBacking",
+                                    "V44 actual white front relief on new backing")
+                        var v42_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDICAL_MARKS_V42,0))==(4 if v42_expected else 0),
+                            "V42 medical relief exact scope")
+                        if v42_expected:
+                            for v42_label in ["V4_MarcaMedicaVertical","V4_MarcaMedicaHorizontal","V9_MedicalFrontVertical","V9_MedicalFrontHorizontal"]:
+                                var v42_mark: MeshInstance3D=model.find_child(v42_label,true,false) as MeshInstance3D
+                                check(v42_mark!=null and v42_mark.has_meta("tarvoka_v42_surface") and
+                                    closed_solid(v42_mark.mesh),"V42 closed actual medical mark")
+                                if v42_mark==null or not v42_mark.has_meta("tarvoka_v42_surface"):
+                                    continue
+                                var v42_shell: MeshInstance3D=model.find_child(str(v42_mark.get_meta("tarvoka_v42_surface")),true,false) as MeshInstance3D
+                                var v42_rear: bool=bool(v42_mark.get_meta("tarvoka_v42_rear",false))
+                                var v42_mat: StandardMaterial3D=v42_mark.material_override as StandardMaterial3D
+                                check(v42_shell!=null and v42_shell.get_parent()==v42_mark.get_parent() and
+                                    v42_mat!=null and v42_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,
+                                    "V42 original rig and opaque medical mark")
+                                if v42_shell==null:
+                                    continue
+                                var v42_fit: bool=true
+                                var v42_inner: bool=false
+                                var v42_outer: bool=false
+                                var v42_cache: Dictionary={}
+                                var v42_points: PackedVector3Array=v42_mark.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+                                for v42_point in v42_points:
+                                    var v42_local: Vector3=v42_shell.transform.affine_inverse()*v42_point
+                                    var v42_key:=Vector2(v42_local.x,v42_local.y)
+                                    if not v42_cache.has(v42_key):
+                                        v42_cache[v42_key]=Finish.kit_rear_surface(v42_shell.mesh,v42_key.x,v42_key.y) if v42_rear else Finish.boot_front_surface_v32(v42_shell.mesh,v42_key.x,v42_key.y)
+                                    var v42_delta: float=(v42_local.z-float(v42_cache[v42_key]))*(1.0 if v42_rear else -1.0)
+                                    v42_fit=v42_fit and is_finite(v42_delta) and absf(v42_delta)<=0.0042
+                                    v42_inner=v42_inner or v42_delta< -0.001
+                                    v42_outer=v42_outer or v42_delta>0.001
+                                check(v42_fit and v42_inner and v42_outer and v42_points.size()==384,
+                                    "V42 every vertex follows surface, embedded and raised")
+                        var v40_expected: bool=premium and role in Specialist.SIGNATURE_ROLES_V40
+                        check(model.has_meta(Specialist.SIGNATURE_V40)==v40_expected,
+                            "V40 exact specialist and LOD scope")
+                        if v40_expected:
+                            var v40_kit: MeshInstance3D=model.find_child(str(Specialist.KIT_V9_MAIN[role]),true,false) as MeshInstance3D
+                            check(v40_kit!=null and v40_kit.has_meta("tarvoka_v40_original_bounds") and
+                                closed_solid(v40_kit.mesh) and v40_kit.has_meta(Finish.STAGE_MATS),
+                                "V40 closed staged primary signature kit")
+                            if v40_kit!=null and v40_kit.has_meta("tarvoka_v40_original_bounds"):
+                                var v40_before: AABB=v40_kit.get_meta("tarvoka_v40_original_bounds")
+                                var v40_after: AABB=v40_kit.mesh.get_aabb()
+                                check(v40_kit.mesh.get_faces().size()==1296 and
+                                    is_equal_approx(v40_after.size.z,v40_before.size.z) and
+                                    v40_after.size.y>v40_before.size.y and
+                                    v40_after.size.y<v40_before.size.y+0.05,
+                                    "V40 432 triangles, same depth and modest height refinement")
+                                var v40_width: float=0.70 if role=="infantry_sniper" else 0.48
+                                check(is_equal_approx(v40_after.size.x,v40_width) and
+                                    v40_kit.get_parent().name=="TorsoRig",
+                                    "V40 intended silhouette width and original torso pivot")
+                                check(is_equal_approx(Finish.kit_rear_surface(v40_kit.mesh,0.0,0.0),
+                                    v40_before.end.z),
+                                    "V40 retains rear center plane for medical mark and seams")
+                        var accessory_names: Array=Specialist.KIT_PARTS_V20[role]
+                        check(int(model.get_meta(Specialist.KIT_COUNT_V20,-1))==(accessory_names.size() if premium else 0),
+                            "V20 same accessory nodes, tactical untouched")
+                        for label in accessory_names:
+                            var sculpted_accessory: MeshInstance3D=model.find_child(str(label),true,false) as MeshInstance3D
+                            if not premium:
+                                check(sculpted_accessory==null or not sculpted_accessory.has_meta(Specialist.KIT_V20),
+                                    "V20 tactical mesh unchanged")
+                            else:
+                                check(sculpted_accessory!=null and sculpted_accessory.has_meta(Specialist.KIT_V20) and
+                                    closed_solid(sculpted_accessory.mesh) and sculpted_accessory.has_meta(Finish.STAGE_MATS),
+                                    "V20 closed staged specialist accessory "+str(label))
+                                if sculpted_accessory!=null and sculpted_accessory.has_meta("tarvoka_v20_original_bounds"):
+                                    var original_bounds: AABB=sculpted_accessory.get_meta("tarvoka_v20_original_bounds")
+                                    var actual_bounds: AABB=sculpted_accessory.mesh.get_aabb()
+                                    check(actual_bounds.size.is_equal_approx(original_bounds.size) and
+                                        actual_bounds.get_center().is_equal_approx(original_bounds.get_center()),
+                                        "V20 exact accessory envelope")
+                        var surface_name: String=str(Specialist.KIT_V9_MAIN[role]) if role!="infantry_commando" else "V9_FS24_Radio"
+                        var accessory: MeshInstance3D=model.find_child(surface_name,true,false) as MeshInstance3D
+                        check(accessory!=null and accessory.has_meta(Finish.STAGE_MATS) and
+                            closed_solid(accessory.mesh),"specialist kit participates in opaque material damage")
+                        if accessory!=null and accessory.has_meta(Finish.STAGE_MATS):
+                            var original: Material=accessory.material_override
+                            check(Infantry.set_damage(model,3) and Models.pose_model(role,model,"idle",0.0) and
+                                accessory.material_override!=original,"specialist kit weathers at D3")
+                            Models.restore_model_pose(role,model)
+                            check(accessory.material_override==original,"specialist restores exact material")
+                        var signature: MeshInstance3D=model.find_child(str(Specialist.KIT_V9_MAIN[role]),true,false) as MeshInstance3D
+                        check(signature!=null and signature.visible and signature.mesh is ArrayMesh and closed_solid(signature.mesh),
+                            "V9 true closed primary kit geometry")
+                        var legacy: Dictionary={"infantry_sniper":["MiraPrecisionBase","CanonPrecisionBase"],
+                            "infantry_commando":["AntenaComandoBase"],"infantry_logistic":["CargaLogisticaBase"],
+                            "infantry_medic":["BotiquinMedicoBase","IdentificadorMedicoBase"]}
+                        for old_name in legacy[role]:
+                            var old_kit: Node3D=model.find_child(old_name,true,false) as Node3D
+                            check(old_kit!=null and not old_kit.visible,"no overlapping legacy accessory "+str(old_name))
+                        if role=="infantry_commando" and bool(model.get_meta("tarvoka_infantry_v2_hero",false)):
+                            for side in [-1,1]:
+                                var shoulder: Node3D=model.find_child("V4_HombreraEspecial_%d"%side,true,false) as Node3D
+                                check(shoulder!=null and str(shoulder.get_parent().name)=="BrazoRig_%d"%side,
+                                    "FS24 extra protection follows articulated arm")
+                        for part in model.find_children("V4_*","MeshInstance3D",true,false):
+                            if part.has_meta(Specialist.KIT_V5):
+                                var gear_mesh: MeshInstance3D=part as MeshInstance3D
+                                check(gear_mesh.mesh is ArrayMesh and closed_solid(gear_mesh.mesh),
+                                    "rounded specialist cargo is a closed physical volume")
                 # Real LOD8 tactical paint must be MUCH broader than tiny
                 # hero emblems, and must match one of the eight official
                 # palettes exactly (not a guessed or invented highlight).
@@ -258,11 +1615,20 @@ func _run() -> void:
                 var old_chest: Node3D=model.find_child("CorazaFrontal",true,false) as Node3D
                 check(old_chest!=null and not old_chest.visible,
                     "flat square chest plate replaced instead of overlaid")
-                check(Models.pose_model(role,model,"move",0.27),
-                    "V2 physical walking pose runs")
+                var receipt_pose_started: int=Time.get_ticks_usec()
+                var receipt_pose_ok: bool=Models.pose_model(role,model,"move",0.27)
+                var receipt_pose_us: int=Time.get_ticks_usec()-receipt_pose_started
+                var receipt_id: String=receipt_key(role,faction,13 if model==hero else 8)
+                family_receipts[receipt_id]["move_pose_us"]=receipt_pose_us
+                check(receipt_pose_ok,"V2 physical walking pose runs")
                 var arm: Node3D=model.find_child("BrazoRig_1",true,false) as Node3D
-                check(arm!=null and arm.rotation_degrees.x>35,
-                    "hands held up near weapon, no hanging floating-arm bug")
+                if model.has_meta(Finish.FIT_V15):
+                    check(arm!=null and family_grip_contact(model,1),"V15 real solved right grip")
+                elif role=="infantry_engineer" and model.has_meta(EngineerHands.COMPACT_ARMS):
+                    check(engineer_grip_contact(model,1),"G05 compact right arm reaches its actual grip")
+                else:
+                    check(arm!=null and arm.rotation_degrees.x>35,
+                        "hands held up near weapon, no hanging floating-arm bug")
                 var weapon: Node3D=model.find_child("ArmamentoRig",true,false) as Node3D
                 check(weapon!=null and weapon.rotation_degrees.y>55,
                     "weapon no longer points horizontally to the side")
@@ -272,6 +1638,10 @@ func _run() -> void:
                     "V2_DestelloDisparo3D",true,false) as MeshInstance3D
                 check(flash!=null and flash.visible,
                     "real moving muzzle flash mounted at weapon muzzle")
+                if flash!=null and role=="infantry_sniper":
+                    check(is_equal_approx(flash.position.x,1.355),"sniper visual flash follows specialist mesh")
+                if flash!=null and role=="infantry_commando":
+                    check(is_equal_approx(flash.position.x,1.21),"FS24 visual flash follows specialist mesh")
                 var brass: MeshInstance3D=model.find_child(
                     "V2_CasquilloFisico",true,false) as MeshInstance3D
                 if bool(model.get_meta("tarvoka_infantry_v2_hero",false)) and role!="infantry_antitank":
@@ -281,9 +1651,16 @@ func _run() -> void:
                     check(brass==null,
                         "mobile LOD and rocket launcher avoid extra casings")
                 var left: Node3D=model.find_child("BrazoRig_-1",true,false) as Node3D
-                check(left!=null and left.rotation_degrees.z>30 and
-                    arm.rotation_degrees.z< -20,
-                    "both shoulders converge hands on actual rifle grips")
+                if model.has_meta(Finish.FIT_V15):
+                    check(left!=null and family_grip_contact(model,-1) and family_grip_contact(model,1),
+                        "both V15 solved shoulders maintain actual grips during recoil")
+                elif role=="infantry_engineer" and model.has_meta(EngineerHands.COMPACT_ARMS):
+                    check(engineer_grip_contact(model,-1) and engineer_grip_contact(model,1),
+                        "G05 both compact arms maintain their actual recoil grips")
+                else:
+                    check(left!=null and left.rotation_degrees.z>30 and
+                        arm.rotation_degrees.z< -20,
+                        "both shoulders converge hands on actual rifle grips")
                 check(Models.pose_model(role,model,"idle",0.0) and
                     flash!=null and not flash.visible,
                     "shot flash ends cleanly after attack, never stuck on")
@@ -308,6 +1685,235 @@ func _run() -> void:
                 if faction==0:
                     hero.rotation_degrees.y=0
                     await save_frame(view,"v2_%s_f%d_back"%[role,faction])
+                    if role in Finish.FAMILY_ANATOMY_ROLES or role=="infantry_engineer":
+                        # V41: six additional views per official model.
+                        # Isolated viewport, unchanged model, identical scale.
+                        var v41_camera: Transform3D=camera.transform
+                        var v41_size: float=camera.size
+                        var v41_rotation: Vector3=hero.rotation_degrees
+                        camera.size=3.6
+                        for v41_angle in [45,135,225,315]:
+                            hero.rotation_degrees.y=v41_angle
+                            await save_frame(view,"v41_%s_diagonal_%d"%[role,v41_angle])
+                        hero.rotation_degrees.y=0
+                        camera.position=Vector3(0,5.0,0)
+                        camera.look_at(Vector3(0,1.0,0),Vector3.FORWARD)
+                        camera.size=2.4
+                        await save_frame(view,"v41_%s_top"%role)
+                        # Explicit underside fill is enabled only for this
+                        # inspection, never in existing comparison images.
+                        var v41_fill:=DirectionalLight3D.new()
+                        v41_fill.rotation_degrees=Vector3(90,0,0)
+                        v41_fill.light_energy=1.15
+                        view.add_child(v41_fill)
+                        camera.position=Vector3(0,-4.0,0)
+                        camera.look_at(Vector3(0,1.0,0),Vector3.FORWARD)
+                        await save_frame(view,"v41_%s_bottom"%role)
+                        v41_fill.free()
+                        camera.transform=v41_camera
+                        camera.size=v41_size
+                        hero.rotation_degrees=v41_rotation
+                    if role in Finish.FAMILY_ANATOMY_ROLES:
+                        camera.size=2.75
+                        for angle in [90,180,270]:
+                            hero.rotation_degrees.y=angle
+                            await save_frame(view,"v5_%s_detail_%d"%[role,angle])
+                        if Specialist.supports(role):
+                            camera.size=1.65
+                            camera.position=Vector3(2.2,2.1,3.4)
+                            camera.look_at(Vector3(0,1.25,0),Vector3.UP)
+                            hero.rotation_degrees.y=0
+                            await save_frame(view,"v9_%s_kit_rear"%role)
+                            hero.rotation_degrees.y=180
+                            await save_frame(view,"v9_%s_kit_front"%role)
+                            camera.size=1.65
+                            hero.rotation_degrees.y=45
+                            await save_frame(view,"v20_%s_accessory_rear_angle"%role)
+                            hero.rotation_degrees.y=135
+                            if role in ["infantry_logistic","infantry_medic"]:
+                                check(Models.pose_model(role,hero,"work",0.5),"V20 service prop capture")
+                            await save_frame(view,"v20_%s_accessory_front_angle"%role)
+                            Models.restore_model_pose(role,hero)
+                        camera.size=1.25
+                        camera.position=Vector3(1.35,2.6,2.1)
+                        camera.look_at(Vector3(0,1.95,0),Vector3.UP)
+                        hero.rotation_degrees.y=180
+                        await save_frame(view,"v6_%s_helmet"%role)
+                        camera.size=3.6
+                        camera.position=Vector3(2.5,2.35,4.2)
+                        camera.look_at(Vector3(0,1.0,0),Vector3.UP)
+                        if role in ["infantry_logistic","infantry_medic"]:
+                            check(Models.pose_model(role,hero,"work",0.5),"specialist service animation")
+                            await save_frame(view,"v6_%s_service"%role)
+                            Models.restore_model_pose(role,hero)
+                        for phase in [0.25,0.5]:
+                            check(Models.pose_model(role,hero,"move",phase),"V11 actual gait capture")
+                            hero.rotation_degrees.y=90
+                            await save_frame(view,"v11_%s_gait_%d"%[role,roundi(phase*100)])
+                            Models.restore_model_pose(role,hero)
+                        for action in ["run","aim"]:
+                            check(Models.pose_model(role,hero,action,0.5),"V12 action capture")
+                            hero.rotation_degrees.y=120
+                            await save_frame(view,"v12_%s_%s"%[role,action])
+                            Models.restore_model_pose(role,hero)
+                        camera.size=1.45
+                        camera.position=Vector3(2.2,2.0,3.4)
+                        camera.look_at(Vector3(0,1.35,0),Vector3.UP)
+                        hero.rotation_degrees.y=0
+                        await save_frame(view,"v14_%s_material_rear"%role)
+                        hero.rotation_degrees.y=180
+                        await save_frame(view,"v14_%s_material_front"%role)
+                        if role=="infantry_medic":
+                            # V44: real close inspection from the front at rest
+                            # and during normal aim/service poses, not proxies.
+                            var v44_camera: Transform3D=camera.transform
+                            var v44_size: float=camera.size
+                            var v44_rotation: Vector3=hero.rotation_degrees
+                            camera.size=1.40
+                            camera.position=Vector3(0,1.92,4.2)
+                            camera.look_at(Vector3(0,1.48,0),Vector3.UP)
+                            for v44_angle in [150,180,210]:
+                                hero.rotation_degrees.y=v44_angle
+                                await save_frame(view,"v44_medic_front_%d"%v44_angle)
+                            hero.rotation_degrees.y=180
+                            for v44_action in ["aim","work"]:
+                                check(Models.pose_model(role,hero,v44_action,0.5),"V44 actual medical pose")
+                                await save_frame(view,"v44_medic_front_%s"%v44_action)
+                                Models.restore_model_pose(role,hero)
+                            camera.transform=v44_camera
+                            camera.size=v44_size
+                            hero.rotation_degrees=v44_rotation
+                        camera.size=2.0
+                        camera.position=Vector3(3.4,1.65,0)
+                        camera.look_at(Vector3(0,1.15,0),Vector3.UP)
+                        hero.rotation_degrees.y=0
+                        await save_frame(view,"v15_%s_arm_rest"%role)
+                        check(Models.pose_model(role,hero,"aim",0.5),"V15 aim side capture")
+                        await save_frame(view,"v15_%s_arm_aim"%role)
+                        Models.restore_model_pose(role,hero)
+                        # Same real camera and lighting for rear shell and leg finish.
+                        camera.size=1.25
+                        camera.position=Vector3(1.4,2.7,3.0)
+                        camera.look_at(Vector3(0,1.92,0),Vector3.UP)
+                        hero.rotation_degrees.y=0
+                        await save_frame(view,"v16_%s_rear_helmet"%role)
+                        camera.size=1.50
+                        camera.position=Vector3(2.1,1.35,3.2)
+                        camera.look_at(Vector3(0,0.62,0),Vector3.UP)
+                        hero.rotation_degrees.y=180
+                        await save_frame(view,"v16_%s_shin_waist"%role)
+                        camera.size=1.45
+                        camera.position=Vector3(2.2,2.0,3.4)
+                        camera.look_at(Vector3(0,1.22,0.24),Vector3.UP)
+                        hero.rotation_degrees.y=0
+                        await save_frame(view,"v17_%s_kit_rear"%role)
+                        hero.rotation_degrees.y=25
+                        await save_frame(view,"v17_%s_kit_angle"%role)
+                        # Same camera, same lighting, pristine and worn optics.
+                        camera.size=1.10
+                        camera.position=Vector3(1.4,2.45,3.2)
+                        camera.look_at(Vector3(0,1.92,0),Vector3.UP)
+                        hero.rotation_degrees.y=180
+                        Models.restore_model_pose(role,hero)
+                        await save_frame(view,"v18_%s_optic_d0"%role)
+                        check(Infantry.set_damage(hero,3) and Models.pose_model(role,hero,"idle",0.0),
+                            "V18 worn lens capture")
+                        await save_frame(view,"v18_%s_optic_d3"%role)
+                        Models.restore_model_pose(role,hero)
+                        # Close views of actual extremities rather than
+                        # another wide full-body screenshot.
+                        hero.rotation_degrees.y=140
+                        camera.size=1.25
+                        camera.position=Vector3(2.2,1.75,3.4)
+                        camera.look_at(Vector3(0,1.15,0),Vector3.UP)
+                        await save_frame(view,"v13_%s_gloves"%role)
+                        # V48 macro centered on actual animated palm.
+                        var v48_camera: Transform3D=camera.transform
+                        var v48_size: float=camera.size
+                        var v48_rotation: Vector3=hero.rotation_degrees
+                        hero.rotation_degrees.y=180
+                        camera.size=0.66
+                        for v48_action in ["idle","aim"]:
+                            check(Models.pose_model(role,hero,v48_action,0.5),"V48 real hand pose")
+                            for v48_side in [-1,1]:
+                                var v48_palm: Node3D=hero.find_child("V2_PalmaGuante_%d"%v48_side,true,false) as Node3D
+                                check(v48_palm!=null,"V48 actual animated palm")
+                                if v48_palm==null:
+                                    continue
+                                var v48_center: Vector3=v48_palm.global_position
+                                camera.position=v48_center+hero.global_transform.basis*Vector3(float(v48_side)*1.2,0.22,-0.85)
+                                camera.look_at(v48_center,Vector3.UP)
+                                await save_frame(view,"v48_%s_%s_hand_%d"%[role,v48_action,v48_side])
+                            Models.restore_model_pose(role,hero)
+                        if role in ["infantry_medic","infantry_logistic"]:
+                            check(Models.pose_model(role,hero,"work",0.5),"V48 real service grip")
+                            var v48_service_palm: Node3D=hero.find_child("V2_PalmaGuante_1",true,false) as Node3D
+                            check(v48_service_palm!=null,"V48 actual service palm")
+                            if v48_service_palm!=null:
+                                var v48_service_center: Vector3=v48_service_palm.global_position
+                                camera.position=v48_service_center+hero.global_transform.basis*Vector3(1.1,0.30,-0.90)
+                                camera.look_at(v48_service_center,Vector3.UP)
+                                await save_frame(view,"v48_%s_service_hand"%role)
+                            Models.restore_model_pose(role,hero)
+                        # V57 actual moving wrist macro captures.
+                        camera.size=1.05
+                        for v57_action in ["run","attack"]:
+                            check(Models.pose_model(role,hero,v57_action,0.34),"V57 moving wrist pose")
+                            for v57_side in [-1,1]:
+                                var v57_palm: Node3D=hero.find_child("V2_PalmaGuante_%d"%v57_side,true,false) as Node3D
+                                var v57_link: Node3D=hero.find_child("V2_AntebrazoCerrado_%d"%v57_side,true,false) as Node3D
+                                check(v57_palm!=null and v57_link!=null,"V57 animated extremity nodes")
+                                if v57_palm==null or v57_link==null:
+                                    continue
+                                var v57_center: Vector3=(v57_palm.global_position+v57_link.global_position)*0.5
+                                camera.position=v57_center+hero.global_transform.basis*Vector3(float(v57_side)*1.2,0.5,-0.8)
+                                camera.look_at(v57_center,Vector3.UP)
+                                await save_frame(view,"v57_%s_%s_wrist_%d"%[role,v57_action,v57_side])
+                            Models.restore_model_pose(role,hero)
+                        # V61 dedicated oblique waist inspection.
+                        var v61_belt_node: Node3D=hero.find_child("FaccionCinturon",true,false) as Node3D
+                        check(v61_belt_node!=null,"V61 actual waist plate capture")
+                        if v61_belt_node!=null:
+                            var v61_center: Vector3=v61_belt_node.global_position
+                            camera.size=0.68
+                            camera.position=v61_center+hero.global_transform.basis*Vector3(0.95,0.1,-1.4)
+                            camera.look_at(v61_center,Vector3.UP)
+                            await save_frame(view,"v61_%s_belt"%role)
+                        camera.transform=v48_camera
+                        camera.size=v48_size
+                        hero.rotation_degrees=v48_rotation
+                        camera.size=1.15
+                        camera.position=Vector3(2.2,0.85,3.4)
+                        camera.look_at(Vector3(0,0.35,0),Vector3.UP)
+                        await save_frame(view,"v13_%s_boots"%role)
+                        camera.size=3.6
+                        camera.position=Vector3(2.5,2.35,4.2)
+                        camera.look_at(Vector3(0,1.0,0),Vector3.UP)
+                        hero.rotation_degrees.y=180
+                        for action in ["hit_bullet","hit_explosive"]:
+                            check(Models.pose_model(role,hero,action,0.4),"V10 actual impact render")
+                            await save_frame(view,"v10_%s_%s"%[role,action])
+                            Models.restore_model_pose(role,hero)
+                        for action in ["move","hit_explosive"]:
+                            check(Models.pose_model(role,hero,action,0.60),"V22 late effect sample")
+                            await save_frame(view,"v22_%s_%s_late"%[role,action])
+                            Models.restore_model_pose(role,hero)
+                        for damage in [2,3,4]:
+                            check(Infantry.set_damage(hero,damage) and Models.pose_model(role,hero,"idle",0.0),
+                                "V7 damage capture")
+                            if damage==4:
+                                var v63_head: Node3D=hero.find_child("CabezaRig",true,false) as Node3D
+                                var v63_left: Node3D=hero.find_child("V2_Suela_-1",true,false) as Node3D
+                                var v63_right: Node3D=hero.find_child("V2_Suela_1",true,false) as Node3D
+                                check(v63_head!=null and v63_left!=null and v63_right!=null,"V63 actual wreck framing anchors")
+                                if v63_head!=null and v63_left!=null and v63_right!=null:
+                                    var v63_center: Vector3=(v63_head.global_position+(v63_left.global_position+v63_right.global_position)*0.5)*0.5
+                                    camera.position=v63_center+Vector3(3.3,1.6,4.2)
+                                    camera.look_at(v63_center,Vector3.UP)
+                            await save_frame(view,"v7_%s_damage_%d"%[role,damage])
+                            camera.position=Vector3(2.5,2.35,4.2)
+                            camera.look_at(Vector3(0,1.0,0),Vector3.UP)
+                        Models.restore_model_pose(role,hero)
                 hero.get_parent().remove_child(hero)
             # Tactical camera uses the SAME real renderer with reduced
             # visible model size, NOT a second artist-only 3D fake.
@@ -320,7 +1926,42 @@ func _run() -> void:
                 camera.size=3.6
             hero.free()
             mobile.free()
-    check(rendered==38,"38 real 3D comparison / tactical frames")
+    # All six approved models, identical faction, camera, ground and scale.
+    # Real 3D lineup makes relative size and silhouettes directly inspectable.
+    var lineup: Array[Node3D]=[]
+    var official: Array[String]=["line","infantry_commando","infantry_sniper",
+        "infantry_logistic","infantry_medic","infantry_engineer"]
+    for i in range(official.size()):
+        var unit: Node3D=Models.build(official[i],0,true,13)
+        check(unit!=null and unit.scale.is_equal_approx(Vector3.ONE*0.83),
+            "lineup uses canonical scale "+official[i])
+        if unit==null:
+            continue
+        unit.position.x=(float(i)-2.5)*1.55
+        unit.rotation_degrees.y=180
+        view.add_child(unit)
+        lineup.append(unit)
+    camera.size=8.7
+    camera.position=Vector3(0,2.0,11.0)
+    camera.look_at(Vector3(0,1.0,0),Vector3.UP)
+    await save_frame(view,"v15_six_official_front")
+    for unit in lineup:
+        unit.rotation_degrees.y=0
+    await save_frame(view,"v15_six_official_rear")
+    for unit in lineup:
+        unit.free()
+    check(rendered==281,"281 real 3D comparison / tactical frames")
+    check(family_receipts.size()==160,"performance receipt includes every model configuration")
+    for receipt in family_receipts.values():
+        check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
+    var receipt_file: FileAccess=FileAccess.open(OUT+"/family-performance.json",FileAccess.WRITE)
+    if receipt_file!=null:
+        receipt_file.store_string(JSON.stringify({"schema":1,"configurations":family_receipts.size(),
+            "measurement":"software CI; visible rest geometry, active albedo/normal decoded image payload, CPU build and single existing pose; not GPU memory or device FPS",
+            "models":family_receipts},"  "))
+        receipt_file.close()
+    else:
+        check(false,"write family performance receipt")
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
             "infantry_antitank","infantry_engineer",
@@ -331,5 +1972,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 38 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 281 true PNG")
         quit(0)

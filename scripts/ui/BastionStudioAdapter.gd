@@ -357,7 +357,10 @@ func _ready() -> void:
         role_picker.select(launch_index)
     _display_role(launch_role)
     _refresh_unified_studio_navigation()
-    if OS.has_feature("web") and launch_role=="infantry_engineer":
+    if OS.has_feature("web") and InfantryV1.supports(launch_role):
+        # A direct inspection opens on the front three-quarter view, not
+        # the inherited vehicle-oriented side view. Keep the same camera.
+        _infantry_review_look(145.0,"3/4 frontal")
         _engineer_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
         _a02_web_entry_report.call_deferred()
@@ -414,7 +417,7 @@ func _a02_web_entry_report()->void:
 # input, remote callbacks, alternate geometry or scene manipulation.
 func _engineer_web_entry_report() -> void:
     await get_tree().process_frame
-    if _role!="infantry_engineer" or model_root==null:
+    if not InfantryV1.supports(_role) or model_root==null:
         return
     var visible_meshes: int=0
     var transparent_meshes: Array[String]=[]
@@ -431,7 +434,76 @@ func _engineer_web_entry_report() -> void:
                     transparent_meshes.append(str(part.name))
     var evidence: Dictionary={"role":_role,"edition":_infantry_review_edition(),
         "visible_meshes":visible_meshes,"transparent_meshes":transparent_meshes}
-    JavaScriptBridge.eval("window.__tarvokaEngineerEntry="+JSON.stringify(evidence),true)
+    evidence["motion_v12"]=str(model_root.get_meta("tarvoka_infantry_motion_uniform_v12",""))==_role
+    evidence["contacts_v13"]=str(model_root.get_meta("tarvoka_infantry_gloves_boots_v13",""))==_role
+    evidence["relief_v14"]=str(model_root.get_meta("tarvoka_infantry_relief_v14",""))==_role
+    evidence["fit_v15"]=str(model_root.get_meta("tarvoka_infantry_proportions_v15",""))==_role
+    evidence["premium_v16"]=str(model_root.get_meta("tarvoka_infantry_premium_exterior_v16",""))==_role
+    evidence["premium_meshes_v16"]=int(model_root.get_meta("tarvoka_infantry_premium_mesh_count_v16",0))
+    evidence["kit_v17"]=str(model_root.get_meta("tarvoka_infantry_premium_kit_v17",""))==_role
+    evidence["kit_meshes_v17"]=int(model_root.get_meta("tarvoka_infantry_premium_kit_count_v17",0))
+    evidence["optics_v18"]=str(model_root.get_meta("tarvoka_infantry_optics_v18",""))==_role
+    evidence["surfaces_v19"]=str(model_root.get_meta("tarvoka_infantry_role_surfaces_v19",""))==_role
+    evidence["accessories_v20"]=str(model_root.get_meta("tarvoka_infantry_specialist_accessories_v20",""))==_role
+    evidence["accessory_count_v20"]=int(model_root.get_meta("tarvoka_infantry_specialist_accessory_count_v20",0))
+    evidence["motion_v21"]=str(model_root.get_meta("tarvoka_infantry_role_motion_v21",""))==_role
+    evidence["effects_v22"]=str(model_root.get_meta("tarvoka_infantry_impact_fx_v22",""))==_role
+    evidence["validation_v24"]=str(model_root.get_meta("tarvoka_infantry_validation_v24",""))==_role
+    evidence["faction_armor_v26"]=str(model_root.get_meta("tarvoka_infantry_faction_armor_v26",""))==_role
+    evidence["faction_armor_count_v26"]=int(model_root.get_meta("tarvoka_infantry_faction_armor_count_v26",0))
+    evidence["anatomy_v27"]=str(model_root.get_meta("tarvoka_infantry_anatomical_contours_v27",""))==_role
+    evidence["anatomy_count_v27"]=int(model_root.get_meta("tarvoka_infantry_anatomical_count_v27",0))
+    evidence["helmet_v28"]=str(model_root.get_meta("tarvoka_infantry_helmet_profile_v28",""))==_role
+    evidence["textile_v29"]=str(model_root.get_meta("tarvoka_infantry_textile_finish_v29",""))==_role
+    evidence["equipment_v30"]=str(model_root.get_meta("tarvoka_infantry_equipment_finish_v30",""))==_role
+    evidence["equipment_count_v30"]=int(model_root.get_meta("tarvoka_infantry_equipment_count_v30",0))
+    evidence["boots_v32"]=str(model_root.get_meta("tarvoka_infantry_boot_finish_v32",""))==_role
+    evidence["boot_count_v32"]=int(model_root.get_meta("tarvoka_infantry_boot_detail_count_v32",0))
+    evidence["badges_v34"]=str(model_root.get_meta("tarvoka_infantry_fitted_badges_v34",""))==_role
+    evidence["badge_count_v34"]=int(model_root.get_meta("tarvoka_infantry_fitted_badge_count_v34",0))
+    evidence["collar_v35"]=str(model_root.get_meta("tarvoka_infantry_collar_finish_v35",""))==_role
+    evidence["shoulder_v36"]=str(model_root.get_meta("tarvoka_infantry_shoulder_layers_v36",""))==_role
+    evidence["elbow_v37"]=str(model_root.get_meta("tarvoka_infantry_elbow_contour_v37",""))==_role
+    evidence["joint_count_v37"]=int(model_root.get_meta("tarvoka_infantry_joint_mesh_count_v37",0))
+    evidence["material_v38"]=str(model_root.get_meta("tarvoka_infantry_material_hierarchy_v38",""))==_role
+    evidence["signature_v40"]=str(model_root.get_meta("tarvoka_infantry_specialty_signature_v40",""))==_role
+    evidence["medical_marks_v42"]=int(model_root.get_meta("tarvoka_infantry_medical_marks_v42",0))
+    evidence["surface_v43"]=str(model_root.get_meta("tarvoka_infantry_sole_helmet_surface_v43",""))==_role
+    evidence["medical_front_v44"]=bool(model_root.get_meta("tarvoka_infantry_medical_front_v44",false))
+    evidence["helmet_fit_v45"]=int(model_root.get_meta("tarvoka_infantry_helmet_attachments_v45",0))
+    evidence["helmet_front_v46"]=int(model_root.get_meta("tarvoka_infantry_helmet_front_v46",0))
+    evidence["nape_v47"]=int(model_root.get_meta("tarvoka_infantry_nape_fit_v47",0))
+    evidence["native_viewport"]=model_root.get_parent()==preview
+    evidence["entry_yaw"]=fposmod(model_root.rotation_degrees.y,360.0)
+    # Legacy edition V47 is used by existing A/B checks; certify later
+    # applied hero sculpture/material layers independently in the same scene.
+    if _role in ["line","infantry_commando","infantry_sniper","infantry_logistic","infantry_medic"]:
+        var equipment_count: int=0
+        for item in model_root.find_children("*","MeshInstance3D",true,false):
+            var equipment: MeshInstance3D=item as MeshInstance3D
+            if equipment.mesh!=null and equipment.has_meta("tarvoka_infantry_equipment_finish_v59"):
+                equipment_count+=1
+        var belt: MeshInstance3D=model_root.find_child("FaccionCinturon",true,false) as MeshInstance3D
+        var belt_samples: int=0
+        if belt!=null and belt.mesh is ArrayMesh:
+            belt_samples=int(belt.get_meta("tarvoka_infantry_belt_fit_v61",0))
+        var glove_fit: bool=bool(model_root.get_meta("tarvoka_infantry_glove_root_v53",false))
+        var matte: bool=str(model_root.get_meta("tarvoka_infantry_matte_finish_v62",""))==_role
+        evidence["glove_fit_v53"]=glove_fit
+        evidence["equipment_count_v59"]=equipment_count
+        evidence["belt_samples_v61"]=belt_samples
+        evidence["matte_v62"]=matte
+        evidence["family_art_revision"]="V62" if glove_fit and equipment_count==7 and belt_samples>16 and matte else str(evidence["edition"])
+    JavaScriptBridge.eval("window.__tarvokaInfantryEntry="+JSON.stringify(evidence),true)
+    if _role=="infantry_engineer":
+        # Keep the legacy sculpture edition for existing consumers; certify the
+        # actual applied hand/arm pass independently from the static file name.
+        var compact_hands: bool=bool(model_root.get_meta("tarvoka_engineer_compact_hands_v18",false))
+        var compact_arms: bool=bool(model_root.get_meta("tarvoka_engineer_compact_arms_v19",false))
+        evidence["engineer_compact_hands"]=compact_hands
+        evidence["engineer_compact_arms"]=compact_arms
+        evidence["engineer_art_revision"]="V19" if compact_arms and compact_hands else ("V18" if compact_hands else str(evidence["edition"]))
+        JavaScriptBridge.eval("window.__tarvokaEngineerEntry="+JSON.stringify(evidence),true)
 
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
@@ -444,6 +516,16 @@ func _studio_role_from_link_key(value:String) -> String:
             return "fpv"
         "g05", "ingeniero", "infantry_engineer":
             return "infantry_engineer"
+        "guardia", "line":
+            return "line"
+        "fs24", "fs-24", "comando", "infantry_commando":
+            return "infantry_commando"
+        "francotirador", "infantry_sniper":
+            return "infantry_sniper"
+        "logistico", "infantry_logistic":
+            return "infantry_logistic"
+        "medico", "infantry_medic":
+            return "infantry_medic"
         _:
             return "apc"
 
@@ -607,6 +689,8 @@ func _install_unified_studio_navigation() -> void:
         "Perfil",func(): _infantry_review_look(90.0,"perfil"))
     _add_paired(infantry_360_panel,"Espalda",func(): _infantry_review_look(0.0,"espalda"),
         "Giro 360°",_infantry_review_spin)
+    _add_paired(infantry_360_panel,"3/4 frontal izq.",func(): _infantry_review_look(145.0,"3/4 frontal izq."),
+        "3/4 frontal der.",func(): _infantry_review_look(215.0,"3/4 frontal der."))
     _add_paired(infantry_360_panel,"Comparar V1",func(): _infantry_review_version(false),
         "Ver última",func(): _infantry_review_version(true))
     _add_paired(infantry_360_panel,"Ingeniero V11",func(): _engineer_v12_compare(false),
@@ -795,10 +879,12 @@ func _studio_jump_details() -> void:
 func _studio_animation_specs(role: String) -> Array[Dictionary]:
     if InfantryV1.supports(role):
         var actions: Array[Dictionary] = [
-            {"group":"INFANTERÍA V2 · MOVIMIENTO Y POSTURAS"},
+            {"group":"INFANTERÍA · MOVIMIENTO Y POSTURAS"},
             {"title":"Marcha con equipo","action":"move"},
             {"title":"Orientar y apuntar","action":"aim"}
         ]
+        if role in ["line","infantry_commando","infantry_sniper","infantry_logistic","infantry_medic"]:
+            actions.insert(2,{"title":"Carrera con equipo (visual)","action":"run"})
         if role in ["infantry_engineer","infantry_logistic","infantry_medic"]:
             var task_name:String="Trabajo y herramientas"
             if role=="infantry_logistic":
@@ -1698,6 +1784,60 @@ func _infantry_review_edition() -> String:
             return "V11"
         if EngineerFinishV9.has_model(model_root):
             return "V9"
+    if model_root!=null and str(model_root.get_meta("tarvoka_infantry_role_identity_v6",""))==_role:
+        if int(model_root.get_meta("tarvoka_infantry_nape_fit_v47",0))==1:
+            return "V47"
+        if int(model_root.get_meta("tarvoka_infantry_helmet_front_v46",0))==2:
+            return "V46"
+        if int(model_root.get_meta("tarvoka_infantry_helmet_attachments_v45",0))==6:
+            return "V45"
+        if bool(model_root.get_meta("tarvoka_infantry_medical_front_v44",false)):
+            return "V44"
+        if str(model_root.get_meta("tarvoka_infantry_sole_helmet_surface_v43",""))==_role:
+            return "V43"
+        if int(model_root.get_meta("tarvoka_infantry_medical_marks_v42",0))==4:
+            return "V42"
+        if str(model_root.get_meta("tarvoka_infantry_specialty_signature_v40",""))==_role:
+            return "V40"
+        if str(model_root.get_meta("tarvoka_infantry_material_hierarchy_v38",""))==_role:
+            return "V38"
+        if str(model_root.get_meta("tarvoka_infantry_elbow_contour_v37",""))==_role:
+            return "V37"
+        if str(model_root.get_meta("tarvoka_infantry_collar_finish_v35",""))==_role:
+            return "V35"
+        if str(model_root.get_meta("tarvoka_infantry_boot_finish_v32",""))==_role:
+            return "V32"
+        if str(model_root.get_meta("tarvoka_infantry_equipment_finish_v30",""))==_role:
+            return "V30"
+        if str(model_root.get_meta("tarvoka_infantry_helmet_profile_v28",""))==_role:
+            return "V28"
+        if str(model_root.get_meta("tarvoka_infantry_faction_armor_v26",""))==_role:
+            return "V26"
+        if str(model_root.get_meta("tarvoka_infantry_validation_v24",""))==_role:
+            return "V24"
+        if str(model_root.get_meta("tarvoka_infantry_optics_v18",""))==_role:
+            return "V18"
+        if str(model_root.get_meta("tarvoka_infantry_premium_kit_v17",""))==_role:
+            return "V17"
+        if str(model_root.get_meta("tarvoka_infantry_premium_exterior_v16",""))==_role:
+            return "V16"
+        if str(model_root.get_meta("tarvoka_infantry_proportions_v15",""))==_role:
+            return "V15"
+        if str(model_root.get_meta("tarvoka_infantry_relief_v14",""))==_role:
+            return "V14"
+        if str(model_root.get_meta("tarvoka_infantry_gloves_boots_v13",""))==_role:
+            return "V13"
+        if str(model_root.get_meta("tarvoka_infantry_motion_uniform_v12",""))==_role:
+            return "V12"
+        if bool(model_root.get_meta("tarvoka_infantry_articulated_gait_v11",false)):
+            return "V11"
+        if str(model_root.get_meta("tarvoka_infantry_armor_anatomy_v10",""))==_role:
+            return "V10"
+        if str(model_root.get_meta("tarvoka_infantry_specialist_silhouette_v9",""))==_role:
+            return "V9"
+        if str(model_root.get_meta("tarvoka_infantry_integrated_face_v8",""))==_role:
+            return "V8"
+        return "V7" if bool(model_root.get_meta("tarvoka_infantry_material_finish_v7",false)) else "V6"
     return "V2"
 
 func _engineer_v12_compare(new_finish: bool) -> void:
@@ -2015,13 +2155,16 @@ func _infantry_pose_tick(t: float, kind: String) -> void:
 func _infantry_play(kind: String) -> void:
     if not InfantryV1.supports(_role) or model_root==null:
         return
+    if kind=="run" and str(model_root.get_meta("tarvoka_infantry_motion_uniform_v12",""))!=_role:
+        status_label.text="Carrera disponible en el modelo actual; selecciona Ver última."
+        return
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
         _engineer_v6_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
         _infantry_tween.kill()
     _infantry_tween=create_tween()
     _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),
-        0.0,1.0,1.15)
+        0.0,1.0,0.85 if kind=="run" else 1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
         "3D "+_infantry_review_edition()]
 

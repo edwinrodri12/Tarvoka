@@ -10,6 +10,10 @@ const ROLES := [
     "infantry_medic","infantry_commando"
 ]
 const FLAG := "tarvoka_infantry_variant_v4"
+const KIT_V5 := "tarvoka_infantry_specialist_kit_v5"
+const Sculpt = preload("res://scripts/ui/InfantrySculptFinishV2.gd")
+const ROUNDED_KIT := ["V4_CapaCamuflajePrecision","V4_BolsaSuministros","V4_KitMedicoVerde",
+    "V4_BotiquinCintura","V4_FundaInstrumentos"]
 const MARKER := {
     "infantry_sniper":"V4_CanonPrecision",
     "infantry_logistic":"V4_BolsaSuministros",
@@ -37,6 +41,14 @@ static func _box(parent: Node3D, part: String, pos: Vector3,
     var piece:=MeshInstance3D.new()
     piece.name=part
     piece.mesh=mesh
+    if part in ROUNDED_KIT or part.begins_with("V4_ModuloSuministro_") or part.begins_with("V4_HombreraEspecial_"):
+        var profile: Array[Vector3] = [
+            Vector3(dims.x*0.38,-dims.y*0.50,dims.z*0.38),
+            Vector3(dims.x*0.50,-dims.y*0.37,dims.z*0.50),
+            Vector3(dims.x*0.50,dims.y*0.37,dims.z*0.50),
+            Vector3(dims.x*0.38,dims.y*0.50,dims.z*0.38)]
+        piece.mesh=Sculpt._organic_mesh(profile,12,PackedFloat32Array(),0.42)
+        piece.set_meta(KIT_V5,true)
     piece.material_override=mat
     piece.position=pos
     piece.rotation_degrees=degrees
@@ -179,9 +191,445 @@ static func apply(model: Node3D, role: String, faction_color: Color,
                         Vector3(0.19,0.13,0.27),dark)
         _:
             return false
+    if role=="infantry_logistic":
+        var pack_badge: Node3D=model.find_child("V4_EtiquetaLogistica",true,false) as Node3D
+        if pack_badge!=null:
+            pack_badge.position.z=0.756
+    if role=="infantry_medic":
+        var cross_v: Node3D=model.find_child("V4_MarcaMedicaVertical",true,false) as Node3D
+        var cross_h: Node3D=model.find_child("V4_MarcaMedicaHorizontal",true,false) as Node3D
+        if cross_v!=null and cross_h!=null:
+            cross_v.position.z=0.692
+            cross_h.position.z=0.705
+    # Align the existing native flash to the visible specialist silhouette.
+    var flash: Node3D=gun.find_child("V2_DestelloDisparo3D",true,false) as Node3D
+    if flash!=null:
+        if role=="infantry_sniper":
+            flash.position.x=1.355
+        elif role=="infantry_commando":
+            flash.position.x=1.21
+    # Compact physical service props, distinct from the carried kits.
+    # They are hidden except during the original visual work animation.
+    if role in ["infantry_medic","infantry_logistic"]:
+        var service:=Node3D.new()
+        service.name=Sculpt.SERVICE_RIG
+        upper.add_child(service)
+        service.visible=false
+        if role=="infantry_medic":
+            _box(service,"V6_MedicalPouch",Vector3(0,0.045,-0.035),Vector3(0.22,0.15,0.13),pack)
+            _box(service,"V6_MedicalBandage",Vector3(0,0.08,-0.108),Vector3(0.13,0.045,0.02),white)
+        else:
+            _box(service,"V6_SupplyCase",Vector3(0,0.04,-0.045),Vector3(0.25,0.18,0.15),armor)
+            _box(service,"V6_SupplyFaction",Vector3(0,0.07,-0.128),Vector3(0.18,0.05,0.02),accent)
+        _box(service,"V6_ServiceHandle",Vector3(0,-0.04,0.018),Vector3(0.13,0.035,0.04),dark)
+    if not _refine_specialist(model,role,hero,accent,dark,pack,white):
+        return false
+    if not _refine_v14_kit(model,role,hero):
+        return false
+    if not _refine_signature_v40(model,role,hero):
+        return false
+    if not _refine_medical_marks_v42(model,role,hero):
+        return false
+    if not _refine_medical_front_v44(model,role,hero):
+        return false
+    if not Sculpt.refine_v17_kit(model,role,hero):
+        return false
+    if not _refine_v20_accessories(model,role,hero):
+        return false
+    # Dedicated optic colors stay distinct from the common helmet visor.
+    # Reuse the existing closed lens meshes and their exact mount positions.
+    if role=="infantry_commando":
+        for side in [-1,0,1]:
+            var lens: MeshInstance3D=_node(model,"V4_CristalNV_%d"%side) as MeshInstance3D
+            if lens==null:
+                return false
+            lens.material_override=_mat(Color("#316a62") if side==0 else Color("#285650"),0.16,0.085)
+    elif role=="infantry_sniper":
+        var lens: MeshInstance3D=_node(model,"V4_CristalPrecision") as MeshInstance3D
+        if lens==null:
+            return false
+        lens.material_override=_mat(Color("#365e74"),0.16,0.085)
+    # Base sculpt is finished before these specialist pieces exist.
+    # Apply the same cached surface classes and damage palette only to
+    # the newly attached parts; base material identities stay unchanged.
+    if not Sculpt._finish_family_materials(model,hero):
+        return false
+    model.set_meta(KIT_V5,true)
     model.set_meta(FLAG,role)
     model.set_meta("tarvoka_infantry_variant_visual_only",true)
     model.set_meta("tarvoka_infantry_variant_hero",hero)
+    return true
+
+const KIT_V9 := "tarvoka_infantry_specialist_silhouette_v9"
+const KIT_V9_MAIN := {
+    "infantry_sniper":"V4_CapaCamuflajePrecision",
+    "infantry_logistic":"V4_BolsaSuministros",
+    "infantry_medic":"V4_KitMedicoVerde",
+    "infantry_commando":"OpticaComandoBase"
+}
+
+static func _node(model: Node3D,label: String) -> Node3D:
+    return model.find_child(label,true,false) as Node3D
+
+static func _hide(model: Node3D,label: String) -> void:
+    var part: Node3D=_node(model,label)
+    if part!=null:
+        part.visible=false
+
+static func _reshape(model: Node3D,label: String,profile: Array[Vector3],
+        pos: Vector3,hero: bool,shape: float=0.58) -> bool:
+    var part: MeshInstance3D=_node(model,label) as MeshInstance3D
+    if part==null:
+        return false
+    part.mesh=Sculpt._organic_mesh(profile,16 if hero else 10,PackedFloat32Array(),shape)
+    part.position=pos
+    part.scale=Vector3.ONE
+    part.set_meta(KIT_V9,true)
+    return true
+
+# Distinct closed kit silhouettes, not new tactical abilities. Replace
+# redundant V1 blocks only on the finished model. Keep the V1 comparison.
+static func _refine_specialist(model: Node3D,role: String,hero: bool,
+        accent: StandardMaterial3D,dark: StandardMaterial3D,pack: StandardMaterial3D,
+        white: StandardMaterial3D) -> bool:
+    var upper: Node3D=_node(model,"TorsoRig")
+    var head: Node3D=_node(model,"CabezaRig")
+    if upper==null or head==null:
+        return false
+    match role:
+        "infantry_sniper":
+            # Low-profile soft reconnaissance mantle; no rigid box on neck.
+            if not _reshape(model,"V4_CapaCamuflajePrecision",[
+                    Vector3(0.16,-0.18,0.075),Vector3(0.26,-0.11,0.12),
+                    Vector3(0.315,0.00,0.135),Vector3(0.28,0.07,0.11),
+                    Vector3(0.15,0.12,0.065)],Vector3(0,0.23,0.27),hero,0.8):
+                return false
+            var mantle: MeshInstance3D=_node(model,"V4_CapaCamuflajePrecision") as MeshInstance3D
+            mantle.material_override=pack
+            if hero:
+                for side in [-1,1]:
+                    _box(upper,"V9_MantleSeam_%d"%side,Vector3(float(side)*0.18,0.26,0.395),
+                        Vector3(0.022,0.14,0.016),dark,Vector3(0,0,float(side)*18))
+            var rear: Node3D=_node(model,"V2_MochilaOrganica")
+            if rear!=null:
+                rear.scale=Vector3(0.87,0.85,0.73)
+            var tag: Node3D=_node(model,"V2_FaccionMochilaDorsal")
+            if tag!=null:
+                tag.position.z=0.467
+            _hide(model,"MiraPrecisionBase")
+            _hide(model,"CanonPrecisionBase")
+        "infantry_logistic":
+            # One visible transport pack replaces overlapping prototype
+            # boxes. The underlying V2 shape is retained for comparison QA.
+            _hide(model,"CargaLogisticaBase")
+            _hide(model,"V2_MochilaOrganica")
+            _hide(model,"V2_CierreMochila")
+            _hide(model,"V2_FaccionMochilaDorsal")
+            _hide(model,"V3_IdentidadMochilaMapa")
+            if not _reshape(model,"V4_BolsaSuministros",[
+                    Vector3(0.20,-0.32,0.105),Vector3(0.287,-0.275,0.157),
+                    Vector3(0.31,-0.13,0.175),Vector3(0.31,0.18,0.175),
+                    Vector3(0.255,0.29,0.145),Vector3(0.19,0.33,0.105)],
+                    Vector3(0,0.03,0.53),hero,0.48):
+                return false
+            var tag: Node3D=_node(model,"V4_EtiquetaLogistica")
+            if tag!=null:
+                tag.position=Vector3(0,0.16,0.707)
+            for side in [-1,1]:
+                _hide(model,"V2_BolsilloCurvo_%d"%side)
+                var module: Node3D=_node(model,"V4_ModuloSuministro_%d"%side)
+                if module!=null:
+                    module.position=Vector3(float(side)*0.31,-0.10,0.49)
+                var label: Node3D=_node(model,"V4_MarcaCarga_%d"%side)
+                if label!=null:
+                    label.position=Vector3(float(side)*0.31,-0.015,0.608)
+                _box(upper,"V9_CargaCincha_%d"%side,Vector3(float(side)*0.19,0.02,0.706),
+                    Vector3(0.045,0.43,0.022),dark)
+            if hero:
+                _box(upper,"V9_CargaAsa",Vector3(0,0.37,0.53),Vector3(0.20,0.045,0.055),dark)
+        "infantry_medic":
+            _hide(model,"BotiquinMedicoBase")
+            _hide(model,"IdentificadorMedicoBase")
+            # A compact medical bag, diagonal strap and front white symbol
+            # identify the role at tactical distance, without changing faction.
+            if not _reshape(model,"V4_KitMedicoVerde",[
+                    Vector3(0.15,-0.245,0.093),Vector3(0.215,-0.19,0.133),
+                    Vector3(0.24,-0.10,0.145),Vector3(0.24,0.13,0.145),
+                    Vector3(0.20,0.22,0.122),Vector3(0.15,0.265,0.09)],
+                    Vector3(-0.27,-0.08,0.535),hero,0.52):
+                return false
+            var cross_v: Node3D=_node(model,"V4_MarcaMedicaVertical")
+            var cross_h: Node3D=_node(model,"V4_MarcaMedicaHorizontal")
+            if cross_v!=null and cross_h!=null:
+                cross_v.position=Vector3(-0.27,-0.075,0.682)
+                cross_h.position=Vector3(-0.27,-0.075,0.696)
+            _box(upper,"V9_MedicalHarness",Vector3(-0.14,-0.02,-0.315),
+                Vector3(0.065,0.49,0.043),dark,Vector3(0,0,-26))
+            _box(upper,"V9_MedicalFrontVertical",Vector3(0.205,-0.075,-0.359),
+                Vector3(0.055,0.15,0.024),white)
+            _box(upper,"V9_MedicalFrontHorizontal",Vector3(0.205,-0.075,-0.368),
+                Vector3(0.14,0.05,0.024),white)
+        "infantry_commando":
+            # Retain the exact three optics. The inherited square bracket
+            # becomes a fitted housing, and the duplicate radio mast is hidden.
+            if not _reshape(model,"OpticaComandoBase",[
+                    Vector3(0.145,-0.068,0.061),Vector3(0.22,-0.045,0.077),
+                    Vector3(0.23,0.021,0.083),Vector3(0.18,0.065,0.055)],
+                    Vector3(0,0.41,-0.345),hero,0.52):
+                return false
+            var mount: MeshInstance3D=_node(model,"OpticaComandoBase") as MeshInstance3D
+            mount.material_override=dark
+            _hide(model,"AntenaComandoBase")
+            for side in [-1,1]:
+                var plate: Node3D=_node(model,"V4_HombreraEspecial_%d"%side)
+                var arm: Node3D=_node(model,"BrazoRig_%d"%side)
+                if plate!=null and arm!=null:
+                    plate.get_parent().remove_child(plate)
+                    arm.add_child(plate)
+                    plate.position=Vector3(0,0.015,0.04)
+                    plate.rotation_degrees=Vector3.ZERO
+            # Keep a compact radio anchored to the original torso pack.
+            _box(upper,"V9_FS24_Radio",Vector3(0.235,0.22,0.44),
+                Vector3(0.14,0.25,0.11),dark)
+            _box(upper,"V9_FS24_RadioFaction",Vector3(0.235,0.24,0.502),
+                Vector3(0.11,0.075,0.021),accent)
+        _:
+            return false
+    model.set_meta(KIT_V9,role)
+    return true
+
+const KIT_V14 := "tarvoka_infantry_specialist_finish_v14"
+
+# Reshape existing equipment rather than adding more draw nodes.
+static func _refine_v14_kit(model: Node3D,role: String,hero: bool) -> bool:
+    var signature: MeshInstance3D=_node(model,str(KIT_V9_MAIN[role])) as MeshInstance3D
+    if signature==null:
+        return false
+    match role:
+        "infantry_sniper":
+            var mantle: StandardMaterial3D=signature.material_override as StandardMaterial3D
+            if mantle==null:
+                return false
+            signature.material_override=mantle.duplicate() as StandardMaterial3D
+            (signature.material_override as StandardMaterial3D).albedo_color=Color("#596754")
+            for side in [-1,1]:
+                var seam: MeshInstance3D=_node(model,"V9_MantleSeam_%d"%side) as MeshInstance3D
+                if seam!=null:
+                    seam.position.z=0.385
+                    seam.scale=Vector3(0.75,0.92,0.8)
+        "infantry_logistic":
+            for side in [-1,1]:
+                var module: MeshInstance3D=_node(model,"V4_ModuloSuministro_%d"%side) as MeshInstance3D
+                if module==null:
+                    return false
+                module.mesh=Sculpt._organic_mesh([
+                    Vector3(0.078,-0.165,0.081),Vector3(0.108,-0.135,0.111),
+                    Vector3(0.11,0.10,0.114),Vector3(0.094,0.151,0.095),
+                    Vector3(0.069,0.172,0.071)],14 if hero else 10,PackedFloat32Array(),0.48)
+        "infantry_medic":
+            var bag: StandardMaterial3D=signature.material_override as StandardMaterial3D
+            if bag==null:
+                return false
+            signature.material_override=bag.duplicate() as StandardMaterial3D
+            (signature.material_override as StandardMaterial3D).albedo_color=Color("#46695b")
+            var harness: MeshInstance3D=_node(model,"V9_MedicalHarness") as MeshInstance3D
+            if harness==null:
+                return false
+            harness.mesh=Sculpt._organic_mesh([
+                Vector3(0.025,-0.24,0.012),Vector3(0.035,-0.18,0.020),
+                Vector3(0.035,0.18,0.020),Vector3(0.025,0.24,0.012)],10,PackedFloat32Array(),0.55)
+        "infantry_commando":
+            var radio: MeshInstance3D=_node(model,"V9_FS24_Radio") as MeshInstance3D
+            if radio==null:
+                return false
+            radio.mesh=Sculpt._organic_mesh([
+                Vector3(0.052,-0.124,0.040),Vector3(0.070,-0.097,0.055),
+                Vector3(0.070,0.090,0.055),Vector3(0.052,0.124,0.040)],12,PackedFloat32Array(),0.48)
+        _:
+            return false
+    model.set_meta(KIT_V14,role)
+    return true
+
+const SIGNATURE_V40 := "tarvoka_infantry_specialty_signature_v40"
+const SIGNATURE_ROLES_V40 := ["infantry_sniper","infantry_medic"]
+
+# Reuse the main kit mesh and its original parent/position. Refine BEFORE
+# V17 fits its three attachments to the actual rear surface.
+static func _refine_signature_v40(model: Node3D,role: String,hero: bool)->bool:
+    if not hero or role not in SIGNATURE_ROLES_V40:
+        return true
+    var part: MeshInstance3D=_node(model,str(KIT_V9_MAIN[role])) as MeshInstance3D
+    if part==null or part.mesh==null:
+        return false
+    var before: AABB=part.mesh.get_aabb()
+    var profile: Array[Vector3]=[]
+    var shape: float=0.80
+    if role=="infantry_sniper":
+        # Wide folded upper mantle, tapered lower drape, shallow rear.
+        # Original seam mounts remain inside the new contour.
+        profile.assign([
+            Vector3(0.158,-0.194,0.075),
+            Vector3(0.226,-0.159,0.098),
+            Vector3(0.282,-0.11,0.120),
+            Vector3(0.317,-0.067,0.127),
+            Vector3(0.350,0.00,0.135),
+            Vector3(0.331,0.038,0.129),
+            Vector3(0.281,0.077,0.110),
+            Vector3(0.226,0.109,0.089),
+            Vector3(0.150,0.132,0.065)])
+        shape=0.73
+    else:
+        # Compact rectangular medical case with defined cap and lower
+        # padding. Preserve the center rear face and existing white cross.
+        profile.assign([
+            Vector3(0.153,-0.267,0.090),
+            Vector3(0.192,-0.239,0.117),
+            Vector3(0.223,-0.197,0.133),
+            Vector3(0.240,-0.10,0.145),
+            Vector3(0.240,0.025,0.145),
+            Vector3(0.240,0.13,0.145),
+            Vector3(0.224,0.203,0.133),
+            Vector3(0.207,0.232,0.122),
+            Vector3(0.165,0.279,0.090)])
+        shape=0.44
+    part.mesh=Sculpt._organic_mesh(profile,24,PackedFloat32Array(),shape)
+    part.set_meta("tarvoka_v40_original_bounds",before)
+    model.set_meta(SIGNATURE_V40,role)
+    return true
+
+const MEDICAL_MARKS_V42 := "tarvoka_infantry_medical_marks_v42"
+
+# Preserve white medical symbols but fit both sides of each closed thin
+# relief to the actual curved surface, instead of projecting white boxes.
+static func _fit_medical_mark_v42(mark: MeshInstance3D,shell: MeshInstance3D,
+        center: Vector2,half_size: Vector2,rear: bool)->bool:
+    if mark==null or shell==null or mark.get_parent()!=shell.get_parent():
+        return false
+    var w: float=half_size.x
+    var h: float=half_size.y
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(w*0.82,-h,0.002),
+        Vector3(w,-h*0.82,0.004),
+        Vector3(w,h*0.82,0.004),
+        Vector3(w*0.82,h,0.002)],16,PackedFloat32Array(),0.44)
+    var vertices: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in vertices:
+        var xy:=Vector2(point.x+center.x,point.y+center.y)
+        if not samples.has(xy):
+            samples[xy]=Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y) if rear else Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y)
+        var surface: float=samples[xy]
+        if not is_finite(surface):
+            return false
+        tool.add_vertex(shell.transform*Vector3(xy.x,xy.y,surface+point.z))
+    tool.generate_normals()
+    mark.mesh=tool.commit()
+    mark.transform=Transform3D.IDENTITY
+    mark.set_meta("tarvoka_v42_surface",str(shell.name))
+    mark.set_meta("tarvoka_v42_rear",rear)
+    return true
+
+static func _refine_medical_marks_v42(model: Node3D,role: String,hero: bool)->bool:
+    if not hero or role!="infantry_medic":
+        return true
+    var bag: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    var chest: MeshInstance3D=_node(model,"V2_CorazaPectoralHermetica") as MeshInstance3D
+    if bag==null or chest==null:
+        return false
+    for label in ["V4_MarcaMedicaVertical","V4_MarcaMedicaHorizontal","V9_MedicalFrontVertical","V9_MedicalFrontHorizontal"]:
+        var rear: bool=label.begins_with("V4_")
+        var vertical: bool=label.ends_with("Vertical")
+        var center: Vector2=Vector2(0,0.005) if rear else Vector2(0.165,-0.095)
+        var half_size: Vector2
+        if rear:
+            half_size=Vector2(0.043,0.14) if vertical else Vector2(0.135,0.043)
+        else:
+            half_size=Vector2(0.022,0.062) if vertical else Vector2(0.063,0.022)
+        var mark: MeshInstance3D=_node(model,label) as MeshInstance3D
+        if not _fit_medical_mark_v42(mark,bag if rear else chest,center,half_size,rear):
+            return false
+    model.set_meta(MEDICAL_MARKS_V42,4)
+    return true
+
+const MEDICAL_FRONT_V44 := "tarvoka_infantry_medical_front_v44"
+
+# The two original front markings were hidden by the weapon in several
+# poses. Place a compact, contrasting medical identifier on the existing
+# upper medical faction plate. Keep the original faction plate visible
+# around it and retain the two V42 rear reliefs unchanged.
+static func _refine_medical_front_v44(model: Node3D,role: String,hero: bool)->bool:
+    if not hero or role!="infantry_medic":
+        return true
+    var plate: MeshInstance3D=_node(model,"V4_InsigniaMedicaFaccion") as MeshInstance3D
+    var vertical: MeshInstance3D=_node(model,"V9_MedicalFrontVertical") as MeshInstance3D
+    var horizontal: MeshInstance3D=_node(model,"V9_MedicalFrontHorizontal") as MeshInstance3D
+    if plate==null or plate.mesh==null or vertical==null or horizontal==null:
+        return false
+    var front: float=Sculpt.boot_front_surface_v32(plate.mesh,0.0,0.0)
+    if not is_finite(front):
+        return false
+    var backing: MeshInstance3D=_box(plate.get_parent() as Node3D,
+        "V44_MedicalBacking",plate.transform*Vector3(0,0,front+0.0015),
+        Vector3(0.146,0.106,0.009),_mat(Color("#233c34"),0.0,0.86))
+    backing.rotation=plate.rotation
+    backing.mesh=Sculpt._organic_mesh([
+        Vector3(0.058,-0.053,0.003),
+        Vector3(0.073,-0.041,0.0045),
+        Vector3(0.073,0.041,0.0045),
+        Vector3(0.058,0.053,0.003)],16,PackedFloat32Array(),0.48)
+    backing.set_meta("tarvoka_v44_plate",str(plate.name))
+    backing.set_meta("tarvoka_v44_contact",Vector3(0,0,front))
+    if not _fit_medical_mark_v42(vertical,backing,Vector2.ZERO,Vector2(0.017,0.041),false):
+        return false
+    if not _fit_medical_mark_v42(horizontal,backing,Vector2.ZERO,Vector2(0.048,0.016),false):
+        return false
+    model.set_meta(MEDICAL_FRONT_V44,true)
+    return true
+
+const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
+const KIT_COUNT_V20 := "tarvoka_infantry_specialist_accessory_count_v20"
+const KIT_PARTS_V20 := {
+    "infantry_sniper":["V9_MantleSeam_-1","V9_MantleSeam_1"],
+    "infantry_logistic":["V9_CargaAsa","V6_SupplyCase","V6_ServiceHandle"],
+    "infantry_medic":["V4_BotiquinCintura","V4_FundaInstrumentos","V6_MedicalPouch","V6_ServiceHandle"],
+    "infantry_commando":["V4_HombreraEspecial_-1","V4_HombreraEspecial_1"]
+}
+
+# Reuse the actual accessory pivots and original extents. No added draw
+# calls, no motion changes, and no modification to any faction emblems.
+static func _refine_v20_accessories(model: Node3D,role: String,hero: bool) -> bool:
+    if not KIT_PARTS_V20.has(role):
+        return false
+    model.set_meta(KIT_V20,role)
+    model.set_meta(KIT_COUNT_V20,0)
+    if not hero:
+        return true
+    var count: int=0
+    for label in KIT_PARTS_V20[role]:
+        var part: MeshInstance3D=_node(model,str(label)) as MeshInstance3D
+        if part==null or part.mesh==null:
+            return false
+        var before: AABB=part.mesh.get_aabb()
+        var r: Vector3=before.size*0.5
+        if minf(r.x,minf(r.y,r.z))<=0.0 or not before.get_center().is_zero_approx():
+            return false
+        var shoulder: bool=str(label).begins_with("V4_HombreraEspecial_")
+        var handle: bool=str(label).ends_with("Handle") or str(label).ends_with("Asa")
+        var corner: float=0.66 if shoulder else (0.52 if handle else 0.78)
+        var profile: Array[Vector3]=[
+            Vector3(r.x*corner,-r.y,r.z*corner),
+            Vector3(r.x*0.96,-r.y*0.76,r.z*0.96),
+            Vector3(r.x,-r.y*0.42,r.z),
+            Vector3(r.x,r.y*0.42,r.z),
+            Vector3(r.x*0.96,r.y*0.76,r.z*0.96),
+            Vector3(r.x*corner,r.y,r.z*corner)]
+        part.mesh=Sculpt._organic_mesh(profile,16,PackedFloat32Array(),0.48)
+        part.set_meta(KIT_V20,true)
+        part.set_meta("tarvoka_v20_original_bounds",before)
+        count+=1
+    model.set_meta(KIT_COUNT_V20,count)
     return true
 
 static func has_model(model: Node3D, role: String) -> bool:
