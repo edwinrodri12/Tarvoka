@@ -41,10 +41,27 @@ jobs:
           set -euo pipefail
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_v1.gd 2>&1 | tee /tmp/patrol.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol.log; then exit 1; fi
-          grep -F 'PASS M01 PATROL V1.6: 18 variants, 20 PNGs' /tmp/patrol.log
+          grep -F 'PASS M01 PATROL V1.7: 18 variants, 20 PNGs' /tmp/patrol.log
           test "$(find build/qa/patrol-v1 -name '*.png' | wc -l)" -eq 20
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path('build/qa/patrol-v1')
+          manifest = json.loads((root/'evidence.json').read_text())
+          expected = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)}
+          assert set(manifest) == expected == {p.name for p in root.glob('*.png')}
+          for name, digest in manifest.items():
+              assert hashlib.sha256((root/name).read_bytes()).hexdigest() == digest, name
+          rows = json.loads((root/'workload.json').read_text())
+          states = {(x['faction'],x['lod'],x['damage']) for x in rows}
+          assert len(rows) == 90 and states == {(f,l,d) for f in range(-1,8) for l in (8,13) for d in range(5)}
+          print('PASS M01 EVIDENCE: 20 PNG hashes and 90 unique states')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-patrol-v16-native
-          path: build/qa/patrol-v1/*.png
+          name: tarvoka-patrol-v17-native
+          path: |
+            build/qa/patrol-v1/*.png
+            build/qa/patrol-v1/workload.json
+            build/qa/patrol-v1/evidence.json
