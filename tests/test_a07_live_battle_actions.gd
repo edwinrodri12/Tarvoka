@@ -142,9 +142,44 @@ func _test_clock_edges() -> void:
         "freed active actor releases driver and stops idle processing")
     host.free()
 
+func _test_crash_clock_edges() -> void:
+    var host:=Node3D.new()
+    root.add_child(host)
+    var wrecks:=Terrain.FighterWrecks.new()
+    host.add_child(wrecks)
+    var aircraft:=Models.build("fighter",0,true,6)
+    if aircraft==null:
+        check(false,"crash fixture creates native aircraft")
+        host.free()
+        return
+    var origin:=Vector3(0,2.7,0)
+    check(not wrecks.adopt(aircraft,origin,0.2,INF),"invalid crash delay rejected without taking ownership")
+    check(aircraft.get_parent()==null,"rejected adoption leaves caller ownership")
+    if not wrecks.adopt(aircraft,origin,0.2,0.25):
+        check(false,"valid crash fixture adopted")
+        aircraft.free()
+        host.free()
+        return
+    wrecks.set_process(false)
+    wrecks.advance(NAN)
+    wrecks.advance(INF)
+    wrecks.advance(-0.25)
+    check(wrecks.count()==1 and not aircraft.visible and aircraft.position.is_equal_approx(origin),
+        "invalid crash deltas cannot consume delay or change pose")
+    wrecks.advance(0.20)
+    check(not aircraft.visible,"crash remains hidden before scheduled start")
+    wrecks.advance(0.15)
+    check(aircraft.visible and aircraft.position.y<origin.y,"crash advances after valid delay")
+    aircraft.free()
+    wrecks.advance(0.10)
+    check(wrecks.count()==0 and not wrecks.is_processing() and wrecks.is_queued_for_deletion(),
+        "externally retired wreck releases its driver")
+    host.free()
+
 func _run() -> void:
     root.size=Vector2i(1152,648)
     _test_clock_edges()
+    _test_crash_clock_edges()
     var board:=Board.new()
     board.ai_enabled=false
     board.autosave_enabled=false
