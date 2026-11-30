@@ -21,14 +21,13 @@ const Influence = preload("res://scripts/core/AIInfluence.gd")
 # Never changes the input state. One legal action at most per call.
 # Fog decisions use only currently visible units and previously explored terrain.
 static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
-    var idle := {"valid": false, "state": state.duplicate(true), "action": "none"}
     if not state.has("units") or not state["units"] is Array or not state.has("terrain"):
-        return idle
+        return _idle_snapshot(state)
     if int(state.get("winner", -1)) != -1 or not Opening.can_order(state):
-        return idle
+        return _idle_snapshot(state)
     var faction := int(state.get("faction", -1))
     if faction not in [0, 1]:
-        return idle
+        return _idle_snapshot(state)
     # Decide from the currently observable units; do not inspect hidden targets.
     var knowledge: Dictionary = Observation.for_faction(state, faction)
     var friends: Array = []
@@ -36,7 +35,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var occupied: Array[Vector2i] = []
     for unit in knowledge["units"]:
         if not unit is Dictionary or not unit.get("pos") is Vector2i:
-            return idle
+            return _idle_snapshot(state)
         if int(unit.get("hp", 0)) <= 0:
             continue
         occupied.append(unit["pos"])
@@ -47,7 +46,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             enemies.append(unit)
     if friends.is_empty():
         var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies)
-        return only_recruits if only_recruits.get("valid",false) else idle
+        return only_recruits if only_recruits.get("valid",false) else _idle_snapshot(state)
     # Compare equivalent unit roles and side-normalized positions, not the
     # artificial A..F vs U..Z names assigned to mirrored starting rosters.
     friends.sort_custom(func(a, b): return _unit_before(a, b))
@@ -241,10 +240,15 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if objective_action.get("valid", false):
         return objective_action
     if enemies.is_empty():
-        return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else idle
+        return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else _idle_snapshot(state)
 
     var approach: Dictionary = _tactical_approach(state,knowledge,friends,enemies)
-    return approach if approach.get("valid",false) else idle
+    return approach if approach.get("valid",false) else _idle_snapshot(state)
+
+# Successful orders already return a fresh authoritative state. Only
+# the no-order response needs its own detached snapshot of the input.
+static func _idle_snapshot(state: Dictionary) -> Dictionary:
+    return {"valid": false, "state": state.duplicate(true), "action": "none"}
 
 static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array) -> Dictionary:
     var idle := {"valid":false}
