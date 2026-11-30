@@ -73,7 +73,7 @@ func _run()->void:
         quit(1)
         return
     check(picker.is_visible_in_tree(),"A02 in visible unified unit selector")
-    check(picker.get_item_text(index).contains("A02") and picker.get_item_text(index).contains("V37"),
+    check(picker.get_item_text(index).contains("A02") and picker.get_item_text(index).contains("V37 FINAL"),
         "A02 visibly labelled in shared unit list")
     check(str(studio.get("_role"))=="apc","ordinary Studio homepage starts with existing default")
     picker.select(index)
