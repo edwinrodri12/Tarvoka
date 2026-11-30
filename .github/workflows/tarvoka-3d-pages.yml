@@ -660,6 +660,10 @@ jobs:
           # Keep a native City V43 visibility regression in the Pages build.
           test -s hq-android-v15/tests/test_city_shared_visual_presence.gd
           cp hq-android-v15/tests/test_city_shared_visual_presence.gd tests/
+          # Prefer the canonical scene entry from the tested snapshot.
+          if [[ -s hq-android-v15/scenes/UnitArtStudioWeb.tscn ]]; then
+            cp hq-android-v15/scenes/UnitArtStudioWeb.tscn scenes/
+          fi
           test -s scenes/UnitArtStudioWeb.tscn
           sed -i 's|res://scripts/ui/CombinedArtStudioWeb.gd|res://scripts/ui/BastionStudioAdapter.gd|' scenes/UnitArtStudioWeb.tscn
           grep -q 'res://scripts/ui/BastionStudioAdapter.gd' scenes/UnitArtStudioWeb.tscn
