@@ -30,7 +30,7 @@ func _initialize() -> void:
                 Roles.make_unit("L",1-side,start+forward+Vector2i.DOWN,"logistics"),
                 Roles.make_unit("Y",1-side,remote,"line")]
             army[0]["vision"] = 3
-            var armed: Dictionary = Session.start(army,terrain,side,fog)
+            var armed: Dictionary = Session.start(Logistics.equip_army(army),terrain,side,fog)
             assert(Visibility.is_unit_visible(armed,side,"X") and Visibility.is_unit_visible(armed,side,"L"))
             var dry: Dictionary = armed.duplicate(true)
             dry["units"][1]["ammo"] = 0
@@ -39,6 +39,7 @@ func _initialize() -> void:
             dry["units"][2]["fuel"] = 0
             dry["units"][2]["supply_ammo"] = 0
             dry["units"][2]["supply_fuel"] = 0
+            dry["units"][2]["supply_used"] = true
             var snapshot: Dictionary = dry.duplicate(true)
             var a: Dictionary = Observation.for_faction(armed,side)
             var b: Dictionary = Observation.for_faction(dry,side)
