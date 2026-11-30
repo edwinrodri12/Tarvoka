@@ -129,6 +129,7 @@ func _run()->void:
                 "real two wings and sealed D4 replacement exist")
             verify(bool(craft.get_meta("tarvoka_a01_v24_wing_composite",false)),
                 "V24 composite wing finish present")
+            verify(bool(craft.get_meta("tarvoka_a01_v33_neutral_graphic_art",false)),"V33 printed decorative neutral artwork present")
             for wing_node in [real_wing,left_wing,broken]:
                 var foil:=wing_node as MeshInstance3D
                 if foil==null or not (foil.mesh is ArrayMesh):
@@ -140,6 +141,23 @@ func _run()->void:
                     "V24 preserves closed clockwise wing geometry")
                 var data:Array=foil.mesh.surface_get_arrays(0)
                 var wing_vertices:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
+                verify(finish_mat!=null and finish_mat.albedo_texture==Aero._v33_neutral_map() and
+                    is_equal_approx(finish_mat.roughness,0.84) and is_equal_approx(finish_mat.metallic_specular,0.18),
+                    "V33 same matte artwork resource on pristine and damaged display")
+                var graphic_uv:PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
+                verify(graphic_uv.size()==wing_vertices.size(),"V33 complete decorative UV inventory")
+                if graphic_uv.size()==wing_vertices.size():
+                    for idx in range(graphic_uv.size()):
+                        verify(graphic_uv[idx].distance_to(Aero._v33_neutral_uv(wing_vertices[idx]))<0.0001,
+                            "V33 matching decorative UV including damaged display")
+                if faction==0 and lod==8 and foil==real_wing:
+                    var image:Image=Aero._v33_neutral_map().get_image()
+                    verify(image.get_size()==Vector2i(256,128) and image.has_mipmaps(),"V33 compact shared artwork")
+                    verify(image.get_pixel(64,64).r<0.90 and image.get_pixel(220,64).r<0.90 and
+                        absf(image.get_pixel(150,64).r-1.0)<0.009,"V33 ornament fields and neutral central damage area")
+                    for y in range(0,128,5):
+                        for x in range(0,256,5):
+                            verify(image.get_pixel(x,y).a>=0.999,"V33 opaque printed art")
                 var wing_colors:PackedColorArray=data[Mesh.ARRAY_COLOR]
                 verify(wing_colors.size()==wing_vertices.size() and not wing_colors.is_empty(),
                     "V24 all wing vertices carry opaque composite pigment")
@@ -208,6 +226,7 @@ func _run()->void:
                     lamp.scale.is_equal_approx(Vector3(0.060,0.050,0.091)),
                     "V24 rounded compact navigation lens replaces block")
             verify(Atmosphere.has_model(craft),"V15 six closed effect meshes")
+            verify(bool(craft.get_meta("tarvoka_a01_v35_damage_art",false)),"V35 refined fictional damage presentation")
             var effects:Array=craft.get_meta(Atmosphere.CACHE,[])
             verify(effects.size()==6,"exact six legacy effects replaced")
             for entry in effects:
@@ -220,6 +239,23 @@ func _run()->void:
                 verify(paint!=null and paint.vertex_color_use_as_albedo and
                     paint.emission_enabled==bool(entry[2]),
                     "smoke and flame use distinct vertex palettes and flame emission")
+                if paint!=null:
+                    var flame:bool=bool(entry[2])
+                    verify(paint.vertex_color_is_srgb and paint.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
+                        is_equal_approx(paint.roughness,0.78 if flame else 0.96),"V35 controlled opaque effect finish")
+                    if flame:
+                        verify(is_equal_approx(paint.emission_energy_multiplier,0.38),"V35 restrained decorative emission")
+                    var arrays:Array=effect.mesh.surface_get_arrays(0)
+                    var positions:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                    var colors:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+                    var height:float=effect.mesh.get_aabb().end.y
+                    verify(height>0.0 and positions.size()==colors.size(),"V35 complete effect color inventory")
+                    if height>0.0 and positions.size()==colors.size():
+                        for i in range(positions.size()):
+                            var p:Vector3=positions[i]
+                            var expected:Color=Atmosphere._color(clampf(p.y/height,0.0,1.0),flame,atan2(p.z,p.x))
+                            var actual:Color=colors[i]
+                            verify(actual.a>=0.999 and absf(actual.r-expected.r)<0.009 and absf(actual.g-expected.g)<0.009 and absf(actual.b-expected.b)<0.009,"V35 opaque authored effect color")
                 verify(effect.mesh.get_faces().size()/3==(144 if lod==13 else 96),
                     "bounded fixed six-ring LOD geometry")
                 verify(not effect.is_visible_in_tree(),"intact aircraft has no plume")

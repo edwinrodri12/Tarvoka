@@ -108,9 +108,15 @@ func _run()->void:
                 check(finish!=null and finish.vertex_color_use_as_albedo and
                     finish.vertex_color_is_srgb and finish.roughness>=0.70,
                     "V26 fillet uses matching matte composite finish")
+                check(finish!=null and finish.albedo_texture==V4._v33_neutral_map() and is_equal_approx(finish.roughness,0.84),"V33 continuous shared decorative material")
                 var arrays:Array=shoulder.mesh.surface_get_arrays(0)
                 var positions:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
                 var pigments:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+                var artwork_uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+                check(artwork_uv.size()==positions.size(),"V33 adjacent artwork UV coverage")
+                if artwork_uv.size()==positions.size():
+                    for j in range(artwork_uv.size()):
+                        check(artwork_uv[j].distance_to(V4._v33_neutral_uv(positions[j]))<0.0001,"V33 same decorative projection")
                 check(pigments.size()==positions.size(),"V26 shoulder vertices pigmented")
                 if pigments.size()==positions.size():
                     for i in range(positions.size()):

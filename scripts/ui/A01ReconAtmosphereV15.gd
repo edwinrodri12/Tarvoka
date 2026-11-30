@@ -17,25 +17,26 @@ static func _material(flame:bool)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
     m.albedo_color=Color.WHITE
     m.vertex_color_use_as_albedo=true
-    m.roughness=0.92 if not flame else 0.67
+    m.vertex_color_is_srgb=true
+    m.roughness=0.96 if not flame else 0.78
     m.metallic=0.0
     m.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
     m.cull_mode=BaseMaterial3D.CULL_BACK
     if flame:
         m.emission_enabled=true
         m.emission=Color("#e45c18")
-        m.emission_energy_multiplier=0.55
+        m.emission_energy_multiplier=0.38
     return m
 
 static func _color(height:float,flame:bool,angle:float)->Color:
     if flame:
-        var hot:Color=Color("#fff1a1")
-        var amber:Color=Color("#ff9c26")
-        var red:Color=Color("#b52e18")
-        return hot.lerp(amber,height/0.5) if height<0.5 else amber.lerp(red,(height-0.5)/0.5)
-    var dark:Color=Color("#242b31")
-    var ash:Color=Color("#77848c")
-    return dark.lerp(ash,clampf(0.13+0.67*height+0.11*sin(angle*3.0),0.0,1.0))
+        var hot:Color=Color("#ffe4a1")
+        var amber:Color=Color("#f39833")
+        var red:Color=Color("#b34728")
+        return hot.lerp(amber,smoothstep(0.0,0.5,height)) if height<0.5 else amber.lerp(red,smoothstep(0.5,1.0,height))
+    var dark:Color=Color("#30383d")
+    var ash:Color=Color("#626b70")
+    return dark.lerp(ash,clampf(0.12+0.58*height+0.07*sin(angle*3.0),0.0,1.0))
 
 static func _face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,
         flame:bool,maximum:float)->void:
@@ -60,6 +61,17 @@ static func _sculpt(parent:Node3D,tag:String,anchor:Vector3,
         [0.79,0.76 if not flame else 0.35,0.48,0.47],
         [1.0,0.24 if not flame else 0.06,0.69,0.65]
     ]
+    # V35: rounder fictional decorative clouds, not separate angular beads.
+    # Keep all six sections, endpoint anchors and original effect inventory.
+    if not flame:
+        profiles=[
+            [0.0,0.64,0.0,0.0],
+            [0.16,0.95,0.04,0.09],
+            [0.34,1.18,0.19,0.13],
+            [0.56,1.08,0.31,0.30],
+            [0.79,0.88,0.48,0.47],
+            [1.0,0.38,0.69,0.65]
+        ]
     var rings:Array=[]
     for profile in profiles:
         var ring:Array[Vector3]=[]
@@ -67,7 +79,7 @@ static func _sculpt(parent:Node3D,tag:String,anchor:Vector3,
         for i in range(count):
             var angle:float=TAU*float(i)/float(count)
             var r:float=radius*float(profile[1])*(
-                1.0+0.12*sin(angle*3.0+phase+y*7.0)+0.07*cos(angle*5.0-y*4.0))
+                1.0+(0.12 if flame else 0.075)*sin(angle*3.0+phase+y*7.0)+(0.07 if flame else 0.045)*cos(angle*5.0-y*4.0))
             ring.append(Vector3(radius*float(profile[2])+r*cos(angle),
                 y,radius*float(profile[3])+r*sin(angle)))
         rings.append(ring)
@@ -145,6 +157,7 @@ static func prepare(root:Node3D,rig:Node3D,hero:bool)->bool:
         old.visible=false
     root.set_meta(CACHE,records)
     root.set_meta(FLAG,true)
+    root.set_meta("tarvoka_a01_v35_damage_art",true)
     root.set_meta("tarvoka_a01_v15_lod",13 if hero else 8)
     return reset(root)
 
