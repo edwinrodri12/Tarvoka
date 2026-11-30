@@ -1553,20 +1553,20 @@ func _run() -> void:
                             var v68_outer_triangles: int=0
                             var v68_clear: bool=true
                             for v68_i in range(0,v68_faces.size(),3):
-                                var a: Vector3=v68_faces[v68_i]
-                                var b: Vector3=v68_faces[v68_i+1]
-                                var c: Vector3=v68_faces[v68_i+2]
-                                var outer: bool=true
-                                for p in [a,b,c]:
-                                    var key:=Vector2(p.y,p.z)
-                                    outer=outer and float(v67_side)*(p.x-float(v67_cache[key]))>0.004
-                                if not outer:
+                                var v68_a: Vector3=v68_faces[v68_i]
+                                var v68_b: Vector3=v68_faces[v68_i+1]
+                                var v68_c: Vector3=v68_faces[v68_i+2]
+                                var v68_is_outer: bool=true
+                                for v68_sample in [v68_a,v68_b,v68_c]:
+                                    var v68_key:=Vector2(v68_sample.y,v68_sample.z)
+                                    v68_is_outer=v68_is_outer and float(v67_side)*(v68_sample.x-float(v67_cache[v68_key]))>0.004
+                                if not v68_is_outer:
                                     continue
                                 v68_outer_triangles+=1
-                                for p in [(a+b+c)/3.0,(a+b)*0.5,(b+c)*0.5,(c+a)*0.5]:
-                                    var surface: float=Finish.side_surface_v34(v67_shell.mesh,v67_side,p.y,p.z)
-                                    var clearance: float=float(v67_side)*(p.x-surface)
-                                    v68_clear=v68_clear and is_finite(clearance) and clearance>0.001 and clearance<0.007
+                                for v68_sample in [(v68_a+v68_b+v68_c)/3.0,(v68_a+v68_b)*0.5,(v68_b+v68_c)*0.5,(v68_c+v68_a)*0.5]:
+                                    var v68_surface: float=Finish.side_surface_v34(v67_shell.mesh,v67_side,v68_sample.y,v68_sample.z)
+                                    var v68_clearance: float=float(v67_side)*(v68_sample.x-v68_surface)
+                                    v68_clear=v68_clear and is_finite(v68_clearance) and v68_clearance>0.001 and v68_clearance<0.007
                             check(v68_clear and v68_outer_triangles==192,"V68 all outer face interiors clear real curved helmet")
                             var v67_mat: StandardMaterial3D=v67_mark.material_override as StandardMaterial3D
                             check(v67_mat!=null and v67_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v67_mark.has_meta(Finish.STAGE_MATS),"V67 opaque helmet identity with damage stages")
