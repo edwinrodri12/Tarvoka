@@ -994,6 +994,8 @@ static func _fighter(root: Node3D) -> void:
 # Cache Mesh resources, NEVER Nodes, materials, transforms or damage.
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
+# One canonical candidate revision shared by native art, Studio and Pages.
+const FIGHTER_CANDIDATE_REVISION: String="3.5"
 static var _fighter_mesh_cache: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
@@ -1346,6 +1348,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_damage_readability_revision","3.2")
     model.set_meta("fighter_effect_finish_revision","3.4")
     model.set_meta("fighter_panel_finish_revision","3.5")
+    model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
     # Save instance material colors; do not darken faction markings.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
             "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
