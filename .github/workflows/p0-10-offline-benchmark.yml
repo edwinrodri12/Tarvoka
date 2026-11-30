@@ -8,6 +8,7 @@ on:
       - 'tests/test_p010_finishing_parity.gd'
       - 'tests/test_p010_recon_parity.gd'
       - 'tests/test_p010_supply_route_parity.gd'
+      - 'tests/test_p010_supply_quote_parity.gd'
       - 'tests/test_p010_relay_defense_parity.gd'
       - 'tests/test_p010_visibility_parity.gd'
       - 'tests/fixtures/P010ReferenceVisibility.gd'
@@ -70,6 +71,12 @@ jobs:
           timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_supply_route_parity.gd 2>&1 | tee /tmp/p010/supply-route.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/supply-route.log; then exit 1; fi
           grep -F 'PASS P0-10 supply route parity: 180' /tmp/p010/supply-route.log
+      - name: Compare supply quote prefilter against frozen strategy
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_supply_quote_parity.gd 2>&1 | tee /tmp/p010/supply-quote.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/supply-quote.log; then exit 1; fi
+          grep -F 'PASS P0-10 supply quote parity: 144' /tmp/p010/supply-quote.log
       - name: Compare relay defense against uncached reference
         run: |
           set -euo pipefail
