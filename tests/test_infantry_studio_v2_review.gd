@@ -479,12 +479,50 @@ func _run() -> void:
         var tween: Tween=studio.get("infantry_360_tween") as Tween
         must(tween!=null and tween.is_running(),
             role+" native Godot mesh spins at 360°")
+        var reset_model: Node3D=studio.get("model_root") as Node3D
+        var reset_camera: Camera3D=studio.get("camera") as Camera3D
+        studio.call("_infantry_review_focus",true)
+        must(reset_camera!=null and is_equal_approx(reset_camera.size,2.15),
+            role+" helmet close-up really moves the camera")
+        studio.call("_studio_review_reset_camera")
+        must(not tween.is_running() and not bool(studio.get("_infantry_helmet_focus")) and
+            studio.get("model_root")==reset_model and int(studio.get("infantry_review_lod"))==13,
+            role+" reset cancels spin and close-up without rebuilding or changing quality")
+        must(reset_camera!=null and reset_camera.size>2.15 and
+            (-reset_camera.transform.basis.z).dot((Vector3(0,1.18,0)-reset_camera.position).normalized())>0.999,
+            role+" reset restores full-body camera target")
+        await process_frame
+        must(absf(float(studio.call("_infantry_front_angle"))-40.0)<0.1,
+            role+" stable camera-relative three-quarter reset after cancelled tween")
+        for v_angle in [0.0,40.0,-40.0,90.0,180.0]:
+            var v_yaw: float=float(studio.call("_infantry_relative_yaw",v_angle))
+            studio.call("_infantry_review_look",v_yaw,"relative test")
+            must(absf(float(studio.call("_infantry_front_angle"))-absf(v_angle))<0.1,
+                role+" camera-relative front, profile and rear preset "+str(v_angle))
+        studio.call("_infantry_review_lod",8)
+        var tactical: Node3D=studio.get("model_root") as Node3D
+        studio.call("_studio_review_reset_camera")
+        must(studio.get("model_root")==tactical and reset_camera.size>7.0 and
+            int(studio.get("infantry_review_lod"))==8,
+            role+" reset preserves tactical LOD and distance")
+        studio.call("_infantry_review_lod",13)
         studio.call("_infantry_review_look",0.0,"espalda")
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,0.0),
             role+" rear view")
+    studio.call("_infantry_review_spin")
+    var exit_spin: Tween=studio.get("infantry_360_tween") as Tween
+    studio.call("_infantry_review_focus",true)
+    studio.call("_infantry_play","move")
+    var exit_pose: Tween=studio.get("_infantry_tween") as Tween
     studio.call("_studio_jump_category",1)
     await process_frame
+    must(exit_spin!=null and not exit_spin.is_running() and
+        studio.get("infantry_360_tween")==null,
+        "leaving infantry cancels its running camera tween")
+    must(exit_pose!=null and not exit_pose.is_running() and
+        not bool(studio.get("_infantry_helmet_focus")),
+        "leaving infantry cancels its pose tween and close-up")
     must(camera_panel!=null and not camera_panel.is_visible_in_tree(),
         "infantry comparison correctly hides in the buildings gallery")
     must(studio.get("preview")==original_preview,
