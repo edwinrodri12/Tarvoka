@@ -226,6 +226,7 @@ func _run()->void:
                     lamp.scale.is_equal_approx(Vector3(0.060,0.050,0.091)),
                     "V24 rounded compact navigation lens replaces block")
             verify(Atmosphere.has_model(craft),"V15 six closed effect meshes")
+            verify(bool(craft.get_meta("tarvoka_a01_v35_damage_art",false)),"V35 refined fictional damage presentation")
             var effects:Array=craft.get_meta(Atmosphere.CACHE,[])
             verify(effects.size()==6,"exact six legacy effects replaced")
             for entry in effects:
@@ -238,6 +239,23 @@ func _run()->void:
                 verify(paint!=null and paint.vertex_color_use_as_albedo and
                     paint.emission_enabled==bool(entry[2]),
                     "smoke and flame use distinct vertex palettes and flame emission")
+                if paint!=null:
+                    var flame:bool=bool(entry[2])
+                    verify(paint.vertex_color_is_srgb and paint.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and
+                        is_equal_approx(paint.roughness,0.78 if flame else 0.96),"V35 controlled opaque effect finish")
+                    if flame:
+                        verify(is_equal_approx(paint.emission_energy_multiplier,0.38),"V35 restrained decorative emission")
+                    var arrays:Array=effect.mesh.surface_get_arrays(0)
+                    var positions:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                    var colors:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+                    var height:float=effect.mesh.get_aabb().end.y
+                    verify(height>0.0 and positions.size()==colors.size(),"V35 complete effect color inventory")
+                    if height>0.0 and positions.size()==colors.size():
+                        for i in range(positions.size()):
+                            var p:Vector3=positions[i]
+                            var expected:Color=Atmosphere._color(clampf(p.y/height,0.0,1.0),flame,atan2(p.z,p.x))
+                            var actual:Color=colors[i]
+                            verify(actual.a>=0.999 and absf(actual.r-expected.r)<0.009 and absf(actual.g-expected.g)<0.009 and absf(actual.b-expected.b)<0.009,"V35 opaque authored effect color")
                 verify(effect.mesh.get_faces().size()/3==(144 if lod==13 else 96),
                     "bounded fixed six-ring LOD geometry")
                 verify(not effect.is_visible_in_tree(),"intact aircraft has no plume")
