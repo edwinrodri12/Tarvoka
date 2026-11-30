@@ -14,11 +14,12 @@ const BattleActions = preload("res://scripts/core/BattleActions.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
+const Influence = preload("res://scripts/core/AIInfluence.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
 # Fog decisions use only currently visible units and previously explored terrain.
-static func step(state: Dictionary) -> Dictionary:
+static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var idle := {"valid": false, "state": state.duplicate(true), "action": "none"}
     if not state.has("units") or not state["units"] is Array or not state.has("terrain"):
         return idle
@@ -174,6 +175,23 @@ static func step(state: Dictionary) -> Dictionary:
     var defense: Dictionary = _defend_relay(state, knowledge, friends, enemies, occupied)
     if defense.get("valid", false):
         return defense
+
+    # Signal victory can be more urgent than another purchase or city.
+    # Only public scores trigger the policy; observed ownership and legal
+    # visible endpoints determine the actual move.
+    if bool(options.get("relay_urgency",false)) and _relay_urgent(knowledge):
+        var urgent: Dictionary = _urgent_relay_capture(state,knowledge,friends)
+        if urgent.get("valid",false):
+            return urgent
+        # Commit a living ground occupant until end_turn awards its relay.
+        # Higher-priority survival/combat/supply orders already ran.
+        for ally in friends:
+            if Domains.domain(ally) != Domains.GROUND:
+                continue
+            for node in knowledge["control"]["nodes"]:
+                if node["pos"] == ally["pos"]:
+                    ally["moved"] = true
+                    break
 
     # Preserve a guard/scout that is ALREADY occupying an unclaimed site:
     # it will capture at phase end. This is a planner-only 'moved' marker
@@ -765,6 +783,70 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
 # Objective AI: non-omniscient weighted path to the exact relay tile.
 # The world map outside explored vision is masked in `knowledge`, and
 # enemy-held nodes outside line-of-sight carry owner=-2 (unknown).
+# Public score pressure; no forecast of hidden enemy ownership.
+static func _relay_urgent(knowledge: Dictionary) -> bool:
+    if not knowledge.get("control") is Dictionary:
+        return false
+    var control: Dictionary = knowledge["control"]
+    var scores: Array = control.get("scores",[])
+    var nodes: Array = control.get("nodes",[])
+    var target: int = int(control.get("target",0))
+    if scores.size() != 2 or nodes.is_empty() or target <= 0:
+        return false
+    return target-maxi(int(scores[0]),int(scores[1])) <= nodes.size()
+
+# One immediately reachable relay, never a predicted victory from hidden
+# data. In fair-round mode the opponent may still respond before scoring.
+static func _urgent_relay_capture(state: Dictionary, knowledge: Dictionary, friends: Array) -> Dictionary:
+    var idle := {"valid":false}
+    if not _relay_urgent(knowledge):
+        return idle
+    var side: int = int(knowledge.get("faction",-1))
+    if side not in [0,1]:
+        return idle
+    var fog: bool = Visibility.enabled(state)
+    var visible: Dictionary = Visibility.visible_cells(state,side) if fog else {}
+    var control: Dictionary = knowledge["control"]
+    var best: Dictionary = {}
+    var best_score := -999999
+    for ally in friends:
+        if not Turns.can_move(ally,side) or Domains.domain(ally) != Domains.GROUND:
+            continue
+        var holding := false
+        for node in control["nodes"]:
+            if node["pos"] == ally["pos"]:
+                holding = true
+                break
+        if holding:
+            continue
+        var reachable: Dictionary = _reachable_for(knowledge,ally)
+        for node in control["nodes"]:
+            var cell: Vector2i = node["pos"]
+            var owner: int = int(node["owner"])
+            if owner not in [-1,1-side] or (fog and not visible.has(cell)):
+                continue
+            if _ground_occupied(knowledge,cell) or not reachable.has(cell):
+                continue
+            var risk: Dictionary = Influence.assess(knowledge,ally,cell)
+            # A visible enemy-owned relay both gains our score and denies
+            # theirs. Otherwise prefer sturdy capturers and low exposure.
+            var score: int = 10000 + (2500 if owner == 1-side else 0)
+            score -= int(risk["penalty"])
+            score += int(ally.get("hp",0))*60-int(reachable[cell])*20
+            if score > best_score or (score == best_score and _prefer_cell(cell,best.get("destination",Vector2i(-1,-1)),side)):
+                best_score = score
+                best = {"unit_id":str(ally["id"]),"destination":cell}
+    if best.is_empty():
+        return idle
+    var order: Dictionary = Session.move(state,best["unit_id"],best["destination"])
+    if not order.get("valid",false):
+        return idle
+    order["action"] = "move"
+    order["reason"] = "urgent_relay"
+    order["unit_id"] = best["unit_id"]
+    order["destination"] = best["destination"]
+    return order
+
 static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i]) -> Dictionary:
     var idle := {"valid": false}
     if not knowledge.get("control") is Dictionary:
