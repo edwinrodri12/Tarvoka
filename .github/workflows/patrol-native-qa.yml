@@ -35,6 +35,7 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
       - name: Import project
+        id: import_project
         run: |
           set -euo pipefail
           if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
@@ -42,12 +43,6 @@ jobs:
           fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/patrol-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/patrol-import.log; then exit 1; fi
-      - name: Check live confirmed M01 orders
-        run: |
-          set -euo pipefail
-          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_battle_actions.gd 2>&1 | tee /tmp/patrol-live.log
-          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol-live.log; then exit 1; fi
-          grep -F 'PASS M01 LIVE BATTLE: confirmed move/attack, cancel, fog and exact state parity' /tmp/patrol-live.log
       - name: Check 27 variants and render 32 native images
         run: |
           set -euo pipefail
@@ -88,6 +83,13 @@ jobs:
               assert (x['allocated_meshes'],x['visible_meshes'],x['visible_triangles']) == (alloc,visible[stage],tris[stage]), x
           print('PASS M01 EVIDENCE: 32 PNG hashes and 135 states identical to V1.9')
           PY
+      - name: Check live confirmed M01 orders
+        if: ${{ !cancelled() && steps.import_project.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_battle_actions.gd 2>&1 | tee /tmp/patrol-live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol-live.log; then exit 1; fi
+          grep -F 'PASS M01 LIVE BATTLE: confirmed move/attack, cancel, fog and exact state parity' /tmp/patrol-live.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

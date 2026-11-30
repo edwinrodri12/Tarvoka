@@ -2390,20 +2390,22 @@ static func _patrol_service_plate(root: Node3D, faces: PackedVector3Array, side:
         var x: float=_patrol_hull_surface_x(faces,side,y,z)
         if not is_finite(x):
             push_warning("M01 decorative plate projection failed")
-            _box(root,"PlacaServicio_%d"%side,Vector3(float(side)*0.518,0.389,0.12),Vector3(0.016,0.08,0.19),STEEL)
+            var fallback: MeshInstance3D=_box(root,"PlacaServicio_%d"%side,Vector3(float(side)*0.518,0.389,0.12),Vector3(0.016,0.08,0.19),STEEL)
+            fallback.set_meta("patrol_rest",fallback.transform)
             return
         var offset: float=0.012 if corner.x*float(side)>0.0 else -0.004
         points.append(Vector3(x+float(side)*offset,y,z))
     var plate: MeshInstance3D=_hull(root,"PlacaServicio_%d"%side,points,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],STEEL)
     plate.set_meta("patrol_conformal_plate_v111",true)
+    plate.set_meta("patrol_rest",plate.transform)
 
 static func _patrol(root: Node3D, detail: int) -> void:
     var stations: Array = [[-1.72,0.045,0.30,0.59],[-1.47,0.20,0.18,0.57],
         [-1.08,0.37,0.105,0.55],[-0.76,0.47,0.09,0.53],
         [0.0,0.55,0.08,0.53],[0.72,0.52,0.09,0.53],
         [1.20,0.43,0.14,0.53]]
-    var patrol_hull: MeshInstance3D=_destroyer_shell(root,"CascoNaval",stations,STEEL,true)
+    _destroyer_shell(root,"CascoNaval",stations,STEEL,true)
     var deck: Array = []
     for p in stations:
         deck.append([p[0],float(p[1])*0.94,float(p[3])-0.015,float(p[3])+0.035])
@@ -2458,7 +2460,6 @@ static func _patrol(root: Node3D, detail: int) -> void:
                 var segment: Vector3 = line[i+1]-line[i]
                 var trim: MeshInstance3D = _box(root,"RefuerzoCasco_%d_%d" % [side,i],(line[i]+line[i+1])*0.5,Vector3(0.035,0.028,segment.length()+0.008),DARK)
                 trim.rotation.y = atan2(segment.x,segment.z)
-            _patrol_service_plate(root,patrol_hull.mesh.get_faces(),side)
             _box(bridge,"FaccionPanelCabina_%d" % side,Vector3(sign*0.323,0.713,-0.075),Vector3(0.025,0.055,0.31),ARMOR)
     _box(root,"RegistroPopaPatrulla",Vector3(0,0.58,0.82),Vector3(0.36,0.04,0.37),STEEL)
     _box(root,"BaseProaPatrulla",Vector3(0,0.58,-0.91),Vector3(0.30,0.06,0.32),DARK)
@@ -3011,6 +3012,13 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
         "patrol":
             _patrol(model,art_level)
             apply_faction_palette(model,faction)
+            if art_level>=13:
+                # Repainting replaces the ArrayMesh. Conform to the final,
+                # actually rendered geometry, rather than an earlier copy.
+                var final_hull: MeshInstance3D=model.get_node("CascoNaval") as MeshInstance3D
+                var final_faces: PackedVector3Array=final_hull.mesh.get_faces()
+                for side in [-1,1]:
+                    _patrol_service_plate(model,final_faces,side)
             _patrol_finish(model,art_level >= 13)
         "destroyer":
             _destroyer(model,art_level)
