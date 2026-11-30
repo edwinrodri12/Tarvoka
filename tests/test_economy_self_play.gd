@@ -7,6 +7,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Relays = preload("res://scripts/core/RelayControl.gd")
 
 func _initialize() -> void:
     var finished := 0
@@ -53,8 +54,21 @@ func _initialize() -> void:
     print("PASS economy AI self-play: 24 full games, legal city capture and budgeted reinforcement, fair fog")
     quit(0)
 
-static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dictionary:
-    var state: Dictionary = Session.start(Roles.experimental_armies(symmetric),Scenarios.terrain(map_id),first,fog,true,true)
+static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, controls: Dictionary = {}) -> Dictionary:
+    var relay_mode: bool = bool(controls.get("relay",true))
+    var opening: bool = bool(controls.get("opening",false))
+    var state: Dictionary = Session.start(Roles.experimental_armies(symmetric),Scenarios.terrain(map_id),first,fog,relay_mode,true,false,opening)
+    # Test-only intervention: same two legacy nodes, only scoring changes.
+    # Do not use modern mode (which also changes the number of objectives).
+    if bool(controls.get("round_scoring",false)):
+        assert(relay_mode)
+        state["control"]["fair_round"] = true
+        state["control"]["first_faction"] = first
+        state["control"]["round_scoring"] = true
+        assert(Relays.valid(state["control"],state["terrain"]))
+    var initial_sha: String = Codec.encode(state).sha256_text()
+    var first_orders := 0
+    var stop := "phase_cap"
     var total_purchases := 0
     var total_captures := 0
     var credits_spent := 0
@@ -62,7 +76,7 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
     var idle_turns := 0
     var replayed := 0
     var restored := 0
-    for phase in range(90):
+    for phase in range(int(controls.get("phase_limit",90))):
         if int(state["winner"]) != -1:
             break
         var phase_side: int = int(state["faction"])
@@ -144,6 +158,8 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
                 state = loaded
                 restored += 1
             phase_actions += 1
+            if phase == 0:
+                first_orders += 1
             assert(phase_actions <= budget)
             if int(state["winner"]) != -1:
                 break
@@ -151,6 +167,7 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
             break
         idle_turns = idle_turns+1 if phase_actions == 0 else 0
         if idle_turns >= 5:
+            stop = "idle"
             print("ECONOMY STALEMATE map=%d first=%d fog=%s phase=%d units=%s money=%s" % [
                 map_id,first,str(fog),phase,str(state["units"]),str(state["economy"]["credits"])
             ])
@@ -188,5 +205,9 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
         print("ECONOMY UNFINISHED map=%d first=%d fog=%s turns=%d buys=%d captures=%d state=%s" % [
             map_id,first,str(fog),turns,total_purchases,total_captures,str(state["economy"])
         ])
-    assert(Codec.decode(Codec.encode(state)) == state)
-    return {"winner":int(state["winner"]),"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored}
+    var encoded_final: String = Codec.encode(state)
+    assert(Codec.decode(encoded_final) == state)
+    var winner: int = int(state["winner"])
+    if winner in [0,1]:
+        stop = "relay" if state.has("control") and Relays.score_winner(state["control"]) == winner else "elimination"
+    return {"winner":winner,"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored,"stop":stop,"first_orders":first_orders,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial_sha,"final_sha256":encoded_final.sha256_text()}
