@@ -16,7 +16,7 @@ ROOF = {f'patrol_v18_roof_lod{lod}.png' for lod in (8, 13)}
 DAMAGE = {f'patrol_v19_damage_D{stage}.png' for stage in (0, 2, 3)}
 SURFACES = {f'patrol_v110_{view}.png' for view in ('port', 'starboard', 'deck')}
 FULL = {f'patrol_v111_{view}.png' for view in ('port', 'starboard', 'deck', 'stern')}
-VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL}
+VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL}
 WORKLOAD = ('workload.json', 'workload_lod6.json')
 FIELDS = {'faction', 'lod', 'damage', 'allocated_meshes', 'visible_meshes', 'visible_triangles'}
 
@@ -112,17 +112,22 @@ def archive(path, revision, expected_sha=None):
 
 def compare(old, new):
     need(old['states'].keys() == new['states'].keys(), 'state set changed')
-    changes = [k for k in old['states'] if old['states'][k] != new['states'][k]]
+    # The only allowed V1.12 delta is the 16 real inspection-only bevels.
+    sculpt = old['revision'] != '1.12' and new['revision'] == '1.12'
+    def expected(k):
+        a, m, t = old['states'][k]
+        return a, m, t + (512 if sculpt and k[1] == 13 else 0)
+    changes = [k for k in old['states'] if expected(k) != new['states'][k]]
     need(not changes, f'resource regression: {changes[:5]}')
     a, b = old['manifest'], new['manifest']
     need(set(a) <= set(b), 'historical views removed')
-    return {'before': old['revision'], 'after': new['revision'], 'before_sha256': old['sha256'], 'after_sha256': new['sha256'], 'matched_views': len(a), 'identical_pngs': sum(a[n] == b[n] for n in a), 'added_views': sorted(set(b) - set(a)), 'equal_resource_states': len(old['states']), 'peak_triangles': {str(lod): max(v[2] for k, v in new['states'].items() if k[1] == lod) for lod in (6, 8, 13)}}
+    return {'before': old['revision'], 'after': new['revision'], 'before_sha256': old['sha256'], 'after_sha256': new['sha256'], 'matched_views': len(a), 'identical_pngs': sum(a[n] == b[n] for n in a), 'added_views': sorted(set(b) - set(a)), 'equal_resource_states': sum(old['states'][k] == new['states'][k] for k in old['states']), 'validated_resource_states': len(old['states']), 'inspection_triangle_delta': 512 if sculpt else 0, 'peak_triangles': {str(lod): max(v[2] for k, v in new['states'].items() if k[1] == lod) for lod in (6, 8, 13)}}
 
 
 def browser(path, revision, expected_sha=None):
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
-    stages = (0, 3) if revision in ('1.9', '1.10', '1.11') else (0,)
+    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12') else (0,)
     sizes = {(1280, 720), (844, 390)}
     controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
     def report_name(stage):
@@ -151,7 +156,7 @@ def browser(path, revision, expected_sha=None):
                 need(row['errors'] == [], 'WebGL browser errors')
                 need(info['role'] == 'patrol' and info['revision'] == revision and info['lod'] == 13 and info['stage'] == stage, 'incorrect WebGL model/state')
                 need(info['factions'] == 9 and info['damage_states'] == 5 and all(info[key] is True for key in controls), 'invalid WebGL controls')
-                if revision in ('1.9', '1.10', '1.11'):
+                if revision in ('1.9', '1.10', '1.11', '1.12'):
                     count = 6 if stage == 3 else 0
                     need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
                 need(png_size(z.read(entries[image_name(size[0], stage)])) == size, 'WebGL screenshot dimensions changed')
