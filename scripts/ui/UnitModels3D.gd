@@ -1244,7 +1244,10 @@ static func _destroyer_cloud() -> ArrayMesh:
         normals[i] = (direction-tangent_gradient/radius).normalized()
         # Opaque soot shading, bright lobe crowns and dark valleys.
         var value: float = clampf(0.82+0.14*direction.y+0.11*sin(p)*cos(q)+0.07*sin(lobe),0.52,1.0)
-        colors.append(Color(value,value,value,1.0))
+        # Artistic smoke only: soften the density of the upper lobes.
+        # Never reuse this mesh/material for solid ship components.
+        var density: float = clampf(0.78-0.17*direction.y+0.09*sin(p)*cos(q),0.52,0.96)
+        colors.append(Color(value,value,value,density))
     arrays[Mesh.ARRAY_VERTEX] = vertices
     arrays[Mesh.ARRAY_COLOR] = colors
     arrays[Mesh.ARRAY_NORMAL] = normals
@@ -1547,6 +1550,10 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                     mat.vertex_color_use_as_albedo = true
                     mat.vertex_color_is_srgb = true
                     mat.metallic_specular = 0.12
+                    if part.get_meta("destroyer_soft_smoke_v136",false):
+                        mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+                        mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+                        mat.albedo_color.a = float(part.get_meta("destroyer_smoke_density_v136"))
             elif label.begins_with("Marca_") or label.begins_with("MarcaCostado") or label.begins_with("Quemadura"):
                 family = "scar"
                 mat.metallic = 0.0
@@ -2101,7 +2108,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.35")
+    root.set_meta("destroyer_art_revision","1.36")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
@@ -2158,6 +2165,10 @@ static func _destroyer_damage_setup(root: Node3D, art_level: int) -> void:
             smoke.rotation_degrees = Vector3(11.0*step,53.0*step,-9.0+17.0*step)
             smoke.set_meta("destroyer_irregular_cloud",true)
             smoke.set_meta("destroyer_organic_plume_v135",true)
+            smoke.set_meta("destroyer_soft_smoke_v136",true)
+            smoke.set_meta("destroyer_smoke_density_v136",0.96-step*0.075)
+            # Intentional effect transparency, not part of the opaque ship.
+            smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         smoke.set_meta("destroyer_fx_rest",smoke.transform)
         smoke.hide()
     # All flames share the aft deck contact plane. No floating fire.

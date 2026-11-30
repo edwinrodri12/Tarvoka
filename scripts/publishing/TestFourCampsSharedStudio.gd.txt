@@ -422,8 +422,19 @@ func _run() -> void:
     await _frames(6)
     var naval: Node3D = studio.get("model_root") as Node3D
     var destroyer_controls: Control = studio.get("destroyer_controls") as Control
-    _check(naval != null and naval.get_meta("destroyer_art_revision","") == "1.35",
-        "Destroyer V1.35 uses the shared factory")
+    _check(naval != null and naval.get_meta("destroyer_art_revision","") == "1.36",
+        "Destroyer V1.36 uses the shared factory")
+    if naval != null:
+        var ship_meshes: Array[MeshInstance3D] = []
+        _meshes(naval, ship_meshes)
+        var translucent_count: int = 0
+        for piece in ship_meshes:
+            var material: StandardMaterial3D = piece.material_override as StandardMaterial3D
+            if material != null and material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+                translucent_count += 1
+                _check(piece.get_meta("destroyer_soft_smoke_v136",false) and str(piece.name).begins_with("Humo_") and str(piece.get_parent().name)=="DanoNavalVisual",
+                    "Only intentional smoke FX are translucent in unified Studio")
+        _check(translucent_count==5,"Exactly five inspection smoke materials use alpha")
     _check(destroyer_controls != null and destroyer_controls.visible,
         "Destroyer controls visible")
     var generic_animation: Control = studio.get("studio_animation_panel") as Control
@@ -485,7 +496,7 @@ func _run() -> void:
         var naval_image: Image = original_viewport.get_texture().get_image()
         _check(naval_image != null and not naval_image.is_empty(),"Destroyer real viewport image")
         if naval_image != null and not naval_image.is_empty():
-            _check(naval_image.save_png(naval_dir+"/destroyer_v135_shared.png") == OK,"Destroyer shared capture")
+            _check(naval_image.save_png(naval_dir+"/destroyer_v136_shared.png") == OK,"Destroyer shared capture")
     studio.call("_display_role","tank")
     await _frames(4)
     _check(destroyer_controls == null or not destroyer_controls.visible,"Destroyer controls hidden for tank")
