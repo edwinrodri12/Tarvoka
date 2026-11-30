@@ -6,6 +6,7 @@ const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Drone=preload("res://scripts/ui/A01ReconDroneV1.gd")
 const TailV5=preload("res://scripts/ui/A01ReconTailV5.gd")
 const TailOptics=preload("res://scripts/ui/A01ReconTailOpticsV13.gd")
+const Airframe=preload("res://scripts/ui/A01ReconAirframeV11.gd")
 const Damage=preload("res://scripts/ui/A01ReconDamageV6.gd")
 const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const OUT="res://build/qa/a01-v13"
@@ -87,6 +88,7 @@ func _run()->void:
             check(int(craft.get_meta("tarvoka_a01_v13_lod",-1))==lod and
                 bool(craft.get_meta("tarvoka_a01_v13_visual_only",false)),
                 "no change to tactical parameters")
+            check(bool(craft.get_meta("tarvoka_a01_v37_cohesive_faction_art",false)),"V37 coherent decorative faction finish")
             var body:=craft.find_child(Drone.BODY,true,false) as Node3D
             var pivot:=craft.find_child(Drone.SENSOR,true,false) as Node3D
             check(pivot!=null,"V13 preserves the same animated EOIR pivot")
@@ -108,6 +110,26 @@ func _run()->void:
                     check(current.is_equal_approx(expected),
                         "tail enamel uses the selected official faction pigment")
                     distinct[current.to_html()]=true
+                    var finish:=panel.material_override as StandardMaterial3D
+                    var crown:=craft.find_child(Airframe.CREST,true,false) as MeshInstance3D
+                    var crown_material:=crown.material_override as StandardMaterial3D if crown!=null else null
+                    check(finish!=null and crown_material!=null and
+                        finish.albedo_texture!=null and finish.albedo_texture==crown_material.albedo_texture and
+                        is_equal_approx(finish.roughness,0.84) and is_equal_approx(finish.metallic_specular,0.18),
+                        "V37 same matte decorative artwork as the crown")
+                    var arrays:Array=panel.mesh.surface_get_arrays(0)
+                    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                    var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+                    var bounds:AABB=panel.mesh.get_aabb()
+                    check(uv.size()==vertices.size() and not uv.is_empty(),"V37 complete decorative UV inventory")
+                    if uv.size()==vertices.size():
+                        for i in range(uv.size()):
+                            var point:Vector3=vertices[i]
+                            var u:float=clampf((point.x-bounds.position.x)/maxf(bounds.size.x,0.001),0.0,1.0)
+                            var v:float=clampf((point.z-bounds.position.z)/maxf(bounds.size.z,0.001),0.0,1.0)
+                            if side<0:
+                                u=1.0-u
+                            check(uv[i].distance_to(Vector2(u,v))<0.0001,"V37 mirrored artwork follows existing surface")
                     var positions:PackedVector3Array=panel.mesh.get_faces()
                     for v in positions:
                         check((float(side)*v.x)>0.700 and

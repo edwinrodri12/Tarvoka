@@ -48,8 +48,8 @@ func _run()->void:
         "recon drone added to the SAME unit selector")
     if picker!=null and index>=0 and index<picker.item_count:
         check(picker.get_item_text(index).contains("A01") and
-            picker.get_item_text(index).contains("V36 EN REVISIÓN"),
-            "A01 V36 reopened for Bastion-standard art review")
+            picker.get_item_text(index).contains("V37 EN REVISIÓN"),
+            "A01 V37 reopened for Bastion-standard art review")
         picker.select(index)
     studio.call("_display_role","uav_recon")
     await process_frame
