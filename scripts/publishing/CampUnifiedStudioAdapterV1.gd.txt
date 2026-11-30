@@ -708,7 +708,7 @@ func _destroyer_studio_select_from_url() -> void:
         return
     var key: String = str(JavaScriptBridge.eval(
         "(new URLSearchParams(window.location.search)).get('unidad') || ''",true))
-    if key == "patrol" and patrol_controls != null:
+    if key in ["patrol","m01"] and patrol_controls != null:
         category_picker.select(0)
         _switch_category(0)
         role_picker.select(NavalArt.ROLES.find("patrol"))
@@ -965,7 +965,7 @@ func _patrol_studio_create() -> void:
     var idx: int = NavalArt.ROLES.find("patrol")
     if role_picker == null or idx < 0 or idx >= role_picker.item_count:
         return
-    role_picker.set_item_text(idx,"M01 · Patrullero V1.10")
+    role_picker.set_item_text(idx,"M01 · Patrullero V1.11")
     patrol_controls = VBoxContainer.new()
     patrol_controls.name = "PatrulleroControlesNativos"
     if studio_quick_panel != null:
@@ -1019,7 +1019,7 @@ func _patrol_studio_sync() -> void:
             if studio_animation_panel != null:
                 studio_animation_panel.hide()
             if studio_overview_label != null:
-                studio_overview_label.text = "M01 · Patrullero V1.10"
+                studio_overview_label.text = "M01 · Patrullero V1.11"
             if faction_picker != null:
                 if not _destroyer_generic_faction_hidden:
                     _destroyer_generic_faction_previous = faction_picker.visible
@@ -1035,6 +1035,11 @@ func _patrol_studio_stop() -> void:
 func _patrol_studio_rebuild() -> void:
     if _role != "patrol" or patrol_controls == null or preview == null:
         return
+    # Rebuilding for a different faction or LOD must not rewind a sunk
+    # model. Preserve the last applied visual phase before killing the tween.
+    var sink_phase: float=0.5
+    if patrol_damage.selected==4 and is_instance_valid(model_root) and int(model_root.get_meta("patrol_damage",0))==4:
+        sink_phase=clampf(float(model_root.get_meta("patrol_sink_phase",0.5)),0.0,1.0)
     _patrol_studio_stop()
     if is_instance_valid(model_root):
         if model_root.get_parent()!=null:
@@ -1046,16 +1051,16 @@ func _patrol_studio_rebuild() -> void:
         return
     preview.add_child(model_root)
     model_root.rotation_degrees.y = _yaw
-    _patrol_studio_damage(patrol_damage.selected)
+    _patrol_studio_damage(patrol_damage.selected,sink_phase)
     _update_camera()
 
-func _patrol_studio_damage(stage: int) -> void:
+func _patrol_studio_damage(stage: int, sink_phase: float = 0.5) -> void:
     if _role != "patrol" or not is_instance_valid(model_root):
         return
     _patrol_studio_stop()
     patrol_damage.select(clampi(stage,0,4))
     _patrol_fx_time = 0.0
-    NavalArt.set_patrol_damage(model_root,stage,0.5 if stage == 4 else 0.0)
+    NavalArt.set_patrol_damage(model_root,stage,sink_phase if stage == 4 else 0.0)
 
 func _patrol_restore_floor() -> void:
     for floor_mesh in _patrol_hidden_floor:

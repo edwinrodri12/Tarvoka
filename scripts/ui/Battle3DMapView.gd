@@ -16,6 +16,7 @@ const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
+const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
@@ -714,6 +715,75 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     _update_order_ui()
     return true
 
+# Preserve only real, already-visible models of the two participants
+# explicitly defeated by a confirmed attack. The old scene will be freed.
+# Reparenting preserves geometry and faction finish; no battle state is edited.
+func _take_defeated_patrols(order: Dictionary, before: Node3D, after: Dictionary) -> Array[Node3D]:
+    var wrecks: Array[Node3D]=[]
+    if not is_instance_valid(before) or str(order.get("kind",""))!="attack":
+        return wrecks
+    for id in [str(order.get("unit_id","")),str(order.get("target_id",""))]:
+        if id.is_empty():
+            continue
+        var old: Node3D=before.find_child("Unidad3D_"+id,false,false) as Node3D
+        if old==null or not old.has_meta("patrol_art_revision"):
+            continue
+        for unit in after.get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=id:
+                continue
+            if str(unit.get("role",""))=="patrol" and int(unit.get("hp",1))<=0 and unit.get("pos") == old.get_meta("cell",null):
+                var prior_actions: Node=before.get_node_or_null("M01_AccionesBatalla")
+                if prior_actions!=null:
+                    prior_actions.call("stop")
+                before.remove_child(old)
+                wrecks.append(old)
+            break
+    return wrecks
+
+func _show_defeated_patrols(wrecks: Array[Node3D]) -> void:
+    if wrecks.is_empty():
+        return
+    var actions: Node=null
+    if is_instance_valid(_scene) and _live_board!=null:
+        actions=_scene.get_node_or_null("M01_AccionesBatalla")
+        if actions==null:
+            # If the last visible patrol was defeated, retain only this
+            # bounded visual controller (not a living unit).
+            actions=PatrolActions.new()
+            actions.name="M01_AccionesBatalla"
+            _scene.add_child(actions)
+    for wreck in wrecks:
+        if is_instance_valid(wreck) and (actions==null or not bool(actions.call("play_wreck",wreck))):
+            wreck.free()
+
+# Extract only participant losses from the authoritative before/after
+# snapshots, intersected with models already visible before confirmation.
+func _confirmed_patrol_hits(order: Dictionary, before: Node3D, prior: Dictionary, after: Dictionary) -> Array[Dictionary]:
+    var hits: Array[Dictionary]=[]
+    if not is_instance_valid(before) or str(order.get("kind",""))!="attack":
+        return hits
+    for id in [str(order.get("unit_id","")),str(order.get("target_id",""))]:
+        if id.is_empty():
+            continue
+        var old: Node3D=before.find_child("Unidad3D_"+id,false,false) as Node3D
+        if old==null or not old.has_meta("patrol_art_revision"):
+            continue
+        var hp_before: int=-1
+        for unit in prior.get("units",[]):
+            if unit is Dictionary and str(unit.get("id",""))==id:
+                hp_before=int(unit.get("hp",-1))
+                break
+        for unit in after.get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=id:
+                continue
+            var hp_after: int=int(unit.get("hp",-1))
+            if hp_after>0 and hp_after<hp_before and str(unit.get("role",""))=="patrol":
+                # A surviving defender reacts after the initial shot.
+                # The acting unit's counter-hit waits behind its own pose.
+                hits.append({"id":id,"delay":0.0 if id==str(order.get("unit_id","")) else 0.16})
+            break
+    return hits
+
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
         return
@@ -725,25 +795,37 @@ func _confirm_3d_order() -> void:
     if str(order.get("kind","")) in ["move","attack"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","patrol"]) and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
+                var is_patrol: bool=str(item.get("role",""))=="patrol"
+                var before_cell: Vector2i=item["pos"]
+                var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
                 visual={
+                    "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
                     "role":str(item.get("role","")),
                     "kind":str(order.get("kind","")),
                     "before":item.get("pos",Vector2i.ZERO),
                     "from_world":Terrain.world_at(item["pos"])+Vector3(
-                        0,Terrain.height_at(_cells,item["pos"])+0.43,0),
+                        0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0),
                     "target":order.get("cell",Vector2i.ZERO),
                     "faction":_viewing_side}
                 break
+    var before_scene: Node3D=_scene
     var committed: bool = Orders.confirm(_live_board,_order_quote)
+    var wrecks: Array[Node3D]=[]
+    var patrol_hits: Array[Dictionary]=[]
+    if committed:
+        var after: Dictionary=_current_state()
+        patrol_hits=_confirmed_patrol_hits(order,before_scene,_order_quote.get("state",{}),after)
+        wrecks=_take_defeated_patrols(order,before_scene,after)
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
     _order_quote.clear()
     _refresh_from_board()
+    _show_defeated_patrols(wrecks)
     if _live_board == null:
         return
     if committed:
@@ -761,17 +843,28 @@ func _confirm_3d_order() -> void:
                 if str(visual["kind"])=="move" and (
                         item.get("pos")!=visual["target"]):
                     break
-                var action_name: String = (
-                    "G13V70_AccionesBatalla" if str(visual["role"])=="mobile_aa"
-                    else "G11V29_AccionesBatalla")
+                var action_name: String="G11V29_AccionesBatalla"
+                if str(visual["role"])=="mobile_aa":
+                    action_name="G13V70_AccionesBatalla"
+                elif str(visual["role"])=="patrol":
+                    action_name="M01_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]
                     var target: Vector2i=visual["target"]
                     var start_at: Vector3=visual["from_world"]
-                    actions.call("play",str(visual["unit_id"]),
-                        str(visual["kind"]),start_at,target-origin)
+                    if str(visual["role"])=="patrol":
+                        actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"]))
+                    else:
+                        actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin)
                 break
+        if _scene!=null and not patrol_hits.is_empty():
+            var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")
+            if patrol_controller!=null:
+                for hit in patrol_hits:
+                    patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."
 

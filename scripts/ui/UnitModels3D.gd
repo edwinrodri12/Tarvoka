@@ -2359,6 +2359,50 @@ static func restore_destroyer_pose(root: Node3D) -> void:
 
 # M01: original fictional coastal patrol silhouette. Reuses only the
 # verified closed-shell geometry helper, not the destroyer's model or rules.
+# V1.11: conform purely decorative closed relief to the existing sealed hull.
+# Project each point onto the outermost triangle in the YZ plane.
+static func _patrol_hull_surface_x(faces: PackedVector3Array, side: int, y: float, z: float) -> float:
+    var outer: float=-INF
+    var q:=Vector2(y,z)
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        var ab:=Vector2(b.y-a.y,b.z-a.z)
+        var ac:=Vector2(c.y-a.y,c.z-a.z)
+        var aq: Vector2=q-Vector2(a.y,a.z)
+        var det: float=ab.cross(ac)
+        if absf(det)<0.00000001:
+            continue
+        var u: float=aq.cross(ac)/det
+        var v: float=ab.cross(aq)/det
+        if u>=-0.00001 and v>=-0.00001 and u+v<=1.00001:
+            var hit_x: float=a.x+u*(b.x-a.x)+v*(c.x-a.x)
+            outer=maxf(outer,float(side)*hit_x)
+    return float(side)*outer
+
+static func _patrol_service_plate(root: Node3D, faces: PackedVector3Array, side: int) -> void:
+    var points: Array=[]
+    # Eight corners, same 12-triangle closed volume as the previous box.
+    for corner in [Vector3(-1,-1,-1),Vector3(1,-1,-1),Vector3(1,-1,1),Vector3(-1,-1,1),Vector3(-1,1,-1),Vector3(1,1,-1),Vector3(1,1,1),Vector3(-1,1,1)]:
+        var y: float=0.405+corner.y*0.020
+        var z: float=0.12+corner.z*0.095
+        var x: float=_patrol_hull_surface_x(faces,side,y,z)
+        if not is_finite(x):
+            push_warning("M01 decorative plate projection failed")
+            var fallback: MeshInstance3D=_box(root,"PlacaServicio_%d"%side,Vector3(float(side)*0.518,0.389,0.12),Vector3(0.016,0.08,0.19),STEEL)
+            fallback.set_meta("patrol_rest",fallback.transform)
+            return
+        var offset: float=0.012 if corner.x*float(side)>0.0 else -0.004
+        points.append(Vector3(x+float(side)*offset,y,z))
+    # Godot front faces are clockwise when viewed from outside.
+    # Keep the original triangulation diagonal; swap the second and last
+    # corner of each quad to reverse winding without changing its shape.
+    var plate: MeshInstance3D=_hull(root,"PlacaServicio_%d"%side,points,
+        [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]],STEEL)
+    plate.set_meta("patrol_conformal_plate_v111",true)
+    plate.set_meta("patrol_rest",plate.transform)
+
 static func _patrol(root: Node3D, detail: int) -> void:
     var stations: Array = [[-1.72,0.045,0.30,0.59],[-1.47,0.20,0.18,0.57],
         [-1.08,0.37,0.105,0.55],[-0.76,0.47,0.09,0.53],
@@ -2410,7 +2454,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
                 var v: Vector3 = points[i+1]-points[i]
                 var rim: MeshInstance3D = _box(root,"BordePatrulla_%d_%d" % [side,i],
                     (points[i]+points[i+1])*0.5,Vector3(0.024,0.030,v.length()+0.014),STEEL)
-                rim.rotation.y = atan2(v.x,v.z)
+                rim.basis=Basis.looking_at(v.normalized(),Vector3.UP,true)
     if detail >= 13:
         for side in [-1,1]:
             var sign: float = float(side)
@@ -2419,7 +2463,6 @@ static func _patrol(root: Node3D, detail: int) -> void:
                 var segment: Vector3 = line[i+1]-line[i]
                 var trim: MeshInstance3D = _box(root,"RefuerzoCasco_%d_%d" % [side,i],(line[i]+line[i+1])*0.5,Vector3(0.035,0.028,segment.length()+0.008),DARK)
                 trim.rotation.y = atan2(segment.x,segment.z)
-            _box(root,"PlacaServicio_%d" % side,Vector3(sign*0.518,0.389,0.12),Vector3(0.016,0.08,0.19),STEEL)
             _box(bridge,"FaccionPanelCabina_%d" % side,Vector3(sign*0.323,0.713,-0.075),Vector3(0.025,0.055,0.31),ARMOR)
     _box(root,"RegistroPopaPatrulla",Vector3(0,0.58,0.82),Vector3(0.36,0.04,0.37),STEEL)
     _box(root,"BaseProaPatrulla",Vector3(0,0.58,-0.91),Vector3(0.30,0.06,0.32),DARK)
@@ -2520,9 +2563,10 @@ static func _patrol(root: Node3D, detail: int) -> void:
     for child in root.get_children():
         if child is Node3D:
             child.set_meta("patrol_rest",child.transform)
-    root.set_meta("patrol_art_revision","1.10")
+    root.set_meta("patrol_art_revision","1.11")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
+    root.set_meta("patrol_sink_phase",0.0)
 
 # Small closed, tapered stylized effects, never transparent billboards.
 # V1.9: stylized visual-only flame sculpture. The same indexed, capped
@@ -2585,6 +2629,9 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
         return false
     var d: int = clampi(stage,0,4)
     root.set_meta("patrol_damage",d)
+    # Cosmetic sink progress belongs to the model, not its current LOD.
+    var sink_phase: float=clampf(phase,0.0,1.0) if d==4 else 0.0
+    root.set_meta("patrol_sink_phase",sink_phase)
     root.rotation_degrees.x = 0.0
     root.rotation_degrees.z = 0.0
     for child in root.get_children():
@@ -2613,7 +2660,7 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
     var mast: Node3D = root.get_node("MastilPatrulla") as Node3D
     mast.rotation_degrees.z = 0.0 if d < 2 else (13.0 if d == 2 else 30.0)
     if d == 4:
-        var t: float = clampf(phase,0.0,1.0)
+        var t: float=sink_phase
         var tilt := Basis(Vector3.BACK,deg_to_rad(25.0*t))
         for child in root.get_children():
             if child is Node3D:
@@ -2824,6 +2871,11 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
             elif label.begins_with("RefuerzoCasco") or label.begins_with("DefensaLateral"):
                 mat.metallic = 0.0
                 mat.roughness = 0.94
+            elif detail and (label in ["RegistroPopaPatrulla","PuertaTrasera"] or label.begins_with("EscalonPopa_")):
+                _patrol_fit_surface(part,mat,true)
+                mat.albedo_color=Color("#53616B") if label.begins_with("EscalonPopa_") else Color("#788B96")
+                mat.roughness=0.88 if label.begins_with("EscalonPopa_") else 0.78
+                part.set_meta("patrol_aft_finish_v111",true)
             elif detail and label=="CubiertaPatrulla":
                 _patrol_fit_surface(part,mat,true)
                 part.set_meta("patrol_surface_finish_v17",true)
@@ -2963,6 +3015,13 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
         "patrol":
             _patrol(model,art_level)
             apply_faction_palette(model,faction)
+            if art_level>=13:
+                # Repainting replaces the ArrayMesh. Conform to the final,
+                # actually rendered geometry, rather than an earlier copy.
+                var final_hull: MeshInstance3D=model.get_node("CascoNaval") as MeshInstance3D
+                var final_faces: PackedVector3Array=final_hull.mesh.get_faces()
+                for side in [-1,1]:
+                    _patrol_service_plate(model,final_faces,side)
             _patrol_finish(model,art_level >= 13)
         "destroyer":
             _destroyer(model,art_level)
