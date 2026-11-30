@@ -2814,7 +2814,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Verify and expose exact Engineer V17 web build identity
+      - name: Verify and expose exact Engineer web build identity
         id: studio_identity
         shell: bash
         run: |
@@ -2833,8 +2833,22 @@ jobs:
           root = Path('build/web')
           source = Path('scripts/ui/InfantryEngineerOuterArmorV17.gd')
           commit = os.environ['STUDIO_SOURCE_SHA']
+          rig = Path('scripts/ui/InfantryEngineerFinishV9.gd')
+          sculpt_text = source.read_text(encoding='utf-8')
+          rig_text = rig.read_text(encoding='utf-8')
+          adapter_text = Path('scripts/ui/BastionStudioAdapter.gd').read_text(encoding='utf-8')
+          v19 = ('model.set_meta(V9Hands.COMPACT_ARMS,true)' in sculpt_text and
+                 'tarvoka_engineer_compact_arms_v19' in rig_text)
+          v18 = ('model.set_meta(V9Hands.COMPACT_HANDS,true)' in sculpt_text and
+                 'tarvoka_engineer_compact_hands_v18' in rig_text)
+          revision = 'V19' if v19 else ('V18' if v18 else 'V17')
+          if revision != 'V17':
+              assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'engineer': 'G05 V17',
+              'engineer': 'G05 ' + revision,
+              'engineer_art_revision': revision,
+              'engineer_base_edition': 'V17',
+              'engineer_rig_sha256': hashlib.sha256(rig.read_bytes()).hexdigest(),
               'a02': 'V31 EN REVISION',
               'a02_source_sha256': hashlib.sha256(Path('scripts/ui/A02FpvArtV1.gd').read_bytes()).hexdigest(),
               'source_commit': commit,
@@ -2852,7 +2866,7 @@ jobs:
               'style="position:fixed;right:8px;bottom:8px;z-index:950;'
               'padding:4px 7px;background:#14202acc;color:#ffe3a5;'
               'font:600 11px system-ui,Arial,sans-serif">'
-              'Estudio · G05 V17 incluido · ' + html.escape(commit[:12])
+              'Estudio · ' + html.escape(info['engineer']) + ' incluido · ' + html.escape(commit[:12])
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
@@ -2893,10 +2907,10 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('source_commit=' + commit + '\n')
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
-          print('Verified Engineer V17 export source:', commit)
+          print('Verified Engineer export source:', info['engineer'], commit)
           PY
 
-      - name: Capture real Engineer V17 WebGL canvas in Chromium
+      - name: Capture real Engineer WebGL canvas in Chromium
         shell: bash
         run: |
           set -euo pipefail
@@ -2921,13 +2935,17 @@ jobs:
               await page.waitForFunction(()=>window.__tarvokaEngineerEntry!==undefined,null,{timeout:180000});
               const info=await page.evaluate(()=>window.__tarvokaEngineerEntry);
               console.log('G05 actual browser model',JSON.stringify(info));
-              if(info.role!=='infantry_engineer'||info.edition!=='V17'||info.visible_meshes<20)
+              const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+              const expected=manifest.engineer_art_revision;
+              if(info.role!=='infantry_engineer'||info.edition!==manifest.engineer_base_edition||info.visible_meshes<20)
                 throw Error('Actual WebGL entry does not load current G05');
+              if(expected!=='V17'&&(info.engineer_art_revision!==expected||!info.engineer_compact_hands||(expected==='V19'&&!info.engineer_compact_arms)))
+                throw Error('Actual WebGL G05 does not apply the expected anatomy: '+JSON.stringify({expected,info}));
               await page.waitForTimeout(1500);
               const png=await page.screenshot({path:'build/qa/engineer-browser/g05-v17-real-webgl.png'});
               const image=PNG.sync.read(png);
               if(image.width!==1280||image.height!==720)throw Error('Bad screenshot dimensions');
-              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,errors},null,2));
+              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,errors},null,2));
               if(errors.length)throw Error(errors.join('\n'));
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
               // The five current infantry links must select genuine native
