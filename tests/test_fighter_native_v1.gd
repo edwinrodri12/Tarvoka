@@ -382,6 +382,16 @@ func _run() -> void:
                         camera.position=views[key]
                         camera.look_at(Vector3(0,0.48,0),Vector3.FORWARD if key=="top" else (Vector3.BACK if key=="underside" else Vector3.UP))
                         await _render(vp,"a07-view-"+str(key))
+                    var old_frame: float=camera.size
+                    camera.size=1.65
+                    camera.position=Vector3(1.35,-0.05,-4.25)
+                    camera.look_at(Vector3(0,0.60,-0.45),Vector3.UP)
+                    await _render(vp,"a07-view-intakes")
+                    camera.size=3.95
+                    camera.position=Vector3(0,5.77,0.35)
+                    camera.look_at(Vector3(0,0.77,0.35),Vector3.FORWARD)
+                    await _render(vp,"a07-view-wing-panels")
+                    camera.size=old_frame
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
                     Models.pose_model("fighter",model,"attack",0.2)
@@ -488,7 +498,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==37,"24 faction renders, 5 inspection views, 5 damage views and 3 actions")
+        check(captures==39,"24 faction renders, 7 inspection views, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
