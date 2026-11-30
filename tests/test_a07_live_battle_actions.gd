@@ -72,8 +72,79 @@ func _capture(filename: String) -> void:
     if shot!=null and not shot.is_empty():
         check(shot.save_png(OUT+"/"+filename+".png")==OK,"archive "+filename)
 
+# A separate native scene isolates clock edge cases without inventing
+# additional orders or changing the authoritative board fixture.
+func _clock_aircraft(host: Node3D,id: String,stage: int=0) -> Node3D:
+    var aircraft:=Models.build("fighter",0,true,6)
+    if aircraft==null:
+        return null
+    aircraft.name="Unidad3D_"+id
+    aircraft.set_meta("visual_layer","air")
+    Models.set_fighter_damage(aircraft,stage)
+    host.add_child(aircraft)
+    return aircraft
+
+func _test_clock_edges() -> void:
+    var host:=Node3D.new()
+    root.add_child(host)
+    var actor:=_clock_aircraft(host,"CLOCK-A")
+    var target:=_clock_aircraft(host,"CLOCK-T",2)
+    var driver:=Terrain.FighterActions.new()
+    host.add_child(driver)
+    driver.set_process(false)
+    if actor==null or target==null:
+        check(false,"clock fixture creates native models")
+        host.free()
+        return
+    check(driver.play("CLOCK-A","attack",actor.position),"clock starts real native attack")
+    check(driver.queue_impact("CLOCK-A",true,0.25),"deferred own impact queued")
+    check(driver.queue_impact("CLOCK-T",false,0.25),"parallel target impact queued")
+    check(not driver.queue_impact("CLOCK-A",false,0.0),"duplicate queued impact rejected")
+    driver.set_process(false)
+    driver.advance(0.9)
+    driver.set_process(false)
+    check(driver.active() and not actor.has_meta("tarvoka_a07_live_hit"),
+        "own hit waits while attack is running")
+    check(not target.has_meta("tarvoka_a07_live_hit"),"parallel target interval already completed")
+    # Only 0.2s of this 0.4s frame remains after the primary finishes.
+    # The 0.25s own-hit delay must not be exhausted by the full frame.
+    driver.advance(0.4)
+    driver.set_process(false)
+    check(not driver.active() and driver.impact_active() and not actor.has_meta("tarvoka_a07_live_hit"),
+        "hitch cannot consume deferred hit delay prematurely")
+    driver.advance(0.10)
+    driver.set_process(false)
+    check(actor.has_meta("tarvoka_a07_live_hit"),"deferred reaction starts on correct residual clock")
+    driver.advance(0.42)
+    driver.set_process(false)
+    check(driver.impact_active() and actor.has_meta("tarvoka_a07_live_hit"),"reaction remains until its own duration ends")
+    driver.advance(0.02)
+    driver.set_process(false)
+    check(not driver.impact_active() and not actor.has_meta("tarvoka_a07_live_hit"),
+        "reaction ends and restores clean pose")
+    check(driver.play("CLOCK-A","attack",actor.position),"start second attack for invalid delta")
+    driver.set_process(false)
+    driver.advance(NAN)
+    driver.advance(INF)
+    driver.advance(-1.0)
+    check(driver.active() and is_zero_approx(float(driver.get("_elapsed"))),
+        "invalid or negative delta cannot corrupt clock")
+    check(not driver.queue_impact("CLOCK-T",false,NAN),"invalid impact delay rejected")
+    check(driver.queue_impact("CLOCK-T",false,0.25),"queue impact on soon removed target")
+    target.free()
+    driver.advance(0.15)
+    driver.advance_ambient(0.15)
+    driver.set_process(false)
+    check(not driver.impact_active() and driver.ambient_count()==0,"freed target removed from impact and ambient lists")
+    actor.free()
+    driver.advance(0.10)
+    check(not driver.active() and not driver.is_processing() and str(driver.get("_kind")).is_empty(),
+        "freed active actor releases driver and stops idle processing")
+    host.free()
+
 func _run() -> void:
     root.size=Vector2i(1152,648)
+    _test_clock_edges()
     var board:=Board.new()
     board.ai_enabled=false
     board.autosave_enabled=false
