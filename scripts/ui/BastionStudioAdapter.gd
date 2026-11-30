@@ -358,6 +358,9 @@ func _ready() -> void:
     _display_role(launch_role)
     _refresh_unified_studio_navigation()
     if OS.has_feature("web") and InfantryV1.supports(launch_role):
+        # A direct inspection opens on the front three-quarter view, not
+        # the inherited vehicle-oriented side view. Keep the same camera.
+        _infantry_review_look(145.0,"3/4 frontal")
         _engineer_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
         _a02_web_entry_report.call_deferred()
@@ -471,6 +474,26 @@ func _engineer_web_entry_report() -> void:
     evidence["helmet_front_v46"]=int(model_root.get_meta("tarvoka_infantry_helmet_front_v46",0))
     evidence["nape_v47"]=int(model_root.get_meta("tarvoka_infantry_nape_fit_v47",0))
     evidence["native_viewport"]=model_root.get_parent()==preview
+    evidence["entry_yaw"]=fposmod(model_root.rotation_degrees.y,360.0)
+    # Legacy edition V47 is used by existing A/B checks; certify later
+    # applied hero sculpture/material layers independently in the same scene.
+    if _role in ["line","infantry_commando","infantry_sniper","infantry_logistic","infantry_medic"]:
+        var equipment_count: int=0
+        for item in model_root.find_children("*","MeshInstance3D",true,false):
+            var equipment: MeshInstance3D=item as MeshInstance3D
+            if equipment.mesh!=null and equipment.has_meta("tarvoka_infantry_equipment_finish_v59"):
+                equipment_count+=1
+        var belt: MeshInstance3D=model_root.find_child("FaccionCinturon",true,false) as MeshInstance3D
+        var belt_samples: int=0
+        if belt!=null and belt.mesh is ArrayMesh:
+            belt_samples=int(belt.get_meta("tarvoka_infantry_belt_fit_v61",0))
+        var glove_fit: bool=bool(model_root.get_meta("tarvoka_infantry_glove_root_v53",false))
+        var matte: bool=str(model_root.get_meta("tarvoka_infantry_matte_finish_v62",""))==_role
+        evidence["glove_fit_v53"]=glove_fit
+        evidence["equipment_count_v59"]=equipment_count
+        evidence["belt_samples_v61"]=belt_samples
+        evidence["matte_v62"]=matte
+        evidence["family_art_revision"]="V62" if glove_fit and equipment_count==7 and belt_samples>16 and matte else str(evidence["edition"])
     JavaScriptBridge.eval("window.__tarvokaInfantryEntry="+JSON.stringify(evidence),true)
     if _role=="infantry_engineer":
         # Keep the legacy sculpture edition for existing consumers; certify the
@@ -666,6 +689,8 @@ func _install_unified_studio_navigation() -> void:
         "Perfil",func(): _infantry_review_look(90.0,"perfil"))
     _add_paired(infantry_360_panel,"Espalda",func(): _infantry_review_look(0.0,"espalda"),
         "Giro 360°",_infantry_review_spin)
+    _add_paired(infantry_360_panel,"3/4 frontal izq.",func(): _infantry_review_look(145.0,"3/4 frontal izq."),
+        "3/4 frontal der.",func(): _infantry_review_look(215.0,"3/4 frontal der."))
     _add_paired(infantry_360_panel,"Comparar V1",func(): _infantry_review_version(false),
         "Ver última",func(): _infantry_review_version(true))
     _add_paired(infantry_360_panel,"Ingeniero V11",func(): _engineer_v12_compare(false),
