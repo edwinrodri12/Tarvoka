@@ -49,34 +49,63 @@ const COLORS := {
 # Nested here so the Pages publisher copies the driver with the actual
 # tactical renderer; there is no separate model or rules dependency.
 class FighterActions extends Node:
+    const Art=preload("res://scripts/ui/UnitModels3D.gd")
     const MOVE_TIME: float=0.85
     const ATTACK_TIME: float=1.1
+    const HIT_TIME: float=0.48
+    const AMBIENT_INTERVAL: float=0.125
     const FLAG: String="tarvoka_a07_live_action"
+    const HIT_FLAG: String="tarvoka_a07_live_hit"
     var _model: Node3D
     var _kind: String=""
     var _elapsed: float=0.0
     var _origin: Vector3
     var _destination: Vector3
     var _original_rotation: Vector3
+    var _damaged: Array[Node3D]=[]
+    var _impacts: Dictionary={}
+    var _ambient_time: float=0.0
+    var _ambient_pending: float=0.0
 
     func _ready() -> void:
-        set_process(false)
+        # Fixed public models only, no scene scan each frame. A clean fleet
+        # has zero idle animation processing.
+        for child in get_parent().get_children():
+            if child is Node3D and child.has_meta("fighter_art_revision"):
+                var stage: int=Art.fighter_damage_stage(child)
+                if stage>=2 and stage<4:
+                    _damaged.append(child as Node3D)
+        _refresh_processing()
 
     func active() -> bool:
         return is_instance_valid(_model) and not _model.is_queued_for_deletion()
 
-    func play(unit_id: String,kind: String,from_position: Vector3,
-            heading: Vector2i=Vector2i(0,-1)) -> bool:
-        if unit_id.is_empty() or not kind in ["move","attack"] or not from_position.is_finite():
-            return false
-        var scene: Node=get_parent()
-        if scene==null:
-            return false
-        var candidate:=scene.find_child("Unidad3D_"+unit_id,false,false) as Node3D
+    func impact_active() -> bool:
+        return not _impacts.is_empty()
+
+    func ambient_count() -> int:
+        return _damaged.size()
+
+    func _refresh_processing() -> void:
+        set_process(active() or impact_active() or not _damaged.is_empty())
+
+    func _public_aircraft(unit_id: String) -> Node3D:
+        if unit_id.is_empty() or get_parent()==null:
+            return null
+        var candidate:=get_parent().find_child("Unidad3D_"+unit_id,false,false) as Node3D
         if not is_instance_valid(candidate) or candidate.is_queued_for_deletion() or (
                 not candidate.has_meta("fighter_art_revision") or
                 candidate.get_meta("visual_layer","")!="air" or
-                Models.fighter_damage_stage(candidate)>=4):
+                Art.fighter_damage_stage(candidate)>=4):
+            return null
+        return candidate
+
+    func play(unit_id: String,kind: String,from_position: Vector3,
+            heading: Vector2i=Vector2i(0,-1)) -> bool:
+        if not kind in ["move","attack"] or not from_position.is_finite():
+            return false
+        var candidate:=_public_aircraft(unit_id)
+        if candidate==null:
             return false
         if kind=="move" and from_position.distance_to(candidate.position)<0.005 and candidate!=_model:
             return false
@@ -93,37 +122,100 @@ class FighterActions extends Node:
             # Native nose points to local -Z.
             candidate.rotation.y=atan2(-float(heading.x),-float(heading.y))
         candidate.set_meta(FLAG,kind)
-        set_process(true)
+        _refresh_processing()
         advance(0.0)
         return true
 
-    func advance(delta: float) -> void:
-        if not active():
-            stop()
-            return
-        _elapsed+=maxf(delta,0.0)
-        var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
-        var t: float=clampf(_elapsed/duration,0.0,1.0)
-        if _kind=="move":
-            var ease: float=t*t*(3.0-2.0*t)
-            _model.position=_origin.lerp(_destination,ease)+Vector3(0,0.18*sin(PI*t),0)
-        Models.pose_model("fighter",_model,_kind,t)
-        if t>=1.0:
-            stop()
+    func queue_impact(unit_id: String,heavy: bool,delay: float=0.25) -> bool:
+        var aircraft:=_public_aircraft(unit_id)
+        if aircraft==null:
+            return false
+        var key: int=aircraft.get_instance_id()
+        if _impacts.has(key):
+            return false
+        _impacts[key]={"aircraft":aircraft,"elapsed":-maxf(0.0,delay),
+            "kind":"hit_explosive" if heavy else "hit_bullet"}
+        _refresh_processing()
+        return true
 
-    func stop() -> void:
-        set_process(false)
+    func _finish_primary() -> void:
         if active():
             _model.position=_destination
             _model.rotation=_original_rotation
-            Models.restore_model_pose("fighter",_model)
+            Art.restore_model_pose("fighter",_model)
             _model.remove_meta(FLAG)
         _model=null
         _kind=""
         _elapsed=0.0
 
+    func advance(delta: float) -> void:
+        var step: float=maxf(delta,0.0)
+        if active():
+            _elapsed+=step
+            var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
+            var t: float=clampf(_elapsed/duration,0.0,1.0)
+            if _kind=="move":
+                var ease: float=t*t*(3.0-2.0*t)
+                _model.position=_origin.lerp(_destination,ease)+Vector3(0,0.18*sin(PI*t),0)
+            Art.pose_model("fighter",_model,_kind,t)
+            if t>=1.0:
+                _finish_primary()
+        elif _model!=null:
+            _finish_primary()
+        # Counterfire against the attacking A07 must wait until its own
+        # attack pose is complete; another visible target may react in parallel.
+        for key in _impacts.keys():
+            var entry: Dictionary=_impacts[key]
+            var aircraft: Node3D=entry["aircraft"]
+            if not is_instance_valid(aircraft) or aircraft.is_queued_for_deletion():
+                _impacts.erase(key)
+                continue
+            if aircraft==_model:
+                continue
+            var elapsed: float=float(entry["elapsed"])+step
+            entry["elapsed"]=elapsed
+            if elapsed<0.0:
+                continue
+            if elapsed>=HIT_TIME:
+                Art.restore_model_pose("fighter",aircraft)
+                aircraft.remove_meta(HIT_FLAG)
+                _impacts.erase(key)
+            else:
+                aircraft.set_meta(HIT_FLAG,entry["kind"])
+                Art.pose_model("fighter",aircraft,str(entry["kind"]),elapsed/HIT_TIME)
+        _refresh_processing()
+
+    func advance_ambient(delta: float) -> void:
+        if _damaged.is_empty():
+            return
+        var step: float=maxf(0.0,delta)
+        _ambient_time+=step
+        _ambient_pending+=step
+        if _ambient_pending<AMBIENT_INTERVAL:
+            return
+        _ambient_pending=fposmod(_ambient_pending,AMBIENT_INTERVAL)
+        for i in range(_damaged.size()-1,-1,-1):
+            var aircraft: Node3D=_damaged[i]
+            if not is_instance_valid(aircraft) or aircraft.is_queued_for_deletion() or Art.fighter_damage_stage(aircraft)<2:
+                _damaged.remove_at(i)
+            else:
+                Art.animate_fighter_damage(aircraft,_ambient_time)
+        _refresh_processing()
+
+    func stop() -> void:
+        _finish_primary()
+        for entry in _impacts.values():
+            var aircraft: Node3D=entry["aircraft"]
+            if is_instance_valid(aircraft) and not aircraft.is_queued_for_deletion():
+                Art.restore_model_pose("fighter",aircraft)
+                aircraft.remove_meta(HIT_FLAG)
+        _impacts.clear()
+        _refresh_processing()
+
     func _process(delta: float) -> void:
-        advance(delta)
+        if active() or impact_active():
+            advance(delta)
+        advance_ambient(delta)
 
 static func world_at(cell: Vector2i) -> Vector3:
     return Vector3(float(cell.x)*CELL,0.0,float(cell.y)*CELL)
