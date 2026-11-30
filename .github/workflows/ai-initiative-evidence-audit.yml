@@ -1,0 +1,61 @@
+name: TARVOKA AI initiative evidence audit
+on:
+  pull_request:
+    paths:
+      - 'tools/aggregate_ai_initiative.py'
+      - 'tools/test_aggregate_ai_initiative.py'
+      - '.github/workflows/ai-initiative-evidence-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check aggregation contract
+        run: python3 tools/test_aggregate_ai_initiative.py
+      - name: Verify pinned source run
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46365075584" > /tmp/source.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          run = json.loads(Path("/tmp/source.json").read_text())
+          assert run["head_sha"] == "48f5d2ee653f1ff8b370d19dad1ac1f80f4f535b"
+          assert run["name"] == "TARVOKA AI initiative controls"
+          if run["status"] != "completed":
+              print("Source still pending; rerun this audit after its completion. Contract tests only.")
+              ready = False
+          else:
+              assert run["conclusion"] == "success", "Source did not pass"
+              ready = True
+          with open(os.environ["GITHUB_OUTPUT"],"a") as output:
+              output.write("ready=" + str(ready).lower() + "\n")
+          PY
+      - uses: actions/download-artifact@v4
+        if: steps.source.outputs.ready == 'true'
+        with:
+          pattern: ai-initiative-*
+          path: /tmp/initiative-source
+          run-id: 46365075584
+          github-token: ${{ github.token }}
+      - name: Validate all 120 real engine records
+        if: steps.source.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          python3 tools/aggregate_ai_initiative.py /tmp/initiative-source --commit 48f5d2ee653f1ff8b370d19dad1ac1f80f4f535b --output /tmp/initiative-report
+          cat /tmp/initiative-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.ready == 'true'
+        with:
+          name: initiative-audit-report
+          path: /tmp/initiative-report
