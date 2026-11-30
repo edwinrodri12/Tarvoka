@@ -2,7 +2,8 @@
 """Compare authentic A01 native QA archives without extracting files.
 
 Usage: python tools/review_a01_native_evidence.py old.zip new.zip --allow-add 'a01-v11/a01-v11-v31-close-*.png'
-Resource counts must match exactly; timing is reported but never used as FPS.
+Resource counts must match exactly except for an explicitly authorized LOD13
+triangle increment. No physical-device FPS is inferred.
 PNG hashes are computed from archive contents, not a signed per-frame manifest.
 """
 import argparse
@@ -61,7 +62,9 @@ def load(path):
     return hashlib.sha256(path.read_bytes()).hexdigest(), frames, states, fleet_geometry
 
 
-def compare(baseline, candidate, allowed_add=()):
+def compare(baseline, candidate, allowed_add=(), hero_triangle_delta=0):
+    if type(hero_triangle_delta) is not int or hero_triangle_delta < 0:
+        raise ValueError("Hero triangle delta must be a nonnegative integer")
     a_sha, a, sa, fa = load(baseline)
     b_sha, b, sb, fb = load(candidate)
     removed = sorted(a.keys() - b.keys())
@@ -69,6 +72,13 @@ def compare(baseline, candidate, allowed_add=()):
     extra = [n for n in added if not any(fnmatch.fnmatchcase(n, p) for p in allowed_add)]
     unused = [p for p in allowed_add if not any(fnmatch.fnmatchcase(n, p) for n in added)]
     resource_changes = [list(k) for k in sorted(sa) if sa[k] != sb[k]]
+    resource_mismatches = []
+    for key in sorted(sa):
+        expected = dict(sa[key])
+        if key[1] == 13:
+            expected["triangles"] += hero_triangle_delta
+        if sb[key] != expected:
+            resource_mismatches.append({"state": list(key), "expected": expected, "actual": sb[key]})
     rows, dimensions = [], []
     for name in sorted(a.keys() & b.keys()):
         ha, ia = a[name]
@@ -85,8 +95,8 @@ def compare(baseline, candidate, allowed_add=()):
     errors = []
     if removed or extra or unused or dimensions:
         errors.append('Image inventory or dimensions differ beyond allowed additions')
-    if resource_changes or fa != fb:
-        errors.append('Visible geometry/material counts changed')
+    if resource_mismatches or fa != fb:
+        errors.append('Unexpected visible geometry/material counts')
     if not rows:
         errors.append('No comparable images')
     return {'passed': not errors, 'errors': errors, 'baseline_sha256': a_sha,
@@ -95,7 +105,9 @@ def compare(baseline, candidate, allowed_add=()):
             'added': added, 'removed': removed, 'unexpected_additions': extra,
             'unused_addition_patterns': unused, 'dimension_mismatches': dimensions,
             'equal_resource_states': 80 - len(resource_changes),
-            'changed_resource_states': resource_changes, 'fleet_equal': fa == fb,
+            'changed_resource_states': resource_changes, 'hero_triangle_delta': hero_triangle_delta,
+            'expected_resource_states': 80 - len(resource_mismatches),
+            'resource_mismatches': resource_mismatches, 'fleet_equal': fa == fb,
             'fleet_baseline': fa, 'fleet_candidate': fb, 'views': rows,
             'limitation': 'Not an aesthetic score, GPU memory or physical Android FPS.'}
 
@@ -106,8 +118,9 @@ def main():
     parser.add_argument('candidate', type=Path)
     parser.add_argument('--allow-add', action='append', default=[])
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--hero-triangle-delta', type=int, default=0)
     args = parser.parse_args()
-    report = compare(args.baseline, args.candidate, args.allow_add)
+    report = compare(args.baseline, args.candidate, args.allow_add, args.hero_triangle_delta)
     rendered = json.dumps(report, indent=2)
     if args.output:
         args.output.write_text(rendered + '\n', encoding='utf-8')
