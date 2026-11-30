@@ -66,12 +66,14 @@ func _run() -> void:
         quit(1)
         return
     var hit := _action_button(studio,"Reacción a impacto")
+    var explosive := _action_button(studio,"Impacto explosivo")
+    var attack := _action_button(studio,"Maniobra de ataque y destello")
     var lod8 := _action_button(studio,"LOD8 · Android")
     var lod13 := _action_button(studio,"LOD13 · detalle")
     var stop := _action_button(studio,"Detener / conservar daño")
     var d4 := _action_button(studio,"D4 · caída y ala rota")
     var d0 := _action_button(studio,"D0 · reparar")
-    check(hit!=null and lod8!=null and lod13!=null and stop!=null and d4!=null and d0!=null,
+    check(hit!=null and explosive!=null and attack!=null and lod8!=null and lod13!=null and stop!=null and d4!=null and d0!=null,
         "real action buttons on original Studio")
     studio.call("_on_faction",5)
     var mark := model.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
