@@ -2243,7 +2243,10 @@ func _fighter_viewport_resized() -> void:
         _fighter_camera_update()
 
 func _fighter_camera_update(conservative_frame: bool=false) -> void:
-    if _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
+    # The inherited role switch calls _stop_animation again after releasing
+    # this camera but before replacing the old role/model. Never refit A07
+    # once its ownership has ended, even while the old rig still exists.
+    if not _fighter_camera_owned or _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
         return
     var target: Vector3=model_root.to_global(Vector3(0,0.72,-0.10))
     var offset: Vector3=Vector3(5.3,4.2,6.3)
