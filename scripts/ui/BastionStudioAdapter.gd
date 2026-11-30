@@ -838,8 +838,9 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
             return [
                 {"group":"A07 V3 · VUELO Y REVISIÓN 3D"},
                 {"title":"Vuelo y alabeo", "action":"fighter_move"},
-                {"title":"Maniobra de ataque (pose)", "action":"fighter_attack"},
+                {"title":"Maniobra de ataque y destello", "action":"fighter_attack"},
                 {"title":"Reacción a impacto", "action":"fighter_hit"},
+                {"title":"Impacto explosivo", "action":"fighter_hit_explosive"},
                 {"title":"LOD8 · Android", "action":"fighter_lod8"},
                 {"title":"LOD13 · detalle", "action":"fighter_lod13"},
                 {"group":"DAÑO VISUAL · SIN CAMBIOS A HP"},
@@ -1109,7 +1110,7 @@ func _studio_run_animation(action: String) -> void:
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
         return
     match action:
-        "fighter_move","fighter_attack","fighter_hit":
+        "fighter_move","fighter_attack","fighter_hit","fighter_hit_explosive":
             if _role=="fighter":
                 _fighter_preview_play(action.trim_prefix("fighter_"))
         "fighter_lod8","fighter_lod13":
