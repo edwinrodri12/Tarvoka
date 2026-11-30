@@ -95,6 +95,7 @@ on:
       - "tests/test_g16_v6_shared_studio.gd"
       - "tests/test_city_shared_visual_presence.gd"
       - "tests/test_studio_full_animation_inventory.gd"
+      - "tests/test_a07_fighter_shared_studio.gd"
       - "tests/test_infantry_studio_v2_review.gd"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
@@ -650,6 +651,9 @@ jobs:
           cp hq-android-v15/tests/test_a02_fpv_shared_studio_v16.gd tests/
           test -s hq-android-v15/tests/test_studio_full_animation_inventory.gd
           cp hq-android-v15/tests/test_studio_full_animation_inventory.gd tests/test_studio_full_animation_inventory.gd
+          if [[ -s hq-android-v15/tests/test_a07_fighter_shared_studio.gd ]]; then
+            cp hq-android-v15/tests/test_a07_fighter_shared_studio.gd tests/
+          fi
           # City V43: current art branch fixes repeated model regeneration on
           # browser startup, and reuses native V43 meshes for camera-only
           # inspection. Prove real city pixels and preserved camera controls.
@@ -2197,6 +2201,14 @@ jobs:
               echo 'Incomplete or broken real studio animation catalog'; exit 1
             fi
             grep -F 'PASS ALL STUDIO ANIMATIONS:' /tmp/studio-animation-inventory.log
+            if grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
+              test -s tests/test_a07_fighter_shared_studio.gd
+              timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+                /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . \
+                --script res://tests/test_a07_fighter_shared_studio.gd 2>&1 | tee /tmp/a07-studio-pages.log
+              if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' /tmp/a07-studio-pages.log; then exit 1; fi
+              grep -F 'PASS A07 shared Studio V3' /tmp/a07-studio-pages.log
+            fi
           else
             echo 'ART PREVIEW ONLY: A01 full animation inventory not executed; model remains unapproved'
           fi
@@ -2669,6 +2681,10 @@ jobs:
           add_link(Path('build/web/index.html'),
                    '?unidad=a01', 'A01 V30 FINAL · DRON DE RECONOCIMIENTO',
                    'Revisar nuevo dron sin armas, sensores y ocho facciones', 316)
+          if 'fighter_fx_revision' in Path('scripts/ui/UnitModels3D.gd').read_text():
+              add_link(Path('build/web/index.html'),
+                       '?unidad=a07', 'A07 V3.1 · CAZA EN REVISIÓN',
+                       'Inspeccionar el candidato, vuelo, facciones y daños', 376)
           add_link(Path('build/web/tanque/index.html'),
                    '../apc/', 'BASTIÓN P06 V25 · ACTUAL',
                    'Inspeccionar Bastión V25 sin alterar G09 V32', 196)
@@ -2702,6 +2718,10 @@ jobs:
           grep -Fq 'href="?unidad=g16"' build/web/index.html
           grep -Fq 'href="?unidad=a01"' build/web/index.html
           grep -Fq 'A01 V30 FINAL · DRON DE RECONOCIMIENTO' build/web/index.html
+          if grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
+            grep -Fq 'href="?unidad=a07"' build/web/index.html
+            grep -Fq 'A07 V3.1 · CAZA EN REVISIÓN' build/web/index.html
+          fi
           grep -Fq 'G16 V6 · REVISAR LOGÍSTICA 3D' build/web/index.html
           grep -Fq "URLSearchParams(window.location.search)" scripts/ui/BastionStudioAdapter.gd
           grep -Fq 'G16ServiceV6.has_model(model_root)' scripts/ui/BastionStudioAdapter.gd
