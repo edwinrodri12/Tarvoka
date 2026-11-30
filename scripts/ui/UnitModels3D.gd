@@ -1034,7 +1034,10 @@ static func _fighter_loft(root: Node3D, label: String, stations: Array,
     faces[faces.size()-1].reverse()
     return _hull(root,label,points,faces,tint)
 
-static func _fighter_v1(root: Node3D, faction: int, hero: bool) -> void:
+static func _fighter_v1(model: Node3D, faction: int, hero: bool) -> void:
+    var root := Node3D.new()
+    root.name = "FighterAirframe"
+    model.add_child(root)
     var skin := Color("#56636d")
     var edge := Color("#343f49")
     var canopy := Color("#263d4c")
@@ -1058,9 +1061,9 @@ static func _fighter_v1(root: Node3D, faction: int, hero: bool) -> void:
         _fighter_solid(root,"FighterV1_Ala%s"%side,wing,
             [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],skin)
         var fin: Array = [
-            Vector3(s*0.31,0.78,0.85),Vector3(s*0.36,0.78,1.73),
+            Vector3(s*0.27,0.66,0.85),Vector3(s*0.25,0.66,1.73),
             Vector3(s*0.52,1.51,1.51),Vector3(s*0.49,1.51,1.19),
-            Vector3(s*0.39,0.78,0.85),Vector3(s*0.44,0.78,1.73),
+            Vector3(s*0.35,0.66,0.85),Vector3(s*0.33,0.66,1.73),
             Vector3(s*0.56,1.51,1.51),Vector3(s*0.53,1.51,1.19)]
         _fighter_solid(root,"FighterV1_Deriva%s"%side,fin,
             [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],edge)
@@ -1075,8 +1078,119 @@ static func _fighter_v1(root: Node3D, faction: int, hero: bool) -> void:
                 Vector3(0.16,0.035,0.32),edge)
             _sphere(root,"FighterV1_Luz%s"%side,Vector3(s*1.86,0.67,0.73),
                 Vector3(0.08,0.055,0.13),Color("#a34c42") if side<0 else Color("#46956c"))
-    root.set_meta("fighter_art_revision","V1 candidate")
-    apply_faction_palette(root,faction)
+    # Fixed preallocated visuals; only the child rig moves, not the tactical root.
+    _fighter_damage_setup(root,hero)
+    model.set_meta("fighter_art_revision","V2 candidate")
+    model.set_meta("fighter_damage_stage",0)
+    apply_faction_palette(model,faction)
+    set_fighter_damage(model,0)
+
+# All effects are stylized 3D presentation. No tactical HP or damage calculation.
+static func _fighter_damage_setup(root: Node3D, hero: bool) -> void:
+    var scar := _sphere(root,"FighterDamageScar",Vector3(-0.18,0.95,0.36),
+        Vector3(0.19,0.035,0.28),Color("#292d30"))
+    scar.visible = false
+    var scorch := _sphere(root,"FighterDamageScorch",Vector3(0.25,0.84,1.12),
+        Vector3(0.27,0.055,0.36),Color("#38302e"))
+    scorch.visible = false
+    var smoke := _sphere(root,"FighterDamageSmoke",Vector3(0.23,1.20,1.36),
+        Vector3(0.42,0.72,0.43),Color("#505458"))
+    smoke.visible = false
+    var flame := _sphere(root,"FighterDamageFlame",Vector3(0.24,0.93,1.35),
+        Vector3(0.19,0.35,0.23),Color("#e28335"))
+    var glow: StandardMaterial3D = flame.material_override as StandardMaterial3D
+    glow.emission_enabled = true
+    glow.emission = Color("#c54e17")
+    flame.visible = false
+    var impact := _sphere(root,"FighterImpactFlash",Vector3(0.0,0.98,0.18),
+        Vector3(0.28,0.28,0.28),Color("#f4c56a"))
+    var flash_mat: StandardMaterial3D = impact.material_override as StandardMaterial3D
+    flash_mat.emission_enabled = true
+    flash_mat.emission = Color("#f4c56a")
+    impact.visible = false
+    # A distinct closed stub replaces the intact right wing at D4.
+    var stump: Array = [
+        Vector3(0.28,0.65,-0.79),Vector3(0.86,0.65,-0.18),
+        Vector3(0.72,0.65,0.40),Vector3(0.34,0.65,1.04),
+        Vector3(0.28,0.80,-0.79),Vector3(0.86,0.75,-0.18),
+        Vector3(0.72,0.73,0.40),Vector3(0.34,0.77,1.04)]
+    var wreck := _fighter_solid(root,"FighterWreckWing",stump,
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#41474c"))
+    wreck.visible = false
+    if hero:
+        var debris := _box(root,"FighterWreckDebris",Vector3(1.32,0.22,0.72),
+            Vector3(0.46,0.07,0.26),Color("#454b51"),Vector3(11,24,19))
+        debris.visible = false
+
+static func fighter_damage_stage(model: Node3D) -> int:
+    return int(model.get_meta("fighter_damage_stage",0)) if is_instance_valid(model) else 0
+
+static func _fighter_rig(model: Node3D) -> Node3D:
+    if not is_instance_valid(model) or not model.has_meta("fighter_art_revision"):
+        return null
+    return model.get_node_or_null("FighterAirframe") as Node3D
+
+static func _fighter_visible(rig: Node3D, part: String, enabled: bool) -> void:
+    var node := rig.get_node_or_null(part) as Node3D
+    if node != null:
+        node.visible = enabled
+
+static func set_fighter_damage(model: Node3D, stage: int) -> bool:
+    var rig := _fighter_rig(model)
+    if rig==null or stage<0 or stage>4:
+        return false
+    model.set_meta("fighter_damage_stage",stage)
+    _fighter_visible(rig,"FighterDamageScar",stage>=1)
+    _fighter_visible(rig,"FighterDamageScorch",stage>=2)
+    _fighter_visible(rig,"FighterDamageSmoke",stage>=2)
+    _fighter_visible(rig,"FighterDamageFlame",stage>=3)
+    _fighter_visible(rig,"FighterV1_Ala1",stage<4)
+    _fighter_visible(rig,"FaccionFighterFranja1",stage<4)
+    _fighter_visible(rig,"FighterV1_Luz1",stage<4)
+    _fighter_visible(rig,"FighterWreckWing",stage==4)
+    _fighter_visible(rig,"FighterWreckDebris",stage==4)
+    return pose_fighter(model,"idle",0.0)
+
+static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
+    var rig := _fighter_rig(model)
+    if rig==null or not kind in ["idle","move","hover","aim","attack","hit","hit_bullet","hit_explosive","damage","damaged","destroy","sink"]:
+        return false
+    var t: float = clampf(progress,0.0,1.0)
+    var wave: float = sin(PI*t)
+    rig.position = Vector3.ZERO
+    rig.rotation_degrees = Vector3.ZERO
+    _fighter_visible(rig,"FighterImpactFlash",false)
+    if fighter_damage_stage(model)==4:
+        var fall: float = t if kind in ["destroy","sink"] else 1.0
+        rig.rotation_degrees = Vector3(13.0*fall,0.0,24.0*fall)
+        rig.position.y = -0.32*fall
+        return true
+    match kind:
+        "move","hover":
+            rig.position.y = 0.12*wave
+            rig.rotation_degrees.x = -6.0*wave
+            rig.rotation_degrees.z = 8.0*sin(TAU*t)
+        "aim","attack":
+            rig.rotation_degrees.x = -9.0*wave
+            rig.position.y = 0.08*wave
+        "hit","hit_bullet","hit_explosive","damage","damaged":
+            rig.rotation_degrees.z = 10.0*wave
+            rig.position.x = 0.035*sin(TAU*t)
+            _fighter_visible(rig,"FighterImpactFlash",t>0.04 and t<0.38)
+    return true
+
+static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
+    var rig := _fighter_rig(model)
+    if rig==null:
+        return false
+    var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
+    var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
+    if smoke!=null and smoke.visible:
+        var puff: float = 1.0+0.12*sin(seconds*3.4)
+        smoke.scale = Vector3(0.42,0.72,0.43)*puff
+    if fire!=null and fire.visible:
+        fire.scale = Vector3(0.19,0.35,0.23)*(1.0+0.12*sin(seconds*9.0))
+    return true
 
 # V1 naval silhouette: joined closed transverse stations, with a separate
 # conformal deck and opaque faction markings. Presentation only.
@@ -3377,6 +3491,8 @@ static func pose_model(role: String, model: Node3D, kind: String,
             if kind == "sink" or kind == "destroy":
                 return set_destroyer_damage(model,4,progress)
             return pose_destroyer(model,kind,progress,target_heading)
+        "fighter":
+            return pose_fighter(model,kind,progress)
         "uav_recon":
             return A01Recon.pose(model,kind,progress)
         "fpv":
@@ -3438,6 +3554,8 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
             pose_patrol(model,"idle",0.0)
         "destroyer":
             restore_destroyer_pose(model)
+        "fighter":
+            pose_fighter(model,"idle",0.0)
         "uav_recon":
             A01Recon.restore(model)
         "fpv":
