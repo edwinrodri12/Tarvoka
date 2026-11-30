@@ -196,6 +196,45 @@ func _run() -> void:
                 actions.set_process(false)
                 check(not smoke.transform.is_equal_approx(resting),"real 8Hz smoke moves in battle")
         check(not bool(actions.call("queue_impact","missing",true,0.0)),"missing/hidden impact rejected")
+    # A defeated aircraft is absent from the new tactical scene, but the
+    # exact old public mesh may survive briefly as an isolated crash effect.
+    board.state=_state(true)
+    for unit in board.state["units"]:
+        if str(unit.get("id",""))=="A07-E":
+            unit["hp"]=2
+    var kill_before: Dictionary=board.state.duplicate(true)
+    check(_prepare(view,board,"A07-A",target,"attack"),"confirmed defeat setup")
+    var old_enemy:=_model(view,"A07-E")
+    var old_instance: int=old_enemy.get_instance_id() if old_enemy!=null else 0
+    var kill: Dictionary=Session.attack(kill_before,"A07-A","A07-E")
+    check(bool(kill.get("valid",false)) and int(_unit(kill.get("state",{}),"A07-E").get("hp",0))==0,
+        "reference engine confirms defeat")
+    view.call("_confirm_3d_order")
+    var battle:=view.get("_scene") as Node3D
+    var wrecks:=battle.get_node_or_null("A07_CrashEffects") as Node3D if battle!=null else null
+    check(board.state==kill.get("state",{}),"only the engine confirms destruction")
+    check(_model(view,"A07-E")==null,"defeated actor absent from normal tactical scene")
+    check(wrecks!=null and int(wrecks.call("count"))==1,"one transient public wreck")
+    if wrecks!=null and wrecks.get_child_count()==1:
+        wrecks.set_process(false)
+        var wreck:=wrecks.get_child(0) as Node3D
+        check(wreck!=null and wreck.get_instance_id()==old_instance and
+            not str(wreck.name).begins_with("Unidad3D_") and
+            not wreck.has_meta("cell") and not wreck.has_meta("faction") and
+            not wreck.has_meta("selected") and bool(wreck.get_meta("tarvoka_a07_crash_visual_only",false)),
+            "actual old model adopted, no selectable unit or duplicate actor")
+        check(Models.fighter_damage_stage(wreck)==4 and not wreck.visible,"D4 scheduled behind confirmed shot")
+        var altitude: float=wreck.position.y
+        wrecks.call("advance",0.70)
+        check(wreck.visible and wreck.position.y<altitude,"real damaged model falls toward terrain")
+        await _capture("a07-battle-crash")
+        wrecks.call("advance",2.0)
+        await process_frame
+        await process_frame
+        check(not is_instance_valid(wreck) and not is_instance_valid(wrecks),
+            "crash mesh and its driver released after bounded lifetime")
+        check(_model(view,"A07-E")==null and board.state==kill.get("state",{}),
+            "no persistent wreck actor or state mutation")
     # Stale quote: mutate the board outside the quote, then confirm. No VFX.
     board.state=_state()
     check(_prepare(view,board,"A07-M",dest,"move"),"stale quote setup")
@@ -209,6 +248,8 @@ func _run() -> void:
         check(not bool(actions.call("play","G01-E","attack",Vector3.ZERO)),
             "unrelated ground model cannot enter A07 playback")
         check(not bool(actions.call("impact_active")),"stale order has no impact playback")
+    var stale_scene:=view.get("_scene") as Node3D
+    check(stale_scene!=null and not stale_scene.has_node("A07_CrashEffects"),"rejected order creates no wreck")
     view.queue_free()
     board.queue_free()
     await process_frame
