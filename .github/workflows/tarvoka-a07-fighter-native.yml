@@ -14,7 +14,7 @@ on:
       - ".github/workflows/tarvoka-a07-fighter-native.yml"
   # Dedicated candidate validation without interrupting PR #820.
   push:
-    branches: ["art/a07-v33-live-actions"]
+    branches: ["art/a07-v33-live-actions", "art/a07-v36-action-clock"]
     paths:
       - ".github/workflows/tarvoka-a07-fighter-native.yml"
       - "scripts/ui/UnitModels3D.gd"
@@ -22,6 +22,8 @@ on:
       - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/Battle3DMapView.gd"
       - "tests/test_a07_live_battle_actions.gd"
+      - "scripts/ui/BastionStudioAdapter.gd"
+      - "tests/test_a07_fighter_shared_studio.gd"
   workflow_dispatch:
 permissions:
   contents: read
@@ -93,11 +95,12 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter-studio.log; then exit 1; fi
           grep -F 'PASS A07 shared Studio V3' /tmp/fighter-studio.log
           test -s build/qa/a07-v3/a07-shared-studio.png
+          test -s build/qa/a07-v3/a07-studio-adaptive-mobile.png
       - name: Archive real Godot renders and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: a07-v35-native-review
+          name: a07-v36-native-review
           path: |
             build/qa/a07-v3/
             /tmp/import.log

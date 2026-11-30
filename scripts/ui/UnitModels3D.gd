@@ -995,7 +995,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.5"
+const FIGHTER_CANDIDATE_REVISION: String="3.6"
 static var _fighter_mesh_cache: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,

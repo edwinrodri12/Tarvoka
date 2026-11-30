@@ -72,8 +72,114 @@ func _capture(filename: String) -> void:
     if shot!=null and not shot.is_empty():
         check(shot.save_png(OUT+"/"+filename+".png")==OK,"archive "+filename)
 
+# A separate native scene isolates clock edge cases without inventing
+# additional orders or changing the authoritative board fixture.
+func _clock_aircraft(host: Node3D,id: String,stage: int=0) -> Node3D:
+    var aircraft:=Models.build("fighter",0,true,6)
+    if aircraft==null:
+        return null
+    aircraft.name="Unidad3D_"+id
+    aircraft.set_meta("visual_layer","air")
+    Models.set_fighter_damage(aircraft,stage)
+    host.add_child(aircraft)
+    return aircraft
+
+func _test_clock_edges() -> void:
+    var host:=Node3D.new()
+    root.add_child(host)
+    var actor:=_clock_aircraft(host,"CLOCK-A")
+    var target:=_clock_aircraft(host,"CLOCK-T",2)
+    var driver:=Terrain.FighterActions.new()
+    host.add_child(driver)
+    driver.set_process(false)
+    if actor==null or target==null:
+        check(false,"clock fixture creates native models")
+        host.free()
+        return
+    check(driver.play("CLOCK-A","attack",actor.position),"clock starts real native attack")
+    check(driver.queue_impact("CLOCK-A",true,0.25),"deferred own impact queued")
+    check(driver.queue_impact("CLOCK-T",false,0.25),"parallel target impact queued")
+    check(not driver.queue_impact("CLOCK-A",false,0.0),"duplicate queued impact rejected")
+    driver.set_process(false)
+    driver.advance(0.9)
+    driver.set_process(false)
+    check(driver.active() and not actor.has_meta("tarvoka_a07_live_hit"),
+        "own hit waits while attack is running")
+    check(not target.has_meta("tarvoka_a07_live_hit"),"parallel target interval already completed")
+    # Only 0.2s of this 0.4s frame remains after the primary finishes.
+    # The 0.25s own-hit delay must not be exhausted by the full frame.
+    driver.advance(0.4)
+    driver.set_process(false)
+    check(not driver.active() and driver.impact_active() and not actor.has_meta("tarvoka_a07_live_hit"),
+        "hitch cannot consume deferred hit delay prematurely")
+    driver.advance(0.10)
+    driver.set_process(false)
+    check(actor.has_meta("tarvoka_a07_live_hit"),"deferred reaction starts on correct residual clock")
+    driver.advance(0.42)
+    driver.set_process(false)
+    check(driver.impact_active() and actor.has_meta("tarvoka_a07_live_hit"),"reaction remains until its own duration ends")
+    driver.advance(0.02)
+    driver.set_process(false)
+    check(not driver.impact_active() and not actor.has_meta("tarvoka_a07_live_hit"),
+        "reaction ends and restores clean pose")
+    check(driver.play("CLOCK-A","attack",actor.position),"start second attack for invalid delta")
+    driver.set_process(false)
+    driver.advance(NAN)
+    driver.advance(INF)
+    driver.advance(-1.0)
+    check(driver.active() and is_zero_approx(float(driver.get("_elapsed"))),
+        "invalid or negative delta cannot corrupt clock")
+    check(not driver.queue_impact("CLOCK-T",false,NAN),"invalid impact delay rejected")
+    check(driver.queue_impact("CLOCK-T",false,0.25),"queue impact on soon removed target")
+    target.free()
+    driver.advance(0.15)
+    driver.advance_ambient(0.15)
+    driver.set_process(false)
+    check(not driver.impact_active() and driver.ambient_count()==0,"freed target removed from impact and ambient lists")
+    actor.free()
+    driver.advance(0.10)
+    check(not driver.active() and not driver.is_processing() and str(driver.get("_kind")).is_empty(),
+        "freed active actor releases driver and stops idle processing")
+    host.free()
+
+func _test_crash_clock_edges() -> void:
+    var host:=Node3D.new()
+    root.add_child(host)
+    var wrecks:=Terrain.FighterWrecks.new()
+    host.add_child(wrecks)
+    var aircraft:=Models.build("fighter",0,true,6)
+    if aircraft==null:
+        check(false,"crash fixture creates native aircraft")
+        host.free()
+        return
+    var origin:=Vector3(0,2.7,0)
+    check(not wrecks.adopt(aircraft,origin,0.2,INF),"invalid crash delay rejected without taking ownership")
+    check(aircraft.get_parent()==null,"rejected adoption leaves caller ownership")
+    if not wrecks.adopt(aircraft,origin,0.2,0.25):
+        check(false,"valid crash fixture adopted")
+        aircraft.free()
+        host.free()
+        return
+    wrecks.set_process(false)
+    wrecks.advance(NAN)
+    wrecks.advance(INF)
+    wrecks.advance(-0.25)
+    check(wrecks.count()==1 and not aircraft.visible and aircraft.position.is_equal_approx(origin),
+        "invalid crash deltas cannot consume delay or change pose")
+    wrecks.advance(0.20)
+    check(not aircraft.visible,"crash remains hidden before scheduled start")
+    wrecks.advance(0.15)
+    check(aircraft.visible and aircraft.position.y<origin.y,"crash advances after valid delay")
+    aircraft.free()
+    wrecks.advance(0.10)
+    check(wrecks.count()==0 and not wrecks.is_processing() and wrecks.is_queued_for_deletion(),
+        "externally retired wreck releases its driver")
+    host.free()
+
 func _run() -> void:
     root.size=Vector2i(1152,648)
+    _test_clock_edges()
+    _test_crash_clock_edges()
     var board:=Board.new()
     board.ai_enabled=false
     board.autosave_enabled=false
@@ -148,7 +254,8 @@ func _run() -> void:
     var duel_before: Dictionary=board.state.duplicate(true)
     check(_prepare(view,board,"A07-A",target,"attack"),"air duel preview")
     var duel: Dictionary=Session.attack(duel_before,"A07-A","A07-E")
-    check(bool(duel.get("valid",false)),"air duel legal")
+    check(bool(duel.get("valid",false)) and bool(duel.get("counter_spent",false)) and
+        int(duel.get("counter_damage",0))>0,"air duel fixture MUST produce authoritative counterfire")
     view.call("_confirm_3d_order")
     actions=_actions(view)
     model=_model(view,"A07-A")
@@ -174,10 +281,9 @@ func _run() -> void:
         actions.call("advance",0.02)
         actions.set_process(false)
         check(not bool(actions.call("active")),"primary attack finishes before its own impact")
-        if int(duel.get("counter_damage",0))>0:
-            actions.call("advance",0.35)
-            actions.set_process(false)
-            check(model.has_meta("tarvoka_a07_live_hit"),"counterfire reaction actually starts after attack")
+        actions.call("advance",0.35)
+        actions.set_process(false)
+        check(model.has_meta("tarvoka_a07_live_hit"),"counterfire reaction actually starts after attack")
         # Completing the timeline never changes HP, position or ownership.
         actions.call("advance",1.0)
         actions.set_process(false)

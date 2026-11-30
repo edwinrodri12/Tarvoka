@@ -306,6 +306,8 @@ func _ready() -> void:
     _install_heli_mobile_bar()
     _install_unified_studio_navigation()
     get_viewport().size_changed.connect(_heli_on_viewport_resize)
+    if preview!=null:
+        preview.size_changed.connect(_fighter_viewport_resized)
     _install_p06_lighting_v22()
     _install_g11_lighting_v23()
     _install_heli_lighting_v10()
@@ -398,7 +400,9 @@ func _fighter_entry_evidence() -> Dictionary:
     for spec in _studio_animation_specs(_role):
         if spec.has("action"):
             actions.append(str(spec["action"]))
+    var framing: Dictionary=_fighter_framing_evidence()
     return {"role":_role,"edition":str(model_root.get_meta("fighter_candidate_revision","")),
+        "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
         "stage":P06Models.fighter_damage_stage(model_root),
@@ -410,6 +414,8 @@ func _fighter_entry_evidence() -> Dictionary:
         "wing_panels":model_root.find_child("FighterV35_WingAccess1",true,false)!=null}
 
 func _fighter_web_entry_report() -> void:
+    # Let the actual shared SubViewport finish layout before reading its frame.
+    await get_tree().process_frame
     await get_tree().process_frame
     var report: Dictionary=_fighter_entry_evidence()
     if not report.is_empty():
@@ -2181,13 +2187,66 @@ func _fighter_review_spin() -> void:
     _fighter_stop_spin()
     _fighter_review_focus="general"
     _zoom=1.0
-    _update_camera()
+    # Keep one conservative frame throughout the turn, no zoom pumping.
+    _fighter_camera_update(true)
     _fighter_spin_tween=create_tween()
     _fighter_spin_tween.tween_method(Callable(self,"_fighter_spin_tick").bind(model_root),
         _yaw,_yaw+360.0,7.0).set_trans(Tween.TRANS_LINEAR)
 
-func _fighter_camera_update() -> void:
-    if _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
+# Read actual visible 3D mesh bounds in camera-plane coordinates. This is
+# evaluated only on camera controls/resizes, not every rendered frame.
+func _fighter_projected_bounds() -> Rect2:
+    if not is_instance_valid(camera) or not is_instance_valid(model_root):
+        return Rect2()
+    var inverse: Transform3D=camera.global_transform.affine_inverse()
+    var minimum:=Vector2(INF,INF)
+    var maximum:=Vector2(-INF,-INF)
+    var count: int=0
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part==null or part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var bounds: AABB=part.get_aabb()
+        var transform: Transform3D=inverse*part.global_transform
+        for corner in range(8):
+            var point: Vector3=transform*bounds.get_endpoint(corner)
+            minimum.x=minf(minimum.x,point.x)
+            minimum.y=minf(minimum.y,point.y)
+            maximum.x=maxf(maximum.x,point.x)
+            maximum.y=maxf(maximum.y,point.y)
+            count+=1
+    return Rect2(minimum,maximum-minimum) if count>0 else Rect2()
+
+func _fighter_framing_evidence() -> Dictionary:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or camera.size<=0.0 or preview.size.y<=0:
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    if aspect<=0.0:
+        return {}
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var bounds: Rect2=_fighter_projected_bounds()
+    return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
+        "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "focus":_fighter_review_focus,"zoom":_zoom}
+
+func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
+    # Horizontal/vertical safe areas reserve room for wing tips and tail.
+    # Orthographic Camera3D uses KEEP_HEIGHT; adapt if another preset uses width.
+    var safe_aspect: float=maxf(0.15,aspect)
+    var height: float=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*safe_aspect))
+    return maxf(1.0,height*(safe_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))
+
+func _fighter_viewport_resized() -> void:
+    if _role=="fighter" and is_instance_valid(model_root):
+        _fighter_camera_update()
+
+func _fighter_camera_update(conservative_frame: bool=false) -> void:
+    # The inherited role switch calls _stop_animation again after releasing
+    # this camera but before replacing the old role/model. Never refit A07
+    # once its ownership has ended, even while the old rig still exists.
+    if not _fighter_camera_owned or _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
         return
     var target: Vector3=model_root.to_global(Vector3(0,0.72,-0.10))
     var offset: Vector3=Vector3(5.3,4.2,6.3)
@@ -2223,9 +2282,25 @@ func _fighter_camera_update() -> void:
             frame=3.95
     camera.global_position=target+offset
     camera.look_at(target,up)
-    var viewport_size: Vector2=model_holder.size if model_holder!=null else Vector2(680,480)
-    var aspect: float=maxf(0.55,viewport_size.x/maxf(220.0,viewport_size.y))
-    camera.size=maxf(frame,frame/aspect)/maxf(0.65,_zoom)
+    var viewport_size: Vector2=Vector2(preview.size) if is_instance_valid(preview) else Vector2(680,480)
+    var aspect: float=maxf(0.15,viewport_size.x/maxf(1.0,viewport_size.y))
+    var full_view: bool=_fighter_review_focus in ["general","front","rear","left","right","top","bottom"]
+    var spin_running: bool=_fighter_spin_tween!=null and _fighter_spin_tween.is_running()
+    var action_running: bool=_fighter_preview_tween!=null and _fighter_preview_tween.is_running()
+    if full_view and not conservative_frame and not spin_running and not action_running:
+        var bounds: Rect2=_fighter_projected_bounds()
+        if bounds.has_area():
+            var center: Vector2=bounds.get_center()
+            camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+            frame=_fighter_fit_full_view(aspect,bounds)
+        else:
+            frame=maxf(frame,frame/aspect)
+    else:
+        # Fixed close-ups deliberately crop the airframe; keep them stable.
+        frame=maxf(frame,frame/aspect)
+        if camera.keep_aspect==Camera3D.KEEP_WIDTH:
+            frame*=aspect
+    camera.size=frame/maxf(0.65,_zoom)
     if _fighter_review_focus in ["bottom","intakes"]:
         if not is_instance_valid(_fighter_inspection_fill):
             _fighter_inspection_fill=DirectionalLight3D.new()
@@ -2240,8 +2315,10 @@ func _fighter_camera_update() -> void:
 func _fighter_preview_stop() -> void:
     if _fighter_preview_tween!=null and _fighter_preview_tween.is_running():
         _fighter_preview_tween.kill()
+    _fighter_preview_tween=null
     if _role=="fighter" and is_instance_valid(model_root):
         P06Models.restore_model_pose("fighter",model_root)
+        _fighter_camera_update()
 
 func _fighter_preview_tick(t: float, art: Node3D, kind: String) -> void:
     if _role=="fighter" and is_instance_valid(art) and art==model_root:
@@ -2250,6 +2327,8 @@ func _fighter_preview_tick(t: float, art: Node3D, kind: String) -> void:
 func _fighter_preview_done(art: Node3D) -> void:
     if _role=="fighter" and is_instance_valid(art) and art==model_root:
         P06Models.restore_model_pose("fighter",art)
+        _fighter_preview_tween=null
+        _fighter_camera_update()
 
 func _fighter_preview_play(kind: String) -> void:
     if _role!="fighter" or not is_instance_valid(model_root):
@@ -2260,6 +2339,8 @@ func _fighter_preview_play(kind: String) -> void:
     _fighter_preview_stop()
     var art: Node3D=model_root
     P06Models.pose_model("fighter",art,kind,0.0)
+    # Reuse the wider animation-safe frame; no frame-by-frame camera pumping.
+    _fighter_camera_update(true)
     _fighter_preview_tween=create_tween()
     _fighter_preview_tween.tween_method(Callable(self,"_fighter_preview_tick").bind(art,kind),
         0.0,1.0,1.5 if kind=="destroy" else 1.1)
@@ -5518,6 +5599,7 @@ func _set_damage(stage: int) -> void:
         _fighter_preview_stop()
         if P06Models.set_fighter_damage(model_root,stage):
             damage_picker.select(stage)
+            _fighter_camera_update()
             _update_details()
             if stage==4:
                 _fighter_preview_play("destroy")
