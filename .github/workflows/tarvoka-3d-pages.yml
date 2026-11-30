@@ -2683,7 +2683,7 @@ jobs:
                    'Revisar nuevo dron sin armas, sensores y ocho facciones', 316)
           if 'fighter_fx_revision' in Path('scripts/ui/UnitModels3D.gd').read_text():
               add_link(Path('build/web/index.html'),
-                       '?unidad=a07', 'A07 V3.1 · CAZA EN REVISIÓN',
+                       '?unidad=a07', 'A07 V3.2 · CAZA EN REVISIÓN',
                        'Inspeccionar el candidato, vuelo, facciones y daños', 376)
           add_link(Path('build/web/tanque/index.html'),
                    '../apc/', 'BASTIÓN P06 V25 · ACTUAL',
@@ -2720,7 +2720,7 @@ jobs:
           grep -Fq 'A01 V30 FINAL · DRON DE RECONOCIMIENTO' build/web/index.html
           if grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
             grep -Fq 'href="?unidad=a07"' build/web/index.html
-            grep -Fq 'A07 V3.1 · CAZA EN REVISIÓN' build/web/index.html
+            grep -Fq 'A07 V3.2 · CAZA EN REVISIÓN' build/web/index.html
           fi
           grep -Fq 'G16 V6 · REVISAR LOGÍSTICA 3D' build/web/index.html
           grep -Fq "URLSearchParams(window.location.search)" scripts/ui/BastionStudioAdapter.gd
