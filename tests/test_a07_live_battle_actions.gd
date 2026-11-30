@@ -20,7 +20,7 @@ func check(ok: bool,message: String) -> void:
 func _initialize() -> void:
     call_deferred("_run")
 
-func _state() -> Dictionary:
+func _state(air_duel: bool=false) -> Dictionary:
     var tiles: Array=[]
     for y in range(8):
         var row: Array=[]
@@ -32,6 +32,12 @@ func _state() -> Dictionary:
         Roles.make_unit("A07-A",0,Vector2i(5,4),"fighter"),
         Roles.make_unit("A08-E",1,Vector2i(6,4),"bomber"),
         Roles.make_unit("G01-E",1,Vector2i(9,7),"line")]
+    if air_duel:
+        var enemy: Dictionary=Roles.make_unit("A07-E",1,Vector2i(6,4),"fighter")
+        # Synthetic QA fixture only: preserve both actors for visible hit and counterfire.
+        enemy["defense"]=3
+        enemy["attack"]=3
+        units[2]=enemy
     return Session.start(units,tiles,0,false,false,false,false,false)
 
 func _unit(state: Dictionary,id: String) -> Dictionary:
@@ -60,6 +66,7 @@ func _capture(filename: String) -> void:
     await process_frame
     await process_frame
     await process_frame
+    DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
     var shot: Image=root.get_texture().get_image()
     check(shot!=null and not shot.is_empty(),"real battle viewport screenshot")
     if shot!=null and not shot.is_empty():
@@ -83,6 +90,7 @@ func _run() -> void:
     var actions:=_actions(view)
     check(actions!=null and not bool(actions.call("active")) and board.state==before,
         "preview never changes state or plays a flight")
+    check(actions!=null and not actions.is_processing(),"healthy idle fleet has no per-frame animation driver")
     var old_position: Vector3=Terrain.world_at(Vector2i(2,2))+Vector3(
         0,Terrain.height_at(view.get("_cells"),Vector2i(2,2))+2.45,0)
     var expected: Dictionary=Session.move(before,"A07-M",dest)
@@ -100,6 +108,7 @@ func _run() -> void:
         check(model.position.is_equal_approx(old_position),"starts at old air altitude")
         check(not bool(actions.call("play","missing","move",old_position)),"missing/hidden model rejected")
         actions.call("advance",0.425)
+        actions.set_process(false)
         check(model.position.distance_to(final_position)>0.2 and model.position.y>2.0,
             "actual interpolated flight at air altitude")
         await _capture("a07-battle-flight")
@@ -126,12 +135,60 @@ func _run() -> void:
         var rig:=model.get_node_or_null("FighterAirframe") as Node3D
         var flash:=rig.get_node_or_null("FighterAttackFlash") as Node3D if rig!=null else null
         actions.call("advance",0.22)
+        actions.set_process(false)
         check(flash!=null and flash.visible,"actual attack flash at animation midpoint")
         await _capture("a07-battle-attack")
         actions.call("advance",1.0)
         check(not bool(actions.call("active")) and model.position.is_equal_approx(position_before),
             "attack ends at original cell")
         check(flash!=null and not flash.visible,"attack flash clears")
+    # Both participants in a real air duel survive; their visual loss is
+    # taken from the engine's confirmed exchange, not a second damage roll.
+    board.state=_state(true)
+    var duel_before: Dictionary=board.state.duplicate(true)
+    check(_prepare(view,board,"A07-A",target,"attack"),"air duel preview")
+    var duel: Dictionary=Session.attack(duel_before,"A07-A","A07-E")
+    check(bool(duel.get("valid",false)),"air duel legal")
+    view.call("_confirm_3d_order")
+    actions=_actions(view)
+    model=_model(view,"A07-A")
+    var enemy:=_model(view,"A07-E")
+    check(board.state==duel.get("state",{}),"exact confirmed air exchange")
+    check(actions!=null and model!=null and enemy!=null and bool(actions.call("impact_active")),
+        "visible surviving aircraft queued for impact")
+    if actions!=null and model!=null and enemy!=null:
+        actions.set_process(false)
+        var enemy_hp: int=int(_unit(board.state,"A07-E").get("hp",0))
+        check(enemy_hp>0 and enemy_hp<9,"fixture enemy survives actual HP loss")
+        var enemy_pos: Vector3=enemy.position
+        var own_pos: Vector3=model.position
+        actions.call("advance",0.35)
+        actions.set_process(false)
+        check(enemy.has_meta("tarvoka_a07_live_hit"),"defender reacts during attack")
+        check(not model.has_meta("tarvoka_a07_live_hit"),"counterfire waits for attacker pose")
+        await _capture("a07-battle-impact")
+        actions.call("advance",0.75)
+        actions.set_process(false)
+        actions.call("advance",0.35)
+        actions.set_process(false)
+        # Completing the timeline never changes HP, position or ownership.
+        actions.call("advance",1.0)
+        actions.set_process(false)
+        check(not bool(actions.call("active")) and not bool(actions.call("impact_active")) and
+            enemy.position.is_equal_approx(enemy_pos) and model.position.is_equal_approx(own_pos),
+            "air duel restores both authoritative cells")
+        check(not enemy.has_meta("tarvoka_a07_live_hit") and not model.has_meta("tarvoka_a07_live_hit"),
+            "all impact markers cleared")
+        check(board.state==duel.get("state",{}),"animation never changes confirmed state")
+        if Models.fighter_damage_stage(enemy)>=2:
+            check(int(actions.call("ambient_count"))>=1,"damaged public aircraft registered")
+            var smoke:=enemy.find_child("FighterDamageSmoke",true,false) as Node3D
+            if smoke!=null:
+                var resting: Transform3D=smoke.transform
+                actions.call("advance_ambient",0.15)
+                actions.set_process(false)
+                check(not smoke.transform.is_equal_approx(resting),"real 8Hz smoke moves in battle")
+        check(not bool(actions.call("queue_impact","missing",true,0.0)),"missing/hidden impact rejected")
     # Stale quote: mutate the board outside the quote, then confirm. No VFX.
     board.state=_state()
     check(_prepare(view,board,"A07-M",dest,"move"),"stale quote setup")
@@ -141,8 +198,10 @@ func _run() -> void:
     actions=_actions(view)
     check(board.state==stale and actions!=null and not bool(actions.call("active")),
         "stale confirmation is rejected and cannot animate")
-    check(not bool(actions.call("play","G01-E","attack",Vector3.ZERO)),
-        "unrelated ground model cannot enter A07 playback")
+    if actions!=null:
+        check(not bool(actions.call("play","G01-E","attack",Vector3.ZERO)),
+            "unrelated ground model cannot enter A07 playback")
+        check(not bool(actions.call("impact_active")),"stale order has no impact playback")
     view.queue_free()
     board.queue_free()
     await process_frame
