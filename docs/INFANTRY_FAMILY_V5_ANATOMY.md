@@ -327,3 +327,8 @@ El usuario no acepta el acabado V66/V68 al nivel del ingeniero; no declarar term
 ## Médico V70 — contraste estructural y equipo dorsal
 
 V69 exacto 735079e4: Godot nativo 46377192507, Android 46377192374 y reglas 46377192442 exitosos; artefacto 15357102190, 454 PNG reales, 160 configuraciones. Comparación de macros V69 y G05: cuello aún expuesto, torso plano y case dorsal demasiado uniforme. V70 conserva casco, cruz y rig, oscurece pecho/hombros, ensancha y da acabado protector al collar sin alterar altura ni número de triángulos, oscurece case y añade dos cierres conformados a su superficie. QA exige geometría cerrada, materiales reversibles, ausencia en LOD8/otros roles, evidencia runtime V70 y 290 capturas de familia. No declarar acabado ni publicar sin CI exacta, revisión de render y controles. PR #864 V68: corregidos dos preloads omitidos en el publicador (0f72cac8), nueva CI 46379161748 pendiente. No mezclar la rama artística completa con main.
+
+
+## Médico V71 — óptica conformada al casco
+
+V70 38fe8ac2: CI nativa 46379744642 (455 PNG, 160 configuraciones), Android 46379744588 y reglas 46379744683 exitosos. Capturas comparativas con G05 muestran lente redondeada sobresaliente y separación de la ceja. V71 reutiliza lente y pivote, proyecta marco y lente a la superficie real del casco con geometría cerrada, profundidad controlada y material de daño; mantiene distintivos, ceja, mandíbula, animaciones, LOD8 y demás roles. Añade comprobaciones por vértice y macro frontal (291 PNG familia), evidencia runtime V71 y gate Chromium. Revisión artística y CI exacta pendientes; no sustituir V70 del PR público hasta validar. #864 actualizado a b73f6a2c, snapshot V70 aislado sobre main 740718ce.

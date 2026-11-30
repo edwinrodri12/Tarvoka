@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -581,6 +581,14 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_protected_collar"]=protected
         if hardware==2 and protected:
             result["medic_art_revision"]="V70"
+    if result["medic_art_revision"]=="V70" and int(model_root.get_meta("tarvoka_medic_optics_v71",0))==2:
+        var frame: MeshInstance3D=model_root.find_child("V71_MedicOpticsFrame",true,false) as MeshInstance3D
+        var lens: MeshInstance3D=model_root.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+        var shell: MeshInstance3D=model_root.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+        var fitted: bool=frame!=null and lens!=null and shell!=null and frame.mesh is ArrayMesh and lens.mesh is ArrayMesh and frame.get_parent()==shell.get_parent() and lens.get_parent()==shell.get_parent() and bool(lens.get_meta("tarvoka_v71_conformal_optics",false))
+        result["medic_fitted_optics"]=fitted
+        if fitted:
+            result["medic_art_revision"]="V71"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:

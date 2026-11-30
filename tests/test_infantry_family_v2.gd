@@ -1624,6 +1624,33 @@ func _run() -> void:
                             if v70_latch!=null:
                                 var v70_bag: MeshInstance3D=model.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
                                 check(v70_bag!=null and v70_latch.get_parent()==v70_bag.get_parent() and closed_solid(v70_latch.mesh) and v70_latch.has_meta(Finish.STAGE_MATS) and str(v70_latch.get_meta("tarvoka_v42_surface",""))=="V4_KitMedicoVerde" and bool(v70_latch.get_meta("tarvoka_v42_rear",false)),"V70 two physical staged fasteners fitted to medical case")
+                        var v71_expected: bool=premium and role=="infantry_medic"
+                        var v71_frame: MeshInstance3D=model.find_child("V71_MedicOpticsFrame",true,false) as MeshInstance3D
+                        var v71_lens: MeshInstance3D=model.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+                        check((v71_frame!=null)==v71_expected and int(model.get_meta("tarvoka_medic_optics_v71",0))==(2 if v71_expected else 0),"V71 integrated optics restricted to hero medic")
+                        check(v71_lens!=null and bool(v71_lens.get_meta("tarvoka_v71_conformal_optics",false))==v71_expected,"V71 actual fitted lens identity")
+                        if v71_expected:
+                            var v71_shell: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                            check(v71_frame!=null and v71_lens!=null and v71_shell!=null,"V71 complete real optical assembly")
+                            if v71_frame!=null and v71_lens!=null and v71_shell!=null:
+                                check(v71_frame.get_parent()==v71_shell.get_parent() and v71_lens.get_parent()==v71_shell.get_parent(),"V71 assembly follows actual head motion")
+                                check(v71_frame.mesh.get_aabb().size.x>v71_lens.mesh.get_aabb().size.x and v71_frame.mesh.get_aabb().size.y>v71_lens.mesh.get_aabb().size.y,"V71 frame surrounds lens")
+                                for v71_part in [v71_frame,v71_lens]:
+                                    check(closed_solid(v71_part.mesh) and v71_part.has_meta(Finish.STAGE_MATS),"V71 watertight staged optic assembly")
+                                    var v71_cache: Dictionary={}
+                                    var v71_fit: bool=true
+                                    var v71_inner: bool=false
+                                    var v71_outer: bool=false
+                                    for v71_point in v71_part.mesh.get_faces():
+                                        var v71_local: Vector3=v71_shell.transform.affine_inverse()*v71_point
+                                        var v71_key:=Vector2(v71_local.x,v71_local.y)
+                                        if not v71_cache.has(v71_key):
+                                            v71_cache[v71_key]=Finish.boot_front_surface_v32(v71_shell.mesh,v71_key.x,v71_key.y)
+                                        var v71_delta: float=float(v71_cache[v71_key])-v71_local.z
+                                        v71_fit=v71_fit and is_finite(v71_delta) and absf(v71_delta)<=0.0392
+                                        v71_inner=v71_inner or v71_delta< -0.001
+                                        v71_outer=v71_outer or v71_delta>0.001
+                                    check(v71_fit and v71_inner and v71_outer,"V71 every real optical vertex fitted to shell")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2127,6 +2154,13 @@ func _run() -> void:
                                 camera.position=v69_center+hero.global_transform.basis*Vector3(1.0,0.18,2.2)
                                 camera.look_at(v69_center,Vector3.UP)
                                 await save_frame(view,"v70_medic_case_hardware_rear")
+                            var v71_head: Node3D=hero.find_child("CabezaRig",true,false) as Node3D
+                            if v71_head!=null:
+                                var v71_center: Vector3=v71_head.to_global(Vector3(0,0.30,0))
+                                camera.size=0.90
+                                camera.position=v71_center+hero.global_transform.basis*Vector3(0.65,0.05,-2.4)
+                                camera.look_at(v71_center,Vector3.UP)
+                                await save_frame(view,"v71_medic_conformal_optics")
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2198,7 +2232,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==290,"290 real 3D comparison / tactical frames")
+    check(rendered==291,"291 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2220,5 +2254,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 290 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 291 true PNG")
         quit(0)
