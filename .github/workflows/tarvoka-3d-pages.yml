@@ -384,6 +384,14 @@ jobs:
           fi
           test -s scripts/ui/ArmoredWorkshopBattle3D.gd
           test -s scripts/ui/ArmoredWorkshopBattleLOD.gd
+          # The medical preview has its own isolated sculpt and kit modules.
+          # Copy both from the same tested candidate as UnitModels3D; the
+          # historical HQ checkout does not contain these preload targets.
+          for medic_part in MedicStudioSculptReview.gd MedicStudioKitReview.gd; do
+            test -s "hq-android-v15/scripts/ui/$medic_part"
+            cp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
+            cmp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
+          done
           test -s scripts/ui/InfantryFamilyV1.gd
           test -s scripts/ui/InfantrySculptFinishV2.gd
           test -s scripts/ui/InfantryVariantsV4.gd
