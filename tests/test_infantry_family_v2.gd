@@ -666,7 +666,10 @@ func _run() -> void:
                     if v43_hero:
                         var v62_textile: Vector3=Finish.TEXTILE_PROFILES_V29[role]
                         var v62_armor: Vector4=Finish.material_profile_v38(role,"armor")
-                        check(v62_textile.x>=0.92 and v62_textile.y<=0.20 and v62_textile.z>=5.4 and v62_armor.x>=0.70 and v62_armor.z<=0.27,"V62 restrained textile relief and painted armor response")
+                        # Vector3/4 components and material properties are float32.
+                        # Accept only rounding at the exact design boundary.
+                        const V62_EPS: float=0.000001
+                        check(v62_textile.x>=0.92-V62_EPS and v62_textile.y<=0.20+V62_EPS and v62_textile.z>=5.4-V62_EPS and v62_armor.x>=0.70-V62_EPS and v62_armor.z<=0.27+V62_EPS,"V62 restrained textile relief and painted armor response")
                         var v62_texture: Image=Finish._family_texture("fabric",role).get_image()
                         var v62_min: float=1.0
                         var v62_max: float=0.0
@@ -678,7 +681,7 @@ func _run() -> void:
                         check(v62_max-v62_min<0.08 and v62_texture.has_mipmaps(),"V62 subtle actual fabric pixels")
                         if v60_belt!=null and v60_belt.has_meta(Finish.STAGE_MATS):
                             var v62_belt_palette: Array=v60_belt.get_meta(Finish.STAGE_MATS)
-                            check(v62_belt_palette.size()==5 and v62_belt_palette[0].roughness>=0.70,"V62 matte waist plate shares staged armor finish")
+                            check(v62_belt_palette.size()==5 and v62_belt_palette[0].roughness>=0.70-V62_EPS,"V62 matte waist plate shares staged armor finish")
                         else:
                             check(false,"V62 actual waist material")
                     var v38_hero: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
