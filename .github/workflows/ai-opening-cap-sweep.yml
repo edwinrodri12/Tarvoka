@@ -1,0 +1,67 @@
+name: TARVOKA modern opening cap sweep
+on:
+  pull_request:
+    paths:
+      - 'tests/test_ai_opening_cap_sweep.gd'
+      - '.github/workflows/ai-opening-cap-sweep.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        cap: ["3", "4", "5", "6", "unlimited"]
+        size: [compact, medium, large]
+    env:
+      TARVOKA_SWEEP_CAP: ${{ matrix.cap }}
+      TARVOKA_SWEEP_SIZE: ${{ matrix.size }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Evaluate isolated opening cap variant
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cap-sweep
+          git rev-parse HEAD > /tmp/cap-sweep/commit.txt
+          path=scripts/core/OpeningBalance.gd
+          cp "$path" /tmp/cap-sweep-original.gd
+          trap 'cp /tmp/cap-sweep-original.gd "$path"' EXIT
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path("scripts/core/OpeningBalance.gd")
+          old = p.read_text()
+          label = os.environ["TARVOKA_SWEEP_CAP"]
+          assert label in ("3","4","5","6","unlimited")
+          value = "3" if label == "unlimited" else label
+          new = old
+          for name in ("MAX_FIRST_ORDERS", "MAX_VALID_LIMIT"):
+              anchor = f"const {name} := 3\n"
+              assert old.count(anchor) == 1, name
+              new = new.replace(anchor, f"const {name} := {value}\n")
+          p.write_text(new)
+          PY
+          git diff -- "$path" > /tmp/cap-sweep/variant.patch
+          sha256sum "$path" > /tmp/cap-sweep/variant.sha256
+          timeout --signal=TERM --kill-after=10s 1200s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_ai_opening_cap_sweep.gd 2>&1 | tee /tmp/cap-sweep/games.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/cap-sweep/games.log; then exit 1; fi
+          grep '^AI_OPENING_SWEEP ' /tmp/cap-sweep/games.log | sed 's/^AI_OPENING_SWEEP //' > /tmp/cap-sweep/games.jsonl
+          test "$(wc -l < /tmp/cap-sweep/games.jsonl)" -eq 16
+          grep -F 'PASS opening cap sweep: 16 legal baseline games' /tmp/cap-sweep/games.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-opening-sweep-${{ matrix.cap }}-${{ matrix.size }}
+          path: /tmp/cap-sweep
