@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
           "$G" --headless --path . --editor --quit 2>&1 | tee /tmp/import.log
-          ! grep -E 'SCRIPT ERROR:|Parse Error:|Failed loading resource' /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed loading resource' /tmp/import.log; then exit 1; fi
           "$G" --headless --path . --script res://tests/test_fighter_native_v1.gd 2>&1 | tee /tmp/fighter.log
-          ! grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter.log; then exit 1; fi
           grep -F 'PASS A07 fighter V1 native geometry' /tmp/fighter.log
