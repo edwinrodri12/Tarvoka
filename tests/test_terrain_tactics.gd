@@ -108,6 +108,12 @@ func _initialize() -> void:
 
     # Fault-tolerant: invalid or missing terrain inputs retain prior pure
     # role-vs-role combat, never read beyond board boundaries.
+    assert(Terrain.tile_at([],Vector2i(2,2)) == "")
+    assert(Terrain.tile_at([["plain"],[]],Vector2i(0,1)) == "")
+    assert(Terrain.tile_at([["plain"],null],Vector2i(0,1)) == "")
+    assert(Terrain.tile_at([["plain"]],Vector2i(0,1)) == "")
+    assert(Terrain.tile_at([["plain"]],Vector2i(-1,0)) == "")
+    assert(Terrain.defensive_description(tank_a,[]) == "")
     assert(Terrain.modifiers(tank_a,tank_x,[])["attack_bonus"] == 0)
     assert(Terrain.modifiers(tank_a,tank_x,[])["defense_cover"] == 0)
     print("PASS terrain combat: mountain uphill/downhill, city and forest cover, mirrored flanks, air/naval immunity, previews, counterfire, save")
