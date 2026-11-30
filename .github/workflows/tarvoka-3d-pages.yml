@@ -22,6 +22,7 @@ on:
       - "scripts/ui/G15*.gd"
       - "scripts/ui/G16*.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
+      - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/G13MobileAirDefenseV1.gd"
       - "scripts/ui/G13MaterialRealismV53.gd"
       - "scripts/ui/G13RubberSculptV54.gd"
@@ -253,6 +254,7 @@ on:
       - "scripts/ui/CampMedicalSculptV3.gd"
       # Independently validate the Engineer's original shared Godot Studio.
       - "scripts/ui/BastionStudioAdapter.gd"
+      - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
       - "scripts/ui/InfantryEngineerPremiumV8.gd"
@@ -382,6 +384,14 @@ jobs:
           fi
           test -s scripts/ui/ArmoredWorkshopBattle3D.gd
           test -s scripts/ui/ArmoredWorkshopBattleLOD.gd
+          # The medical preview has its own isolated sculpt and kit modules.
+          # Copy both from the same tested candidate as UnitModels3D; the
+          # historical HQ checkout does not contain these preload targets.
+          for medic_part in MedicStudioSculptReview.gd MedicStudioKitReview.gd; do
+            test -s "hq-android-v15/scripts/ui/$medic_part"
+            cp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
+            cmp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
+          done
           test -s scripts/ui/InfantryFamilyV1.gd
           test -s scripts/ui/InfantrySculptFinishV2.gd
           test -s scripts/ui/InfantryVariantsV4.gd
@@ -2854,6 +2864,10 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
+              'medic_preview_revision': 'V70',
+              'medic_art_source_commit': '38fe8ac29e18e6c4777ecd22424629d084062226',
+              'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
+              'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
               'engineer_art_revision': revision,
               'engineer_base_edition': 'V17',
@@ -2886,6 +2900,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V70 en el mismo visor">Médico V70</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -2894,7 +2909,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -2967,6 +2982,20 @@ jobs:
               fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,errors},null,2));
               if(errors.length)throw Error(errors.join('\n'));
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
+              await page.close();
+              const medicPage=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
+              const medicErrors=[];
+              medicPage.on('pageerror',e=>medicErrors.push(String(e)));
+              medicPage.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))medicErrors.push(m.text());});
+              await medicPage.goto('http://127.0.0.1:8123/?unidad=medico',{waitUntil:'domcontentloaded',timeout:60000});
+              await medicPage.waitForFunction(()=>window.__tarvokaMedicEntry!==undefined,null,{timeout:180000});
+              const medic=await medicPage.evaluate(()=>window.__tarvokaMedicEntry);
+              const medicalLink=await medicPage.locator('a[href="?unidad=medico"]').count();
+              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
+                throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({medic,medicErrors,medicalLink}));
+              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v70-shared-webgl.png'});
+              fs.writeFileSync('build/qa/engineer-browser/medic-report.json',JSON.stringify({medic,medicErrors,medicalLink,source_commit:manifest.source_commit},null,2));
+              await medicPage.close();
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
