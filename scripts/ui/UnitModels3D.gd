@@ -990,6 +990,31 @@ static func _fighter(root: Node3D) -> void:
 
 # Fighter V1: native, opaque aerodynamic volumes. Visual-only candidate.
 # Godot front faces are clockwise: orient each convex face toward the solid.
+# A07 fixed geometry has a finite vocabulary (three real LODs).
+# Cache Mesh resources, NEVER Nodes, materials, transforms or damage.
+# A full serialized shape key avoids relying on a truncated hash.
+const FIGHTER_MESH_CACHE_LIMIT: int=160
+static var _fighter_mesh_cache: Dictionary={}
+
+static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
+        faces: Array,tint: Color) -> MeshInstance3D:
+    var key: String=Marshalls.raw_to_base64(var_to_bytes([label,points,faces]))
+    var shared: ArrayMesh=_fighter_mesh_cache.get(key) as ArrayMesh
+    if shared==null:
+        var created:=_hull(root,label,points,faces,tint)
+        if _fighter_mesh_cache.size()<FIGHTER_MESH_CACHE_LIMIT:
+            _fighter_mesh_cache[key]=created.mesh
+        return created
+    var item:=MeshInstance3D.new()
+    item.name=label
+    item.mesh=shared
+    item.material_override=_material(tint,0.20)
+    root.add_child(item)
+    return item
+
+static func fighter_cached_mesh_count() -> int:
+    return _fighter_mesh_cache.size()
+
 static func _fighter_solid(root: Node3D, label: String, points: Array,
         faces: Array, tint: Color) -> MeshInstance3D:
     var center := Vector3.ZERO
@@ -1005,7 +1030,7 @@ static func _fighter_solid(root: Node3D, label: String, points: Array,
         if (b-a).cross(c-a).dot(a-center)>0.0:
             face.reverse()
         corrected.append(face)
-    return _hull(root,label,points,corrected,tint)
+    return _fighter_cached_hull(root,label,points,corrected,tint)
 
 static func _fighter_loft(root: Node3D, label: String, stations: Array,
         sides: int, tint: Color) -> MeshInstance3D:
@@ -1032,7 +1057,7 @@ static func _fighter_loft(root: Node3D, label: String, stations: Array,
     for i in range(faces.size()-2):
         faces[i].reverse()
     faces[faces.size()-1].reverse()
-    return _hull(root,label,points,faces,tint)
+    return _fighter_cached_hull(root,label,points,faces,tint)
 
 static func _fighter_wing_top(x: float) -> float:
     return 0.80-(x-0.28)*0.12/1.64
@@ -1103,7 +1128,7 @@ static func _fighter_annulus(root: Node3D,label: String,center: Vector3,
         faces.append([2*sides+j,2*sides+k,3*sides+k,3*sides+j])
         faces.append([j,k,2*sides+k,2*sides+j])
         faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
-    return _hull(root,label,points,faces,tint)
+    return _fighter_cached_hull(root,label,points,faces,tint)
 
 # Narrow opaque canopy bands are closed annular solids fitted to the
 # underlying canopy stations. Glass and enamel keep independent PBR materials.
@@ -1124,7 +1149,7 @@ static func _fighter_canopy_band(root: Node3D, label: String, start: Vector4,
         faces.append([2*sides+j,2*sides+k,3*sides+k,3*sides+j])
         faces.append([j,k,2*sides+k,2*sides+j])
         faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
-    return _hull(root,label,points,faces,tint)
+    return _fighter_cached_hull(root,label,points,faces,tint)
 
 # Sealed underside access panel follows the real polygon rings.
 static func _fighter_belly_panel(root: Node3D, sides: int) -> MeshInstance3D:
@@ -1151,7 +1176,7 @@ static func _fighter_belly_panel(root: Node3D, sides: int) -> MeshInstance3D:
     var end_index: int=count-1
     faces.append([0,2*count,3*count,count])
     faces.append([end_index,count+end_index,3*count+end_index,2*count+end_index])
-    return _hull(root,"FighterBellyAccess",points,faces,Color("#414c53"))
+    return _fighter_cached_hull(root,"FighterBellyAccess",points,faces,Color("#414c53"))
 
 static func _fighter_pbr(mesh: MeshInstance3D, metallic: float, roughness: float) -> void:
     var mat:=mesh.material_override as StandardMaterial3D
@@ -1220,6 +1245,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
                 badge_points.append(a+(b-a)*uv.x+(d-a)*uv.y+outward*float(offset))
         var tail_badge:=_fighter_solid(root,"FaccionFighterDeriva%s"%side,badge_points,
             [[0,1,2],[3,5,4],[0,3,4,1],[1,4,5,2],[2,5,3,0]],faction_paint_color(faction))
+        # Match the same muted official livery as the dorsal markings.
+        tail_badge.set_meta(TANK_PAINT_META,"dark")
         _fighter_pbr(tail_badge,0.12,0.53)
         # Physical sealed enamel panel follows the exact planar upper skin.
         var panel: Array = []
