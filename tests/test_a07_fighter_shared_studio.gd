@@ -1,7 +1,7 @@
 extends SceneTree
 
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
-const OUT="res://build/qa/a07-v2/a07-shared-studio.png"
+const OUT="res://build/qa/a07-v3/a07-shared-studio.png"
 var failures: int=0
 
 func check(ok: bool,message: String) -> void:
@@ -57,7 +57,7 @@ func _run() -> void:
     var model := studio.get("model_root") as Node3D
     var preview := studio.get("preview") as Node
     var camera := studio.get("camera") as Camera3D
-    check(model!=null and model.get_meta("fighter_art_revision","")=="V2 candidate","real native model")
+    check(model!=null and model.get_meta("fighter_art_revision","")=="V3 candidate","real native model")
     check(factions!=null and factions.visible and factions.item_count==8,"eight faction picker")
     check(damage!=null and damage.visible,"damage picker")
     if model==null or factions==null or damage==null:
@@ -114,7 +114,7 @@ func _run() -> void:
         check(Models.fighter_damage_stage(model)==0 and rig!=null and rig.rotation_degrees.is_zero_approx(),
             "D0 and Stop restore undamaged flight")
     if DisplayServer.get_name()!="headless":
-        DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/qa/a07-v2"))
+        DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/qa/a07-v3"))
         await process_frame
         await process_frame
         await process_frame
@@ -129,5 +129,5 @@ func _run() -> void:
     studio.queue_free()
     await process_frame
     if failures==0:
-        print("PASS A07 shared Studio V2")
+        print("PASS A07 shared Studio V3")
     quit(0 if failures==0 else 1)
