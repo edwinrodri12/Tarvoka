@@ -1126,6 +1126,33 @@ static func _fighter_canopy_band(root: Node3D, label: String, start: Vector4,
         faces.append([sides+j,3*sides+j,3*sides+k,sides+k])
     return _hull(root,label,points,faces,tint)
 
+# Sealed underside access panel follows the real polygon rings.
+static func _fighter_belly_panel(root: Node3D, sides: int) -> MeshInstance3D:
+    var front:=Vector4(0.15,0.48,0.71,0.27)
+    var rear:=Vector4(0.92,0.44,0.68,0.24)
+    var first: int=int(ceil(float(sides)*0.60))
+    var last: int=int(floor(float(sides)*0.90))
+    var count: int=last-first+1
+    var points: Array=[]
+    var faces: Array=[]
+    for ring in [Vector2(1.045,0.20),Vector2(1.045,0.72),
+            Vector2(0.985,0.20),Vector2(0.985,0.72)]:
+        var section: Vector4=front.lerp(rear,ring.y)
+        for j in range(first,last+1):
+            var angle: float=TAU*float(j)/float(sides)
+            points.append(Vector3(cos(angle)*section.y*ring.x,
+                section.z+sin(angle)*section.w*ring.x,section.x))
+    for j in range(count-1):
+        var k: int=j+1
+        faces.append([j,count+j,count+k,k])
+        faces.append([2*count+j,2*count+k,3*count+k,3*count+j])
+        faces.append([j,k,2*count+k,2*count+j])
+        faces.append([count+j,3*count+j,3*count+k,count+k])
+    var end_index: int=count-1
+    faces.append([0,2*count,3*count,count])
+    faces.append([end_index,count+end_index,3*count+end_index,2*count+end_index])
+    return _hull(root,"FighterBellyAccess",points,faces,Color("#414c53"))
+
 static func _fighter_pbr(mesh: MeshInstance3D, metallic: float, roughness: float) -> void:
     var mat:=mesh.material_override as StandardMaterial3D
     if mat!=null:
@@ -1147,6 +1174,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         [0.15,0.48,0.71,0.27],[0.92,0.44,0.68,0.24],
         [1.53,0.35,0.67,0.19],[1.88,0.27,0.67,0.15]],sides,skin)
     _fighter_pbr(body,0.42,0.52)
+    _fighter_pbr(_fighter_belly_panel(root,sides),0.30,0.64)
     var glazing := _fighter_loft(root,"FighterV1_Cabina",[
         [-1.34,0.075,0.93,0.035],[-1.03,0.21,0.98,0.15],
         [-0.62,0.23,1.00,0.19],[-0.22,0.18,0.94,0.10],
@@ -1215,8 +1243,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             [-0.36,0.14,0.65,0.105]],sides,edge)
         inlet.position.x=s*0.29
         var nozzle:=_fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
-            0.145,0.105,0.15,sides,METAL)
-        _fighter_pbr(nozzle,0.74,0.43)
+            0.145,0.105,0.15,sides,Color("#505960"))
+        _fighter_pbr(nozzle,0.62,0.51)
         _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.24,0.64,1.84),
             0.104,0.024,BLACK,Vector3(90,0,0),sides)
         if hero:
@@ -1236,6 +1264,13 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_art_revision","V3 candidate")
     model.set_meta("fighter_fx_revision","3.1")
     model.set_meta("fighter_surface_revision","3.2")
+    model.set_meta("fighter_damage_readability_revision","3.2")
+    # Save instance material colors; do not darken faction markings.
+    for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
+            "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
+        var part:=root.get_node_or_null(part_name) as MeshInstance3D
+        if part!=null and part.material_override is StandardMaterial3D:
+            part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
     model.set_meta("fighter_art_lod",art_level)
     model.set_meta("fighter_damage_stage",0)
     apply_faction_palette(model,faction)
@@ -1255,26 +1290,29 @@ static func _fighter_effect_volume(root: Node3D, label: String, pos: Vector3,
 static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     var hero: bool=art_level>=13
     var fx_sides: int=12 if hero else (10 if art_level>=8 else 8)
-    var scar := _sphere(root,"FighterDamageScar",Vector3(-0.18,0.95,0.36),
-        Vector3(0.19,0.035,0.28),Color("#292d30"))
+    var scar := _sphere(root,"FighterDamageScar",Vector3(0.72,_fighter_wing_top(0.72)+0.012,0.39),
+        Vector3(0.27,0.04,0.24),Color("#292d30"))
     scar.visible = false
-    var scorch := _sphere(root,"FighterDamageScorch",Vector3(0.25,0.84,1.12),
-        Vector3(0.27,0.055,0.36),Color("#38302e"))
+    var scorch := _sphere(root,"FighterDamageScorch",Vector3(0.64,_fighter_wing_top(0.64)+0.013,0.58),
+        Vector3(0.36,0.045,0.34),Color("#382e29"))
     scorch.visible = false
-    var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.23,1.13,1.36),
-        Vector3(0.42,0.43,0.72),[
+    # V3.1 D3 was entirely occluded in the actual render. Keep smoke above
+    # the wing-root damage rather than inside the twin fins.
+    var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.65,1.46,0.64),
+        Vector3(0.60,0.50,0.92),[
         [-0.50,0.14,0.0,0.14],[-0.32,0.25,0.015,0.27],
         [-0.12,0.39,-0.015,0.32],[0.08,0.46,0.04,0.42],
         [0.30,0.38,0.10,0.36],[0.50,0.13,0.16,0.15]],fx_sides,Color("#505458"))
     smoke.visible = false
-    var flame := _fighter_effect_volume(root,"FighterDamageFlame",Vector3(0.24,0.93,1.35),
-        Vector3(0.19,0.23,0.35),[
+    var flame := _fighter_effect_volume(root,"FighterDamageFlame",Vector3(0.62,1.02,0.48),
+        Vector3(0.34,0.35,0.58),[
         [-0.50,0.21,0.0,0.20],[-0.30,0.46,0.0,0.43],
         [-0.04,0.35,0.035,0.31],[0.20,0.21,0.08,0.18],
         [0.50,0.035,0.16,0.035]],fx_sides,Color("#e28335"))
     var glow: StandardMaterial3D = flame.material_override as StandardMaterial3D
     glow.emission_enabled = true
-    glow.emission = Color("#c54e17")
+    glow.emission = Color("#f06e20")
+    glow.emission_energy_multiplier=1.2
     flame.visible = false
     var impact := _sphere(root,"FighterImpactFlash",Vector3(0.0,0.98,0.18),
         Vector3(0.28,0.28,0.28),Color("#f4c56a"))
@@ -1328,6 +1366,14 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     if rig==null or stage<0 or stage>4:
         return false
     model.set_meta("fighter_damage_stage",stage)
+    # Readable D3/D4 at tactical zoom, with no cumulative color drift.
+    for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
+            "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
+        var part:=rig.get_node_or_null(part_name) as MeshInstance3D
+        if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
+            var base_color: Color=part.get_meta("fighter_base_albedo")
+            var char_amount: float=0.0 if stage<3 else (0.15 if stage==3 else 0.43)
+            (part.material_override as StandardMaterial3D).albedo_color=base_color.darkened(char_amount)
     _fighter_visible(rig,"FighterDamageScar",stage>=1)
     _fighter_visible(rig,"FighterDamageScorch",stage>=2)
     _fighter_visible(rig,"FighterDamageSmoke",stage>=2)
@@ -1342,10 +1388,10 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
     var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
     if smoke!=null:
-        smoke.scale = Vector3(0.42,0.43,0.72)
+        smoke.scale = Vector3(0.60,0.50,0.92)
         smoke.rotation_degrees=Vector3(-90,0,0)
     if fire!=null:
-        fire.scale = Vector3(0.19,0.23,0.35)
+        fire.scale = Vector3(0.34,0.35,0.58)
         fire.rotation_degrees=Vector3(-90,0,0)
     return pose_fighter(model,"idle",0.0)
 
@@ -1416,10 +1462,10 @@ static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
     var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
     if smoke!=null and smoke.visible:
         var puff: float = 1.0+0.12*sin(seconds*3.4)
-        smoke.scale = Vector3(0.42,0.43,0.72)*puff
+        smoke.scale = Vector3(0.60,0.50,0.92)*puff
         smoke.rotation_degrees.z=5.0*sin(seconds*1.8)
     if fire!=null and fire.visible:
-        fire.scale = Vector3(0.19,0.23,0.35)*(1.0+0.12*sin(seconds*9.0))
+        fire.scale = Vector3(0.34,0.35,0.58)*(1.0+0.12*sin(seconds*9.0))
         fire.rotation_degrees.z=7.0*sin(seconds*7.0)
     return true
 
