@@ -215,7 +215,9 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
                 # it has never observed. Don't mask one's own workshops.
                 if int(site.get("owner", -1)) != faction:
                     site["owner"] = -2
-                    if site.get("kind") == "factory":
+                    # Every producer (including specialist plants and docks)
+                    # carries private production cadence, not only factories.
+                    if site.has("produced_turn"):
                         site["produced_turn"] = -1
     # Unexplored topology is not public knowledge in fog mode. Present it to
     # the planner as unknown/impassable, never as its actual forest/road/water.
