@@ -12,7 +12,7 @@ const Codec = preload("res://scripts/core/SaveCodec.gd")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _frame(viewport: SubViewport, board: Control, state: Dictionary) -> Image:
+func _frame(viewport: SubViewport, board: Board, state: Dictionary) -> Image:
     board.state = state.duplicate(true)
     board.queue_redraw()
     await process_frame
