@@ -3207,6 +3207,14 @@ jobs:
                     !info.faction_selector||!info.intakes||!info.wing_panels||
                     info.triangles<2000||info.triangles>=2600||info.transparent_meshes.length!==0)
                   throw Error('Wrong actual A07 model: '+JSON.stringify(info));
+                const frame=info.framing||{};
+                const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
+                if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
+                    frame.viewport_width<=0||frame.viewport_height<=0||
+                    frame.width_ratio>0.83||frame.height_ratio>0.79||
+                    Math.max(frame.width_ratio,frame.height_ratio)<0.75||
+                    Math.abs(frame.center_x_ratio)>0.01||Math.abs(frame.center_y_ratio)>0.01)
+                  throw Error('A07 model is too small, clipped or off-center in actual WebGL viewport: '+JSON.stringify(frame));
                 for(const action of ['fighter_move','fighter_attack','fighter_hit','fighter_hit_explosive','damage_0','damage_1','damage_2','damage_3','damage_4','stop'])
                   if(!info.actions.includes(action))throw Error('Missing A07 action '+action);
                 const menu=page.locator('#tarvoka-a02-compact-nav');
