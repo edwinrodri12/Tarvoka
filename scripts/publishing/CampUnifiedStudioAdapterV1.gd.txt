@@ -699,8 +699,31 @@ func _destroyer_studio_select_from_url() -> void:
         role_picker.select(NavalArt.ROLES.find("destroyer"))
         _display_role("destroyer")
         _studio_select_tab(0)
+        # Optional inspection permalink; only five exact stage values are accepted.
+        var damage_key: String = str(JavaScriptBridge.eval(
+            "(new URLSearchParams(window.location.search)).get('dano') || ''",true))
+        if damage_key in ["0","1","2","3","4"]:
+            _destroyer_studio_damage_changed(damage_key.to_int())
         # Publish evidence from the instantiated native model, not the URL alone.
         if is_instance_valid(model_root) and _role == "destroyer":
+            var visible_smoke: int = 0
+            var visible_fire: int = 0
+            var translucent_smoke: int = 0
+            var unexpected_alpha: int = 0
+            var effects: Node = model_root.get_node_or_null("DanoNavalVisual")
+            for candidate in model_root.find_children("*","MeshInstance3D",true,false):
+                var piece: MeshInstance3D = candidate as MeshInstance3D
+                var is_smoke: bool = piece.get_parent()==effects and str(piece.name).begins_with("Humo_")
+                var is_fire: bool = piece.get_parent()==effects and str(piece.name).begins_with("Fuego_")
+                if piece.is_visible_in_tree():
+                    visible_smoke += int(is_smoke)
+                    visible_fire += int(is_fire)
+                var mat: StandardMaterial3D = piece.material_override as StandardMaterial3D
+                if mat != null and mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+                    if is_smoke and piece.get_meta("destroyer_soft_smoke_v136",false):
+                        translucent_smoke += 1
+                    else:
+                        unexpected_alpha += 1
             var info: Dictionary = {
                 "role": _role,
                 "revision": str(model_root.get_meta("destroyer_art_revision", "")),
@@ -708,6 +731,10 @@ func _destroyer_studio_select_from_url() -> void:
                 "lod": 8 if destroyer_lod_picker.selected == 0 else 13,
                 "factions": destroyer_faction_picker.item_count,
                 "damage_states": destroyer_damage_picker.item_count,
+                "visible_smoke": visible_smoke,
+                "visible_fire": visible_fire,
+                "translucent_smoke": translucent_smoke,
+                "unexpected_alpha": unexpected_alpha,
                 "controls_visible": destroyer_controls.is_visible_in_tree(),
                 "naval_controls_in_quick_panel": destroyer_controls.get_parent() == studio_quick_panel,
                 "generic_animation_hidden": not studio_animation_panel.visible,
