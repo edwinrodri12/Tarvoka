@@ -175,7 +175,7 @@ func _run() -> void:
     var paint_colors: Dictionary={}
     for faction in range(8):
         var counts: Array[int] = []
-        for lod in [8,13]:
+        for lod in [6,8,13]:
             var model: Node3D = Models.build("fighter",faction,true,lod)
             check(model!=null,"factory must return a model")
             if model==null:
@@ -328,17 +328,17 @@ func _run() -> void:
             if render:
                 vp.remove_child(model)
             model.free()
-        if counts.size()==2:
-            check(counts[0]<counts[1],"mobile LOD reduces visible triangles")
+        if counts.size()==3:
+            check(counts[0]<counts[1] and counts[1]<counts[2],"fleet and Android LOD reduce actual visible triangles")
             if faction==0:
-                print("A07 visible triangles D0: LOD8=%d LOD13=%d"%counts)
+                print("A07 visible triangles D0: LOD6=%d LOD8=%d LOD13=%d"%counts)
     check(paint_colors.size()==8,"all eight distinct faction colors")
     var legacy: Node3D = Models.build("fighter",0,false,8)
     check(legacy!=null and not legacy.has_meta("fighter_art_revision"),"legacy fallback preserved")
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==29,"16 faction renders, 5 inspection views, 5 damage views and 3 actions")
+        check(captures==37,"24 faction renders, 5 inspection views, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
