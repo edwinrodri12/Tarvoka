@@ -6,10 +6,17 @@ const MAX_OBJECTIVES := 3
 const COMMITMENT_BONUS := 800
 
 static func choose(candidates: Array, previous: Dictionary, occupied: Dictionary, side: int) -> Dictionary:
+    var reserved: Dictionary = {}
+    for id in previous:
+        reserved[previous[id]] = id
     var ordered: Array = candidates.duplicate(true)
     ordered.sort_custom(func(a,b):
         var sa: int = int(a["score"]) + (COMMITMENT_BONUS if previous.get(a["unit_id"]) == a["target"] else 0)
         var sb: int = int(b["score"]) + (COMMITMENT_BONUS if previous.get(b["unit_id"]) == b["target"] else 0)
+        if reserved.has(a["target"]) and reserved[a["target"]] != a["unit_id"]:
+            sa -= COMMITMENT_BONUS * 2
+        if reserved.has(b["target"]) and reserved[b["target"]] != b["unit_id"]:
+            sb -= COMMITMENT_BONUS * 2
         if sa != sb:
             return sa > sb
         var ax: int = a["destination"].x if side == 0 else -a["destination"].x
