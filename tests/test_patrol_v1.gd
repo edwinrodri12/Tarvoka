@@ -23,6 +23,59 @@ func closed(mesh: Mesh) -> bool:
         if n != 2:
             return false
     return not counts.is_empty()
+# Independent segment/triangle query (not the production projection helper).
+func hull_x_at(faces: PackedVector3Array, side: int, y: float, z: float) -> float:
+    var farthest: float=-INF
+    var start:=Vector3(float(side)*2.0,y,z)
+    var end:=Vector3(0,y,z)
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.segment_intersects_triangle(start,end,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            var point: Vector3=hit
+            farthest=maxf(farthest,float(side)*point.x)
+    return farthest
+
+func check_patrol_relief(model: Node3D, lod: int) -> void:
+    var hull: MeshInstance3D=model.get_node("CascoNaval") as MeshInstance3D
+    var hull_faces: PackedVector3Array=hull.mesh.get_faces()
+    for path in ["RegistroPopaPatrulla","CabinaPatrulla/PuertaTrasera","EscalonPopa_-1","EscalonPopa_1"]:
+        var aft: MeshInstance3D=model.get_node(path) as MeshInstance3D
+        check(aft.get_meta("patrol_aft_finish_v111",false)==(lod>=13),"Aft finish inspection only")
+        if lod>=13:
+            var mat: StandardMaterial3D=aft.material_override as StandardMaterial3D
+            check(mat.albedo_texture!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Aft finish remains opaque")
+    for side in [-1,1]:
+        var plate: MeshInstance3D=model.get_node_or_null("PlacaServicio_%d"%side) as MeshInstance3D
+        check((plate!=null)==(lod>=13),"Plate detail tier")
+        if lod<13 or plate==null:
+            continue
+        check(plate.get_meta("patrol_conformal_plate_v111",false) and closed(plate.mesh) and plate.mesh.get_faces().size()==36,"Closed conformal plate at unchanged triangle count")
+        var outer_count: int=0
+        var inner_count: int=0
+        var plate_faces: PackedVector3Array=plate.mesh.get_faces()
+        for point in plate_faces:
+            var hull_x: float=hull_x_at(hull_faces,side,point.y,point.z)
+            var gap: float=float(side)*point.x-hull_x
+            check(is_finite(hull_x) and (is_equal_approx(gap,0.012) or is_equal_approx(gap,-0.004)),"Plate vertex attached to real hull")
+            if gap>0.0:
+                outer_count+=1
+            else:
+                inner_count+=1
+        check(outer_count>0 and inner_count>0,"Plate spans outer and inner skin")
+        # The top-level rim segments must follow all three coordinates.
+        var sign: float=float(side)
+        var expected: Array[Vector3]=[Vector3(sign*0.13,0.602,-1.47),
+            Vector3(sign*0.27,0.582,-1.08),Vector3(sign*0.35,0.566,-0.76),
+            Vector3(sign*0.43,0.566,0),Vector3(sign*0.40,0.566,0.72),
+            Vector3(sign*0.32,0.566,1.20)]
+        for i in range(expected.size()-1):
+            var rim: MeshInstance3D=model.get_node("BordePatrulla_%d_%d"%[side,i]) as MeshInstance3D
+            var segment: Vector3=expected[i+1]-expected[i]
+            check(rim.basis.z.normalized().dot(segment.normalized())>0.99999,"Rim follows slope and yaw")
+            check(rim.position.is_equal_approx((expected[i]+expected[i+1])*0.5),"Rim center aligned")
+            var length: float=(rim.mesh as BoxMesh).size.z
+            check(is_equal_approx(length,segment.length()+0.014),"Rim joint overlap retained")
+
 func triangles_of(model: Node3D) -> int:
     var count: int = 0
     for piece in model.find_children("*","MeshInstance3D",true,false):
@@ -79,7 +132,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.10","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.11","Correct revision")
             for path in ["CascoNaval","CubiertaPatrulla","CabinaPatrulla/CarcasaCabina","CabinaPatrulla/FaccionTechoCabina"]:
                 var part: MeshInstance3D = model.get_node_or_null(path) as MeshInstance3D
                 check(part != null and closed(part.mesh),"Closed "+path)
@@ -176,6 +229,7 @@ func _run() -> void:
                     check(surface_mat.albedo_texture==null,"Tactical surface unchanged")
             if lod>=13:
                 check(shared_surfaces.get("CascoNaval")!=shared_surfaces.get("CubiertaPatrulla"),"Independent hull/deck pigments")
+            check_patrol_relief(model,lod)
             check(model.has_node("BordePatrulla_1_0") == (lod >= 13),"Deck relief LOD")
             check(model.has_node("RefuerzoCasco_1_0") == (lod >= 13),"Hull trim LOD")
             var cabin_panel: MeshInstance3D = model.get_node_or_null("CabinaPatrulla/FaccionPanelCabina_1") as MeshInstance3D
@@ -412,6 +466,27 @@ func _run() -> void:
         check(surface_macro!=null and not surface_macro.is_empty(),"Surface macro")
         if surface_macro!=null and not surface_macro.is_empty():
             check(surface_macro.save_png(output+"/patrol_v110_"+surface_view+".png")==OK,"Saved surface macro")
+    # Full-length views complement the deliberately cropped V1.10 macros.
+    for full_view in ["port","starboard","deck","stern"]:
+        if full_view=="deck":
+            camera.size=3.4
+            camera.position=Vector3(0.1,4.2,-0.23)
+            camera.look_at(Vector3(0,0.42,-0.23),Vector3.BACK)
+        elif full_view=="stern":
+            camera.size=1.65
+            camera.position=Vector3(2.1,2.0,3.4)
+            camera.look_at(Vector3(0,0.48,0.87),Vector3.UP)
+        else:
+            camera.size=2.7
+            camera.position=Vector3(-4.2 if full_view=="port" else 4.2,1.3,-0.23)
+            camera.look_at(Vector3(0,0.65,-0.23),Vector3.UP)
+        await process_frame
+        await process_frame
+        await process_frame
+        var full_macro: Image=view.get_texture().get_image()
+        check(full_macro!=null and not full_macro.is_empty(),"Full surface view")
+        if full_macro!=null and not full_macro.is_empty():
+            check(full_macro.save_png(output+"/patrol_v111_"+full_view+".png")==OK,"Saved full surface view")
     camera.size = 2.8
     camera.position = Vector3(4,3,-5)
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
@@ -480,6 +555,9 @@ func _run() -> void:
     for surface_view in ["port","starboard","deck"]:
         var surface_filename: String="patrol_v110_"+surface_view+".png"
         evidence[surface_filename]=FileAccess.get_sha256(output+"/"+surface_filename)
+    for full_view in ["port","starboard","deck","stern"]:
+        var full_filename: String="patrol_v111_"+full_view+".png"
+        evidence[full_filename]=FileAccess.get_sha256(output+"/"+full_filename)
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -490,5 +568,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.10: 27 variants, 28 PNGs")
+        print("PASS M01 PATROL V1.11: 27 variants, 32 PNGs")
         quit(0)
