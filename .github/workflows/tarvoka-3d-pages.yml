@@ -2871,13 +2871,16 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
-          # On A02 and destroyer inspection URLs the floating navigation obscures
+          # On direct model inspection URLs the floating navigation obscures
           # the native model, especially on landscape phones. Preserve every
           # destination in a collapsed native HTML details menu, only here.
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer'].includes(alias)) return;
+            const inspectionAliases = ['a02','fpv','destroyer','g05','ingeniero','infantry_engineer',
+              'guardia','line','fs24','fs-24','comando','infantry_commando','francotirador',
+              'infantry_sniper','logistico','infantry_logistic','medico','infantry_medic'];
+            if (!inspectionAliases.includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -2934,6 +2937,22 @@ jobs:
               await page.goto('http://127.0.0.1:8123/?unidad=ingeniero',{waitUntil:'domcontentloaded',timeout:60000});
               await page.waitForFunction(()=>window.__tarvokaEngineerEntry!==undefined,null,{timeout:180000});
               const info=await page.evaluate(()=>window.__tarvokaEngineerEntry);
+              const checkNavigation=async(p)=>{
+                const menu=p.locator('#tarvoka-a02-compact-nav');
+                if(await menu.count()!==1)throw Error('Missing compact inspection navigation');
+                if(await menu.evaluate(e=>e.open))throw Error('Inspection menu must start collapsed');
+                const links=await p.evaluate(()=>{
+                  const all=[...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
+                  return {total:all.length,inside:all.filter(e=>e.closest('#tarvoka-a02-compact-nav')).length};
+                });
+                if(!links.total||links.total!==links.inside)throw Error('Floating inspection links not fully consolidated');
+                await menu.locator('summary').click();
+                if(!await menu.evaluate(e=>e.open))throw Error('Inspection navigation cannot be opened');
+                await menu.locator('summary').click();
+                if(await menu.evaluate(e=>e.open))throw Error('Inspection navigation cannot be closed');
+                return links;
+              };
+              const navigation=await checkNavigation(page);
               console.log('G05 actual browser model',JSON.stringify(info));
               const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
               const expected=manifest.engineer_art_revision;
@@ -2945,7 +2964,11 @@ jobs:
               const png=await page.screenshot({path:'build/qa/engineer-browser/g05-v17-real-webgl.png'});
               const image=PNG.sync.read(png);
               if(image.width!==1280||image.height!==720)throw Error('Bad screenshot dimensions');
-              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,errors},null,2));
+              await page.setViewportSize({width:844,height:390});
+              await page.waitForTimeout(800);
+              const mobileNavigation=await checkNavigation(page);
+              await page.screenshot({path:'build/qa/engineer-browser/g05-v19-landscape-844x390.png'});
+              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,navigation,mobileNavigation,errors},null,2));
               if(errors.length)throw Error(errors.join('\n'));
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
               // The five current infantry links must select genuine native
@@ -2965,9 +2988,10 @@ jobs:
                     await p.goto('http://127.0.0.1:8123/?unidad='+key,{waitUntil:'domcontentloaded',timeout:60000});
                     await p.waitForFunction(()=>window.__tarvokaInfantryEntry!==undefined,null,{timeout:180000});
                     const model=await p.evaluate(()=>window.__tarvokaInfantryEntry);
+                    const navigation=await checkNavigation(p);
                     await p.waitForTimeout(1000);
                     await p.screenshot({path:'build/qa/engineer-browser/infantry-'+key+'-real-webgl.png'});
-                    family.push({key,model,faults});
+                    family.push({key,model,navigation,faults});
                     fs.writeFileSync('build/qa/engineer-browser/infantry-report.json',JSON.stringify(family,null,2));
                     const specialV40=['infantry_sniper','infantry_medic'].includes(role);
                     if(model.role!==role||model.edition!=='V47'||model.nape_v47!==1||model.helmet_front_v46!==2||model.helmet_fit_v45!==6||model.medical_front_v44!==(role==='infantry_medic')||!model.surface_v43||model.medical_marks_v42!==(role==='infantry_medic'?4:0)||model.signature_v40!==specialV40||!model.material_v38||!model.shoulder_v36||!model.elbow_v37||model.joint_count_v37!==4||!model.badges_v34||model.badge_count_v34!==4||!model.collar_v35||!model.boots_v32||model.boot_count_v32!==4||!model.textile_v29||!model.equipment_v30||model.equipment_count_v30!==7||!model.anatomy_v27||model.anatomy_count_v27!==8||!model.helmet_v28||!model.faction_armor_v26||model.faction_armor_count_v26!==10||!model.motion_v12||!model.contacts_v13||!model.relief_v14||!model.fit_v15||!model.premium_v16||model.premium_meshes_v16!==7||!model.kit_v17||model.kit_meshes_v17!==3||!model.optics_v18||!model.surfaces_v19||!model.motion_v21||!model.effects_v22||!model.validation_v24||!model.native_viewport||
