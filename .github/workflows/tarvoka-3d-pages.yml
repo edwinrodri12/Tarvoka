@@ -2850,7 +2850,8 @@ jobs:
           for candidate, marker in [('V64','model.set_meta(MEDIC_V64,4)'),
                                     ('V65','model.set_meta(MEDIC_SERVICE_V65,2)'),
                                     ('V66','model.set_meta(MEDIC_WAIST_V66,2)'),
-                                    ('V67','model.set_meta(MEDIC_HELMET_V67,2)')]:
+                                    ('V67','model.set_meta(MEDIC_HELMET_V67,2)'),
+                                    ('V68','model.set_meta(MEDIC_HELMET_SURFACE_V68,2)')]:
               if marker not in medic_text:
                   break
               medic_revision = candidate
@@ -2968,6 +2969,8 @@ jobs:
               };
               const navigation=await checkNavigation(page);
               console.log('G05 actual browser model',JSON.stringify(info));
+              if(!Number.isFinite(info.entry_front_angle)||Math.abs(info.entry_front_angle-40)>0.1)
+                throw Error('G05 direct entry did not use native front three-quarter view');
               const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
               const expected=manifest.engineer_art_revision;
               if(info.role!=='infantry_engineer'||info.edition!==manifest.engineer_base_edition||info.visible_meshes<20)
@@ -3010,13 +3013,15 @@ jobs:
                     const specialV40=['infantry_sniper','infantry_medic'].includes(role);
                     const medicExpected=manifest.medic_art_revision;
                     if(role==='infantry_medic'&&medicExpected!=='V47'){
-                      const expectedCounts={V64:[4,0,0,0],V65:[4,2,0,0],V66:[4,2,2,0],V67:[4,2,2,2]}[medicExpected];
+                      const expectedCounts={V64:[4,0,0,0],V65:[4,2,0,0],V66:[4,2,2,0],V67:[4,2,2,2],V68:[4,2,2,2]}[medicExpected];
                       const actualCounts=[model.medic_case_parts,model.medic_service_parts,model.medic_waist_parts,model.medic_helmet_parts];
-                      if(!expectedCounts||model.medic_art_revision!==medicExpected||actualCounts.some((n,i)=>n!==expectedCounts[i]))
+                      if(!expectedCounts||model.medic_art_revision!==medicExpected||actualCounts.some((n,i)=>n!==expectedCounts[i])||model.medic_curved_helmet_parts!==(medicExpected==='V68'?2:0))
                         throw Error('Medical revision/real mesh mismatch: '+JSON.stringify({medicExpected,actualCounts,model}));
-                    }else if(role!=='infantry_medic'&&(model.medic_art_revision!==''||[model.medic_case_parts,model.medic_service_parts,model.medic_waist_parts,model.medic_helmet_parts].some(n=>n!==0))){
+                    }else if(role!=='infantry_medic'&&(model.medic_art_revision!==''||[model.medic_case_parts,model.medic_service_parts,model.medic_waist_parts,model.medic_helmet_parts,model.medic_curved_helmet_parts].some(n=>n!==0))){
                       throw Error('Medical geometry leaked into another role: '+JSON.stringify(model));
                     }
+                    if(model.family_art_revision!=='V62'||!model.glove_fit_v53||model.equipment_count_v59!==7||model.belt_samples_v61<=16||!model.matte_v62||!Number.isFinite(model.entry_front_angle)||Math.abs(model.entry_front_angle-40)>0.1)
+                      throw Error('Missing latest hero art or native three-quarter view: '+JSON.stringify({key,model}));
                     if(model.role!==role||model.edition!=='V47'||model.nape_v47!==1||model.helmet_front_v46!==2||model.helmet_fit_v45!==6||model.medical_front_v44!==(role==='infantry_medic')||!model.surface_v43||model.medical_marks_v42!==(role==='infantry_medic'?4:0)||model.signature_v40!==specialV40||!model.material_v38||!model.shoulder_v36||!model.elbow_v37||model.joint_count_v37!==4||!model.badges_v34||model.badge_count_v34!==4||!model.collar_v35||!model.boots_v32||model.boot_count_v32!==4||!model.textile_v29||!model.equipment_v30||model.equipment_count_v30!==7||!model.anatomy_v27||model.anatomy_count_v27!==8||!model.helmet_v28||!model.faction_armor_v26||model.faction_armor_count_v26!==10||!model.motion_v12||!model.contacts_v13||!model.relief_v14||!model.fit_v15||!model.premium_v16||model.premium_meshes_v16!==7||!model.kit_v17||model.kit_meshes_v17!==3||!model.optics_v18||!model.surfaces_v19||!model.motion_v21||!model.effects_v22||!model.validation_v24||!model.native_viewport||
                         (role!=='line'&&(!model.accessories_v20||model.accessory_count_v20!==({infantry_commando:2,infantry_sniper:2,infantry_logistic:3,infantry_medic:4}[role])))||
                         model.visible_meshes<20||model.transparent_meshes.length||faults.length)

@@ -1524,13 +1524,14 @@ func _run() -> void:
                             check(v66_mat!=null and v66_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v66_part.has_meta(Finish.STAGE_MATS),"V66 opaque material damage stages")
                         var v67_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDIC_HELMET_V67,0))==(2 if v67_expected else 0),"V67 only detailed medic helmet identity")
+                        check(int(model.get_meta(Specialist.MEDIC_HELMET_SURFACE_V68,0))==(2 if v67_expected else 0),"V68 only detailed medic curved helmet signs")
                         var v67_shell: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
                         for v67_side in [-1,1]:
                             var v67_mark: MeshInstance3D=model.find_child("V67_MedicHelmetPlus_%d"%v67_side,true,false) as MeshInstance3D
                             check((v67_mark!=null)==v67_expected,"V67 exact side mark scope")
                             if v67_mark==null or v67_shell==null:
                                 continue
-                            check(v67_mark.get_parent()==v67_shell and closed_solid(v67_mark.mesh) and v67_mark.mesh.get_faces().size()==144,"V67 single sealed cross follows head shell")
+                            check(v67_mark.get_parent()==v67_shell and closed_solid(v67_mark.mesh) and v67_mark.mesh.get_faces().size()==1440 and int(v67_mark.get_meta("tarvoka_v68_samples",0))>90,"V68 single subdivided sealed cross follows head shell")
                             var v67_fit: bool=true
                             var v67_inner: bool=false
                             var v67_outer: bool=false
@@ -1545,6 +1546,28 @@ func _run() -> void:
                                 v67_inner=v67_inner or v67_delta< -0.002
                                 v67_outer=v67_outer or v67_delta>0.004
                             check(v67_fit and v67_inner and v67_outer,"V67 fitted mark above helmet ear and rail")
+                            # A vertex-only test missed the V67 visual defect.
+                            # Verify centers and edge midpoints of every
+                            # outward triangle against the real helmet.
+                            var v68_faces: PackedVector3Array=v67_mark.mesh.get_faces()
+                            var v68_outer_triangles: int=0
+                            var v68_clear: bool=true
+                            for v68_i in range(0,v68_faces.size(),3):
+                                var a: Vector3=v68_faces[v68_i]
+                                var b: Vector3=v68_faces[v68_i+1]
+                                var c: Vector3=v68_faces[v68_i+2]
+                                var outer: bool=true
+                                for p in [a,b,c]:
+                                    var key:=Vector2(p.y,p.z)
+                                    outer=outer and float(v67_side)*(p.x-float(v67_cache[key]))>0.004
+                                if not outer:
+                                    continue
+                                v68_outer_triangles+=1
+                                for p in [(a+b+c)/3.0,(a+b)*0.5,(b+c)*0.5,(c+a)*0.5]:
+                                    var surface: float=Finish.side_surface_v34(v67_shell.mesh,v67_side,p.y,p.z)
+                                    var clearance: float=float(v67_side)*(p.x-surface)
+                                    v68_clear=v68_clear and is_finite(clearance) and clearance>0.001 and clearance<0.007
+                            check(v68_clear and v68_outer_triangles==192,"V68 all outer face interiors clear real curved helmet")
                             var v67_mat: StandardMaterial3D=v67_mark.material_override as StandardMaterial3D
                             check(v67_mat!=null and v67_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v67_mark.has_meta(Finish.STAGE_MATS),"V67 opaque helmet identity with damage stages")
                         var v44_expected: bool=premium and role=="infantry_medic"
