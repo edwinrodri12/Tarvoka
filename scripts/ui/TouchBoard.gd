@@ -7,7 +7,7 @@ signal tactical_phase_completed(completed_side: int)
 
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
-const BasicAI = preload("res://scripts/core/BasicAI.gd")
+const PhasePlanner = preload("res://scripts/core/AIPhasePlanner.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -47,6 +47,9 @@ var ai_enabled := true # Faction 1 is computer-controlled; disable for local two
 # Presentation only. Initial/load recovery stays synchronous for compatibility.
 var ai_detailed := false
 var _ai_running := false
+# Experimental harness only; no UI setting or save migration yet.
+var _ai_lab_confirmed_objectives := false
+var _ai_phase_planner = PhasePlanner.new()
 var _ai_actions_left := 0
 var _ai_counts: Dictionary = {}
 var _ai_delay := 0.0
@@ -1389,6 +1392,7 @@ func set_ai_detailed(enabled: bool) -> void:
         _finish_presented_ai_turn()
 
 func _reset_ai_presentation() -> void:
+    _ai_phase_planner.reset()
     _ai_running = false
     _ai_actions_left = 0
     _ai_counts.clear()
@@ -1406,6 +1410,7 @@ func _begin_ai_turn() -> bool:
     _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0}
     _ai_delay = 0.0
     _ai_last_action_observable = false
+    _ai_phase_planner.begin(state,_ai_lab_confirmed_objectives)
     _ai_running = true
     return true
 
@@ -1440,7 +1445,7 @@ func _advance_ai_action() -> bool:
         return false
     _ai_actions_left -= 1
     var prior_state: Dictionary = state
-    var result: Dictionary = BasicAI.step(state)
+    var result: Dictionary = _ai_phase_planner.next_action(state)
     if not result.get("valid", false):
         return false
     state = result["state"]
@@ -1459,6 +1464,7 @@ func _complete_ai_turn() -> void:
     if not _ai_running:
         return
     _ai_running = false
+    _ai_phase_planner.reset()
     var movements: int = int(_ai_counts["move"])
     var attacks: int = int(_ai_counts["attack"])
     var produced: int = int(_ai_counts["produce"])
