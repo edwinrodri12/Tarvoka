@@ -8,6 +8,8 @@ on:
       - 'scripts/ui/SettingsHomeScreen.gd'
       - 'scripts/ui/Main.gd'
       - 'tests/test_touch_board.gd'
+      - 'scripts/core/AIPhasePlanner.gd'
+      - 'tests/test_ai_objective_phase_adapter.gd'
       - 'tests/test_display_preferences.gd'
       - 'tests/test_official_brand_menus.gd'
       - 'tests/test_landscape_command_results.gd'
@@ -35,7 +37,7 @@ jobs:
           failed=0
           mkdir -p /tmp/p007
           git rev-parse HEAD | tee /tmp/p007/commit.txt
-          for test in test_touch_board test_display_preferences test_official_brand_menus test_landscape_command_results; do
+          for test in test_touch_board test_display_preferences test_official_brand_menus test_landscape_command_results test_ai_objective_phase_adapter; do
             log="/tmp/p007/$test.log"
             if ! timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "$log"; then
               failed=1
