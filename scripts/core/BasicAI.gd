@@ -8,6 +8,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Observation = preload("res://scripts/core/AIObservation.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const SupplyNavigation = preload("res://scripts/core/SupplyNavigation.gd")
 const BattleActions = preload("res://scripts/core/BattleActions.gd")
@@ -29,7 +30,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if faction not in [0, 1]:
         return idle
     # Decide from the currently observable units; do not inspect hidden targets.
-    var knowledge: Dictionary = Visibility.observed_state(state, faction)
+    var knowledge: Dictionary = Observation.for_faction(state, faction)
     var friends: Array = []
     var enemies: Array = []
     var occupied: Array[Vector2i] = []
