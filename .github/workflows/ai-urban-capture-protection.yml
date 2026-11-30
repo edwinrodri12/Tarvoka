@@ -1,0 +1,36 @@
+name: TARVOKA urban capture protection contract
+on:
+  pull_request:
+    paths:
+      - 'tests/test_ai_urban_capture_protection.gd'
+      - '.github/workflows/ai-urban-capture-protection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate lethal exposure choices
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/capture-protection
+          git rev-parse HEAD > /tmp/capture-protection/commit.txt
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_ai_urban_capture_protection.gd 2>&1 | tee /tmp/capture-protection/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/capture-protection/results.log; then exit 1; fi
+          grep -F 'PASS urban capture protection: 36 mirrored fixtures, single/combined threats and fallback' /tmp/capture-protection/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: urban-capture-protection-contract
+          path: /tmp/capture-protection
