@@ -215,6 +215,49 @@ func _initialize() -> void:
                 assert(int(strike["damage"]) > 0)
                 assert(strike["state"] == Session.attack(armed,"A","X")["state"])
 
+    # Relay ownership is awarded at end-turn, not on movement. A ground
+    # unit already on a neutral or hostile node must not abandon it for
+    # another objective; already-owned nodes remain available to maneuver.
+    for side in [0,1]:
+        for fog in [false,true]:
+            var node := Vector2i(4,2) if side == 0 else Vector2i(5,5)
+            var other := Vector2i(5,5) if side == 0 else Vector2i(4,2)
+            var far := Vector2i(9,7) if side == 0 else Vector2i(0,0)
+            var army: Array = [
+                {"id":"A","faction":side,"hp":10,"pos":node,"move_points":4,"attack":5,
+                    "defense":0,"cover":0,"vision":5,"acted":false},
+                {"id":"X","faction":1-side,"hp":10,"pos":far,"move_points":1,"attack":1,
+                    "defense":0,"cover":0,"vision":3,"acted":false}]
+            for owner in [-1,1-side,side]:
+                var relay_state: Dictionary = Session.start(army,terrain,side,fog,true)
+                for entry in relay_state["control"]["nodes"]:
+                    if entry["pos"] == node:
+                        entry["owner"] = owner
+                var frozen: Dictionary = relay_state.duplicate(true)
+                assert(Session.move(relay_state,"A",other)["valid"])
+                var action: Dictionary = AI.step(relay_state)
+                assert(relay_state == frozen)
+                if owner == side:
+                    assert(action.get("valid",false) and action["reason"] == "relay")
+                    assert(action["destination"] == other)
+                    assert(action["state"] == Session.move(relay_state,"A",other)["state"])
+                else:
+                    assert(not action.get("valid",false))
+                    var ended: Dictionary = Session.end_turn(relay_state)["state"]
+                    for entry in ended["control"]["nodes"]:
+                        if entry["pos"] == node:
+                            assert(entry["owner"] == side)
+                    assert(int(ended["control"]["scores"][side]) == 1)
+            # Combat takes priority over remaining stationary. The lethal
+            # strike is still selected with the unit standing on a relay.
+            army[1]["pos"] = node + Vector2i.DOWN
+            army[1]["hp"] = 2
+            var battle: Dictionary = Session.start(army,terrain,side,fog,true)
+            var strike: Dictionary = AI.step(battle)
+            assert(strike.get("valid",false) and strike["action"] == "attack")
+            assert(strike["attacker_id"] == "A" and strike["defender_id"] == "X")
+            assert(strike["state"] == Session.attack(battle,"A","X")["state"])
+
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
     state["winner"] = 1
