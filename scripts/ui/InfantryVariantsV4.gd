@@ -244,6 +244,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_helmet_v67(model,role,hero):
         return false
+    if not _refine_medic_armor_v69(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -830,6 +832,56 @@ static func _refine_medic_helmet_v67(model: Node3D,role: String,hero: bool)->boo
         shell.add_child(mark)
     model.set_meta(MEDIC_HELMET_SURFACE_V68,2)
     model.set_meta(MEDIC_HELMET_V67,2)
+    return true
+
+const MEDIC_COMMERCIAL_V69 := "tarvoka_medic_commercial_finish_v69"
+
+# Closed armor plate projected to the existing outward arm surface.
+# Four contour rings and 20 sectors define a beveled, tapered silhouette;
+# all points lie in the central section of the actual forearm shell.
+static func _medic_forearm_plate_v69(shell: MeshInstance3D,side: int,mat: StandardMaterial3D)->bool:
+    var bounds: AABB=shell.mesh.get_aabb()
+    var center: Vector3=bounds.get_center()
+    var half_y: float=bounds.size.y*0.31
+    var half_z: float=bounds.size.z*0.32
+    var depth: float=0.010
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(0.003,-half_y,half_z*0.61),
+        Vector3(depth*0.76,-half_y*0.74,half_z*0.91),
+        Vector3(depth,-half_y*0.27,half_z),
+        Vector3(depth,half_y*0.27,half_z),
+        Vector3(depth*0.76,half_y*0.74,half_z*0.91),
+        Vector3(0.003,half_y,half_z*0.61)],20,PackedFloat32Array(),0.54)
+    var samples: Dictionary={}
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for point in source.get_faces():
+        var yz:=Vector2(center.y+point.y,center.z+point.z)
+        if not samples.has(yz):
+            samples[yz]=Sculpt.side_surface_v34(shell.mesh,side,yz.x,yz.y)
+        var surface: float=samples[yz]
+        if not is_finite(surface):
+            return false
+        # Source X is thickness; no reflection of the triangle winding.
+        tool.add_vertex(Vector3(surface+point.x+float(side)*0.002,yz.x,yz.y))
+    tool.generate_normals()
+    var plate:=MeshInstance3D.new()
+    plate.name="V69_ArmorForearm_%d"%side
+    plate.mesh=tool.commit()
+    plate.material_override=mat
+    plate.set_meta("tarvoka_v69_samples",samples.size())
+    shell.add_child(plate)
+    return true
+
+static func _refine_medic_armor_v69(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var ceramic: StandardMaterial3D=_mat(Color("#8c9d99"),0.11,0.64)
+    for side in [-1,1]:
+        var shell: MeshInstance3D=_node(model,"V2_AntebrazoCerrado_%d"%side) as MeshInstance3D
+        if shell==null or shell.mesh==null or not _medic_forearm_plate_v69(shell,side,ceramic):
+            return false
+    model.set_meta(MEDIC_COMMERCIAL_V69,2)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"

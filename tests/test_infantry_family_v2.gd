@@ -1570,6 +1570,39 @@ func _run() -> void:
                             check(v68_clear and v68_outer_triangles==192,"V68 all outer face interiors clear real curved helmet")
                             var v67_mat: StandardMaterial3D=v67_mark.material_override as StandardMaterial3D
                             check(v67_mat!=null and v67_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v67_mark.has_meta(Finish.STAGE_MATS),"V67 opaque helmet identity with damage stages")
+                        var v69_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_COMMERCIAL_V69,0))==(2 if v69_expected else 0),"V69 commercial armor only detailed medic")
+                        for v69_side in [-1,1]:
+                            var v69_plate: MeshInstance3D=model.find_child("V69_ArmorForearm_%d"%v69_side,true,false) as MeshInstance3D
+                            check((v69_plate!=null)==v69_expected,"V69 no leakage into other roles or tactical LOD")
+                            if v69_plate==null:
+                                continue
+                            var v69_shell: MeshInstance3D=model.find_child("V2_AntebrazoCerrado_%d"%v69_side,true,false) as MeshInstance3D
+                            check(v69_shell!=null and v69_plate.get_parent()==v69_shell and closed_solid(v69_plate.mesh) and v69_plate.has_meta(Finish.STAGE_MATS),"V69 sealed armor anchored to actual moving forearm")
+                            if v69_shell==null:
+                                continue
+                            var v69_cache: Dictionary={}
+                            var v69_fit: bool=true
+                            var v69_in: bool=false
+                            var v69_out: bool=false
+                            for v69_point in v69_plate.mesh.get_faces():
+                                var v69_key:=Vector2(v69_point.y,v69_point.z)
+                                if not v69_cache.has(v69_key):
+                                    v69_cache[v69_key]=Finish.side_surface_v34(v69_shell.mesh,v69_side,v69_key.x,v69_key.y)
+                                var v69_delta: float=float(v69_side)*(v69_point.x-float(v69_cache[v69_key]))
+                                v69_fit=v69_fit and is_finite(v69_delta) and absf(v69_delta)<=0.0121
+                                v69_in=v69_in or v69_delta< -0.001
+                                v69_out=v69_out or v69_delta>0.001
+                            check(v69_fit and v69_in and v69_out,"V69 actual forearm contour seated and raised")
+                            check(Models.pose_model(role,model,"work",0.5) and family_grip_contact(model,1) and v54_prop_contact(model,1,true),"V69 does not break medical assistance hand contact")
+                            Models.restore_model_pose(role,model)
+                        if v69_expected:
+                            var v69_lens: MeshInstance3D=model.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+                            var v69_helmet: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                            var v69_mask: MeshInstance3D=model.find_child("V2_ProteccionBarbilla",true,false) as MeshInstance3D
+                            check(v69_lens!=null and closed_solid(v69_lens.mesh) and v69_lens.mesh.get_aabb().size.x/v69_lens.mesh.get_aabb().size.y>3.5,"V69 panoramic lower-profile opaque lens")
+                            check(v69_helmet!=null and v69_helmet.get_meta("tarvoka_v26_base_paint",Color.BLACK).is_equal_approx(Color("#a5b5b0")),"V69 neutral ceramic helmet with preserved faction blend")
+                            check(v69_mask!=null and v69_mask.mesh.get_aabb().size.x>=0.38 and closed_solid(v69_mask.mesh),"V69 wider sealed protective jaw")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2059,6 +2092,17 @@ func _run() -> void:
                                     camera.position=v67_center+hero.global_transform.basis*Vector3(float(v67_side)*2.0,0.20,-0.36)
                                     camera.look_at(v67_center,Vector3.UP)
                                     await save_frame(view,"v67_medic_helmet_%d"%v67_side)
+                        if role=="infantry_medic":
+                            var v69_torso: Node3D=hero.find_child("TorsoRig",true,false) as Node3D
+                            if v69_torso!=null:
+                                var v69_center: Vector3=v69_torso.global_position+Vector3(0,0.35,0)
+                                camera.size=1.9
+                                camera.position=v69_center+hero.global_transform.basis*Vector3(1.5,0.18,-2.2)
+                                camera.look_at(v69_center,Vector3.UP)
+                                await save_frame(view,"v69_medic_commercial_upper")
+                                check(Models.pose_model(role,hero,"work",0.5),"V69 commercial assistance pose")
+                                await save_frame(view,"v69_medic_commercial_work")
+                                Models.restore_model_pose(role,hero)
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2130,7 +2174,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==287,"287 real 3D comparison / tactical frames")
+    check(rendered==289,"289 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2152,5 +2196,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 287 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 289 true PNG")
         quit(0)
