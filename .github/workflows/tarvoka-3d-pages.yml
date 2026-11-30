@@ -314,6 +314,7 @@ jobs:
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+      studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -2808,8 +2809,13 @@ jobs:
           import html
           import json
           import os
+          import re
           root = Path('build/web')
           source = Path('scripts/ui/InfantryEngineerOuterArmorV17.gd')
+          naval_source = Path('scripts/ui/UnitModels3D.gd')
+          patrol_versions = re.findall(r'root\.set_meta\("patrol_art_revision","([0-9]+\.[0-9]+)"\)', naval_source.read_text(encoding='utf-8'))
+          assert len(patrol_versions) == 1, 'Ambiguous M01 source revision'
+          patrol_revision = patrol_versions[0]
           commit = os.environ['STUDIO_SOURCE_SHA']
           info = {
               'engineer': 'G05 V17',
@@ -2817,6 +2823,10 @@ jobs:
               'a02_source_sha256': hashlib.sha256(Path('scripts/ui/A02FpvArtV1.gd').read_bytes()).hexdigest(),
               'source_commit': commit,
               'destroyer': 'V1.36',
+              'patrol': 'V' + patrol_revision,
+              'patrol_status': 'EN REVISION',
+              'patrol_entry': '?unidad=patrol',
+              'patrol_source_sha256': hashlib.sha256(naval_source.read_bytes()).hexdigest(),
               'destroyer_source_sha256': hashlib.sha256(Path('scripts/ui/UnitModels3D.gd').read_bytes()).hexdigest(),
               'engineer_source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
               'bundle_sha256': hashlib.sha256((root / 'index.pck').read_bytes()).hexdigest(),
@@ -2833,7 +2843,7 @@ jobs:
               'Estudio · G05 V17 incluido · ' + html.escape(commit[:12])
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
-              + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
+              + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -2842,7 +2852,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','m01'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -2872,6 +2882,7 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('source_commit=' + commit + '\n')
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
+              output.write('patrol_revision=' + info['patrol'] + '\n')
           print('Verified Engineer V17 export source:', commit)
           PY
 
@@ -3043,15 +3054,20 @@ jobs:
               fs.mkdirSync('build/qa/patrol-browser',{recursive:true});
               const patrolReports=[];
               const patrolDamageReports=[];
+              const studioManifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+              if(studioManifest.patrol!=='V1.11'||studioManifest.patrol_entry!=='?unidad=patrol'||studioManifest.patrol_status!=='EN REVISION'||!(/^[a-f0-9]{64}$/.test(studioManifest.patrol_source_sha256)))
+                throw Error('Invalid M01 source manifest');
               for(const [width,height] of [[1280,720],[844,390]]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
                 const errors=[];
                 page.on('pageerror',e=>errors.push(String(e)));
                 page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
-                await page.goto('http://127.0.0.1:8124/?unidad=patrol',{waitUntil:'domcontentloaded',timeout:60000});
+                // Exercise the canonical and short-code links in the SAME native studio.
+                const patrolAlias=width===1280?'patrol':'m01';
+                await page.goto('http://127.0.0.1:8124/?unidad='+patrolAlias,{waitUntil:'domcontentloaded',timeout:60000});
                 await page.waitForFunction(()=>window.__tarvokaPatrolEntry!==undefined,null,{timeout:180000});
                 const info=await page.evaluate(()=>window.__tarvokaPatrolEntry);
-                if(info.role!=='patrol'||info.revision!=='1.11'||info.lod!==13||info.stage!==0||
+                if(info.role!=='patrol'||'V'+info.revision!==studioManifest.patrol||info.lod!==13||info.stage!==0||
                     info.factions!==9||info.damage_states!==5||!info.controls_visible||!info.water_visible||
                     !info.controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden||
                     info.visible_smoke!==0||info.visible_fire!==0||info.unexpected_alpha!==0)
@@ -3061,8 +3077,9 @@ jobs:
                 if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
                   throw Error('Patrol compact menu missing');
                 await summary.click();
-                if(!(await menu.locator('#tarvoka-engineer-build a[href="?unidad=patrol"]').isVisible()))
-                  throw Error('Patrol accessible navigation link missing');
+                const patrolLink=menu.locator('#tarvoka-engineer-build a[href="?unidad=patrol"]');
+                if(!(await patrolLink.isVisible())||(await patrolLink.innerText())!=='M01 Patrullero '+studioManifest.patrol)
+                  throw Error('Patrol accessible navigation link/version missing');
                 await summary.click();
                 await page.waitForTimeout(1200);
                 const png=PNG.sync.read(await page.screenshot({path:'build/qa/patrol-browser/patrol-'+width+'.png'}));
@@ -3072,7 +3089,7 @@ jobs:
                 await page.goto('http://127.0.0.1:8124/?unidad=patrol&dano=3',{waitUntil:'domcontentloaded',timeout:60000});
                 await page.waitForFunction(()=>window.__tarvokaPatrolEntry?.stage===3,null,{timeout:180000});
                 const damage=await page.evaluate(()=>window.__tarvokaPatrolEntry);
-                if(damage.role!=='patrol'||damage.revision!=='1.11'||damage.lod!==13||damage.stage!==3||
+                if(damage.role!=='patrol'||'V'+damage.revision!==studioManifest.patrol||damage.lod!==13||damage.stage!==3||
                     damage.visible_smoke!==6||damage.visible_fire!==6||damage.unexpected_alpha!==0||
                     damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
                     !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
@@ -3163,6 +3180,7 @@ jobs:
         env:
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_PATROL: ${{ needs.build.outputs.studio_patrol }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -3174,6 +3192,8 @@ jobs:
           import urllib.request
           source = os.environ['EXPECTED_SOURCE']
           digest = os.environ['EXPECTED_BUNDLE']
+          patrol = os.environ['EXPECTED_PATROL']
+          assert re.fullmatch(r'V[0-9]+\.[0-9]+', patrol)
           assert re.fullmatch('[a-f0-9]{40}', source)
           assert re.fullmatch('[a-f0-9]{64}', digest)
           base = 'https://edwinrodri12.github.io/Tarvoka/'
@@ -3196,13 +3216,18 @@ jobs:
                   assert re.fullmatch('[a-f0-9]{64}', manifest['destroyer_source_sha256'])
                   assert 'href="?unidad=destroyer"' in page, 'Missing public destroyer entry link'
                   assert 'href="?unidad=patrol"' in page, 'Missing public patrol entry link'
+                  assert manifest['patrol'] == patrol, 'Wrong deployed M01 revision'
+                  assert manifest['patrol_entry'] == '?unidad=patrol'
+                  assert manifest['patrol_status'] == 'EN REVISION'
+                  assert re.fullmatch('[a-f0-9]{64}', manifest['patrol_source_sha256'])
+                  assert 'M01 Patrullero ' + patrol in page, 'Wrong visible M01 label'
                   assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
                       for chunk in iter(lambda: response.read(1024 * 1024), b''):
                           actual.update(chunk)
                   assert actual.hexdigest() == digest, 'Public Godot package differs from tested package'
-                  print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest)
+                  print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest, 'M01', patrol)
                   break
               except Exception as exc:
                   print('Public revision check', attempt, str(exc), flush=True)

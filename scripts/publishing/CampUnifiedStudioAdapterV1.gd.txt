@@ -708,7 +708,7 @@ func _destroyer_studio_select_from_url() -> void:
         return
     var key: String = str(JavaScriptBridge.eval(
         "(new URLSearchParams(window.location.search)).get('unidad') || ''",true))
-    if key == "patrol" and patrol_controls != null:
+    if key in ["patrol","m01"] and patrol_controls != null:
         category_picker.select(0)
         _switch_category(0)
         role_picker.select(NavalArt.ROLES.find("patrol"))
