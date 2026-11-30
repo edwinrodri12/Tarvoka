@@ -254,7 +254,8 @@ func _run() -> void:
     var duel_before: Dictionary=board.state.duplicate(true)
     check(_prepare(view,board,"A07-A",target,"attack"),"air duel preview")
     var duel: Dictionary=Session.attack(duel_before,"A07-A","A07-E")
-    check(bool(duel.get("valid",false)),"air duel legal")
+    check(bool(duel.get("valid",false)) and bool(duel.get("counter_spent",false)) and
+        int(duel.get("counter_damage",0))>0,"air duel fixture MUST produce authoritative counterfire")
     view.call("_confirm_3d_order")
     actions=_actions(view)
     model=_model(view,"A07-A")
@@ -280,10 +281,9 @@ func _run() -> void:
         actions.call("advance",0.02)
         actions.set_process(false)
         check(not bool(actions.call("active")),"primary attack finishes before its own impact")
-        if int(duel.get("counter_damage",0))>0:
-            actions.call("advance",0.35)
-            actions.set_process(false)
-            check(model.has_meta("tarvoka_a07_live_hit"),"counterfire reaction actually starts after attack")
+        actions.call("advance",0.35)
+        actions.set_process(false)
+        check(model.has_meta("tarvoka_a07_live_hit"),"counterfire reaction actually starts after attack")
         # Completing the timeline never changes HP, position or ownership.
         actions.call("advance",1.0)
         actions.set_process(false)
