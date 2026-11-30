@@ -149,6 +149,7 @@ class NativeEvidenceTest(unittest.TestCase):
         self.assertEqual(result['validated_resource_states'], 135)
         self.assertEqual(result['inspection_triangle_delta'], 512)
         self.assertEqual(result['matched_views'], 32)
+        self.assertEqual(set(result['added_views']), audit.HARDWARE)
         self.assertEqual(audit.browser(self.browser_zip('1.12'), '1.12')['screenshots'], 4)
 
     def test_v112_reject_tactical_regression(self):
