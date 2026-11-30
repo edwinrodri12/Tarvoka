@@ -636,7 +636,14 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
             hypothetical["pos"] = cell
             var in_enemy_range := false
             for enemy in enemies:
-                if Turns.in_attack_range(enemy, hypothetical):
+                if not Turns.in_attack_range(enemy, hypothetical):
+                    continue
+                # Range alone is not a threat. Check actual public damage
+                # (including terrain/flanks) without private enemy stock.
+                var threat: Dictionary = enemy.duplicate(true)
+                threat.erase("ammo")
+                var forecast: Dictionary = BattleActions.public_preview_exchange(threat,hypothetical,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+                if forecast.get("valid",false) and int(forecast["damage"]) > 0:
                     in_enemy_range = true
                     break
             if in_enemy_range:
