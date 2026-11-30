@@ -1,0 +1,52 @@
+name: TARVOKA isolated relay candidate
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/AIInfluence.gd'
+      - 'tests/test_core_ai_relay_urgency*.gd'
+      - '.github/workflows/ai-relay-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        fixture: [original, compact_new, medium_new, large_new]
+    env:
+      TARVOKA_RELAY_FIXTURE: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate relay policy on stable engine
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/relay-candidate
+          git rev-parse HEAD > /tmp/relay-candidate/commit.txt
+          for suite in test_ai_public_threat_resources test_core_ai_relay_urgency test_core_ai_relay_urgency_league; do
+            log="/tmp/relay-candidate/$suite.log"
+            timeout --signal=TERM --kill-after=10s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep -F 'PASS ' "$log"
+          done
+          grep '^AI_RELAY_CANDIDATE ' /tmp/relay-candidate/test_core_ai_relay_urgency_league.log | sed 's/^AI_RELAY_CANDIDATE //' > /tmp/relay-candidate/games.jsonl
+          expected=8
+          if [ "$TARVOKA_RELAY_FIXTURE" = original ]; then expected=24; fi
+          test "$(wc -l < /tmp/relay-candidate/games.jsonl)" -eq "$expected"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relay-candidate-${{ matrix.fixture }}
+          path: /tmp/relay-candidate
