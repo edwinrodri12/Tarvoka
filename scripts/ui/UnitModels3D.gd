@@ -995,7 +995,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.7"
+const FIGHTER_CANDIDATE_REVISION: String="3.8"
 static var _fighter_mesh_cache: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
@@ -1101,8 +1101,9 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> vo
     var main_plan: Array=[Vector2(0.28,-0.79),Vector2(1.92,0.55),
         Vector2(outer_x,hinge_z),Vector2(inner_x,hinge_z)]
     var faces: Array=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]
-    _fighter_solid(root,"FighterV1_Ala%s"%side,
+    var wing:=_fighter_solid(root,"FighterV1_Ala%s"%side,
         _fighter_wing_points(s,main_plan),faces,tint)
+    _fighter_pbr(wing,0.32,0.59)
     var joint:=Node3D.new()
     joint.name="FighterFlap%s"%side
     joint.position=Vector3(s*inner_x,
@@ -1116,7 +1117,8 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> vo
     for i in range(rear.size()):
         var v: Vector3=rear[i]
         rear[i]=v-joint.position
-    _fighter_solid(joint,"FighterV3_FlapSkin",rear,faces,tint.darkened(0.08))
+    var flap_skin:=_fighter_solid(joint,"FighterV3_FlapSkin",rear,faces,tint.darkened(0.08))
+    _fighter_pbr(flap_skin,0.27,0.63)
     # The tiny closed hinge body bridges the deliberate seam at neutral.
     var hinge_points: Array=[]
     for v in _fighter_wing_points(s,[Vector2(inner_x+0.025,hinge_z-0.008),
@@ -1125,7 +1127,8 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> vo
         var point: Vector3=v
         point.y=lerpf(point.y,joint.position.y,0.75)
         hinge_points.append(point)
-    _fighter_solid(root,"FighterHinge%s"%side,hinge_points,faces,tint.darkened(0.18))
+    var hinge:=_fighter_solid(root,"FighterHinge%s"%side,hinge_points,faces,tint.darkened(0.18))
+    _fighter_pbr(hinge,0.47,0.58)
 
 # Closed annular decorative nozzle: real circular opening, not a black sticker.
 static func _fighter_annulus(root: Node3D,label: String,center: Vector3,
@@ -1225,6 +1228,31 @@ static func _fighter_pbr(mesh: MeshInstance3D, metallic: float, roughness: float
     if mat!=null:
         mat.metallic=metallic
         mat.roughness=roughness
+
+# Dorsal service covers follow the same adjacent polygon-ring faces as
+# the original airframe. No box hovering above curved skin.
+static func _fighter_dorsal_cover(root: Node3D, side: int, tint: Color) -> MeshInstance3D:
+    var front:=Vector4(0.15,0.48,0.71,0.27)
+    var rear:=Vector4(0.92,0.44,0.68,0.24)
+    var index: int=2 if side>0 else 5
+    var surface: Array=[]
+    for section in [front.lerp(rear,0.22),front.lerp(rear,0.70)]:
+        for j in [index,index+1]:
+            var angle: float=TAU*float(j)/16.0
+            surface.append(Vector3(cos(angle)*section.y,
+                section.z+sin(angle)*section.w,section.x))
+    var ordered: Array=[surface[0],surface[1],surface[3],surface[2]]
+    var normal: Vector3=(ordered[1]-ordered[0]).cross(ordered[3]-ordered[0]).normalized()
+    if normal.y<0.0:
+        normal=-normal
+    var center: Vector3=(ordered[0]+ordered[1]+ordered[2]+ordered[3])*0.25
+    var points: Array=[]
+    for depth in [-0.006,0.008]:
+        for p in ordered:
+            var point: Vector3=p
+            points.append(center.lerp(point,0.88)+normal*float(depth))
+    return _fighter_solid(root,"FighterV1_PanelServicio%s"%side,points,
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
 
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var hero: bool=art_level>=13
@@ -1338,8 +1366,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.24,0.64,1.84),
             0.104,0.024,BLACK,Vector3(90,0,0),sides)
         if hero:
-            _box(root,"FighterV1_PanelServicio%s"%side,Vector3(s*0.10,0.935,0.51),
-                Vector3(0.12,0.025,0.26),edge)
+            var cover:=_fighter_dorsal_cover(root,side,skin.darkened(0.17))
+            _fighter_pbr(cover,0.26,0.62)
             _sphere(root,"FighterV1_Luz%s"%side,Vector3(s*1.86,0.67,0.73),
                 Vector3(0.08,0.055,0.13),Color("#a34c42") if side<0 else Color("#46956c"))
     # Fixed preallocated visuals; only the child rig moves, not the tactical root.
@@ -1358,10 +1386,12 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_effect_finish_revision","3.4")
     model.set_meta("fighter_panel_finish_revision","3.5")
     model.set_meta("fighter_ventral_finish_revision","3.7")
+    model.set_meta("fighter_dorsal_finish_revision","3.8")
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
     # Save instance material colors; do not darken faction markings.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
-            "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
+            "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1",
+            "FighterV1_PanelServicio-1","FighterV1_PanelServicio1"]:
         var part:=root.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.material_override is StandardMaterial3D:
             part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
@@ -1494,7 +1524,8 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     model.set_meta("fighter_damage_stage",stage)
     # Readable D3/D4 at tactical zoom, with no cumulative color drift.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
-            "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1"]:
+            "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1",
+            "FighterV1_PanelServicio-1","FighterV1_PanelServicio1"]:
         var part:=rig.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
             var base_color: Color=part.get_meta("fighter_base_albedo")
