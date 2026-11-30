@@ -45,6 +45,7 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
       - name: Import resources and assert native Studio scene
+        id: import_resources
         run: |
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
@@ -55,6 +56,7 @@ jobs:
       # Godot dummy rendering storage emits null-mesh errors on primitive teardown.
       # Run the identical full assertions using real GL, with all errors fatal.
       - name: Validate geometry and render eight factions, exterior, damage and actions
+        if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
         run: |
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
@@ -63,6 +65,7 @@ jobs:
           grep -F 'PASS A07 fighter V3 native geometry and reversible damage' /tmp/fighter-render.log
           test "$(find build/qa/a07-v3 -name 'a07-*.png' -size +2k | wc -l)" -eq 37
       - name: Confirm real move and attack in production battle view
+        if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
         run: |
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
@@ -74,6 +77,7 @@ jobs:
           test -s build/qa/a07-v3/a07-battle-impact.png
           test -s build/qa/a07-v3/a07-battle-crash.png
       - name: Validate real unified Studio and capture actual controls
+        if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
         run: |
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
