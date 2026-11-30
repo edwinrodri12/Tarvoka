@@ -1498,6 +1498,30 @@ func _run() -> void:
                             check(v65_rig!=null and not v65_rig.visible and family_grip_contact(model,1),"V65 tool hides and grip restores")
                         else:
                             check(model.find_child("V65_MedicalPouchClosure",true,false)==null,"V65 does not add parts in other roles or mobile")
+                        var v66_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_WAIST_V66,0))==(2 if v66_expected else 0),"V66 only detailed medic hip pouch")
+                        var v66_pouch: MeshInstance3D=model.find_child("V4_BotiquinCintura",true,false) as MeshInstance3D
+                        for v66_label in ["V66_MedicHipFlap","V66_MedicHipLatch"]:
+                            var v66_part: MeshInstance3D=model.find_child(v66_label,true,false) as MeshInstance3D
+                            check((v66_part!=null)==v66_expected,"V66 exact scope "+v66_label)
+                            if v66_part==null or v66_pouch==null:
+                                continue
+                            check(v66_part.get_parent()==v66_pouch and closed_solid(v66_part.mesh) and int(v66_part.get_meta("tarvoka_v66_samples",0))>12,"V66 closed detail follows actual hip pouch")
+                            var v66_fit: bool=true
+                            var v66_inner: bool=false
+                            var v66_outer: bool=false
+                            var v66_cache: Dictionary={}
+                            for v66_point in v66_part.mesh.get_faces():
+                                var v66_key:=Vector2(v66_point.y,v66_point.z)
+                                if not v66_cache.has(v66_key):
+                                    v66_cache[v66_key]=Specialist.medic_waist_surface_v66(v66_pouch.mesh,v66_key.x,v66_key.y)
+                                var v66_delta: float=v66_point.x-float(v66_cache[v66_key])
+                                v66_fit=v66_fit and is_finite(v66_delta) and v66_delta>=-0.0061 and v66_delta<=0.0081
+                                v66_inner=v66_inner or v66_delta< -0.001
+                                v66_outer=v66_outer or v66_delta>0.001
+                            check(v66_fit and v66_inner and v66_outer,"V66 actual side relief contact at every vertex")
+                            var v66_mat: StandardMaterial3D=v66_part.material_override as StandardMaterial3D
+                            check(v66_mat!=null and v66_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v66_part.has_meta(Finish.STAGE_MATS),"V66 opaque material damage stages")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -1968,6 +1992,15 @@ func _run() -> void:
                                 camera.look_at(v65_center,Vector3.UP)
                                 await save_frame(view,"v65_medic_held_case")
                             Models.restore_model_pose(role,hero)
+                        if role=="infantry_medic":
+                            var v66_focus: Node3D=hero.find_child("V4_BotiquinCintura",true,false) as Node3D
+                            check(v66_focus!=null,"V66 native side pouch capture")
+                            if v66_focus!=null:
+                                var v66_center: Vector3=v66_focus.global_position
+                                camera.size=0.70
+                                camera.position=v66_center+hero.global_transform.basis*Vector3(2.0,0.26,-0.50)
+                                camera.look_at(v66_center,Vector3.UP)
+                                await save_frame(view,"v66_medic_hip_pouch")
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2039,7 +2072,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==284,"284 real 3D comparison / tactical frames")
+    check(rendered==285,"285 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2061,5 +2094,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 284 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 285 true PNG")
         quit(0)
