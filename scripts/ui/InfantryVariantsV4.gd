@@ -743,6 +743,26 @@ static func _refine_medic_waist_v66(model: Node3D,role: String,hero: bool)->bool
     return true
 
 const MEDIC_HELMET_V67 := "tarvoka_medic_helmet_identity_v67"
+const MEDIC_HELMET_SURFACE_V68 := "tarvoka_medic_helmet_surface_v68"
+const MEDIC_HELMET_SUBDIVISIONS_V68 := 4
+
+# Canonicalize shared sample coordinates so adjacent fan triangles and
+# perimeter walls use exactly the same surface vertices.
+static func _medic_helmet_sample_v68(shell: Mesh,side: int,cy: float,cz: float,
+        p: Vector2,cache: Dictionary)->Vector3:
+    var key:=Vector2(snappedf(p.x,0.000001),snappedf(p.y,0.000001))
+    if not cache.has(key):
+        var y: float=cy+key.y
+        var z: float=cz+float(side)*key.x
+        var x: float=Sculpt.side_surface_v34(shell,side,y,z)
+        cache[key]=Vector3(x,y,z)
+    return cache[key]
+
+static func _medic_helmet_face_v68(tool: SurfaceTool,side: int,a: Vector3,b: Vector3,c: Vector3)->void:
+    var outside:=Vector3(float(side)*0.005,0,0)
+    var inside:=Vector3(-float(side)*0.003,0,0)
+    for vertex in [a+outside,b+outside,c+outside,a+inside,c+inside,b+inside]:
+        tool.add_vertex(vertex)
 
 # A single watertight medical plus per side, not two overlapping bars.
 # The upper lateral shell is above the ear protection/rail and leaves
@@ -765,30 +785,40 @@ static func _refine_medic_helmet_v67(model: Node3D,role: String,hero: bool)->boo
         Vector2(-s,s),Vector2(-a,s),Vector2(-a,-s),Vector2(-s,-s)]
     var material: StandardMaterial3D=_mat(Color("#e8efea"),0.01,0.76)
     for side in [-1,1]:
-        var outside: Array[Vector3]=[]
-        var inside: Array[Vector3]=[]
-        var points: Array[Vector2]=outline.duplicate()
-        points.append(Vector2.ZERO)
-        for p in points:
-            var y: float=cy+p.y
-            var z: float=cz+float(side)*p.x
-            var x: float=Sculpt.side_surface_v34(shell.mesh,side,y,z)
-            if not is_finite(x):
-                return false
-            outside.append(Vector3(x+float(side)*0.005,y,z))
-            inside.append(Vector3(x-float(side)*0.003,y,z))
-        var center: int=outline.size()
+        var cache: Dictionary={}
         var tool:=SurfaceTool.new()
         tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-        for i in range(center):
-            var j: int=(i+1)%center
-            # Mirroring the local Z coordinate preserves Godot's clockwise
-            # outward winding on both left and right helmet surfaces.
-            for vertex in [outside[center],outside[i],outside[j],
-                    inside[center],inside[j],inside[i],
-                    outside[j],outside[i],inside[i],
-                    outside[j],inside[i],inside[j]]:
-                tool.add_vertex(vertex)
+        var n: int=MEDIC_HELMET_SUBDIVISIONS_V68
+        var outside:=Vector3(float(side)*0.005,0,0)
+        var inside:=Vector3(-float(side)*0.003,0,0)
+        # A single coarse fan could cut through the curved helmet even
+        # though all its vertices were above the shell. Subdivide the
+        # actual projected surface and its matching perimeter, not merely
+        # the outline. Keep the original symbol dimensions and node names.
+        for i in range(outline.size()):
+            var j: int=(i+1)%outline.size()
+            var a: Vector2=outline[i]
+            var b: Vector2=outline[j]
+            for u in range(n):
+                for v in range(n-u):
+                    var p: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(a*float(u)+b*float(v))/float(n),cache)
+                    var q: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(a*float(u+1)+b*float(v))/float(n),cache)
+                    var r: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(a*float(u)+b*float(v+1))/float(n),cache)
+                    if not p.is_finite() or not q.is_finite() or not r.is_finite():
+                        return false
+                    _medic_helmet_face_v68(tool,side,p,q,r)
+                    if u+v<n-1:
+                        var t: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(a*float(u+1)+b*float(v+1))/float(n),cache)
+                        if not t.is_finite():
+                            return false
+                        _medic_helmet_face_v68(tool,side,q,t,r)
+            for k in range(n):
+                var p: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,a.lerp(b,float(k)/float(n)),cache)
+                var q: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,a.lerp(b,float(k+1)/float(n)),cache)
+                if not p.is_finite() or not q.is_finite():
+                    return false
+                for vertex in [q+outside,p+outside,p+inside,q+outside,p+inside,q+inside]:
+                    tool.add_vertex(vertex)
         tool.generate_normals()
         var mark:=MeshInstance3D.new()
         mark.name="V67_MedicHelmetPlus_%d"%side
@@ -796,7 +826,9 @@ static func _refine_medic_helmet_v67(model: Node3D,role: String,hero: bool)->boo
         mark.material_override=material
         mark.set_meta("tarvoka_v67_shell",str(shell.name))
         mark.set_meta("tarvoka_v67_side",side)
+        mark.set_meta("tarvoka_v68_samples",cache.size())
         shell.add_child(mark)
+    model.set_meta(MEDIC_HELMET_SURFACE_V68,2)
     model.set_meta(MEDIC_HELMET_V67,2)
     return true
 
