@@ -1,0 +1,38 @@
+name: TARVOKA finishing scratch parity
+on:
+  pull_request:
+    paths:
+      - 'tests/test_p010_finishing_scratch_parity.gd'
+      - '.github/workflows/ai-finishing-scratch-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Compare exact parent selector
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/finishing-scratch
+          git rev-parse HEAD > /tmp/finishing-scratch/commit.txt
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_finishing_scratch_parity.gd 2>&1 | tee /tmp/finishing-scratch/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/finishing-scratch/results.log; then exit 1; fi
+          grep -F 'PASS finishing scratch parity: 216' /tmp/finishing-scratch/results.log
+          grep '^P010_FINISHING_SCRATCH_AB ' /tmp/finishing-scratch/results.log | sed 's/^P010_FINISHING_SCRATCH_AB //' > /tmp/finishing-scratch/metrics.jsonl
+          test "$(wc -l < /tmp/finishing-scratch/metrics.jsonl)" -eq 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: finishing-scratch-parity
+          path: /tmp/finishing-scratch

@@ -1,0 +1,71 @@
+name: TARVOKA lazy idle snapshot isolated benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ai-lazy-idle-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Compare only the lazy snapshot change against its exact parent
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/idle-ab
+          git rev-parse HEAD > /tmp/idle-ab/commit.txt
+          baseline=2d7b4a9b85faa564f4b833abb0ee006f992a0238
+          git fetch --no-tags --depth=1 origin "$baseline"
+          path=scripts/core/BasicAI.gd
+          cp "$path" /tmp/idle-ab/optimized.gd
+          git show "$baseline:$path" > /tmp/idle-ab/baseline.gd
+          trap 'cp /tmp/idle-ab/optimized.gd "$path"' EXIT
+          for variant in baseline optimized optimized baseline; do
+            cp "/tmp/idle-ab/$variant.gd" "$path"
+            log="$(mktemp)"
+            timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_ai_decisions.gd 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep -F 'PASS AI decisions:' "$log"
+            log="$(mktemp)"
+            timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/benchmark_p010_offline.gd 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep '^P010_METRIC ' "$log" | sed 's/^P010_METRIC //' >> "/tmp/idle-ab/$variant.jsonl"
+          done
+          python3 - <<'PY'
+          import json, statistics
+          from pathlib import Path
+          def rows(variant):
+              result = [json.loads(line) for line in Path("/tmp/idle-ab/"+variant+".jsonl").read_text().splitlines()]
+              assert len(result)==36
+              return result
+          a,b = rows("baseline"),rows("optimized")
+          results = []
+          for size in ("10x8","24x18","40x30"):
+              for fog in (False,True):
+                  x,y = [[r for r in group if r["map"]==size and r["fog"]==fog] for group in (a,b)]
+                  assert len(x)==len(y)==6
+                  assert len({(r["state_sha256"],r["actions"],r["step_calls"],r["save_bytes"]) for r in x+y})==1
+                  before,after = [statistics.median(r["phase_cpu_us"] for r in group) for group in (x,y)]
+                  row = dict(map=size,fog=fog,baseline_us=before,optimized_us=after,
+                             improvement_pct=round(100*(before-after)/before,2),state_sha256=x[0]["state_sha256"])
+                  results.append(row)
+                  print("IDLE_AB "+json.dumps(row))
+          Path("/tmp/idle-ab/summary.json").write_text(json.dumps(results,indent=2))
+          print("PASS lazy idle snapshot: 72 paired samples, six identical state digests")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lazy-idle-snapshot-ab
+          path: /tmp/idle-ab

@@ -21,14 +21,13 @@ const Influence = preload("res://scripts/core/AIInfluence.gd")
 # Never changes the input state. One legal action at most per call.
 # Fog decisions use only currently visible units and previously explored terrain.
 static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
-    var idle := {"valid": false, "state": state.duplicate(true), "action": "none"}
     if not state.has("units") or not state["units"] is Array or not state.has("terrain"):
-        return idle
+        return _idle_snapshot(state)
     if int(state.get("winner", -1)) != -1 or not Opening.can_order(state):
-        return idle
+        return _idle_snapshot(state)
     var faction := int(state.get("faction", -1))
     if faction not in [0, 1]:
-        return idle
+        return _idle_snapshot(state)
     # Decide from the currently observable units; do not inspect hidden targets.
     var knowledge: Dictionary = Observation.for_faction(state, faction)
     var friends: Array = []
@@ -36,7 +35,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var occupied: Array[Vector2i] = []
     for unit in knowledge["units"]:
         if not unit is Dictionary or not unit.get("pos") is Vector2i:
-            return idle
+            return _idle_snapshot(state)
         if int(unit.get("hp", 0)) <= 0:
             continue
         occupied.append(unit["pos"])
@@ -47,7 +46,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             enemies.append(unit)
     if friends.is_empty():
         var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies)
-        return only_recruits if only_recruits.get("valid",false) else idle
+        return only_recruits if only_recruits.get("valid",false) else _idle_snapshot(state)
     # Compare equivalent unit roles and side-normalized positions, not the
     # artificial A..F vs U..Z names assigned to mirrored starting rosters.
     friends.sort_custom(func(a, b): return _unit_before(a, b))
@@ -241,10 +240,15 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if objective_action.get("valid", false):
         return objective_action
     if enemies.is_empty():
-        return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else idle
+        return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else _idle_snapshot(state)
 
     var approach: Dictionary = _tactical_approach(state,knowledge,friends,enemies)
-    return approach if approach.get("valid",false) else idle
+    return approach if approach.get("valid",false) else _idle_snapshot(state)
+
+# Successful orders already return a fresh authoritative state. Only
+# the no-order response needs its own detached snapshot of the input.
+static func _idle_snapshot(state: Dictionary) -> Dictionary:
+    return {"valid": false, "state": state.duplicate(true), "action": "none"}
 
 static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array) -> Dictionary:
     var idle := {"valid":false}
@@ -416,11 +420,16 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
             priorities.append(role)
     for role in ["line","scout","piercer","bulwark","artillery"]:
         priorities.append(role)
+    # Identical rejected purchases cannot become legal until state changes.
+    var unique_priorities: Array[String] = []
+    for role in priorities:
+        if not unique_priorities.has(role):
+            unique_priorities.append(role)
     for site in knowledge["economy"]["sites"]:
         if site["kind"] != "factory" or int(site.get("owner",-1)) != faction:
             continue
         var factory: Vector2i = site["pos"]
-        for role in priorities:
+        for role in unique_priorities:
             # Legality and actual funds are independently rechecked in the
             # authoritative state. No enemy treasury or hidden site owner read.
             if Economy.can_purchase(state, factory, role):
@@ -474,7 +483,8 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
             if int(counts.get(role,0)) < 1:
                 candidates.append(role)
         for role in priorities[kind]:
-            candidates.append(role)
+            if not candidates.has(role):
+                candidates.append(role)
         for role in candidates:
             if not SupplyStrategy.can_spend_on_recruitment(state, faction, role, Economy.cost(role), strategy):
                 continue
@@ -573,6 +583,14 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
     for ally in friends:
         if not Turns.can_move(ally, faction) or not Logistics.can_fire(ally):
             continue
+        # Domain compatibility does not depend on the candidate position.
+        # Avoid routing units that cannot strike any observed opponent.
+        var compatible: Array = []
+        for enemy in enemies:
+            if Domains.can_attack(ally,enemy):
+                compatible.append(enemy)
+        if compatible.is_empty():
+            continue
         var reachable: Dictionary = _reachable_for(knowledge, ally)
         # Search only legal endpoints. Preserve the exact row-major order
         # of the former full-grid scan (including equal-score tie behavior).
@@ -583,9 +601,11 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
                 candidates.append(cell)
         candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
             return left.y < right.y or (left.y == right.y and left.x < right.x))
-        for enemy in enemies:
+        # Reuse a private projection; preview and range checks are pure.
+        # Only its position changes, never the observed or real unit.
+        var attacker: Dictionary = ally.duplicate(true)
+        for enemy in compatible:
             for cell in candidates:
-                var attacker: Dictionary = ally.duplicate(true)
                 attacker["pos"] = cell
                 if not Turns.in_attack_range(attacker, enemy):
                     continue
