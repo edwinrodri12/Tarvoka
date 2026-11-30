@@ -49,7 +49,7 @@ func _initialize() -> void:
     ])
     print("ECONOMY MATRIX training_wins=%s symmetric_wins=%s" % [str(training_results),str(symmetric_results)])
     assert(replayed >= purchases and restored == 24)
-    print("ECONOMY REPLAY actions=%d midpoint_restores=%d" % [replayed,restored])
+    print("ECONOMY REPLAY actions=%d live_purchase_restores=%d" % [replayed,restored])
     print("PASS economy AI self-play: 24 full games, legal city capture and budgeted reinforcement, fair fog")
     quit(0)
 
@@ -134,6 +134,15 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
             assert(replay.get("valid",false) and replay["state"] == next)
             replayed += 1
             state = next
+            # Restore immediately after the first purchase: produced_turn,
+            # acted/moved flags and treasury must survive within a live phase.
+            if restored == 0 and result.get("action","") == "produce" and int(state["winner"]) == -1:
+                var encoded: String = Codec.encode(state)
+                var loaded: Dictionary = Codec.decode(encoded)
+                assert(loaded == state)
+                assert(AI.step(loaded) == AI.step(state))
+                state = loaded
+                restored += 1
             phase_actions += 1
             assert(phase_actions <= budget)
             if int(state["winner"]) != -1:
@@ -173,14 +182,6 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool) -> Dict
         assert(not Codec.encode(next).is_empty())
         state = next
         turns += 1
-        # Restore one live checkpoint per battle, then continue the actual match.
-        if restored == 0 and int(state["winner"]) == -1:
-            var encoded: String = Codec.encode(state)
-            var loaded: Dictionary = Codec.decode(encoded)
-            assert(loaded == state)
-            assert(AI.step(loaded) == AI.step(state))
-            state = loaded
-            restored += 1
     if int(state["winner"]) == -1:
         print("ECONOMY UNFINISHED map=%d first=%d fog=%s turns=%d buys=%d captures=%d state=%s" % [
             map_id,first,str(fog),turns,total_purchases,total_captures,str(state["economy"])
