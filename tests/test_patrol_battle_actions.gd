@@ -136,7 +136,11 @@ func _run() -> void:
     doomed[1]["hp"]=1
     var lethal: Dictionary=Session.start(doomed,terrain,0,true)
     var expected_lethal: Dictionary=Session.attack(lethal,"M01-H","M01-E")
-    check(bool(expected_lethal.get("valid",false)) and int(expected_lethal.get("defender_hp",1))==0,"Lethal fixture")
+    var defeated_hp: int=-1
+    for unit in expected_lethal.get("state",{}).get("units",[]):
+        if str(unit.get("id",""))=="M01-E":
+            defeated_hp=int(unit.get("hp",-1))
+    check(bool(expected_lethal.get("valid",false)) and defeated_hp==0,"Lethal fixture")
     board.set("state",lethal.duplicate(true))
     board.set("selected_id","")
     check(view.open_from_board(board),"Reopen lethal battle")
@@ -172,7 +176,34 @@ func _run() -> void:
         private_model.set_meta("cell",hidden)
         check(not actions.play_wreck(private_model) and private_model.get_parent()==null,"Reject hidden-cell visual")
         private_model.free()
+    # Counterattack defeat is also a confirmed public event. A nearby
+    # allied scout keeps the cell visible after the attacker is destroyed.
     view.call("close_view")
+    var counter_units: Array=[
+        Roles.make_unit("M01-H",0,landing,"patrol"),
+        Roles.make_unit("M01-E",1,target,"patrol"),
+        Roles.make_unit("M01-ally",0,Vector2i(1,2),"patrol")]
+    counter_units[0]["hp"]=1
+    var counter_state: Dictionary=Session.start(counter_units,terrain,0,true)
+    var counter_result: Dictionary=Session.attack(counter_state,"M01-H","M01-E")
+    var attacker_hp: int=-1
+    for unit in counter_result.get("state",{}).get("units",[]):
+        if str(unit.get("id",""))=="M01-H":
+            attacker_hp=int(unit.get("hp",-1))
+    check(bool(counter_result.get("valid",false)) and attacker_hp==0,"Counterattack lethal fixture")
+    board.set("state",counter_state.duplicate(true))
+    board.set("selected_id","")
+    check(view.open_from_board(board),"Open counterattack fixture")
+    check(view.tap_battle_cell(landing) and view.tap_battle_cell(target) and view.tap_battle_cell(target),"Confirm counterattack defeat")
+    check(board.get("state")==counter_result.get("state",{}),"Counterattack state parity")
+    scene=view.get("_scene") as Node3D
+    var counter_wreck: Node3D=scene.get_node_or_null("EfectoHundimientoM01_M01-H") as Node3D
+    check(counter_wreck!=null and not scene.has_node("Unidad3D_M01-H"),"Defeated attacker becomes visual wreck only")
+    var counter_wreck_id: int=counter_wreck.get_instance_id() if counter_wreck!=null else 0
+    view.call("close_view")
+    await process_frame
+    await process_frame
+    check(counter_wreck_id!=0 and not is_instance_id_valid(counter_wreck_id),"Closing view destroys active sinking effect")
     view.queue_free()
     board.queue_free()
     await process_frame
