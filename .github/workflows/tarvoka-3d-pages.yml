@@ -165,6 +165,7 @@ on:
       - "scripts/ui/G11TacticalPaintReadabilityV27.gd"
       - "scripts/ui/G11CameraIdentityV28.gd"
       - "scripts/ui/G11BattleActionsV29.gd"
+      - "scripts/ui/PatrolBattleActionsV1.gd"
       - "scripts/ui/G11RearUndercarriageV30.gd"
       - "scripts/ui/G11RocketTrailsV30.gd"
       - "scripts/ui/G11RocketFlightV31.gd"
@@ -348,6 +349,14 @@ jobs:
             if [ ! -s "hq-android-v15/scripts/ui/${item}" ]; then echo "::error::Missing combined Studio file: ${item}"; exit 1; fi
             cp "hq-android-v15/scripts/ui/${item}" "scripts/ui/${item}"
           done
+          # Keep the M01 live-battle dependency in the same snapshot as the
+          # overlaid BattleTerrain3D. Older release snapshots may not use it.
+          if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd
+            cp hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+            cmp -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+            echo 'PASS M01 shared Studio dependency matches source'
+          fi
           # The pinned HQ 3D release scene predates the Workshop battle
           # integration. Its Studio adapter now preloads these two real
           # mainline battle/LOD scripts. Ship them from the SAME tested main
@@ -1214,6 +1223,10 @@ jobs:
           test -s scripts/ui/G13MobileAirDefenseV1.gd
           test -s scripts/ui/G13GroundAirFinishV4.gd
           test -s scripts/ui/BattleTerrain3D.gd
+          if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s scripts/ui/PatrolBattleActionsV1.gd
+            cmp -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+          fi
           test -s scripts/ui/TerrainVisualMapBridge3D.gd
           test -s scripts/ui/WinterBattleBiome.gd
           grep -q 'G11_Lanzador_V1_EstudioReal' scripts/ui/BastionStudioAdapter.gd
