@@ -209,11 +209,22 @@ static func _v32_panel_finish(original:ArrayMesh,wing:bool,mirror:bool)->ArrayMe
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     return mesh
 
+# V34: two decorative embossments within the existing painted artwork.
+# Only the inspection mesh has extra samples. No equipment or functional shape.
+static func _v34_relief_height(z:float,angle:float,hero:bool)->float:
+    if not hero or not is_equal_approx(angle,90.0):
+        return 0.0
+    var first:float=maxf(0.0,1.0-absf(z+0.280)/0.145)
+    var second:float=maxf(0.0,1.0-absf(z-0.140)/0.180)
+    return 0.018*first+0.022*second
+
 static func _dorsal_skin(body:Node3D,paint:Material,hero:bool)->MeshInstance3D:
     # A four-corner flat decal would sink INSIDE the curved fuselage near
     # its highest centerline. Sample the REAL ellipse at angular and axial
     # stations and close every boundary with opposite winding.
     var stations_z:Array=[-0.570,-0.280,0.140,0.570,0.760]
+    if hero:
+        stations_z=[-0.570,-0.425,-0.280,-0.135,-0.040,0.140,0.320,0.570,0.760]
     # Exact angular vertices of the unified 12/16-sided shell.
     var angles:Array=[45.0,67.5,90.0,112.5,135.0] if hero else [60.0,90.0,120.0]
     var outer:Array=[]
@@ -226,7 +237,8 @@ static func _dorsal_skin(body:Node3D,paint:Material,hero:bool)->MeshInstance3D:
             var a:float=deg_to_rad(float(angle))
             var normal:=Vector3(cos(a)/dims.x,sin(a)/dims.y,0.0).normalized()
             var base:Vector3=_body_surface(float(z),float(angle))
-            outer_row.append(base+normal*0.0025)
+            var embossment:float=_v34_relief_height(float(z),float(angle),hero)
+            outer_row.append(base+normal*(0.0025+embossment))
             inner_row.append(base-normal*0.0025)
         outer.append(outer_row)
         inner.append(inner_row)
@@ -473,6 +485,7 @@ static func apply(root:Node3D,faction_color:Color,hero:bool)->bool:
     for name in obsolete:
         if not _retire(body,str(name)):
             return false
+    root.set_meta("tarvoka_a01_v34_decorative_relief",hero)
     root.set_meta("tarvoka_a01_v32_livery_art",true)
     root.set_meta("tarvoka_a01_v31_ornamental_surface",true)
     root.set_meta("tarvoka_a01_v28_continuous_enamel",true)
