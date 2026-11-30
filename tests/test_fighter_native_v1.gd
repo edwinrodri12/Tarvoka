@@ -312,6 +312,36 @@ func _run() -> void:
             var opposite: Node3D=rig.get_node("FighterFlap-1") as Node3D
             check(flap!=null and opposite!=null,"two real hinged control surfaces")
             for side in [-1,1]:
+                var edge_panel:=rig.get_node_or_null("FighterV35_WingEdge%s"%side) as MeshInstance3D
+                var upper_panel:=rig.get_node_or_null("FighterV35_WingAccess%s"%side) as MeshInstance3D
+                var lower_panel:=rig.get_node_or_null("FighterV35_LowerAccess%s"%side) as MeshInstance3D
+                check(edge_panel!=null and (upper_panel!=null)==(lod>=8) and (lower_panel!=null)==(lod==13),
+                    "surface details follow actual LOD")
+                for panel in [edge_panel,upper_panel,lower_panel]:
+                    if panel==null:
+                        continue
+                    for point in panel.mesh.get_faces():
+                        var x: float=absf(point.x)
+                        var leading: float=-0.79+(x-0.28)*1.34/1.64
+                        var upper: float=0.80-(x-0.28)*0.12/1.64
+                        var lower: float=0.65-(x-0.28)*0.01/1.64
+                        var skin: float=lower if panel==lower_panel else upper
+                        check(x>=0.34 and x<=1.84 and point.z>=leading and point.z<=0.78 and
+                            absf(point.y-skin)<=0.0091,"panel conforms to actual wing skin")
+                var intake:=rig.get_node_or_null("FighterV35_Intake%s"%side) as MeshInstance3D
+                var recess:=rig.get_node_or_null("FighterV35_IntakeRecess%s"%side) as MeshInstance3D
+                check(intake!=null and recess!=null and intake.mesh is ArrayMesh and recess.mesh is ArrayMesh,
+                    "physical intake with separate recessed interior")
+                if intake!=null and intake.mesh!=null:
+                    var points: PackedVector3Array=intake.mesh.get_faces()
+                    for k in range(0,points.size(),3):
+                        var center: Vector3=(points[k]+points[k+1]+points[k+2])/3.0
+                        var z_ratio: float=clampf((center.z+0.59)/0.32,0.0,1.0)
+                        var inner_x: float=lerpf(0.105,0.086,z_ratio)
+                        var inner_y: float=lerpf(0.072,0.056,z_ratio)
+                        var axis_x: float=float(side)*lerpf(0.42,0.36,z_ratio)
+                        var radial:=Vector2((center.x-axis_x)/inner_x,(center.y-0.60)/inner_y)
+                        check(radial.length()>0.80,"intake collar does not cover aperture")
                 var nozzle:=rig.get_node_or_null("FighterV1_Tobera%s"%side) as MeshInstance3D
                 check(nozzle!=null and nozzle.mesh is ArrayMesh,"closed annular engine geometry")
                 if nozzle!=null and nozzle.mesh!=null:
@@ -390,6 +420,11 @@ func _run() -> void:
                 check(_visible(rig,"FighterV1_Ala1")== (stage<4),"intact wing D%d"%stage)
                 check(_visible(rig,"FighterFlap1")== (stage<4) and _visible(rig,"FighterHinge1")== (stage<4),"fractured wing joint D%d"%stage)
                 check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
+                check(_visible(rig,"FighterV35_WingEdge1")== (stage<4) and
+                    _visible(rig,"FighterV35_WingAccess1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FighterV35_LowerAccess1")== (lod==13 and stage<4),
+                    "fracture removes attached right wing panels without floating geometry")
+                check(_visible(rig,"FighterV35_WingEdge-1"),"opposite wing finish remains")
                 check(Models.animate_fighter_damage(model,0.3),"damage animation")
                 if stage>=2:
                     var moved: Transform3D=smoke.transform
@@ -428,6 +463,9 @@ func _run() -> void:
                 not _visible(rig,"FighterWreckWing") and rig.position.is_zero_approx(),
                 "exact D0 restoration of original wing instance")
             check(hull_mat.albedo_color.is_equal_approx(hull_rest),"D0 restores original airframe color")
+            check(_visible(rig,"FighterV35_WingEdge1") and
+                _visible(rig,"FighterV35_WingAccess1")== (lod>=8) and
+                _visible(rig,"FighterV35_LowerAccess1")== (lod==13),"repair restores all original panels")
             check(smoke.transform.is_equal_approx(smoke_rest) and flame.transform.is_equal_approx(flame_rest),
                 "repair restores effect transforms")
             if lobe!=null and tongue!=null:
