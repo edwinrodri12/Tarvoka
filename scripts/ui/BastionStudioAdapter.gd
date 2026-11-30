@@ -360,7 +360,7 @@ func _ready() -> void:
     if OS.has_feature("web") and InfantryV1.supports(launch_role):
         # A direct inspection opens on the front three-quarter view, not
         # the inherited vehicle-oriented side view. Keep the same camera.
-        _infantry_review_look(145.0,"3/4 frontal")
+        _infantry_review_look(_infantry_relative_yaw(-40.0),"3/4 frontal")
         _engineer_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
         _a02_web_entry_report.call_deferred()
@@ -475,6 +475,9 @@ func _engineer_web_entry_report() -> void:
     evidence["nape_v47"]=int(model_root.get_meta("tarvoka_infantry_nape_fit_v47",0))
     evidence["native_viewport"]=model_root.get_parent()==preview
     evidence["entry_yaw"]=fposmod(model_root.rotation_degrees.y,360.0)
+    # Verify the real viewing angle, not an absolute yaw unrelated to
+    # the off-axis shared camera. Infantry's forward axis is local -Z.
+    evidence["entry_front_angle"]=_infantry_front_angle()
     # Legacy edition V47 is used by existing A/B checks; certify later
     # applied hero sculpture/material layers independently in the same scene.
     if _role in ["line","infantry_commando","infantry_sniper","infantry_logistic","infantry_medic"]:
@@ -685,12 +688,12 @@ func _install_unified_studio_navigation() -> void:
     infantry_360_panel.add_theme_constant_override("separation",6)
     studio_camera_panel.add_child(infantry_360_panel)
     _title(infantry_360_panel,"INFANTERÍA · REVISIÓN 360° Y DISTANCIA TÁCTICA",13)
-    _add_paired(infantry_360_panel,"Frente",func(): _infantry_review_look(180.0,"frente"),
-        "Perfil",func(): _infantry_review_look(90.0,"perfil"))
-    _add_paired(infantry_360_panel,"Espalda",func(): _infantry_review_look(0.0,"espalda"),
+    _add_paired(infantry_360_panel,"Frente",func(): _infantry_review_look(_infantry_relative_yaw(0.0),"frente"),
+        "Perfil",func(): _infantry_review_look(_infantry_relative_yaw(90.0),"perfil"))
+    _add_paired(infantry_360_panel,"Espalda",func(): _infantry_review_look(_infantry_relative_yaw(180.0),"espalda"),
         "Giro 360°",_infantry_review_spin)
-    _add_paired(infantry_360_panel,"3/4 frontal izq.",func(): _infantry_review_look(145.0,"3/4 frontal izq."),
-        "3/4 frontal der.",func(): _infantry_review_look(215.0,"3/4 frontal der."))
+    _add_paired(infantry_360_panel,"3/4 frontal izq.",func(): _infantry_review_look(_infantry_relative_yaw(-40.0),"3/4 frontal izq."),
+        "3/4 frontal der.",func(): _infantry_review_look(_infantry_relative_yaw(40.0),"3/4 frontal der."))
     _add_paired(infantry_360_panel,"Comparar V1",func(): _infantry_review_version(false),
         "Ver última",func(): _infantry_review_version(true))
     _add_paired(infantry_360_panel,"Ingeniero V11",func(): _engineer_v12_compare(false),
@@ -1574,7 +1577,7 @@ func _studio_review_reset_camera() -> void:
     if InfantryV1.supports(_role) and is_instance_valid(model_root):
         # Reset the current quality, not the model, faction or damage.
         _zoom=0.38 if infantry_review_lod==8 else 1.0
-        _infantry_review_look(145.0,"3/4 frontal")
+        _infantry_review_look(_infantry_relative_yaw(-40.0),"3/4 frontal")
         return
     _reset_camera()
 
@@ -1963,6 +1966,27 @@ func _engineer_v17_compare(refined: bool) -> void:
             if refined else
             "Ingeniero V16 · coraza exterior anterior, mismo visor")
 
+
+# The inherited Studio camera is off-axis (5.3,4.2,6.3).
+# A fixed yaw of 145 degrees consequently showed the soldier in profile.
+func _infantry_relative_yaw(offset: float) -> float:
+    if camera==null or model_root==null:
+        return fposmod(180.0+offset,360.0)
+    var eye: Vector3=camera.global_position-model_root.global_position
+    if Vector2(eye.x,eye.z).length_squared()<0.000001:
+        return fposmod(180.0+offset,360.0)
+    return fposmod(rad_to_deg(atan2(eye.x,eye.z))+180.0+offset,360.0)
+
+func _infantry_front_angle() -> float:
+    if camera==null or model_root==null:
+        return -1.0
+    var eye: Vector3=camera.global_position-model_root.global_position
+    var forward: Vector3=-model_root.global_transform.basis.z
+    var e:=Vector2(eye.x,eye.z)
+    var f:=Vector2(forward.x,forward.z)
+    if e.length_squared()<0.000001 or f.length_squared()<0.000001:
+        return -1.0
+    return rad_to_deg(acos(clampf(e.normalized().dot(f.normalized()),-1.0,1.0)))
 
 func _infantry_review_stop_spin() -> void:
     if infantry_360_tween!=null and infantry_360_tween.is_running():

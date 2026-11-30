@@ -492,8 +492,13 @@ func _run() -> void:
             (-reset_camera.transform.basis.z).dot((Vector3(0,1.18,0)-reset_camera.position).normalized())>0.999,
             role+" reset restores full-body camera target")
         await process_frame
-        must(is_equal_approx(fposmod(reset_model.rotation_degrees.y,360.0),145.0),
-            role+" stable three-quarter reset after cancelled tween")
+        must(absf(float(studio.call("_infantry_front_angle"))-40.0)<0.1,
+            role+" stable camera-relative three-quarter reset after cancelled tween")
+        for v_angle in [0.0,40.0,-40.0,90.0,180.0]:
+            var v_yaw: float=float(studio.call("_infantry_relative_yaw",v_angle))
+            studio.call("_infantry_review_look",v_yaw,"relative test")
+            must(absf(float(studio.call("_infantry_front_angle"))-absf(v_angle))<0.1,
+                role+" camera-relative front, profile and rear preset "+str(v_angle))
         studio.call("_infantry_review_lod",8)
         var tactical: Node3D=studio.get("model_root") as Node3D
         studio.call("_studio_review_reset_camera")
