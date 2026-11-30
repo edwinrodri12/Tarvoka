@@ -2,6 +2,7 @@ extends SceneTree
 
 const AI = preload("res://scripts/core/BasicAI.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
 
 func _initialize() -> void:
     var terrain: Array = []
@@ -59,6 +60,42 @@ func _initialize() -> void:
     state = Session.start(blocked_units, sealed)
     var blocked: Dictionary = AI.step(state)
     assert(not blocked["valid"] and blocked["action"] == "none")
+
+    # Under fog an explored route may contain remembered endpoints that
+    # are no longer visible. Do not prefer an illegal endpoint over a
+    # shorter legal advance. A second friendly observer sees the enemy,
+    # but has already acted and cannot take the order itself.
+    for side in [0,1]:
+        var forward: int = 1 if side == 0 else -1
+        var start := Vector2i(1,3) if side == 0 else Vector2i(8,3)
+        var enemy_pos := Vector2i(7,3) if side == 0 else Vector2i(2,3)
+        var observer_pos: Vector2i = enemy_pos+Vector2i(forward,0)
+        var army: Array = [
+            {"id":"M","faction":side,"hp":10,"pos":start,"move_points":5,"attack":1,"defense":0,"cover":0,"vision":1,"acted":false},
+            {"id":"O","faction":side,"hp":10,"pos":observer_pos,"move_points":1,"attack":1,"defense":0,"cover":0,"vision":1,"acted":false},
+            {"id":"T","faction":1-side,"hp":10,"pos":enemy_pos,"move_points":3,"attack":1,"defense":0,"cover":0,"vision":1,"acted":false}
+        ]
+        var observed: Dictionary = Session.start(army,terrain,side,true)
+        observed["units"][1]["acted"] = true
+        observed["units"][1]["moved"] = true
+        var memory: Array[Vector2i] = []
+        for y in range(8):
+            for x in range(10):
+                memory.append(Vector2i(x,y))
+        observed["explored"][str(side)] = memory
+        var hidden_end: Vector2i = enemy_pos-Vector2i(forward,0)
+        var legal_end: Vector2i = start+Vector2i(forward,0)
+        assert(Visibility.is_unit_visible(observed,side,"T"))
+        assert(not Visibility.visible_cells(observed,side).has(hidden_end))
+        assert(Visibility.explored_cells(observed,side).has(hidden_end))
+        assert(not Session.move(observed,"M",hidden_end)["valid"])
+        assert(Session.move(observed,"M",legal_end)["valid"])
+        var before: Dictionary = observed.duplicate(true)
+        var advance: Dictionary = AI.step(observed)
+        assert(advance.get("valid",false) and advance["action"] == "move")
+        assert(advance["unit_id"] == "M" and advance["destination"] == legal_end)
+        assert(advance["state"] == Session.move(observed,"M",legal_end)["state"])
+        assert(observed == before)
 
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
