@@ -115,9 +115,10 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # Moving no longer spends an attack. Set up a guaranteed elimination
     # *this turn* before wasting that opportunity on a nonlethal hit or relay
     # race. Use only observed enemies and terrain known to this faction.
-    var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied, bool(options.get("guarded_finish",false)))
-    if finish_setup.get("valid", false):
-        return finish_setup
+    if not bool(options.get("shallow_tactics",false)):
+        var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied, bool(options.get("guarded_finish",false)))
+        if finish_setup.get("valid", false):
+            return finish_setup
 
     if not best_hit.is_empty():
         var hit: Dictionary = Session.attack(state, best_hit["unit_id"], best_hit["enemy_id"])

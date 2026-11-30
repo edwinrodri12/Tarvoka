@@ -69,7 +69,10 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         for step in range(budget):
             var immutable: Dictionary = state.duplicate(true)
             var started: int = Time.get_ticks_usec()
-            var action: Dictionary = AI.step(state,{"relay_urgency":bool(controls.get("relay_urgency",true)) and side == adapted})
+            var policy: Dictionary = {"relay_urgency":bool(controls.get("relay_urgency",true)) and side == adapted}
+            if controls.has("policy_options"):
+                policy = controls["policy_options"][1 if side == adapted else 0]
+            var action: Dictionary = AI.step(state,policy)
             var duration: int = Time.get_ticks_usec()-started
             cpu_us[side] += duration
             max_step_us[side] = maxi(max_step_us[side],duration)
@@ -78,7 +81,7 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
                 break
             _replay(state,action)
             if action.get("reason","") == "urgent_relay":
-                assert(side == adapted)
+                assert(bool(policy.get("relay_urgency",false)))
                 urgent_relays[side] += 1
             if action["action"] == "produce":
                 purchases[side] += 1

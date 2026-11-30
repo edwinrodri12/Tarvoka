@@ -1,0 +1,49 @@
+name: TARVOKA AI initiative controls
+on:
+  pull_request:
+    paths:
+      - 'tests/test_ai_ladder_initiative_controls.gd'
+      - '.github/workflows/ai-ladder-initiative-controls.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        pair: [cautious_direct, cautious_relay, normal_relay, self_play]
+        fixture: [compact, medium, large]
+    env:
+      TARVOKA_CONTROL_PAIR: ${{ matrix.pair }}
+      TARVOKA_CONTROL_FIXTURE: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Evaluate missing matchups and initiative controls
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ai-initiative
+          git rev-parse HEAD > /tmp/ai-initiative/commit.txt
+          timeout --signal=TERM --kill-after=10s 900s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_ai_ladder_initiative_controls.gd 2>&1 | tee /tmp/ai-initiative/games.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/ai-initiative/games.log; then exit 1; fi
+          grep '^AI_INITIATIVE_CONTROL ' /tmp/ai-initiative/games.log | sed 's/^AI_INITIATIVE_CONTROL //' > /tmp/ai-initiative/games.jsonl
+          expected=8
+          if [ "$TARVOKA_CONTROL_PAIR" = self_play ]; then expected=16; fi
+          test "$(wc -l < /tmp/ai-initiative/games.jsonl)" -eq "$expected"
+          grep -F "PASS initiative controls: $expected legal games" /tmp/ai-initiative/games.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-initiative-${{ matrix.pair }}-${{ matrix.fixture }}
+          path: /tmp/ai-initiative
