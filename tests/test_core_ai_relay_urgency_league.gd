@@ -60,6 +60,7 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
     var purchases := [0,0]
     var spend := [0,0]
     var urgent_relays := [0,0]
+    var opening_deployments := 0
     for phase in range(int(controls.get("phase_limit",40))):
         if int(state["winner"]) != -1:
             break
@@ -69,7 +70,8 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         for step in range(budget):
             var immutable: Dictionary = state.duplicate(true)
             var started: int = Time.get_ticks_usec()
-            var action: Dictionary = AI.step(state,{"relay_urgency":bool(controls.get("relay_urgency",true)) and side == adapted})
+            var action: Dictionary = AI.step(state,{"relay_urgency":bool(controls.get("relay_urgency",true)) and side == adapted,
+                "opening_deploy_first":bool(controls.get("opening_deploy_first",false)) and side == adapted})
             var duration: int = Time.get_ticks_usec()-started
             cpu_us[side] += duration
             max_step_us[side] = maxi(max_step_us[side],duration)
@@ -77,6 +79,10 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
             if not action.get("valid",false):
                 break
             _replay(state,action)
+            if action.get("reason","") == "opening_deploy":
+                assert(bool(controls.get("opening_deploy_first",false)) and side == adapted and side == first and phase == 0)
+                assert(state.has("opening") and action["action"] == "move")
+                opening_deployments += 1
             if action.get("reason","") == "urgent_relay":
                 assert(side == adapted)
                 urgent_relays[side] += 1
@@ -128,7 +134,7 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         "initial_sha256":initial.sha256_text(),"final_sha256":saved.sha256_text(),
         "winner":winner,"outcome":"censored" if winner == -1 else ("adapted_win" if winner == adapted else "baseline_win"),
         "stop":stop,"phases":phases,"actions":actions,"retreats":retreats,
-        "attacks":attacks,"cpu_us":cpu_us,"max_step_us":max_step_us,"purchases":purchases,"spend":spend,"urgent_relays":urgent_relays,"opening_trace":opening_trace}
+        "attacks":attacks,"cpu_us":cpu_us,"max_step_us":max_step_us,"purchases":purchases,"spend":spend,"urgent_relays":urgent_relays,"opening_deployments":opening_deployments,"opening_trace":opening_trace}
 
 func _run() -> void:
     var fixture: String = OS.get_environment("TARVOKA_RELAY_FIXTURE")
