@@ -1,0 +1,60 @@
+name: TARVOKA opening cap evidence audit
+on:
+  pull_request:
+    paths:
+      - 'tools/aggregate_ai_opening_sweep.py'
+      - 'tools/test_aggregate_ai_opening_sweep.py'
+      - '.github/workflows/ai-opening-sweep-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Validate audit contract
+        run: python3 tools/test_aggregate_ai_opening_sweep.py
+      - name: Verify exact source run
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46368304869" > /tmp/source.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          run = json.loads(Path("/tmp/source.json").read_text())
+          assert run["head_sha"] == "d8dd170a26b5b0b6cc76c2288b3ac2c1b55fe810"
+          assert run["name"] == "TARVOKA modern opening cap sweep"
+          ready = run["status"] == "completed"
+          if ready:
+              assert run["conclusion"] == "success", "Source did not pass"
+          else:
+              print("Source pending; only contract tests have run. Rerun after completion.")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write("ready="+str(ready).lower()+"\n")
+          PY
+      - uses: actions/download-artifact@v4
+        if: steps.source.outputs.ready == 'true'
+        with:
+          pattern: ai-opening-sweep-*
+          path: /tmp/cap-source
+          run-id: 46368304869
+          github-token: ${{ github.token }}
+      - name: Audit 240 real matches and rule checksums
+        if: steps.source.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          python3 tools/aggregate_ai_opening_sweep.py /tmp/cap-source --commit d8dd170a26b5b0b6cc76c2288b3ac2c1b55fe810 --output /tmp/cap-report
+          cat /tmp/cap-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.ready == 'true'
+        with:
+          name: opening-cap-audit-report
+          path: /tmp/cap-report
