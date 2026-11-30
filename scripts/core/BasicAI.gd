@@ -568,7 +568,11 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
         for enemy in enemies:
             if not Turns.in_attack_range(enemy, ally):
                 continue
-            var incoming: Dictionary = BattleActions.public_preview_exchange(enemy,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+            # A hostile attacker is assumed armed; its actual stock is private.
+            var threat: Dictionary = enemy.duplicate(true)
+            if threat.has("ammo"):
+                threat["ammo"] = 1
+            var incoming: Dictionary = BattleActions.public_preview_exchange(threat,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
             if incoming.get("valid", false) and incoming.get("defeated", false):
                 threatened = true
                 break
@@ -717,8 +721,11 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
         for enemy in enemies:
             if Domains.domain(enemy) != Domains.GROUND:
                 continue
-            var blockers: Array[Vector2i] = _blocked_for(knowledge, enemy)
-            var approach: Dictionary = _reachable_for(knowledge, enemy)
+            # Assume a visible hostile platform can use its public movement
+            # allowance, not its private remaining fuel. No new action is made.
+            var threat: Dictionary = enemy.duplicate(true)
+            threat.erase("fuel")
+            var approach: Dictionary = _reachable_for(knowledge, threat)
             if approach.has(cell):
                 threatened = true
                 break
