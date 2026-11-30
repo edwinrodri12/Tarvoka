@@ -1230,17 +1230,23 @@ static func _destroyer_cloud() -> ArrayMesh:
     var arrays: Array = source.surface_get_arrays(0)
     var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
     var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+    var colors := PackedColorArray()
     for i in range(vertices.size()):
         var direction: Vector3 = vertices[i].normalized()
         var p: float = 7.0*direction.x+3.0*direction.y
         var q: float = 5.0*direction.z-2.0*direction.y
         var h: float = 6.0*direction.y+3.0*direction.z
-        var radius: float = 1.0+0.12*sin(p)*cos(q)+0.08*cos(h)
-        var gradient: Vector3 = 0.12*cos(p)*cos(q)*Vector3(7,3,0)-0.12*sin(p)*sin(q)*Vector3(0,-2,5)-0.08*sin(h)*Vector3(0,6,3)
+        var lobe: float = 4.0*direction.x-5.0*direction.z+2.0*direction.y
+        var radius: float = 1.0+0.15*sin(p)*cos(q)+0.08*cos(h)+0.06*sin(lobe)
+        var gradient: Vector3 = 0.15*cos(p)*cos(q)*Vector3(7,3,0)-0.15*sin(p)*sin(q)*Vector3(0,-2,5)-0.08*sin(h)*Vector3(0,6,3)+0.06*cos(lobe)*Vector3(4,2,-5)
         var tangent_gradient: Vector3 = gradient-direction*gradient.dot(direction)
         vertices[i] *= radius
         normals[i] = (direction-tangent_gradient/radius).normalized()
+        # Opaque soot shading, bright lobe crowns and dark valleys.
+        var value: float = clampf(0.82+0.14*direction.y+0.11*sin(p)*cos(q)+0.07*sin(lobe),0.52,1.0)
+        colors.append(Color(value,value,value,1.0))
     arrays[Mesh.ARRAY_VERTEX] = vertices
+    arrays[Mesh.ARRAY_COLOR] = colors
     arrays[Mesh.ARRAY_NORMAL] = normals
     arrays[Mesh.ARRAY_TANGENT] = null
     _destroyer_cloud_mesh = ArrayMesh.new()
@@ -1537,6 +1543,10 @@ static func _destroyer_finish(node: Node, detail: bool) -> void:
                 family = "smoke"
                 mat.metallic = 0.0
                 mat.roughness = 1.0
+                if part.get_meta("destroyer_organic_plume_v135",false):
+                    mat.vertex_color_use_as_albedo = true
+                    mat.vertex_color_is_srgb = true
+                    mat.metallic_specular = 0.12
             elif label.begins_with("Marca_") or label.begins_with("MarcaCostado") or label.begins_with("Quemadura"):
                 family = "scar"
                 mat.metallic = 0.0
@@ -2091,7 +2101,7 @@ static func _destroyer(root: Node3D, art_level: int = 10) -> void:
         deck_stations.append([station[0],station[1]*0.86,0.738,0.802])
     # Mid-value non-slip deck separates the light superstructure and dark trim.
     _destroyer_shell(root,"Cubierta",deck_stations,Color("#657481"))
-    root.set_meta("destroyer_art_revision","1.34")
+    root.set_meta("destroyer_art_revision","1.35")
     _destroyer_bridge(root,art_level)
     _destroyer_navigation(root,art_level)
     _destroyer_deck_equipment(root,art_level)
@@ -2139,8 +2149,15 @@ static func _destroyer_damage_setup(root: Node3D, art_level: int) -> void:
             Color("#303840").lerp(Color("#737A7E"),step/5.0))
         if art_level>=13:
             smoke.mesh = _destroyer_cloud()
+            # A connected plume with staggered lobes instead of a vertical
+            # stack of equally spaced balls. All dimensions are art units.
+            smoke.position = [Vector3(0.22,1.30,0.53),Vector3(0.29,1.49,0.57),
+                Vector3(0.39,1.68,0.63),Vector3(0.48,1.88,0.67),Vector3(0.63,2.04,0.73)][i]
+            smoke.scale = [Vector3(0.29,0.39,0.31),Vector3(0.36,0.38,0.35),
+                Vector3(0.44,0.42,0.40),Vector3(0.51,0.43,0.48),Vector3(0.60,0.48,0.53)][i]
             smoke.rotation_degrees = Vector3(11.0*step,53.0*step,-9.0+17.0*step)
             smoke.set_meta("destroyer_irregular_cloud",true)
+            smoke.set_meta("destroyer_organic_plume_v135",true)
         smoke.set_meta("destroyer_fx_rest",smoke.transform)
         smoke.hide()
     # All flames share the aft deck contact plane. No floating fire.
@@ -2266,10 +2283,18 @@ static func animate_destroyer_damage(root: Node3D, phase: float) -> bool:
             var amplitude: float = 0.65 if stage==2 else 1.0
             item.position += Vector3(0.032*wave,0.045*wave,0.024*cos(phase*TAU+i))*amplitude
             item.scale *= 1.0+0.085*wave*amplitude
+            if item.get_meta("destroyer_organic_plume_v135",false):
+                var ripple: float = sin(phase*TAU*2.0+i*1.17)
+                item.position += Vector3(0.012*i*wave,0.012*ripple,0.009*i*ripple)*amplitude
+                item.scale *= Vector3(1.0+0.035*ripple,1.0-0.025*ripple,1.0+0.028*ripple)
+                item.rotate_y(0.09*ripple*amplitude)
         elif label.begins_with("Fuego"):
-            var stretch: float = 1.0+0.18*wave
+            var flicker: float = wave
+            if item.has_meta("destroyer_tapered_flame"):
+                flicker = 0.70*wave+0.30*sin(phase*TAU*3.0+i*1.91)
+            var stretch: float = 1.0+0.18*flicker
             # Keep the lower end at its authored contact plane while flickering.
-            item.scale *= Vector3(1.0-0.06*wave,stretch,1.0-0.06*wave)
+            item.scale *= Vector3(1.0-0.06*flicker,stretch,1.0-0.06*flicker)
             item.position.y += rest.basis.get_scale().y*0.5*(stretch-1.0)
     return true
 
