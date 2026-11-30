@@ -96,7 +96,9 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         for enemy in enemies:
             if not Turns.in_attack_range(ally, enemy):
                 continue
-            var impact: Dictionary = Roles.resolve(ally, enemy)
+            # Match the actual strike, including cover and terrain. A one-use
+            # platform cannot afford to rank targets using bare base stats.
+            var impact: Dictionary = BattleActions.public_preview_exchange(ally,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
             if not impact.get("valid", false):
                 continue
             var score: int = int(impact["damage"]) * 10 + int(enemy.get("attack", 0))
