@@ -176,7 +176,7 @@ jobs:
             exit 1
           fi
           grep -F 'PASS A01 V11 AERODYNAMIC BODY:' /tmp/a01-v11-airframe.log
-          test "$(find build/qa/a01-v11 -maxdepth 1 -name 'a01-v11-*.png' | wc -l)" -eq 9
+          test "$(find build/qa/a01-v11 -maxdepth 1 -name 'a01-v11-*.png' | wc -l)" -eq 11
 
       - name: V12 watertight left and right wing root fairings and eight Godot angles incl. two root closeups
         shell: bash
