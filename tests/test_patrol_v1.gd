@@ -67,26 +67,115 @@ func check_live_battle() -> void:
 
 func _run() -> void:
     check_live_battle()
+    var workload: Array = []
+    var workload_lod6: Array = []
+    var shared_enamel: Texture2D
+    var shared_surfaces: Dictionary={}
     for faction in range(-1,8):
         var low_meshes: int = 0
         var low_triangles: int = 0
-        for lod in [8,13]:
+        for lod in [6,8,13]:
             var model: Node3D = Art.build("patrol",faction,true,lod)
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.6","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.10","Correct revision")
             for path in ["CascoNaval","CubiertaPatrulla","CabinaPatrulla/CarcasaCabina","CabinaPatrulla/FaccionTechoCabina"]:
                 var part: MeshInstance3D = model.get_node_or_null(path) as MeshInstance3D
                 check(part != null and closed(part.mesh),"Closed "+path)
             var roof: MeshInstance3D = model.get_node("CabinaPatrulla/FaccionTechoCabina") as MeshInstance3D
             if faction >= 0:
                 check((roof.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.faction_paint_color(faction)),"Faction")
+            else:
+                check((roof.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Color("#4F626A")),"Neutral naval identity")
+            check(roof.get_meta("patrol_cabin_roof_v17",false)==(lod>=13),"Sculpted roof inspection tier")
+            check(roof.mesh.get_faces().size()==(140 if lod>=13 else 92)*3,"Roof triangle budget")
+            var enamel: StandardMaterial3D = roof.material_override as StandardMaterial3D
+            check(roof.get_meta("patrol_ornament_v18",false)==(lod>=13),"Ornament only in inspection tier")
+            if lod>=13:
+                check(enamel.albedo_texture!=null and enamel.uv1_triplanar and not enamel.texture_repeat and is_equal_approx(enamel.roughness,0.72),"Opaque ornamental material")
+                if shared_enamel==null and enamel.albedo_texture!=null:
+                    shared_enamel=enamel.albedo_texture
+                    var sheet: Image=shared_enamel.get_image()
+                    check(sheet!=null and sheet.get_size()==Vector2i(128,128) and sheet.has_mipmaps(),"One mipmapped enamel atlas")
+                    if sheet!=null and sheet.get_size()==Vector2i(128,128):
+                        check(absf(sheet.get_pixel(64,64).r-0.96)<0.005,"Light center")
+                        check(absf(sheet.get_pixel(115,64).r-0.75)<0.005,"Dark decorative frame")
+                        check(absf(sheet.get_pixel(105,105).r-0.68)<0.005,"Ornamental corner")
+                        var opaque: bool=true
+                        for py in range(128):
+                            for px in range(128):
+                                if sheet.get_pixel(px,py).a<0.999:
+                                    opaque=false
+                        check(opaque,"All decorative pixels opaque")
+                else:
+                    check(shared_enamel==enamel.albedo_texture,"Same texture across factions")
+                check((roof.get_aabb().size*enamel.uv1_scale).is_equal_approx(Vector3.ONE*0.94),"Ornament fits roof")
+                for side in [-1,1]:
+                    var accent: MeshInstance3D=model.get_node("CabinaPatrulla/FaccionPanelCabina_%d"%side) as MeshInstance3D
+                    check(accent.get_meta("patrol_ornament_v18",false) and (accent.material_override as StandardMaterial3D).albedo_texture==shared_enamel,"Same decorative texture on cabin accents")
+            else:
+                check(enamel.albedo_texture==null,"LOD6/8 paint unchanged")
+            var cabin: MeshInstance3D = model.get_node("CabinaPatrulla/CarcasaCabina") as MeshInstance3D
+            check((roof.transform*roof.get_aabb()).intersects(cabin.transform*cabin.get_aabb()),"Roof overlaps cabin volume")
+            var plinth: MeshInstance3D = model.get_node("CabinaPatrulla/ZocaloCabina") as MeshInstance3D
+            check(plinth.get_meta("patrol_cabin_plinth_v17",false)==(lod>=13),"Cabin plinth tier")
+            if lod>=13:
+                check((plinth.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Color("#414F5A")),"Dark cabin plinth")
+            var optical_texture: Texture2D
+            var pane_count: int = 0
+            for candidate in model.get_node("CabinaPatrulla").get_children():
+                if not candidate is MeshInstance3D or not str(candidate.name).begins_with("Cristal"):
+                    continue
+                var pane: MeshInstance3D = candidate as MeshInstance3D
+                var optical: StandardMaterial3D = pane.material_override as StandardMaterial3D
+                pane_count += 1
+                check(pane.get_meta("patrol_optical_finish_v17",false)==(lod>=13),"Optical finish tier")
+                if lod>=13:
+                    check(optical.albedo_texture!=null and optical.uv1_triplanar and is_equal_approx(optical.roughness,0.20),"Inspection glazing surface")
+                    if optical_texture==null:
+                        optical_texture=optical.albedo_texture
+                    else:
+                        check(optical_texture==optical.albedo_texture,"Shared glazing resource")
+                    var pane_bounds: AABB = pane.get_aabb()
+                    check((pane_bounds.size*optical.uv1_scale).is_equal_approx(Vector3.ONE*0.94),"Glazing texture fits each pane")
+                else:
+                    check(optical.albedo_texture==null and is_equal_approx(optical.roughness,0.27),"Original tactical glazing")
+            check(pane_count==6,"All six cabin panes inspected")
             check(model.has_node("BarandaPatrulla_1") == (lod >= 13),"LOD")
             var hull: Node3D = model.get_node("CascoNaval") as Node3D
             var rest: Transform3D = hull.transform
             var bounds: AABB = (hull as MeshInstance3D).mesh.get_aabb()
             check(bounds.position.z < -1.70 and bounds.end.z > 1.19,"Longer bow and unchanged stern")
+            for surface_name in ["CascoNaval","CubiertaPatrulla"]:
+                var surface: MeshInstance3D=model.get_node(surface_name) as MeshInstance3D
+                var surface_mat: StandardMaterial3D=surface.material_override as StandardMaterial3D
+                check(surface.get_meta("patrol_surface_v110",false)==(lod>=13),"Inspection-only decorative surface")
+                if lod>=13:
+                    check(surface_mat.albedo_texture!=null and surface_mat.uv1_triplanar and not surface_mat.texture_repeat,"Opaque fitted surface")
+                    check((surface.get_aabb().size*surface_mat.uv1_scale).is_equal_approx(Vector3.ONE*0.94),"Surface fits native bounds")
+                    check(is_equal_approx(surface_mat.roughness,0.79 if surface_name=="CubiertaPatrulla" else 0.70),"Surface roughness")
+                    if not shared_surfaces.has(surface_name) and surface_mat.albedo_texture!=null:
+                        shared_surfaces[surface_name]=surface_mat.albedo_texture
+                        var pigment: Image=surface_mat.albedo_texture.get_image()
+                        check(pigment!=null and pigment.get_size()==Vector2i(128,128) and pigment.has_mipmaps(),"Mipmapped pigment")
+                        if pigment!=null and pigment.get_size()==Vector2i(128,128):
+                            var opaque: bool=true
+                            var low: float=1.0
+                            var high: float=0.0
+                            for py in range(128):
+                                for px in range(128):
+                                    var pixel: Color=pigment.get_pixel(px,py)
+                                    opaque=opaque and pixel.a>0.999 and is_equal_approx(pixel.r,pixel.g) and is_equal_approx(pixel.g,pixel.b)
+                                    low=minf(low,pixel.r)
+                                    high=maxf(high,pixel.r)
+                            check(opaque and high-low>0.15,"Neutral opaque decorative contrast")
+                    else:
+                        check(shared_surfaces.get(surface_name)==surface_mat.albedo_texture,"Shared pigment across factions")
+                else:
+                    check(surface_mat.albedo_texture==null,"Tactical surface unchanged")
+            if lod>=13:
+                check(shared_surfaces.get("CascoNaval")!=shared_surfaces.get("CubiertaPatrulla"),"Independent hull/deck pigments")
             check(model.has_node("BordePatrulla_1_0") == (lod >= 13),"Deck relief LOD")
             check(model.has_node("RefuerzoCasco_1_0") == (lod >= 13),"Hull trim LOD")
             var cabin_panel: MeshInstance3D = model.get_node_or_null("CabinaPatrulla/FaccionPanelCabina_1") as MeshInstance3D
@@ -97,7 +186,11 @@ func _run() -> void:
             var triangles: int = 0
             for piece in model.find_children("*","MeshInstance3D",true,false):
                 triangles += int(float((piece as MeshInstance3D).mesh.get_faces().size())/3.0)
-            if lod == 8:
+            if lod == 6:
+                low_meshes = meshes
+                low_triangles = triangles
+            elif lod == 8:
+                check(low_meshes <= meshes and low_triangles < triangles,"Reduced geometry in LOD6")
                 low_meshes = meshes
                 low_triangles = triangles
             else:
@@ -110,8 +203,40 @@ func _run() -> void:
             check(model.has_node("RotorPatrulla_1/CentroRotor"),"Visible underbody rotor")
             check(model.has_node("UnionRotor_1"),"Rotor shaft joins stern")
             check(model.has_node("MastilPatrulla/AntenaVisual_1") == (lod >= 13),"Mast detail LOD")
-            var tongue: MeshInstance3D = model.get_node("DanoPatrulla/Fuego/FuegoLengua_0") as MeshInstance3D
-            check((tongue.mesh as CylinderMesh).top_radius < (tongue.mesh as CylinderMesh).bottom_radius,"Tapered flame, not sphere")
+            var fx: Node3D = model.get_node("DanoPatrulla") as Node3D
+            var cloud_bounds: Array[AABB] = []
+            for group_name in ["Humo","HumoSuperior"]:
+                var group: Node3D = fx.get_node(group_name) as Node3D
+                check(group.get_child_count()==(3 if lod>=13 else 2),"Smoke mesh inventory")
+                var merged := AABB()
+                var previous := AABB()
+                for j in range(group.get_child_count()):
+                    var cloud: MeshInstance3D=group.get_child(j) as MeshInstance3D
+                    var bounds_cloud: AABB=group.transform*cloud.transform*cloud.get_aabb()
+                    var cloud_mat: StandardMaterial3D=cloud.material_override as StandardMaterial3D
+                    check(cloud.get_meta("patrol_smoke_finish_v19",false) and is_equal_approx(cloud_mat.roughness,1.0),"Matte smoke V1.9")
+                    if j==0:
+                        merged=bounds_cloud
+                    else:
+                        check(previous.intersects(bounds_cloud),"Connected smoke lobes")
+                        merged=merged.merge(bounds_cloud)
+                    previous=bounds_cloud
+                cloud_bounds.append(merged)
+            check(cloud_bounds[0].intersects(cloud_bounds[1]),"Lower and upper smoke groups overlap")
+            for group_name in ["Fuego","FuegoSecundario"]:
+                var group: Node3D=fx.get_node(group_name) as Node3D
+                check(group.get_child_count()==(3 if lod>=13 else 2),"Flame mesh inventory")
+                for candidate in group.get_children():
+                    var tongue: MeshInstance3D=candidate as MeshInstance3D
+                    var flame_mat: StandardMaterial3D=tongue.material_override as StandardMaterial3D
+                    check(flame_mat.emission_enabled and is_equal_approx(flame_mat.emission_energy_multiplier,0.42),"Restrained flame glow")
+                    if lod>=13:
+                        check(tongue.mesh is ArrayMesh and tongue.get_meta("patrol_flame_sculpt_v19",false),"Sculpted inspection flame")
+                        check(tongue.mesh.get_faces().size()==int(tongue.get_meta("patrol_flame_source_faces",0)),"Unchanged flame triangle inventory")
+                        check(is_equal_approx(tongue.get_aabb().size.y,float(tongue.get_meta("patrol_flame_source_height",0.0))),"Flame retains original height")
+                    else:
+                        var tapered: CylinderMesh=tongue.mesh as CylinderMesh
+                        check(tapered!=null and tapered.top_radius<tapered.bottom_radius,"Tactical tapered flame")
             for part in model.find_children("*","MeshInstance3D",true,false):
                 var mat: StandardMaterial3D = (part as MeshInstance3D).material_override as StandardMaterial3D
                 check(mat != null and mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque material")
@@ -120,6 +245,26 @@ func _run() -> void:
                 check(Art.set_patrol_damage(model,stage,0.7),"Damage")
                 check(model.position == origin,"Tactical origin unchanged")
                 check(int(model.get_meta("patrol_damage",-1)) == stage,"Damage state")
+                var visible_meshes: int = 0
+                var visible_triangles: int = 0
+                for piece in model.find_children("*","MeshInstance3D",true,false):
+                    var visible_part: MeshInstance3D = piece as MeshInstance3D
+                    var active: bool = true
+                    var ancestor: Node = visible_part
+                    while ancestor!=null:
+                        if ancestor is Node3D and not (ancestor as Node3D).visible:
+                            active=false
+                            break
+                        ancestor=ancestor.get_parent()
+                    if active:
+                        visible_meshes += 1
+                        visible_triangles += int(float(visible_part.mesh.get_faces().size())/3.0)
+                check(visible_meshes>0 and visible_meshes<=meshes and visible_triangles>0 and visible_triangles<=triangles,"Sane patrol workload")
+                var row: Dictionary = {"faction":faction,"lod":lod,"damage":stage,"allocated_meshes":meshes,"visible_meshes":visible_meshes,"visible_triangles":visible_triangles}
+                if lod == 6:
+                    workload_lod6.append(row)
+                else:
+                    workload.append(row)
                 if stage in [2,3]:
                     check(absf(hatch.rotation_degrees.z)>10,"Physical hatch damage")
                     var smoke: Node3D = model.get_node("DanoPatrulla/Humo") as Node3D
@@ -214,7 +359,59 @@ func _run() -> void:
         check(img != null and not img.is_empty(),"Real image")
         if img != null and not img.is_empty():
             check(img.save_png(output+"/patrol_%d.png" % i)==OK,"Saved image")
+    # Matched inspection/tactical macro pair, without changing historical views.
     Art.set_patrol_damage(model,0)
+    camera.size=1.08
+    camera.position=Vector3(1.3,3.6,-1.2)
+    camera.look_at(Vector3(0,1.06,0),Vector3.UP)
+    var tactical: Node3D=Art.build("patrol",0,true,8)
+    check(tactical!=null,"Tactical macro factory")
+    if tactical!=null:
+        view.add_child(tactical)
+        tactical.hide()
+        for macro_lod in [13,8]:
+            model.visible=macro_lod==13
+            tactical.visible=macro_lod==8
+            await process_frame
+            await process_frame
+            await process_frame
+            var macro: Image=view.get_texture().get_image()
+            check(macro!=null and not macro.is_empty(),"Ornamental macro")
+            if macro!=null and not macro.is_empty():
+                check(macro.save_png(output+"/patrol_v18_roof_lod%d.png"%macro_lod)==OK,"Saved ornament macro")
+        tactical.queue_free()
+        model.show()
+    # Fixed-camera damage comparison: no changes to historical 22 views.
+    camera.size=1.7
+    camera.position=Vector3(2.6,2.0,3.4)
+    camera.look_at(Vector3(0,1.0,0.45),Vector3.UP)
+    for macro_stage in [0,2,3]:
+        Art.set_patrol_damage(model,macro_stage)
+        await process_frame
+        await process_frame
+        await process_frame
+        var damage_macro: Image=view.get_texture().get_image()
+        check(damage_macro!=null and not damage_macro.is_empty(),"Damage macro")
+        if damage_macro!=null and not damage_macro.is_empty():
+            check(damage_macro.save_png(output+"/patrol_v19_damage_D%d.png"%macro_stage)==OK,"Saved damage macro")
+    Art.set_patrol_damage(model,0)
+    # Fixed D0 closeups of the revised hull/deck; preserve all 25 prior views.
+    camera.size=1.9
+    for surface_view in ["port","starboard","deck"]:
+        if surface_view=="deck":
+            camera.position=Vector3(0.1,4.2,0.1)
+            camera.look_at(Vector3(0,0.42,0),Vector3.BACK)
+            camera.size=2.3
+        else:
+            camera.position=Vector3(-4.2 if surface_view=="port" else 4.2,1.3,0.3)
+            camera.look_at(Vector3(0,0.38,0),Vector3.UP)
+        await process_frame
+        await process_frame
+        await process_frame
+        var surface_macro: Image=view.get_texture().get_image()
+        check(surface_macro!=null and not surface_macro.is_empty(),"Surface macro")
+        if surface_macro!=null and not surface_macro.is_empty():
+            check(surface_macro.save_png(output+"/patrol_v110_"+surface_view+".png")==OK,"Saved surface macro")
     camera.size = 2.8
     camera.position = Vector3(4,3,-5)
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
@@ -255,8 +452,43 @@ func _run() -> void:
                 elif i == 3:
                     check(changed<10,"Complete submersion")
     view.queue_free()
+    check(workload.size()==90,"Complete patrol workload states")
+    var workload_file: FileAccess = FileAccess.open(output+"/workload.json",FileAccess.WRITE)
+    check(workload_file!=null,"Workload evidence file")
+    if workload_file!=null:
+        workload_file.store_string(JSON.stringify(workload))
+        workload_file.close()
+    check(workload_lod6.size()==45,"Complete patrol LOD6 workload states")
+    var lod6_file: FileAccess = FileAccess.open(output+"/workload_lod6.json",FileAccess.WRITE)
+    check(lod6_file!=null,"LOD6 workload evidence file")
+    if lod6_file!=null:
+        lod6_file.store_string(JSON.stringify(workload_lod6))
+        lod6_file.close()
+    var evidence: Dictionary = {}
+    for i in range(16):
+        var filename: String = "patrol_%d.png" % i
+        evidence[filename]=FileAccess.get_sha256(output+"/"+filename)
+    for i in range(4):
+        var filename: String = "patrol_sink_%d.png" % i
+        evidence[filename]=FileAccess.get_sha256(output+"/"+filename)
+    for macro_lod in [13,8]:
+        var macro_filename: String = "patrol_v18_roof_lod%d.png"%macro_lod
+        evidence[macro_filename]=FileAccess.get_sha256(output+"/"+macro_filename)
+    for macro_stage in [0,2,3]:
+        var damage_filename: String="patrol_v19_damage_D%d.png"%macro_stage
+        evidence[damage_filename]=FileAccess.get_sha256(output+"/"+damage_filename)
+    for surface_view in ["port","starboard","deck"]:
+        var surface_filename: String="patrol_v110_"+surface_view+".png"
+        evidence[surface_filename]=FileAccess.get_sha256(output+"/"+surface_filename)
+    for digest in evidence.values():
+        check(str(digest).length()==64,"Capture SHA-256")
+    var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
+    check(evidence_file!=null,"Capture manifest")
+    if evidence_file!=null:
+        evidence_file.store_string(JSON.stringify(evidence))
+        evidence_file.close()
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.6: 18 variants, 20 PNGs")
+        print("PASS M01 PATROL V1.10: 27 variants, 28 PNGs")
         quit(0)

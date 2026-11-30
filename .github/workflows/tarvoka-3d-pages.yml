@@ -695,6 +695,9 @@ jobs:
           cmp scripts/ui/InfantryEngineerOuterArmorV17.gd hq-android-v15/scripts/ui/InfantryEngineerOuterArmorV17.gd
           git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-studio-source-sha
           sha256sum scripts/ui/InfantryEngineerOuterArmorV17.gd > /tmp/tarvoka-engineer-source.sha256
+          # Preserve the exact candidate auditor outside the legacy export tree.
+          test -s hq-android-v15/tools/audit_destroyer_evidence.py
+          cp hq-android-v15/tools/audit_destroyer_evidence.py /tmp/tarvoka_audit_destroyer_evidence.py
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -2772,6 +2775,14 @@ jobs:
           path: build/qa/destroyer-shared-studio/*.png
           if-no-files-found: warn
 
+      - name: Save patrol from the original native shared Studio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-v110-shared-studio
+          path: build/qa/patrol-shared-studio/*.png
+          if-no-files-found: warn
+
       - name: Downloadable shared TARVOKA Web Studio preview for camp review
         if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123') || (github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123') || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124')
         uses: actions/upload-artifact@v4
@@ -2822,6 +2833,7 @@ jobs:
               'Estudio · G05 V17 incluido · ' + html.escape(commit[:12])
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
+              + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -2830,7 +2842,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -2971,6 +2983,7 @@ jobs:
               fs.writeFileSync('build/qa/a02-browser/report.json',JSON.stringify(reports,null,2));
               fs.mkdirSync('build/qa/destroyer-browser',{recursive:true});
               const navalReports=[];
+              const damageReports=[];
               for(const [width,height] of [[1280,720],[844,390]]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
                 const errors=[];
@@ -2981,7 +2994,8 @@ jobs:
                 const info=await page.evaluate(()=>window.__tarvokaDestroyerEntry);
                 if(info.role!=='destroyer'||info.revision!=='1.36'||info.lod!==13||info.stage!==0||
                     info.factions!==9||info.damage_states!==5||!info.controls_visible||!info.water_visible||
-                    !info.naval_controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden)
+                    !info.naval_controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden||
+                    info.visible_smoke!==0||info.visible_fire!==0||info.translucent_smoke!==5||info.unexpected_alpha!==0)
                   throw Error('Incorrect native destroyer entry: '+JSON.stringify(info));
                 const menu=page.locator('#tarvoka-a02-compact-nav');
                 const summary=menu.locator('summary');
@@ -3007,14 +3021,90 @@ jobs:
                 const png=PNG.sync.read(await page.screenshot({path:'build/qa/destroyer-browser/destroyer-'+width+'.png'}));
                 if(png.width!==width||png.height!==height)throw Error('Wrong destroyer screenshot size');
                 if(errors.length)throw Error(errors.join('\n'));
-                navalReports.push({width,height,info,errors,compact_navigation:true,menu_bounds:bounds});
+                navalReports.push({width,height,info,errors:[...errors],compact_navigation:true,menu_bounds:bounds});
+                // Load a real critical-damage instance in each supported viewport.
+                await page.goto('http://127.0.0.1:8124/?unidad=destroyer&dano=3',{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaDestroyerEntry?.stage===3,null,{timeout:180000});
+                const damage=await page.evaluate(()=>window.__tarvokaDestroyerEntry);
+                if(damage.role!=='destroyer'||damage.revision!=='1.36'||damage.lod!==13||damage.stage!==3||
+                    damage.visible_smoke!==5||damage.visible_fire!==4||damage.translucent_smoke!==5||
+                    damage.unexpected_alpha!==0||!damage.controls_visible||!damage.water_visible||
+                    !damage.naval_controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
+                  throw Error('Incorrect native critical damage state: '+JSON.stringify(damage));
+                await page.waitForTimeout(1200);
+                const damagePng=PNG.sync.read(await page.screenshot({path:'build/qa/destroyer-browser/destroyer-'+width+'-D3.png'}));
+                if(damagePng.width!==width||damagePng.height!==height)throw Error('Wrong critical damage screenshot size');
+                if(errors.length)throw Error(errors.join('\n'));
+                damageReports.push({width,height,info:damage,errors:[...errors]});
                 await page.close();
               }
               fs.writeFileSync('build/qa/destroyer-browser/report.json',JSON.stringify(navalReports,null,2));
+              fs.writeFileSync('build/qa/destroyer-browser/damage-report.json',JSON.stringify(damageReports,null,2));
+              fs.mkdirSync('build/qa/patrol-browser',{recursive:true});
+              const patrolReports=[];
+              const patrolDamageReports=[];
+              for(const [width,height] of [[1280,720],[844,390]]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
+                await page.goto('http://127.0.0.1:8124/?unidad=patrol',{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaPatrolEntry!==undefined,null,{timeout:180000});
+                const info=await page.evaluate(()=>window.__tarvokaPatrolEntry);
+                if(info.role!=='patrol'||info.revision!=='1.10'||info.lod!==13||info.stage!==0||
+                    info.factions!==9||info.damage_states!==5||!info.controls_visible||!info.water_visible||
+                    !info.controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden||
+                    info.visible_smoke!==0||info.visible_fire!==0||info.unexpected_alpha!==0)
+                  throw Error('Incorrect native patrol entry: '+JSON.stringify(info));
+                const menu=page.locator('#tarvoka-a02-compact-nav');
+                const summary=menu.locator('summary');
+                if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
+                  throw Error('Patrol compact menu missing');
+                await summary.click();
+                if(!(await menu.locator('#tarvoka-engineer-build a[href="?unidad=patrol"]').isVisible()))
+                  throw Error('Patrol accessible navigation link missing');
+                await summary.click();
+                await page.waitForTimeout(1200);
+                const png=PNG.sync.read(await page.screenshot({path:'build/qa/patrol-browser/patrol-'+width+'.png'}));
+                if(png.width!==width||png.height!==height)throw Error('Wrong patrol screenshot size');
+                if(errors.length)throw Error(errors.join('\n'));
+                patrolReports.push({width,height,info,errors:[...errors]});
+                await page.goto('http://127.0.0.1:8124/?unidad=patrol&dano=3',{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaPatrolEntry?.stage===3,null,{timeout:180000});
+                const damage=await page.evaluate(()=>window.__tarvokaPatrolEntry);
+                if(damage.role!=='patrol'||damage.revision!=='1.10'||damage.lod!==13||damage.stage!==3||
+                    damage.visible_smoke!==6||damage.visible_fire!==6||damage.unexpected_alpha!==0||
+                    damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
+                    !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
+                  throw Error('Incorrect native patrol damage: '+JSON.stringify(damage));
+                await page.waitForTimeout(1200);
+                const damagePng=PNG.sync.read(await page.screenshot({path:'build/qa/patrol-browser/patrol-'+width+'-D3.png'}));
+                if(damagePng.width!==width||damagePng.height!==height)throw Error('Wrong patrol damage screenshot size');
+                if(errors.length)throw Error(errors.join('\n'));
+                patrolDamageReports.push({width,height,info:damage,errors:[...errors]});
+                await page.close();
+              }
+              fs.writeFileSync('build/qa/patrol-browser/report.json',JSON.stringify(patrolReports,null,2));
+              fs.writeFileSync('build/qa/patrol-browser/damage-report.json',JSON.stringify(patrolDamageReports,null,2));
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node /tmp/a02-browser.cjs
+          python3 - <<'PY'
+          import json, zipfile
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, '/tmp')
+          from tarvoka_audit_destroyer_evidence import browser
+          root = Path('build/qa/destroyer-browser')
+          archive = Path('/tmp/destroyer-browser-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(root.iterdir()):
+                  if path.is_file():
+                      z.write(path,path.name)
+          revision=json.loads((root/'report.json').read_text())[0]['info']['revision'].replace('.','')
+          print('PASS WEBGL D0/D3 EVIDENCE:',json.dumps(browser(archive,revision,require_damage=True)))
+          PY
       - name: Archive A02 shared native selector and controls evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -3040,6 +3130,15 @@ jobs:
         with:
           name: tarvoka-destroyer-v136-webgl
           path: build/qa/destroyer-browser/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Archive M01 native WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-v110-webgl
+          path: build/qa/patrol-browser/
           if-no-files-found: warn
           retention-days: 14
 
@@ -3096,6 +3195,7 @@ jobs:
                   assert manifest['destroyer'] == 'V1.36', 'Missing destroyer version'
                   assert re.fullmatch('[a-f0-9]{64}', manifest['destroyer_source_sha256'])
                   assert 'href="?unidad=destroyer"' in page, 'Missing public destroyer entry link'
+                  assert 'href="?unidad=patrol"' in page, 'Missing public patrol entry link'
                   assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
