@@ -67,6 +67,7 @@ func check_live_battle() -> void:
 
 func _run() -> void:
     check_live_battle()
+    var workload: Array = []
     for faction in range(-1,8):
         var low_meshes: int = 0
         var low_triangles: int = 0
@@ -75,13 +76,43 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.6","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.7","Correct revision")
             for path in ["CascoNaval","CubiertaPatrulla","CabinaPatrulla/CarcasaCabina","CabinaPatrulla/FaccionTechoCabina"]:
                 var part: MeshInstance3D = model.get_node_or_null(path) as MeshInstance3D
                 check(part != null and closed(part.mesh),"Closed "+path)
             var roof: MeshInstance3D = model.get_node("CabinaPatrulla/FaccionTechoCabina") as MeshInstance3D
             if faction >= 0:
                 check((roof.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.faction_paint_color(faction)),"Faction")
+            else:
+                check((roof.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Color("#4F626A")),"Neutral naval identity")
+            check(roof.get_meta("patrol_cabin_roof_v17",false)==(lod>=13),"Sculpted roof inspection tier")
+            check(roof.mesh.get_faces().size()==(140 if lod>=13 else 92)*3,"Roof triangle budget")
+            var cabin: MeshInstance3D = model.get_node("CabinaPatrulla/CarcasaCabina") as MeshInstance3D
+            check((roof.transform*roof.get_aabb()).intersects(cabin.transform*cabin.get_aabb()),"Roof overlaps cabin volume")
+            var plinth: MeshInstance3D = model.get_node("CabinaPatrulla/ZocaloCabina") as MeshInstance3D
+            check(plinth.get_meta("patrol_cabin_plinth_v17",false)==(lod>=13),"Cabin plinth tier")
+            if lod>=13:
+                check((plinth.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Color("#414F5A")),"Dark cabin plinth")
+            var optical_texture: Texture2D
+            var pane_count: int = 0
+            for candidate in model.get_node("CabinaPatrulla").get_children():
+                if not candidate is MeshInstance3D or not str(candidate.name).begins_with("Cristal"):
+                    continue
+                var pane: MeshInstance3D = candidate as MeshInstance3D
+                var optical: StandardMaterial3D = pane.material_override as StandardMaterial3D
+                pane_count += 1
+                check(pane.get_meta("patrol_optical_finish_v17",false)==(lod>=13),"Optical finish tier")
+                if lod>=13:
+                    check(optical.albedo_texture!=null and optical.uv1_triplanar and is_equal_approx(optical.roughness,0.20),"Inspection glazing surface")
+                    if optical_texture==null:
+                        optical_texture=optical.albedo_texture
+                    else:
+                        check(optical_texture==optical.albedo_texture,"Shared glazing resource")
+                    var pane_bounds: AABB = pane.get_aabb()
+                    check((pane_bounds.size*optical.uv1_scale).is_equal_approx(Vector3.ONE*0.94),"Glazing texture fits each pane")
+                else:
+                    check(optical.albedo_texture==null and is_equal_approx(optical.roughness,0.27),"Original tactical glazing")
+            check(pane_count==6,"All six cabin panes inspected")
             check(model.has_node("BarandaPatrulla_1") == (lod >= 13),"LOD")
             var hull: Node3D = model.get_node("CascoNaval") as Node3D
             var rest: Transform3D = hull.transform
@@ -120,6 +151,22 @@ func _run() -> void:
                 check(Art.set_patrol_damage(model,stage,0.7),"Damage")
                 check(model.position == origin,"Tactical origin unchanged")
                 check(int(model.get_meta("patrol_damage",-1)) == stage,"Damage state")
+                var visible_meshes: int = 0
+                var visible_triangles: int = 0
+                for piece in model.find_children("*","MeshInstance3D",true,false):
+                    var visible_part: MeshInstance3D = piece as MeshInstance3D
+                    var active: bool = true
+                    var ancestor: Node = visible_part
+                    while ancestor!=null:
+                        if ancestor is Node3D and not (ancestor as Node3D).visible:
+                            active=false
+                            break
+                        ancestor=ancestor.get_parent()
+                    if active:
+                        visible_meshes += 1
+                        visible_triangles += int(float(visible_part.mesh.get_faces().size())/3.0)
+                check(visible_meshes>0 and visible_meshes<=meshes and visible_triangles>0 and visible_triangles<=triangles,"Sane patrol workload")
+                workload.append({"faction":faction,"lod":lod,"damage":stage,"allocated_meshes":meshes,"visible_meshes":visible_meshes,"visible_triangles":visible_triangles})
                 if stage in [2,3]:
                     check(absf(hatch.rotation_degrees.z)>10,"Physical hatch damage")
                     var smoke: Node3D = model.get_node("DanoPatrulla/Humo") as Node3D
@@ -255,8 +302,28 @@ func _run() -> void:
                 elif i == 3:
                     check(changed<10,"Complete submersion")
     view.queue_free()
+    check(workload.size()==90,"Complete patrol workload states")
+    var workload_file: FileAccess = FileAccess.open(output+"/workload.json",FileAccess.WRITE)
+    check(workload_file!=null,"Workload evidence file")
+    if workload_file!=null:
+        workload_file.store_string(JSON.stringify(workload))
+        workload_file.close()
+    var evidence: Dictionary = {}
+    for i in range(16):
+        var filename: String = "patrol_%d.png" % i
+        evidence[filename]=FileAccess.get_sha256(output+"/"+filename)
+    for i in range(4):
+        var filename: String = "patrol_sink_%d.png" % i
+        evidence[filename]=FileAccess.get_sha256(output+"/"+filename)
+    for digest in evidence.values():
+        check(str(digest).length()==64,"Capture SHA-256")
+    var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
+    check(evidence_file!=null,"Capture manifest")
+    if evidence_file!=null:
+        evidence_file.store_string(JSON.stringify(evidence))
+        evidence_file.close()
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.6: 18 variants, 20 PNGs")
+        print("PASS M01 PATROL V1.7: 18 variants, 20 PNGs")
         quit(0)
