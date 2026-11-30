@@ -139,6 +139,38 @@ func _initialize() -> void:
         assert(absi(advance["destination"].x-goal.x) < absi(start.x-goal.x))
         assert(advance["state"] == Session.move(mission,"R",advance["destination"])["state"])
 
+    # Expendable platforms rank nonlethal strikes by actual damage, not
+    # bare stats. The more threatening covered target would be preferred
+    # by the old estimate even though the unprotected target takes more.
+    for side in [0,1]:
+        for fog in [false,true]:
+            var origin := Vector2i(4,3) if side == 0 else Vector2i(5,3)
+            var forward := Vector2i.RIGHT if side == 0 else Vector2i.LEFT
+            var cover_cell: Vector2i = origin+forward
+            var open_cell: Vector2i = origin-forward
+            var battlefield: Array = terrain.duplicate(true)
+            battlefield[cover_cell.y][cover_cell.x] = "mountain"
+            var drones: Array = [Roles.make_unit("D",side,origin,"fpv"),
+                Roles.make_unit("C",1-side,cover_cell,"line"),
+                Roles.make_unit("P",1-side,open_cell,"line"),
+                Roles.make_unit("A",side,Vector2i(1,6) if side == 0 else Vector2i(8,6),"line")]
+            drones[1]["attack"] = 6
+            drones[2]["attack"] = 5
+            var mission: Dictionary = Session.start(drones,battlefield,side,fog)
+            mission["units"][3]["acted"] = true
+            var frozen: Dictionary = mission.duplicate(true)
+            var covered: Dictionary = Session.attack(mission,"D","C")
+            var exposed: Dictionary = Session.attack(mission,"D","P")
+            assert(covered.get("valid",false) and exposed.get("valid",false))
+            assert(covered["damage"] < exposed["damage"])
+            assert(covered["state"]["units"][1]["hp"] > 0 and exposed["state"]["units"][2]["hp"] > 0)
+            var strike: Dictionary = AI.step(mission)
+            assert(strike.get("valid",false) and strike["action"] == "attack")
+            assert(strike["attacker_id"] == "D" and strike["defender_id"] == "P")
+            assert(strike["state"] == exposed["state"])
+            assert(strike["state"]["units"][0]["hp"] == 0)
+            assert(mission == frozen)
+
     # Invalid/ended state cannot produce new actions.
     assert(not AI.step({})["valid"])
     state["winner"] = 1
