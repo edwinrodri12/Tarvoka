@@ -238,11 +238,23 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     for unit in friends:
         if bool(unit.get("moved", false)):
             continue
+        # Keep established support/recon movement: an unarmed observer is
+        # allowed to approach the front to reveal it. Armed units, however,
+        # should never chase an incompatible combat domain.
+        var targets: Array = []
+        if Domains.targets(unit).is_empty():
+            targets = enemies
+        else:
+            for enemy in enemies:
+                if Domains.can_attack(unit,enemy):
+                    targets.append(enemy)
+        if targets.is_empty():
+            continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
-        var route: Dictionary = _approach_costs(knowledge["terrain"], enemies, blocked, unit, Weather.from_state(knowledge))
+        var route: Dictionary = _approach_costs(knowledge["terrain"], targets, blocked, unit, Weather.from_state(knowledge))
         var from_route := int(route.get(unit["pos"], 999999))
-        var from_direct := _closest_enemy_distance(unit["pos"], enemies)
+        var from_direct := _closest_enemy_distance(unit["pos"], targets)
         for y in range(Rules.map_size(knowledge["terrain"]).y):
             for x in range(Rules.map_size(knowledge["terrain"]).x):
                 var cell := Vector2i(x, y)
@@ -258,7 +270,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                 elif from_route >= 999999:
                     # Fallback for disconnected battles. Approach the blockade,
                     # then hold instead of oscillating endlessly behind the wall.
-                    var direct := _closest_enemy_distance(cell, enemies)
+                    var direct := _closest_enemy_distance(cell, targets)
                     if direct >= from_direct:
                         continue
                     score = 0 - direct * 100 - travel
@@ -666,49 +678,58 @@ static func _reconnoiter(state: Dictionary, knowledge: Dictionary, friends: Arra
     # A remembered sighting is a search lead, NOT a live target or location
     # feed. Never consult the current hidden enemy position or HP.
     var sightings: Dictionary = Visibility.last_known_contacts(state, faction)
+    var dims: Vector2i = Rules.map_size(knowledge["terrain"])
+    # Coverage only depends on the current snapshot, endpoint and radius.
+    # Share it between overlapping friendly scouts within this one call.
+    var coverage: Dictionary = {}
     for unit in friends:
         if bool(unit.get("moved", false)):
             continue
-        var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
         var radius: int = clampi(int(unit.get("vision", Visibility.DEFAULT_VISION)), 1, Visibility.MAX_VISION)
-        for y in range(Rules.map_size(knowledge["terrain"]).y):
-            for x in range(Rules.map_size(knowledge["terrain"]).x):
-                var cell := Vector2i(x, y)
-                if cell == unit["pos"] or not reachable.has(cell) or not visible.has(cell):
-                    continue
-                var discovery := 0
-                var sweep := 0
-                for dy in range(maxi(0, cell.y - radius), mini(Rules.map_size(knowledge["terrain"]).y - 1, cell.y + radius) + 1):
-                    for dx in range(maxi(0, cell.x - radius), mini(Rules.map_size(knowledge["terrain"]).x - 1, cell.x + radius) + 1):
-                        var unveiled := Vector2i(dx, dy)
-                        if absi(unveiled.x - cell.x) + absi(unveiled.y - cell.y) <= radius:
-                            if not explored.has(unveiled):
-                                discovery += 1
-                            elif not visible.has(unveiled):
-                                # No enemies, discovery or remembered lead?
-                                # Sweep previously explored but currently unseen
-                                # ground, rather than idle after scouts die.
-                                sweep += 1
-                var investigation := 0
-                for enemy_id in sightings:
-                    var last_seen: Vector2i = sightings[enemy_id]
-                    var improvement: int = _distance(unit["pos"], last_seen) - _distance(cell, last_seen)
-                    investigation = maxi(investigation, improvement)
-                var score: int = discovery * 100 + investigation * 130 - int(reachable[cell])
-                var reason := "investigate" if investigation * 130 >= discovery * 100 and investigation > 0 else "scout"
-                if discovery > 0 or investigation > 0:
-                    score += 100000 # True exploration/leads outrank patrol.
-                elif sweep > 0:
-                    score = sweep * 10 - int(reachable[cell])
-                    reason = "sweep"
-                else:
-                    continue
-                if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
-                    best_score = score
-                    best_id = str(unit["id"])
-                    best_cell = cell
-                    best_reason = reason
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and visible.has(cell):
+                candidates.append(cell)
+        candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
+            return left.y < right.y or (left.y == right.y and left.x < right.x))
+        for cell in candidates:
+            var key := Vector3i(cell.x,cell.y,radius)
+            if not coverage.has(key):
+                var discovered := 0
+                var swept := 0
+                for dy in range(maxi(0,cell.y-radius),mini(dims.y-1,cell.y+radius)+1):
+                    var span: int = radius-absi(dy-cell.y)
+                    for dx in range(maxi(0,cell.x-span),mini(dims.x-1,cell.x+span)+1):
+                        var unveiled := Vector2i(dx,dy)
+                        if not explored.has(unveiled):
+                            discovered += 1
+                        elif not visible.has(unveiled):
+                            swept += 1
+                coverage[key] = Vector2i(discovered,swept)
+            var counts: Vector2i = coverage[key]
+            var discovery: int = counts.x
+            var sweep: int = counts.y
+            var investigation := 0
+            for enemy_id in sightings:
+                var last_seen: Vector2i = sightings[enemy_id]
+                var improvement: int = _distance(unit["pos"], last_seen) - _distance(cell, last_seen)
+                investigation = maxi(investigation, improvement)
+            var score: int = discovery * 100 + investigation * 130 - int(reachable[cell])
+            var reason := "investigate" if investigation * 130 >= discovery * 100 and investigation > 0 else "scout"
+            if discovery > 0 or investigation > 0:
+                score += 100000 # True exploration/leads outrank patrol.
+            elif sweep > 0:
+                score = sweep * 10 - int(reachable[cell])
+                reason = "sweep"
+            else:
+                continue
+            if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
+                best_score = score
+                best_id = str(unit["id"])
+                best_cell = cell
+                best_reason = reason
     if best_id.is_empty():
         return idle
     var moved: Dictionary = Session.move(state, best_id, best_cell)
