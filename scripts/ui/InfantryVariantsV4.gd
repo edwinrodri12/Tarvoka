@@ -776,13 +776,13 @@ static func _refine_medic_helmet_v67(model: Node3D,role: String,hero: bool)->boo
     var bounds: AABB=shell.mesh.get_aabb()
     var cy: float=bounds.position.y+bounds.size.y*0.75
     var cz: float=bounds.get_center().z-0.025
-    var a: float=0.054
-    var s: float=0.018
+    var reach: float=0.054
+    var half_stroke: float=0.018
     # CCW, star-shaped polygon with no internal duplicate edges.
     var outline: Array[Vector2]=[
-        Vector2(-s,-a),Vector2(s,-a),Vector2(s,-s),Vector2(a,-s),
-        Vector2(a,s),Vector2(s,s),Vector2(s,a),Vector2(-s,a),
-        Vector2(-s,s),Vector2(-a,s),Vector2(-a,-s),Vector2(-s,-s)]
+        Vector2(-half_stroke,-reach),Vector2(half_stroke,-reach),Vector2(half_stroke,-half_stroke),Vector2(reach,-half_stroke),
+        Vector2(reach,half_stroke),Vector2(half_stroke,half_stroke),Vector2(half_stroke,reach),Vector2(-half_stroke,reach),
+        Vector2(-half_stroke,half_stroke),Vector2(-reach,half_stroke),Vector2(-reach,-half_stroke),Vector2(-half_stroke,-half_stroke)]
     var material: StandardMaterial3D=_mat(Color("#e8efea"),0.01,0.76)
     for side in [-1,1]:
         var cache: Dictionary={}
@@ -797,27 +797,27 @@ static func _refine_medic_helmet_v67(model: Node3D,role: String,hero: bool)->boo
         # the outline. Keep the original symbol dimensions and node names.
         for i in range(outline.size()):
             var j: int=(i+1)%outline.size()
-            var a: Vector2=outline[i]
-            var b: Vector2=outline[j]
+            var edge_start: Vector2=outline[i]
+            var edge_end: Vector2=outline[j]
             for u in range(n):
                 for v in range(n-u):
-                    var p: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(a*float(u)+b*float(v))/float(n),cache)
-                    var q: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(a*float(u+1)+b*float(v))/float(n),cache)
-                    var r: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(a*float(u)+b*float(v+1))/float(n),cache)
-                    if not p.is_finite() or not q.is_finite() or not r.is_finite():
+                    var sample_origin: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(edge_start*float(u)+edge_end*float(v))/float(n),cache)
+                    var sample_u: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(edge_start*float(u+1)+edge_end*float(v))/float(n),cache)
+                    var sample_v: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(edge_start*float(u)+edge_end*float(v+1))/float(n),cache)
+                    if not sample_origin.is_finite() or not sample_u.is_finite() or not sample_v.is_finite():
                         return false
-                    _medic_helmet_face_v68(tool,side,p,q,r)
+                    _medic_helmet_face_v68(tool,side,sample_origin,sample_u,sample_v)
                     if u+v<n-1:
-                        var t: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(a*float(u+1)+b*float(v+1))/float(n),cache)
-                        if not t.is_finite():
+                        var sample_uv: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,(edge_start*float(u+1)+edge_end*float(v+1))/float(n),cache)
+                        if not sample_uv.is_finite():
                             return false
-                        _medic_helmet_face_v68(tool,side,q,t,r)
+                        _medic_helmet_face_v68(tool,side,sample_u,sample_uv,sample_v)
             for k in range(n):
-                var p: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,a.lerp(b,float(k)/float(n)),cache)
-                var q: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,a.lerp(b,float(k+1)/float(n)),cache)
-                if not p.is_finite() or not q.is_finite():
+                var sample_origin: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,edge_start.lerp(edge_end,float(k)/float(n)),cache)
+                var sample_u: Vector3=_medic_helmet_sample_v68(shell.mesh,side,cy,cz,edge_start.lerp(edge_end,float(k+1)/float(n)),cache)
+                if not sample_origin.is_finite() or not sample_u.is_finite():
                     return false
-                for vertex in [q+outside,p+outside,p+inside,q+outside,p+inside,q+inside]:
+                for vertex in [sample_u+outside,sample_origin+outside,sample_origin+inside,sample_u+outside,sample_origin+inside,sample_u+inside]:
                     tool.add_vertex(vertex)
         tool.generate_normals()
         var mark:=MeshInstance3D.new()
