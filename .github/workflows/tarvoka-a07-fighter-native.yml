@@ -3,26 +3,33 @@ on:
   pull_request:
     paths:
       - "scripts/ui/UnitModels3D.gd"
+      - "scripts/ui/BastionStudioAdapter.gd"
       - "tests/test_fighter_native_v1.gd"
+      - "tests/test_a07_fighter_shared_studio.gd"
       - ".github/workflows/tarvoka-a07-fighter-native.yml"
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: a07-fighter-native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   native:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install Godot 4.3
+      - name: Install Godot 4.3 and software renderer
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
-      - name: Import resources and validate candidate
+      - name: Import resources and validate geometry
         run: |
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
@@ -30,4 +37,32 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed loading resource' /tmp/import.log; then exit 1; fi
           "$G" --headless --path . --script res://tests/test_fighter_native_v1.gd 2>&1 | tee /tmp/fighter.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter.log; then exit 1; fi
-          grep -F 'PASS A07 fighter V1 native geometry' /tmp/fighter.log
+          grep -F 'PASS A07 fighter V2 native geometry and reversible damage' /tmp/fighter.log
+      - name: Render eight factions, exterior and five damage states
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 200s xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_fighter_native_v1.gd 2>&1 | tee /tmp/fighter-render.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter-render.log; then exit 1; fi
+          grep -F 'PASS A07 fighter V2 native geometry and reversible damage' /tmp/fighter-render.log
+          test "$(find build/qa/a07-v2 -name 'a07-*.png' -size +2k | wc -l)" -eq 26
+      - name: Validate real unified Studio and capture actual controls
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a07_fighter_shared_studio.gd 2>&1 | tee /tmp/fighter-studio.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter-studio.log; then exit 1; fi
+          grep -F 'PASS A07 shared Studio V2' /tmp/fighter-studio.log
+          test -s build/qa/a07-v2/a07-shared-studio.png
+      - name: Archive real Godot renders and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a07-v2-native-review
+          path: |
+            build/qa/a07-v2/
+            /tmp/import.log
+            /tmp/fighter.log
+            /tmp/fighter-render.log
+            /tmp/fighter-studio.log
+          if-no-files-found: warn
