@@ -695,6 +695,9 @@ jobs:
           cmp scripts/ui/InfantryEngineerOuterArmorV17.gd hq-android-v15/scripts/ui/InfantryEngineerOuterArmorV17.gd
           git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-studio-source-sha
           sha256sum scripts/ui/InfantryEngineerOuterArmorV17.gd > /tmp/tarvoka-engineer-source.sha256
+          # Preserve the exact candidate auditor outside the legacy export tree.
+          test -s hq-android-v15/tools/audit_destroyer_evidence.py
+          cp hq-android-v15/tools/audit_destroyer_evidence.py /tmp/tarvoka_audit_destroyer_evidence.py
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -3035,7 +3038,9 @@ jobs:
           python3 - <<'PY'
           import json, zipfile
           from pathlib import Path
-          from tools.audit_destroyer_evidence import browser
+          import sys
+          sys.path.insert(0, '/tmp')
+          from tarvoka_audit_destroyer_evidence import browser
           root = Path('build/qa/destroyer-browser')
           archive = Path('/tmp/destroyer-browser-verified.zip')
           with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
