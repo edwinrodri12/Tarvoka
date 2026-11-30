@@ -988,6 +988,96 @@ static func _fighter(root: Node3D) -> void:
     _cylinder(root,"Tobera",Vector3(0,0.62,1.62),
         0.24,0.23,BLACK,Vector3(90,0,0),16)
 
+# Fighter V1: native, opaque aerodynamic volumes. Visual-only candidate.
+# Godot front faces are clockwise: orient each convex face toward the solid.
+static func _fighter_solid(root: Node3D, label: String, points: Array,
+        faces: Array, tint: Color) -> MeshInstance3D:
+    var center := Vector3.ZERO
+    for p in points:
+        center += p as Vector3
+    center /= float(points.size())
+    var corrected: Array = []
+    for source in faces:
+        var face: Array = source.duplicate()
+        var a: Vector3 = points[face[0]]
+        var b: Vector3 = points[face[1]]
+        var c: Vector3 = points[face[2]]
+        if (b-a).cross(c-a).dot(a-center)>0.0:
+            face.reverse()
+        corrected.append(face)
+    return _hull(root,label,points,corrected,tint)
+
+static func _fighter_loft(root: Node3D, label: String, stations: Array,
+        sides: int, tint: Color) -> MeshInstance3D:
+    var points: Array = []
+    var faces: Array = []
+    for station in stations:
+        for j in range(sides):
+            var angle: float = TAU*float(j)/float(sides)
+            points.append(Vector3(cos(angle)*float(station[1]),
+                float(station[2])+sin(angle)*float(station[3]),float(station[0])))
+    for i in range(stations.size()-1):
+        for j in range(sides):
+            var k: int = (j+1)%sides
+            faces.append([i*sides+j,i*sides+k,(i+1)*sides+k,(i+1)*sides+j])
+    var first: Array = []
+    var last: Array = []
+    for j in range(sides):
+        first.append(j)
+        last.append((stations.size()-1)*sides+j)
+    faces.append(first)
+    faces.append(last)
+    # Axial ring order is deterministic even on non-convex taper changes.
+    # Side faces above use mathematical outward normals; Godot needs reverse.
+    for i in range(faces.size()-2):
+        faces[i].reverse()
+    faces[faces.size()-1].reverse()
+    return _hull(root,label,points,faces,tint)
+
+static func _fighter_v1(root: Node3D, faction: int, hero: bool) -> void:
+    var skin := Color("#56636d")
+    var edge := Color("#343f49")
+    var canopy := Color("#263d4c")
+    var sides: int = 16 if hero else 10
+    _fighter_loft(root,"FighterV1_Fuselaje",[
+        [-2.43,0.035,0.72,0.035],[-1.98,0.15,0.72,0.12],
+        [-1.35,0.30,0.75,0.22],[-0.68,0.43,0.75,0.29],
+        [0.15,0.48,0.71,0.27],[0.92,0.44,0.68,0.24],
+        [1.53,0.35,0.67,0.19],[1.88,0.27,0.67,0.15]],sides,skin)
+    _fighter_loft(root,"FighterV1_Cabina",[
+        [-1.34,0.075,0.93,0.035],[-1.03,0.21,0.98,0.15],
+        [-0.62,0.23,1.00,0.19],[-0.22,0.18,0.94,0.10],
+        [-0.04,0.07,0.91,0.035]],sides,canopy)
+    for side in [-1,1]:
+        var s: float = float(side)
+        var wing: Array = [
+            Vector3(s*0.28,0.65,-0.79),Vector3(s*1.92,0.64,0.55),
+            Vector3(s*1.80,0.64,0.93),Vector3(s*0.34,0.65,1.04),
+            Vector3(s*0.28,0.80,-0.79),Vector3(s*1.92,0.68,0.55),
+            Vector3(s*1.80,0.68,0.93),Vector3(s*0.34,0.77,1.04)]
+        _fighter_solid(root,"FighterV1_Ala%s"%side,wing,
+            [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],skin)
+        var fin: Array = [
+            Vector3(s*0.31,0.78,0.85),Vector3(s*0.36,0.78,1.73),
+            Vector3(s*0.52,1.51,1.51),Vector3(s*0.49,1.51,1.19),
+            Vector3(s*0.39,0.78,0.85),Vector3(s*0.44,0.78,1.73),
+            Vector3(s*0.56,1.51,1.51),Vector3(s*0.53,1.51,1.19)]
+        _fighter_solid(root,"FighterV1_Deriva%s"%side,fin,
+            [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],edge)
+        _box(root,"FaccionFighterFranja%s"%side,Vector3(s*1.39,0.695,0.65),
+            Vector3(0.28,0.035,0.22),faction_paint_color(faction))
+        _cylinder(root,"FighterV1_Tobera%s"%side,Vector3(s*0.16,0.67,1.85),
+            0.125,0.30,METAL,Vector3(90,0,0),sides)
+        _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.16,0.67,2.01),
+            0.094,0.035,BLACK,Vector3(90,0,0),sides)
+        if hero:
+            _box(root,"FighterV1_PanelServicio%s"%side,Vector3(s*0.31,0.89,0.51),
+                Vector3(0.16,0.035,0.32),edge)
+            _sphere(root,"FighterV1_Luz%s"%side,Vector3(s*1.86,0.67,0.73),
+                Vector3(0.08,0.055,0.13),Color("#a34c42") if side<0 else Color("#46956c"))
+    root.set_meta("fighter_art_revision","V1 candidate")
+    apply_faction_palette(root,faction)
+
 # V1 naval silhouette: joined closed transverse stations, with a separate
 # conformal deck and opaque faction markings. Presentation only.
 # V1.34: explicit decorative atlas regions instead of blended triplanar
@@ -2789,7 +2879,10 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             if not A02Art.build(model,faction_paint_color(faction),finish_enabled and art_level>=13):
                 return null
         "fighter":
-            _fighter(model)
+            if finish_enabled and art_level>=8:
+                _fighter_v1(model,faction,art_level>=13)
+            else:
+                _fighter(model)
         "patrol":
             _patrol(model,art_level)
             apply_faction_palette(model,faction)
