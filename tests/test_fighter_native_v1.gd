@@ -183,7 +183,8 @@ func _run() -> void:
             if render:
                 vp.add_child(model)
             check(model.get_meta("fighter_art_revision","")=="V3 candidate" and
-                model.get_meta("fighter_fx_revision","")=="3.1","native V3.1 candidate selected")
+                model.get_meta("fighter_fx_revision","")=="3.1" and
+                model.get_meta("fighter_surface_revision","")=="3.2","native V3.2 candidate selected")
             var rig := model.get_node_or_null("FighterAirframe") as Node3D
             check(rig!=null,"independent visual rig")
             if rig==null:
@@ -212,7 +213,21 @@ func _run() -> void:
                     if mat!=null:
                         check(mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction).darkened(0.31)),"faction pigment")
                         paint_colors[mat.albedo_color.to_html()]=true
-            check(paint==2,"two faction panels")
+            check(paint==4,"two wing panels and two lateral tail panels")
+            var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
+            var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
+            var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
+            check(hull!=null and glazing!=null and band!=null and band.mesh is ArrayMesh,
+                "sealed conformal canopy frame")
+            check((rig.get_node_or_null("FighterCanopyFrameRear")!=null)==(lod==13),"extra hero canopy frame only")
+            if hull!=null and glazing!=null and band!=null:
+                var metal:=hull.material_override as StandardMaterial3D
+                var glass:=glazing.material_override as StandardMaterial3D
+                var frame_mat:=band.material_override as StandardMaterial3D
+                check(metal!=null and glass!=null and frame_mat!=null and
+                    metal.metallic>0.3 and glass.roughness<metal.roughness and
+                    frame_mat.metallic>metal.metallic,"separate native PBR materials")
+                check(metal!=glass and frame_mat!=glass and frame_mat!=metal,"materials not shared between surfaces")
             check(triangles>0 and triangles<4000 and visible_triangles<2600,"bounded visible and allocated triangles")
             counts.append(visible_triangles)
             var wing: Node3D=rig.get_node("FighterV1_Ala1") as Node3D
