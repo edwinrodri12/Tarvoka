@@ -1650,7 +1650,7 @@ static func _finish_kind(label: String) -> String:
         return "armor"
     if label.begins_with("V17_Fabric") or label.begins_with("V64_MedicalCaseSeam_") or label.begins_with("V64_MedicalRollBand_") or label=="V4_VendaEsteril":
         return "fabric"
-    if label in ["V9_MantleSeam_-1","V9_MantleSeam_1","V6_MedicalPouch"]:
+    if label in ["V9_MantleSeam_-1","V9_MantleSeam_1","V6_MedicalPouch","V6_MedicalBandage","V65_MedicalPouchClosure"]:
         return "fabric"
     if label in ["V9_CargaAsa","V6_ServiceHandle","V2_CierreMochila"]:
         return "rubber"
