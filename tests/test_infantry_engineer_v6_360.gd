@@ -207,11 +207,11 @@ func _run() -> void:
                                 wrist_radius=maxf(wrist_radius,radius)
                             elif absf(p.y+0.5)<0.00001:
                                 elbow_radius=maxf(elbow_radius,radius)
-                        # The revised V17 anatomy has a fuller forearm,
-                        # tapered wrist and elbow ends at the same contact
-                        # coordinates. The original V10 cylinder is still
-                        # independently checked above with its old limits.
-                        check(wrist_radius>=0.055 and wrist_radius<=0.061 and
+                        # V18 user-approved compact hand: sleeve tip is
+                        # narrower inside the short cuff. Preserve the
+                        # original elbow and maximum radius requirements,
+                        # exact length and taper ordering.
+                        check(wrist_radius>=0.031 and wrist_radius<=0.033 and
                             elbow_radius>=0.080 and elbow_radius<=0.087 and
                             max_radius>=0.098 and max_radius<=0.104 and
                             wrist_radius<elbow_radius and elbow_radius<max_radius and

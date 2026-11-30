@@ -13,6 +13,43 @@ const LINK := "V9_AntebrazoHaciaEmpunadura"
 const BACK := "V9_ArnesDorsalFijo"
 const TOOL_GLOVE := "V9_GuanteTrabajoFijadoHerramienta"
 const ROLE := "infantry_engineer"
+const COMPACT_HANDS := "tarvoka_engineer_compact_hands_v18"
+const CUFF_ORIGINAL_ROTATION := "tarvoka_engineer_cuff_original_rotation"
+const CUFF_OFFSET := 0.043
+const COMPACT_ARMS := "tarvoka_engineer_compact_arms_v19"
+const ELBOW_COMPACT := Vector3(0,-0.493,-0.10)
+const ELBOW_PREVIOUS := Vector3(0,-0.58,-0.10)
+const UPPER_Y_SCALE := 0.85
+const GUN_REST := Vector3(0.04,0.015,-0.29)
+const GUN_YAW := 96.0
+const FOREARM_REACH := 0.48
+
+static func elbow_local(model: Node3D)->Vector3:
+    return ELBOW_COMPACT if bool(model.get_meta(COMPACT_ARMS,false)) else ELBOW_PREVIOUS
+
+# Stable two-segment bend in torso coordinates. Preserve the exact hand
+# target and the original shoulder pivot; do not stretch an arm across
+# the chest. The outboard pole makes both elbows readable from the front.
+static func solve_compact_shoulder(arm: Node3D,contact: Vector3,side: int)->bool:
+    var reach: Vector3=contact-arm.position
+    var distance: float=reach.length()
+    if distance<0.001:
+        return false
+    var axis: Vector3=reach/distance
+    var upper: float=ELBOW_COMPACT.length()
+    var lower: float=maxf(FOREARM_REACH,distance-upper+0.035)
+    var projection: float=clampf((upper*upper+distance*distance-lower*lower)/(2.0*distance),-upper*0.98,upper*0.98)
+    var pole:=Vector3(float(side),-0.60,0.25)
+    pole-=axis*pole.dot(axis)
+    if pole.length_squared()<0.0001:
+        pole=Vector3(float(side),0,0)-axis*axis.x*float(side)
+    if pole.length_squared()<0.0001:
+        pole=Vector3.DOWN-axis*axis.dot(Vector3.DOWN)
+    var elbow_direction: Vector3=(axis*projection+pole.normalized()*sqrt(maxf(0.0,upper*upper-projection*projection))).normalized()
+    # Absolute reference avoids twist accumulation after arbitrary seeks.
+    var reference: Quaternion=Quaternion.from_euler(Vector3(deg_to_rad(15.0),0,deg_to_rad(-8.0*float(side))))
+    arm.quaternion=Quaternion((reference*ELBOW_COMPACT).normalized(),elbow_direction)*reference
+    return true
 
 static func _mat(color: Color, metal: float, rough: float,
         clearcoat: bool = false) -> StandardMaterial3D:
@@ -109,6 +146,35 @@ static func _contact(side: int) -> Vector3:
     return (Vector3(-0.04,-0.225,-0.052) if side>0
         else Vector3(0.44,-0.155,-0.065))
 
+# Purely visual wrist alignment. The original palm anchor, weapon/tool
+# transforms and solved forearm endpoints remain unchanged.
+static func sync_compact_cuffs(model: Node3D,kind: String)->void:
+    if not bool(model.get_meta(COMPACT_HANDS,false)):
+        return
+    var enabled: bool=bool(model.get_meta("tarvoka_engineer_v17_visible",true))
+    if not enabled:
+        for label in ["V10_MunecaContactoFusil_-1","V10_MunecaContactoFusil_1","V10_MunecaContactoHerramienta"]:
+            var old_cuff: Node3D=_find(model,label)
+            if old_cuff!=null and old_cuff.has_meta(CUFF_ORIGINAL_ROTATION):
+                old_cuff.quaternion=old_cuff.get_meta(CUFF_ORIGINAL_ROTATION)
+        return
+    var operating: bool=kind in ["work","repair","capture"]
+    for side in [-1,1]:
+        var working: bool=operating and side>0
+        var arm: Node3D=_find(model,"BrazoRig_%d"%side)
+        var hand: Node3D=_find(model,TOOL_GLOVE if working else GRIP+"_%d"%side)
+        var cuff: Node3D=_find(model,"V10_MunecaContactoHerramienta" if working else "V10_MunecaContactoFusil_%d"%side)
+        if arm==null or hand==null or cuff==null or hand.get_parent()!=cuff.get_parent():
+            continue
+        var rig: Node3D=hand.get_parent() as Node3D
+        var palm: Vector3=rig.transform*hand.position
+        var elbow: Vector3=arm.transform*elbow_local(model)
+        var axis: Vector3=(palm-elbow).normalized()
+        if axis.length_squared()<0.5:
+            continue
+        cuff.position=rig.transform.affine_inverse()*(palm-axis*CUFF_OFFSET)
+        cuff.quaternion=Quaternion(Vector3.UP,(rig.transform.basis.inverse()*axis).normalized())
+
 static func sync(model: Node3D, kind: String="idle") -> bool:
     if not has_model(model):
         return false
@@ -117,6 +183,12 @@ static func sync(model: Node3D, kind: String="idle") -> bool:
     var operating: bool=kind in ["work","repair","capture"]
     if gun==null or tool==null:
         return false
+    if bool(model.get_meta(COMPACT_ARMS,false)):
+        if kind=="idle" or kind=="reset":
+            gun.position=GUN_REST
+            gun.rotation_degrees=Vector3(-6.0,GUN_YAW,0)
+        else:
+            gun.rotation_degrees.y=GUN_YAW
     var work_glove: Node3D=_find(model,TOOL_GLOVE)
     if work_glove!=null:
         work_glove.visible=operating
@@ -150,8 +222,10 @@ static func sync(model: Node3D, kind: String="idle") -> bool:
         var contact_local: Vector3=(
             tool.transform*Vector3(0,-0.055,-0.048) if working
             else gun.transform*_contact(side))
+        if bool(model.get_meta(COMPACT_ARMS,false)) and not solve_compact_shoulder(arm,contact_local,side):
+            return false
         var position_in_arm: Vector3=arm.transform.affine_inverse()*contact_local
-        var elbow := Vector3(0,-0.58,-0.10)
+        var elbow: Vector3=elbow_local(model)
         var distance: Vector3=position_in_arm-elbow
         var length: float=maxf(0.075,distance.length())
         link.position=elbow+distance*0.5
@@ -159,6 +233,7 @@ static func sync(model: Node3D, kind: String="idle") -> bool:
             distance.normalized() if distance.length()>0.0001 else Vector3.UP)
         link.scale=Vector3(1,length,1)
     model.set_meta("tarvoka_v9_hand_contact_pose",kind)
+    sync_compact_cuffs(model,kind)
     return true
 
 static func apply(model: Node3D, faction_color: Color, hero: bool) -> bool:

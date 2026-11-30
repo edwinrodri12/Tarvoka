@@ -431,6 +431,12 @@ func _engineer_web_entry_report() -> void:
                     transparent_meshes.append(str(part.name))
     var evidence: Dictionary={"role":_role,"edition":_infantry_review_edition(),
         "visible_meshes":visible_meshes,"transparent_meshes":transparent_meshes}
+    # Certify the applied rig pass without changing the legacy A/B edition.
+    var compact_hands: bool=bool(model_root.get_meta("tarvoka_engineer_compact_hands_v18",false))
+    var compact_arms: bool=bool(model_root.get_meta("tarvoka_engineer_compact_arms_v19",false))
+    evidence["engineer_compact_hands"]=compact_hands
+    evidence["engineer_compact_arms"]=compact_arms
+    evidence["engineer_art_revision"]="V19" if compact_arms and compact_hands else ("V18" if compact_hands else str(evidence["edition"]))
     JavaScriptBridge.eval("window.__tarvokaEngineerEntry="+JSON.stringify(evidence),true)
 
 func _studio_role_from_link_key(value:String) -> String:

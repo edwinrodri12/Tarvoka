@@ -6,6 +6,7 @@ class_name TarvokaInfantryEngineerOuterArmorV17
 # Unchanged: arm/leg pivots, animation contacts, faction paints, hit boxes,
 # AI, damage, captures and tactical slot count.
 const V13=preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
+const V9Hands=preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
 const V14=preload("res://scripts/ui/InfantryEngineerContourV14.gd")
 const V16=preload("res://scripts/ui/InfantryEngineerSilhouetteV16.gd")
 const FLAG: String="tarvoka_engineer_outer_armor_v17"
@@ -317,21 +318,22 @@ static func _sculpt_hands(model: Node3D, hero: bool) -> bool:
     var tool: Node3D=model.find_child("V6_HerramientaArticuladaRig",true,false) as Node3D
     if gun==null or tool==null:
         return false
-    # A tapered heel and broad knuckles replace the spherical mitt.
+    # Approved hand correction: a compact broad palm, not an elongated
+    # continuation of the sleeve. The contact center stays identical.
     var palm_mesh: ArrayMesh=V13._lathe([
-        Vector3(0.047,-0.081,0.058),
-        Vector3(0.073,-0.065,0.078),
-        Vector3(0.084,-0.029,0.088),
-        Vector3(0.082,0.018,0.087),
-        Vector3(0.064,0.055,0.072),
-        Vector3(0.048,0.083,0.053)
+        Vector3(0.049,-0.061,0.059),
+        Vector3(0.074,-0.048,0.078),
+        Vector3(0.084,-0.022,0.087),
+        Vector3(0.082,0.014,0.086),
+        Vector3(0.067,0.042,0.072),
+        Vector3(0.050,0.061,0.055)
     ],hero)
-    # Broad overlapping wrist cuff, no opening through the hand.
+    # Short cuff oriented by the actual posed arm, not the gun's axes.
     var cuff_mesh: ArrayMesh=V13._lathe([
-        Vector3(0.053,-0.075,0.059),
-        Vector3(0.072,-0.050,0.076),
-        Vector3(0.075,0.027,0.077),
-        Vector3(0.065,0.069,0.068)
+        Vector3(0.058,-0.039,0.059),
+        Vector3(0.068,-0.026,0.069),
+        Vector3(0.071,0.018,0.071),
+        Vector3(0.062,0.039,0.063)
     ],hero)
     for i in range(HAND_PALMS.size()):
         var palm: MeshInstance3D=_find(model,HAND_PALMS[i])
@@ -341,16 +343,17 @@ static func _sculpt_hands(model: Node3D, hero: bool) -> bool:
             return false
         if not _change(model,HAND_PALMS[i],palm_mesh,Vector3.ONE,palm.position):
             return false
+        cuff.set_meta(V9Hands.CUFF_ORIGINAL_ROTATION,cuff.quaternion)
         if not _change(model,HAND_CUFFS[i],cuff_mesh,Vector3.ONE,cuff.position):
             return false
     # Separate curved finger volumes, sharing one closed mesh per LOD.
     # Their bases overlap the palm; no new digits or rig nodes are added.
     var digit_mesh: ArrayMesh=V13._lathe([
-        Vector3(0.013,-0.052,0.017),
-        Vector3(0.020,-0.038,0.028),
-        Vector3(0.023,-0.005,0.035),
-        Vector3(0.022,0.030,0.032),
-        Vector3(0.016,0.053,0.021)
+        Vector3(0.015,-0.035,0.019),
+        Vector3(0.022,-0.026,0.028),
+        Vector3(0.023,-0.004,0.032),
+        Vector3(0.023,0.022,0.031),
+        Vector3(0.016,0.039,0.022)
     ],hero)
     for label in hand_digits(hero):
         var digit: MeshInstance3D=_find(model,label)
@@ -359,9 +362,10 @@ static func _sculpt_hands(model: Node3D, hero: bool) -> bool:
             return false
         var original: Vector3=digit.position
         # Curl back into the palm, preserving the contact point of the grip.
-        var fitted: Vector3=original+Vector3(0,0.008,0.006)
+        var fitted: Vector3=original+Vector3(0,0.023,0.012)
         if not _change(model,label,digit_mesh,Vector3.ONE,fitted):
             return false
+    model.set_meta(V9Hands.COMPACT_HANDS,true)
     return true
 
 # Continuous cloth relief: deform the existing closed anatomical mesh,
@@ -794,8 +798,8 @@ static func _sculpt_contact_links(model: Node3D, hero: bool) -> bool:
         Vector3(0.097,-0.20,0.091),
         Vector3(0.086,-0.04,0.083),
         Vector3(0.076,0.12,0.074),
-        Vector3(0.065,0.29,0.064),
-        Vector3(0.059,0.5,0.058)
+        Vector3(0.056,0.29,0.055),
+        Vector3(0.032,0.5,0.032)
     ],hero)
     for side in [-1,1]:
         var link: MeshInstance3D=_find(model,LINK_PREFIX+"_%d"%side)
@@ -805,6 +809,53 @@ static func _sculpt_contact_links(model: Node3D, hero: bool) -> bool:
         link.set_meta(LINK_OLD,link.mesh)
         link.set_meta(LINK_NEW,sleeve)
         link.mesh=sleeve
+    return true
+
+const UPPER_ARM_ORIGINAL := "tarvoka_v19_upper_arm_original"
+const UPPER_ARM_COMPACT := "tarvoka_v19_upper_arm_compact"
+const OLD_FOREARM_VISIBLE := "tarvoka_v19_old_forearm_visible"
+
+# Keep the shoulder armor and rig origins. Compact only the textile upper
+# sleeve and its existing elbow fittings. The old fixed forearm must not
+# protrude as a second, unrelated limb beside the solved forearm.
+static func _compact_upper_arms(model: Node3D)->bool:
+    var hidden_triangles: int=0
+    for side in [-1,1]:
+        var suffix: String="_%d"%side
+        var arm: Node3D=model.find_child("BrazoRig"+suffix,true,false) as Node3D
+        if arm==null:
+            return false
+        var sleeve: MeshInstance3D=_find(model,"V2_MangaCerrada"+suffix)
+        var forearm: MeshInstance3D=_find(model,"V2_AntebrazoCerrado"+suffix)
+        if sleeve==null or forearm==null or sleeve.get_parent()!=arm or forearm.get_parent()!=arm:
+            return false
+        if not sleeve.has_meta(UPPER_ARM_ORIGINAL):
+            sleeve.set_meta(UPPER_ARM_ORIGINAL,sleeve.transform)
+            sleeve.position.y*=V9Hands.UPPER_Y_SCALE
+            sleeve.scale.y*=V9Hands.UPPER_Y_SCALE
+            sleeve.set_meta(UPPER_ARM_COMPACT,sleeve.transform)
+        else:
+            sleeve.transform=sleeve.get_meta(UPPER_ARM_COMPACT)
+        for prefix in ["V9_CodoBlindado","V10_CodoSellado","V10_CubiertaCodo","V12_SelladoUniónAntebrazo"]:
+            var part: MeshInstance3D=_find(model,prefix+suffix)
+            if part==null or part.get_parent()!=arm:
+                return false
+            if not part.has_meta(UPPER_ARM_ORIGINAL):
+                part.set_meta(UPPER_ARM_ORIGINAL,part.transform)
+                if prefix=="V12_SelladoUniónAntebrazo":
+                    part.position=V9Hands.ELBOW_COMPACT
+                else:
+                    part.position+=V9Hands.ELBOW_COMPACT-V9Hands.ELBOW_PREVIOUS
+                part.set_meta(UPPER_ARM_COMPACT,part.transform)
+            else:
+                part.transform=part.get_meta(UPPER_ARM_COMPACT)
+        if not forearm.has_meta(OLD_FOREARM_VISIBLE):
+            forearm.set_meta(OLD_FOREARM_VISIBLE,forearm.visible)
+        if bool(forearm.get_meta(OLD_FOREARM_VISIBLE,false)):
+            hidden_triangles+=int(forearm.mesh.get_faces().size()/3)
+        forearm.visible=false
+    model.set_meta("tarvoka_v19_hidden_forearm_triangles",hidden_triangles)
+    model.set_meta(V9Hands.COMPACT_ARMS,true)
     return true
 
 static func show_finish(model: Node3D, enabled: bool) -> bool:
@@ -825,6 +876,9 @@ static func show_finish(model: Node3D, enabled: bool) -> bool:
         part.scale=data["scale"]
         part.position=data["position"]
     model.set_meta("tarvoka_engineer_v17_visible",enabled)
+    if bool(model.get_meta(V9Hands.COMPACT_ARMS,false)):
+        _compact_upper_arms(model)
+    V9Hands.sync_compact_cuffs(model,str(model.get_meta("tarvoka_v9_hand_contact_pose","idle")))
     sync_damage_visuals(model,"idle",0.0,true)
     return true
 
@@ -964,6 +1018,9 @@ static func polish_pose(model: Node3D, kind: String, progress: float) -> bool:
         return false
     var t: float=clampf(progress,0.0,1.0)
     var stage: int=int(model.get_meta("tarvoka_infantry_damage",0))
+    # Approved centered hold: compact reach for both shoulders.
+    gun.position=V9Hands.GUN_REST
+    gun.rotation_degrees=Vector3(-6.0,V9Hands.GUN_YAW,0)
     # V1 leaves previous hit roll on later idle/move samples. Explicitly
     # clear only transient roll, never resurrect a wreck.
     if stage>=4:
@@ -971,7 +1028,7 @@ static func polish_pose(model: Node3D, kind: String, progress: float) -> bool:
         soldier.position.y=-0.22
         torso.rotation_degrees=Vector3.ZERO
         head.rotation_degrees=Vector3.ZERO
-        gun.position=Vector3(0.23,-0.09,-0.48)
+        gun.position=V9Hands.GUN_REST
         for side in [-1,1]:
             var leg: Node3D=model.find_child("PiernaRig_%d"%side,true,false) as Node3D
             if leg!=null:
@@ -993,11 +1050,11 @@ static func polish_pose(model: Node3D, kind: String, progress: float) -> bool:
                 if leg==null:
                     return false
                 leg.rotation_degrees.x=22.0*stride*float(side)*envelope
-            gun.position.y=-0.09+0.010*counter*envelope
+            gun.position.y=V9Hands.GUN_REST.y+0.010*counter*envelope
         "aim":
             var ready: float=smoothstep(0.0,0.30,t)
             torso.rotation_degrees.y=-10.0*ready
-            gun.position.y=-0.09+0.018*ready
+            gun.position.y=V9Hands.GUN_REST.y+0.018*ready
             gun.rotation_degrees.x=-6.0-1.8*ready
             head.rotation_degrees.x=-3.0*ready
         "attack":
@@ -1007,8 +1064,7 @@ static func polish_pose(model: Node3D, kind: String, progress: float) -> bool:
             # Real kick toward the torso (+Z), followed by a slower
             # recovery. V2 still owns flash and casing timing.
             torso.rotation_degrees=Vector3(-3.0*recoil,-10.0*ready*settle,0)
-            gun.position=Vector3(0.23,-0.09+0.015*ready*settle,
-                -0.48+0.065*recoil)
+            gun.position=V9Hands.GUN_REST+Vector3(0,0.015*ready*settle,0.065*recoil)
             gun.rotation_degrees.x=-6.0-7.0*recoil
             head.rotation_degrees.x=-2.5*ready*settle
         "work","repair","capture":
@@ -1683,11 +1739,11 @@ static func apply(model: Node3D, hero: bool) -> bool:
         return false
     if not _local_wear(model,hero) or not _surface_finish(model,hero):
         return false
-    if not _sculpt_damage_marks(model,hero):
+    if not _sculpt_damage_marks(model,hero) or not _compact_upper_arms(model):
         return false
 
     # No new MeshInstance3D; all faction materials and collision bodies stay.
     model.set_meta(FLAG,true)
     model.set_meta("tarvoka_engineer_v17_visible",true)
     model.set_meta("tarvoka_engineer_v17_hero",hero)
-    return true
+    return V9Hands.sync(model,"idle")

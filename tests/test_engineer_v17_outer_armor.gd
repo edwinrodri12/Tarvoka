@@ -7,6 +7,7 @@ const V6=preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const V12=preload("res://scripts/ui/InfantryEngineerDorsalV12.gd")
 const V9=preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
 const V16=preload("res://scripts/ui/InfantryEngineerSilhouetteV16.gd")
+const V13Cache=preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
 const V17=preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 const DamageFamily=preload("res://scripts/ui/InfantryFamilyV1.gd")
 const OUT: String="res://build/qa/engineer-v17"
@@ -126,7 +127,54 @@ func image_diff(a: Image, b: Image) -> int:
 func _initialize() -> void:
     call_deferred("_run")
 
+# A point must be inside the actual closed mesh, not merely its AABB.
+# The palm/cuff are convex along this central ray. Use both directions
+# to distinguish a real overlap from two visually adjacent components.
+func hand_contains(mesh: Mesh,point: Vector3)->bool:
+    if mesh==null or not mesh.get_aabb().has_point(point):
+        return false
+    var vertices: PackedVector3Array=mesh.get_faces()
+    var plus: bool=false
+    var minus: bool=false
+    for i in range(0,vertices.size(),3):
+        if not plus:
+            plus=Geometry3D.segment_intersects_triangle(point,point+Vector3.RIGHT,vertices[i],vertices[i+1],vertices[i+2])!=null
+        if not minus:
+            minus=Geometry3D.segment_intersects_triangle(point,point-Vector3.RIGHT,vertices[i],vertices[i+1],vertices[i+2])!=null
+        if plus and minus:
+            return true
+    return false
+
+func check_tactical_mesh_cache()->void:
+    var profile: Array=[Vector3(0.041,-0.12,0.05),Vector3(0.068,0.01,0.08),Vector3(0.04,0.13,0.046)]
+    var before: Dictionary=V13Cache.tactical_cache_stats()
+    check(V13Cache.small_hardware_lod("V8_LenteProtegida",Vector3(0.11,0.09,0.025),false),
+        "small tactical lens selected")
+    check(not V13Cache.small_hardware_lod("V8_LenteProtegida",Vector3(0.11,0.09,0.025),true) and
+        not V13Cache.small_hardware_lod("V8_LenteProtegida",Vector3(0.16,0.09,0.025),false) and
+        not V13Cache.small_hardware_lod("V9_GuanteContacto_1",Vector3(0.1,0.1,0.1),false),
+        "hero, large details and hand contacts excluded")
+    var a: ArrayMesh=V13Cache._lathe(profile,false,0.011)
+    var b: ArrayMesh=V13Cache._lathe(profile.duplicate(),false,0.011)
+    var raw: ArrayMesh=V13Cache._lathe_uncached(profile,false,0.011)
+    check(a==b and a!=raw and a.surface_get_arrays(0)==raw.surface_get_arrays(0),
+        "tactical lathe cache exact mesh and normals")
+    check(a!=V13Cache._lathe(profile,false,0.012),"lathe cache distinguishes shift")
+    var press: ArrayMesh=V13Cache._rounded_press(0.127,0.163,0.041,0.022,0.007,false)
+    var press_same: ArrayMesh=V13Cache._rounded_press(0.127,0.163,0.041,0.022,0.007,false)
+    var press_raw: ArrayMesh=V13Cache._rounded_press_uncached(0.127,0.163,0.041,0.022,0.007,false)
+    check(press==press_same and press!=press_raw and press.surface_get_arrays(0)==press_raw.surface_get_arrays(0),
+        "tactical press cache exact mesh and normals")
+    check(a.surface_get_material(0)==null and press.surface_get_material(0)==null,
+        "shared mesh resources carry no faction material")
+    check(V13Cache._lathe(profile,true)!=V13Cache._lathe(profile,true),
+        "hero construction not changed by tactical cache")
+    var after: Dictionary=V13Cache.tactical_cache_stats()
+    check(int(after["hits"])>=int(before["hits"])+2 and int(after["entries"])<=int(after["limit"]),
+        "bounded cache real reuse")
+
 func _run() -> void:
+    check_tactical_mesh_cache()
     check(DirAccess.make_dir_recursive_absolute(
         ProjectSettings.globalize_path(OUT))==OK,
         "Godot V17 QA output folder")
@@ -444,10 +492,17 @@ func _run() -> void:
                     continue
                 var old: Dictionary=cloth.get_meta(V17.OLD)
                 var original: Mesh=old["mesh"]
+                var expected_position: Vector3=old["position"]
+                var expected_scale: Vector3=old["scale"]
+                if label.begins_with("V2_MangaCerrada_"):
+                    expected_position.y*=V9.UPPER_Y_SCALE
+                    expected_scale.y*=V9.UPPER_Y_SCALE
                 check(cloth.mesh!=original and
                     face_count(cloth.mesh)==face_count(original) and
-                    cloth.position==old["position"] and cloth.scale==old["scale"],
-                    "cloth deformation retains triangle budget and rig transform "+label)
+                    cloth.position.is_equal_approx(expected_position) and cloth.scale.is_equal_approx(expected_scale),
+                    "cloth triangle budget and exact compact upper sleeve transform "+label)
+                if label.begins_with("V2_AntebrazoCerrado_"):
+                    check(not cloth.visible and cloth.has_meta(V17.OLD_FOREARM_VISIBLE),"no duplicate fixed forearm "+label)
                 var a: AABB=original.get_aabb()
                 var z: AABB=cloth.mesh.get_aabb()
                 # Extremal radii can occur at the unchanged end caps:
@@ -513,6 +568,21 @@ func _run() -> void:
                     (hand.material_override as StandardMaterial3D).transparency==
                         BaseMaterial3D.TRANSPARENCY_DISABLED,
                     "opaque closed glove/cuff/digit "+label)
+            check(bool(model.get_meta(V9.COMPACT_HANDS,false)),"approved compact hands in both LODs")
+            for palm_label in V17.HAND_PALMS:
+                var compact: MeshInstance3D=model.find_child(palm_label,true,false) as MeshInstance3D
+                if compact!=null:
+                    var size: Vector3=compact.mesh.get_aabb().size
+                    check(size.y<=0.123 and size.x>=0.16 and size.z>=0.16 and size.y<size.x*0.76,
+                        "compact broad palm, no elongated glove "+palm_label)
+            for cuff_label in V17.HAND_CUFFS:
+                var compact_cuff: MeshInstance3D=model.find_child(cuff_label,true,false) as MeshInstance3D
+                if compact_cuff!=null:
+                    check(compact_cuff.mesh.get_aabb().size.y<=0.079,"short wrist cuff "+cuff_label)
+            for digit_label in V17.hand_digits(lod==13):
+                var compact_digit: MeshInstance3D=model.find_child(digit_label,true,false) as MeshInstance3D
+                if compact_digit!=null:
+                    check(compact_digit.mesh.get_aabb().size.y<=0.075,"short curved digit "+digit_label)
             var right: MeshInstance3D=model.find_child(V17.HAND_PALMS[1],true,false) as MeshInstance3D
             var work: MeshInstance3D=model.find_child(V17.HAND_PALMS[2],true,false) as MeshInstance3D
             if right!=null and work!=null:
@@ -583,8 +653,25 @@ func _run() -> void:
                     var target: Vector3=hand.get_parent().transform*hand.position
                     var elbow: Vector3=link.transform*Vector3(0,-0.5,0)
                     check(wrist.distance_to(target)<0.04 and
-                        elbow.distance_to(Vector3(0,-0.58,-0.10))<0.04,
+                        elbow.distance_to(V9.ELBOW_COMPACT)<0.001,
                         "sleeve reaches real wrist and elbow "+pose)
+                    var cuff: MeshInstance3D=model.find_child(V17.HAND_CUFFS[2] if working else V17.HAND_CUFFS[1 if side>0 else 0],true,false) as MeshInstance3D
+                    check(cuff!=null and cuff.visible,"active compact wrist cuff "+pose)
+                    if cuff!=null:
+                        var cuff_rig: Node3D=cuff.get_parent() as Node3D
+                        var cuff_center: Vector3=cuff_rig.transform*cuff.position
+                        var axis: Vector3=(target-arm.transform*V9.ELBOW_COMPACT).normalized()
+                        var cuff_axis: Vector3=(cuff_rig.transform.basis*cuff.transform.basis.y).normalized()
+                        check(cuff_center.distance_to(target-axis*V9.CUFF_OFFSET)<0.0001 and cuff_axis.dot(axis)>0.999,
+                            "short cuff follows real wrist axis "+pose)
+                        # The cuff's inner tip and sleeve shaft overlap the
+                        # actual palm/cuff solids at their respective joins.
+                        var overlap_palm: Vector3=hand.transform.affine_inverse()*(cuff.transform*Vector3(0,0.027,0))
+                        var overlap_sleeve: Vector3=link.transform.affine_inverse()*(arm.transform.affine_inverse()*cuff_center)
+                        check(hand_contains(cuff.mesh,Vector3(0,0.027,0)) and hand_contains(hand.mesh,overlap_palm),
+                            "physical palm-to-cuff overlap "+pose)
+                        check(hand_contains(cuff.mesh,Vector3.ZERO) and hand_contains(link.mesh,overlap_sleeve),
+                            "physical sleeve-to-cuff overlap "+pose)
                     var link_bounds: AABB=link.mesh.get_aabb()
                     check(link_bounds.size.x>=0.19 and link_bounds.size.x<=0.21 and
                         link_bounds.size.z>=0.18 and link_bounds.size.z<=0.21 and
@@ -672,8 +759,18 @@ func _run() -> void:
                             if arm!=null and link!=null and hand!=null:
                                 var wrist: Vector3=arm.transform*link.transform*Vector3(0,0.5,0)
                                 var grip: Vector3=hand.get_parent().transform*hand.position
-                                check(wrist.distance_to(grip)<0.04 and hand.visible,
-                                    "visible hand retains grip through native pose "+action)
+                                check(wrist.distance_to(grip)<0.003 and hand.visible and link.visible,
+                                    "both visible hands retain grip through native pose "+action)
+                                var actual_elbow: Vector3=arm.transform*link.transform*Vector3(0,-0.5,0)
+                                check(actual_elbow.distance_to(arm.transform*V9.ELBOW_COMPACT)<0.001 and
+                                    absf(actual_elbow.distance_to(arm.position)-V9.ELBOW_COMPACT.length())<0.001,
+                                    "compact upper segment exact real elbow "+action)
+                                check(actual_elbow.x*float(side)>0.22 and wrist.distance_to(actual_elbow)<=0.58,
+                                    "outboard elbow and bounded actual forearm reach "+action)
+                                var arm_pose: Transform3D=arm.transform
+                                var link_pose: Transform3D=link.transform
+                                check(V9.sync(model,action) and arm.transform.is_equal_approx(arm_pose) and
+                                    link.transform.is_equal_approx(link_pose),"two-bone solution deterministic "+action)
                 Models.pose_model("infantry_engineer",model,"move",0.0)
                 check(absf(left_leg.rotation_degrees.x)<0.001,
                     "gait starts from rest instead of snapping to full stride")
@@ -681,9 +778,9 @@ func _run() -> void:
                 check(absf(left_leg.rotation_degrees.x)<0.001 and absf(soldier.position.y)<0.001,
                     "gait ends at stable rest")
                 Models.pose_model("infantry_engineer",model,"attack",0.22)
-                check(gun.position.z>-0.44,"shot has real backward recoil")
+                check(gun.position.z>V9.GUN_REST.z+0.04,"shot has real backward recoil")
                 Models.pose_model("infantry_engineer",model,"attack",1.0)
-                check(absf(gun.position.z+0.48)<0.001,"recoil returns to neutral")
+                check(gun.position.is_equal_approx(V9.GUN_REST),"recoil returns to compact neutral")
                 Models.pose_model("infantry_engineer",model,"hit_explosive",0.2)
                 check(absf(soldier.rotation_degrees.z)>10.0,"explosive impulse visibly staggers")
                 Models.pose_model("infantry_engineer",model,"idle",0.0)
@@ -1074,12 +1171,40 @@ func _run() -> void:
             camera.look_at(target,Vector3.UP)
             await snapshot(viewport,"v17_anatomy_"+str(spec[0]))
         Models.restore_model_pose("infantry_engineer",hero)
+        # Actual same-model macro views of both grips and active tool hand.
+        # These are native renders, not generated concept images.
+        camera.size=0.62
+        for spec in [["idle",0.0,0,"support"],["idle",0.0,1,"rifle"],["repair",0.42,2,"tool"]]:
+            check(Models.pose_model("infantry_engineer",hero,str(spec[0]),float(spec[1])),"compact hand macro pose")
+            var palm: Node3D=hero.find_child(V17.HAND_PALMS[int(spec[2])],true,false) as Node3D
+            if palm!=null:
+                var target: Vector3=palm.global_position
+                for side in [-1,1]:
+                    camera.position=target+Vector3(float(side)*1.35,0.24,-1.5)
+                    camera.look_at(target,Vector3.UP)
+                    await snapshot(viewport,"v18_hand_%s_%d"%[str(spec[3]),side])
+        Models.restore_model_pose("infantry_engineer",hero)
+        # Same live rig, front and both three-quarter views; full shoulder,
+        # elbow and hand must fit in the frame for both arms simultaneously.
+        camera.size=1.85
+        for spec in [["idle",0.0],["aim",0.8],["repair",0.42]]:
+            check(Models.pose_model("infantry_engineer",hero,str(spec[0]),float(spec[1])),"compact arm macro pose")
+            var center: Vector3=hero.find_child("TorsoRig",true,false).global_position+Vector3(0,-0.08,0)
+            for angle in [-1,0,1]:
+                camera.position=center+Vector3(float(angle)*1.55,0.38,-3.4)
+                camera.look_at(center,Vector3.UP)
+                await snapshot(viewport,"v19_arms_%s_%d"%[str(spec[0]),angle])
+        Models.restore_model_pose("infantry_engineer",hero)
         hero.queue_free()
         await process_frame
-    check(photos==37,"35 previous views plus two moving limb inspection views")
+    check(photos==52,"43 previous views plus nine actual compact arms macros")
+    var cache_stats: Dictionary=V13Cache.tactical_cache_stats()
+    check(int(cache_stats["hits"])>2 and int(cache_stats["entries"])<=int(cache_stats["limit"]),
+        "actual engineer construction reuses tactical shapes")
+    print("ENGINEER TACTICAL MESH CACHE: "+JSON.stringify(cache_stats))
     if failed>0:
         push_error("FAIL ENGINEER V17: %d violations"%failed)
         quit(1)
     else:
-        print("PASS ENGINEER V17: 8 factions x 2 LOD, closed hard-surface chest, shoulder, knees, boots; 37 native comparison, pose, helmet, shield, equipment, damage, effects and anatomy renders")
+        print("PASS ENGINEER V17: 8 factions x 2 LOD, closed hard-surface chest, shoulder, knees, boots; 52 native comparison, pose, helmet, shield, equipment, damage, effects, anatomy, hand and arm renders")
         quit(0)
