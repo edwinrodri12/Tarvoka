@@ -175,6 +175,19 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             back["supply_site"] = return_plan["site"]
             return back
 
+    # A living ground occupant secures a relay only at phase end.
+    # Retain a pending capture before discretionary objective movement.
+    # Combat, retreat and essential supply orders above still take priority.
+    # This marker is local to the observed copy, not a real movement order.
+    if knowledge.get("control") is Dictionary:
+        for ally in friends:
+            if Domains.domain(ally) != Domains.GROUND or not Turns.can_move(ally,faction):
+                continue
+            for node in knowledge["control"]["nodes"]:
+                if node["pos"] == ally["pos"] and int(node.get("owner",-1)) != faction:
+                    ally["moved"] = true
+                    break
+
     # Safeguard one already-owned, empty relay when an *observed* enemy can
     # legally take that tile on its next turn. This comes after lethal attacks
     # and danger-aware retreat, before chasing further objectives.
