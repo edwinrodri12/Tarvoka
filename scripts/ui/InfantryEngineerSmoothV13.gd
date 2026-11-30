@@ -13,6 +13,43 @@ const OLD_MESH: String="tarvoka_engineer_v13_previous_mesh"
 const NEW_MESH: String="tarvoka_engineer_v13_smooth_mesh"
 const TRIM_PREFIX: String="V12_V13_BiselFisico"
 
+# Tactical shapes are pure geometry; paint remains on each mesh instance.
+# Reuse the exact material-free resource, without changing any vertex,
+# normal, triangle count or hero mesh. Bound retained resources.
+const TACTICAL_CACHE_LIMIT: int=192
+const SMALL_HARDWARE_LOD: String="tarvoka_engineer_small_hardware_lod"
+const SMALL_HARDWARE_MAX: float=0.15
+
+# Only tiny decorative hardware or lenses, never body seals, articulated
+# contacts, weapons, joints or structural shells. Keep radius/height and
+# instance transform; the hero profile is untouched.
+static func small_hardware_lod(label: String,extent: Vector3,hero: bool)->bool:
+    if hero or maxf(extent.x,maxf(extent.y,extent.z))>SMALL_HARDWARE_MAX:
+        return false
+    return label in ["LenteOptica","V8_LenteProtegida"] or (
+        label.begins_with("V12_RemacheExterior_") or
+        label.begins_with("V12_IdentificadorEstuche_") or
+        label.begins_with("V12_CierrePouchMetalico_") or
+        label.begins_with("V9_BrocheArnesFijo_"))
+
+static var _tactical_mesh_cache: Dictionary={}
+static var _tactical_cache_hits: int=0
+
+static func tactical_cache_stats()->Dictionary:
+    return {"entries":_tactical_mesh_cache.size(),"hits":_tactical_cache_hits,
+        "limit":TACTICAL_CACHE_LIMIT}
+
+static func _cached_tactical(key: String)->ArrayMesh:
+    if _tactical_mesh_cache.has(key):
+        _tactical_cache_hits+=1
+        return _tactical_mesh_cache[key] as ArrayMesh
+    return null
+
+static func _remember_tactical(key: String,mesh: ArrayMesh)->ArrayMesh:
+    if mesh!=null and _tactical_mesh_cache.size()<TACTICAL_CACHE_LIMIT:
+        _tactical_mesh_cache[key]=mesh
+    return mesh
+
 static func _emit(st: SurfaceTool, p: Vector3, n: Vector3) -> void:
     st.set_normal(n)
     st.add_vertex(p)
@@ -34,6 +71,16 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3,
 # Local exterior is -Z, as on the original V11 press. V12's existing
 # Y=180° transform makes the outside face the rear-facing +Z surface.
 static func _rounded_press(w: float, h: float, thick: float,
+        corner: float, bulge: float, hero: bool) -> ArrayMesh:
+    if hero:
+        return _rounded_press_uncached(w,h,thick,corner,bulge,hero)
+    var key: String=Marshalls.raw_to_base64(var_to_bytes(["press",w,h,thick,corner,bulge]))
+    var cached: ArrayMesh=_cached_tactical(key)
+    if cached!=null:
+        return cached
+    return _remember_tactical(key,_rounded_press_uncached(w,h,thick,corner,bulge,hero))
+
+static func _rounded_press_uncached(w: float, h: float, thick: float,
         corner: float, bulge: float, hero: bool) -> ArrayMesh:
     var radius: float=minf(corner,minf(w,h)*0.28)
     var cx: float=w*0.5-radius
@@ -111,6 +158,17 @@ static func _catmull(a: float, b: float, c: float,
         (-a+3.0*b-3.0*c+d)*t*t*t)
 
 static func _lathe(rings: Array, hero: bool,
+        z_shift: float=0.0) -> ArrayMesh:
+    if hero:
+        return _lathe_uncached(rings,hero,z_shift)
+    # Encode exact input values, not rounded string representations.
+    var key: String=Marshalls.raw_to_base64(var_to_bytes(["lathe",rings,z_shift]))
+    var cached: ArrayMesh=_cached_tactical(key)
+    if cached!=null:
+        return cached
+    return _remember_tactical(key,_lathe_uncached(rings,hero,z_shift))
+
+static func _lathe_uncached(rings: Array, hero: bool,
         z_shift: float=0.0) -> ArrayMesh:
     var sections: int=3 if hero else 2
     var slices: int=24 if hero else 14
@@ -299,8 +357,12 @@ static func apply(model: Node3D, hero: bool) -> bool:
             # Retain the exact V12.3 original for same-camera comparison;
             # only the replacement primitive has denser rounded topology.
             var rounded:=sphere.duplicate() as SphereMesh
-            rounded.radial_segments=24 if hero else 14
-            rounded.rings=14 if hero else 8
+            var extent: Vector3=sphere.get_aabb().size*node.scale.abs()
+            var small: bool=small_hardware_lod(str(node.name),extent,hero)
+            rounded.radial_segments=24 if hero else (10 if small else 14)
+            rounded.rings=14 if hero else (6 if small else 8)
+            if small:
+                node.set_meta(SMALL_HARDWARE_LOD,true)
             node.set_meta(OLD_MESH,sphere)
             node.set_meta(NEW_MESH,rounded)
             node.mesh=rounded

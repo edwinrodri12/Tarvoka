@@ -100,3 +100,11 @@ Tras ataque confirmado se compara HP de los dos participantes exclusivamente si 
 ### Robustez de impacto con fotograma lento
 
 La primera actualización tras retraso puede superar toda la ventana .55 s. Se limita únicamente la primera fase visible a .08–.12 de la animación, garantizando al menos un frame de impacto antes de limpieza. Prueba simula avance de 2 s y verifica visibilidad inicial, limpieza y daño intacto. No altera tiempo de turnos ni lógica. #851 nativa 46370278436 (job 141685277819), Android 46370278504 y reglas 46370278508 aprobadas, incluyendo derrota del defensor, contraataque letal y teardown. #836 bf1880cd nativa 46368693565 aprobada, winding exterior mínimo babor .0069070784, estribor .0071912440; 135 estados exactos, 32 PNG. Ciudad V5 46368693789 falla assertion en test_civilian_city_battle_v5.gd:127 (versión artística esperada 4); causa aún no atribuida, no modificar en ámbito M01. Próximo integrar preservando G05 V19 y cambios concurrentes de main.
+
+### Reparación de la comprobación tardía del exportador
+
+Studio 46368693658 job 141680256730: copia del nuevo archivo aprobada (`PASS M01 shared Studio dependency matches source`), luego paso Select native 3D scene falló con salida 2; la segunda comparación usaba `hq-android-v15` eliminado previamente. Se registra SHA256 del archivo exacto tras `cmp` inicial y se verifica después de eliminar la fuente temporal y antes de generar manifiesto. Conserva los controles de integridad y soporta snapshots sin controlador M01. No altera modelo ni reglas. Pendiente nueva ejecución Studio.
+
+### Candidato consolidado
+
+Se reúnen #836, #851 (hundimiento aprobado), feedback de impactos y #853 (digest web) sobre main 7718f3fe. Se aplican íntegramente las modificaciones del publicador G05 V19 y se preservan por SHA los restantes archivos concurrentes. Pruebas conjuntas pendientes; no publicar ni declarar FINAL. La V1.10 continúa como revisión pública validada.
