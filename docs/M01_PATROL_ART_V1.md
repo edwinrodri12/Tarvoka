@@ -108,3 +108,7 @@ Studio 46368693658 job 141680256730: copia del nuevo archivo aprobada (`PASS M01
 ### Candidato consolidado
 
 Se reúnen #836, #851 (hundimiento aprobado), feedback de impactos y #853 (digest web) sobre main 7718f3fe. Se aplican íntegramente las modificaciones del publicador G05 V19 y se preservan por SHA los restantes archivos concurrentes. Pruebas conjuntas pendientes; no publicar ni declarar FINAL. La V1.10 continúa como revisión pública validada.
+
+### Evidencia visual de partida real
+
+Candidato QA adicional, separado del consolidado 53931160: siete capturas del SubViewport real de Battle3DMapView, 900×650, con cámara de inspección fija y controlador congelado sólo en el test. Movimiento confirmado, disparo/impacto simultáneo, impacto de frame lento, D4 inicio/mitad/fin y hundimiento por contraataque. Comprueba estado antes/después de cada captura y conserva las comprobaciones anteriores. Manifiesto independiente SHA256, CRC/flujo PNG mediante auditor integrado y tres fases de hundimiento visualmente distintas por hash. Artefacto separado del presupuesto de 32 PNG/135 estados; no altera runtime ni reglas. Pendiente Godot, no afirmar que existan capturas hasta obtener CI.
