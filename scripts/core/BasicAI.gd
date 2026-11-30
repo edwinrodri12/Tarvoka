@@ -16,6 +16,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
+const Director = preload("res://scripts/core/AIObjectiveDirector.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -210,7 +211,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
 
     # Cities are a longer-term source of reinforcements. Only guards/scouts
     # may occupy and capture an urban site; never infer unseen defenders.
-    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied)
+    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, options)
     if urban_action.get("valid", false):
         return urban_action
     var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
@@ -459,7 +460,7 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
                 return order
     return none
 
-static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], options: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
         return idle
@@ -471,6 +472,24 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     var best_id := ""
     var best_cell := Vector2i(-1,-1)
     var best_kind := ""
+    var coordinated: bool = bool(options.get("confirmed_objectives",false))
+    var previous: Dictionary = {}
+    var occupied_goals: Dictionary = {}
+    var candidates: Array = []
+    if coordinated:
+        var supplied = options.get("objective_plan",{})
+        for site in knowledge["economy"]["sites"]:
+            var target: Vector2i = site["pos"]
+            if int(site["owner"]) == faction or (fog and not explored.has(target)):
+                continue
+            for ally in knowledge["units"]:
+                if int(ally.get("faction",-1)) != faction or not Economy.can_capture(ally):
+                    continue
+                var id: String = str(ally["id"])
+                if ally["pos"] == target:
+                    occupied_goals[target] = id
+                if supplied is Dictionary and supplied.get(id) == target:
+                    previous[id] = target
     for unit in friends:
         if not Economy.can_capture(unit) or not Turns.can_move(unit,faction):
             continue
@@ -499,6 +518,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
             var current_cost: int = int(route.get(unit["pos"],999999))
             if current_cost == 0 or current_cost >= 999999:
                 continue
+            var pair_best: Dictionary = {}
             for cell in reachable:
                 var destination: Vector2i = cell
                 if destination == unit["pos"] or (fog and not visible.has(destination)):
@@ -514,6 +534,19 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                     best_id = str(unit["id"])
                     best_cell = destination
                     best_kind = str(site["kind"])
+                if coordinated and (pair_best.is_empty() or score > int(pair_best["score"]) or (score == int(pair_best["score"]) and _prefer_cell(destination,pair_best["destination"],faction))):
+                    pair_best = {"unit_id":str(unit["id"]),"target":target,"destination":destination,"kind":str(site["kind"]),"score":score,"ordinal":candidates.size()}
+            if coordinated and not pair_best.is_empty():
+                candidates.append(pair_best)
+    var goal := Vector2i(-1,-1)
+    if coordinated:
+        var chosen: Dictionary = Director.choose(candidates,previous,occupied_goals,faction)
+        if chosen.is_empty():
+            return idle
+        best_id = chosen["unit_id"]
+        best_cell = chosen["destination"]
+        best_kind = chosen["kind"]
+        goal = chosen["target"]
     if best_id.is_empty():
         return idle
     var order: Dictionary = Session.move(state,best_id,best_cell)
@@ -521,6 +554,9 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         return idle
     order["action"] = "move"
     order["reason"] = "capture_city" if best_kind == "city" else "capture_factory"
+    if coordinated:
+        order["objective_plan"] = Director.confirmed(previous,best_id,goal)
+        order["objective_target"] = goal
     order["unit_id"] = best_id
     order["destination"] = best_cell
     return order
