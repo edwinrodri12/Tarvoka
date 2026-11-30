@@ -21,7 +21,14 @@ func capture_live(view: Control, actions: Actions, board: Control, label: String
     var viewport: SubViewport=view.get("preview") as SubViewport
     var holder: SubViewportContainer=view.get("holder") as SubViewportContainer
     var camera: Camera3D=view.get("camera") as Camera3D
+    var rest_stretch: bool=holder.stretch
+    var rest_shrink: int=holder.stretch_shrink
+    var rest_viewport_size: Vector2i=viewport.size
+    var rest_update_mode: int=viewport.render_target_update_mode
     holder.stretch=false
+    # Let pending Control layout and the previous stretch allocation settle.
+    await process_frame
+    await process_frame
     viewport.size=LIVE_SIZE
     viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
     var rest_transform: Transform3D=camera.transform
@@ -36,12 +43,20 @@ func capture_live(view: Control, actions: Actions, board: Control, label: String
     var filename: String=label+".png"
     check(image!=null and not image.is_empty(),"Actual battle framebuffer "+label)
     if image!=null and not image.is_empty():
-        check(image.get_size()==LIVE_SIZE,"Fixed live capture dimensions "+label)
+        check(image.get_size()==LIVE_SIZE,"Fixed live capture dimensions %s: got %s, expected %s" % [label,image.get_size(),LIVE_SIZE])
         var output: String=ProjectSettings.globalize_path(LIVE_OUTPUT)
         check(image.save_png(output+"/"+filename)==OK,"Save live capture "+label)
         captures[filename]=FileAccess.get_sha256(output+"/"+filename)
     camera.transform=rest_transform
     camera.size=rest_size
+    viewport.render_target_update_mode=rest_update_mode
+    holder.stretch_shrink=rest_shrink
+    holder.stretch=rest_stretch
+    if rest_stretch:
+        view.call_deferred("_sync_viewport_size")
+    else:
+        viewport.size=rest_viewport_size
+    check(holder.stretch==rest_stretch and holder.stretch_shrink==rest_shrink,"Capture restores viewport policy "+label)
     check(board.get("state")==before,"Capture does not mutate authoritative state "+label)
 
 func check(ok: bool,label: String) -> void:
