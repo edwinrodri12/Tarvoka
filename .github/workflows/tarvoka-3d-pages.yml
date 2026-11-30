@@ -2624,6 +2624,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           def add_link(filepath, href, label, tooltip, top=16):
               html = filepath.read_text(encoding='utf-8')
@@ -2690,9 +2691,12 @@ jobs:
           add_link(Path('build/web/index.html'),
                    '?unidad=a01', 'A01 V30 FINAL · DRON DE RECONOCIMIENTO',
                    'Revisar nuevo dron sin armas, sensores y ocho facciones', 316)
-          if 'fighter_fx_revision' in Path('scripts/ui/UnitModels3D.gd').read_text():
+          fighter_source = Path('scripts/ui/UnitModels3D.gd').read_text()
+          if 'fighter_fx_revision' in fighter_source:
+              version = re.search(r'const FIGHTER_CANDIDATE_REVISION: String\s*=\s*"([0-9.]+)"', fighter_source)
+              assert version, 'A07 candidate revision is missing'
               add_link(Path('build/web/index.html'),
-                       '?unidad=a07', 'A07 V3.5 · CAZA EN REVISIÓN',
+                       '?unidad=a07', f'A07 V{version.group(1)} · CAZA EN REVISIÓN',
                        'Inspeccionar el candidato, vuelo, facciones y daños', 376)
           add_link(Path('build/web/tanque/index.html'),
                    '../apc/', 'BASTIÓN P06 V25 · ACTUAL',
@@ -2729,7 +2733,7 @@ jobs:
           grep -Fq 'A01 V30 FINAL · DRON DE RECONOCIMIENTO' build/web/index.html
           if grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
             grep -Fq 'href="?unidad=a07"' build/web/index.html
-            grep -Fq 'A07 V3.5 · CAZA EN REVISIÓN' build/web/index.html
+            grep -Eq 'A07 V[0-9.]+ · CAZA EN REVISIÓN' build/web/index.html
           fi
           grep -Fq 'G16 V6 · REVISAR LOGÍSTICA 3D' build/web/index.html
           grep -Fq "URLSearchParams(window.location.search)" scripts/ui/BastionStudioAdapter.gd
@@ -2849,8 +2853,9 @@ jobs:
               'bundle_sha256': hashlib.sha256((root / 'index.pck').read_bytes()).hexdigest(),
           }
           model_source = Path('scripts/ui/UnitModels3D.gd').read_bytes()
-          fighter_revision = re.search(rb'set_meta\("fighter_panel_finish_revision","([0-9.]+)"\)', model_source)
-          if fighter_revision:
+          fighter_revision = re.search(rb'const FIGHTER_CANDIDATE_REVISION: String\s*=\s*"([0-9.]+)"', model_source)
+          if b'fighter_fx_revision' in model_source:
+              assert fighter_revision, 'A07 revision missing from native factory'
               info['a07'] = 'V' + fighter_revision.group(1).decode() + ' EN REVISION'
               info['a07_source_sha256'] = hashlib.sha256(model_source).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -3144,7 +3149,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! grep -Fq 'fighter_panel_finish_revision' scripts/ui/UnitModels3D.gd; then
+          if ! grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
             echo 'A07 candidate not present in this historical snapshot'
             exit 0
           fi
