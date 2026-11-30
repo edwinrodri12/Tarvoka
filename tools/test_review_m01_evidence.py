@@ -4,8 +4,22 @@ import struct
 import tempfile
 import unittest
 import zipfile
+import zlib
+from functools import lru_cache
 from pathlib import Path
 import review_m01_evidence as audit
+
+
+def chunk(kind, payload):
+    return struct.pack('>I', len(payload)) + kind + payload + struct.pack('>I', zlib.crc32(kind + payload) & 0xffffffff)
+
+
+@lru_cache(maxsize=16)
+def make_png(width, height, value=0, filter_byte=0, short=False):
+    rows = (bytes([filter_byte]) + bytes([value]) * width * 3) * height
+    if short:
+        rows = rows[:-1]
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b'')
 
 
 class NativeEvidenceTest(unittest.TestCase):
@@ -17,7 +31,7 @@ class NativeEvidenceTest(unittest.TestCase):
     def make(self, revision, mutate=None):
         self.counter += 1
         target = Path(self.tmp.name) / f'{self.counter}.zip'
-        png = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + struct.pack('>II', 900, 650) + bytes(9)
+        png = make_png(900, 650)
         files = {n: png for n in audit.VIEWS[revision]}
         files['evidence.json'] = json.dumps({n: hashlib.sha256(v).hexdigest() for n, v in files.items()}).encode()
         for name, lods in zip(audit.WORKLOAD, ((8, 13), (6,))):
@@ -50,7 +64,7 @@ class NativeEvidenceTest(unittest.TestCase):
 
     def test_dimension_change(self):
         def mutate(x):
-            x['patrol_0.png'] = x['patrol_0.png'][:16] + struct.pack('>II', 901, 650) + x['patrol_0.png'][24:]
+            x['patrol_0.png'] = make_png(901, 650)
             m = json.loads(x['evidence.json']); m['patrol_0.png'] = hashlib.sha256(x['patrol_0.png']).hexdigest(); x['evidence.json'] = json.dumps(m).encode()
         with self.assertRaisesRegex(ValueError, 'dimensions'):
             audit.archive(self.make('1.8', mutate), '1.8')
@@ -85,12 +99,12 @@ class NativeEvidenceTest(unittest.TestCase):
     def browser_zip(self, revision='1.10', mutate=None):
         target = Path(self.tmp.name) / 'browser.zip'
         with zipfile.ZipFile(target, 'w') as z:
-            for stage in ((0, 3) if revision in ('1.9', '1.10') else (0,)):
+            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11') else (0,)):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
                     info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=6 if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
                     rows.append(dict(width=width, height=height, info=info, errors=[]))
-                    png = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + struct.pack('>II', width, height) + bytes(9)
+                    png = make_png(width, height)
                     z.writestr(f'patrol-{width}' + ('-D3' if stage else '') + '.png', png)
                 if mutate:
                     mutate(stage, rows)
@@ -119,6 +133,47 @@ class NativeEvidenceTest(unittest.TestCase):
             rows[0]['info']['water_visible'] = False
         with self.assertRaisesRegex(ValueError, 'WebGL controls'):
             audit.browser(self.browser_zip(mutate=mutate), '1.10')
+
+
+    def test_v111_parity(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.10', '1.11'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['matched_views'], 28)
+        self.assertEqual(set(result['added_views']), audit.FULL)
+        self.assertEqual(audit.browser(self.browser_zip('1.11'), '1.11')['screenshots'], 4)
+
+    def test_png_crc(self):
+        data = bytearray(make_png(8, 8)); data[-1] ^= 1
+        with self.assertRaisesRegex(ValueError, 'PNG CRC'):
+            audit.png_size(bytes(data))
+
+    def test_png_truncated(self):
+        with self.assertRaisesRegex(ValueError, 'missing PNG IDAT or IEND'):
+            audit.png_size(make_png(8, 8)[:-12])
+
+    def test_png_invalid_scanlines(self):
+        with self.assertRaisesRegex(ValueError, 'scanline length'):
+            audit.png_size(make_png(8, 8, short=True))
+        with self.assertRaisesRegex(ValueError, 'scanline filter'):
+            audit.png_size(make_png(8, 8, filter_byte=5))
+
+    def test_studio_native(self):
+        path = Path(self.tmp.name) / 'studio.zip'
+        with zipfile.ZipFile(path, 'w') as z:
+            z.writestr('patrol_v111_D0.png', make_png(838, 648))
+            z.writestr('patrol_v111_D3.png', make_png(838, 648, 4))
+        self.assertEqual(audit.studio(path, '1.11')['screenshots'], 2)
+        with self.assertRaisesRegex(ValueError, 'unexpected Studio captures'):
+            audit.studio(path, '1.10')
+
+    def test_studio_identical_damage(self):
+        path = Path(self.tmp.name) / 'studio.zip'
+        with zipfile.ZipFile(path, 'w') as z:
+            for stage in (0, 3):
+                z.writestr(f'patrol_v111_D{stage}.png', make_png(838, 648))
+        with self.assertRaisesRegex(ValueError, 'captures identical'):
+            audit.studio(path, '1.11')
+
 
 if __name__ == '__main__':
     unittest.main()

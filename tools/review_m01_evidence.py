@@ -8,13 +8,15 @@ import hashlib
 import json
 import struct
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 HISTORICAL = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)}
 ROOF = {f'patrol_v18_roof_lod{lod}.png' for lod in (8, 13)}
 DAMAGE = {f'patrol_v19_damage_D{stage}.png' for stage in (0, 2, 3)}
 SURFACES = {f'patrol_v110_{view}.png' for view in ('port', 'starboard', 'deck')}
-VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES}
+FULL = {f'patrol_v111_{view}.png' for view in ('port', 'starboard', 'deck', 'stern')}
+VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL}
 WORKLOAD = ('workload.json', 'workload_lod6.json')
 FIELDS = {'faction', 'lod', 'damage', 'allocated_meshes', 'visible_meshes', 'visible_triangles'}
 
@@ -25,8 +27,43 @@ def need(condition, message):
 
 
 def png_size(data):
+    # Strictly validate the actual Godot/Chromium evidence format: 8-bit
+    # RGB or RGBA, non-interlaced. A recomputed manifest cannot hide corruption.
     need(len(data) >= 33 and data[:8] == b'\x89PNG\r\n\x1a\n' and data[8:16] == b'\x00\x00\x00\rIHDR', 'invalid PNG header')
-    return struct.unpack('>II', data[16:24])
+    width, height, depth, color, compression, filtering, interlace = struct.unpack('>IIBBBBB', data[16:29])
+    need(0 < width <= 4096 and 0 < height <= 4096 and depth == 8 and color in (2, 6) and (compression, filtering, interlace) == (0, 0, 0), 'unsupported PNG evidence format')
+    pos, chunks, ended, idat_closed = 8, [], False, False
+    while pos + 12 <= len(data):
+        length = struct.unpack('>I', data[pos:pos+4])[0]
+        kind = data[pos+4:pos+8]
+        stop = pos + 12 + length
+        need(stop <= len(data), 'truncated PNG chunk')
+        payload = data[pos+8:stop-4]
+        crc = struct.unpack('>I', data[stop-4:stop])[0]
+        need(zlib.crc32(kind + payload) & 0xffffffff == crc, 'PNG CRC mismatch')
+        if kind == b'IHDR':
+            need(pos == 8 and length == 13, 'duplicate or invalid PNG IHDR')
+        elif kind == b'IDAT':
+            need(not idat_closed, 'nonconsecutive PNG IDAT')
+            chunks.append(payload)
+        elif kind == b'IEND':
+            need(length == 0 and stop == len(data), 'invalid PNG IEND or trailing data')
+            ended = True
+            break
+        elif chunks:
+            idat_closed = True
+        pos = stop
+    need(ended and chunks, 'missing PNG IDAT or IEND')
+    stride = 1 + width * (4 if color == 6 else 3)
+    expected = height * stride
+    decoder = zlib.decompressobj()
+    try:
+        raw = decoder.decompress(b''.join(chunks), expected + 1)
+    except zlib.error as error:
+        raise ValueError('invalid PNG compressed data') from error
+    need(len(raw) == expected and decoder.eof and not decoder.unconsumed_tail and not decoder.unused_data, 'invalid PNG scanline length or stream')
+    need(all(raw[y * stride] <= 4 for y in range(height)), 'invalid PNG scanline filter')
+    return width, height
 
 
 def archive(path, revision, expected_sha=None):
@@ -85,7 +122,7 @@ def compare(old, new):
 def browser(path, revision, expected_sha=None):
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
-    stages = (0, 3) if revision in ('1.9', '1.10') else (0,)
+    stages = (0, 3) if revision in ('1.9', '1.10', '1.11') else (0,)
     sizes = {(1280, 720), (844, 390)}
     controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
     def report_name(stage):
@@ -114,11 +151,31 @@ def browser(path, revision, expected_sha=None):
                 need(row['errors'] == [], 'WebGL browser errors')
                 need(info['role'] == 'patrol' and info['revision'] == revision and info['lod'] == 13 and info['stage'] == stage, 'incorrect WebGL model/state')
                 need(info['factions'] == 9 and info['damage_states'] == 5 and all(info[key] is True for key in controls), 'invalid WebGL controls')
-                if revision in ('1.9', '1.10'):
+                if revision in ('1.9', '1.10', '1.11'):
                     count = 6 if stage == 3 else 0
                     need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
                 need(png_size(z.read(entries[image_name(size[0], stage)])) == size, 'WebGL screenshot dimensions changed')
     return {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
+
+
+def studio(path, revision, expected_sha=None):
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'Studio archive SHA-256 mismatch')
+    prefix = 'patrol_v' + revision.replace('.', '')
+    expected = {prefix + f'_D{stage}.png' for stage in (0, 3)}
+    with zipfile.ZipFile(path) as z:
+        entries = {}
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            name = PurePosixPath(info.filename).name
+            need(name not in entries, f'duplicate Studio basename: {name}')
+            entries[name] = info
+        need(set(entries) == expected, 'missing or unexpected Studio captures')
+        captures = [z.read(entries[name]) for name in sorted(expected)]
+        need(all(png_size(data) == (838, 648) for data in captures), 'Studio screenshot dimensions changed')
+        need(captures[0] != captures[1], 'Studio D0 and D3 captures identical')
+    return {'sha256': digest, 'revision': revision, 'stages': [0, 3], 'screenshots': 2}
 
 
 def main(argv=None):
@@ -131,15 +188,21 @@ def main(argv=None):
     parser.add_argument('--after-sha256')
     parser.add_argument('--webgl', type=Path)
     parser.add_argument('--webgl-sha256')
+    parser.add_argument('--studio', type=Path)
+    parser.add_argument('--studio-sha256')
     args = parser.parse_args(argv)
     if args.webgl_sha256 and not args.webgl:
         parser.error('--webgl-sha256 needs --webgl')
+    if args.studio_sha256 and not args.studio:
+        parser.error('--studio-sha256 needs --studio')
     try:
         old = archive(args.before, args.before_revision, args.before_sha256)
         new = archive(args.after, args.after_revision, args.after_sha256)
         result = compare(old, new)
         if args.webgl:
             result['webgl'] = browser(args.webgl, args.after_revision, args.webgl_sha256)
+        if args.studio:
+            result['studio'] = studio(args.studio, args.after_revision, args.studio_sha256)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except (OSError, ValueError, TypeError, KeyError, AttributeError, zipfile.BadZipFile) as error:
