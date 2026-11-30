@@ -209,7 +209,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
 
     # Cities are a longer-term source of reinforcements. Only guards/scouts
     # may occupy and capture an urban site; never infer unseen defenders.
-    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied)
+    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, options)
     if urban_action.get("valid", false):
         return urban_action
     var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
@@ -442,7 +442,7 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
                 return order
     return none
 
-static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], options: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
         return idle
@@ -454,6 +454,10 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     var best_id := ""
     var best_cell := Vector2i(-1,-1)
     var best_kind := ""
+    var best_target := Vector2i(-1,-1)
+    var best_pressure := false
+    # Only elimination battles; do not compete with relay victory pressure.
+    var producer_pressure: bool = bool(options.get("pressure_producers",false)) and not knowledge.has("control")
     for unit in friends:
         if not Economy.can_capture(unit) or not Turns.can_move(unit,faction):
             continue
@@ -490,6 +494,11 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                     continue
                 var score: int = 100000 - int(route[destination])*100 - int(reachable[destination])*3
                 score += 15000 if site["kind"] == "city" else 10000
+                # A visible enemy producer is a legal strategic objective.
+                # Never grant a bonus to hidden ownership or a neutral site.
+                var pressure: bool = producer_pressure and site["kind"] != "city" and int(site["owner"]) == 1-faction and (not fog or visible.has(target))
+                if pressure:
+                    score += 22000
                 if destination == target:
                     score += 50000
                 if score > best_score or (score == best_score and _prefer_cell(destination,best_cell,faction)):
@@ -497,6 +506,8 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                     best_id = str(unit["id"])
                     best_cell = destination
                     best_kind = str(site["kind"])
+                    best_target = target
+                    best_pressure = pressure
     if best_id.is_empty():
         return idle
     var order: Dictionary = Session.move(state,best_id,best_cell)
@@ -504,6 +515,9 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         return idle
     order["action"] = "move"
     order["reason"] = "capture_city" if best_kind == "city" else "capture_factory"
+    if best_pressure:
+        order["reason"] = "pressure_producer"
+        order["target_site"] = best_target
     order["unit_id"] = best_id
     order["destination"] = best_cell
     return order

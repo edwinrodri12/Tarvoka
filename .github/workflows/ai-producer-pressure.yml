@@ -1,0 +1,51 @@
+name: TARVOKA producer pressure league
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/AIInfluence.gd'
+      - 'tests/test_ai_producer_pressure*.gd'
+      - '.github/workflows/ai-producer-pressure.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        fixture: [map0, map1, map2, medium_new]
+    env:
+      TARVOKA_PRESSURE_FIXTURE: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate elimination producer pressure
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/producer-pressure
+          git rev-parse HEAD > /tmp/producer-pressure/commit.txt
+          for suite in test_ai_producer_pressure test_ai_producer_pressure_league; do
+            log="/tmp/producer-pressure/$suite.log"
+            timeout --signal=TERM --kill-after=10s 480s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep -F 'PASS ' "$log"
+          done
+          grep '^AI_PRODUCER_PRESSURE ' /tmp/producer-pressure/test_ai_producer_pressure_league.log | sed 's/^AI_PRODUCER_PRESSURE //' > /tmp/producer-pressure/games.jsonl
+          expected=8
+          test "$(wc -l < /tmp/producer-pressure/games.jsonl)" -eq "$expected"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: producer-pressure-${{ matrix.fixture }}
+          path: /tmp/producer-pressure
