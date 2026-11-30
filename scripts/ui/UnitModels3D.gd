@@ -995,8 +995,9 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.9"
+const FIGHTER_CANDIDATE_REVISION: String="3.10"
 static var _fighter_mesh_cache: Dictionary={}
+static var _fighter_surface_grain: ImageTexture
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
         faces: Array,tint: Color) -> MeshInstance3D:
@@ -1254,6 +1255,37 @@ static func _fighter_dorsal_cover(root: Node3D, side: int, tint: Color) -> MeshI
     return _fighter_solid(root,"FighterV1_PanelServicio%s"%side,points,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
 
+# Shared immutable, mipmapped finish following Bastion's native PBR approach.
+# Materials remain per instance; the low fleet LOD uses untextured solids.
+static func _fighter_apply_microfinish(root: Node3D) -> void:
+    if _fighter_surface_grain==null:
+        var image:=Image.create(64,64,false,Image.FORMAT_RGBA8)
+        for y in range(64):
+            for x in range(64):
+                var fine: float=float((x*73+y*151+x*y*29+17)%251)/250.0
+                var brushed: float=float((x*3+y*7)%19)/18.0
+                var shade: float=0.82+0.18*(0.68*fine+0.32*brushed)
+                image.set_pixel(x,y,Color(shade,shade,shade,1.0))
+        image.generate_mipmaps()
+        _fighter_surface_grain=ImageTexture.create_from_image(image)
+    for node in root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        var label: String=str(part.name)
+        if not (label=="FighterV1_Fuselaje" or label=="FighterBellyAccess" or
+                label.begins_with("FighterV3_Nacela") or label.begins_with("FighterV1_Deriva") or
+                label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or
+                label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
+                label.begins_with("FighterV35_LowerAccess") or label=="FighterV3_FlapSkin" or
+                label.begins_with("FighterHinge")):
+            continue
+        var mat:=part.material_override as StandardMaterial3D
+        if mat==null:
+            continue
+        mat.albedo_texture=_fighter_surface_grain
+        mat.uv1_triplanar=true
+        mat.uv1_scale=Vector3(2.4,2.4,2.4)
+        mat.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var hero: bool=art_level>=13
     var root := Node3D.new()
@@ -1390,6 +1422,9 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_ventral_finish_revision","3.7")
     model.set_meta("fighter_dorsal_finish_revision","3.8")
     model.set_meta("fighter_optical_finish_revision","3.9")
+    model.set_meta("fighter_microfinish_revision","3.10")
+    if art_level>=8:
+        _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
     # Save instance material colors; do not darken faction markings.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
@@ -1425,11 +1460,11 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     scorch.visible = false
     # V3.1 D3 was entirely occluded in the actual render. Keep smoke above
     # the wing-root damage rather than inside the twin fins.
-    var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.65,1.46,0.64),
+    var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.65,1.43,0.68),
         Vector3(0.60,0.50,0.92),[
-        [-0.50,0.14,0.0,0.14],[-0.32,0.25,0.015,0.27],
-        [-0.12,0.39,-0.015,0.32],[0.08,0.46,0.04,0.42],
-        [0.30,0.38,0.10,0.36],[0.50,0.13,0.16,0.15]],fx_sides,Color("#505458"))
+        [-0.50,0.075,0.0,0.08],[-0.32,0.17,0.025,0.18],
+        [-0.12,0.30,-0.045,0.24],[0.08,0.34,-0.12,0.32],
+        [0.30,0.29,-0.21,0.25],[0.50,0.10,-0.28,0.10]],fx_sides,Color("#45484b"))
     _fighter_pbr(smoke,0.0,0.95)
     smoke.visible = false
     # At LOD8/13, split the previous single smoke blob into two overlapping
@@ -1438,12 +1473,12 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         var lobe:=MeshInstance3D.new()
         lobe.name="FighterSmokeLobe"
         lobe.mesh=smoke.mesh
-        lobe.material_override=_material(Color("#62666a"),0.0)
+        lobe.material_override=_material(Color("#595c60"),0.0)
         _fighter_pbr(lobe,0.0,0.96)
         root.add_child(lobe)
-        lobe.position=Vector3(0.76,1.70,0.79)
-        lobe.rotation_degrees=Vector3(-79,0,-16)
-        lobe.scale=Vector3(0.47,0.47,0.58)
+        lobe.position=Vector3(0.72,1.57,0.83)
+        lobe.rotation_degrees=Vector3(-67,0,-12)
+        lobe.scale=Vector3(0.40,0.40,0.65)
         lobe.set_meta("fighter_fx_rest",lobe.transform)
         lobe.visible=false
     var flame := _fighter_effect_volume(root,"FighterDamageFlame",Vector3(0.62,1.02,0.48),

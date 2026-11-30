@@ -188,6 +188,13 @@ func _check_immutable_cache() -> void:
             var original_livery: Color=paint.albedo_color
             check(a!=b and first_mark.material_override!=second_mark.material_override,
                 "never share mutable materials")
+            check(a.albedo_texture==b.albedo_texture and (a.albedo_texture!=null)==(lod>=8),
+                "one shared immutable surface texture for detailed LODs only")
+            if a.albedo_texture!=null:
+                var grain: Image=a.albedo_texture.get_image()
+                check(grain!=null and grain.get_size()==Vector2i(64,64) and grain.has_mipmaps() and
+                    a.uv1_triplanar and a.texture_filter==BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
+                    "bounded mipmapped PBR texture")
             Models.set_fighter_damage(first,4)
             Models.apply_faction_palette(first,3)
             check(b.albedo_color.is_equal_approx(before) and paint.albedo_color.is_equal_approx(original_livery) and
@@ -292,6 +299,7 @@ func _run() -> void:
             check(model.get_meta("fighter_ventral_finish_revision","")=="3.7","V3.7 ventral finish selected")
             check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
             check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
+            check(model.get_meta("fighter_microfinish_revision","")=="3.10","V3.10 microfinish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -473,7 +481,15 @@ func _run() -> void:
                     camera.size=1.8
                     camera.position=Vector3(2.7,2.2,-3.75)
                     camera.look_at(Vector3(0,1.02,-0.75),Vector3.UP)
-                    await _render(vp,"a07-view-optical-coating")
+                    var textured: Image=await _render(vp,"a07-view-optical-coating")
+                    var hull_finish:=hull.material_override as StandardMaterial3D
+                    var saved_texture: Texture2D=hull_finish.albedo_texture
+                    hull_finish.albedo_texture=null
+                    var untextured: Image=await _render(vp,"a07-view-optical-coating-no-grain")
+                    hull_finish.albedo_texture=saved_texture
+                    var grain_pixels: int=_changed_pixels(textured,untextured)
+                    print("A07 actual grain changed sampled pixels: ",grain_pixels)
+                    check(grain_pixels>20,"surface finish actually affects native pixels")
                     camera.size=1.95
                     camera.position=Vector3(1.8,1.68,5.35)
                     camera.look_at(Vector3(0,0.68,1.65),Vector3.UP)
@@ -597,7 +613,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==46,"24 faction renders, 10 inspection views, 4 surface controls, 5 damage views and 3 actions")
+        check(captures==47,"24 faction renders, 10 inspection views, 5 surface controls, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
