@@ -45,6 +45,86 @@ const COLORS := {
     "road":Color("#8d8675"),
     "water":Color("#468aa6")}
 
+# Post-confirmation visual playback for existing, public A07 aircraft.
+# Nested here so the Pages publisher copies the driver with the actual
+# tactical renderer; there is no separate model or rules dependency.
+class FighterActions extends Node:
+    const MOVE_TIME: float=0.85
+    const ATTACK_TIME: float=1.1
+    const FLAG: String="tarvoka_a07_live_action"
+    var _model: Node3D
+    var _kind: String=""
+    var _elapsed: float=0.0
+    var _origin: Vector3
+    var _destination: Vector3
+    var _original_rotation: Vector3
+
+    func _ready() -> void:
+        set_process(false)
+
+    func active() -> bool:
+        return is_instance_valid(_model) and not _model.is_queued_for_deletion()
+
+    func play(unit_id: String,kind: String,from_position: Vector3,
+            heading: Vector2i=Vector2i(0,-1)) -> bool:
+        if unit_id.is_empty() or not kind in ["move","attack"] or not from_position.is_finite():
+            return false
+        var scene: Node=get_parent()
+        if scene==null:
+            return false
+        var candidate:=scene.find_child("Unidad3D_"+unit_id,false,false) as Node3D
+        if not is_instance_valid(candidate) or candidate.is_queued_for_deletion() or (
+                not candidate.has_meta("fighter_art_revision") or
+                candidate.get_meta("visual_layer","")!="air" or
+                Models.fighter_damage_stage(candidate)>=4):
+            return false
+        if kind=="move" and from_position.distance_to(candidate.position)<0.005 and candidate!=_model:
+            return false
+        stop()
+        if kind=="move" and from_position.distance_to(candidate.position)<0.005:
+            return false
+        _model=candidate
+        _kind=kind
+        _origin=from_position
+        _destination=candidate.position
+        _original_rotation=candidate.rotation
+        _elapsed=0.0
+        if heading!=Vector2i.ZERO:
+            # Native nose points to local -Z.
+            candidate.rotation.y=atan2(-float(heading.x),-float(heading.y))
+        candidate.set_meta(FLAG,kind)
+        set_process(true)
+        advance(0.0)
+        return true
+
+    func advance(delta: float) -> void:
+        if not active():
+            stop()
+            return
+        _elapsed+=maxf(delta,0.0)
+        var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
+        var t: float=clampf(_elapsed/duration,0.0,1.0)
+        if _kind=="move":
+            var ease: float=t*t*(3.0-2.0*t)
+            _model.position=_origin.lerp(_destination,ease)+Vector3(0,0.18*sin(PI*t),0)
+        Models.pose_model("fighter",_model,_kind,t)
+        if t>=1.0:
+            stop()
+
+    func stop() -> void:
+        set_process(false)
+        if active():
+            _model.position=_destination
+            _model.rotation=_original_rotation
+            Models.restore_model_pose("fighter",_model)
+            _model.remove_meta(FLAG)
+        _model=null
+        _kind=""
+        _elapsed=0.0
+
+    func _process(delta: float) -> void:
+        advance(delta)
+
 static func world_at(cell: Vector2i) -> Vector3:
     return Vector3(float(cell.x)*CELL,0.0,float(cell.y)*CELL)
 
@@ -944,6 +1024,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
         counters["g13_v70_visual_actions"] = true
     else:
         counters["g13_v70_visual_actions"] = false
+    if int(counters["units"].get("fighter_visible",0))>0:
+        var fighter_actions:=FighterActions.new()
+        fighter_actions.name="A07_AccionesBatalla"
+        scene.add_child(fighter_actions)
+        counters["a07_visual_actions"]=true
+    else:
+        counters["a07_visual_actions"]=false
     counters["chunks"] = chunks.size()
     # A shared vertex palette reuses the existing ground mesh/material;
     # no extra render batches for 24x18 or 40x30 mobile boards.
