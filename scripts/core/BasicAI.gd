@@ -215,6 +215,14 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied)
     if urban_action.get("valid", false):
         return urban_action
+    # Experimental only: the limited opening spends the same order on a
+    # purchase as on a deployment. Prefer a useful relay advance first,
+    # without changing the budget or withholding reinforcement if blocked.
+    if bool(options.get("opening_deploy_first",false)) and Opening.remaining(state) > 0:
+        var opening_move: Dictionary = _advance_relay(state,knowledge,friends,occupied)
+        if opening_move.get("valid",false):
+            opening_move["reason"] = "opening_deploy"
+            return opening_move
     var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
     if reinforcement.get("valid", false):
         return reinforcement
