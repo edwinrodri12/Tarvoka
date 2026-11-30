@@ -2395,8 +2395,11 @@ static func _patrol_service_plate(root: Node3D, faces: PackedVector3Array, side:
             return
         var offset: float=0.012 if corner.x*float(side)>0.0 else -0.004
         points.append(Vector3(x+float(side)*offset,y,z))
+    # Godot front faces are clockwise when viewed from outside.
+    # Keep the original triangulation diagonal; swap the second and last
+    # corner of each quad to reverse winding without changing its shape.
     var plate: MeshInstance3D=_hull(root,"PlacaServicio_%d"%side,points,
-        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],STEEL)
+        [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]],STEEL)
     plate.set_meta("patrol_conformal_plate_v111",true)
     plate.set_meta("patrol_rest",plate.transform)
 

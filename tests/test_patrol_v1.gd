@@ -80,6 +80,25 @@ func check_patrol_relief(model: Node3D, lod: int) -> void:
         var inner_min: float=INF
         var inner_max: float=-INF
         var plate_faces: PackedVector3Array=plate.mesh.get_faces()
+        # A closed edge inventory alone cannot detect inside-out geometry.
+        # Godot uses clockwise front faces; verify all twelve triangles
+        # point out from a convex volume with back-face culling enabled.
+        var center: Vector3=plate.get_aabb().get_center()
+        var min_winding: float=INF
+        for i in range(0,plate_faces.size(),3):
+            var a: Vector3=plate_faces[i]
+            var b: Vector3=plate_faces[i+1]
+            var c: Vector3=plate_faces[i+2]
+            var cross: Vector3=(b-a).cross(c-a)
+            var outward: Vector3=(a+b+c)/3.0-center
+            var signed_distance: float=-cross.normalized().dot(outward)
+            min_winding=minf(min_winding,signed_distance)
+            check(cross.length_squared()>0.0000000001 and signed_distance>0.002,
+                "Plate clockwise exterior face side=%d triangle=%d signed=%.8f"%[side,i/3,signed_distance])
+        var plate_material: StandardMaterial3D=plate.material_override as StandardMaterial3D
+        check(plate_material!=null and plate_material.cull_mode==BaseMaterial3D.CULL_BACK,
+            "Plate preserves back-face culling; no double-sided disguise")
+        print("M01 relief winding side=",side," min_exterior_distance=",min_winding)
         check(plate.has_meta("patrol_rest"),"Late-built plate is reversible in sinking")
         for point in plate_faces:
             var hull_x: float=hull_x_at(hull_faces,side,point.y,point.z)
