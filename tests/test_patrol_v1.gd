@@ -110,6 +110,44 @@ func check_deformed_normals(mesh: Mesh, label: String) -> void:
     for i in range(vertices.size()):
         check(vertices[i].is_finite() and normals[i].is_finite() and absf(normals[i].length()-1.0)<0.001,"Finite corrected normal "+label)
 
+func check_opaque_pigment(mesh: Mesh, label: String) -> void:
+    var arrays: Array=mesh.surface_get_arrays(0)
+    if not arrays[Mesh.ARRAY_COLOR] is PackedColorArray:
+        check(false,"Missing physical pigment "+label)
+        return
+    var colors: PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    check(colors.size()==vertices.size(),"One pigment per vertex "+label)
+    var lo: float=INF
+    var hi: float=-INF
+    for pigment in colors:
+        var shade: float=pigment.r+pigment.g+pigment.b
+        check(pigment.a>0.999 and is_finite(shade) and shade>=0.0 and shade<=3.0,"Opaque finite pigment "+label)
+        lo=minf(lo,shade)
+        hi=maxf(hi,shade)
+    check(hi-lo>0.15,"Nonuniform physical pigment "+label)
+
+func check_patrol_lenses(model: Node3D, lod: int) -> void:
+    for side in [-1,1]:
+        var lens: MeshInstance3D=model.get_node("CabinaPatrulla/LuzNavegacion_%d"%side) as MeshInstance3D
+        var mat: StandardMaterial3D=lens.material_override as StandardMaterial3D
+        check(lens.get_aabb().size.is_equal_approx(Vector3(0.075,0.056,0.075)),"Original navigation light envelope")
+        check(bool(lens.get_meta("patrol_lens_v115",false))==(lod>=13),"Inspection-only navigation lens")
+        if lod>=13:
+            check(lens.mesh is ArrayMesh and lens.mesh.get_faces().size()==132 and closed(lens.mesh),"One closed beveled lens")
+            check(mat.vertex_color_use_as_albedo and mat.albedo_color.is_equal_approx(Color.WHITE) and is_equal_approx(mat.roughness,0.24),"Physical navigation pigment")
+            check_opaque_pigment(lens.mesh,"navigation lens")
+            var arrays: Array=lens.mesh.surface_get_arrays(0)
+            var colors: PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+            var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            for i in range(vertices.size()):
+                if vertices[i].y>0.02:
+                    check(colors[i].r>colors[i].g if side<0 else colors[i].g>colors[i].r,"Correct navigation color at top")
+                elif vertices[i].y< -0.02:
+                    check(colors[i].r<0.3 and colors[i].g<0.3 and colors[i].b<0.3,"Dark integrated lens base")
+        else:
+            check(lens.mesh is BoxMesh and not mat.vertex_color_use_as_albedo and is_equal_approx(mat.emission_energy_multiplier,0.75),"Unchanged tactical light")
+
 func check_patrol_equipment(model: Node3D, lod: int) -> void:
     var expected: Dictionary={
         "BaseProaPatrulla":Vector3(0.30,0.06,0.32),
@@ -339,7 +377,8 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.14","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.15","Correct revision")
+            check_patrol_lenses(model,lod)
             check_patrol_equipment(model,lod)
             check_patrol_hard_surface(model,lod)
             check_patrol_access(model,lod)
@@ -507,8 +546,10 @@ func _run() -> void:
                     if lod>=13:
                         check(cloud.mesh is ArrayMesh and cloud.get_meta("patrol_cloud_v114",false) and cloud.mesh.get_faces().size()==int(cloud.get_meta("patrol_cloud_source_faces",0)),"Organic smoke preserves topology")
                         check_deformed_normals(cloud.mesh,"smoke")
+                        check(cloud.get_meta("patrol_cloud_pigment_v115",false) and cloud_mat.vertex_color_use_as_albedo and cloud_mat.specular_mode==BaseMaterial3D.SPECULAR_DISABLED,"Matte stratified ash pigment")
+                        check_opaque_pigment(cloud.mesh,"smoke")
                     else:
-                        check(cloud.mesh is SphereMesh,"Original tactical smoke")
+                        check(cloud.mesh is SphereMesh and not cloud_mat.vertex_color_use_as_albedo,"Original tactical smoke")
                     if j==0:
                         merged=bounds_cloud
                     else:
@@ -527,6 +568,8 @@ func _run() -> void:
                     if lod>=13:
                         check(tongue.mesh is ArrayMesh and tongue.get_meta("patrol_flame_sculpt_v19",false) and tongue.get_meta("patrol_flame_v114",false),"Sculpted inspection flame")
                         check_deformed_normals(tongue.mesh,"flame")
+                        check(tongue.get_meta("patrol_flame_pigment_v115",false) and flame_mat.vertex_color_use_as_albedo,"Heat-gradient flame pigment")
+                        check_opaque_pigment(tongue.mesh,"flame")
                         check(tongue.mesh.get_faces().size()==int(tongue.get_meta("patrol_flame_source_faces",0)),"Unchanged flame triangle inventory")
                         check(is_equal_approx(tongue.get_aabb().size.y,float(tongue.get_meta("patrol_flame_source_height",0.0))),"Flame retains original height")
                     else:
@@ -816,6 +859,32 @@ func _run() -> void:
                 check(equipment_image!=null and not equipment_image.is_empty(),"Real equipment macro")
                 if equipment_image!=null and not equipment_image.is_empty():
                     check(equipment_image.save_png(output+"/patrol_v114_%s_lod%d.png"%[equipment_view,equipment_lod])==OK,"Saved equipment macro")
+        # Matched LOD8/13 captures of the actual lenses and D3 effects.
+        for finish_view in ["lights","damage"]:
+            var finish_focus: Vector3
+            if finish_view=="lights":
+                camera.size=0.95
+                finish_focus=model.to_global(Vector3(0,1.10,0.12))
+                camera.position=finish_focus+Vector3(0,2.5,-1.7)
+            else:
+                camera.size=1.55
+                finish_focus=model.to_global(Vector3(0.12,1.18,0.27))
+                camera.position=finish_focus+Vector3(2.4,1.35,2.8)
+            camera.look_at(finish_focus,Vector3.UP)
+            for finish_lod in [13,8]:
+                var active_finish: Node3D=model if finish_lod==13 else hardware_tactical
+                model.visible=finish_lod==13
+                hardware_tactical.visible=finish_lod==8
+                Art.set_patrol_damage(active_finish,3 if finish_view=="damage" else 0)
+                await process_frame
+                await process_frame
+                await RenderingServer.frame_post_draw
+                var finish_image: Image=view.get_texture().get_image()
+                check(finish_image!=null and not finish_image.is_empty(),"Real finish macro")
+                if finish_image!=null and not finish_image.is_empty():
+                    check(finish_image.save_png(output+"/patrol_v115_%s_lod%d.png"%[finish_view,finish_lod])==OK,"Saved finish macro")
+        Art.set_patrol_damage(model,0)
+        Art.set_patrol_damage(hardware_tactical,0)
         hardware_tactical.queue_free()
         model.show()
     camera.size = 2.8
@@ -904,7 +973,12 @@ func _run() -> void:
             var equipment_name: String="patrol_v114_%s_lod%d.png"%[equipment_view,equipment_lod]
             evidence[equipment_name]=FileAccess.get_sha256(output+"/"+equipment_name)
         check(evidence["patrol_v114_%s_lod13.png"%equipment_view]!=evidence["patrol_v114_%s_lod8.png"%equipment_view],"Real equipment detail difference "+equipment_view)
-    check(evidence.size()==48,"Complete historical and new equipment captures")
+    for finish_view in ["lights","damage"]:
+        for finish_lod in [13,8]:
+            var finish_name: String="patrol_v115_%s_lod%d.png"%[finish_view,finish_lod]
+            evidence[finish_name]=FileAccess.get_sha256(output+"/"+finish_name)
+        check(evidence["patrol_v115_%s_lod13.png"%finish_view]!=evidence["patrol_v115_%s_lod8.png"%finish_view],"Real finish detail difference "+finish_view)
+    check(evidence.size()==52,"Complete historical and new finish captures")
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -915,5 +989,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.14: 27 variants, 48 PNGs")
+        print("PASS M01 PATROL V1.15: 27 variants, 52 PNGs")
         quit(0)

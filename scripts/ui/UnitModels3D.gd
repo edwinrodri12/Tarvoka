@@ -3348,12 +3348,32 @@ static func _patrol_blade_sculpt(source: SphereMesh, side: int) -> ArrayMesh:
     result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     return result
 
+# V1.15: opaque beveled navigation lens and dark integrated base,
+# one closed solid and one surface, using authored vertex pigment.
+static func _patrol_navigation_lens(extent: Vector3, tint: Color) -> ArrayMesh:
+    var source: ArrayMesh=_patrol_beveled_box(extent)
+    var arrays: Array=source.surface_get_arrays(0)
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var colors:=PackedColorArray()
+    colors.resize(vertices.size())
+    for i in range(vertices.size()):
+        var t: float=clampf(vertices[i].y/extent.y+0.5,0.0,1.0)
+        colors[i]=Color("#273239").lerp(tint,smoothstep(0.30,0.68,t))
+    arrays[Mesh.ARRAY_COLOR]=colors
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return result
+
 static func _patrol_equipment_sculpt(root: Node3D) -> void:
     for child in root.find_children("*","MeshInstance3D",true,false):
         var part: MeshInstance3D=child as MeshInstance3D
         if part.mesh is BoxMesh and str(part.name) in ["BaseProaPatrulla","DetalleFrontal","PlacaMastil","TravesanoMastil","CaraSensor"]:
             part.mesh=_patrol_beveled_box((part.mesh as BoxMesh).size)
             part.set_meta("patrol_equipment_v114",true)
+        elif part.mesh is BoxMesh and str(part.name).begins_with("LuzNavegacion_"):
+            var tint: Color=Color("#E87D49") if str(part.name).ends_with("_-1") else Color("#58C5A4")
+            part.mesh=_patrol_navigation_lens((part.mesh as BoxMesh).size,tint)
+            part.set_meta("patrol_lens_v115",true)
     for side in [-1,1]:
         var rotor: Node3D=root.get_node("RotorPatrulla_%d"%side) as Node3D
         for child in rotor.find_children("PalaVisual","MeshInstance3D",true,false):
@@ -3372,6 +3392,8 @@ static func _patrol_cloud_sculpt(source: SphereMesh, phase: float) -> ArrayMesh:
     var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
     var a:=Vector3(5.0,4.0,3.0)
     var b:=Vector3(3.0,-6.0,4.0)
+    var colors:=PackedColorArray()
+    colors.resize(vertices.size())
     for i in range(vertices.size()):
         var p: Vector3=vertices[i]
         var n: Vector3=normals[i]
@@ -3381,8 +3403,11 @@ static func _patrol_cloud_sculpt(source: SphereMesh, phase: float) -> ArrayMesh:
         var gradient: Vector3=a*(0.09*cos(u))-b*(0.06*sin(v))
         vertices[i]=p*f
         normals[i]=(n/f-gradient*(p.dot(n)/(f*(f+gradient.dot(p))))).normalized()
+        var shade: float=lerpf(0.62,1.0,clampf(p.y+0.5,0.0,1.0))
+        colors[i]=Color(shade,shade,shade,1.0)
     arrays[Mesh.ARRAY_VERTEX]=vertices
     arrays[Mesh.ARRAY_NORMAL]=normals
+    arrays[Mesh.ARRAY_COLOR]=colors
     arrays[Mesh.ARRAY_TANGENT]=null
     var result:=ArrayMesh.new()
     result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -3561,7 +3586,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
         _patrol_equipment_sculpt(root)
-    root.set_meta("patrol_art_revision","1.14")
+    root.set_meta("patrol_art_revision","1.15")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -3574,6 +3599,8 @@ static func _patrol_flame_sculpt(source: CylinderMesh, variant: int = 0) -> Arra
     var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
     var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
     var height: float = source.height
+    var colors:=PackedColorArray()
+    colors.resize(vertices.size())
     for i in range(vertices.size()):
         var point: Vector3 = vertices[i]
         var n: Vector3 = normals[i]
@@ -3587,8 +3614,10 @@ static func _patrol_flame_sculpt(source: CylinderMesh, variant: int = 0) -> Arra
         var bend_slope: float=2.0*drift*t
         vertices[i]=Vector3(point.x*scale+bend,point.y,point.z*scale)
         normals[i]=Vector3(n.x/scale,n.y-(n.x*(slope*point.x+bend_slope)+n.z*slope*point.z)/scale,n.z/scale).normalized()
+        colors[i]=Color("#FFE1A0").lerp(Color("#F18B39"),smoothstep(0.0,0.62,t)).lerp(Color("#A83A18"),smoothstep(0.55,1.0,t))
     arrays[Mesh.ARRAY_VERTEX]=vertices
     arrays[Mesh.ARRAY_NORMAL]=normals
+    arrays[Mesh.ARRAY_COLOR]=colors
     # No tangent-space textures are used on the flame.
     arrays[Mesh.ARRAY_TANGENT]=null
     var result := ArrayMesh.new()
@@ -3612,6 +3641,7 @@ static func _patrol_flame(parent: Node3D, label: String, pos: Vector3, height: f
             flame.set_meta("patrol_flame_source_height",h)
             flame.mesh=_patrol_flame_sculpt(tapered,i)
             flame.set_meta("patrol_flame_v114",true)
+            flame.set_meta("patrol_flame_pigment_v115",true)
             flame.set_meta("patrol_flame_sculpt_v19",true)
     group.hide()
 
@@ -3627,9 +3657,16 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
             var source: SphereMesh=cloud.mesh as SphereMesh
             cloud.set_meta("patrol_cloud_source_faces",source.get_faces().size())
             cloud.mesh=_patrol_cloud_sculpt(source,f*1.9+(0.7 if label=="HumoSuperior" else 0.0))
-            cloud.position=Vector3((f-1.0)*0.046+0.012*sin(f*2.4),f*0.042,0.020*f-0.015*cos(f*2.0))
-            cloud.scale=Vector3(extent*(1.06-0.09*f),extent*(1.26+0.05*f),extent*(0.98-0.04*f))
+            # Separate the lobes into an overlapping, rising zigzag.
+            # Keep the source vertex count and distinct per-lobe shading.
+            var offsets: Array[Vector3]=[Vector3(-0.22,-0.10,-0.10),Vector3(0.20,0.38,0.09),Vector3(-0.22,0.82,0.22)]
+            var proportions: Array[Vector3]=[Vector3(0.98,0.96,0.95),Vector3(1.10,1.12,1.02),Vector3(0.92,1.0,0.92)]
+            cloud.position=offsets[i]*extent
+            cloud.scale=proportions[i]*extent
+            var ash: StandardMaterial3D=cloud.material_override as StandardMaterial3D
+            ash.albedo_color=Color("#414950").lerp(Color("#697178"),f/2.0)
             cloud.set_meta("patrol_cloud_v114",true)
+            cloud.set_meta("patrol_cloud_pigment_v115",true)
         cloud.set_meta("patrol_smoke_finish_v19",true)
     group.hide()
 
@@ -3898,17 +3935,30 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
             elif label.begins_with("Humo") or label.begins_with("Espuma"):
                 mat.metallic = 0.0
                 mat.roughness = 1.0
+                if detail and part.get_meta("patrol_cloud_pigment_v115",false):
+                    mat.vertex_color_use_as_albedo=true
+                    mat.specular_mode=BaseMaterial3D.SPECULAR_DISABLED
             elif label.begins_with("Fuego"):
                 mat.metallic = 0.0
                 mat.roughness = 0.92
                 mat.emission_enabled = true
                 mat.emission = mat.albedo_color
                 mat.emission_energy_multiplier = 0.42
+                if detail and part.get_meta("patrol_flame_pigment_v115",false):
+                    mat.albedo_color=Color.WHITE
+                    mat.vertex_color_use_as_albedo=true
+                    mat.emission=Color("#C66129")
             elif label.begins_with("Impacto") or label == "DestelloVisual" or label.begins_with("LuzNavegacion"):
                 mat.metallic = 0.0
                 mat.emission_enabled = true
                 mat.emission = mat.albedo_color
                 mat.emission_energy_multiplier = 0.75
+                if detail and part.get_meta("patrol_lens_v115",false):
+                    mat.albedo_color=Color.WHITE
+                    mat.vertex_color_use_as_albedo=true
+                    mat.roughness=0.24
+                    mat.emission=Color("#263036")
+                    mat.emission_energy_multiplier=0.16
             elif label.begins_with("RefuerzoCasco") or label.begins_with("DefensaLateral"):
                 mat.metallic = 0.0
                 mat.roughness = 0.94
