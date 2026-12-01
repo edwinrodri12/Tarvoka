@@ -357,3 +357,8 @@ V74 d792c9bb PASS native 46592620103, Android 46592620623, reglas 46592620126, P
 ## Médico V76 — protección de maletín dorsal
 
 V75 7e5400ef: native 46597063772 PASS, 160 configuraciones, 295 PNG familia/460 PNG totales, artefacto 15462936161 inspeccionado. Comparativas reales de frente/espalda confirman arnés visible y maletín aún liso frente al G05. V76 conserva la carcasa cerrada V40 y todos los anclajes V17/V64/V70, añade dos raíles protectores de 128 triángulos cada uno sobre la superficie real, recolorea ambas costuras existentes; evita zonas de cruz blanca, cierres y costuras. Solo LOD13 médico, 2 mallas nuevas y 256 triángulos; prueba de contacto por vértice, materiales D0-D4, aislamiento, macro trasera y recibo Chromium. Pendiente CI exacta y revisión visual. No altera el candidato del visor V74 #907/#914.
+
+
+## Médico V77 — protección cerámica de hombros
+
+V76 fdbb6b63 PASS nativo 46599095983, Android 46599096099, reglas 46599095961 y WebGL 46599096039 (deploy omitido por rama). Artefacto 15463329573: se decodificaron las 461 PNG, 296 de familia, desviación RGB media mínima 9.3155 en 96x96. Comparativa visual real de ocho imágenes con G05: mochila con raíles y arnés visibles; los hombros conservan apariencia blanda y uniforme. V77 añade cuatro placas cerámicas pizarra conformadas por rayos a las caras frontal y posterior de las hombreras V72 (192 triángulos cada una). Conserva color de facción lateral, mallas V72, pivotes, rig, LOD8 y otros roles. QA de sólidos, contacto, cinco materiales de daño, alcance y recibos native/WebGL, dos macros (298 PNG familia). Candidato aislado, sin aprobación artística ni integración pública; falta validar render real y revisar comparación. #914/#928 mantienen su validación independiente.
