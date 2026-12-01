@@ -85,3 +85,28 @@ static func can_start_c04(c03: String = RescueStore.DEFAULT_PATH,
     if not ConvoyStore.load(c04).is_empty() or has_completed_c04(c04,completion_c04):
         return true
     return has_completed_c03(c03,completion_c03)
+
+# Read-only campaign presentation, based exclusively on validated checkpoints.
+# Planned introductions in CampaignProgression are not earned awards.
+static func progress_snapshot() -> Dictionary:
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load()]
+    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE)]
+    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks]
+    var expected: Array = ["G01","G03","G05","G04"]
+    var completed: Array = []
+    var earned: Array = []
+    var statuses := {}
+    for i in range(4):
+        var chapter: int = i+1
+        var done: bool = codecs[i].call(archive[i]) == [expected[i]] or codecs[i].call(current[i]) == [expected[i]]
+        if done:
+            completed.append(chapter)
+            earned.append(expected[i])
+            statuses[chapter] = "completed"
+        elif chapter == 1 or not current[i].is_empty() or (chapter-1) in completed:
+            statuses[chapter] = "available"
+        else:
+            statuses[chapter] = "locked"
+    for chapter in range(5,51):
+        statuses[chapter] = "planned"
+    return {"completed":completed,"earned":earned,"status":statuses}
