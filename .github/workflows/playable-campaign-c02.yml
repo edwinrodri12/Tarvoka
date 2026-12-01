@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'scripts/core/CampaignRecon*.gd'
+      - 'scripts/core/CampaignCheckpointDisk.gd'
+      - 'tests/test_campaign_recon_shared_disk.gd'
       - 'scripts/core/CampaignAccess.gd'
       - 'scripts/core/CampaignMission.gd'
       - 'scripts/core/CampaignStore.gd'
@@ -42,6 +44,12 @@ jobs:
           grep -F 'PASS C02 playable UI: gated briefing, real taps, confirm/cancel, 4-turn extraction, resume, recovery and isolated saves' /tmp/c02-playable/results.log
           grep -F 'PASS C02 completion archive: durable G03 after replay, invalid awards rejected, idempotent save' /tmp/c02-playable/results.log
           grep -F 'PASS C02 selector: locked before C01, unlocked after completion, C03 remains unavailable' /tmp/c02-playable/results.log
+      - name: Validate existing C02 checkpoints and shared recovery
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME=/tmp/c02-isolated-profile timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_recon_shared_disk.gd 2>&1 | tee /tmp/c02-playable/shared-disk.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c02-playable/shared-disk.log; then exit 1; fi
+          grep -F 'PASS C02 shared disk: legacy byte parity, oversized/corrupt backup recovery, failed-write preservation and C03 isolation' /tmp/c02-playable/shared-disk.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
