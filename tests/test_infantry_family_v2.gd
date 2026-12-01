@@ -1665,6 +1665,39 @@ func _run() -> void:
                             if v72_expected and v72_shoulder!=null:
                                 var v72_bounds: AABB=v72_shoulder.mesh.get_aabb()
                                 check(v72_bounds.size.x>=0.319 and v72_bounds.size.x<=0.322 and v72_bounds.size.z>=0.313 and v72_bounds.size.z<=0.316 and v72_shoulder.mesh.get_faces().size()==1440 and closed_solid(v72_shoulder.mesh) and v72_shoulder.has_meta(Finish.STAGE_MATS),"V72 protective shoulder retains ten-ring budget and wider real silhouette")
+                        var v73_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta("tarvoka_medic_legs_v73",0))==(6 if v73_expected else 0),"V73 six revised existing parts only in hero medic")
+                        for v73_side in [-1,1]:
+                            var v73_suffix: String="_%d"%v73_side
+                            for v73_prefix in ["Rodillera","V16_ArmorShin","V2_BotaMoldeada"]:
+                                var v73_part: MeshInstance3D=model.find_child(v73_prefix+v73_suffix,true,false) as MeshInstance3D
+                                check((v73_part!=null and bool(v73_part.get_meta("tarvoka_v73_leg_finish",false)))==v73_expected,"V73 no lower armor changes in other roles or LOD8")
+                                if not v73_expected or v73_part==null:
+                                    continue
+                                check(closed_solid(v73_part.mesh) and v73_part.has_meta(Finish.STAGE_MATS),"V73 closed staged lower armor")
+                                if v73_prefix=="Rodillera":
+                                    check(v73_part.mesh.get_aabb().size.x>=0.255 and v73_part.mesh.get_aabb().size.z<0.085 and v73_part.mesh.get_faces().size()==840,"V73 broad low profile knee protection")
+                                elif v73_prefix=="V16_ArmorShin":
+                                    var v73_calf: MeshInstance3D=model.find_child("V2_PantorrillaTaper"+v73_suffix,true,false) as MeshInstance3D
+                                    check(v73_calf!=null and v73_calf.get_parent()==v73_part.get_parent() and v73_part.mesh.get_aabb().size.y>=0.243,"V73 full shin plate follows knee articulation")
+                                    if v73_calf!=null:
+                                        var v73_cache: Dictionary={}
+                                        var v73_fit: bool=true
+                                        var v73_inner: bool=false
+                                        var v73_outer: bool=false
+                                        for v73_point in v73_part.mesh.get_faces():
+                                            var v73_local: Vector3=v73_calf.transform.affine_inverse()*v73_point
+                                            var v73_key:=Vector2(v73_local.x,v73_local.y)
+                                            if not v73_cache.has(v73_key):
+                                                v73_cache[v73_key]=Finish.boot_front_surface_v32(v73_calf.mesh,v73_key.x,v73_key.y)
+                                            var v73_delta: float=float(v73_cache[v73_key])-v73_local.z
+                                            v73_fit=v73_fit and is_finite(v73_delta) and absf(v73_delta)<=0.0322
+                                            v73_inner=v73_inner or v73_delta< -0.001
+                                            v73_outer=v73_outer or v73_delta>0.001
+                                        check(v73_fit and v73_inner and v73_outer,"V73 shin vertices continuously follow actual calf")
+                                else:
+                                    var v73_palette: Array=v73_part.get_meta(Finish.STAGE_MATS,[])
+                                    check(v73_palette.size()==5 and (v73_palette[0] as StandardMaterial3D).albedo_color.is_equal_approx(Color("#344640")),"V73 darker boot finish and five reversible states")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2181,6 +2214,11 @@ func _run() -> void:
                                 camera.position=v72_center+hero.global_transform.basis*Vector3(-1.5,0.22,-2.0)
                                 camera.look_at(v72_center,Vector3.UP)
                                 await save_frame(view,"v72_medic_shoulders_chest")
+                            var v73_center: Vector3=hero.global_position+Vector3(0,0.65,0)
+                            camera.size=1.68
+                            camera.position=v73_center+hero.global_transform.basis*Vector3(0.9,0.12,-2.5)
+                            camera.look_at(v73_center,Vector3.UP)
+                            await save_frame(view,"v73_medic_lower_armor")
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2252,7 +2290,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==292,"292 real 3D comparison / tactical frames")
+    check(rendered==293,"293 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2274,5 +2312,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 292 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 293 true PNG")
         quit(0)

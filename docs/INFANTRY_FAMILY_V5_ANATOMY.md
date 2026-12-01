@@ -337,3 +337,8 @@ V70 38fe8ac2: CI nativa 46379744642 (455 PNG, 160 configuraciones), Android 4637
 ## Médico V72 — coraza y hombreras esculpidas
 
 V71 bd1623af: native 46383905146 PASS, 160 configuraciones, 291 PNG familia, 456 PNG totales; Android y reglas PASS. La comparación de capturas reales V70/V71/G05 muestra mejor integración de óptica, pero hombreras estrechas y pectoral aún simple. V72 ensancha las hombreras solo de médico LOD13 (0.32032 x 0.31458), añade transición superior y borde escalonado sin nuevas mallas; coraza de nueve anillos con la misma envolvente y material D0-D4, sin tocar distintivos ni rig. Prueba de sólidos, tamaño, alcance, 292 PNG familia, recibo runtime y Chromium. Candidato de integración V71 563779e0 (#882) preserva A07 V3.7 y actualización dinámica; V72 permanece independiente hasta validar. No aprobado visualmente.
+
+
+## Médico V73 — protección inferior
+
+V72 6f9ce970: native 46386157259, Android 46386156928, reglas 46386157028 y Pages 46386157081 PASS. Comparativa nativa V71/V72/G05 revisada: hombreras mejoradas; rodilleras oscuras simples, espinilleras cortas y botas con poco contraste. V73 conserva seis mallas existentes, reconstruye ambas rodilleras, proyecta espinilleras sobre la pantorrilla real y oscurece botas sin cambiar su geometría, suelas o pivotes. Prueba por vértice, sólidos, D0-D4, LOD8 y alcance, 293 PNG familia, runtime y Chromium. Candidato V72 #882 d3a858c1 con nueve commits A07 concurrentes preservados y comprobación pública de versión/hash; V73 se valida por separado.

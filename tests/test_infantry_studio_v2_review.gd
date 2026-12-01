@@ -119,7 +119,7 @@ func _run() -> void:
             var expected_edition: String="V47"
             var medical_proof: Dictionary=studio.call("_medic_revision_evidence")
             if role=="infantry_medic":
-                must(str(medical_proof.get("medic_art_revision",""))=="V72" and
+                must(str(medical_proof.get("medic_art_revision",""))=="V73" and
                     int(medical_proof.get("medic_case_parts",0))==4 and
                     int(medical_proof.get("medic_service_parts",0))==2 and
                     int(medical_proof.get("medic_waist_parts",0))==2 and
@@ -127,8 +127,8 @@ func _run() -> void:
                     int(medical_proof.get("medic_curved_helmet_parts",0))==2 and
                     int(medical_proof.get("medic_commercial_parts",0))==2 and
                     bool(medical_proof.get("medic_panoramic_lens",false)) and bool(medical_proof.get("medic_neutral_ceramic",false)) and
-                    int(medical_proof.get("medic_case_hardware",0))==2 and bool(medical_proof.get("medic_protected_collar",false)) and bool(medical_proof.get("medic_fitted_optics",false)) and int(medical_proof.get("medic_sculpted_armor",0))==3,
-                    "V72 actual chest and shoulder sculpt plus existing optics and hardware in shared Studio")
+                    int(medical_proof.get("medic_case_hardware",0))==2 and bool(medical_proof.get("medic_protected_collar",false)) and bool(medical_proof.get("medic_fitted_optics",false)) and int(medical_proof.get("medic_sculpted_armor",0))==3 and int(medical_proof.get("medic_lower_armor",0))==6,
+                    "V73 actual lower armor plus V72 sculpt and existing optics in shared Studio")
             else:
                 must(str(medical_proof.get("medic_art_revision",""))=="" and
                     int(medical_proof.get("medic_case_parts",-1))==0 and
@@ -138,7 +138,7 @@ func _run() -> void:
                     int(medical_proof.get("medic_curved_helmet_parts",-1))==0 and
                     int(medical_proof.get("medic_commercial_parts",-1))==0 and
                     not bool(medical_proof.get("medic_panoramic_lens",true)) and not bool(medical_proof.get("medic_neutral_ceramic",true)) and
-                    int(medical_proof.get("medic_case_hardware",-1))==0 and not bool(medical_proof.get("medic_protected_collar",true)) and not bool(medical_proof.get("medic_fitted_optics",true)) and int(medical_proof.get("medic_sculpted_armor",-1))==0,
+                    int(medical_proof.get("medic_case_hardware",-1))==0 and not bool(medical_proof.get("medic_protected_collar",true)) and not bool(medical_proof.get("medic_fitted_optics",true)) and int(medical_proof.get("medic_sculpted_armor",-1))==0 and int(medical_proof.get("medic_lower_armor",-1))==0,
                     role+" no leaked medical revision or parts")
             must(int(v2.get_meta("tarvoka_infantry_nape_fit_v47",0))==1,
                 role+" real fitted rear helmet shield V47")
