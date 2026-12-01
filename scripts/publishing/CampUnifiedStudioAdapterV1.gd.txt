@@ -1027,8 +1027,9 @@ func _patrol_studio_sync() -> void:
                 faction_picker.hide()
 
 func _patrol_studio_stop() -> void:
-    if _patrol_tween != null and _patrol_tween.is_running():
+    if _patrol_tween != null and _patrol_tween.is_valid():
         _patrol_tween.kill()
+    _patrol_tween = null
     if _role == "patrol" and is_instance_valid(model_root):
         NavalArt.pose_patrol(model_root,"idle",0.0)
 
@@ -1094,6 +1095,11 @@ func _patrol_studio_play(kind: String) -> void:
     if kind == "sink":
         _patrol_studio_view(false)
         patrol_damage.select(4)
+        # Commit the initial visual phase synchronously with the selector.
+        # An immediate stop or faction/LOD rebuild before the first tween
+        # tick must preserve D4 phase zero, not default to halfway sunk.
+        _patrol_fx_time = 0.0
+        NavalArt.set_patrol_damage(model_root,4,0.0)
     _patrol_tween = create_tween()
     _patrol_tween.tween_method(func(t: float):
         if _role == "patrol" and is_instance_valid(model_root):

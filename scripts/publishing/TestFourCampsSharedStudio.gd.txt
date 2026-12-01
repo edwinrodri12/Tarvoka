@@ -16,6 +16,15 @@ func _check(value: bool, what: String) -> void:
         issues += 1
         push_error("CAMP SHARED STUDIO: " + what)
 
+func _patrol_button(panel: Control, label: String) -> Button:
+    if panel!=null:
+        for node in panel.find_children("*","Button",true,false):
+            var button: Button=node as Button
+            if button.text==label:
+                return button
+    _check(false,"Missing actual M01 action button "+label)
+    return null
+
 func _initialize() -> void:
     call_deferred("_run")
 
@@ -571,6 +580,70 @@ func _run() -> void:
             patrol=studio.get("model_root") as Node3D
         studio.call("_patrol_studio_damage",0)
         _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==0 and is_zero_approx(float(patrol.get_meta("patrol_sink_phase",-1.0))),"Explicit repair clears preserved sink")
+    # Emit actual connected button signals with a deterministic tween clock.
+    # No frame may elapse between starting the sink and changing the LOD.
+    if patrol!=null and patrol_lods!=null and patrol_factions!=null:
+        var sink_button: Button=_patrol_button(patrol_controls,"HUNDIMIENTO")
+        var stop_button: Button=_patrol_button(patrol_controls,"DETENER")
+        var repair_button: Button=_patrol_button(patrol_controls,"REPARAR")
+        if sink_button!=null and stop_button!=null and repair_button!=null:
+            sink_button.pressed.emit()
+            _check(patrol_damage.selected==4 and int(patrol.get_meta("patrol_damage",-1))==4 and is_zero_approx(float(patrol.get_meta("patrol_sink_phase",-1.0))),"Sink begins atomically at phase zero")
+            var first_tween: Tween=studio.get("_patrol_tween") as Tween
+            patrol_lods.select(0)
+            patrol_lods.item_selected.emit(0)
+            patrol=studio.get("model_root") as Node3D
+            _check(studio.get("_patrol_tween")==null and not first_tween.is_running(),"Immediate LOD switch stops original tween")
+            await _frames(3)
+            _check(not first_tween.is_valid(),"SceneTree removes canceled LOD tween")
+            _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==4 and is_zero_approx(float(patrol.get_meta("patrol_sink_phase",-1.0))),"Immediate LOD switch cannot jump to half sunk")
+            repair_button.pressed.emit()
+            _check(patrol_damage.selected==0 and int(patrol.get_meta("patrol_damage",-1))==0,"Actual repair button restores D0")
+            sink_button.pressed.emit()
+            var sink_tween: Tween=studio.get("_patrol_tween") as Tween
+            sink_tween.pause()
+            sink_tween.custom_step(0.75)
+            var phase: float=float(patrol.get_meta("patrol_sink_phase",-1.0))
+            _check(phase>0.0 and phase<1.0,"Actual sinking tween advances")
+            stop_button.pressed.emit()
+            # A paused tween is still valid; stop must cancel it as well.
+            _check(studio.get("_patrol_tween")==null and not sink_tween.is_running() and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),phase),"Stop detaches paused sink without rewinding")
+            await _frames(3)
+            _check(not sink_tween.is_valid() and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),phase),"Canceled sink stays stopped after SceneTree cleanup")
+            patrol_factions.select((patrol_factions.selected+1)%patrol_factions.item_count)
+            patrol_factions.item_selected.emit(patrol_factions.selected)
+            patrol=studio.get("model_root") as Node3D
+            _check(patrol!=null and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),phase),"Faction rebuild retains stopped sink phase")
+            repair_button.pressed.emit()
+            for action in ["NAVEGAR","DISPARO","IMPACTO","RADAR"]:
+                var action_button: Button=_patrol_button(patrol_controls,action)
+                if action_button==null:
+                    continue
+                action_button.pressed.emit()
+                var action_tween: Tween=studio.get("_patrol_tween") as Tween
+                _check(action_tween!=null and action_tween.is_valid(),"Actual "+action+" button creates playback")
+                if action_tween==null:
+                    continue
+                action_tween.pause()
+                action_tween.custom_step(0.15)
+                if action=="NAVEGAR":
+                    _check((patrol.get_node("EstelaPatrulla").get_child(0) as Node3D).visible,"Navigation wake active")
+                elif action=="DISPARO":
+                    _check((patrol.get_node("ModuloVisualPatrulla/DestelloVisual") as Node3D).visible,"Actual firing flash active")
+                elif action=="IMPACTO":
+                    _check((patrol.get_node("DanoPatrulla/ImpactoVisualPatrulla") as Node3D).visible,"Actual impact active")
+                else:
+                    _check(not is_zero_approx((patrol.get_node("MastilPatrulla/RadarPatrulla") as Node3D).rotation.y),"Actual radar moves")
+                stop_button.pressed.emit()
+                _check(studio.get("_patrol_tween")==null and not action_tween.is_running(),"Stop detaches "+action)
+                await _frames(3)
+                _check(not action_tween.is_valid(),"SceneTree removes canceled "+action)
+                _check(not (patrol.get_node("ModuloVisualPatrulla/DestelloVisual") as Node3D).visible and not (patrol.get_node("DanoPatrulla/ImpactoVisualPatrulla") as Node3D).visible,"Stop clears transient flashes")
+                for foam in patrol.get_node("EstelaPatrulla").get_children():
+                    _check(not (foam as Node3D).visible,"Stop clears wake")
+                _check(is_zero_approx((patrol.get_node("MastilPatrulla/RadarPatrulla") as Node3D).rotation.y),"Stop resets radar")
+            patrol_lods.select(2)
+            patrol_lods.item_selected.emit(2)
     _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M01 uses exact original viewport and camera")
     studio.call("_display_role","tank")
     await _frames(4)
