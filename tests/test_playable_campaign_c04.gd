@@ -4,6 +4,10 @@ const M = preload("res://scripts/core/CampaignConvoyMission.gd")
 const Store = preload("res://scripts/core/CampaignConvoyStore.gd")
 const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
 const RescueStore = preload("res://scripts/core/CampaignRescueStore.gd")
+const Access = preload("res://scripts/core/CampaignAccess.gd")
+const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
+const FirstStore = preload("res://scripts/core/CampaignStore.gd")
+const ReconStore = preload("res://scripts/core/CampaignReconStore.gd")
 const C03 := "user://tarvoka_campaign_c03_test_c04_ui.json"
 const C03_ARCHIVE := "user://tarvoka_campaign_c03_test_c04_archive.json"
 const C04 := "user://tarvoka_campaign_c04_test_ui.json"
@@ -170,6 +174,35 @@ func _test() -> void:
     assert(FileAccess.get_file_as_string(C03_ARCHIVE) == before_archive)
     screen.queue_free()
     await process_frame
+    assert(Access.has_completed_c04(C04,C04_ARCHIVE))
+    assert(not Access.remember_c04(initial,C04_ARCHIVE))
+    assert(Access.remember_c04(completed,C04_ARCHIVE))
+    assert(Store.load(C04_ARCHIVE) == completed)
+    # Real selector must not create or overwrite a mission before deployment.
+    for path in [FirstStore.DEFAULT_PATH,ReconStore.DEFAULT_PATH,RescueStore.DEFAULT_PATH,Store.DEFAULT_PATH,
+            Access.C01_ARCHIVE,Access.C02_ARCHIVE,Access.C03_ARCHIVE,Access.C04_ARCHIVE]:
+        assert(not FileAccess.file_exists(path) and not FileAccess.file_exists(path+".bak"),"Use a fresh isolated profile")
+    var menu := Menu.new()
+    root.add_child(menu)
+    await process_frame
+    var requests: Array = []
+    menu.play_chapter_requested.connect(func(id: int): requests.append(id))
+    menu._select_chapter(4)
+    assert(menu._play.disabled and menu._status.text.contains("COMPLETA CAPÍTULO 03"))
+    menu._launch_selected()
+    assert(requests.is_empty())
+    assert(Access.remember_c03(_complete_c03()))
+    menu._select_chapter(4)
+    assert(not menu._play.disabled and menu._rival_name.text.contains("SIN IDENTIFICAR"))
+    menu._launch_selected()
+    assert(requests == [4] and not FileAccess.file_exists(Store.DEFAULT_PATH))
+    menu._select_chapter(5)
+    menu._launch_selected()
+    assert(menu._play.disabled and requests == [4])
+    menu.queue_free()
+    await process_frame
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(Access.C03_ARCHIVE))
     _cleanup()
+    print("PASS C04 selector: completed C03 required, no implicit save, C05 remains unavailable")
     print("PASS C04 native scene: earned C03 access, staged inspection/movement/combat/escort, 8-turn rescue and preserved completion")
     quit(0)
