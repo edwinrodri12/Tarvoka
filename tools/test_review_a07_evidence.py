@@ -89,6 +89,28 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no visible change'):
             audit(self.archive, 22)
 
+    def test_v323_canopy_controls_and_fit(self):
+        entries = self.entries.copy()
+        for i, name in enumerate(sorted(frames(23) - frames(20))):
+            entries[name] = make_png((960, 680), (255, 30 + i * 30, 200))
+        canopy_lines = ''.join(
+            f'A07 canopy fit lod{lod} {name} max position error: 0.00005\n'
+            for _ in range(8) for lod in (8, 13)
+            for name in ('FighterWindshield', 'FighterCanopyFairing')).encode()
+        entries['fighter-render.log'] += canopy_lines
+        self.write(entries)
+        result = audit(self.archive, 23)
+        self.assertEqual(result['images'], 87)
+        self.assertEqual(len(result['controls']), 31)
+        self.assertTrue(result['native_logs_report_pass'])
+        self.assertEqual(result['canopy_fit']['measurements'], 32)
+        for invalid in (b'', canopy_lines.replace(b'0.00005', b'0.001'), canopy_lines.replace(b'0.00005', b'nan')):
+            entries['fighter-render.log'] = self.entries['fighter-render.log'] + invalid
+            self.write(entries)
+            result = audit(self.archive, 23)
+            self.assertFalse(result['native_logs_report_pass'])
+            self.assertFalse(result['canopy_fit']['pass'])
+
     def test_missing_or_duplicate(self):
         for mutation in ('missing', 'duplicate'):
             with self.subTest(mutation=mutation):

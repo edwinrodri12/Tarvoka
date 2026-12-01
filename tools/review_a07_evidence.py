@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from PIL import Image, ImageChops
 
-REVISIONS = {17: 77, 18: 78, 19: 80, 20: 81, 21: 82, 22: 85}
+REVISIONS = {17: 77, 18: 78, 19: 80, 20: 81, 21: 82, 22: 85, 23: 87}
 LOG_MARKERS = {
     'fighter-render.log': 'PASS A07 fighter V3 native geometry and reversible damage',
     'fighter-battle.log': 'PASS A07 real confirmed battle orders',
@@ -51,6 +51,8 @@ def frames(revision):
         names.add('top-no-flap-skins')
     if revision >= 22:
         names |= {'exhaust-no-liners', 'exhaust-throttle', 'exhaust-throttle-off'}
+    if revision >= 23:
+        names |= {'optical-no-FighterWindshield', 'optical-no-FighterCanopyFairing'}
     require(len(names) == REVISIONS[revision], 'internal revision inventory mismatch')
     return {f'a07-{s}.png' for s in names}
 
@@ -77,6 +79,8 @@ def controls(revision):
         pairs.append(('view-top', 'top-no-flap-skins'))
     if revision >= 22:
         pairs += [('view-exhaust-recess', 'exhaust-no-liners'), ('exhaust-throttle', 'exhaust-throttle-off')]
+    if revision >= 23:
+        pairs += [('view-optical-coating', f'optical-no-{name}') for name in ('FighterWindshield', 'FighterCanopyFairing')]
     return [(f'a07-{a}.png', f'a07-{b}.png') for a, b in pairs]
 
 
@@ -121,10 +125,10 @@ def read_archive(path, revision, expected_sha=None):
     return digest, images, hashes, logs
 
 
-def aft_fit_report(log):
-    """Read measured vertex deviations from the corrected native geometry gate."""
-    matches = re.findall(r'(?m)^A07 aft fit lod(\d+) (\w+) max position error: (\S+)$', log)
-    expected = {(str(lod), name): 8 for lod in (8, 13) for name in ('FighterAftSpineSeal', 'FighterAftSpineLid')}
+def fit_report(log, region, names):
+    """Require all faction/LOD measurements from an actual native geometry gate."""
+    matches = re.findall(rf'(?m)^A07 {re.escape(region)} fit lod(\d+) (\w+) max position error: (\S+)$', log)
+    expected = {(str(lod), name): 8 for lod in (8, 13) for name in names}
     counts = Counter((lod, name) for lod, name, _ in matches)
     try:
         errors = [float(value) for _, _, value in matches]
@@ -136,6 +140,10 @@ def aft_fit_report(log):
             'limit_exclusive': 0.001, 'pass': counts == expected and valid}
 
 
+def aft_fit_report(log):
+    return fit_report(log, 'aft', ('FighterAftSpineSeal', 'FighterAftSpineLid'))
+
+
 def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
     digest, images, hashes, logs = read_archive(path, revision, expected_sha)
     log_status = {name: {'marker_present': marker in logs[name], 'error_lines': len(BAD_LOG.findall(logs[name]))} for name, marker in LOG_MARKERS.items()}
@@ -144,6 +152,9 @@ def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
     fit = aft_fit_report(logs['fighter-render.log']) if revision >= 20 else None
     if fit is not None:
         native_log_pass = native_log_pass and fit['pass']
+    canopy_fit = fit_report(logs['fighter-render.log'], 'canopy', ('FighterWindshield', 'FighterCanopyFairing')) if revision >= 23 else None
+    if canopy_fit is not None:
+        native_log_pass = native_log_pass and canopy_fit['pass']
     comparisons = {}
     for a, b in controls(revision):
         info = delta(images[a], images[b], threshold)
@@ -166,6 +177,8 @@ def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
     result = {'revision': f'3.{revision}', 'archive_sha256': digest, 'images': len(images), 'image_audit_pass': True, 'native_logs_report_pass': native_log_pass, 'log_status': log_status, 'threshold_max_rgb_delta': threshold, 'controls': comparisons, 'faction_pairs': faction_pairs, 'silhouette': silhouette, 'damage_deltas': damage, 'image_sha256': hashes}
     if fit is not None:
         result['aft_fit'] = fit
+    if canopy_fit is not None:
+        result['canopy_fit'] = canopy_fit
     if baseline is not None:
         base_path, base_revision = baseline
         base_digest, base_images, _, _ = read_archive(base_path, base_revision)
