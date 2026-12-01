@@ -252,6 +252,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_case_v76(model,role,hero):
         return false
+    if not _refine_medic_shoulders_v77(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -1005,6 +1007,45 @@ static func _refine_medic_case_v76(model: Node3D,role: String,hero: bool)->bool:
         rail.set_meta("tarvoka_v76_samples",samples.size())
         bag.add_child(rail)
     model.set_meta(MEDIC_CASE_V76,4)
+    return true
+
+# V77: separate the soft-looking shoulder crown from rigid impact armor.
+# Existing V72 shell, exact lateral faction badge and animated arm pivot stay.
+const MEDIC_SHOULDERS_V77 := "tarvoka_medic_shoulders_v77"
+
+static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var ceramic: StandardMaterial3D=_mat(Color("#52666a"),0.16,0.56)
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(0.057,-0.065,0.006),Vector3(0.079,-0.045,0.012),
+        Vector3(0.091,-0.020,0.014),Vector3(0.091,0.020,0.014),
+        Vector3(0.079,0.045,0.012),Vector3(0.057,0.065,0.006)],
+        16,PackedFloat32Array(),0.52)
+    for side in [-1,1]:
+        var shell: MeshInstance3D=_node(model,"Hombrera_%d"%side) as MeshInstance3D
+        if shell==null or shell.mesh==null:
+            return false
+        for face in [-1,1]:
+            var tool:=SurfaceTool.new()
+            tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+            var samples: Dictionary={}
+            for point in source.get_faces():
+                var xy:=Vector2(point.x,point.y-0.015)
+                if not samples.has(xy):
+                    samples[xy]=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
+                var surface: float=samples[xy]
+                if not is_finite(surface):
+                    return false
+                tool.add_vertex(Vector3(xy.x,xy.y,surface+point.z+float(face)*0.008))
+            tool.generate_normals()
+            var plate:=MeshInstance3D.new()
+            plate.name="V77_ArmorShoulder_%d_%d"%[side,face]
+            plate.mesh=tool.commit()
+            plate.material_override=ceramic
+            plate.set_meta("tarvoka_v77_samples",samples.size())
+            shell.add_child(plate)
+    model.set_meta(MEDIC_SHOULDERS_V77,4)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
