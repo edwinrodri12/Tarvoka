@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0,"medic_pack_closure":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -703,6 +703,12 @@ func _medic_revision_evidence() -> Dictionary:
         if dorsal!=null and backpack!=null and dorsal.get_parent()==backpack.get_parent() and dorsal.is_visible_in_tree() and dorsal.mesh is ArrayMesh and dorsal.mesh.get_faces().size()==144 and int(dorsal.get_meta("tarvoka_v82_dorsal_samples",0))==25 and bool(dorsal.get_meta("tarvoka_medic_dorsal_badge_v82",false)):
             result["medic_dorsal_badge"]=1
             result["medic_art_revision"]="V82"
+    if result["medic_art_revision"]=="V82" and int(model_root.get_meta("tarvoka_medic_pack_closure_v83",0))==1:
+        var closure: MeshInstance3D=model_root.find_child("V2_CierreMochila",true,false) as MeshInstance3D
+        var closure_pack: MeshInstance3D=model_root.find_child("V2_MochilaOrganica",true,false) as MeshInstance3D
+        if closure!=null and closure_pack!=null and closure.get_parent()==closure_pack.get_parent() and closure.is_visible_in_tree() and closure.mesh is ArrayMesh and closure.mesh.get_faces().size()==576 and int(closure.get_meta("tarvoka_v83_closure_samples",0))>=48 and bool(closure.get_meta("tarvoka_medic_pack_closure_v83",false)):
+            result["medic_pack_closure"]=1
+            result["medic_art_revision"]="V83"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
