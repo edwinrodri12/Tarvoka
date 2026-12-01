@@ -333,20 +333,41 @@ func _run() -> void:
             check(model.get_meta("fighter_radome_fin_revision","")=="3.19","V3.19 radome and fin edges selected")
             check(model.get_meta("fighter_aft_spine_revision","")=="3.20","V3.20 aft service spine selected")
             check(model.get_meta("fighter_flap_finish_revision","")=="3.21","V3.21 segmented moving control surfaces selected")
-            for spec in [["FighterAftSpineSeal",1.572,1.845,1.027,0.985],["FighterAftSpineLid",1.607,1.803,1.065,1.019]]:
+            for spec in [["FighterAftSpineSeal",0.12,0.90,1.027,0.985],["FighterAftSpineLid",0.22,0.78,1.065,1.019]]:
                 var aft:=rig.get_node_or_null(str(spec[0])) as MeshInstance3D
                 check((aft!=null)==(lod>=8),"aft service spine follows detailed LOD")
                 if aft!=null:
                     check(aft.mesh is ArrayMesh and aft.mesh.get_faces().size()==(20 if lod==13 else 12)*3,
                         "closed aft service skin")
-                    for vertex in aft.mesh.get_faces():
-                        var t: float=(vertex.z-1.53)/0.35
-                        var rx: float=lerpf(0.35,0.27,t)
-                        var ry: float=lerpf(0.19,0.15,t)
-                        var radial: float=Vector2(vertex.x/rx,(vertex.y-0.67)/ry).length()
-                        check(vertex.z>=float(spec[1])-0.0001 and vertex.z<=float(spec[2])+0.0001 and
-                            absf(vertex.x)<0.14 and vertex.y>0.80 and radial>=float(spec[4])-0.0001 and radial<=float(spec[3])+0.0001,
-                            "aft skin stays on actual hull rings inside twin fins")
+                    # Compare actual mesh positions directly against independently
+                    # reconstructed polygon stations, not a derived ellipse ratio.
+                    # Both directions must match; no missing/extra ring vertices.
+                    var ring_sides: int=16 if lod==13 else 10
+                    var expected: Array[Vector3]=[]
+                    for scale_ in [float(spec[3]),float(spec[4])]:
+                        for t_ in [float(spec[1]),float(spec[2])]:
+                            var t: float=t_
+                            for j in range(int(floor(float(ring_sides)*0.25-0.5)),int(ceil(float(ring_sides)*0.25+0.5))+1):
+                                var theta: float=TAU*float(j)/float(ring_sides)
+                                expected.append(Vector3(cos(theta)*lerpf(0.35,0.27,t)*float(scale_),
+                                    0.67+sin(theta)*lerpf(0.19,0.15,t)*float(scale_),lerpf(1.53,1.88,t)))
+                    var actual: PackedVector3Array=aft.mesh.get_faces()
+                    var max_error: float=0.0
+                    for vertex in actual:
+                        var nearest: float=INF
+                        for point in expected:
+                            nearest=minf(nearest,vertex.distance_to(point))
+                        max_error=maxf(max_error,nearest)
+                    for point in expected:
+                        var nearest: float=INF
+                        for vertex in actual:
+                            nearest=minf(nearest,point.distance_to(vertex))
+                        max_error=maxf(max_error,nearest)
+                    print("A07 aft fit lod%d %s max position error: %.8f"%[lod,spec[0],max_error])
+                    check(max_error<0.001,"aft skin vertices match both authored ring layers: %s LOD%d max error %.8f"%[spec[0],lod,max_error])
+                    var bounds: AABB=aft.mesh.get_aabb()
+                    check(bounds.position.x> -0.14 and bounds.end.x<0.14 and bounds.position.y>0.80 and
+                        bounds.end.z<1.846 and bounds.position.z>1.571,"aft skin remains inside twin fin clearance")
             var radome:=rig.get_node_or_null("FighterRadome") as MeshInstance3D
             check(radome!=null and radome.mesh is ArrayMesh,"closed forward ceramic radome")
             if radome!=null:
