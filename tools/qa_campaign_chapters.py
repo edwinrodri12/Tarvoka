@@ -122,7 +122,7 @@ class ContractTests(unittest.TestCase):
         names = sorted(FACTIONS)
         rows = chapter_rows(self.fixture())
         ids = [-1 if r[2] == "Coalición dinámica" else names.index("Alianza Norte") if r[2] == SPECIAL[38] else names.index(r[2]) for r in rows]
-        menu = "const CHAPTERS = " + json.dumps([r[1] for r in rows]) + "\\nconst FACTION_BY_CHAPTER = " + json.dumps(ids)
+        menu = "const CHAPTERS = " + json.dumps([r[1] for r in rows]) + "\nconst FACTION_BY_CHAPTER = " + json.dumps(ids)
         style = "const FACTIONS = " + json.dumps([{"name": n} for n in names])
         return menu, style
 
