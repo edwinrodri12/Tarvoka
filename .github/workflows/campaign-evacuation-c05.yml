@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'scripts/core/CampaignEvacuationMission.gd'
+      - 'scripts/core/CampaignEvacuationOrders.gd'
+      - 'scripts/core/CampaignEvacuationStore.gd'
+      - 'scripts/core/CampaignCheckpointDisk.gd'
+      - 'tests/test_campaign_evacuation_orders.gd'
       - 'scripts/core/CampaignCivilianEscort.gd'
       - 'scripts/core/CampaignEscort.gd'
       - 'tests/test_campaign_evacuation_mission.gd'
@@ -33,6 +37,14 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c05-evacuation/results.log; then exit 1; fi
           grep -F 'PASS C05 evacuation: two infantry captures, two civilian groups, road/forest/fallback routes, announced pause and optional road preservation' /tmp/c05-evacuation/results.log
           grep -F 'PASS C05 checkpoints: exact roundtrips, 12-turn timeout, force loss, 16 malformed payloads and G02 profile only' /tmp/c05-evacuation/results.log
+      - name: Verify C05 public orders and real checkpoint recovery
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c05-isolated-profile
+          XDG_DATA_HOME=/tmp/c05-isolated-profile timeout --signal=TERM --kill-after=5s 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_evacuation_orders.gd 2>&1 | tee /tmp/c05-evacuation/orders.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c05-evacuation/orders.log; then exit 1; fi
+          grep -F 'PASS C05 orders: 11632 previews' /tmp/c05-evacuation/orders.log
+          grep -F 'PASS C05 disk: exact resume, three-turn forest evacuation, corrupt/oversized recovery, failed-write preservation and prior chapter isolation' /tmp/c05-evacuation/orders.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
