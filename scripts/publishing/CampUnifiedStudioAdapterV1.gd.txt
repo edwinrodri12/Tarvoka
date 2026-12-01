@@ -61,6 +61,7 @@ func _ready() -> void:
     camp_controls.visible = false
     _destroyer_studio_create_controls()
     _patrol_studio_create()
+    preview.size_changed.connect(_patrol_viewport_resized)
     if OS.has_feature("web"):
         call_deferred("_destroyer_studio_select_from_url")
     # Deep links open a camp INSIDE the one original Pages 3D scene:
@@ -543,12 +544,55 @@ func _camp_advance_damage(expected_model: int, generation: int) -> void:
     else:
         _camp_play_fx("idle")
 
+# Fit the selected patrol in the original shared viewport, not the
+# surrounding UI. No changes to tactical art or to other units' cameras.
+func _patrol_viewport_resized() -> void:
+    if _role=="patrol" and is_instance_valid(model_root):
+        _update_camera()
+
+func _rotate(degrees: float) -> void:
+    super._rotate(degrees)
+    if _role=="patrol":
+        _update_camera()
+
+func _patrol_camera_fit() -> void:
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=2.7/clampf(_zoom,0.65,2.8)
+    camera.position=Vector3(4.5,-2.8,5.2) if _patrol_underwater else Vector3(4.5,3.4,5.2)
+    camera.look_at(Vector3(0,0.35,0),Vector3.UP)
+    if not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    # Keep a stationary surface reference for a sunk hull; never follow
+    # its descending geometry. During normal playback no per-frame fit.
+    if int(model_root.get_meta("patrol_damage",0))>=4:
+        return
+    # The shared projected-bounds helper measures actual visible meshes
+    # for the current model, regardless of its role.
+    var bounds: Rect2=_fighter_projected_bounds()
+    if bounds.size.x<=0.0 or bounds.size.y<=0.0:
+        return
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var midpoint: Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis*Vector3(midpoint.x,midpoint.y,0.0)
+    var height: float=maxf(bounds.size.y/0.73,bounds.size.x/(0.80*aspect))
+    var frame: float=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
+    camera.size=maxf(0.5,frame)/clampf(_zoom,0.65,2.8)
+
+func _patrol_framing_evidence() -> Dictionary:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or camera.size<=0:
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var bounds: Rect2=_fighter_projected_bounds()
+    return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
+        "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "zoom":_zoom,"underwater":_patrol_underwater}
+
 func _update_camera() -> void:
     if _role == "patrol" and camera != null:
-        camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-        camera.size = 2.7 / clampf(_zoom,0.65,2.8)
-        camera.position = Vector3(4.5,-2.8,5.2) if _patrol_underwater else Vector3(4.5,3.4,5.2)
-        camera.look_at(Vector3(0,0.35,0),Vector3.UP)
+        _patrol_camera_fit()
         return
     if _role == "destroyer" and camera != null and destroyer_controls != null:
         camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -718,6 +762,12 @@ func _destroyer_studio_select_from_url() -> void:
             "(new URLSearchParams(window.location.search)).get('dano') || ''",true))
         if patrol_damage_key in ["0","1","2","3","4"]:
             _patrol_studio_damage(patrol_damage_key.to_int())
+        # Allow the original stretched SubViewport to finish layout.
+        await get_tree().process_frame
+        await get_tree().process_frame
+        if _role!="patrol":
+            return
+        _update_camera()
         if is_instance_valid(model_root):
             var visible_smoke: int=0
             var visible_fire: int=0
@@ -740,7 +790,8 @@ func _destroyer_studio_select_from_url() -> void:
                 "controls_in_quick_panel":patrol_controls.get_parent()==studio_quick_panel,
                 "water_visible":is_instance_valid(_destroyer_water) and _destroyer_water.visible,
                 "generic_animation_hidden":not studio_animation_panel.visible,
-                "generic_faction_hidden":not faction_picker.visible
+                "generic_faction_hidden":not faction_picker.visible,
+                "framing":_patrol_framing_evidence()
             }
             JavaScriptBridge.eval("window.__tarvokaPatrolEntry = "+JSON.stringify(info),true)
     elif key == "destroyer" and destroyer_controls != null:
@@ -1062,6 +1113,8 @@ func _patrol_studio_damage(stage: int, sink_phase: float = 0.5) -> void:
     patrol_damage.select(clampi(stage,0,4))
     _patrol_fx_time = 0.0
     NavalArt.set_patrol_damage(model_root,stage,sink_phase if stage == 4 else 0.0)
+    if stage<4:
+        _update_camera()
 
 func _patrol_restore_floor() -> void:
     for floor_mesh in _patrol_hidden_floor:

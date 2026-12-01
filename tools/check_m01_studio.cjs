@@ -33,6 +33,14 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
     if(a.href!==e.href)throw Error('Unexpected M01 navigation: '+a.href);
     return actual;
   };
+  const checkFrame=info=>{
+    const f=info.framing||{};
+    const ratios=[f.width_ratio,f.height_ratio,f.center_x_ratio,f.center_y_ratio];
+    if(!ratios.every(Number.isFinite)||!(f.viewport_width>0)||!(f.viewport_height>0)||f.zoom!==1||f.underwater!==false||
+       f.width_ratio<=0||f.height_ratio<=0||f.width_ratio>0.88||f.height_ratio>0.82||
+       Math.max(f.width_ratio,f.height_ratio)<0.69||Math.abs(f.center_x_ratio)>0.035||Math.abs(f.center_y_ratio)>0.035)
+      throw Error('M01 unsafe or undersized actual frame: '+JSON.stringify(f));
+  };
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
     args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   try {
@@ -64,6 +72,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
           !info.controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden||
           info.visible_smoke!==0||info.visible_fire!==0||info.unexpected_alpha!==0)
         throw Error('Incorrect native patrol entry: '+JSON.stringify(info));
+      checkFrame(info);
       const menu=page.locator('#tarvoka-a02-compact-nav');
       const summary=menu.locator('summary');
       if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
@@ -92,6 +101,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
           damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
           !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
         throw Error('Incorrect native patrol damage: '+JSON.stringify(damage));
+      checkFrame(damage);
       await page.waitForTimeout(1200);
       const damageShot=await page.screenshot({path:path.join(out,'patrol-'+width+'-D3.png')});
       const damagePng=PNG.sync.read(damageShot);
