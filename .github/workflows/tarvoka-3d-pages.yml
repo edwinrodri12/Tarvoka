@@ -736,6 +736,10 @@ jobs:
           # Preserve the exact candidate auditor outside the legacy export tree.
           test -s hq-android-v15/tools/audit_destroyer_evidence.py
           cp hq-android-v15/tools/audit_destroyer_evidence.py /tmp/tarvoka_audit_destroyer_evidence.py
+          # The overlay checkout is removed before browser validation.
+          # Preserve exact M01 proof sources alongside the other QA helper.
+          cp hq-android-v15/tools/check_m01_studio.cjs /tmp/tarvoka-check-m01.cjs
+          cp hq-android-v15/tools/review_m01_evidence.py /tmp/tarvoka-review-m01.py
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -3251,58 +3255,7 @@ jobs:
               }
               fs.writeFileSync('build/qa/destroyer-browser/report.json',JSON.stringify(navalReports,null,2));
               fs.writeFileSync('build/qa/destroyer-browser/damage-report.json',JSON.stringify(damageReports,null,2));
-              fs.mkdirSync('build/qa/patrol-browser',{recursive:true});
-              const patrolReports=[];
-              const patrolDamageReports=[];
-              const studioManifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
-              if(studioManifest.patrol!=='V1.16'||studioManifest.patrol_entry!=='?unidad=patrol'||studioManifest.patrol_status!=='EN REVISION'||!(/^[a-f0-9]{64}$/.test(studioManifest.patrol_source_sha256)))
-                throw Error('Invalid M01 source manifest');
-              for(const [width,height] of [[1280,720],[844,390]]){
-                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
-                const errors=[];
-                page.on('pageerror',e=>errors.push(String(e)));
-                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
-                // Exercise the canonical and short-code links in the SAME native studio.
-                const patrolAlias=width===1280?'patrol':'m01';
-                await page.goto('http://127.0.0.1:8124/?unidad='+patrolAlias,{waitUntil:'domcontentloaded',timeout:60000});
-                await page.waitForFunction(()=>window.__tarvokaPatrolEntry!==undefined,null,{timeout:180000});
-                const info=await page.evaluate(()=>window.__tarvokaPatrolEntry);
-                if(info.role!=='patrol'||'V'+info.revision!==studioManifest.patrol||info.lod!==13||info.stage!==0||
-                    info.factions!==9||info.damage_states!==5||!info.controls_visible||!info.water_visible||
-                    !info.controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden||
-                    info.visible_smoke!==0||info.visible_fire!==0||info.unexpected_alpha!==0)
-                  throw Error('Incorrect native patrol entry: '+JSON.stringify(info));
-                const menu=page.locator('#tarvoka-a02-compact-nav');
-                const summary=menu.locator('summary');
-                if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
-                  throw Error('Patrol compact menu missing');
-                await summary.click();
-                const patrolLink=menu.locator('#tarvoka-engineer-build a[href="?unidad=patrol"]');
-                if(!(await patrolLink.isVisible())||(await patrolLink.innerText())!=='M01 Patrullero '+studioManifest.patrol)
-                  throw Error('Patrol accessible navigation link/version missing');
-                await summary.click();
-                await page.waitForTimeout(1200);
-                const png=PNG.sync.read(await page.screenshot({path:'build/qa/patrol-browser/patrol-'+width+'.png'}));
-                if(png.width!==width||png.height!==height)throw Error('Wrong patrol screenshot size');
-                if(errors.length)throw Error(errors.join('\n'));
-                patrolReports.push({width,height,info,errors:[...errors]});
-                await page.goto('http://127.0.0.1:8124/?unidad=patrol&dano=3',{waitUntil:'domcontentloaded',timeout:60000});
-                await page.waitForFunction(()=>window.__tarvokaPatrolEntry?.stage===3,null,{timeout:180000});
-                const damage=await page.evaluate(()=>window.__tarvokaPatrolEntry);
-                if(damage.role!=='patrol'||'V'+damage.revision!==studioManifest.patrol||damage.lod!==13||damage.stage!==3||
-                    damage.visible_smoke!==6||damage.visible_fire!==6||damage.unexpected_alpha!==0||
-                    damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
-                    !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
-                  throw Error('Incorrect native patrol damage: '+JSON.stringify(damage));
-                await page.waitForTimeout(1200);
-                const damagePng=PNG.sync.read(await page.screenshot({path:'build/qa/patrol-browser/patrol-'+width+'-D3.png'}));
-                if(damagePng.width!==width||damagePng.height!==height)throw Error('Wrong patrol damage screenshot size');
-                if(errors.length)throw Error(errors.join('\n'));
-                patrolDamageReports.push({width,height,info:damage,errors:[...errors]});
-                await page.close();
-              }
-              fs.writeFileSync('build/qa/patrol-browser/report.json',JSON.stringify(patrolReports,null,2));
-              fs.writeFileSync('build/qa/patrol-browser/damage-report.json',JSON.stringify(patrolDamageReports,null,2));
+
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
@@ -3322,6 +3275,46 @@ jobs:
           revision=json.loads((root/'report.json').read_text())[0]['info']['revision'].replace('.','')
           print('PASS WEBGL D0/D3 EVIDENCE:',json.dumps(browser(archive,revision,require_damage=True)))
           PY
+      - name: Verify M01 in the actual shared WebGL studio and archive reusable proof
+        shell: bash
+        env:
+          EXPECTED_M01: ${{ steps.studio_identity.outputs.patrol_revision }}
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          EXPECTED_PATROL_SOURCE: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/patrol-browser build/qa/m01-replay
+          cp build/web/studio-version.json build/qa/m01-replay/studio-version.json
+          cp /tmp/tarvoka-check-m01.cjs build/qa/m01-replay/check-m01.cjs
+          cp /tmp/tarvoka-review-m01.py build/qa/m01-replay/review_m01_evidence.py
+          node --check build/qa/m01-replay/check-m01.cjs
+          python3 -m http.server 8126 --directory build/web > /tmp/m01-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node build/qa/m01-replay/check-m01.cjs
+          python3 -B - <<'PY'
+          import json, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, 'build/qa/m01-replay')
+          from review_m01_evidence import browser
+          root = Path('build/qa/patrol-browser')
+          manifest = json.loads(Path('build/qa/m01-replay/studio-version.json').read_text())
+          archive = Path('/tmp/m01-webgl-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file():
+                      z.write(file,file.name)
+          print('PASS M01 WEBGL IDENTITY:', json.dumps(browser(archive, manifest['patrol'][1:], expected_identity=manifest)))
+          PY
+      - name: Archive exact M01 reusable WebGL proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-webgl-replay
+          path: build/qa/m01-replay/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify A07 is the actual native fighter in unified WebGL
         shell: bash
         run: |
@@ -3642,5 +3635,50 @@ jobs:
         with:
           name: tarvoka-a07-public-studio-confirmation
           path: /tmp/a07-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M01 WebGL test used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m01-webgl-replay
+          path: /tmp/m01-tested
+      - name: Confirm M01 D0 and D3 in actual public all-unit Studio
+        id: m01_public
+        shell: bash
+        env:
+          EXPECTED_M01: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
+          M01_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M01_MANIFEST: /tmp/m01-tested/studio-version.json
+          M01_EVIDENCE_DIR: /tmp/m01-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m01-tested/check-m01.cjs
+          test -s "$M01_MANIFEST"
+          node /tmp/m01-tested/check-m01.cjs
+          python3 -B - <<'PY'
+          import json, os, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, '/tmp/m01-tested')
+          from review_m01_evidence import browser
+          root = Path(os.environ['M01_EVIDENCE_DIR'])
+          manifest = json.loads(Path(os.environ['M01_MANIFEST']).read_text())
+          archive = Path('/tmp/m01-public-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file():
+                      z.write(file,file.name)
+          print('PASS PUBLIC M01 WEBGL IDENTITY:', json.dumps(browser(archive, manifest['patrol'][1:], expected_identity=manifest, require_public=True)))
+          PY
+      - name: Archive actual PUBLIC M01 desktop and mobile evidence
+        if: always() && steps.m01_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-public-studio-confirmation
+          path: /tmp/m01-public-evidence/
           if-no-files-found: error
           retention-days: 14

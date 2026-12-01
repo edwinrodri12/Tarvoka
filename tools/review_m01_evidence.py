@@ -10,6 +10,7 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit, parse_qs
 
 HISTORICAL = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)}
 ROOF = {f'patrol_v18_roof_lod{lod}.png' for lod in (8, 13)}
@@ -130,7 +131,15 @@ def compare(old, new):
     return {'before': old['revision'], 'after': new['revision'], 'before_sha256': old['sha256'], 'after_sha256': new['sha256'], 'matched_views': len(a), 'identical_pngs': sum(a[n] == b[n] for n in a), 'added_views': sorted(set(b) - set(a)), 'equal_resource_states': sum(old['states'][k] == new['states'][k] for k in old['states']), 'validated_resource_states': len(old['states']), 'inspection_triangle_delta': delta, 'peak_triangles': {str(lod): max(v[2] for k, v in new['states'].items() if k[1] == lod) for lod in (6, 8, 13)}}
 
 
-def browser(path, revision, expected_sha=None):
+def browser(path, revision, expected_sha=None, *, expected_identity=None, require_public=False):
+    need(not require_public or expected_identity is not None, 'public WebGL requires expected identity')
+    identity_fields = ('source_commit', 'bundle_sha256', 'patrol', 'patrol_source_sha256', 'patrol_entry', 'patrol_status')
+    if expected_identity is not None:
+        expected_identity = {k: expected_identity[k] for k in identity_fields}
+        need(expected_identity['patrol'] == 'V' + revision and expected_identity['patrol_entry'] == '?unidad=patrol' and expected_identity['patrol_status'] == 'EN REVISION', 'invalid expected WebGL identity')
+        for key, length in (('source_commit', 40), ('bundle_sha256', 64), ('patrol_source_sha256', 64)):
+            value = expected_identity[key]
+            need(isinstance(value, str) and len(value) == length and all(c in '0123456789abcdef' for c in value), 'invalid expected WebGL source hash')
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
     stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16') else (0,)
@@ -150,6 +159,7 @@ def browser(path, revision, expected_sha=None):
             entries[name] = info
         expected = {report_name(stage) for stage in stages} | {image_name(w, stage) for stage in stages for w, _ in sizes}
         need(set(entries) == expected, 'missing or unexpected WebGL entries')
+        hashes = {}
         for stage in stages:
             rows = json.loads(z.read(entries[report_name(stage)]))
             need(isinstance(rows, list) and len(rows) == len(sizes), 'wrong WebGL viewport count')
@@ -165,8 +175,26 @@ def browser(path, revision, expected_sha=None):
                 if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16'):
                     count = 6 if stage == 3 else 0
                     need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
-                need(png_size(z.read(entries[image_name(size[0], stage)])) == size, 'WebGL screenshot dimensions changed')
-    return {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
+                data = z.read(entries[image_name(size[0], stage)])
+                need(png_size(data) == size, 'WebGL screenshot dimensions changed')
+                if expected_identity is not None:
+                    need(row.get('identity') == expected_identity, 'WebGL identity mismatch')
+                    digest_png = hashlib.sha256(data).hexdigest()
+                    need(row.get('png_sha256') == digest_png, 'WebGL screenshot hash mismatch')
+                    hashes[(size, stage)] = digest_png
+                    entry = urlsplit(row.get('entry_url', ''))
+                    params = parse_qs(entry.query)
+                    alias = 'patrol' if stage == 3 or size[0] == 1280 else 'm01'
+                    need(params.get('unidad') == [alias] and params.get('rev') == [expected_identity['source_commit']] and params.get('dano', ['0']) == [str(stage)], 'WebGL entry URL mismatch')
+                    if require_public:
+                        need(entry.scheme == 'https' and entry.netloc == 'edwinrodri12.github.io' and entry.path == '/Tarvoka/', 'WebGL evidence not from public studio')
+        if expected_identity is not None and 3 in stages:
+            need(all(hashes[(size, 0)] != hashes[(size, 3)] for size in sizes), 'WebGL D0/D3 screenshots identical')
+    result = {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
+    if expected_identity is not None:
+        result['identity'] = expected_identity
+        result['public_origin_required'] = require_public
+    return result
 
 
 def studio(path, revision, expected_sha=None):
@@ -232,14 +260,18 @@ def main(argv=None):
     parser.add_argument('--after-sha256')
     parser.add_argument('--webgl', type=Path)
     parser.add_argument('--webgl-sha256')
+    parser.add_argument('--webgl-identity', type=Path, help='Exact studio-version.json from the replay artifact')
+    parser.add_argument('--require-public-webgl', action='store_true')
     parser.add_argument('--studio', type=Path)
     parser.add_argument('--studio-sha256')
     parser.add_argument('--live', type=Path)
     parser.add_argument('--live-sha256')
     parser.add_argument('--require-live-ambient', action='store_true')
     args = parser.parse_args(argv)
-    if args.webgl_sha256 and not args.webgl:
-        parser.error('--webgl-sha256 needs --webgl')
+    if (args.webgl_sha256 or args.webgl_identity or args.require_public_webgl) and not args.webgl:
+        parser.error('WebGL options need --webgl')
+    if args.require_public_webgl and not args.webgl_identity:
+        parser.error('--require-public-webgl needs --webgl-identity')
     if args.studio_sha256 and not args.studio:
         parser.error('--studio-sha256 needs --studio')
     if (args.live_sha256 or args.require_live_ambient) and not args.live:
@@ -249,7 +281,9 @@ def main(argv=None):
         new = archive(args.after, args.after_revision, args.after_sha256)
         result = compare(old, new)
         if args.webgl:
-            result['webgl'] = browser(args.webgl, args.after_revision, args.webgl_sha256)
+            identity = json.loads(args.webgl_identity.read_text(encoding='utf-8')) if args.webgl_identity else None
+            result['webgl'] = browser(args.webgl, args.after_revision, args.webgl_sha256,
+                                      expected_identity=identity, require_public=args.require_public_webgl)
         if args.studio:
             result['studio'] = studio(args.studio, args.after_revision, args.studio_sha256)
         if args.live:
