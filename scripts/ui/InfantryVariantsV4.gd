@@ -1023,8 +1023,8 @@ const MEDIC_SHOULDERS_V79 := "tarvoka_medic_shoulders_v79"
 # shoulder-local coordinates, not merely onto the ceramic base.
 static func _medic_shoulder_point_v78(shell: MeshInstance3D,sleeve_faces: PackedVector3Array,face: int,xy: Vector2,depth: float,samples: Dictionary,sleeve_support: Dictionary)->Vector3:
     if not samples.has(xy):
-        var surface: float=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
-        if not is_finite(surface):
+        var outer_surface: float=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
+        if not is_finite(outer_surface):
             return Vector3.INF
         var origin:=Vector3(xy.x,xy.y,float(face))
         var direction:=Vector3(0,0,-float(face))
@@ -1032,10 +1032,10 @@ static func _medic_shoulder_point_v78(shell: MeshInstance3D,sleeve_faces: Packed
             var hit: Variant=Geometry3D.ray_intersects_triangle(origin,direction,sleeve_faces[i],sleeve_faces[i+1],sleeve_faces[i+2])
             if hit is Vector3:
                 var z: float=(hit as Vector3).z
-                if float(face)*z>float(face)*surface:
-                    surface=z
+                if float(face)*z>float(face)*outer_surface:
+                    outer_surface=z
                     sleeve_support[xy]=true
-        samples[xy]=surface
+        samples[xy]=outer_surface
     var surface: float=samples[xy]
     if not is_finite(surface):
         return Vector3.INF
