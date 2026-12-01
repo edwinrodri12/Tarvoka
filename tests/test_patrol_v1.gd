@@ -430,6 +430,11 @@ func _run() -> void:
             var rest: Transform3D = hull.transform
             var bounds: AABB = (hull as MeshInstance3D).mesh.get_aabb()
             check(bounds.position.z < -1.70 and bounds.end.z > 1.19,"Longer bow and unchanged stern")
+            var cap_deck: MeshInstance3D=model.get_node("CubiertaPatrulla") as MeshInstance3D
+            var cap_bounds: AABB=cap_deck.mesh.get_aabb()
+            check(closed(cap_deck.mesh),"Deck remains a closed solid after cap inset")
+            check(absf(cap_bounds.position.z-bounds.position.z-0.012)<0.0001,"Bow cap separated from hull plane")
+            check(absf(bounds.end.z-cap_bounds.end.z-0.012)<0.0001,"Stern cap separated from hull plane")
             for surface_name in ["CascoNaval","CubiertaPatrulla"]:
                 var surface: MeshInstance3D=model.get_node(surface_name) as MeshInstance3D
                 var surface_mat: StandardMaterial3D=surface.material_override as StandardMaterial3D
@@ -775,9 +780,13 @@ func _run() -> void:
                     check(access_image.save_png(output+"/patrol_v113_%s_lod%d.png"%[access_view,access_lod])==OK,"Saved access macro")
         for equipment_view in ["mast","bow","stern","access"]:
             if equipment_view=="mast":
-                camera.size=0.82
-                camera.position=Vector3(1.3,1.68,-2.5)
-                camera.look_at(Vector3(0,1.28,0.10),Vector3.UP)
+                # The factory may scale the ship. Frame the real scene node
+                # instead of assuming an unscaled world-space mast height.
+                camera.size=0.74
+                var mast_node: Node3D=model.get_node("MastilPatrulla") as Node3D
+                var mast_focus: Vector3=mast_node.to_global(Vector3(0,0.21,0))
+                camera.position=mast_focus+Vector3(1.3,0.48,-2.5)
+                camera.look_at(mast_focus,Vector3.UP)
             elif equipment_view=="bow":
                 camera.size=1.10
                 camera.position=Vector3(1.4,1.48,-3.2)
@@ -793,6 +802,13 @@ func _run() -> void:
             for equipment_lod in [13,8]:
                 model.visible=equipment_lod==13
                 hardware_tactical.visible=equipment_lod==8
+                if equipment_view=="mast":
+                    var active_model: Node3D=model if equipment_lod==13 else hardware_tactical
+                    var active_mast: Node3D=active_model.get_node("MastilPatrulla") as Node3D
+                    var frame_extent: Vector2=Vector2(view.size)
+                    for anchor in [Vector3(0,0,0),Vector3(-0.17,0.435,0),Vector3(0.17,0.435,0)]:
+                        var screen_point: Vector2=camera.unproject_position(active_mast.to_global(anchor))
+                        check(Rect2(frame_extent*0.08,frame_extent*0.84).has_point(screen_point),"Mast base and sensor inside matched macro safe frame")
                 await process_frame
                 await process_frame
                 await RenderingServer.frame_post_draw

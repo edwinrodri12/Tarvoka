@@ -3395,8 +3395,17 @@ static func _patrol(root: Node3D, detail: int) -> void:
         [1.20,0.43,0.14,0.53]]
     _destroyer_shell(root,"CascoNaval",stations,STEEL,true)
     var deck: Array = []
-    for p in stations:
-        deck.append([p[0],float(p[1])*0.94,float(p[3])-0.015,float(p[3])+0.035])
+    # Inset both deck end caps from the hull end caps. Their overlapping
+    # vertical intervals otherwise share an exact plane and can z-fight.
+    # Keep all transverse rings, triangle counts and contact heights.
+    for station_index in range(stations.size()):
+        var p: Array = stations[station_index]
+        var deck_z: float = float(p[0])
+        if station_index==0:
+            deck_z+=0.012
+        elif station_index==stations.size()-1:
+            deck_z-=0.012
+        deck.append([deck_z,float(p[1])*0.94,float(p[3])-0.015,float(p[3])+0.035])
     _destroyer_shell(root,"CubiertaPatrulla",deck,DARK)
     var bridge := Node3D.new()
     bridge.name = "CabinaPatrulla"

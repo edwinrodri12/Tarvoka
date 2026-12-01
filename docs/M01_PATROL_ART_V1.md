@@ -162,3 +162,7 @@ Siguiente paso: comprobar CI de #861 y del candidato V1.12, resolver defectos re
 
 - PR #901 head `2d46ec4c06fe5632c2f8dcee664001270fad0bce`: native M01 46595600853, Android 46595600927 and evidence auditor 46595600900 passed. Shared Studio and rules were still running when checked. No public deployment claim.
 - Consolidate all M01 files against main `ff8dadcc6bce381541608db4b0e5f44b13dc785f`, preserving seven concurrent commits including A07 V3.12, Medic and AI. Three-way line edit reconstruction verified both sides of the two overlapping file paths, with no intersecting edits. Preserve all other main paths. Require fresh integrated native, Android, rules and WebGL checks; inspect actual V1.14 captures against Bastion before art approval.
+
+### 2026-12-01 — pre-release V1.14 cap and evidence correction
+
+- Actual native artifact 15461163300, SHA-256 `348fddfff09831950ab6fdb37bb4bdbd58b6846c3988c825a10d47f297417f93`: 48 PNGs, 900x650; ZIP integrity checked. Visual review shows a nearly empty mast closeup and repeated speckled seam near the transom. Source inspection confirms hull and deck end caps share the same z planes and overlap vertically. Separate candidate insets the two deck caps by 0.012 world units at every LOD, retaining mesh count, topology, hull outline and deck height. Independent AABB/closed-solid assertions check both caps. Macro uses actual mast node transform and asserts base/sensor projection inside safe frame at both LODs. Native validation and visual recheck pending; no public change. Keep #905 CI independent.
