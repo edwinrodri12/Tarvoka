@@ -6,6 +6,7 @@ manifest, view dimensions and resource counts; not artistic approval or FPS.
 import argparse
 import hashlib
 import json
+import math
 import struct
 import zipfile
 import zlib
@@ -131,7 +132,23 @@ def compare(old, new):
     return {'before': old['revision'], 'after': new['revision'], 'before_sha256': old['sha256'], 'after_sha256': new['sha256'], 'matched_views': len(a), 'identical_pngs': sum(a[n] == b[n] for n in a), 'added_views': sorted(set(b) - set(a)), 'equal_resource_states': sum(old['states'][k] == new['states'][k] for k in old['states']), 'validated_resource_states': len(old['states']), 'inspection_triangle_delta': delta, 'peak_triangles': {str(lod): max(v[2] for k, v in new['states'].items() if k[1] == lod) for lod in (6, 8, 13)}}
 
 
-def browser(path, revision, expected_sha=None, *, expected_identity=None, require_public=False):
+def check_webgl_frame(frame, width, height):
+    """Recheck browser-reported viewport and camera fit independently."""
+    need(isinstance(frame, dict), 'invalid WebGL framing record')
+    vw, vh = frame.get('viewport_width'), frame.get('viewport_height')
+    need(type(vw) is int and type(vh) is int and 0 < vw <= width and 0 < vh <= height,
+         'invalid WebGL framing viewport')
+    values = [frame.get(k) for k in ('width_ratio', 'height_ratio', 'center_x_ratio', 'center_y_ratio')]
+    need(all(type(v) in (int, float) and math.isfinite(v) for v in values), 'nonfinite WebGL framing')
+    w, h, x, y = values
+    zoom = frame.get('zoom')
+    need(type(zoom) in (int, float) and zoom == 1 and frame.get('underwater') is False,
+         'invalid WebGL framing camera')
+    need(0 < w <= 0.88 and 0 < h <= 0.82 and max(w, h) >= 0.69 and abs(x) <= 0.035 and abs(y) <= 0.035,
+         'unsafe or undersized WebGL framing')
+
+
+def browser(path, revision, expected_sha=None, *, expected_identity=None, require_public=False, require_framing=False):
     need(not require_public or expected_identity is not None, 'public WebGL requires expected identity')
     identity_fields = ('source_commit', 'bundle_sha256', 'patrol', 'patrol_source_sha256', 'patrol_entry', 'patrol_status')
     if expected_identity is not None:
@@ -145,6 +162,7 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
     stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16') else (0,)
     sizes = {(1280, 720), (844, 390)}
     controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
+    framing_verified = 0
     def report_name(stage):
         return 'report.json' if stage == 0 else 'damage-report.json'
     def image_name(width, stage):
@@ -175,6 +193,9 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
                 if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16'):
                     count = 6 if stage == 3 else 0
                     need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
+                if require_framing or 'framing' in info:
+                    check_webgl_frame(info.get('framing'), *size)
+                    framing_verified += 1
                 data = z.read(entries[image_name(size[0], stage)])
                 need(png_size(data) == size, 'WebGL screenshot dimensions changed')
                 if expected_identity is not None:
@@ -191,6 +212,7 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
         if expected_identity is not None and 3 in stages:
             need(all(hashes[(size, 0)] != hashes[(size, 3)] for size in sizes), 'WebGL D0/D3 screenshots identical')
     result = {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
+    result['framing_verified'] = framing_verified
     if expected_identity is not None:
         result['identity'] = expected_identity
         result['public_origin_required'] = require_public
@@ -262,13 +284,14 @@ def main(argv=None):
     parser.add_argument('--webgl-sha256')
     parser.add_argument('--webgl-identity', type=Path, help='Exact studio-version.json from the replay artifact')
     parser.add_argument('--require-public-webgl', action='store_true')
+    parser.add_argument('--require-webgl-framing', action='store_true', help='Require valid real camera framing in every WebGL record')
     parser.add_argument('--studio', type=Path)
     parser.add_argument('--studio-sha256')
     parser.add_argument('--live', type=Path)
     parser.add_argument('--live-sha256')
     parser.add_argument('--require-live-ambient', action='store_true')
     args = parser.parse_args(argv)
-    if (args.webgl_sha256 or args.webgl_identity or args.require_public_webgl) and not args.webgl:
+    if (args.webgl_sha256 or args.webgl_identity or args.require_public_webgl or args.require_webgl_framing) and not args.webgl:
         parser.error('WebGL options need --webgl')
     if args.require_public_webgl and not args.webgl_identity:
         parser.error('--require-public-webgl needs --webgl-identity')
@@ -283,7 +306,8 @@ def main(argv=None):
         if args.webgl:
             identity = json.loads(args.webgl_identity.read_text(encoding='utf-8')) if args.webgl_identity else None
             result['webgl'] = browser(args.webgl, args.after_revision, args.webgl_sha256,
-                                      expected_identity=identity, require_public=args.require_public_webgl)
+                                      expected_identity=identity, require_public=args.require_public_webgl,
+                                      require_framing=args.require_webgl_framing)
         if args.studio:
             result['studio'] = studio(args.studio, args.after_revision, args.studio_sha256)
         if args.live:

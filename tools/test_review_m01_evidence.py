@@ -141,6 +141,45 @@ class NativeEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'D0/D3 screenshots identical'):
             audit.browser(self.browser_zip('1.16', lambda stage, rows: bind(stage, rows, True), identical=True), '1.16', expected_identity=identity, require_public=True)
 
+    def test_webgl_framing_current_and_legacy(self):
+        def framed(stage, rows):
+            for row in rows:
+                row['info']['framing'] = dict(viewport_width=row['width']-100,
+                    viewport_height=row['height'], width_ratio=0.8, height_ratio=0.6,
+                    center_x_ratio=0.0, center_y_ratio=0.0, zoom=1, underwater=False)
+        self.assertEqual(audit.browser(self.browser_zip('1.16', framed), '1.16',
+                         require_framing=True)['framing_verified'], 4)
+        self.assertEqual(audit.browser(self.browser_zip('1.16'), '1.16')['framing_verified'], 0)
+        with self.assertRaisesRegex(ValueError, 'framing record'):
+            audit.browser(self.browser_zip('1.16'), '1.16', require_framing=True)
+        for key, value, message in (
+            ('viewport_width', 2000, 'framing viewport'),
+            ('viewport_height', 0, 'framing viewport'),
+            ('viewport_width', True, 'framing viewport'),
+            ('width_ratio', float('nan'), 'nonfinite'),
+            ('height_ratio', float('inf'), 'nonfinite'),
+            ('center_x_ratio', True, 'nonfinite'),
+            ('width_ratio', 0.92, 'unsafe or undersized'),
+            ('width_ratio', 0.1, 'unsafe or undersized'),
+            ('center_y_ratio', 0.1, 'unsafe or undersized'),
+            ('zoom', True, 'framing camera'),
+            ('zoom', 1.2, 'framing camera'),
+            ('underwater', True, 'framing camera'),
+        ):
+            def broken(stage, rows):
+                framed(stage, rows)
+                if stage == 3:
+                    rows[1]['info']['framing'][key] = value
+            with self.subTest(key=key, value=value):
+                with self.assertRaisesRegex(ValueError, message):
+                    audit.browser(self.browser_zip('1.16', broken), '1.16')
+        def missing(stage, rows):
+            framed(stage, rows)
+            if stage == 3:
+                rows[1]['info'].pop('framing')
+        with self.assertRaisesRegex(ValueError, 'framing record'):
+            audit.browser(self.browser_zip('1.16', missing), '1.16', require_framing=True)
+
     def test_webgl_damage_regression(self):
         def mutate(stage, rows):
             if stage == 3:
