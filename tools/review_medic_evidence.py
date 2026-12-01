@@ -16,7 +16,7 @@ from review_m01_evidence import png_size
 VIEWS = {'desktop': (1280, 720), 'landscape-mobile': (844, 390)}
 PARTS = {'pieces': 10, 'curved_helmet_parts': 2, 'forearm_parts': 2,
          'case_hardware': 2, 'sculpted_armor': 3, 'lower_armor': 6, 'knee_caps': 2}
-EXTRA = {'load_harness': 75, 'case_protection': 76, 'shoulder_plates': 77, 'shoulder_rims': 78}
+EXTRA = {'load_harness': 75, 'case_protection': 76, 'shoulder_plates': 77, 'shoulder_rims': 78, 'sleeve_clearance': 79}
 PAIRS = (('InfantrySculptFinishV2.gd', 'MedicStudioSculptReview.gd'),
          ('InfantryVariantsV4.gd', 'MedicStudioKitReview.gd'))
 
@@ -168,7 +168,7 @@ def pages_archive(path, manifest):
 
 
 def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes=None, bundle=None):
-    need(revision in ('V74', 'V75', 'V76', 'V77', 'V78'), 'unsupported medical revision')
+    need(revision in ('V74', 'V75', 'V76', 'V77', 'V78', 'V79', 'V80', 'V81', 'V82', 'V83', 'V84'), 'unsupported medical revision')
     need(all(re.fullmatch('[a-f0-9]{40}', x) for x in (source_commit, art_commit)), 'expected full commit SHAs')
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
@@ -203,6 +203,16 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             for k, v in EXTRA.items():
                 if int(revision[1:]) >= v:
                     need(type(m.get(k)) is int and m[k] == 4, f'geometry mismatch: {name}/{k}')
+            if int(revision[1:]) >= 80:
+                need(type(m.get('tucked_sleeves')) is int and m['tucked_sleeves'] == 2, f'geometry mismatch: {name}/tucked_sleeves')
+            if int(revision[1:]) >= 81:
+                need(type(m.get('continuous_seams')) is int and m['continuous_seams'] == 2, f'geometry mismatch: {name}/continuous_seams')
+            if int(revision[1:]) >= 82:
+                need(type(m.get('dorsal_badge')) is int and m['dorsal_badge'] == 1, f'geometry mismatch: {name}/dorsal_badge')
+            if int(revision[1:]) >= 83:
+                need(type(m.get('pack_closure')) is int and m['pack_closure'] == 1, f'geometry mismatch: {name}/pack_closure')
+            if int(revision[1:]) >= 84:
+                need(type(m.get('waist_bevel')) is int and m['waist_bevel'] == 2, f'geometry mismatch: {name}/waist_bevel')
             f, p = m['framing'], row['pixel_proof']
             need(f.get('focus') == 'general' and f.get('zoom') == 1, f'wrong focus: {name}')
             need(number(f.get('width_ratio'), 0, .83) and number(f.get('height_ratio'), 0, .79) and max(f['width_ratio'], f['height_ratio']) >= .74, f'bad framing: {name}')
