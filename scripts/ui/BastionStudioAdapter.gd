@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -687,6 +687,16 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_tucked_sleeves"]=tucked
         if tucked==2:
             result["medic_art_revision"]="V80"
+    if result["medic_art_revision"]=="V80" and int(model_root.get_meta("tarvoka_medic_continuous_seams_v81",0))==2:
+        var seams: int=0
+        var bag: MeshInstance3D=model_root.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
+        for side in [-1,1]:
+            var seam: MeshInstance3D=model_root.find_child("V64_MedicalCaseSeam_%d"%side,true,false) as MeshInstance3D
+            if bag!=null and seam!=null and seam.get_parent()==bag and seam.mesh is ArrayMesh and seam.mesh.get_faces().size()==288 and int(seam.get_meta("tarvoka_v64_surface_samples",0))==34 and bool(seam.get_meta("tarvoka_v81_continuous_seam",false)):
+                seams+=1
+        result["medic_continuous_seams"]=seams
+        if seams==2:
+            result["medic_art_revision"]="V81"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
