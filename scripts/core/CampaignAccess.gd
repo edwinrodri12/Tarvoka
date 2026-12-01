@@ -5,8 +5,11 @@ const First = preload("res://scripts/core/CampaignMission.gd")
 const FirstStore = preload("res://scripts/core/CampaignStore.gd")
 const ReconStore = preload("res://scripts/core/CampaignReconStore.gd")
 const Recon = preload("res://scripts/core/CampaignReconMission.gd")
+const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
+const RescueStore = preload("res://scripts/core/CampaignRescueStore.gd")
 const C01_ARCHIVE := "user://tarvoka_campaign_c01_completed_v1.json"
 const C02_ARCHIVE := "user://tarvoka_campaign_c02_completed_v1.json"
+const C03_ARCHIVE := "user://tarvoka_campaign_c03_completed_v1.json"
 
 # Archive the completed checkpoint separately from the replay slot. No
 # changes to normal skirmish progression, no flags granted by menu clicks.
@@ -39,3 +42,24 @@ static func can_start_c02(c01: String = FirstStore.DEFAULT_PATH,
         return true # Existing progress or an earned completion can be replayed.
     return First.available_unlocks(FirstStore.load(c01)) == ["G01"] or \
         First.available_unlocks(FirstStore.load(archive)) == ["G01"]
+
+# Keep the first actual completed rescue as the narrative record. Replays
+# do not silently replace the original optional-archive decision.
+static func remember_c03(state: Dictionary, archive: String = C03_ARCHIVE) -> bool:
+    if Rescue.available_unlocks(state) != ["G05"]:
+        return false
+    if Rescue.available_unlocks(RescueStore.load(archive)) == ["G05"]:
+        return true
+    return RescueStore.save(state,archive)
+
+static func has_completed_c03(c03: String = RescueStore.DEFAULT_PATH,
+        completion: String = C03_ARCHIVE) -> bool:
+    return Rescue.available_unlocks(RescueStore.load(c03)) == ["G05"] or \
+        Rescue.available_unlocks(RescueStore.load(completion)) == ["G05"]
+
+static func can_start_c03(c02: String = ReconStore.DEFAULT_PATH,
+        completion_c02: String = C02_ARCHIVE, c03: String = RescueStore.DEFAULT_PATH,
+        completion_c03: String = C03_ARCHIVE) -> bool:
+    if not RescueStore.load(c03).is_empty() or has_completed_c03(c03,completion_c03):
+        return true
+    return has_completed_c02(c02,completion_c02)
