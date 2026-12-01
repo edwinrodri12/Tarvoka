@@ -6,7 +6,59 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Observation = preload("res://scripts/core/AIObservation.gd")
 
+# Explicit lifecycle checks, independent of randomized parity measurements.
+func _edge_contracts() -> void:
+    var terrain: Array = []
+    for y in range(8):
+        var row: Array = []
+        for x in range(10):
+            row.append("plain")
+        terrain.append(row)
+    var state: Dictionary = {
+        "terrain": terrain, "fog_enabled": true,
+        "units": [
+            {"id":"observer","faction":0,"hp":100,"pos":Vector2i(0,0),"vision":0},
+            {"id":"enemy","faction":1,"hp":100,"pos":Vector2i(3,0),"vision":1,"ammo":7}
+        ],
+        "explored":{"0":[Vector2i(9,7)],"1":[]},
+        "contacts":{"0":{"enemy":Vector2i(3,0),"disproved":Vector2i(1,0)},"1":{}}
+    }
+    var snapshot: Dictionary = state.duplicate(true)
+    var visible: Dictionary = V.visible_cells(state,0)
+    assert(visible.size() == 3 and visible.has(Vector2i(0,0)) and visible.has(Vector2i(1,0)) and visible.has(Vector2i(0,1)))
+    assert(visible.keys() == Ref.visible_cells(state,0).keys())
+    assert(V.visible_cells(state,-1).is_empty())
+    assert(V.visible_cells(state,2).is_empty())
+    assert(Observation.for_faction(state,-1).is_empty())
+    var hidden: Dictionary = Observation.for_faction(state,0)
+    assert(hidden["units"].size() == 1 and not hidden.has("contacts") and not hidden.has("explored"))
+    assert(hidden["terrain"][7][9] == "plain" and hidden["terrain"][7][8] == "water")
+    var tracked: Dictionary = V.update_exploration(state)
+    assert(tracked == Ref.update_exploration(state) and state == snapshot)
+    assert(tracked["contacts"]["0"] == {"enemy":Vector2i(3,0)})
+    assert(V.last_known_contacts(tracked,0) == {"enemy":Vector2i(3,0)})
+    tracked["units"][0]["pos"] = Vector2i(2,0)
+    tracked = V.update_exploration(tracked)
+    assert(tracked["contacts"]["0"]["enemy"] == Vector2i(3,0))
+    assert(V.last_known_contacts(tracked,0).is_empty())
+    var seen: Dictionary = Observation.for_faction(tracked,0)
+    assert(seen["units"].size() == 2 and not seen["units"][1].has("ammo"))
+    tracked["units"][1]["pos"] = Vector2i(5,0)
+    tracked = V.update_exploration(tracked)
+    assert(not tracked["contacts"]["0"].has("enemy"))
+    assert(V.explored_cells(tracked,0).has(Vector2i(9,7)))
+    tracked["units"][0]["hp"] = 0
+    assert(V.visible_cells(tracked,0).is_empty())
+    tracked["fog_enabled"] = false
+    assert(V.visible_cells(tracked,0).size() == 80)
+    assert(V.last_known_contacts(tracked,0).is_empty())
+    assert(V.observed_state(tracked,0) == tracked)
+    assert(V.visible_cells({"terrain":[["plain"]],"units":[],"fog_enabled":true},0).is_empty())
+    assert(state == snapshot)
+    print("PASS fog lifecycle contract: corner clamp, stale and disproved contacts, reacquisition, privacy, dead observer and legacy sight")
+
 func _initialize() -> void:
+    _edge_contracts()
     var checks := 0
     var cells := 0
     var rng := RandomNumberGenerator.new()
