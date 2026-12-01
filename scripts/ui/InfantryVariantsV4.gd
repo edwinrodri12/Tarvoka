@@ -1013,39 +1013,83 @@ static func _refine_medic_case_v76(model: Node3D,role: String,hero: bool)->bool:
 # Existing V72 shell, exact lateral faction badge and animated arm pivot stay.
 const MEDIC_SHOULDERS_V77 := "tarvoka_medic_shoulders_v77"
 
+# V78 uses identical 192 triangles per plate, but a regular projected
+# outline and buried back avoid the V77 coarse faces clipping the shoulder.
+const MEDIC_SHOULDERS_V78 := "tarvoka_medic_shoulders_v78"
+
+static func _medic_shoulder_point_v78(shell: MeshInstance3D,face: int,xy: Vector2,depth: float,samples: Dictionary)->Vector3:
+    if not samples.has(xy):
+        samples[xy]=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
+    var surface: float=samples[xy]
+    if not is_finite(surface):
+        return Vector3.INF
+    return Vector3(xy.x,xy.y,surface+float(face)*depth)
+
+static func _medic_shoulder_tri_v78(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,face: int)->void:
+    tool.add_vertex(a)
+    tool.add_vertex(b if face>0 else c)
+    tool.add_vertex(c if face>0 else b)
+
 static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->bool:
     if role!="infantry_medic" or not hero:
         return true
     var ceramic: StandardMaterial3D=_mat(Color("#52666a"),0.16,0.56)
-    var source: ArrayMesh=Sculpt._organic_mesh([
-        Vector3(0.057,-0.065,0.006),Vector3(0.079,-0.045,0.012),
-        Vector3(0.091,-0.020,0.014),Vector3(0.091,0.020,0.014),
-        Vector3(0.079,0.045,0.012),Vector3(0.057,0.065,0.006)],
-        16,PackedFloat32Array(),0.52)
+    var outline: Array[Vector2]=[
+        Vector2(0,1),Vector2(0.54,1),Vector2(0.84,0.84),Vector2(1,0.52),
+        Vector2(1,0),Vector2(1,-0.52),Vector2(0.84,-0.84),Vector2(0.54,-1),
+        Vector2(0,-1),Vector2(-0.54,-1),Vector2(-0.84,-0.84),Vector2(-1,-0.52),
+        Vector2(-1,0),Vector2(-1,0.52),Vector2(-0.84,0.84),Vector2(-0.54,1)]
+    var center:=Vector2(0,-0.015)
     for side in [-1,1]:
         var shell: MeshInstance3D=_node(model,"Hombrera_%d"%side) as MeshInstance3D
         if shell==null or shell.mesh==null:
             return false
         for face in [-1,1]:
+            var samples: Dictionary={}
+            var top: Array[PackedVector3Array]=[]
+            var bottom: Array[PackedVector3Array]=[]
+            var top_center: Vector3=_medic_shoulder_point_v78(shell,face,center,0.021,samples)
+            var bottom_center: Vector3=_medic_shoulder_point_v78(shell,face,center,-0.006,samples)
+            if not top_center.is_finite() or not bottom_center.is_finite():
+                return false
+            for row in range(3):
+                var radius: float=[0.34,0.68,1.0][row]
+                var depth: float=0.010 if row==2 else 0.021
+                var upper:=PackedVector3Array()
+                var lower:=PackedVector3Array()
+                for unit in outline:
+                    var xy: Vector2=center+unit*Vector2(0.091,0.065)*radius
+                    var up: Vector3=_medic_shoulder_point_v78(shell,face,xy,depth,samples)
+                    var down: Vector3=_medic_shoulder_point_v78(shell,face,xy,-0.006,samples)
+                    if not up.is_finite() or not down.is_finite():
+                        return false
+                    upper.append(up)
+                    lower.append(down)
+                top.append(upper)
+                bottom.append(lower)
             var tool:=SurfaceTool.new()
             tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-            var samples: Dictionary={}
-            for point in source.get_faces():
-                var xy:=Vector2(point.x,point.y-0.015)
-                if not samples.has(xy):
-                    samples[xy]=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
-                var surface: float=samples[xy]
-                if not is_finite(surface):
-                    return false
-                tool.add_vertex(Vector3(xy.x,xy.y,surface+point.z+float(face)*0.008))
+            for i in range(outline.size()):
+                var j: int=(i+1)%outline.size()
+                _medic_shoulder_tri_v78(tool,top_center,top[0][i],top[0][j],face)
+                _medic_shoulder_tri_v78(tool,bottom_center,bottom[0][i],bottom[0][j],-face)
+                for row in range(2):
+                    _medic_shoulder_tri_v78(tool,top[row][i],top[row+1][i],top[row+1][j],face)
+                    _medic_shoulder_tri_v78(tool,top[row][i],top[row+1][j],top[row][j],face)
+                    _medic_shoulder_tri_v78(tool,bottom[row][i],bottom[row+1][i],bottom[row+1][j],-face)
+                    _medic_shoulder_tri_v78(tool,bottom[row][i],bottom[row+1][j],bottom[row][j],-face)
+                _medic_shoulder_tri_v78(tool,top[2][j],top[2][i],bottom[2][i],face)
+                _medic_shoulder_tri_v78(tool,top[2][j],bottom[2][i],bottom[2][j],face)
             tool.generate_normals()
             var plate:=MeshInstance3D.new()
             plate.name="V77_ArmorShoulder_%d_%d"%[side,face]
             plate.mesh=tool.commit()
             plate.material_override=ceramic
             plate.set_meta("tarvoka_v77_samples",samples.size())
+            plate.set_meta("tarvoka_v78_rim",true)
             shell.add_child(plate)
     model.set_meta(MEDIC_SHOULDERS_V77,4)
+    model.set_meta(MEDIC_SHOULDERS_V78,4)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
