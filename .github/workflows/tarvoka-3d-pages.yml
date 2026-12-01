@@ -2870,8 +2870,8 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'medic_preview_revision': 'V72',
-              'medic_art_source_commit': '6f9ce970d48afbafb24c4f1986e16df1e5c1b1eb',
+              'medic_preview_revision': 'V73',
+              'medic_art_source_commit': '3e583ea9f634f48047ccd2b2605b30c572b8058a',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -2906,7 +2906,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
-              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V72 en el mismo visor">Médico V72</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V73 en el mismo visor">Médico V73</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -2992,23 +2992,66 @@ jobs:
               if(errors.length)throw Error(errors.join('\n'));
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
               await page.close();
-              const medicPage=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
-              const medicErrors=[];
-              medicPage.on('pageerror',e=>medicErrors.push(String(e)));
-              medicPage.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))medicErrors.push(m.text());});
-              await medicPage.goto('http://127.0.0.1:8123/?unidad=medico',{waitUntil:'domcontentloaded',timeout:60000});
-              await medicPage.waitForFunction(()=>window.__tarvokaMedicEntry!==undefined,null,{timeout:180000});
-              const medic=await medicPage.evaluate(()=>window.__tarvokaMedicEntry);
-              const medicalLink=await medicPage.locator('a[href="?unidad=medico"]').count();
-              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
-                throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({medic,medicErrors,medicalLink}));
-              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v72-shared-webgl.png'});
-              fs.writeFileSync('build/qa/engineer-browser/medic-report.json',JSON.stringify({medic,medicErrors,medicalLink,source_commit:manifest.source_commit},null,2));
-              await medicPage.close();
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node /tmp/engineer-browser.cjs
+      - name: Verify actual medical model on desktop and landscape mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/medic-browser
+          cp build/web/studio-version.json build/qa/medic-browser/studio-version.json
+          python3 -m http.server 8128 --directory build/web > /tmp/medic-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          cat > build/qa/medic-browser/check-medic.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const base=process.env.MEDIC_STUDIO_BASE||'http://127.0.0.1:8128/';
+          const out=process.env.MEDIC_EVIDENCE_DIR||'build/qa/medic-browser';
+          const manifest=JSON.parse(fs.readFileSync(process.env.MEDIC_MANIFEST||path.join(out,'studio-version.json'),'utf8'));
+          fs.mkdirSync(out,{recursive:true});
+          (async()=>{
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            try {
+              for(const [name,width,height,mobile] of [['desktop',1280,720,false],['landscape-mobile',844,390,true]]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+                const url=new URL(base);
+                url.searchParams.set('unidad','medico');
+                url.searchParams.set('rev',manifest.source_commit);
+                await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaMedicEntry?.role==='infantry_medic',null,{timeout:180000});
+                const medic=await page.evaluate(()=>window.__tarvokaMedicEntry);
+                const medicalLink=await page.locator('a[href="?unidad=medico"]').count();
+                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
+                  throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({name,medic,errors,medicalLink}));
+                const png=await page.screenshot({path:path.join(out,'medic-'+name+'.png')});
+                const image=PNG.sync.read(png);
+                if(image.width!==width||image.height!==height)throw Error('Unexpected medical screenshot dimensions');
+                fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,source_commit:manifest.source_commit},null,2));
+                if(errors.length)throw Error(errors.join('\n'));
+                console.log('PASS ACTUAL MEDIC WEBGL',name,medic.revision,medic.visible_meshes);
+                await page.close();
+              }
+            } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node build/qa/medic-browser/check-medic.cjs
+      - name: Archive exact medical WebGL proof and reusable test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-medic-shared-studio-browser
+          path: build/qa/medic-browser/
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive real G05 WebGL evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -3423,6 +3466,32 @@ jobs:
                       raise
                   time.sleep(10)
           PY
+
+      - name: Retrieve the exact medical WebGL test used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-medic-shared-studio-browser
+          path: /tmp/medic-tested
+      - name: Confirm medical model opens in the actual public all-unit Studio
+        shell: bash
+        env:
+          MEDIC_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          MEDIC_MANIFEST: /tmp/medic-tested/studio-version.json
+          MEDIC_EVIDENCE_DIR: /tmp/medic-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/medic-tested/check-medic.cjs
+          test -s "$MEDIC_MANIFEST"
+          node /tmp/medic-tested/check-medic.cjs
+      - name: Archive actual PUBLIC medical desktop and mobile evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-medic-public-studio-confirmation
+          path: /tmp/medic-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Retrieve the exact A07 WebGL test used before deployment
         if: needs.build.outputs.a07_edition != ''

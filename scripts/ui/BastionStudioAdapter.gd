@@ -345,7 +345,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ MÉDICO · V72 EN REVISIÓN"],
+        ["infantry_medic","★ MÉDICO · V73 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -566,15 +566,21 @@ func _medic_preview_report()->Dictionary:
         var shoulder: MeshInstance3D=model_root.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
         if shoulder!=null and shoulder.mesh is ArrayMesh and bool(shoulder.get_meta("tarvoka_v72_shoulder",false)) and shoulder.mesh.get_aabb().size.x>=0.319:
             sculpted_armor+=1
+    var lower_armor: int=0
+    for side in [-1,1]:
+        for prefix in ["Rodillera","V16_ArmorShin","V2_BotaMoldeada"]:
+            var piece: MeshInstance3D=model_root.find_child(prefix+"_%d"%side,true,false) as MeshInstance3D
+            if piece!=null and piece.mesh is ArrayMesh and bool(piece.get_meta("tarvoka_v73_leg_finish",false)):
+                lower_armor+=1
     var revision: String="unverified"
-    if valid and fitted and sculpted_armor==3:
-        revision="V72"
+    if valid and fitted and sculpted_armor==3 and lower_armor==6:
+        revision="V73"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
     elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
@@ -583,7 +589,7 @@ func _medic_web_entry_report()->void:
         return
     await get_tree().process_frame
     var report: Dictionary=_medic_preview_report()
-    # A stale V70 receipt must never survive selecting a different model,
+    # A stale medical receipt must never survive selecting a different model,
     # a building, the historical V1, or the tactical LOD8.
     JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
 

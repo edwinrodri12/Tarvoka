@@ -754,6 +754,38 @@ static func _refine_boots_v32(model: Node3D,paint: Color,hero: bool)->bool:
     model.set_meta(BOOT_COUNT_V32,4)
     return true
 
+# V73: improve the lower medical silhouette without adding draw calls,
+# moving an articulation or changing the established floor contact.
+static func _refine_medic_legs_v73(model: Node3D,hero: bool)->bool:
+    if not hero or str(model.get_meta("tarvoka_infantry_role",""))!="infantry_medic":
+        return true
+    for side in [-1,1]:
+        var suffix: String="_%d"%side
+        var knee: MeshInstance3D=_find(model,"Rodillera"+suffix) as MeshInstance3D
+        var shin: MeshInstance3D=_find(model,"V16_ArmorShin"+suffix) as MeshInstance3D
+        var calf: MeshInstance3D=_find(model,"V2_PantorrillaTaper"+suffix) as MeshInstance3D
+        var boot: MeshInstance3D=_find(model,"V2_BotaMoldeada"+suffix) as MeshInstance3D
+        if knee==null or shin==null or calf==null or boot==null or knee.get_parent()!=calf.get_parent() or shin.get_parent()!=calf.get_parent():
+            return false
+        knee.mesh=_organic_mesh([
+            Vector3(0.081,-0.107,0.023),Vector3(0.113,-0.091,0.034),
+            Vector3(0.128,-0.057,0.039),Vector3(0.128,-0.005,0.039),
+            Vector3(0.122,0.043,0.036),Vector3(0.107,0.076,0.029),
+            Vector3(0.082,0.099,0.022)],20,PackedFloat32Array([0.010,0.004,0,0,0,0.004,0.010]),0.55)
+        knee.material_override=_coat(Color("#526562"),0.10,0.61)
+        knee.set_meta("tarvoka_v73_leg_finish",true)
+        # Project the existing shin shell to the actual calf, not a fixed
+        # offset from the pivot. Both share the articulated knee frame.
+        if not _fit_helmet_front_v46(shin,calf,-0.690,0.104,0.122,0.021,0.011):
+            return false
+        shin.set_meta("tarvoka_v73_leg_finish",true)
+        # Preserve boot mesh and soles; a darker technical rubber separates
+        # the lower protection from the cloth while retaining V32 toe paint.
+        boot.material_override=_coat(Color("#344640"),0.02,0.84)
+        boot.set_meta("tarvoka_v73_leg_finish",true)
+    model.set_meta("tarvoka_medic_legs_v73",6)
+    return true
+
 const ANATOMY_V27 := "tarvoka_infantry_anatomical_contours_v27"
 const ANATOMY_COUNT_V27 := "tarvoka_infantry_anatomical_count_v27"
 const HELMET_V28 := "tarvoka_infantry_helmet_profile_v28"
@@ -2454,7 +2486,7 @@ static func apply(model: Node3D, faction_paint: Color, hero: bool) -> bool:
         _plate(upper,"V2_FaccionHerramientas",Vector3(-0.34,-0.13,0.51),
             0.20,0.095,0.026,faction)
     if role in FAMILY_ANATOMY_ROLES:
-        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _refine_helmet_front_v46(model,hero) or not _refine_nape_v47(model,hero) or not _refine_belt_v60(model,hero) or not _finish_family_materials(model,hero):
+        if not _refine_core(model,hero) or not _refine_limbs_v27(model,hero) or not _refine_helmet_v28(model,hero) or not _refine_faction_armor_v26(model,paint,hero) or not _refine_equipment_v30(model,hero) or not _refine_boots_v32(model,paint,hero) or not _refine_medic_legs_v73(model,hero) or not _refine_joints_v37(model,hero) or not _refine_badges_v34(model,hero) or not _refine_collar_v35(model,hero) or not _refine_helmet_attachments_v45(model,hero) or not _refine_helmet_front_v46(model,hero) or not _refine_nape_v47(model,hero) or not _refine_belt_v60(model,hero) or not _finish_family_materials(model,hero):
             return false
     model.set_meta(FLAG,true)
     model.set_meta("tarvoka_infantry_v2_hero",hero)
