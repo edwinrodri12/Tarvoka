@@ -33,10 +33,12 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
             continue
         var radius: int = clampi(int(unit.get("vision", DEFAULT_VISION)), 1, MAX_VISION)
         for y in range(maxi(0, center.y - radius), mini(dimensions.y - 1, center.y + radius) + 1):
-            for x in range(maxi(0, center.x - radius), mini(dimensions.x - 1, center.x + radius) + 1):
+            # Enumerate only the Manhattan diamond, in the same row-major
+            # order. Preserve the exact symmetric line-of-sight predicate.
+            var span: int = radius - absi(y-center.y)
+            for x in range(maxi(0, center.x - span), mini(dimensions.x - 1, center.x + span) + 1):
                 var cell := Vector2i(x, y)
-                # A tile already visible from another friendly observer needs no second ray.
-                if not visible.has(cell) and absi(cell.x - center.x) + absi(cell.y - center.y) <= radius and _clear_los(terrain, center, cell):
+                if not visible.has(cell) and _clear_los(terrain, center, cell):
                     visible[cell] = true
     return visible
 
@@ -190,11 +192,13 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
         return observed
     var visible := visible_cells(state, faction)
     var units: Array = []
-    for unit in state["units"]:
+    # The projection already owns a deep copy of the entire unit array.
+    # Retain only allowed entries from that copy, not live source units.
+    for unit in observed["units"]:
         if not unit is Dictionary:
             continue
         if int(unit.get("faction", -1)) == faction or (int(unit.get("hp", 0)) > 0 and visible.has(unit.get("pos", null))):
-            units.append(unit.duplicate(true))
+            units.append(unit)
     observed["units"] = units
     # Relay locations are public mission objectives, but the CURRENT owner
     # of a relay outside sight is not. Mask it in the AI observation just
