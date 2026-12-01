@@ -18,7 +18,7 @@ const TURN_LIMIT := 10
 const EXTRACTION := Vector2i(1,4)
 const REPEATERS := {"R1":Vector2i(5,1),"R2":Vector2i(7,5)}
 # Prototype observation markers, never units, blockers or attack targets.
-const NEUTRAL := {"N1":Vector2i(5,0),"N2":Vector2i(8,4)}
+const NEUTRAL := {"N1":Vector2i(5,0),"N2":Vector2i(9,5)}
 const ROSTER := {"C02_S1":"scout","C02_S2":"scout","C02_G1":"line"}
 const EVENTS := {
     "contact":"Contactos en el corredor. No hay confirmación de hostilidad.",
@@ -204,6 +204,13 @@ static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
     if _field_wire(field).is_empty():
         return false
     var known: Dictionary = Visibility.explored_cells(field,0)
+    var sight: Dictionary = Visibility.visible_cells(field,0)
+    for id in NEUTRAL:
+        if sight.has(NEUTRAL[id]) and not id in state["seen_neutral"]:
+            return false
+    for id in REPEATERS:
+        if sight.has(REPEATERS[id]) and _scout_at(field,REPEATERS[id],1) and not id in state["confirmed"]:
+            return false
     for id in state["confirmed"]:
         if not known.has(REPEATERS[id]):
             return false
