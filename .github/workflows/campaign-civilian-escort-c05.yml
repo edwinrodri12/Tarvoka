@@ -1,0 +1,38 @@
+name: TARVOKA campaign civilian escort C05
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/CampaignCivilianEscort.gd'
+      - 'scripts/core/CampaignEscort.gd'
+      - 'tests/test_campaign_civilian_escort.gd'
+      - '.github/workflows/campaign-civilian-escort-c05.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  civilian-escort:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate two independently escorted civilian groups
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c05-civilian-escort
+          git rev-parse HEAD > /tmp/c05-civilian-escort/commit.txt
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_civilian_escort.gd 2>&1 | tee /tmp/c05-civilian-escort/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c05-civilian-escort/results.log; then exit 1; fi
+          grep -F 'PASS C05 civilian escort: 3840 exact comparisons' /tmp/c05-civilian-escort/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c05-civilian-escort-evidence
+          path: /tmp/c05-civilian-escort
