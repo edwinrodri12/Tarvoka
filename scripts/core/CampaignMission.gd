@@ -8,6 +8,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Progression = preload("res://scripts/core/CampaignProgression.gd")
 
 const SAVE_VERSION := 1
 const CHAPTER_ID := "C01"
@@ -134,7 +135,7 @@ static func acknowledge_event(mission: Dictionary, event_id: String, event_conte
 
 static func available_unlocks(mission: Dictionary) -> Array:
     if valid_meta(mission) and str(mission["status"]) == "completed":
-        return ["G01"]
+        return Progression.introductions(1)["families"]
     return []
 
 # Self-contained story checkpoint. Never overwrite the normal skirmish file.
@@ -192,15 +193,17 @@ static func decode(raw_text: String) -> Dictionary:
     return mission if valid_meta(mission) else {}
 
 static func valid_meta(mission: Dictionary) -> bool:
-    if str(mission.get("id","")) != CHAPTER_ID or int(mission.get("version",-1)) != SAVE_VERSION:
+    if mission.get("id") != CHAPTER_ID or not mission.get("version") is int or int(mission["version"]) != SAVE_VERSION:
         return false
-    if str(mission.get("title","")) != "Escudo compartido":
+    if mission.get("title") != "Escudo compartido":
         return false
-    if str(mission.get("status","")) not in STATUS:
+    if not mission.get("status") is String or mission["status"] not in STATUS:
         return false
     if not (mission.get("beacons") is Array) or mission["beacons"] != BEACONS:
         return false
     if not (mission.get("hold_pending") is bool):
+        return false
+    if bool(mission["hold_pending"]) != (mission["status"] == "holding"):
         return false
     if not (mission.get("last_completed_side") is int) or mission["last_completed_side"] not in [-1,0,1]:
         return false
@@ -214,14 +217,19 @@ static func valid_meta(mission: Dictionary) -> bool:
             return false
         seen[event_id] = true
     var flags: Array = mission["campaign_flags"]
-    if flags.size() > 2 or flags.size() != flags.duplicate().size():
+    if flags.size() > 2:
         return false
+    var unique_flags := {}
     for flag in flags:
-        if flag not in ["c01_ejercicio_aprobado","c01_paquete_fuera_secuencia"]:
+        if not flag is String or flag not in ["c01_ejercicio_aprobado","c01_paquete_fuera_secuencia"] or unique_flags.has(flag):
             return false
-    if str(mission["status"]) == "completed" and not ("c01_ejercicio_aprobado" in flags):
-        return false
-    if str(mission["status"]) != "completed" and not flags.is_empty():
+        unique_flags[flag] = true
+    # _complete always records both facts. Old legitimate V1 checkpoints
+    # already contain these two flags; duplicates or partial awards are invalid.
+    if mission["status"] == "completed":
+        if unique_flags.size() != 2:
+            return false
+    elif not flags.is_empty() or seen.has("C01_SUCCESS"):
         return false
     if not (mission.get("battle") is Dictionary):
         return false
