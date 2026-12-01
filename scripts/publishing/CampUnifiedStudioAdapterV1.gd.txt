@@ -228,6 +228,7 @@ func _camp_restore_prior_controls() -> void:
         camp_controls.visible = false
 
 func _change_selected_building(index: int) -> void:
+    _patrol_clear_surface_frame()
     _patrol_studio_stop()
     _patrol_restore_floor()
     _patrol_underwater = false
@@ -254,6 +255,7 @@ func _change_selected_building(index: int) -> void:
 
 func _switch_category(index: int) -> void:
     if index != 0:
+        _patrol_clear_surface_frame()
         _patrol_studio_stop()
         _patrol_restore_floor()
         _patrol_underwater = false
@@ -562,19 +564,20 @@ func _patrol_camera_fit() -> void:
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
     if not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
         return
-    # Keep a stationary surface reference for a sunk hull; never follow
-    # its descending geometry. During normal playback no per-frame fit.
-    if int(model_root.get_meta("patrol_damage",0))>=4:
-        return
-    # The shared projected-bounds helper measures actual visible meshes
-    # for the current model, regardless of its role.
-    var bounds: Rect2=_fighter_projected_bounds()
-    if bounds.size.x<=0.0 or bounds.size.y<=0.0:
+    # Retain the last unsunk frame across explicit camera updates in D4.
+    # Refit its extent for the new viewport/zoom, never the descending hull.
+    if int(model_root.get_meta("patrol_damage",0))<4:
+        var bounds: Rect2=_fighter_projected_bounds()
+        if bounds.size.x<=0.0 or bounds.size.y<=0.0:
+            return
+        var midpoint: Vector2=bounds.get_center()
+        _patrol_surface_offset=camera.global_transform.basis*Vector3(midpoint.x,midpoint.y,0.0)
+        _patrol_surface_extent=bounds.size
+    if _patrol_surface_extent.x<=0.0 or _patrol_surface_extent.y<=0.0:
         return
     var aspect: float=float(preview.size.x)/float(preview.size.y)
-    var midpoint: Vector2=bounds.get_center()
-    camera.global_position+=camera.global_transform.basis*Vector3(midpoint.x,midpoint.y,0.0)
-    var height: float=maxf(bounds.size.y/0.73,bounds.size.x/(0.80*aspect))
+    camera.global_position+=_patrol_surface_offset
+    var height: float=maxf(_patrol_surface_extent.y/0.73,_patrol_surface_extent.x/(0.80*aspect))
     var frame: float=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
     camera.size=maxf(0.5,frame)/clampf(_zoom,0.65,2.8)
 
@@ -882,6 +885,7 @@ func _destroyer_studio_sync_visibility() -> void:
 func _display_role(role: String) -> void:
     _patrol_studio_stop()
     if role != "patrol" or _role != "patrol":
+        _patrol_clear_surface_frame()
         _patrol_restore_floor()
         _patrol_underwater = false
     _destroyer_studio_stop()
@@ -1011,6 +1015,12 @@ var _patrol_tween: Tween
 var _patrol_fx_time: float = 0.0
 var _patrol_underwater: bool = false
 var _patrol_hidden_floor: Array[MeshInstance3D] = []
+var _patrol_surface_extent: Vector2 = Vector2.ZERO
+var _patrol_surface_offset: Vector3 = Vector3.ZERO
+
+func _patrol_clear_surface_frame() -> void:
+    _patrol_surface_extent=Vector2.ZERO
+    _patrol_surface_offset=Vector3.ZERO
 
 func _patrol_studio_create() -> void:
     var idx: int = NavalArt.ROLES.find("patrol")
@@ -1103,6 +1113,10 @@ func _patrol_studio_rebuild() -> void:
         return
     preview.add_child(model_root)
     model_root.rotation_degrees.y = _yaw
+    # A direct D4 entry or returning from another role needs a surface
+    # reference from the new model before applying the preserved sink pose.
+    if patrol_damage.selected==4 and _patrol_surface_extent==Vector2.ZERO:
+        _update_camera()
     _patrol_studio_damage(patrol_damage.selected,sink_phase)
     _update_camera()
 
