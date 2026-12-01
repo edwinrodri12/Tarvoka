@@ -1727,6 +1727,39 @@ func _run() -> void:
                                 v74_inner=v74_inner or v74_delta< -0.001
                                 v74_outer=v74_outer or v74_delta>0.001
                             check(v74_fit and v74_inner and v74_outer,"V74 cap embedded and raised on actual pad, no floating armor")
+                        var v75_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_HARNESS_V75,0))==(4 if v75_expected else 0),"V75 dual load-bearing harness only detailed medic")
+                        var v75_right: MeshInstance3D=model.find_child("V75_MedicHarnessRight",true,false) as MeshInstance3D
+                        check((v75_right!=null)==v75_expected,"V75 right strap absent from tactical LOD and other roles")
+                        for v75_side in [-1,1]:
+                            var v75_buckle: MeshInstance3D=model.find_child("V75_MedicHarnessBuckle_%d"%v75_side,true,false) as MeshInstance3D
+                            check((v75_buckle!=null)==v75_expected,"V75 new buckle only medical hero")
+                            if not v75_expected:
+                                continue
+                            var v75_strap: MeshInstance3D=model.find_child("V9_MedicalHarness" if v75_side<0 else "V75_MedicHarnessRight",true,false) as MeshInstance3D
+                            var v75_chest: MeshInstance3D=model.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
+                            check(v75_strap!=null and v75_buckle!=null and v75_chest!=null,"V75 actual harness assembly")
+                            if v75_strap==null or v75_buckle==null or v75_chest==null:
+                                continue
+                            check(v75_strap.get_parent()==v75_chest.get_parent() and v75_buckle.get_parent()==v75_strap.get_parent() and closed_solid(v75_strap.mesh) and closed_solid(v75_buckle.mesh) and v75_strap.mesh.get_faces().size()==360 and v75_buckle.mesh.get_faces().size()==384 and v75_strap.has_meta(Finish.STAGE_MATS) and v75_buckle.has_meta(Finish.STAGE_MATS),"V75 sealed actual torso harness, 120+128 triangles and damage stages")
+                            check(str(v75_buckle.get_meta("tarvoka_v42_surface",""))==str(v75_strap.name) and int(v75_strap.get_meta("tarvoka_v75_samples",0))>30,"V75 buckle attached to real fitted strap")
+                            for v75_pair in [[v75_strap,v75_chest,0.0192],[v75_buckle,v75_strap,0.0042]]:
+                                var v75_piece: MeshInstance3D=v75_pair[0]
+                                var v75_shell: MeshInstance3D=v75_pair[1]
+                                var v75_cache: Dictionary={}
+                                var v75_fit: bool=true
+                                var v75_inner: bool=false
+                                var v75_outer: bool=false
+                                for v75_point in v75_piece.mesh.get_faces():
+                                    var v75_local: Vector3=v75_shell.transform.affine_inverse()*v75_point
+                                    var v75_key:=Vector2(v75_local.x,v75_local.y)
+                                    if not v75_cache.has(v75_key):
+                                        v75_cache[v75_key]=Finish.boot_front_surface_v32(v75_shell.mesh,v75_key.x,v75_key.y)
+                                    var v75_delta: float=float(v75_cache[v75_key])-v75_local.z
+                                    v75_fit=v75_fit and is_finite(v75_delta) and absf(v75_delta)<=float(v75_pair[2])
+                                    v75_inner=v75_inner or v75_delta< -0.001
+                                    v75_outer=v75_outer or v75_delta>0.001
+                                check(v75_fit and v75_inner and v75_outer,"V75 all strap and buckle vertices attached to real shell")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2253,6 +2286,12 @@ func _run() -> void:
                             camera.position=v74_center+hero.global_transform.basis*Vector3(0.45,0.1,-2.5)
                             camera.look_at(v74_center,Vector3.UP)
                             await save_frame(view,"v74_medic_knee_caps")
+                            if v69_torso!=null:
+                                var v75_center: Vector3=v69_torso.global_position+Vector3(0,0.05,0)
+                                camera.size=1.36
+                                camera.position=v75_center+hero.global_transform.basis*Vector3(-0.8,0.24,-2.5)
+                                camera.look_at(v75_center,Vector3.UP)
+                                await save_frame(view,"v75_medic_load_harness")
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2324,7 +2363,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==294,"294 real 3D comparison / tactical frames")
+    check(rendered==295,"295 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2346,5 +2385,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 294 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 295 true PNG")
         quit(0)
