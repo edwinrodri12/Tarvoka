@@ -9,7 +9,7 @@ const Actions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 var failures: int=0
-const LIVE_OUTPUT := "res://build/qa/patrol-live-v114"
+const LIVE_OUTPUT := "res://build/qa/patrol-live-v115"
 const LIVE_SIZE := Vector2i(900,650)
 var captures: Dictionary={}
 
