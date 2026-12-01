@@ -178,10 +178,12 @@ static func can_purchase(state: Dictionary, factory_pos: Vector2i, role: String)
     return true
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
-    var denied := {"valid":false, "state":state.duplicate(true)}
     if not can_purchase(state, factory_pos, role):
-        return denied
+        return {"valid":false, "state":state.duplicate(true)}
+    # Every later rejection occurs before any state mutation. Reuse the
+    # detached snapshot instead of allocating a second whole battle.
     var next: Dictionary = state.duplicate(true)
+    var denied := {"valid":false, "state":next}
     var side: int = int(next["faction"])
     var money: int = int(next["economy"]["credits"][side])
     var price: int = cost(role)

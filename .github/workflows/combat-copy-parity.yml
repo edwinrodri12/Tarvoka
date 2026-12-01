@@ -1,0 +1,39 @@
+name: TARVOKA combat copy parity
+on:
+  pull_request:
+    paths:
+      - 'tests/test_p010_combat_copies.gd'
+      - '.github/workflows/combat-copy-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify exact movement decisions and cache bound
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/combat-copy
+          git rev-parse HEAD > /tmp/combat-copy/commit.txt
+          timeout --signal=TERM --kill-after=5s 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_combat_copies.gd 2>&1 | tee /tmp/combat-copy/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/combat-copy/results.log; then exit 1; fi
+          grep -F 'PASS combat invalid action detachment' /tmp/combat-copy/results.log
+          grep -F 'PASS combat copy parity: 6144 previews, 3072 attacks' /tmp/combat-copy/results.log
+          grep '^COMBAT_COPY_AB ' /tmp/combat-copy/results.log | sed 's/^COMBAT_COPY_AB //' > /tmp/combat-copy/metrics.jsonl
+          test "$(wc -l < /tmp/combat-copy/metrics.jsonl)" -eq 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combat-copy-parity
+          path: /tmp/combat-copy

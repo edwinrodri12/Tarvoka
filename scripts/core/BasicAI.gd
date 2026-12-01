@@ -264,6 +264,8 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
     var best_score := -99999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
+    var approach_cache: Dictionary = {}
+    var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if bool(unit.get("moved", false)):
             continue
@@ -288,7 +290,7 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
                 candidates.append(cell)
         if candidates.is_empty():
             continue
-        var route: Dictionary = _approach_costs(knowledge["terrain"], targets, blocked, unit, Weather.from_state(knowledge))
+        var route: Dictionary = _cached_approach_field(approach_cache,knowledge["terrain"],targets,blocked,unit,weather)
         var from_route := int(route.get(unit["pos"], 999999))
         var from_direct := _closest_enemy_distance(unit["pos"], targets)
         # Preserve exact row-major scoring and ties, without scanning every
@@ -1053,6 +1055,24 @@ static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vec
     for cell in distances:
         distances[cell] = ceili(float(distances[cell]) / 2.0)
     return distances
+
+# The reverse field depends on firing geometry and public terrain, not
+# the unit's origin, fuel, HP or individual movement allowance.
+# Preserve target order and layer-specific blockers. This cache is local
+# to one tactical selector invocation, bounded to eight fields.
+static func _cached_approach_field(cache: Dictionary, terrain: Array, enemies: Array, blocked: Array[Vector2i], attacker: Dictionary, weather: String) -> Dictionary:
+    var goals: Array[Vector2i] = []
+    for enemy in enemies:
+        if Domains.can_attack(attacker,enemy):
+            goals.append(enemy["pos"])
+    var key: String = str([goals,blocked,Domains.domain(attacker),Logistics.road_fast(attacker),
+        Weather.traction(attacker),int(attacker.get("attack_min_range",1)),int(attacker.get("attack_range",1)),weather])
+    if cache.has(key):
+        return cache[key]
+    var field: Dictionary = _approach_costs(terrain,enemies,blocked,attacker,weather)
+    if cache.size() < 8:
+        cache[key] = field
+    return field
 
 static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vector2i], attacker: Dictionary, weather: String = "clear") -> Dictionary:
     var distances: Dictionary = {}
