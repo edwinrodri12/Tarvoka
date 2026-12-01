@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -677,6 +677,16 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_sleeve_clearance"]=clearance
         if clearance==4:
             result["medic_art_revision"]="V79"
+    if result["medic_art_revision"]=="V79" and int(model_root.get_meta("tarvoka_medic_tucked_sleeves_v80",0))==2:
+        var tucked: int=0
+        for side in [-1,1]:
+            var sleeve: MeshInstance3D=model_root.find_child("V2_MangaCerrada_%d"%side,true,false) as MeshInstance3D
+            var shell: MeshInstance3D=model_root.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
+            if sleeve!=null and shell!=null and sleeve.mesh is ArrayMesh and sleeve.mesh.get_faces().size()==960 and sleeve.get_parent()==shell.get_parent() and bool(sleeve.get_meta("tarvoka_v80_tucked_sleeve",false)):
+                tucked+=1
+        result["medic_tucked_sleeves"]=tucked
+        if tucked==2:
+            result["medic_art_revision"]="V80"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
