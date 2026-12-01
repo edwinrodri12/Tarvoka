@@ -103,6 +103,8 @@ class NativeEvidenceTest(unittest.TestCase):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
                     info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=(2 if revision in ('1.18', '1.19') else 6) if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
+                    if revision == '1.19':
+                        info['compact_panel'] = dict(state_row=True, same_height=True, quick_actions=2, min_visible_ratio=1.0, min_touch_height=44)
                     rows.append(dict(width=width, height=height, info=info, errors=[]))
                     png = make_png(width, height, 0 if identical else stage)
                     z.writestr(f'patrol-{width}' + ('-D3' if stage else '') + '.png', png)
@@ -342,7 +344,32 @@ class NativeEvidenceTest(unittest.TestCase):
         result = audit.compare(old, new)
         self.assertEqual(result['equal_resource_states'], 135)
         self.assertEqual(result['inspection_triangle_delta'], 0)
-        self.assertEqual(audit.browser(self.browser_zip('1.19'), '1.19')['screenshots'], 4)
+        self.assertEqual(audit.browser(self.browser_zip('1.19'), '1.19')['compact_panels_verified'], 4)
+
+    def test_compact_panel_required_and_invalid(self):
+        self.assertEqual(audit.browser(self.browser_zip('1.18'), '1.18')['compact_panels_verified'], 0)
+        for key, value, message in (
+            ('state_row', False, 'state row'),
+            ('same_height', 1, 'state row'),
+            ('quick_actions', 1, 'quick actions'),
+            ('min_visible_ratio', 0.5, 'clipped'),
+            ('min_visible_ratio', 1.1, 'clipped'),
+            ('min_visible_ratio', float('nan'), 'nonfinite'),
+            ('min_touch_height', 43, 'undersized'),
+            ('min_touch_height', True, 'nonfinite'),
+            ('min_touch_height', float('inf'), 'nonfinite'),
+        ):
+            def broken(stage, rows):
+                if stage == 3:
+                    rows[1]['info']['compact_panel'][key] = value
+            with self.subTest(key=key, value=value):
+                with self.assertRaisesRegex(ValueError, message):
+                    audit.browser(self.browser_zip('1.19', broken), '1.19')
+        def missing(stage, rows):
+            if stage == 3:
+                rows[1]['info'].pop('compact_panel')
+        with self.assertRaisesRegex(ValueError, 'compact panel record'):
+            audit.browser(self.browser_zip('1.19', missing), '1.19')
 
     def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'

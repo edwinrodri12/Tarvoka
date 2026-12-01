@@ -160,6 +160,21 @@ def check_webgl_frame(frame, width, height):
          'unsafe or undersized WebGL framing')
 
 
+def check_compact_panel(panel):
+    """Require two fully usable quick actions in the original scroll panel."""
+    need(isinstance(panel, dict), 'invalid compact panel record')
+    need(panel.get('state_row') is True and panel.get('same_height') is True,
+         'compact panel state row mismatch')
+    need(type(panel.get('quick_actions')) is int and panel['quick_actions'] == 2,
+         'compact panel missing quick actions')
+    ratio = panel.get('min_visible_ratio')
+    height = panel.get('min_touch_height')
+    need(all(type(v) is int or (type(v) is float and math.isfinite(v)) for v in (ratio, height)),
+         'nonfinite compact panel bounds')
+    need(0.97 <= ratio <= 1.00001 and 44 <= height <= 720,
+         'compact panel clipped or undersized')
+
+
 def browser(path, revision, expected_sha=None, *, expected_identity=None, require_public=False, require_framing=False):
     need(not require_public or expected_identity is not None, 'public WebGL requires expected identity')
     identity_fields = ('source_commit', 'bundle_sha256', 'patrol', 'patrol_source_sha256', 'patrol_entry', 'patrol_status')
@@ -175,6 +190,7 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
     sizes = {(1280, 720), (844, 390)}
     controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
     framing_verified = 0
+    compact_panels_verified = 0
     def report_name(stage):
         return 'report.json' if stage == 0 else 'damage-report.json'
     def image_name(width, stage):
@@ -208,6 +224,9 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
                 if require_framing or 'framing' in info:
                     check_webgl_frame(info.get('framing'), *size)
                     framing_verified += 1
+                if revision == '1.19' or 'compact_panel' in info:
+                    check_compact_panel(info.get('compact_panel'))
+                    compact_panels_verified += 1
                 data = z.read(entries[image_name(size[0], stage)])
                 need(png_size(data) == size, 'WebGL screenshot dimensions changed')
                 if expected_identity is not None:
@@ -225,6 +244,7 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
             need(all(hashes[(size, 0)] != hashes[(size, 3)] for size in sizes), 'WebGL D0/D3 screenshots identical')
     result = {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
     result['framing_verified'] = framing_verified
+    result['compact_panels_verified'] = compact_panels_verified
     if expected_identity is not None:
         result['identity'] = expected_identity
         result['public_origin_required'] = require_public
