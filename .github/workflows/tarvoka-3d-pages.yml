@@ -2842,7 +2842,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v115-shared-studio
+          name: tarvoka-m01-v116-shared-studio
           path: build/qa/patrol-shared-studio/*.png
           if-no-files-found: warn
 
@@ -3213,7 +3213,7 @@ jobs:
               const patrolReports=[];
               const patrolDamageReports=[];
               const studioManifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
-              if(studioManifest.patrol!=='V1.15'||studioManifest.patrol_entry!=='?unidad=patrol'||studioManifest.patrol_status!=='EN REVISION'||!(/^[a-f0-9]{64}$/.test(studioManifest.patrol_source_sha256)))
+              if(studioManifest.patrol!=='V1.16'||studioManifest.patrol_entry!=='?unidad=patrol'||studioManifest.patrol_status!=='EN REVISION'||!(/^[a-f0-9]{64}$/.test(studioManifest.patrol_source_sha256)))
                 throw Error('Invalid M01 source manifest');
               for(const [width,height] of [[1280,720],[844,390]]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
@@ -3404,7 +3404,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v115-webgl
+          name: tarvoka-m01-v116-webgl
           path: build/qa/patrol-browser/
           if-no-files-found: warn
           retention-days: 14

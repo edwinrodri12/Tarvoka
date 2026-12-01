@@ -20,8 +20,9 @@ HARDWARE = {f'patrol_v112_{v}_lod{lod}.png' for v in ('front', 'aft') for lod in
 ACCESS = {f'patrol_v113_{v}_lod{lod}.png' for v in ('port', 'starboard') for lod in (8, 13)}
 EQUIPMENT = {f'patrol_v114_{v}_lod{lod}.png' for v in ('mast', 'bow', 'stern', 'access') for lod in (8, 13)}
 FINISH = {f'patrol_v115_{v}_lod{lod}.png' for v in ('lights', 'damage') for lod in (8, 13)}
-LOD13_TRIANGLE_OFFSETS = {'1.12': 512, '1.13': 544, '1.14': 704, '1.15': 768}
-VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE, '1.13': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS, '1.14': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT, '1.15': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT | FINISH}
+PLUME = {f'patrol_v116_{side}_D{stage}.png' for side in ('port', 'starboard') for stage in (2, 3)}
+LOD13_TRIANGLE_OFFSETS = {'1.12': 512, '1.13': 544, '1.14': 704, '1.15': 768, '1.16': 768}
+VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE, '1.13': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS, '1.14': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT, '1.15': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT | FINISH, '1.16': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT | FINISH | PLUME}
 WORKLOAD = ('workload.json', 'workload_lod6.json')
 FIELDS = {'faction', 'lod', 'damage', 'allocated_meshes', 'visible_meshes', 'visible_triangles'}
 
@@ -132,7 +133,7 @@ def compare(old, new):
 def browser(path, revision, expected_sha=None):
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
-    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15') else (0,)
+    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16') else (0,)
     sizes = {(1280, 720), (844, 390)}
     controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
     def report_name(stage):
@@ -161,7 +162,7 @@ def browser(path, revision, expected_sha=None):
                 need(row['errors'] == [], 'WebGL browser errors')
                 need(info['role'] == 'patrol' and info['revision'] == revision and info['lod'] == 13 and info['stage'] == stage, 'incorrect WebGL model/state')
                 need(info['factions'] == 9 and info['damage_states'] == 5 and all(info[key] is True for key in controls), 'invalid WebGL controls')
-                if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15'):
+                if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16'):
                     count = 6 if stage == 3 else 0
                     need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
                 need(png_size(z.read(entries[image_name(size[0], stage)])) == size, 'WebGL screenshot dimensions changed')

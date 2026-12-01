@@ -377,7 +377,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.15","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.16","Correct revision")
             check_patrol_lenses(model,lod)
             check_patrol_equipment(model,lod)
             check_patrol_hard_surface(model,lod)
@@ -548,12 +548,23 @@ func _run() -> void:
                         check_deformed_normals(cloud.mesh,"smoke")
                         check(cloud.get_meta("patrol_cloud_pigment_v115",false) and cloud_mat.vertex_color_use_as_albedo and cloud_mat.specular_mode==BaseMaterial3D.SPECULAR_DISABLED,"Matte stratified ash pigment")
                         check_opaque_pigment(cloud.mesh,"smoke")
+                        check(cloud.get_meta("patrol_plume_v116",false) and cloud_mat.albedo_color==Color("#687078"),"Continuous plume pigment")
+                        var cloud_arrays: Array=cloud.mesh.surface_get_arrays(0)
+                        var cloud_vertices: PackedVector3Array=cloud_arrays[Mesh.ARRAY_VERTEX]
+                        var cloud_colors: PackedColorArray=cloud_arrays[Mesh.ARRAY_COLOR]
+                        for vertex_index in range(cloud_vertices.size()):
+                            var local_height: float=(group.transform*cloud.transform*cloud_vertices[vertex_index]).y
+                            var shade: float=lerpf(0.58,1.0,clampf((local_height-0.90)/0.82,0.0,1.0))
+                            check(absf(cloud_colors[vertex_index].r-shade)<0.006,"Pigment continuous across lobe intersections")
                     else:
                         check(cloud.mesh is SphereMesh and not cloud_mat.vertex_color_use_as_albedo,"Original tactical smoke")
                     if j==0:
                         merged=bounds_cloud
                     else:
                         check(previous.intersects(bounds_cloud),"Connected smoke lobes")
+                        if lod>=13:
+                            var overlap: AABB=previous.intersection(bounds_cloud)
+                            check(overlap.size.x>0.10 and overlap.size.y>0.10 and overlap.size.z>0.10,"Strongly overlapping plume lobes")
                         merged=merged.merge(bounds_cloud)
                     previous=bounds_cloud
                 cloud_bounds.append(merged)
@@ -883,6 +894,23 @@ func _run() -> void:
                 check(finish_image!=null and not finish_image.is_empty(),"Real finish macro")
                 if finish_image!=null and not finish_image.is_empty():
                     check(finish_image.save_png(output+"/patrol_v115_%s_lod%d.png"%[finish_view,finish_lod])==OK,"Saved finish macro")
+        # Whole-silhouette two-sided evidence, with full plume in frame.
+        model.show()
+        hardware_tactical.hide()
+        for plume_side in ["port","starboard"]:
+            var plume_focus: Vector3=model.to_global(Vector3(0,0.83,0))
+            camera.size=3.45
+            camera.position=plume_focus+Vector3(-4.0 if plume_side=="port" else 4.0,2.5,3.8)
+            camera.look_at(plume_focus,Vector3.UP)
+            for plume_stage in [2,3]:
+                Art.set_patrol_damage(model,plume_stage)
+                await process_frame
+                await process_frame
+                await RenderingServer.frame_post_draw
+                var plume_image: Image=view.get_texture().get_image()
+                check(plume_image!=null and not plume_image.is_empty(),"Real full plume frame")
+                if plume_image!=null and not plume_image.is_empty():
+                    check(plume_image.save_png(output+"/patrol_v116_%s_D%d.png"%[plume_side,plume_stage])==OK,"Saved full plume frame")
         Art.set_patrol_damage(model,0)
         Art.set_patrol_damage(hardware_tactical,0)
         hardware_tactical.queue_free()
@@ -978,7 +1006,12 @@ func _run() -> void:
             var finish_name: String="patrol_v115_%s_lod%d.png"%[finish_view,finish_lod]
             evidence[finish_name]=FileAccess.get_sha256(output+"/"+finish_name)
         check(evidence["patrol_v115_%s_lod13.png"%finish_view]!=evidence["patrol_v115_%s_lod8.png"%finish_view],"Real finish detail difference "+finish_view)
-    check(evidence.size()==52,"Complete historical and new finish captures")
+    for plume_side in ["port","starboard"]:
+        for plume_stage in [2,3]:
+            var plume_name: String="patrol_v116_%s_D%d.png"%[plume_side,plume_stage]
+            evidence[plume_name]=FileAccess.get_sha256(output+"/"+plume_name)
+        check(evidence["patrol_v116_%s_D2.png"%plume_side]!=evidence["patrol_v116_%s_D3.png"%plume_side],"Distinct plume and combustion states")
+    check(evidence.size()==56,"Complete historical and new plume captures")
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -989,5 +1022,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.15: 27 variants, 52 PNGs")
+        print("PASS M01 PATROL V1.16: 27 variants, 56 PNGs")
         quit(0)
