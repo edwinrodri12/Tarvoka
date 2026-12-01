@@ -14,6 +14,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 var checkpoint_path: String = Store.DEFAULT_PATH
 var c01_path: String = FirstStore.DEFAULT_PATH
 var archive_path: String = Access.C01_ARCHIVE
+var completion_path: String = Access.C02_ARCHIVE
 var mission: Dictionary = {}
 var view: Dictionary = {}
 var report: Dictionary = {}
@@ -34,6 +35,8 @@ var end_button: Button
 var extract_button: Button
 var restart_button: Button
 var restart_dialog: ConfirmationDialog
+var action_footer: VBoxContainer
+var sidebar_scroll: ScrollContainer
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -82,9 +85,14 @@ func _ready() -> void:
     sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
     sidebar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     columns.add_child(sidebar)
+    var sidebar_layout := VBoxContainer.new()
+    sidebar_layout.add_theme_constant_override("separation",6)
+    sidebar.add_child(sidebar_layout)
     var scroll := ScrollContainer.new()
+    sidebar_scroll = scroll
     scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-    sidebar.add_child(scroll)
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    sidebar_layout.add_child(scroll)
     var panel := VBoxContainer.new()
     panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     panel.add_theme_constant_override("separation",8)
@@ -96,17 +104,21 @@ func _ready() -> void:
     selection_label = _label(panel,"",15)
     dialogue_label = _label(panel,"ANALISTA: Hay dos minutos sin registro. Conserva las pruebas antes de informar al consejo.",15)
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
-    begin_button = _button(panel,"INICIAR RECONOCIMIENTO",_begin,"primary")
-    var orders := HBoxContainer.new()
-    panel.add_child(orders)
-    confirm_button = _button(orders,"CONFIRMAR",_confirm,"primary")
-    cancel_button = _button(orders,"CANCELAR",_cancel)
-    end_button = _button(panel,"TERMINAR TURNO",_end_turn)
-    extract_button = _button(panel,"EXTRAER REGISTROS",_extract,"success")
-    restart_button = _button(panel,"REINICIAR MISIÓN",_ask_restart)
     notice_label = _label(panel,"",14)
     notice_label.add_theme_color_override("font_color",Chrome.GOLD)
-    _label(panel,"R1/R2: exploradores o repetidores según el marcador · G: Guardia · E: extracción · N: contacto neutral. Azul: destino posible.",12)
+    _label(panel,"S1/S2: exploradores · R1/R2: repetidores · G: Guardia · E: extracción · N: contacto neutral. Azul: destino posible.",12)
+    # Keep essential controls visible even when the narrative panel scrolls.
+    action_footer = VBoxContainer.new()
+    action_footer.add_theme_constant_override("separation",5)
+    sidebar_layout.add_child(action_footer)
+    begin_button = _button(action_footer,"INICIAR RECONOCIMIENTO",_begin,"primary")
+    var orders := HBoxContainer.new()
+    action_footer.add_child(orders)
+    confirm_button = _button(orders,"CONFIRMAR",_confirm,"primary")
+    cancel_button = _button(orders,"CANCELAR",_cancel)
+    end_button = _button(action_footer,"TERMINAR TURNO",_end_turn)
+    extract_button = _button(action_footer,"EXTRAER REGISTROS",_extract,"success")
+    restart_button = _button(action_footer,"REINICIAR MISIÓN",_ask_restart)
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar reconocimiento"
     restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C02. El capítulo 01 y las partidas libres no se modificarán."
@@ -149,7 +161,7 @@ func _layout() -> void:
     board.custom_minimum_size = Vector2(300,maxf(240,bounds.y*0.42)) if columns.vertical else Vector2(300,240)
 
 func _allowed() -> bool:
-    return Access.can_start_c02(c01_path,checkpoint_path,archive_path)
+    return Access.can_start_c02(c01_path,checkpoint_path,archive_path,completion_path)
 
 func _begin() -> void:
     if not mission.is_empty() or not _allowed():
@@ -166,6 +178,10 @@ func _begin() -> void:
 func _new_mission() -> void:
     if not _allowed():
         return
+    if Mission.available_unlocks(mission) == ["G03"]:
+        if checkpoint_path == completion_path or not Access.remember_c02(mission,completion_path):
+            notice_label.text = "No se pudo preservar la misión completada. No se reinició."
+            return
     var fresh: Dictionary = Mission.start()
     if fresh.is_empty() or not Store.save(fresh,checkpoint_path):
         notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
@@ -239,6 +255,9 @@ func _apply(action: Dictionary) -> bool:
     selected = ""
     pending = Vector2i(-1,-1)
     notice_label.text = "Checkpoint guardado."
+    if Mission.available_unlocks(mission) == ["G03"]:
+        if checkpoint_path == completion_path or not Access.remember_c02(mission,completion_path):
+            notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
     _restore_dialogue()
     _refresh()
     return true
@@ -298,3 +317,8 @@ func _refresh() -> void:
     end_button.disabled = not active or pending.x >= 0
     extract_button.disabled = not active or not view["can_extract"] or pending.x >= 0
     restart_button.disabled = not started
+    # Briefing and terminal results do not reserve a full action stack.
+    confirm_button.get_parent().visible = active
+    end_button.visible = active
+    extract_button.visible = active
+    restart_button.visible = started

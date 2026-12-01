@@ -109,7 +109,7 @@ func _draw() -> void:
         draw_arc(center,t*0.30,0,TAU,28,fill.darkened(0.40) if used else fill,2.5,true)
         if unit["id"] == selected:
             draw_arc(center,t*0.37,0,TAU,28,Chrome.GOLD,3,true)
-        var symbol: String = "G" if unit["role"] == "line" else ("R1" if unit["id"] == "C02_S1" else "R2")
+        var symbol: String = "G" if unit["role"] == "line" else ("S1" if unit["id"] == "C02_S1" else "S2")
         _label_at(symbol,center,fill.darkened(0.25) if used else Color.WHITE,font_size)
         if used:
             draw_circle(center+Vector2(t*0.24,t*0.24),maxf(2,t*0.05),Color("#7E9DA8"))
