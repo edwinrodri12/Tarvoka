@@ -607,6 +607,7 @@ static func _refine_medical_front_v44(model: Node3D,role: String,hero: bool)->bo
     return true
 
 const MEDIC_V64 := "tarvoka_medic_case_finish_v64"
+const MEDIC_SEAMS_V81 := "tarvoka_medic_continuous_seams_v81"
 
 # High-detail medic only: two closed, surface-fitted seams on the
 # original medical case, plus a compact wrapped sterile roll. Keep
@@ -619,30 +620,60 @@ static func _refine_medic_v64(model: Node3D,role: String,hero: bool)->bool:
     if bag==null or bag.mesh==null or roll==null or not roll.mesh is CylinderMesh:
         return false
     var seam_material: StandardMaterial3D=_mat(Color("#304d42"),0.02,0.83)
-    var source: ArrayMesh=Sculpt._organic_mesh([
-        Vector3(0.009,-0.169,0.002),
-        Vector3(0.014,-0.144,0.004),
-        Vector3(0.014,0.144,0.004),
-        Vector3(0.009,0.169,0.002)],12,PackedFloat32Array(),0.50)
-    var vertices: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    # V81: preserve the two original seam nodes and 96 triangles each.
+    # Eight longitudinal stations follow the real curved case, replacing
+    # V64's long chord that buried the thin seam across the center.
+    var stations: Array[float]=[-0.169,-0.147,-0.10,-0.035,0.035,0.10,0.147,0.169]
     for side in [-1,1]:
         var tool:=SurfaceTool.new()
         tool.begin(Mesh.PRIMITIVE_TRIANGLES)
         var samples: Dictionary={}
-        for point in vertices:
-            var xy:=Vector2(point.x+float(side)*0.175,point.y)
-            if not samples.has(xy):
-                samples[xy]=Sculpt.kit_rear_surface(bag.mesh,xy.x,xy.y)
-            var rear: float=samples[xy]
-            if not is_finite(rear):
-                return false
-            tool.add_vertex(Vector3(xy.x,xy.y,rear+point.z))
+        var rings: Array[PackedVector3Array]=[]
+        for row in range(stations.size()):
+            var y: float=stations[row]
+            var end_ring: bool=row==0 or row==stations.size()-1
+            var w: float=0.009 if end_ring else 0.014
+            var high: float=0.009 if end_ring else 0.012
+            var contour: Array[Vector2]=[Vector2(-w,-0.004),Vector2(w,-0.004),
+                Vector2(w,0.006),Vector2(w*0.65,high),Vector2(-w*0.65,high),Vector2(-w,0.006)]
+            var ring:=PackedVector3Array()
+            for point in contour:
+                var xy:=Vector2(float(side)*0.175+point.x,y)
+                if not samples.has(xy):
+                    samples[xy]=Sculpt.kit_rear_surface(bag.mesh,xy.x,xy.y)
+                var rear: float=samples[xy]
+                if not is_finite(rear):
+                    return false
+                ring.append(Vector3(xy.x,xy.y,rear+point.y))
+            rings.append(ring)
+        for row in range(rings.size()-1):
+            for i in range(6):
+                var j: int=(i+1)%6
+                for vertex in [rings[row][i],rings[row][j],rings[row+1][i],
+                        rings[row][j],rings[row+1][j],rings[row+1][i]]:
+                    tool.add_vertex(vertex)
+        var low_y: float=stations[0]
+        var top_y: float=stations[-1]
+        var x: float=float(side)*0.175
+        var low_z: float=Sculpt.kit_rear_surface(bag.mesh,x,low_y)
+        var top_z: float=Sculpt.kit_rear_surface(bag.mesh,x,top_y)
+        if not is_finite(low_z) or not is_finite(top_z):
+            return false
+        samples[Vector2(x,low_y)]=low_z
+        samples[Vector2(x,top_y)]=top_z
+        var low:=Vector3(x,low_y,low_z+0.003)
+        var top:=Vector3(x,top_y,top_z+0.003)
+        for i in range(6):
+            var j: int=(i+1)%6
+            for vertex in [low,rings[0][j],rings[0][i],top,rings[-1][i],rings[-1][j]]:
+                tool.add_vertex(vertex)
         tool.generate_normals()
         var seam:=MeshInstance3D.new()
         seam.name="V64_MedicalCaseSeam_%d"%side
         seam.mesh=tool.commit()
         seam.material_override=seam_material
         seam.set_meta("tarvoka_v64_surface_samples",samples.size())
+        seam.set_meta("tarvoka_v81_continuous_seam",true)
         bag.add_child(seam)
     # The former uniform white cylinder gains shaped caps and two
     # dark retaining bands. The original pivot/size envelope stays fixed.
@@ -664,6 +695,7 @@ static func _refine_medic_v64(model: Node3D,role: String,hero: bool)->bool:
         band.material_override=band_material
         roll.add_child(band)
     model.set_meta(MEDIC_V64,4)
+    model.set_meta(MEDIC_SEAMS_V81,2)
     return true
 
 const MEDIC_SERVICE_V65 := "tarvoka_medic_service_finish_v65"
