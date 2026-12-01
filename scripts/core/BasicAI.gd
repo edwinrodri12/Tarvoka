@@ -281,16 +281,18 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
             continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
-        var route: Dictionary = _approach_costs(knowledge["terrain"], targets, blocked, unit, Weather.from_state(knowledge))
-        var from_route := int(route.get(unit["pos"], 999999))
-        var from_direct := _closest_enemy_distance(unit["pos"], targets)
-        # Preserve exact row-major scoring and ties, without scanning every
-        # map tile for a unit that can reach only a small local area.
         var candidates: Array[Vector2i] = []
         for destination in reachable:
             var cell: Vector2i = destination
             if cell != unit["pos"] and (not fog or visible.has(cell)):
                 candidates.append(cell)
+        if candidates.is_empty():
+            continue
+        var route: Dictionary = _approach_costs(knowledge["terrain"], targets, blocked, unit, Weather.from_state(knowledge))
+        var from_route := int(route.get(unit["pos"], 999999))
+        var from_direct := _closest_enemy_distance(unit["pos"], targets)
+        # Preserve exact row-major scoring and ties, without scanning every
+        # map tile for a unit that can reach only a small local area.
         candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
             return left.y < right.y or (left.y == right.y and left.x < right.x))
         for cell in candidates:
@@ -510,6 +512,8 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     var best_id := ""
     var best_cell := Vector2i(-1,-1)
     var best_kind := ""
+    var route_cache: Dictionary = {}
+    var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if not Economy.can_capture(unit) or not Turns.can_move(unit,faction):
             continue
@@ -524,6 +528,14 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         if already_holding:
             continue
         var reachable: Dictionary = _reachable_for(knowledge, unit)
+        # Filter once, retaining reachable insertion order for objective ties.
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not fog or visible.has(cell)):
+                candidates.append(cell)
+        if candidates.is_empty():
+            continue
         for site in knowledge["economy"]["sites"]:
             if int(site.get("owner",-1)) == faction:
                 continue
@@ -534,14 +546,11 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 continue
             if target in blockers:
                 continue
-            var route: Dictionary = _route_to_relay(knowledge["terrain"],target,blockers,Weather.from_state(knowledge),Weather.traction(unit),Logistics.road_fast(unit))
+            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blockers,weather,Weather.traction(unit),Logistics.road_fast(unit))
             var current_cost: int = int(route.get(unit["pos"],999999))
             if current_cost == 0 or current_cost >= 999999:
                 continue
-            for cell in reachable:
-                var destination: Vector2i = cell
-                if destination == unit["pos"] or (fog and not visible.has(destination)):
-                    continue
+            for destination in candidates:
                 if not route.has(destination) or int(route[destination]) >= current_cost:
                     continue
                 var score: int = 100000 - int(route[destination])*100 - int(reachable[destination])*3
@@ -951,25 +960,32 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
     var best_score := -999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
+    var route_cache: Dictionary = {}
+    var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if bool(unit.get("moved", false)) or Domains.domain(unit) != Domains.GROUND:
             continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
+        # Filter once, retaining reachable insertion order for objective ties.
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not Visibility.enabled(state) or visible.has(cell)):
+                candidates.append(cell)
+        if candidates.is_empty():
+            continue
         for relay in knowledge["control"]["nodes"]:
             if int(relay["owner"]) == faction:
                 continue
             var target: Vector2i = relay["pos"]
             if target in blocked:
                 continue # No teleporting onto an occupied relay.
-            var route: Dictionary = _route_to_relay(knowledge["terrain"], target, blocked,Weather.from_state(knowledge),Weather.traction(unit),Logistics.road_fast(unit))
+            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blocked,weather,Weather.traction(unit),Logistics.road_fast(unit))
             var current_cost: int = int(route.get(unit["pos"], 999999))
             if current_cost >= 999999 or current_cost == 0:
                 continue
-            for destination in reachable:
-                var cell: Vector2i = destination
-                if cell == unit["pos"] or (Visibility.enabled(state) and not visible.has(cell)):
-                    continue
+            for cell in candidates:
                 if not route.has(cell) or int(route[cell]) >= current_cost:
                     continue
                 var score: int = 100000 - int(route[cell]) * 110 - int(reachable[cell]) * 3
@@ -992,6 +1008,19 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
 
 # Reverse Dijkstra: forward movement pays the cost of the entered tile.
 # Bounded by board dimensions; no heuristic path through impassable unknowns.
+# Identical target/blocker/weather/chassis inputs produce the same reverse
+# distance field. Cache only within one immutable selector call; reachability
+# remains unit-specific (fuel, movement budget, allied transit). Bound retained
+# fields to avoid unbounded memory on large modern economy maps.
+static func _cached_objective_route(cache: Dictionary, terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String, traction: String, motorized: bool) -> Dictionary:
+    var key: String = str([target,blocked,weather,traction,motorized])
+    if cache.has(key):
+        return cache[key]
+    var route: Dictionary = _route_to_relay(terrain,target,blocked,weather,traction,motorized)
+    if cache.size() < 16:
+        cache[key] = route
+    return route
+
 static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String = "clear", traction: String = "foot", motorized: bool = false) -> Dictionary:
     var distances: Dictionary = {}
     if not Rules.valid_terrain(terrain) or not Rules.inside(target,terrain) or target in blocked:
