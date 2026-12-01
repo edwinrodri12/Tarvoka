@@ -17,3 +17,15 @@ V72 6f9ce970d48afbafb24c4f1986e16df1e5c1b1eb: native 46386157259, Android 463861
 ## V73 posterior a la integración V72
 
 V72 fusionada en main a9e9aa96de5062f9dae2e068e13eafbc5756d7ea mediante #882; ejecución pública 46592226364 activada. V73 3e583ea9f634f48047ccd2b2605b30c572b8058a pasó native/Android/reglas/WebGL, artefacto 15456737566 con 458 capturas reales. La candidatura V73 es independiente, no altera el despliegue V72 ni los modelos tácticos. El recibo comprueba seis piezas inferiores; la prueba WebGL médica se conserva como script ejecutable y se repite con el mismo manifiesto tanto antes como después de publicar, en escritorio y móvil horizontal. No se considera aprobación artística. 
+
+## V74 y encuadre real del médico
+
+V72 pública confirmada en 46592226364 (a9e9aa96). V73 candidata 7156bcd2: cinco checks PASS, WebGL escritorio y móvil 133 mallas, sin errores/transparencias; fusionada en ff16e8b0. Artefacto 15460188488 inspeccionado: la captura móvil muestra casco parcialmente fuera del encuadre. V74 d792c9bbcb74a7af13104899d220c1b9f1bc6804 pasó native/Android/reglas/WebGL; 459 capturas totales en 15459753788. Candidato sobre main ff8dadcc6bce381541608db4b0e5f44b13dc785f preserva los cinco cambios concurrentes A07, exige ambas tapas y corrige encuadre con límites proyectados de mallas visibles, centro real y tamaño de viewport; conserva zoom, modo casco y LOD8, restaura cámara al salir y verifica encuadre en Godot y Chromium (también post-deploy). No es aprobación artística.
+
+## Seguimiento de cámara V74 — inspección 360 y casco
+
+V73 móvil real (15460188488) confirma casco recortado. V74 #907 corrige cuerpo completo; esta rama independiente no reinicia sus pruebas. El encuadre del casco utiliza la geometría real de CabezaRig y CuelloProtegido. La vuelta 360 utiliza envolvente radial conservadora de las esquinas de cada AABB, proyectada sobre ejes de cámara; no cambia la cámara cada fotograma. El arrastre manual y cambio de foco cancelan el giro; al terminar vuelve al encuadre ajustado. Pruebas nativas en ambas resoluciones, 24 ángulos por foco y resolución, límites proyectados y restauración al ingeniero. No se modifica geometría ni gameplay. CI pendiente; no fusionar antes de validar #907.
+
+## Candidato consolidado V74 y píxeles reales
+
+V73 pública confirmada en 46595952680, deploy 142472794869 PASS (ff16e8b0; PCK ba86b642fc5f540a27274a4810c419f6bb5c09d365d83f82b5ddb1a600d83da8), Chromium público desktop/móvil V73 133 mallas. Capturas V73 muestran casco recortado en ambas resoluciones. Se consolida #914 con V74 #907 y main 127b03d36bcf0c49a2a6b5ccf58544f93d8a9bf1: cambios de IA P010 y A07 preservados, único solapamiento UnitModels3D resuelto con dos cambios de identidad médica sobre el archivo main. Se añade prueba PNG de fondo/primer plano y cuatro márgenes, con rectángulo nativo normalizado y exclusión del menú HTML. CI exacta pendiente; V75/V76 independientes.
