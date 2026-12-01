@@ -17,7 +17,9 @@ DAMAGE = {f'patrol_v19_damage_D{stage}.png' for stage in (0, 2, 3)}
 SURFACES = {f'patrol_v110_{view}.png' for view in ('port', 'starboard', 'deck')}
 FULL = {f'patrol_v111_{view}.png' for view in ('port', 'starboard', 'deck', 'stern')}
 HARDWARE = {f'patrol_v112_{v}_lod{lod}.png' for v in ('front', 'aft') for lod in (8, 13)}
-VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE}
+ACCESS = {f'patrol_v113_{v}_lod{lod}.png' for v in ('port', 'starboard') for lod in (8, 13)}
+LOD13_TRIANGLE_OFFSETS = {'1.12': 512, '1.13': 544}
+VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE, '1.13': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS}
 WORKLOAD = ('workload.json', 'workload_lod6.json')
 FIELDS = {'faction', 'lod', 'damage', 'allocated_meshes', 'visible_meshes', 'visible_triangles'}
 
@@ -113,22 +115,22 @@ def archive(path, revision, expected_sha=None):
 
 def compare(old, new):
     need(old['states'].keys() == new['states'].keys(), 'state set changed')
-    # The only allowed V1.12 delta is the 16 real inspection-only bevels.
-    sculpt = old['revision'] != '1.12' and new['revision'] == '1.12'
+    # Revision-specific inspection-only geometry; tactical states never change.
+    delta = LOD13_TRIANGLE_OFFSETS.get(new['revision'], 0) - LOD13_TRIANGLE_OFFSETS.get(old['revision'], 0)
     def expected(k):
         a, m, t = old['states'][k]
-        return a, m, t + (512 if sculpt and k[1] == 13 else 0)
+        return a, m, t + (delta if k[1] == 13 else 0)
     changes = [k for k in old['states'] if expected(k) != new['states'][k]]
     need(not changes, f'resource regression: {changes[:5]}')
     a, b = old['manifest'], new['manifest']
     need(set(a) <= set(b), 'historical views removed')
-    return {'before': old['revision'], 'after': new['revision'], 'before_sha256': old['sha256'], 'after_sha256': new['sha256'], 'matched_views': len(a), 'identical_pngs': sum(a[n] == b[n] for n in a), 'added_views': sorted(set(b) - set(a)), 'equal_resource_states': sum(old['states'][k] == new['states'][k] for k in old['states']), 'validated_resource_states': len(old['states']), 'inspection_triangle_delta': 512 if sculpt else 0, 'peak_triangles': {str(lod): max(v[2] for k, v in new['states'].items() if k[1] == lod) for lod in (6, 8, 13)}}
+    return {'before': old['revision'], 'after': new['revision'], 'before_sha256': old['sha256'], 'after_sha256': new['sha256'], 'matched_views': len(a), 'identical_pngs': sum(a[n] == b[n] for n in a), 'added_views': sorted(set(b) - set(a)), 'equal_resource_states': sum(old['states'][k] == new['states'][k] for k in old['states']), 'validated_resource_states': len(old['states']), 'inspection_triangle_delta': delta, 'peak_triangles': {str(lod): max(v[2] for k, v in new['states'].items() if k[1] == lod) for lod in (6, 8, 13)}}
 
 
 def browser(path, revision, expected_sha=None):
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
-    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12') else (0,)
+    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13') else (0,)
     sizes = {(1280, 720), (844, 390)}
     controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
     def report_name(stage):
@@ -157,7 +159,7 @@ def browser(path, revision, expected_sha=None):
                 need(row['errors'] == [], 'WebGL browser errors')
                 need(info['role'] == 'patrol' and info['revision'] == revision and info['lod'] == 13 and info['stage'] == stage, 'incorrect WebGL model/state')
                 need(info['factions'] == 9 and info['damage_states'] == 5 and all(info[key] is True for key in controls), 'invalid WebGL controls')
-                if revision in ('1.9', '1.10', '1.11', '1.12'):
+                if revision in ('1.9', '1.10', '1.11', '1.12', '1.13'):
                     count = 6 if stage == 3 else 0
                     need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
                 need(png_size(z.read(entries[image_name(size[0], stage)])) == size, 'WebGL screenshot dimensions changed')
@@ -184,6 +186,30 @@ def studio(path, revision, expected_sha=None):
     return {'sha256': digest, 'revision': revision, 'stages': [0, 3], 'screenshots': 2}
 
 
+def live(path, expected_sha=None):
+    """Verify the seven actual battle framebuffers, not a generated mockup."""
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'live archive SHA-256 mismatch')
+    expected = {x + '.png' for x in ('move', 'attack_impact', 'slow_impact', 'sink_start', 'sink_mid', 'sink_end', 'counter_sink')}
+    with zipfile.ZipFile(path) as z:
+        entries = {}
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            name = PurePosixPath(info.filename).name
+            need(name not in entries, f'duplicate live basename: {name}')
+            entries[name] = info
+        need(set(entries) == expected | {'evidence.json'}, 'missing or unexpected live entries')
+        manifest = json.loads(z.read(entries['evidence.json']))
+        need(isinstance(manifest, dict) and set(manifest) == expected, 'live manifest view set mismatch')
+        for name, declared in manifest.items():
+            data = z.read(entries[name])
+            need(hashlib.sha256(data).hexdigest() == declared, f'live PNG hash mismatch: {name}')
+            need(png_size(data) == (900, 650), f'live PNG dimensions changed: {name}')
+        need(len({manifest[f'sink_{stage}.png'] for stage in ('start', 'mid', 'end')}) == 3, 'live sinking phases identical')
+    return {'sha256': digest, 'screenshots': len(expected), 'distinct_sinking_phases': 3}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('before', type=Path)
@@ -196,11 +222,15 @@ def main(argv=None):
     parser.add_argument('--webgl-sha256')
     parser.add_argument('--studio', type=Path)
     parser.add_argument('--studio-sha256')
+    parser.add_argument('--live', type=Path)
+    parser.add_argument('--live-sha256')
     args = parser.parse_args(argv)
     if args.webgl_sha256 and not args.webgl:
         parser.error('--webgl-sha256 needs --webgl')
     if args.studio_sha256 and not args.studio:
         parser.error('--studio-sha256 needs --studio')
+    if args.live_sha256 and not args.live:
+        parser.error('--live-sha256 needs --live')
     try:
         old = archive(args.before, args.before_revision, args.before_sha256)
         new = archive(args.after, args.after_revision, args.after_sha256)
@@ -209,6 +239,8 @@ def main(argv=None):
             result['webgl'] = browser(args.webgl, args.after_revision, args.webgl_sha256)
         if args.studio:
             result['studio'] = studio(args.studio, args.after_revision, args.studio_sha256)
+        if args.live:
+            result['live'] = live(args.live, args.live_sha256)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except (OSError, ValueError, TypeError, KeyError, AttributeError, zipfile.BadZipFile) as error:

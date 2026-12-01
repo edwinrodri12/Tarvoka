@@ -327,6 +327,7 @@ jobs:
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
       medic_kit_sha: ${{ steps.studio_identity.outputs.medic_kit_sha }}
       studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
+      patrol_source_sha256: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -2841,7 +2842,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v112-shared-studio
+          name: tarvoka-m01-v113-shared-studio
           path: build/qa/patrol-shared-studio/*.png
           if-no-files-found: warn
 
@@ -2973,6 +2974,7 @@ jobs:
               output.write('source_commit=' + commit + '\n')
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
               output.write('patrol_revision=' + info['patrol'] + '\n')
+              output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
@@ -3168,7 +3170,7 @@ jobs:
               const patrolReports=[];
               const patrolDamageReports=[];
               const studioManifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
-              if(studioManifest.patrol!=='V1.12'||studioManifest.patrol_entry!=='?unidad=patrol'||studioManifest.patrol_status!=='EN REVISION'||!(/^[a-f0-9]{64}$/.test(studioManifest.patrol_source_sha256)))
+              if(studioManifest.patrol!=='V1.13'||studioManifest.patrol_entry!=='?unidad=patrol'||studioManifest.patrol_status!=='EN REVISION'||!(/^[a-f0-9]{64}$/.test(studioManifest.patrol_source_sha256)))
                 throw Error('Invalid M01 source manifest');
               for(const [width,height] of [[1280,720],[844,390]]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
@@ -3359,7 +3361,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v112-webgl
+          name: tarvoka-m01-v113-webgl
           path: build/qa/patrol-browser/
           if-no-files-found: warn
           retention-days: 14
@@ -3391,6 +3393,7 @@ jobs:
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
           EXPECTED_PATROL: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -3414,6 +3417,8 @@ jobs:
               assert re.fullmatch(r'V[0-9.]+ EN REVISION', a07)
               assert re.fullmatch('[a-f0-9]{64}', a07_source)
           patrol = os.environ['EXPECTED_PATROL']
+          patrol_source = os.environ['EXPECTED_PATROL_SOURCE']
+          assert re.fullmatch('[a-f0-9]{64}', patrol_source)
           assert re.fullmatch(r'V[0-9]+\.[0-9]+', patrol)
           assert re.fullmatch('[a-f0-9]{40}', source)
           assert re.fullmatch('[a-f0-9]{64}', digest)
@@ -3444,7 +3449,7 @@ jobs:
                   assert manifest['patrol'] == patrol, 'Wrong deployed M01 revision'
                   assert manifest['patrol_entry'] == '?unidad=patrol'
                   assert manifest['patrol_status'] == 'EN REVISION'
-                  assert re.fullmatch('[a-f0-9]{64}', manifest['patrol_source_sha256'])
+                  assert manifest['patrol_source_sha256'] == patrol_source, 'Public M01 model source differs'
                   assert 'M01 Patrullero ' + patrol in page, 'Wrong visible M01 label'
                   assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
                   if a07:

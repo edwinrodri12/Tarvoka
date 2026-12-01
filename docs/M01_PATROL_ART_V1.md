@@ -140,3 +140,13 @@ Siguiente paso: comprobar CI de #861 y del candidato V1.12, resolver defectos re
 
 - Current main `a9e9aa96de5062f9dae2e068e13eafbc5756d7ea` integrates medical V72. Refresh the validated M01 candidate from that exact main. UnitModels3D.gd changes are disjoint. Resolve three publication workflow overlaps by retaining both job outputs, all entry aliases, and all deployment environment variables. Keep exact medical sculpt/kit hashes and native medical browser assertions alongside patrol native/WebGL checks. No changes to the medical files themselves.
 - Previous refresh PR #893 has no reported workflow runs and conflicts with medical V72. Retain until replacement has passed verification. Current candidate requires a new integrated run, not merely prior #887 results.
+
+
+### 2026-12-01 — V1.13 fitted cabin access (separate candidate)
+
+- Base: validated integration #898, head badc77073f5fe6d95ae64882e892b642f0961765; native and auditor checks 46593244968 and 46593245474 succeeded, A07 46593245170 succeeded. V1.12 remains independently mergeable once all integration checks are complete.
+- V1.13 LOD13 replaces the two side door boxes with closed, projected 12-triangle panels on the actual chamfered cabin; the original door names and parents are retained. Each original handle becomes one closed 28-triangle open C-profile with two attached mounts and real clearance. Reuse the hardware atlas, no extra nodes, surfaces or textures. LOD6 and LOD8 geometry/materials are untouched. No tactical mechanics changed.
+- Independent numerical reproduction of shell triangulation and profile extrusion verified 12/28 triangles, two faces per edge, embedded door interior and visible exterior across 1,521 sampled locations per side. Door outer relief ~0.0103–0.0257, grip opening ~0.0194–0.0249 beyond the door, both mounts overlap. This is geometric verification, not native renderer approval.
+- Expected workload: 90 tactical states unchanged; 45 inspection states +32 triangles versus V1.12. LOD13 D0–D4 visible triangles 5036/5060/6068/6656/6656, still 136 allocated and 115/117/123/130/130 visible meshes. Four additional matching cabin macro frames (port/starboard at LOD8 and 13) bring native evidence to 40 PNGs. Strict PNG decode added to native CI and optional live battle ZIP auditing with hash, dimensions and distinct sink phases.
+- Shared Studio keeps medical V72/A07 V3.10 and M01 link; deploy now requires exact patrol source SHA-256, not merely valid digest shape. New native/Studio/browser revision labels V1.13.
+- Next: verify native Godot, actual capture appearance, full WebGL and Android. No commercial finish or public deployment claim. Keep V1.12 integration separate so the artistic experiment does not block verified release.

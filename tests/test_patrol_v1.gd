@@ -100,6 +100,49 @@ func check_patrol_hard_surface(model: Node3D, lod: int) -> void:
             check(n.length_squared()>0.0 and n.dot(a+b+c)<0.0,"Nondegenerate outward CW face "+label)
     check(found==16 and sculpted==(16 if lod>=13 else 0),"All 16 inspection pieces; no tactical resource increase")
 
+# Sample actual rendered-mesh surfaces with the independent triangle query.
+# Verify door contact and the open grip, not just metadata or vertex count.
+func check_patrol_access(model: Node3D, lod: int) -> void:
+    var cabin: MeshInstance3D=model.get_node("CabinaPatrulla/CarcasaCabina") as MeshInstance3D
+    var hull: PackedVector3Array=cabin.mesh.get_faces()
+    for side in [-1,1]:
+        var door: MeshInstance3D=model.get_node("CabinaPatrulla/PuertaPatrulla_%d"%side) as MeshInstance3D
+        var grip: MeshInstance3D=model.get_node_or_null("CabinaPatrulla/PasamanosPuerta_%d"%side) as MeshInstance3D
+        if lod<13:
+            check(door.mesh is BoxMesh and door.position.is_equal_approx(Vector3(float(side)*0.295,0.77,0.29)) and grip==null,"Original tactical access unchanged")
+            continue
+        check(door.get_meta("patrol_access_v113",false) and door.mesh.get_faces().size()==36 and closed(door.mesh),"Closed fitted door with twelve triangles")
+        check(grip!=null and grip.get_meta("patrol_grip_v113",false) and grip.mesh.get_faces().size()==84 and closed(grip.mesh),"Closed open-center 28-triangle handle")
+        if grip==null:
+            continue
+        check(door.mesh.get_surface_count()==1 and grip.mesh.get_surface_count()==1,"No extra access draw surfaces")
+        check(door.position.is_zero_approx() and grip.position.is_zero_approx(),"Fitted pieces share cabin frame")
+        var df: PackedVector3Array=door.mesh.get_faces()
+        var gf: PackedVector3Array=grip.mesh.get_faces()
+        for i in range(1,6):
+            for j in range(1,6):
+                var y: float=0.705+float(i)*0.170/6.0
+                var z: float=0.280+float(j)*0.110/6.0
+                var shell: float=hull_x_at(hull,side,y,z)
+                var inner: float=-hull_x_at(df,-side,y,z)
+                var outer: float=hull_x_at(df,side,y,z)
+                check(is_finite(shell) and is_finite(inner) and is_finite(outer) and inner<shell-0.001 and outer>shell+0.008 and outer<shell+0.027,"Door remains embedded and visible across slope")
+        for y in [0.744,0.794,0.845]:
+            var z: float=0.369
+            var door_out: float=hull_x_at(df,side,y,z)
+            var grip_in: float=-hull_x_at(gf,-side,y,z)
+            var grip_out: float=hull_x_at(gf,side,y,z)
+            check(is_finite(grip_in) and is_finite(grip_out) and grip_out>door_out+0.024,"Handle projects above door")
+            if is_equal_approx(y,0.794):
+                check(grip_in>door_out+0.014,"True open grip clearance")
+            else:
+                check(grip_in<door_out-0.002,"Both handle mounts attach to door")
+        var door_mat: StandardMaterial3D=door.material_override as StandardMaterial3D
+        var grip_mat: StandardMaterial3D=grip.material_override as StandardMaterial3D
+        check(door_mat.albedo_texture!=null and door_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and grip_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque fitted hardware finish")
+        var aft_mat: StandardMaterial3D=(model.get_node("RegistroPopaPatrulla") as MeshInstance3D).material_override as StandardMaterial3D
+        check(door_mat.albedo_texture==aft_mat.albedo_texture,"Access finish reuses existing atlas")
+
 func check_patrol_relief(model: Node3D, lod: int) -> void:
     var hull: MeshInstance3D=model.get_node("CascoNaval") as MeshInstance3D
     var hull_faces: PackedVector3Array=hull.mesh.get_faces()
@@ -249,8 +292,9 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.12","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.13","Correct revision")
             check_patrol_hard_surface(model,lod)
+            check_patrol_access(model,lod)
             for path in ["RegistroPopaPatrulla","CabinaPatrulla/PuertaTrasera"]:
                 var hardware: MeshInstance3D=model.get_node(path) as MeshInstance3D
                 var hardware_mat: StandardMaterial3D=hardware.material_override as StandardMaterial3D
@@ -661,6 +705,20 @@ func _run() -> void:
                 check(hardware_image!=null and not hardware_image.is_empty(),"Real hardware macro")
                 if hardware_image!=null and not hardware_image.is_empty():
                     check(hardware_image.save_png(output+"/patrol_v112_%s_lod%d.png"%[hardware_view,hardware_lod])==OK,"Saved hardware macro")
+        for access_view in ["port","starboard"]:
+            camera.size=0.78
+            camera.position=Vector3(-3.0 if access_view=="port" else 3.0,1.15,1.15)
+            camera.look_at(Vector3(0,0.83,0.27),Vector3.UP)
+            for access_lod in [13,8]:
+                model.visible=access_lod==13
+                hardware_tactical.visible=access_lod==8
+                await process_frame
+                await process_frame
+                await RenderingServer.frame_post_draw
+                var access_image: Image=view.get_texture().get_image()
+                check(access_image!=null and not access_image.is_empty(),"Real access macro")
+                if access_image!=null and not access_image.is_empty():
+                    check(access_image.save_png(output+"/patrol_v113_%s_lod%d.png"%[access_view,access_lod])==OK,"Saved access macro")
         hardware_tactical.queue_free()
         model.show()
     camera.size = 2.8
@@ -739,7 +797,12 @@ func _run() -> void:
             var hardware_filename: String="patrol_v112_%s_lod%d.png"%[hardware_view,hardware_lod]
             evidence[hardware_filename]=FileAccess.get_sha256(output+"/"+hardware_filename)
         check(evidence["patrol_v112_%s_lod13.png"%hardware_view]!=evidence["patrol_v112_%s_lod8.png"%hardware_view],"Real inspection/tactical visual difference "+hardware_view)
-    check(evidence.size()==36,"Complete historical and new hardware captures")
+    for access_view in ["port","starboard"]:
+        for access_lod in [13,8]:
+            var access_name: String="patrol_v113_%s_lod%d.png"%[access_view,access_lod]
+            evidence[access_name]=FileAccess.get_sha256(output+"/"+access_name)
+        check(evidence["patrol_v113_%s_lod13.png"%access_view]!=evidence["patrol_v113_%s_lod8.png"%access_view],"Fitted access visual difference "+access_view)
+    check(evidence.size()==40,"Complete historical and new access captures")
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -750,5 +813,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.12: 27 variants, 36 PNGs")
+        print("PASS M01 PATROL V1.13: 27 variants, 40 PNGs")
         quit(0)
