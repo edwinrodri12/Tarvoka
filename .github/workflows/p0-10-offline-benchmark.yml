@@ -17,6 +17,9 @@ on:
       - 'tests/test_p010_objective_frontier.gd'
       - 'tests/test_p010_shared_approach_fields.gd'
       - 'tests/test_p010_reachable_lookup.gd'
+      - 'tests/test_p010_combat_copies.gd'
+      - 'tests/test_p010_purchase_snapshot.gd'
+      - 'tests/fixtures/ReferenceCombatCopies.gd'
       - 'tests/fixtures/P010ReferenceVisibility.gd'
       - 'scripts/core/**'
       - '.github/workflows/p0-10-offline-benchmark.yml'
@@ -115,6 +118,16 @@ jobs:
           grep -F 'PASS objective cache contract: 16-entry bound' /tmp/p010/test_p010_objective_frontier.log
           grep -F 'PASS approach field cache contract: 8-entry bound' /tmp/p010/test_p010_shared_approach_fields.log
           grep -F 'PASS reachable edge contract:' /tmp/p010/test_p010_reachable_lookup.log
+      - name: Enforce integrated combat and economy snapshot contracts
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_combat_copies.gd 2>&1 | tee /tmp/p010/combat-copy.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/combat-copy.log; then exit 1; fi
+          grep -F 'PASS combat invalid action detachment' /tmp/p010/combat-copy.log
+          grep -F 'PASS combat copy parity: 6144 previews, 3072 attacks' /tmp/p010/combat-copy.log
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_purchase_snapshot.gd 2>&1 | tee /tmp/p010/purchase-snapshot.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/purchase-snapshot.log; then exit 1; fi
+          grep -F 'PASS purchase snapshot parity: 3552 exact comparisons, 888 legal purchases, 2664 detached denials' /tmp/p010/purchase-snapshot.log
       - name: Paired A/B on the same runner, alternating execution order
         run: |
           set -euo pipefail
