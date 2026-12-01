@@ -48,6 +48,7 @@ func _update_nodes() -> void:
         node.text = "%02d" % chapter
         node.tooltip_text = ("Capítulo 01 disponible" if chapter==1 else
             ("Capítulo 02 · disponible" if Access.can_start_c02() else "Capítulo 02 · completa C01") if chapter==2 else
+            ("Capítulo 03 · disponible" if Access.can_start_c03() else "Capítulo 03 · completa C02") if chapter==3 else
             "Capítulo %02d · en desarrollo" % chapter)
         node.disabled = false # Selecting a planned chapter is safe; playing is blocked.
         var colors := Color("#FFD44A") if chapter==selected_chapter else Color("#73C9E3")
