@@ -671,7 +671,7 @@ func _medic_preview_report()->Dictionary:
     var continuous_seams: int=0
     for side in [-1,1]:
         var medical_seam: MeshInstance3D=model_root.find_child("V64_MedicalCaseSeam_%d"%side,true,false) as MeshInstance3D
-        if bag!=null and medical_seam!=null and medical_seam.get_parent()==bag and medical_seam.mesh is ArrayMesh and medical_seam.mesh.get_faces().size()==288 and int(medical_seam.get_meta("tarvoka_v64_surface_samples",0))==34 and bool(medical_seam.get_meta("tarvoka_v81_continuous_seam",false)):
+        if bag!=null and medical_seam!=null and medical_seam.get_parent()==bag and medical_seam.is_visible_in_tree() and medical_seam.mesh is ArrayMesh and medical_seam.mesh.get_faces().size()==288 and int(medical_seam.get_meta("tarvoka_v64_surface_samples",0))==34 and bool(medical_seam.get_meta("tarvoka_v81_continuous_seam",false)):
             continuous_seams+=1
     var revision: String="unverified"
     if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:

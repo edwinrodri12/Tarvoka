@@ -152,6 +152,17 @@ func _run() -> void:
                     var missing_seam: Dictionary=studio.call("_medic_preview_report")
                     must(missing_seam.get("revision","")=="V80" and int(missing_seam.get("continuous_seams",0))==1,"missing one physical seam cannot retain V81 label")
                     case_seam.set_meta("tarvoka_v81_continuous_seam",true)
+                    var seam_visible: bool=case_seam.visible
+                    case_seam.hide()
+                    var hidden_seam: Dictionary=studio.call("_medic_preview_report")
+                    must(hidden_seam.get("revision","")=="V80" and int(hidden_seam.get("continuous_seams",0))==1,"hidden medical seam cannot retain V81 label")
+                    case_seam.visible=seam_visible
+                    var seam_mesh: Mesh=case_seam.mesh
+                    case_seam.mesh=null
+                    var absent_geometry: Dictionary=studio.call("_medic_preview_report")
+                    must(absent_geometry.get("revision","")!="V81" and int(absent_geometry.get("continuous_seams",0))==1,"empty medical seam mesh cannot retain V81 label")
+                    case_seam.mesh=seam_mesh
+                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V81","restored visible seam geometry recovers V81")
             var original_window: Vector2i=root.size
             for window_size in [Vector2i(1280,720),Vector2i(844,390)]:
                 root.size=window_size
