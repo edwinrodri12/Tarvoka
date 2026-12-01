@@ -386,30 +386,47 @@ func _run() -> void:
             check(hull!=null and glazing!=null and band!=null and band.mesh is ArrayMesh,
                 "sealed conformal canopy frame")
             check((rig.get_node_or_null("FighterCanopyFrameRear")!=null)==(lod==13),"extra hero canopy frame only")
-            for spec in [
-                    ["FighterWindshield",Vector4(-1.34,0.075,0.93,0.035),Vector4(-1.03,0.21,0.98,0.15),0.04,0.82,1.025,0.985,"42677b",0.36],
-                    ["FighterCanopyFairing",Vector4(-0.22,0.18,0.94,0.10),Vector4(-0.04,0.07,0.91,0.035),0.06,0.94,1.036,0.982,"64717a",0.71]]:
-                var optical:=rig.get_node_or_null(str(spec[0])) as MeshInstance3D
+            for label in ["FighterWindshield","FighterCanopyFairing"]:
+                var optical:=rig.get_node_or_null(label) as MeshInstance3D
                 check((optical!=null)==(lod>=8),"canopy finish follows detailed LOD")
                 if optical!=null:
                     var optical_sides: int=16 if lod==13 else 10
+                    var is_fairing: bool=label=="FighterCanopyFairing"
                     var actual: PackedVector3Array=optical.mesh.get_faces()
-                    check(optical.mesh is ArrayMesh and actual.size()==(4*optical_sides+4)*3,
-                        "closed fitted canopy skin")
+                    var expected_triangles: int=6*optical_sides-4 if is_fairing else 4*optical_sides+4
+                    check(optical.mesh is ArrayMesh and actual.size()==expected_triangles*3,
+                        "closed fitted canopy volume")
                     var optical_mat:=optical.material_override as StandardMaterial3D
-                    check(optical_mat!=null and optical_mat.albedo_color.is_equal_approx(Color("#"+str(spec[7]))) and
-                        is_equal_approx(optical_mat.roughness,float(spec[8])) and not optical_mat.emission_enabled,
+                    check(optical_mat!=null and optical_mat.albedo_color.is_equal_approx(Color("#78858e" if is_fairing else "#42677b")) and
+                        is_equal_approx(optical_mat.roughness,0.71 if is_fairing else 0.36) and not optical_mat.emission_enabled,
                         "separate optical or satin fairing material")
-                    var front: Vector4=spec[1]
-                    var rear: Vector4=spec[2]
                     var expected: Array[Vector3]=[]
-                    for scale_ in [float(spec[5]),float(spec[6])]:
-                        for t_ in [float(spec[3]),float(spec[4])]:
-                            var t: float=t_
-                            for j in range(optical_sides/2+1):
+                    if is_fairing:
+                        # Test both the authored closed volume and its actual
+                        # clearance above the polygonal fuselage crown.
+                        for section in [Vector4(-0.216,0.20,0.953,0.101),Vector4(-0.075,0.22,0.948,0.110),Vector4(0.12,0.145,0.920,0.075)]:
+                            var crown: float=-INF
+                            var floor_y: float=INF
+                            for j in range(optical_sides):
                                 var theta: float=TAU*float(j)/float(optical_sides)
-                                expected.append(Vector3(cos(theta)*lerpf(front.y,rear.y,t)*float(scale_),
-                                    lerpf(front.z,rear.z,t)+sin(theta)*lerpf(front.w,rear.w,t)*float(scale_),lerpf(front.x,rear.x,t)))
+                                expected.append(Vector3(cos(theta)*section.y,section.z+sin(theta)*section.w,section.x))
+                            for vertex in actual:
+                                if absf(vertex.z-section.x)<0.001:
+                                    crown=maxf(crown,vertex.y)
+                                    floor_y=minf(floor_y,vertex.y)
+                            var hull_t: float=(section.x+0.68)/0.83
+                            var hull_crown: float=lerpf(0.75,0.71,hull_t)+lerpf(0.29,0.27,hull_t)
+                            check(crown>hull_crown+0.006 and floor_y<hull_crown-0.08,
+                                "fairing crown exposed and base embedded at every station")
+                    else:
+                        var front:=Vector4(-1.34,0.075,0.93,0.035)
+                        var rear:=Vector4(-1.03,0.21,0.98,0.15)
+                        for scale_ in [1.025,0.985]:
+                            for t in [0.04,0.82]:
+                                for j in range(int(optical_sides/2.0)+1):
+                                    var theta: float=TAU*float(j)/float(optical_sides)
+                                    expected.append(Vector3(cos(theta)*lerpf(front.y,rear.y,t)*float(scale_),
+                                        lerpf(front.z,rear.z,t)+sin(theta)*lerpf(front.w,rear.w,t)*float(scale_),lerpf(front.x,rear.x,t)))
                     var max_fit: float=0.0
                     for vertex in actual:
                         var nearest: float=INF
@@ -421,8 +438,8 @@ func _run() -> void:
                         for vertex in actual:
                             nearest=minf(nearest,point.distance_to(vertex))
                         max_fit=maxf(max_fit,nearest)
-                    print("A07 canopy fit lod%d %s max position error: %.8f"%[lod,spec[0],max_fit])
-                    check(max_fit<0.001,"canopy vertices match both authored polygon layers")
+                    print("A07 canopy fit lod%d %s max position error: %.8f"%[lod,label,max_fit])
+                    check(max_fit<0.001,"canopy vertices match authored geometry")
             var belly:=rig.get_node_or_null("FighterBellyAccess") as MeshInstance3D
             check(belly!=null and belly.mesh is ArrayMesh,"sealed underside detail")
             if belly!=null and belly.material_override is StandardMaterial3D:
@@ -955,7 +972,9 @@ func _run() -> void:
                         pane.hide()
                         var bare_pane: Image=await _render(vp,"a07-optical-no-"+label)
                         pane.show()
-                        check(_changed_pixels(textured,bare_pane)>20,"actual fitted canopy finish visible "+label)
+                        var pane_pixels: int=_changed_pixels(textured,bare_pane)
+                        print("A07 canopy visual delta %s: %d"%[label,pane_pixels])
+                        check(pane_pixels>20,"actual fitted canopy finish visible "+label)
                     var hull_finish:=hull.material_override as StandardMaterial3D
                     var saved_texture: Texture2D=hull_finish.albedo_texture
                     hull_finish.albedo_texture=null

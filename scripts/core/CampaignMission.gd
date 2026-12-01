@@ -233,6 +233,13 @@ static func valid_meta(mission: Dictionary) -> bool:
         return false
     if not (mission.get("battle") is Dictionary):
         return false
+    if mission["status"] == "completed":
+        var battle: Dictionary = mission["battle"]
+        if not _compatible_battle(battle) or battle["winner"] == 1 or not _both_beacons_occupied(battle):
+            return false
+        # A non-elimination victory must have survived the rival response.
+        if battle["winner"] == -1 and (mission["last_completed_side"] != 1 or mission["phase_count"] < 2):
+            return false
     return true
 
 static func _compatible_battle(battle: Dictionary) -> bool:

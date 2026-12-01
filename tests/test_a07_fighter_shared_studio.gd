@@ -99,9 +99,9 @@ func _run() -> void:
             "actual metallic annulus and neutral throttle state")
     var bodywork: Dictionary=evidence.get("bodywork",{})
     check(bodywork.size()==27,"actual fitted bodywork including two-tone canopy")
-    for spec in [["FighterWindshield",0.060,"42677b",0.36],["FighterCanopyFairing",0.037,"64717a",0.71]]:
+    for spec in [["FighterWindshield",0.060,"42677b",0.36,68],["FighterCanopyFairing",0.12,"78858e",0.71,92]]:
         var pane: Dictionary=bodywork.get(str(spec[0]),{})
-        check(int(pane.get("triangles",0))==68 and float(pane.get("area",0.0))>float(spec[1]) and
+        check(int(pane.get("triangles",0))==int(spec[4]) and float(pane.get("area",0.0))>float(spec[1]) and
             pane.get("color","")==str(spec[2]) and is_equal_approx(float(pane.get("roughness",0.0)),float(spec[3])),
             "actual separate fitted canopy surface finish")
     for side in [-1,1]:

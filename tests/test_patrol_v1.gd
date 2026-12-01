@@ -377,7 +377,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.16","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.17","Correct revision")
             check_patrol_lenses(model,lod)
             check_patrol_equipment(model,lod)
             check_patrol_hard_surface(model,lod)
@@ -548,7 +548,9 @@ func _run() -> void:
                         check_deformed_normals(cloud.mesh,"smoke")
                         check(cloud.get_meta("patrol_cloud_pigment_v115",false) and cloud_mat.vertex_color_use_as_albedo and cloud_mat.specular_mode==BaseMaterial3D.SPECULAR_DISABLED,"Matte stratified ash pigment")
                         check_opaque_pigment(cloud.mesh,"smoke")
-                        check(cloud.get_meta("patrol_plume_v116",false) and cloud_mat.albedo_color==Color("#687078"),"Continuous plume pigment")
+                        check(cloud.get_meta("patrol_plume_v117",false) and cloud_mat.albedo_color==Color("#62686F"),"Continuous mottled plume pigment")
+                        if j>0:
+                            check(cloud.position.z>(group.get_child(j-1) as Node3D).position.z,"Plume leans aft through each billow")
                         var cloud_arrays: Array=cloud.mesh.surface_get_arrays(0)
                         # Report missing arrays cleanly instead of throwing a
                         # secondary conversion error that strands SceneTree QA.
@@ -561,8 +563,9 @@ func _run() -> void:
                             check(false,"Plume vertex/pigment size mismatch")
                             continue
                         for vertex_index in range(cloud_vertices.size()):
-                            var local_height: float=(group.transform*cloud.transform*cloud_vertices[vertex_index]).y
-                            var shade: float=lerpf(0.58,1.0,clampf((local_height-0.90)/0.82,0.0,1.0))
+                            var sample: Vector3=group.transform*cloud.transform*cloud_vertices[vertex_index]
+                            var mottling: float=0.035*sin(14.0*sample.x+9.0*sample.y+7.0*sample.z)*cos(11.0*sample.z-5.0*sample.y)
+                            var shade: float=clampf(lerpf(0.53,1.0,clampf((sample.y-0.82)/0.85,0.0,1.0))+mottling,0.48,1.0)
                             check(absf(cloud_colors[vertex_index].r-shade)<0.006,"Pigment continuous across lobe intersections")
                     else:
                         check(cloud.mesh is SphereMesh and not cloud_mat.vertex_color_use_as_albedo,"Original tactical smoke")
@@ -583,10 +586,12 @@ func _run() -> void:
                 for candidate in group.get_children():
                     var tongue: MeshInstance3D=candidate as MeshInstance3D
                     var flame_mat: StandardMaterial3D=tongue.material_override as StandardMaterial3D
-                    check(flame_mat.emission_enabled and is_equal_approx(flame_mat.emission_energy_multiplier,0.42),"Restrained flame glow")
+                    check(flame_mat.emission_enabled and is_equal_approx(flame_mat.emission_energy_multiplier,0.28 if lod>=13 else 0.42),"Restrained flame glow")
                     if lod>=13:
                         check(tongue.mesh is ArrayMesh and tongue.get_meta("patrol_flame_sculpt_v19",false) and tongue.get_meta("patrol_flame_v114",false),"Sculpted inspection flame")
                         check_deformed_normals(tongue.mesh,"flame")
+                        var fire_bounds: AABB=group.transform*tongue.transform*tongue.get_aabb()
+                        check(tongue.get_meta("patrol_combustion_v117",false) and fire_bounds.position.y<0.60 and fire_bounds.end.y>0.72,"Combustion physically reaches deck and rises")
                         check(tongue.get_meta("patrol_flame_pigment_v115",false) and flame_mat.vertex_color_use_as_albedo,"Heat-gradient flame pigment")
                         check_opaque_pigment(tongue.mesh,"flame")
                         check(tongue.mesh.get_faces().size()==int(tongue.get_meta("patrol_flame_source_faces",0)),"Unchanged flame triangle inventory")
@@ -1030,5 +1035,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.16: 27 variants, 56 PNGs")
+        print("PASS M01 PATROL V1.17: 27 variants, 56 PNGs")
         quit(0)
