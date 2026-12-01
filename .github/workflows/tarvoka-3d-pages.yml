@@ -2870,8 +2870,8 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'medic_preview_revision': 'V73',
-              'medic_art_source_commit': '3e583ea9f634f48047ccd2b2605b30c572b8058a',
+              'medic_preview_revision': 'V74',
+              'medic_art_source_commit': 'd792c9bbcb74a7af13104899d220c1b9f1bc6804',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -2906,7 +2906,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
-              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V73 en el mismo visor">Médico V73</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V74 en el mismo visor">Médico V74</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -3027,11 +3027,18 @@ jobs:
                 url.searchParams.set('unidad','medico');
                 url.searchParams.set('rev',manifest.source_commit);
                 await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
-                await page.waitForFunction(()=>window.__tarvokaMedicEntry?.role==='infantry_medic',null,{timeout:180000});
+                await page.waitForFunction(()=>window.__tarvokaMedicEntry?.role==='infantry_medic'&&window.__tarvokaMedicEntry?.framing?.viewport_width>0,null,{timeout:180000});
                 const medic=await page.evaluate(()=>window.__tarvokaMedicEntry);
                 const medicalLink=await page.locator('a[href="?unidad=medico"]').count();
-                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
+                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||medic.knee_caps!==2||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
                   throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({name,medic,errors,medicalLink}));
+                const framing=medic.framing||{};
+                const ratios=[framing.width_ratio,framing.height_ratio,framing.center_x_ratio,framing.center_y_ratio];
+                if(!ratios.every(Number.isFinite)||framing.focus!=='general'||framing.zoom!==1||
+                   framing.width_ratio>0.83||framing.height_ratio>0.79||
+                   Math.max(framing.width_ratio,framing.height_ratio)<0.74||
+                   Math.abs(framing.center_x_ratio)>0.02||Math.abs(framing.center_y_ratio)>0.02)
+                  throw Error('Medical full-body frame clipped, tiny or off-center '+JSON.stringify({name,framing}));
                 const png=await page.screenshot({path:path.join(out,'medic-'+name+'.png')});
                 const image=PNG.sync.read(png);
                 if(image.width!==width||image.height!==height)throw Error('Unexpected medical screenshot dimensions');

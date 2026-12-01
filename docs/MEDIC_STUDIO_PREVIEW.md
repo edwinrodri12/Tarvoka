@@ -17,3 +17,7 @@ V72 6f9ce970d48afbafb24c4f1986e16df1e5c1b1eb: native 46386157259, Android 463861
 ## V73 posterior a la integración V72
 
 V72 fusionada en main a9e9aa96de5062f9dae2e068e13eafbc5756d7ea mediante #882; ejecución pública 46592226364 activada. V73 3e583ea9f634f48047ccd2b2605b30c572b8058a pasó native/Android/reglas/WebGL, artefacto 15456737566 con 458 capturas reales. La candidatura V73 es independiente, no altera el despliegue V72 ni los modelos tácticos. El recibo comprueba seis piezas inferiores; la prueba WebGL médica se conserva como script ejecutable y se repite con el mismo manifiesto tanto antes como después de publicar, en escritorio y móvil horizontal. No se considera aprobación artística. 
+
+## V74 y encuadre real del médico
+
+V72 pública confirmada en 46592226364 (a9e9aa96). V73 candidata 7156bcd2: cinco checks PASS, WebGL escritorio y móvil 133 mallas, sin errores/transparencias; fusionada en ff16e8b0. Artefacto 15460188488 inspeccionado: la captura móvil muestra casco parcialmente fuera del encuadre. V74 d792c9bbcb74a7af13104899d220c1b9f1bc6804 pasó native/Android/reglas/WebGL; 459 capturas totales en 15459753788. Candidato sobre main ff8dadcc6bce381541608db4b0e5f44b13dc785f preserva los cinco cambios concurrentes A07, exige ambas tapas y corrige encuadre con límites proyectados de mallas visibles, centro real y tamaño de viewport; conserva zoom, modo casco y LOD8, restaura cámara al salir y verifica encuadre en Godot y Chromium (también post-deploy). No es aprobación artística.
