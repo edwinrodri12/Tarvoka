@@ -10,8 +10,12 @@ func _initialize() -> void:
     roster.append_array(Roles.ORDER)
     roster.append_array(Arsenal.ORDER)
     assert(roster.size() == 32)
-    var before: Array[int] = []
-    var after: Array[int] = []
+    var before: Array[float] = []
+    var after: Array[float] = []
+    var valid_before: Array[float] = []
+    var valid_after: Array[float] = []
+    var invalid_before: Array[float] = []
+    var invalid_after: Array[float] = []
     var comparisons := 0
     var actions := 0
     var valid_actions := 0
@@ -41,19 +45,28 @@ func _initialize() -> void:
                 var economy_snapshot: Dictionary = economy.duplicate(true)
                 var expected: Dictionary
                 var actual: Dictionary
-                var t: int = Time.get_ticks_usec()
-                if comparisons%2 == 0:
-                    expected = Ref.public_preview_exchange(attacker,defender,terrain,economy,units)
-                    before.append(Time.get_ticks_usec()-t)
-                    t = Time.get_ticks_usec()
-                    actual = Battle.public_preview_exchange(attacker,defender,terrain,economy,units)
-                    after.append(Time.get_ticks_usec()-t)
+                var old_ticks := 0
+                var new_ticks := 0
+                # ABBA (or BAAB) for EVERY fixture: both implementations
+                # receive the same warm/cold positions in the pair.
+                for arm in ([0,1,1,0] if actions%2 == 0 else [1,0,0,1]):
+                    var t: int = Time.get_ticks_usec()
+                    if arm == 0:
+                        expected = Ref.public_preview_exchange(attacker,defender,terrain,economy,units)
+                        old_ticks += Time.get_ticks_usec()-t
+                    else:
+                        actual = Battle.public_preview_exchange(attacker,defender,terrain,economy,units)
+                        new_ticks += Time.get_ticks_usec()-t
+                var old_sample: float = old_ticks/2.0
+                var new_sample: float = new_ticks/2.0
+                before.append(old_sample)
+                after.append(new_sample)
+                if actual["valid"]:
+                    valid_before.append(old_sample)
+                    valid_after.append(new_sample)
                 else:
-                    actual = Battle.public_preview_exchange(attacker,defender,terrain,economy,units)
-                    after.append(Time.get_ticks_usec()-t)
-                    t = Time.get_ticks_usec()
-                    expected = Ref.public_preview_exchange(attacker,defender,terrain,economy,units)
-                    before.append(Time.get_ticks_usec()-t)
+                    invalid_before.append(old_sample)
+                    invalid_after.append(new_sample)
                 assert(actual == expected)
                 assert(Battle.preview_exchange(attacker,defender,variant != 2,terrain,economy,units) == Ref.preview_exchange(attacker,defender,variant != 2,terrain,economy,units))
                 comparisons += 2
@@ -69,13 +82,26 @@ func _initialize() -> void:
     _invalid_contract()
     assert(comparisons == 6144 and actions == 3072 and valid_actions > 0 and valid_actions < actions)
     assert(before.size() == 3072 and after.size() == 3072)
-    before.sort()
-    after.sort()
-    print("COMBAT_COPY_AB " + JSON.stringify({"samples":3072,
-        "baseline_median_us":(before[1535]+before[1536])/2.0,"optimized_median_us":(after[1535]+after[1536])/2.0,
-        "baseline_p95_us":before[2918],"optimized_p95_us":after[2918]}))
+    assert(valid_before.size() > 0 and invalid_before.size() > 0)
+    assert(valid_before.size()+invalid_before.size() == 3072)
+    var metrics: Dictionary = _metrics(before,after)
+    metrics["order"] = "ABBA/BAAB"
+    metrics["valid"] = _metrics(valid_before,valid_after)
+    metrics["invalid"] = _metrics(invalid_before,invalid_after)
+    print("COMBAT_COPY_AB " + JSON.stringify(metrics))
     print("PASS combat copy parity: %d previews, %d attacks, %d legal attacks" % [comparisons,actions,valid_actions])
     quit(0)
+
+func _metrics(a: Array[float], b: Array[float]) -> Dictionary:
+    assert(a.size() == b.size() and not a.is_empty())
+    a.sort()
+    b.sort()
+    var low: int = (a.size()-1)/2
+    var high: int = a.size()/2
+    var p95: int = ceili(a.size()*0.95)-1
+    return {"samples":a.size(),"baseline_median_us":(a[low]+a[high])/2.0,
+        "optimized_median_us":(b[low]+b[high])/2.0,
+        "baseline_p95_us":a[p95],"optimized_p95_us":b[p95]}
 
 func _invalid_contract() -> void:
     var a: Dictionary = Roles.make_unit("A",0,Vector2i(2,2),"line")
