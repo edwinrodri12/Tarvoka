@@ -665,8 +665,8 @@ func _medic_preview_report()->Dictionary:
     var tucked_sleeves: int=0
     for side in [-1,1]:
         var sleeve: MeshInstance3D=model_root.find_child("V2_MangaCerrada_%d"%side,true,false) as MeshInstance3D
-        var shell: MeshInstance3D=model_root.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
-        if sleeve!=null and shell!=null and sleeve.mesh is ArrayMesh and sleeve.mesh.get_faces().size()==960 and sleeve.get_parent()==shell.get_parent() and bool(sleeve.get_meta("tarvoka_v80_tucked_sleeve",false)):
+        var sleeve_shoulder: MeshInstance3D=model_root.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
+        if sleeve!=null and sleeve_shoulder!=null and sleeve.mesh is ArrayMesh and sleeve.mesh.get_faces().size()==960 and sleeve.get_parent()==sleeve_shoulder.get_parent() and bool(sleeve.get_meta("tarvoka_v80_tucked_sleeve",false)):
             tucked_sleeves+=1
     var revision: String="unverified"
     if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:
