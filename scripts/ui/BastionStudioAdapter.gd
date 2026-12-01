@@ -345,7 +345,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ MÉDICO · V71 EN REVISIÓN"],
+        ["infantry_medic","★ MÉDICO · V72 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -401,7 +401,17 @@ func _fighter_entry_evidence() -> Dictionary:
         if spec.has("action"):
             actions.append(str(spec["action"]))
     var framing: Dictionary=_fighter_framing_evidence()
+    var ventral_count: int=0
+    var dorsal_count: int=0
+    for side in [-1,1]:
+        var ventral:=model_root.find_child("FaccionFighterVentral%s"%side,true,false) as MeshInstance3D
+        var dorsal:=model_root.find_child("FighterV1_PanelServicio%s"%side,true,false) as MeshInstance3D
+        if ventral!=null and ventral.is_visible_in_tree() and ventral.mesh is ArrayMesh:
+            ventral_count+=1
+        if dorsal!=null and dorsal.is_visible_in_tree() and dorsal.mesh is ArrayMesh:
+            dorsal_count+=1
     return {"role":_role,"edition":str(model_root.get_meta("fighter_candidate_revision","")),
+        "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
@@ -548,15 +558,23 @@ func _medic_preview_report()->Dictionary:
     var frame: MeshInstance3D=model_root.find_child("V71_MedicOpticsFrame",true,false) as MeshInstance3D
     var shell: MeshInstance3D=model_root.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
     var fitted: bool=frame!=null and lens!=null and shell!=null and frame.mesh is ArrayMesh and lens.mesh is ArrayMesh and frame.get_parent()==shell.get_parent() and lens.get_parent()==shell.get_parent() and bool(lens.get_meta("tarvoka_v71_conformal_optics",false))
+    var sculpted_armor: int=0
+    var chest: MeshInstance3D=model_root.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
+    if chest!=null and chest.mesh is ArrayMesh and chest.has_meta("tarvoka_v72_original_bounds") and chest.mesh.get_faces().size()==1080:
+        sculpted_armor+=1
+    for side in [-1,1]:
+        var shoulder: MeshInstance3D=model_root.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
+        if shoulder!=null and shoulder.mesh is ArrayMesh and bool(shoulder.get_meta("tarvoka_v72_shoulder",false)) and shoulder.mesh.get_aabb().size.x>=0.319:
+            sculpted_armor+=1
     var revision: String="unverified"
-    if valid and fitted:
-        revision="V71"
+    if valid and fitted and sculpted_armor==3:
+        revision="V72"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
     elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
@@ -2260,6 +2278,13 @@ func _fighter_spin_tick(angle: float, art: Node3D) -> void:
         _yaw=angle
         art.rotation_degrees.y=angle
 
+func _fighter_spin_done(art: Node3D) -> void:
+    if _fighter_camera_owned and _role=="fighter" and is_instance_valid(art) and art==model_root:
+        _fighter_spin_tween=null
+        _yaw=wrapf(_yaw,-180.0,180.0)
+        art.rotation_degrees.y=_yaw
+        _fighter_camera_update()
+
 func _fighter_review_spin() -> void:
     if _role!="fighter" or not is_instance_valid(model_root):
         return
@@ -2271,6 +2296,7 @@ func _fighter_review_spin() -> void:
     _fighter_spin_tween=create_tween()
     _fighter_spin_tween.tween_method(Callable(self,"_fighter_spin_tick").bind(model_root),
         _yaw,_yaw+360.0,7.0).set_trans(Tween.TRANS_LINEAR)
+    _fighter_spin_tween.tween_callback(Callable(self,"_fighter_spin_done").bind(model_root))
 
 # Read actual visible 3D mesh bounds in camera-plane coordinates. This is
 # evaluated only on camera controls/resizes, not every rendered frame.
@@ -2308,7 +2334,9 @@ func _fighter_framing_evidence() -> Dictionary:
     return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
         "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
-        "focus":_fighter_review_focus,"zoom":_zoom}
+        "focus":_fighter_review_focus,"zoom":_zoom,
+        "nose_facing":(-model_root.global_transform.basis.z.normalized()).dot(
+            (camera.global_position-model_root.global_position).normalized()) if is_instance_valid(model_root) else 0.0}
 
 func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     # Horizontal/vertical safe areas reserve room for wing tips and tail.
@@ -2328,7 +2356,8 @@ func _fighter_camera_update(conservative_frame: bool=false) -> void:
     if not _fighter_camera_owned or _role!="fighter" or not is_instance_valid(model_root) or not is_instance_valid(camera):
         return
     var target: Vector3=model_root.to_global(Vector3(0,0.72,-0.10))
-    var offset: Vector3=Vector3(5.3,4.2,6.3)
+    # A07 nose points toward local -Z; present the cockpit first.
+    var offset: Vector3=Vector3(5.3,4.2,-6.3)
     var up: Vector3=Vector3.UP
     var frame: float=4.65
     match _fighter_review_focus:

@@ -83,6 +83,8 @@ func _run() -> void:
         bool(evidence.get("native_model")) and bool(evidence.get("same_selector")) and
         bool(evidence.get("intakes")) and bool(evidence.get("wing_panels")),
         "native WebGL evidence reports actual current candidate geometry and shared selector")
+    check(int(evidence.get("ventral_panels",-1))==2 and int(evidence.get("dorsal_covers",-1))==2,
+        "actual hero model exposes both pairs of closed surface details")
     check(int(evidence.get("lod",0))==13 and int(evidence.get("stage",-1))==0 and
         int(evidence.get("factions",0))==8 and int(evidence.get("damage_states",0))==5 and
         int(evidence.get("triangles",0))>=2000 and int(evidence.get("triangles",0))<2600 and
@@ -91,6 +93,8 @@ func _run() -> void:
     if camera!=null and preview!=null:
         studio.call("_fighter_review_look","general")
         _check_full_framing(studio,camera,preview,"general desktop")
+        var framing: Dictionary=studio.call("_fighter_framing_evidence")
+        check(float(framing.get("nose_facing",0.0))>0.7,"default review exposes nose and cockpit")
         var default_size: float=camera.size
         studio.call("_change_zoom",1)
         check(is_equal_approx(camera.size,default_size/1.2),"manual zoom still multiplies fitted frame")
@@ -220,6 +224,15 @@ func _run() -> void:
         studio.call("_studio_review_reset_camera")
         check(studio.get("_fighter_spin_tween")==null and studio.get("_fighter_review_focus")=="general",
             "camera reset stops spin")
+        (available["Giro 360°"] as Button).pressed.emit()
+        var full_spin:=studio.get("_fighter_spin_tween") as Tween
+        if full_spin!=null:
+            full_spin.custom_step(7.1)
+            check(studio.get("_fighter_spin_tween")==null,"completed spin clears ownership of tween")
+            _check_full_framing(studio,camera,preview,"settled full rotation")
+            check(absf(float(studio.get("_yaw")))<=180.0,"completed rotation normalizes angle")
+        else:
+            check(false,"full rotation starts")
     if available.has("LOD13 · detalle"):
         (available["LOD13 · detalle"] as Button).pressed.emit()
         await process_frame

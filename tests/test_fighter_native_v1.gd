@@ -188,6 +188,13 @@ func _check_immutable_cache() -> void:
             var original_livery: Color=paint.albedo_color
             check(a!=b and first_mark.material_override!=second_mark.material_override,
                 "never share mutable materials")
+            check(a.albedo_texture==b.albedo_texture and (a.albedo_texture!=null)==(lod>=8),
+                "one shared immutable surface texture for detailed LODs only")
+            if a.albedo_texture!=null:
+                var grain: Image=a.albedo_texture.get_image()
+                check(grain!=null and grain.get_size()==Vector2i(64,64) and grain.has_mipmaps() and
+                    a.uv1_triplanar and a.texture_filter==BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
+                    "bounded mipmapped PBR texture")
             Models.set_fighter_damage(first,4)
             Models.apply_faction_palette(first,3)
             check(b.albedo_color.is_equal_approx(before) and paint.albedo_color.is_equal_approx(original_livery) and
@@ -290,6 +297,9 @@ func _run() -> void:
                         paint_colors[mat.albedo_color.to_html()]=true
             check(paint==(6 if lod>=8 else 4),"dorsal and tail identity plus detailed ventral enamel")
             check(model.get_meta("fighter_ventral_finish_revision","")=="3.7","V3.7 ventral finish selected")
+            check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
+            check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
+            check(model.get_meta("fighter_microfinish_revision","")=="3.10","V3.10 microfinish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -311,6 +321,9 @@ func _run() -> void:
                     metal.metallic>0.3 and glass.roughness<metal.roughness and
                     frame_mat.metallic>metal.metallic,"separate native PBR materials")
                 check(metal!=glass and frame_mat!=glass and frame_mat!=metal,"materials not shared between surfaces")
+                check(glass.albedo_color.is_equal_approx(Color("#345263")) and
+                    is_equal_approx(glass.metallic,0.18) and is_equal_approx(glass.roughness,0.29) and
+                    is_equal_approx(glass.metallic_specular,0.62),"opaque optical coating distinct from painted metal")
             check(triangles>0 and triangles<4000 and visible_triangles<2600,"bounded visible and allocated triangles")
             counts.append(visible_triangles)
             var wing: Node3D=rig.get_node("FighterV1_Ala1") as Node3D
@@ -318,6 +331,37 @@ func _run() -> void:
             var opposite: Node3D=rig.get_node("FighterFlap-1") as Node3D
             check(flap!=null and opposite!=null,"two real hinged control surfaces")
             for side in [-1,1]:
+                var cover:=rig.get_node_or_null("FighterV1_PanelServicio%s"%side) as MeshInstance3D
+                check((cover!=null)==(lod==13),"dorsal service cover only at hero LOD")
+                if cover!=null:
+                    check(cover.mesh is ArrayMesh and int(cover.mesh.get_faces().size()/3.0)==12,
+                        "closed conformal cover replaces box within original triangle budget")
+                    var start_angle: float=TAU*float(2 if side>0 else 5)/16.0
+                    var end_angle: float=start_angle+TAU/16.0
+                    for vertex in cover.mesh.get_faces():
+                        var t: float=(vertex.z-0.15)/0.77
+                        var section:=Vector4(0.15,0.48,0.71,0.27).lerp(Vector4(0.92,0.44,0.68,0.24),t)
+                        var a:=Vector2(cos(start_angle)*section.y,section.z+sin(start_angle)*section.w)
+                        var b:=Vector2(cos(end_angle)*section.y,section.z+sin(end_angle)*section.w)
+                        var point:=Vector2(vertex.x,vertex.y)
+                        var u: float=clampf((point-a).dot(b-a)/(b-a).length_squared(),0.0,1.0)
+                        check(t>=0.18 and t<=0.74 and point.distance_to(a.lerp(b,u))<0.015,
+                            "cover remains on actual fuselage polygon skin")
+                    var cover_mat:=cover.material_override as StandardMaterial3D
+                    check(cover_mat!=null and is_equal_approx(cover_mat.metallic,0.26) and
+                        is_equal_approx(cover_mat.roughness,0.62),"distinct service cover finish")
+                var main_wing:=rig.get_node_or_null("FighterV1_Ala%s"%side) as MeshInstance3D
+                var flap_skin:=rig.get_node_or_null("FighterFlap%s/FighterV3_FlapSkin"%side) as MeshInstance3D
+                var hinge:=rig.get_node_or_null("FighterHinge%s"%side) as MeshInstance3D
+                if main_wing!=null and flap_skin!=null and hinge!=null:
+                    var wing_mat:=main_wing.material_override as StandardMaterial3D
+                    var flap_mat:=flap_skin.material_override as StandardMaterial3D
+                    var hinge_mat:=hinge.material_override as StandardMaterial3D
+                    check(wing_mat!=null and flap_mat!=null and hinge_mat!=null and
+                        hinge_mat.metallic>wing_mat.metallic and wing_mat.metallic>flap_mat.metallic and
+                        flap_mat.roughness>wing_mat.roughness,"distinct wing, flap and hinge materials")
+                else:
+                    check(false,"physical wing, flap and hinge required")
                 var edge_panel:=rig.get_node_or_null("FighterV35_WingEdge%s"%side) as MeshInstance3D
                 var upper_panel:=rig.get_node_or_null("FighterV35_WingAccess%s"%side) as MeshInstance3D
                 var lower_panel:=rig.get_node_or_null("FighterV35_LowerAccess%s"%side) as MeshInstance3D
@@ -356,6 +400,9 @@ func _run() -> void:
                 var nozzle:=rig.get_node_or_null("FighterV1_Tobera%s"%side) as MeshInstance3D
                 check(nozzle!=null and nozzle.mesh is ArrayMesh,"closed annular engine geometry")
                 if nozzle!=null and nozzle.mesh!=null:
+                    var nozzle_mat:=nozzle.material_override as StandardMaterial3D
+                    check(nozzle_mat!=null and is_equal_approx(nozzle_mat.metallic,0.64) and
+                        is_equal_approx(nozzle_mat.roughness,0.43),"distinct satin engine rim")
                     var vertices: PackedVector3Array=nozzle.mesh.get_faces()
                     for i in range(0,vertices.size(),3):
                         var centroid: Vector3=(vertices[i]+vertices[i+1]+vertices[i+2])/3.0
@@ -416,6 +463,37 @@ func _run() -> void:
                     camera.position=Vector3(0,5.77,0.35)
                     camera.look_at(Vector3(0,0.77,0.35),Vector3.FORWARD)
                     await _render(vp,"a07-view-wing-panels")
+                    camera.size=2.1
+                    camera.position=Vector3(0,5.8,0.35)
+                    camera.look_at(Vector3(0,0.86,0.50),Vector3.FORWARD)
+                    var dorsal: Image=await _render(vp,"a07-view-dorsal-covers")
+                    for side in [-1,1]:
+                        var cover:=rig.get_node_or_null("FighterV1_PanelServicio%s"%side) as MeshInstance3D
+                        if cover==null:
+                            check(false,"missing dorsal render control")
+                            continue
+                        cover.hide()
+                        var without: Image=await _render(vp,"a07-dorsal-without-%s"%side)
+                        cover.show()
+                        var changed: int=_changed_pixels(dorsal,without)
+                        print("A07 dorsal cover %s visible sampled pixels: %d"%[side,changed])
+                        check(changed>20,"real dorsal cover contributes visible pixels")
+                    camera.size=1.8
+                    camera.position=Vector3(2.7,2.2,-3.75)
+                    camera.look_at(Vector3(0,1.02,-0.75),Vector3.UP)
+                    var textured: Image=await _render(vp,"a07-view-optical-coating")
+                    var hull_finish:=hull.material_override as StandardMaterial3D
+                    var saved_texture: Texture2D=hull_finish.albedo_texture
+                    hull_finish.albedo_texture=null
+                    var untextured: Image=await _render(vp,"a07-view-optical-coating-no-grain")
+                    hull_finish.albedo_texture=saved_texture
+                    var grain_pixels: int=_changed_pixels(textured,untextured)
+                    print("A07 actual grain changed sampled pixels: ",grain_pixels)
+                    check(grain_pixels>20,"surface finish actually affects native pixels")
+                    camera.size=1.95
+                    camera.position=Vector3(1.8,1.68,5.35)
+                    camera.look_at(Vector3(0,0.68,1.65),Vector3.UP)
+                    await _render(vp,"a07-view-engine-finish")
                     camera.size=old_frame
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
@@ -475,6 +553,14 @@ func _run() -> void:
                     check(not lobe_moved.is_equal_approx(lobe_rest) and not tongue_moved.is_equal_approx(tongue_rest),"layered effects move independently")
                     Models.animate_fighter_damage(model,0.3)
                     check(lobe.transform.is_equal_approx(lobe_moved) and tongue.transform.is_equal_approx(tongue_moved),"layered animation has no cumulative drift")
+                if lod==13:
+                    for side in [-1,1]:
+                        var cover:=rig.get_node_or_null("FighterV1_PanelServicio%s"%side) as MeshInstance3D
+                        if cover!=null:
+                            var base: Color=cover.get_meta("fighter_base_albedo",Color.BLACK)
+                            var cover_mat:=cover.material_override as StandardMaterial3D
+                            check(cover_mat.albedo_color.is_equal_approx(base.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
+                                "dorsal service finish follows reversible damage")
                 check(hull_mat.albedo_color.is_equal_approx(hull_rest.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
                     "deterministic material damage D%d"%stage)
                 if render and faction==0 and lod==13:
@@ -527,7 +613,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==41,"24 faction renders, 7 inspection views, 2 enamel controls, 5 damage views and 3 actions")
+        check(captures==47,"24 faction renders, 10 inspection views, 5 surface controls, 5 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

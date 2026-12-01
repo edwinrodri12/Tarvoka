@@ -9,3 +9,7 @@ La evidencia del modelo ya no queda congelada al entrar por enlace: se vuelve a 
 ## Candidato V71 consolidado
 
 V71 bd1623af38fc2dcd03e4b853c4cb2d0f51d0d3be: native 46383905146, Android 46383905057 y reglas 46383905305 PASS; Pages pendiente. V70 Pages 46379744919 PASS. Se conserva el recibo dinámico e753bbe0 y se incorpora main 8318ec346257aa58bdfb977c39ec3b6c87a1a5e9 (A07 V3.7) por hunks exactos. El V71 aislado requiere su propia validación combinada; no cambia modelos tácticos. 
+
+## Consolidación V72 y comprobación pública
+
+V72 6f9ce970d48afbafb24c4f1986e16df1e5c1b1eb: native 46386157259, Android 46386156928, reglas 46386157028 y Pages 46386157081 PASS. Candidato V71 563779e0: cinco checks principales PASS y recibo WebGL 133 mallas, cero errores/transparencias. Main 3f535daea7bec8b70f057af5c121dc4551105f3f incorpora nueve commits concurrentes A07; se conservan hunks exactos, pruebas y archivos de otros roles. V72 aislada añade prueba de las tres piezas esculpidas y gate post-deploy de revisión, SHA de escultura/kit, enlace y paquete exacto. No implica aprobación artística ni publicación efectiva.

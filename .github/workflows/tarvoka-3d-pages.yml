@@ -234,6 +234,9 @@ on:
   # Verify publication inside the same workflow before touching live Pages.
   pull_request:
     paths:
+      # Native model-only revisions must exercise the real shared browser viewer.
+      - "scripts/ui/UnitModels3D.gd"
+      - "tests/test_a07_fighter_shared_studio.gd"
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
@@ -319,6 +322,9 @@ jobs:
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
+      medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
+      medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
+      medic_kit_sha: ${{ steps.studio_identity.outputs.medic_kit_sha }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -2864,8 +2870,8 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'medic_preview_revision': 'V71',
-              'medic_art_source_commit': 'bd1623af38fc2dcd03e4b853c4cb2d0f51d0d3be',
+              'medic_preview_revision': 'V72',
+              'medic_art_source_commit': '6f9ce970d48afbafb24c4f1986e16df1e5c1b1eb',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -2900,7 +2906,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
-              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V71 en el mismo visor">Médico V71</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V72 en el mismo visor">Médico V72</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -2941,6 +2947,9 @@ jobs:
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
+              output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
+              output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
+              output.write('medic_kit_sha=' + info['medic_preview_kit_sha256'] + '\n')
           print('Verified shared Studio export source:', info['engineer'], commit, 'A07:', info.get('a07', 'not included'))
           PY
 
@@ -2991,9 +3000,9 @@ jobs:
               await medicPage.waitForFunction(()=>window.__tarvokaMedicEntry!==undefined,null,{timeout:180000});
               const medic=await medicPage.evaluate(()=>window.__tarvokaMedicEntry);
               const medicalLink=await medicPage.locator('a[href="?unidad=medico"]').count();
-              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
+              if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink||medicErrors.length)
                 throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({medic,medicErrors,medicalLink}));
-              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v71-shared-webgl.png'});
+              await medicPage.screenshot({path:'build/qa/engineer-browser/medic-v72-shared-webgl.png'});
               fs.writeFileSync('build/qa/engineer-browser/medic-report.json',JSON.stringify({medic,medicErrors,medicalLink,source_commit:manifest.source_commit},null,2));
               await medicPage.close();
             } finally {await browser.close();}
@@ -3236,6 +3245,11 @@ jobs:
                     !info.faction_selector||!info.intakes||!info.wing_panels||
                     info.triangles<2000||info.triangles>=2600||info.transparent_meshes.length!==0)
                   throw Error('Wrong actual A07 model: '+JSON.stringify(info));
+                const [major,minor]=revision.split('.').map(Number);
+                if((major>3||(major===3&&minor>=7))&&info.ventral_panels!==2)
+                  throw Error('Missing closed ventral enamel in actual A07 WebGL model');
+                if((major>3||(major===3&&minor>=8))&&info.dorsal_covers!==2)
+                  throw Error('Missing conformal dorsal covers in actual A07 WebGL model');
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
@@ -3244,6 +3258,8 @@ jobs:
                     Math.max(frame.width_ratio,frame.height_ratio)<0.75||
                     Math.abs(frame.center_x_ratio)>0.01||Math.abs(frame.center_y_ratio)>0.01)
                   throw Error('A07 model is too small, clipped or off-center in actual WebGL viewport: '+JSON.stringify(frame));
+                if((major>3||(major===3&&minor>=9))&&!(frame.nose_facing>0.7))
+                  throw Error('A07 default view must expose nose and cockpit: '+JSON.stringify(frame));
                 for(const action of ['fighter_move','fighter_attack','fighter_hit','fighter_hit_explosive','damage_0','damage_1','damage_2','damage_3','damage_4','stop'])
                   if(!info.actions.includes(action))throw Error('Missing A07 action '+action);
                 const menu=page.locator('#tarvoka-a02-compact-nav');
@@ -3337,6 +3353,9 @@ jobs:
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
           EXPECTED_A07: ${{ needs.build.outputs.a07_edition }}
           EXPECTED_A07_SOURCE: ${{ needs.build.outputs.a07_source_sha256 }}
+          EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
+          EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
+          EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -3350,6 +3369,12 @@ jobs:
           digest = os.environ['EXPECTED_BUNDLE']
           a07 = os.environ['EXPECTED_A07']
           a07_source = os.environ['EXPECTED_A07_SOURCE']
+          medic = os.environ['EXPECTED_MEDIC']
+          assert re.fullmatch(r'V[0-9]+', medic)
+          medic_sculpt = os.environ['EXPECTED_MEDIC_SCULPT']
+          medic_kit = os.environ['EXPECTED_MEDIC_KIT']
+          assert re.fullmatch('[a-f0-9]{64}', medic_sculpt)
+          assert re.fullmatch('[a-f0-9]{64}', medic_kit)
           if a07:
               assert re.fullmatch(r'V[0-9.]+ EN REVISION', a07)
               assert re.fullmatch('[a-f0-9]{64}', a07_source)
@@ -3367,10 +3392,14 @@ jobs:
                       manifest = json.load(response)
                   assert manifest['source_commit'] == source, 'Wrong deployed source'
                   assert manifest['bundle_sha256'] == digest, 'Wrong deployed manifest hash'
+                  assert manifest['medic_preview_revision'] == medic, 'Public medical revision stale'
+                  assert manifest['medic_preview_sculpt_sha256'] == medic_sculpt, 'Public medical sculpt differs'
+                  assert manifest['medic_preview_kit_sha256'] == medic_kit, 'Public medical kit differs'
                   with fetch('index.html', attempt) as response:
                       page = response.read().decode('utf-8')
                   assert source[:12] in page and 'tarvoka-engineer-build' in page
                   assert 'href="?unidad=a02"' in page, 'Missing public A02 entry link'
+                  assert 'href="?unidad=medico"' in page and ('Médico ' + medic) in page, 'Missing public medical link or edition'
                   assert manifest['destroyer'] == 'V1.36', 'Missing destroyer version'
                   assert re.fullmatch('[a-f0-9]{64}', manifest['destroyer_source_sha256'])
                   assert 'href="?unidad=destroyer"' in page, 'Missing public destroyer entry link'
