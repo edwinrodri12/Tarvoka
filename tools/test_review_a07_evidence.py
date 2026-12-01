@@ -26,6 +26,10 @@ class EvidenceTests(unittest.TestCase):
             size = ((1152, 648) if name.startswith('a07-battle-') else (1280, 720) if name == 'a07-shared-studio.png' else (844, 390) if name == 'a07-studio-adaptive-mobile.png' else (960, 680))
             cls.entries[name] = make_png(size, ((i % 5) * 48, ((i // 5) % 5) * 48, (i // 25) * 64))
         cls.entries.update({name: (marker + '\n').encode() for name, marker in LOG_MARKERS.items()})
+        cls.entries['fighter-render.log'] += ''.join(
+            f'A07 aft fit lod{lod} {name} max position error: 0.00006695\n'
+            for _ in range(8) for lod in (8, 13)
+            for name in ('FighterAftSpineSeal', 'FighterAftSpineLid')).encode()
         cls.entries['import.log'] = b'Godot import complete\n'
 
     def setUp(self):
@@ -56,6 +60,34 @@ class EvidenceTests(unittest.TestCase):
         result = audit(self.archive, 20)
         self.assertTrue(result['image_audit_pass'])
         self.assertFalse(result['native_logs_report_pass'])
+
+    def test_missing_or_out_of_range_fit(self):
+        for measurement in (None, b'0.001'):
+            entries = self.entries.copy()
+            if measurement is None:
+                entries['fighter-render.log'] = (LOG_MARKERS['fighter-render.log'] + '\n').encode()
+            else:
+                entries['fighter-render.log'] = entries['fighter-render.log'].replace(b'0.00006695', measurement)
+            self.write(entries)
+            result = audit(self.archive, 20)
+            self.assertTrue(result['image_audit_pass'])
+            self.assertFalse(result['native_logs_report_pass'])
+            self.assertFalse(result['aft_fit']['pass'])
+
+    def test_v322_exhaust_controls(self):
+        entries = self.entries.copy()
+        for i, name in enumerate(sorted(frames(22) - frames(20))):
+            entries[name] = make_png((960, 680), (255, 60 + i * 40, 200))
+        self.write(entries)
+        result = audit(self.archive, 22)
+        self.assertEqual(result['images'], 85)
+        self.assertEqual(len(result['controls']), 29)
+        self.assertTrue(result['native_logs_report_pass'])
+        self.assertEqual(result['aft_fit']['measurements'], 32)
+        entries['a07-exhaust-throttle-off.png'] = entries['a07-exhaust-throttle.png']
+        self.write(entries)
+        with self.assertRaisesRegex(ValueError, 'no visible change'):
+            audit(self.archive, 22)
 
     def test_missing_or_duplicate(self):
         for mutation in ('missing', 'duplicate'):

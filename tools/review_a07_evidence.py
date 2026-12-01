@@ -3,10 +3,12 @@ Image completeness and differences are not native geometry or artistic approval.
 No archive extraction, no renderer, no mutation of the game or CI.
 """
 import argparse
+from collections import Counter
 import hashlib
 import io
 import itertools
 import json
+import math
 import re
 import sys
 import zipfile
@@ -14,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from PIL import Image, ImageChops
 
-REVISIONS = {17: 77, 18: 78, 19: 80, 20: 81, 21: 82}
+REVISIONS = {17: 77, 18: 78, 19: 80, 20: 81, 21: 82, 22: 85}
 LOG_MARKERS = {
     'fighter-render.log': 'PASS A07 fighter V3 native geometry and reversible damage',
     'fighter-battle.log': 'PASS A07 real confirmed battle orders',
@@ -47,6 +49,8 @@ def frames(revision):
         names.add('top-no-aft-spine')
     if revision >= 21:
         names.add('top-no-flap-skins')
+    if revision >= 22:
+        names |= {'exhaust-no-liners', 'exhaust-throttle', 'exhaust-throttle-off'}
     require(len(names) == REVISIONS[revision], 'internal revision inventory mismatch')
     return {f'a07-{s}.png' for s in names}
 
@@ -71,6 +75,8 @@ def controls(revision):
         pairs.append(('view-top', 'top-no-aft-spine'))
     if revision >= 21:
         pairs.append(('view-top', 'top-no-flap-skins'))
+    if revision >= 22:
+        pairs += [('view-exhaust-recess', 'exhaust-no-liners'), ('exhaust-throttle', 'exhaust-throttle-off')]
     return [(f'a07-{a}.png', f'a07-{b}.png') for a, b in pairs]
 
 
@@ -115,11 +121,29 @@ def read_archive(path, revision, expected_sha=None):
     return digest, images, hashes, logs
 
 
+def aft_fit_report(log):
+    """Read measured vertex deviations from the corrected native geometry gate."""
+    matches = re.findall(r'(?m)^A07 aft fit lod(\d+) (\w+) max position error: (\S+)$', log)
+    expected = {(str(lod), name): 8 for lod in (8, 13) for name in ('FighterAftSpineSeal', 'FighterAftSpineLid')}
+    counts = Counter((lod, name) for lod, name, _ in matches)
+    try:
+        errors = [float(value) for _, _, value in matches]
+    except ValueError:
+        errors = []
+    valid = len(errors) == len(matches) and all(math.isfinite(v) and 0 <= v < 0.001 for v in errors)
+    finite = [v for v in errors if math.isfinite(v)]
+    return {'measurements': len(matches), 'max_position_error': max(finite, default=None),
+            'limit_exclusive': 0.001, 'pass': counts == expected and valid}
+
+
 def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
     digest, images, hashes, logs = read_archive(path, revision, expected_sha)
     log_status = {name: {'marker_present': marker in logs[name], 'error_lines': len(BAD_LOG.findall(logs[name]))} for name, marker in LOG_MARKERS.items()}
     log_status['import.log'] = {'error_lines': len(BAD_LOG.findall(logs['import.log']))}
     native_log_pass = all(row.get('marker_present', True) and not row['error_lines'] for row in log_status.values())
+    fit = aft_fit_report(logs['fighter-render.log']) if revision >= 20 else None
+    if fit is not None:
+        native_log_pass = native_log_pass and fit['pass']
     comparisons = {}
     for a, b in controls(revision):
         info = delta(images[a], images[b], threshold)
@@ -140,6 +164,8 @@ def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
     damage = {str(d): delta(images[f'a07-damage-d{d-1}.png'], images[f'a07-damage-d{d}.png'], threshold) for d in range(1, 5)}
     require(all(row['pixels'] > 0 for row in damage.values()), 'indistinguishable damage stages')
     result = {'revision': f'3.{revision}', 'archive_sha256': digest, 'images': len(images), 'image_audit_pass': True, 'native_logs_report_pass': native_log_pass, 'log_status': log_status, 'threshold_max_rgb_delta': threshold, 'controls': comparisons, 'faction_pairs': faction_pairs, 'silhouette': silhouette, 'damage_deltas': damage, 'image_sha256': hashes}
+    if fit is not None:
+        result['aft_fit'] = fit
     if baseline is not None:
         base_path, base_revision = baseline
         base_digest, base_images, _, _ = read_archive(base_path, base_revision)
