@@ -1,5 +1,8 @@
+import io
 import json
 import struct
+import subprocess
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -140,6 +143,67 @@ class MedicEvidenceTest(unittest.TestCase):
             self.check(p, bundle=bundle)
         self.manifest['bundle_sha256'] = audit.file_digest(bundle)
         self.assertTrue(self.check(self.make(), bundle=bundle)['bundle_checked'])
+
+    def pages(self, members):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode='w') as tar:
+            for name, data in members:
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
+        self.count += 1
+        p = self.root / f'pages-{self.count}.zip'
+        with zipfile.ZipFile(p, 'w') as z:
+            z.writestr('artifact.tar', buf.getvalue())
+        return p
+
+    def test_root_pages_package_not_apc(self):
+        root = b'actual medical root PCK'
+        self.manifest['bundle_sha256'] = audit.digest(root)
+        manifest = json.dumps(self.manifest).encode()
+        p = self.pages([('./apc/index.pck', b'wrong APC'), ('./index.pck', root), ('./studio-version.json', manifest)])
+        self.assertEqual(audit.pages_archive(p, self.manifest), {'sha256':audit.digest(root),'bytes':len(root)})
+        p = self.pages([('./apc/index.pck', root), ('./studio-version.json', manifest)])
+        with self.assertRaisesRegex(ValueError, 'missing root'):
+            audit.pages_archive(p, self.manifest)
+        p = self.pages([('./index.pck', b'wrong root'), ('./apc/index.pck', root), ('./studio-version.json', manifest)])
+        with self.assertRaisesRegex(ValueError, 'root Pages bundle SHA'):
+            audit.pages_archive(p, self.manifest)
+
+    def test_duplicate_root_and_stale_manifest(self):
+        root = b'PCK'
+        self.manifest['bundle_sha256'] = audit.digest(root)
+        manifest = json.dumps(self.manifest).encode()
+        p = self.pages([('index.pck', root), ('./index.pck', root), ('studio-version.json', manifest)])
+        with self.assertRaisesRegex(ValueError, 'duplicate root'):
+            audit.pages_archive(p, self.manifest)
+        stale = dict(self.manifest, source_commit='c'*40)
+        p = self.pages([('index.pck', root), ('studio-version.json', json.dumps(stale).encode())])
+        with self.assertRaisesRegex(ValueError, 'Pages manifest differs'):
+            audit.pages_archive(p, self.manifest)
+
+    def test_git_snapshot_exact_refs(self):
+        repo = self.root / 'repo'
+        repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(repo),*args], stderr=subprocess.STDOUT).decode().strip()
+        git('init','-q'); git('config','user.name','QA'); git('config','user.email','qa@example.invalid')
+        ui = repo/'scripts/ui'; ui.mkdir(parents=True)
+        (ui/audit.PAIRS[0][0]).write_bytes(b'class_name TarvokaInfantrySculptFinishV2\n')
+        (ui/audit.PAIRS[1][0]).write_bytes(b'class_name TarvokaInfantryVariantsV4\npreload("res://scripts/ui/InfantrySculptFinishV2.gd")\n')
+        git('add','.'); git('commit','-qm','art'); art=git('rev-parse','HEAD')
+        (ui/audit.PAIRS[0][1]).write_bytes(b'class_name TarvokaMedicStudioSculptReview\n')
+        kit=ui/audit.PAIRS[1][1]
+        kit.write_bytes(b'class_name TarvokaMedicStudioKitReview\npreload("res://scripts/ui/MedicStudioSculptReview.gd")\n')
+        git('add','.'); git('commit','-qm','studio'); studio=git('rev-parse','HEAD')
+        expected=audit.snapshot(ui,ui)
+        kit.write_bytes(kit.read_bytes()+b'# uncommitted drift\n')
+        self.assertEqual(audit.git_snapshot(repo,art,studio),expected)
+        git('add','.'); git('commit','-qm','drift')
+        with self.assertRaisesRegex(ValueError, 'snapshot drift'):
+            audit.git_snapshot(repo,art,git('rev-parse','HEAD'))
+        with self.assertRaisesRegex(ValueError, 'full commit'):
+            audit.git_snapshot(repo,art,'HEAD')
 
     def test_snapshot_exact_and_drift(self):
         art, studio = self.root/'art', self.root/'studio'
