@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'scripts/core/CampaignRescueMission.gd'
+      - 'scripts/core/CampaignRescueStore.gd'
+      - 'scripts/core/CampaignCheckpointDisk.gd'
+      - 'tests/test_campaign_rescue_persistence.gd'
       - 'tests/test_campaign_rescue_mission.gd'
       - '.github/workflows/campaign-rescue-c03.yml'
   workflow_dispatch:
@@ -31,6 +34,14 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c03-rescue/results.log; then exit 1; fi
           grep -F 'PASS C03 rescue: physical rubble, sequential engineer repairs, 3-turn evacuation with/without optional archive' /tmp/c03-rescue/results.log
           grep -F 'PASS C03 checkpoint: exact roundtrips, 12-turn timeout, five-turn warning, engineer loss, 14 malformed payloads' /tmp/c03-rescue/results.log
+      - name: Verify mission-owned previews and real disk recovery
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c03-isolated-profile
+          XDG_DATA_HOME=/tmp/c03-isolated-profile timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_rescue_persistence.gd 2>&1 | tee /tmp/c03-rescue/persistence.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c03-rescue/persistence.log; then exit 1; fi
+          grep -F 'PASS C03 presentation parity: 6800 exact movement/site previews' /tmp/c03-rescue/persistence.log
+          grep -F 'PASS C03 disk checkpoints: validated resume, corrupt/oversized recovery, isolated namespace and failed-write preservation' /tmp/c03-rescue/persistence.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
