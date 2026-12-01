@@ -1,0 +1,93 @@
+name: TARVOKA C05 playable evacuation
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/CampaignEvacuation*.gd'
+      - 'scripts/core/CampaignCivilianEscort.gd'
+      - 'scripts/core/CampaignConvoyStore.gd'
+      - 'scripts/core/CampaignEscort.gd'
+      - 'scripts/core/CampaignCheckpointDisk.gd'
+      - 'scripts/core/CampaignRescueStore.gd'
+      - 'scripts/core/CampaignAccess.gd'
+      - 'scripts/core/CampaignMission.gd'
+      - 'scripts/core/CampaignStore.gd'
+      - 'scripts/ui/CampaignChapter*.gd'
+      - 'scripts/ui/CampaignReconBoard.gd'
+      - 'scripts/ui/CampaignEvacuationBoard.gd'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/StoryCampaignMap.gd'
+      - 'scripts/ui/Main.gd'
+      - 'scenes/CampaignChapter05.tscn'
+      - 'tests/test_playable_campaign_c05.gd'
+      - 'tests/test_campaign_c05_render.gd'
+      - '.github/workflows/playable-campaign-c05.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  playable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Exercise C05 UI, real movement, persistence and campaign gates
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c05-playable /tmp/c05-isolated-profile
+          git rev-parse HEAD > /tmp/c05-playable/commit.txt
+          XDG_DATA_HOME=/tmp/c05-isolated-profile timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_playable_campaign_c05.gd 2>&1 | tee /tmp/c05-playable/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c05-playable/results.log; then exit 1; fi
+          grep -F 'PASS C05 native scene: earned C04 access, two captures, forest decision, separate escorts, announced pause, recovery and durable urban profile' /tmp/c05-playable/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c05-playable-evidence
+          path: /tmp/c05-playable
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot and software OpenGL
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+      - name: Render actual C05 at 960x540 and 1280x720
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c05-render /tmp/c05-render-profile
+          git rev-parse HEAD > /tmp/c05-render/commit.txt
+          timeout --signal=TERM --kill-after=10s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/c05-render/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/c05-render/import.log; then exit 1; fi
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_DATA_HOME=/tmp/c05-render-profile
+          export TARVOKA_C05_RENDER_DIR=/tmp/c05-render
+          timeout --signal=TERM --kill-after=10s 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/test_campaign_c05_render.gd 2>&1 | tee /tmp/c05-render/render.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c05-render/render.log; then exit 1; fi
+          grep -F 'PASS C05 OpenGL render: two landscape sizes, 14 screenshots, fixed controls, visible road closure and two-group evacuation' /tmp/c05-render/render.log
+          for size in 960x540 1280x720; do
+            for state in briefing initial choice forest escort_staged one_evacuated completed; do
+              test -s "/tmp/c05-render/${size}_${state}.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c05-opengl-render-evidence
+          path: /tmp/c05-render
