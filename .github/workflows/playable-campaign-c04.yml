@@ -43,6 +43,7 @@ jobs:
           git rev-parse HEAD > /tmp/c04-playable/commit.txt
           XDG_DATA_HOME=/tmp/c04-isolated-profile timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_playable_campaign_c04.gd 2>&1 | tee /tmp/c04-playable/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c04-playable/results.log; then exit 1; fi
+          grep -F 'PASS C04 selector: completed C03 required, no implicit save, C05 remains unavailable' /tmp/c04-playable/results.log
           grep -F 'PASS C04 native scene: earned C03 access, staged inspection/movement/combat/escort, 8-turn rescue and preserved completion' /tmp/c04-playable/results.log
       - uses: actions/upload-artifact@v4
         if: always()
