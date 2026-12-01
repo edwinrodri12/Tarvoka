@@ -258,6 +258,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_pack_closure_v83(model,role,hero):
         return false
+    if not _refine_medic_strap_identifiers_v85(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -1335,4 +1337,63 @@ static func _refine_medic_pack_closure_v83(model: Node3D,role: String,hero: bool
     closure.set_meta(MEDIC_PACK_CLOSURE_V83,true)
     closure.set_meta("tarvoka_v83_closure_samples",samples.size())
     model.set_meta(MEDIC_PACK_CLOSURE_V83,1)
+    return true
+
+# V85: the two original flat faction tabs extend past the exposed fabric
+# straps. Keep their exact paint, original pivots and 12 triangles each;
+# fit a narrower closed rectangle to the unobstructed V30 strap surface.
+const MEDIC_STRAP_IDS_V85 := "tarvoka_medic_strap_identifiers_v85"
+
+static func _refine_medic_strap_identifiers_v85(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var pack: MeshInstance3D=_node(model,"V2_MochilaOrganica") as MeshInstance3D
+    var medical_case: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if pack==null or medical_case==null or pack.mesh==null or medical_case.mesh==null:
+        return false
+    for side in [-1,1]:
+        var strap: MeshInstance3D=_node(model,"V2_CinchaPortaequipo_%d"%side) as MeshInstance3D
+        var badge: MeshInstance3D=_node(model,"V2_FaccionCincha_%d"%side) as MeshInstance3D
+        if strap==null or badge==null or not strap.mesh is ArrayMesh or not badge.mesh is BoxMesh or badge.material_override==null or strap.get_parent()!=badge.get_parent() or pack.get_parent()!=badge.get_parent() or medical_case.get_parent()!=badge.get_parent():
+            return false
+        if strap.mesh.get_faces().size()!=576 or badge.mesh.get_faces().size()!=36:
+            return false
+        var x: float=float(side)*0.282
+        # These positions are in the common torso, not the rotated strap.
+        var outline: Array[Vector2]=[Vector2(x-0.011,0.267),Vector2(x+0.011,0.267),
+            Vector2(x+0.011,0.209),Vector2(x-0.011,0.209)]
+        var to_strap: Transform3D=strap.transform.affine_inverse()
+        var to_badge: Transform3D=badge.transform.affine_inverse()
+        var to_pack: Transform3D=pack.transform.affine_inverse()
+        var to_case: Transform3D=medical_case.transform.affine_inverse()
+        var layers: Array[PackedVector3Array]=[]
+        for depth in [0.006,-0.004]:
+            var ring:=PackedVector3Array()
+            for xy in outline:
+                var local: Vector3=to_strap*Vector3(xy.x,xy.y,0)
+                var rear: float=Sculpt.kit_rear_surface(strap.mesh,local.x,local.y)
+                if not is_finite(rear):
+                    return false
+                var torso: Vector3=strap.transform*Vector3(local.x,local.y,rear+float(depth))
+                var pack_point: Vector3=to_pack*torso
+                if is_finite(Sculpt.kit_rear_surface(pack.mesh,pack_point.x,pack_point.y)) or (to_case*torso).y<=medical_case.mesh.get_aabb().end.y+0.008:
+                    return false
+                ring.append(to_badge*torso)
+            layers.append(ring)
+        var front: PackedVector3Array=layers[0]
+        var back: PackedVector3Array=layers[1]
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for i in range(4):
+            var j: int=(i+1)%4
+            for v in [front[i],back[i],front[j],front[j],back[i],back[j]]:
+                tool.add_vertex(v)
+        for v in [front[0],front[1],front[2],front[0],front[2],front[3],
+                back[0],back[2],back[1],back[0],back[3],back[2]]:
+            tool.add_vertex(v)
+        tool.generate_normals()
+        badge.mesh=tool.commit()
+        badge.set_meta(MEDIC_STRAP_IDS_V85,true)
+        badge.set_meta("tarvoka_v85_strap_surface",str(strap.name))
+    model.set_meta(MEDIC_STRAP_IDS_V85,2)
     return true

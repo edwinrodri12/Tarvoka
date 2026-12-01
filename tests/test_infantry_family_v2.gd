@@ -1935,6 +1935,54 @@ func _run() -> void:
                                     for v83_raw in [v83_faces[i83],v83_faces[i83+1],v83_faces[i83+2]]:
                                         v83_fit=v83_fit and (v83_into_case*v83_raw).x>v83_case.mesh.get_aabb().end.x+0.02
                                 check(v83_front==60 and v83_back==60 and v83_fit,"V83 closure actual exposed faces, buried rear and clearance from case")
+                        var v85_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_STRAP_IDS_V85,0))==(2 if v85_expected else 0),"V85 fitted strap identifiers only on detailed medic")
+                        for v85_side in [-1,1]:
+                            var v85_badge: MeshInstance3D=model.find_child("V2_FaccionCincha_%d"%v85_side,true,false) as MeshInstance3D
+                            check((v85_badge!=null and bool(v85_badge.get_meta(Specialist.MEDIC_STRAP_IDS_V85,false)))==v85_expected,"V85 no strap marker revision in other roles or LOD8")
+                            if not v85_expected or v85_badge==null:
+                                continue
+                            var v85_strap: MeshInstance3D=model.find_child("V2_CinchaPortaequipo_%d"%v85_side,true,false) as MeshInstance3D
+                            var v85_pack: MeshInstance3D=model.find_child("V2_MochilaOrganica",true,false) as MeshInstance3D
+                            var v85_case: MeshInstance3D=model.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
+                            var v85_mat: StandardMaterial3D=v85_badge.material_override as StandardMaterial3D
+                            check(v85_strap!=null and v85_pack!=null and v85_case!=null and v85_strap.get_parent()==v85_badge.get_parent() and closed_solid(v85_badge.mesh) and v85_badge.mesh.get_faces().size()==36 and str(v85_badge.get_meta("tarvoka_v85_strap_surface",""))==str(v85_strap.name),"V85 original sealed 12-triangle tag on actual strap")
+                            check(v85_badge.position.is_equal_approx(Vector3(float(v85_side)*0.27,0.24,0.321)) and v85_mat!=null and v85_mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and v85_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V85 unchanged pivot and exact opaque faction color")
+                            if v85_strap==null or v85_pack==null or v85_case==null or v85_badge.mesh==null:
+                                continue
+                            var v85_to_strap: Transform3D=v85_strap.transform.affine_inverse()*v85_badge.transform
+                            var v85_to_pack: Transform3D=v85_pack.transform.affine_inverse()*v85_badge.transform
+                            var v85_to_case: Transform3D=v85_case.transform.affine_inverse()*v85_badge.transform
+                            var v85_faces: PackedVector3Array=v85_badge.mesh.get_faces()
+                            var v85_front: int=0
+                            var v85_back: int=0
+                            var v85_fit: bool=true
+                            for v85_i in range(0,v85_faces.size(),3):
+                                var v85_a: Vector3=v85_faces[v85_i]
+                                var v85_b: Vector3=v85_faces[v85_i+1]
+                                var v85_c: Vector3=v85_faces[v85_i+2]
+                                var v85_above: bool=true
+                                var v85_below: bool=true
+                                for v85_p in [v85_a,v85_b,v85_c]:
+                                    var v85_local: Vector3=v85_to_strap*v85_p
+                                    var v85_d: float=v85_local.z-Finish.kit_rear_surface(v85_strap.mesh,v85_local.x,v85_local.y)
+                                    v85_fit=v85_fit and is_finite(v85_d) and absf(v85_d)<=0.0062
+                                    v85_above=v85_above and v85_d>0.0055
+                                    v85_below=v85_below and v85_d< -0.0035
+                                if v85_above:
+                                    v85_front+=1
+                                if v85_below:
+                                    v85_back+=1
+                                for v85_q in [v85_a,v85_b,v85_c,(v85_a+v85_b+v85_c)/3.0,(v85_a+v85_b)*0.5,(v85_b+v85_c)*0.5,(v85_c+v85_a)*0.5]:
+                                    var v85_local: Vector3=v85_to_strap*v85_q
+                                    var v85_gap: float=v85_local.z-Finish.kit_rear_surface(v85_strap.mesh,v85_local.x,v85_local.y)
+                                    var v85_pack_point: Vector3=v85_to_pack*v85_q
+                                    v85_fit=v85_fit and is_finite(v85_gap) and v85_gap>=-0.0062 and v85_gap<=0.0062 and not is_finite(Finish.kit_rear_surface(v85_pack.mesh,v85_pack_point.x,v85_pack_point.y)) and (v85_to_case*v85_q).y>v85_case.mesh.get_aabb().end.y+0.008
+                                    if v85_above:
+                                        v85_fit=v85_fit and v85_gap>0.0035
+                                    if v85_below:
+                                        v85_fit=v85_fit and v85_gap< -0.0035
+                            check(v85_front==2 and v85_back==2 and v85_fit,"V85 two exposed and two buried cap faces, all probes clear of backpack and medical case")
                         var v77_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V77,0))==(4 if v77_expected else 0),"V77 scope only medic LOD13")
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V78,0))==(4 if v77_expected else 0),"V78 exact LOD13 medic scope")
