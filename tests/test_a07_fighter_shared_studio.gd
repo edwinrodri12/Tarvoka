@@ -85,6 +85,10 @@ func _run() -> void:
         "native WebGL evidence reports actual current candidate geometry and shared selector")
     check(int(evidence.get("ventral_panels",-1))==2 and int(evidence.get("dorsal_covers",-1))==2,
         "actual hero model exposes both pairs of closed surface details")
+    var initial_enamel: Dictionary=evidence.get("wing_enamel_areas",{})
+    check(initial_enamel.size()==4,"actual four visible wing livery surfaces")
+    for area in initial_enamel.values():
+        check(float(area)>0.085,"runtime proof of enlarged enamel geometry")
     check(int(evidence.get("lod",0))==13 and int(evidence.get("stage",-1))==0 and
         int(evidence.get("factions",0))==8 and int(evidence.get("damage_states",0))==5 and
         int(evidence.get("triangles",0))>=2000 and int(evidence.get("triangles",0))<2600 and
@@ -133,7 +137,21 @@ func _run() -> void:
     var mark := model.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
     check(mark!=null and mark.material_override is StandardMaterial3D and
         (mark.material_override as StandardMaterial3D).albedo_color.is_equal_approx(
-            Models.faction_paint_color(5).darkened(0.31)),"actual faction repaint")
+            Models.faction_paint_color(5)),"actual faction repaint")
+    var repainted: Dictionary=studio.call("_fighter_entry_evidence")
+    var colors: Dictionary=repainted.get("wing_enamel_colors",{})
+    check(int(repainted.get("faction",-1))==5 and colors.size()==4,"runtime faction receipt")
+    for label in colors:
+        var pigment: Color=Models.faction_paint_color(5)
+        if str(label).begins_with("FaccionFighterVentral"):
+            pigment=pigment.darkened(0.31)
+        check(colors[label]==pigment.to_html(false),"runtime receipt reads actual material hierarchy")
+    var structural: Dictionary=repainted.get("structural_livery_colors",{})
+    check(structural.size()==6,"both painted wings, nose stripes and tail insignia reported")
+    var main_pigment: Color=Models.faction_paint_color(5)
+    for label in structural:
+        var expected: Color=Color("#56636d").lerp(main_pigment,0.58) if str(label).begins_with("FighterV1_Ala") else main_pigment
+        check(structural[label]==expected.to_html(false),"actual structural and accent pigments")
     studio.call("_set_damage",3)
     check(Models.fighter_damage_stage(model)==3,"D3 through shared damage picker path")
     if lod8!=null:
@@ -146,7 +164,7 @@ func _run() -> void:
         if model!=null:
             mark=model.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
             check(mark!=null and (mark.material_override as StandardMaterial3D).albedo_color.is_equal_approx(
-                Models.faction_paint_color(5).darkened(0.31)),"LOD8 preserves actual palette")
+                Models.faction_paint_color(5)),"LOD8 preserves actual palette")
     if lod13!=null:
         lod13.pressed.emit()
         await process_frame
@@ -161,6 +179,11 @@ func _run() -> void:
         var rig := model.get_node_or_null("FighterAirframe") as Node3D
         check(rig!=null and rig.rotation_degrees.z>20.0 and Models.fighter_damage_stage(model)==4,
             "Stop settles D4 without repair")
+        var broken: Dictionary=studio.call("_fighter_entry_evidence")
+        var surviving: Dictionary=broken.get("wing_enamel_areas",{})
+        check(int(broken.get("stage",-1))==4 and surviving.size()==2 and
+            surviving.has("FaccionFighterFranja-1") and surviving.has("FaccionFighterVentral-1"),
+            "runtime receipt excludes destroyed right wing")
     if d0!=null and hit!=null and stop!=null and model!=null:
         d0.pressed.emit()
         hit.pressed.emit()
@@ -192,6 +215,11 @@ func _run() -> void:
         model=studio.get("model_root") as Node3D
         check(model!=null and int(model.get_meta("fighter_art_lod",0))==6 and
             Models.fighter_damage_stage(model)==3,"LOD6 keeps visual D3")
+        var fleet_proof: Dictionary=studio.call("_fighter_entry_evidence")
+        var fleet_enamel: Dictionary=fleet_proof.get("wing_enamel_areas",{})
+        check(int(fleet_proof.get("lod",0))==6 and int(fleet_proof.get("stage",-1))==3 and
+            fleet_enamel.size()==2 and int(fleet_proof.get("ventral_panels",-1))==0,
+            "runtime receipt reports actual fleet LOD and damage")
         check(studio.get("_fighter_review_focus")=="bottom" and fill.visible and
             camera.global_position.y<model.global_position.y,"quality rebuild keeps underside camera")
         studio.call("_on_faction",2)

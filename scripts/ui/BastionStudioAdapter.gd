@@ -229,6 +229,7 @@ var _fighter_review_focus: String = "general"
 var _fighter_camera_saved: Transform3D = Transform3D.IDENTITY
 var _fighter_camera_owned: bool = false
 var _fighter_spin_tween: Tween
+var _fighter_report_pending: bool=false
 var _fighter_inspection_fill: DirectionalLight3D
 var fighter_360_panel: VBoxContainer
 var fighter_lod_readout: Label
@@ -375,13 +376,13 @@ func _ready() -> void:
         _engineer_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
         _a02_web_entry_report.call_deferred()
-    if OS.has_feature("web") and launch_role=="fighter":
-        _fighter_web_entry_report.call_deferred()
+    if launch_role=="fighter":
+        _fighter_queue_web_report()
 
 # A07 publication evidence comes from the loaded native model, never the
 # HTML link label. The same read-only report can be checked in native QA.
 func _fighter_entry_evidence() -> Dictionary:
-    if _role!="fighter" or not is_instance_valid(model_root):
+    if _role!="fighter" or not is_instance_valid(model_root) or not model_root.has_meta("fighter_art_revision") or (category_picker!=null and category_picker.selected!=0):
         return {}
     var visible_meshes: int=0
     var triangles: int=0
@@ -403,6 +404,27 @@ func _fighter_entry_evidence() -> Dictionary:
     var framing: Dictionary=_fighter_framing_evidence()
     var ventral_count: int=0
     var dorsal_count: int=0
+    var enamel_areas: Dictionary={}
+    var enamel_colors: Dictionary={}
+    var structural_colors: Dictionary={}
+    for label in ["FighterV1_Ala-1","FighterV1_Ala1","FaccionFighterMorro-1","FaccionFighterMorro1","FaccionFighterDeriva-1","FaccionFighterDeriva1"]:
+        var piece:=model_root.find_child(label,true,false) as MeshInstance3D
+        if piece!=null and piece.is_visible_in_tree() and piece.material_override is StandardMaterial3D:
+            structural_colors[label]=(piece.material_override as StandardMaterial3D).albedo_color.to_html(false)
+    for label in ["FaccionFighterFranja-1","FaccionFighterFranja1","FaccionFighterVentral-1","FaccionFighterVentral1"]:
+        var mark:=model_root.find_child(label,true,false) as MeshInstance3D
+        if mark==null or not mark.is_visible_in_tree() or not mark.mesh is ArrayMesh:
+            continue
+        var points: PackedVector3Array=mark.mesh.get_faces()
+        var area: float=0.0
+        for k in range(0,points.size(),3):
+            var ab: Vector3=points[k+1]-points[k]
+            var ac: Vector3=points[k+2]-points[k]
+            area+=absf(ab.x*ac.z-ab.z*ac.x)*0.25
+        enamel_areas[label]=area
+        var paint:=mark.material_override as StandardMaterial3D
+        if paint!=null:
+            enamel_colors[label]=paint.albedo_color.to_html(false)
     for side in [-1,1]:
         var ventral:=model_root.find_child("FaccionFighterVentral%s"%side,true,false) as MeshInstance3D
         var dorsal:=model_root.find_child("FighterV1_PanelServicio%s"%side,true,false) as MeshInstance3D
@@ -412,6 +434,8 @@ func _fighter_entry_evidence() -> Dictionary:
             dorsal_count+=1
     return {"role":_role,"edition":str(model_root.get_meta("fighter_candidate_revision","")),
         "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
+        "wing_enamel_areas":enamel_areas,"wing_enamel_colors":enamel_colors,"faction":_faction,
+        "structural_livery_colors":structural_colors,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
@@ -423,12 +447,19 @@ func _fighter_entry_evidence() -> Dictionary:
         "intakes":model_root.find_child("FighterV35_Intake1",true,false)!=null,
         "wing_panels":model_root.find_child("FighterV35_WingAccess1",true,false)!=null}
 
+func _fighter_queue_web_report() -> void:
+    if not OS.has_feature("web") or _fighter_report_pending:
+        return
+    _fighter_report_pending=true
+    _fighter_web_entry_report.call_deferred()
+
 func _fighter_web_entry_report() -> void:
-    # Let the actual shared SubViewport finish layout before reading its frame.
+    # Coalesce UI changes and read the current model only after layout.
     await get_tree().process_frame
     await get_tree().process_frame
-    var report: Dictionary=_fighter_entry_evidence()
-    if not report.is_empty():
+    _fighter_report_pending=false
+    if OS.has_feature("web"):
+        var report: Dictionary=_fighter_entry_evidence()
         JavaScriptBridge.eval("window.__tarvokaA07Entry="+JSON.stringify(report),true)
 
 
@@ -2425,6 +2456,7 @@ func _fighter_camera_update(conservative_frame: bool=false) -> void:
         _fighter_inspection_fill.show()
     elif is_instance_valid(_fighter_inspection_fill):
         _fighter_inspection_fill.hide()
+    _fighter_queue_web_report()
 
 func _fighter_preview_stop() -> void:
     if _fighter_preview_tween!=null and _fighter_preview_tween.is_running():
@@ -5552,6 +5584,7 @@ func _display_role(role: String) -> void:
     _update_details()
     _refresh_unified_studio_navigation()
     _medic_web_entry_report.call_deferred()
+    _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
     if index!=0:
@@ -5573,6 +5606,7 @@ func _switch_category(index: int) -> void:
     _sync_p06_controls()
     _refresh_unified_studio_navigation()
     _medic_web_entry_report.call_deferred()
+    _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
     if _role=="fighter":
@@ -5582,6 +5616,7 @@ func _on_faction(index: int) -> void:
         P06Models.apply_faction_palette(model_root,index)
         faction_picker.select(index)
         _update_details()
+        _fighter_queue_web_report()
         return
     if _role=="fpv":
         if index<0 or index>=Factions.FACTIONS.size():
