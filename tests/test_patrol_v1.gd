@@ -140,7 +140,8 @@ func check_patrol_access(model: Node3D, lod: int) -> void:
         var door_mat: StandardMaterial3D=door.material_override as StandardMaterial3D
         var grip_mat: StandardMaterial3D=grip.material_override as StandardMaterial3D
         check(door_mat.albedo_texture!=null and door_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and grip_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque fitted hardware finish")
-        check(door_mat.albedo_texture==(model.get_node("RegistroPopaPatrulla") as MeshInstance3D).material_override.albedo_texture,"Access finish reuses existing atlas")
+        var aft_mat: StandardMaterial3D=(model.get_node("RegistroPopaPatrulla") as MeshInstance3D).material_override as StandardMaterial3D
+        check(door_mat.albedo_texture==aft_mat.albedo_texture,"Access finish reuses existing atlas")
 
 func check_patrol_relief(model: Node3D, lod: int) -> void:
     var hull: MeshInstance3D=model.get_node("CascoNaval") as MeshInstance3D
