@@ -260,13 +260,16 @@ static func _calculate_quote(unit: Dictionary, credits: int, source: String, sou
     var order := ["ammo", "fuel", "cargo_ammo", "cargo_fuel"]
     if fuel_capacity(role) > 0 and int(unit["fuel"]) == 0:
         order = ["fuel", "ammo", "cargo_fuel", "cargo_ammo"]
+    if credits < MIN_SERVICE_PRICE:
+        return {"valid": false}
+    # Once the minimum fee is affordable, each category is a constant-price
+    # prefix of the original per-item loop. Preserve category order exactly.
     for kind in order:
         var unit_cost: int = AMMO_PRICE if kind in ["ammo", "cargo_ammo"] else FUEL_PRICE
-        for n in range(maxi(0, int(missing[kind]))):
-            if maxi(MIN_SERVICE_PRICE, weighted + unit_cost) > credits:
-                break
-            delivered[kind] += 1
-            weighted += unit_cost
+        var affordable: int = maxi(0, (credits - weighted) / unit_cost)
+        var count: int = mini(maxi(0, int(missing[kind])), affordable)
+        delivered[kind] = count
+        weighted += count * unit_cost
     if weighted == 0:
         return {"valid": false}
     return {
@@ -280,11 +283,11 @@ static func can_resupply(state: Dictionary, unit_id: String) -> bool:
     return bool(quote(state, unit_id).get("valid", false))
 
 static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
-    var denied := {"valid":false, "state":state.duplicate(true)}
     var order: Dictionary = quote(state, unit_id)
-    if not order.get("valid", false):
-        return denied
+    # Quote is read-only; allocate one detached snapshot for the common path.
     var next: Dictionary = state.duplicate(true)
+    if not order.get("valid", false):
+        return {"valid":false, "state":next}
     var side: int = int(next["faction"])
     var found := false
     for unit in next["units"]:
@@ -309,7 +312,8 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
             unit["acted"] = true
             unit["moved"] = true
     if not found:
-        return denied
+        # Defensive late rejection retains the untouched original state.
+        return {"valid":false, "state":state.duplicate(true)}
     next["economy"]["credits"][side] -= int(order["cost"])
     return {
         "valid":true, "state":next, "unit_id":unit_id,

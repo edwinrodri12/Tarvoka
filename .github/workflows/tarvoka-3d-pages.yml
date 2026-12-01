@@ -3317,7 +3317,7 @@ jobs:
                 url.searchParams.set('unidad',alias);
                 url.searchParams.set('rev',manifest.source_commit);
                 await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
-                await page.waitForFunction(()=>window.__tarvokaA07Entry!==undefined,null,{timeout:180000});
+                await page.waitForFunction(()=>window.__tarvokaA07Entry?.role==="fighter",null,{timeout:180000});
                 const info=await page.evaluate(()=>window.__tarvokaA07Entry);
                 if(info.role!=='fighter'||info.edition!==revision||!info.native_model||!info.same_selector||
                     info.lod!==13||info.stage!==0||info.factions!==8||info.damage_states!==5||
@@ -3329,6 +3329,40 @@ jobs:
                   throw Error('Missing closed ventral enamel in actual A07 WebGL model');
                 if((major>3||(major===3&&minor>=8))&&info.dorsal_covers!==2)
                   throw Error('Missing conformal dorsal covers in actual A07 WebGL model');
+                if(major>3||(major===3&&minor>=13)){
+                  const areas=info.wing_enamel_areas||{};
+                  const colors=info.wing_enamel_colors||{};
+                  const labels=['FaccionFighterFranja-1','FaccionFighterFranja1','FaccionFighterVentral-1','FaccionFighterVentral1'];
+                  if(labels.some(k=>!Number.isFinite(areas[k])||areas[k]<=0.085||!/^[a-f0-9]{6}$/i.test(colors[k]||'')))
+                    throw Error('Wrong real A07 wing enamel coverage or material: '+JSON.stringify(info));
+                  if(major>3||minor>=14){
+                    const structural=info.structural_livery_colors||{};
+                    const required=['FighterV1_Ala-1','FighterV1_Ala1','FaccionFighterMorro-1','FaccionFighterMorro1','FaccionFighterDeriva-1','FaccionFighterDeriva1'];
+                    if(required.some(k=>!/^[a-f0-9]{6}$/i.test(structural[k]||''))||structural.FighterV1_Ala1!==structural['FighterV1_Ala-1']||structural.FighterV1_Ala1===colors.FaccionFighterFranja1||structural.FaccionFighterMorro1!==colors.FaccionFighterFranja1||structural.FaccionFighterDeriva1!==colors.FaccionFighterFranja1)
+                      throw Error('Missing actual structural paint hierarchy: '+JSON.stringify(info));
+                  }
+                  if(major>3||minor>=16){
+                    const secondary=info.secondary_livery||{}, access=info.engine_access||{}, shoulder=info.shoulder_access||{};
+                    const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<0.0001;
+                    for(const side of [-1,1]){
+                      for(const [prefix,count] of [['FaccionFighterDerivaInterior',8],['FaccionFighterEspina',12]]){
+                        const p=secondary[prefix+side];
+                        if(!p||p.triangles!==count||p.color!==colors['FaccionFighterVentral'+side]||!p.textured||!near(p.roughness,0.79)||!near(p.metallic,0.16))
+                          throw Error('Missing actual secondary satin finish: '+JSON.stringify(info));
+                      }
+                      for(const [prefix,color,metallic,roughness] of [['FighterNacelleSeal','2f3940',0.35,0.74],['FighterNacelleCover','68747a',0.54,0.64]]){
+                        const p=access[prefix+side];
+                        if(!p||p.triangles!==12||p.color!==color||!p.textured||!near(p.metallic,metallic)||!near(p.roughness,roughness))
+                          throw Error('Missing actual engine access detail: '+JSON.stringify(info));
+                      }
+                      for(const [prefix,color,metallic,roughness] of [['FighterShoulderSeal','303d46',0.29,0.78],['FighterShoulderCover','65717a',0.48,0.66]]){
+                        const p=shoulder[prefix+side];
+                        if(!p||p.triangles!==12||p.color!==color||!p.textured||!near(p.metallic,metallic)||!near(p.roughness,roughness))
+                          throw Error('Missing actual cockpit side access detail: '+JSON.stringify(info));
+                      }
+                    }
+                  }
+                }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
