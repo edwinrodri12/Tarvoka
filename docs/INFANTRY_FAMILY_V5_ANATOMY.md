@@ -347,3 +347,8 @@ V72 6f9ce970: native 46386157259, Android 46386156928, reglas 46386157028 y Page
 ## Médico V74 — rodilleras segmentadas
 
 V73 3e583ea9: native 46584563040, Android 46584563068, reglas 46584562898, Pages 46584563102 PASS. Artefacto 15456737566 inspeccionado: 458 PNG totales. Comparativa real V72/V73/G05 muestra que las rodilleras aún son bloques verdes planos, frente a la separación cerámica/rubber de G05. V74 conserva el soporte V73 y ajusta dos tapas cerradas sobre su superficie real, material gris sanitario separado del soporte oscuro, con pivotes originales y estados de daño. Solo médico LOD13; dos mallas y 384 triángulos adicionales, sin cambios LOD8. Prueba vértice a vértice, sólidos, etapas, aislamiento y captura específica (294 PNG familia). PR #882 V72 fusionado en main a9e9aa96; despliegue 46592226364 activado. No introducir V74 en main sin validar y revisar.
+
+
+## Médico V75 — arnés de transporte esculpido
+
+V74 d792c9bb PASS native 46592620103, Android 46592620623, reglas 46592620126, Pages 46592620632. Artefacto 15459753788 contiene 459 PNG, comparación real V73/V74/G05 muestra rodilleras segmentadas pero torso visualmente uniforme y correa izquierda poco definida. V75 reutiliza correa izquierda, proyecta dos cinchas sobre la coraza real y dos cierres sobre las cinchas; tres mallas adicionales y geometría cerrada en LOD13, sin tocar insignias, pivotes o LOD8. QA por vértice, sólido, etapas y aislamiento, 295 PNG familia. V72 pública confirmada; V73 merge ff16e8b0, V74 candidato #907 con cámara adaptable sobre main ff8dadcc. V75 independiente y no aprobado visualmente.

@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -621,6 +621,18 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_knee_caps"]=caps
         if caps==2:
             result["medic_art_revision"]="V74"
+    if result["medic_art_revision"]=="V74" and int(model_root.get_meta("tarvoka_medic_harness_v75",0))==4:
+        var harness: int=0
+        for side in [-1,1]:
+            var strap: MeshInstance3D=model_root.find_child("V9_MedicalHarness" if side<0 else "V75_MedicHarnessRight",true,false) as MeshInstance3D
+            var buckle: MeshInstance3D=model_root.find_child("V75_MedicHarnessBuckle_%d"%side,true,false) as MeshInstance3D
+            if strap!=null and strap.mesh is ArrayMesh and str(strap.get_meta("tarvoka_v75_surface",""))=="V2_CorazaPectoralHermetica":
+                harness+=1
+                if buckle!=null and buckle.mesh is ArrayMesh and str(buckle.get_meta("tarvoka_v42_surface",""))==str(strap.name):
+                    harness+=1
+        result["medic_load_harness"]=harness
+        if harness==4:
+            result["medic_art_revision"]="V75"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:

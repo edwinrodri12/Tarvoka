@@ -248,6 +248,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_case_v70(model,role,hero):
         return false
+    if not _refine_medic_harness_v75(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -904,6 +906,57 @@ static func _refine_medic_case_v70(model: Node3D,role: String,hero: bool)->bool:
         if not _fit_medical_mark_v42(latch,bag,Vector2(float(side)*0.105,0.184),Vector2(0.035,0.020),true):
             return false
     model.set_meta(MEDIC_CASE_V70,2)
+    return true
+
+# V75: a two-point load-bearing harness conforms to the real V72 chest.
+# Reuse the original left strap and preserve medical and faction markings.
+const MEDIC_HARNESS_V75 := "tarvoka_medic_harness_v75"
+
+static func _refine_medic_harness_v75(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var chest: MeshInstance3D=_node(model,"V2_CorazaPectoralHermetica") as MeshInstance3D
+    var left: MeshInstance3D=_node(model,"V9_MedicalHarness") as MeshInstance3D
+    if chest==null or chest.mesh==null or left==null or left.get_parent()!=chest.get_parent():
+        return false
+    var upper: Node3D=chest.get_parent() as Node3D
+    var fabric: StandardMaterial3D=_mat(Color("#344942"),0.0,0.92)
+    var metal: StandardMaterial3D=_mat(Color("#7d9189"),0.18,0.61)
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(0.022,-0.16,0.006),Vector3(0.037,-0.13,0.012),
+        Vector3(0.040,-0.04,0.013),Vector3(0.039,0.085,0.013),
+        Vector3(0.028,0.16,0.006)],12,PackedFloat32Array(),0.54)
+    var points: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    for side in [-1,1]:
+        var strap: MeshInstance3D=left
+        if side>0:
+            strap=MeshInstance3D.new()
+            strap.name="V75_MedicHarnessRight"
+            upper.add_child(strap)
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var samples: Dictionary={}
+        for point in points:
+            var xy:=Vector2(point.x+float(side)*(0.215+0.10*point.y),point.y+0.005)
+            if not samples.has(xy):
+                samples[xy]=Sculpt.boot_front_surface_v32(chest.mesh,xy.x,xy.y)
+            var surface: float=samples[xy]
+            if not is_finite(surface):
+                return false
+            tool.add_vertex(chest.transform*Vector3(xy.x,xy.y,surface+point.z-0.006))
+        tool.generate_normals()
+        strap.mesh=tool.commit()
+        strap.transform=Transform3D.IDENTITY
+        strap.material_override=fabric
+        strap.set_meta("tarvoka_v75_surface",str(chest.name))
+        strap.set_meta("tarvoka_v75_samples",samples.size())
+        # Buckles are on the actual raised textile, not on the old flat vest.
+        var center: Vector3=chest.transform*Vector3(float(side)*0.223,0.085,0)
+        var buckle: MeshInstance3D=_box(upper,"V75_MedicHarnessBuckle_%d"%side,
+            Vector3.ZERO,Vector3(0.048,0.042,0.008),metal)
+        if not _fit_medical_mark_v42(buckle,strap,Vector2(center.x,center.y),Vector2(0.024,0.021),false):
+            return false
+    model.set_meta(MEDIC_HARNESS_V75,4)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
