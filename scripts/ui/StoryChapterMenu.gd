@@ -319,11 +319,10 @@ func _select_chapter(chapter: int) -> void:
     _number.text = "ACTO %s  /  CAPÍTULO %02d" % [
         ["I","II","III","IV","V"][active_act],selected_chapter]
     _title.text = str(CHAPTERS[chapter_index]).to_upper()
-    var recon_available: bool = selected_chapter == 2 and Access.can_start_c02()
-    var rescue_available: bool = selected_chapter == 3 and Access.can_start_c03()
-    var convoy_available: bool = selected_chapter == 4 and Access.can_start_c04()
-    var playable: bool = selected_chapter == 1 or recon_available or rescue_available or convoy_available
-    _status.text = "DISPONIBLE · ESCENA DE PRUEBA" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4] else "EN DESARROLLO · MISIÓN NO JUGABLE")
+    var progress: Dictionary = Access.progress_snapshot()
+    var status: String = progress["status"][selected_chapter]
+    var playable: bool = status in ["available","completed"]
+    _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else ("DISPONIBLE · ESCENA DE PRUEBA" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "EN DESARROLLO · MISIÓN NO JUGABLE"))
     _status.add_theme_color_override("font_color",
         Color("#84DDB6") if playable else Chrome.GOLD)
     var protagonist: int = int(FACTION_BY_CHAPTER[chapter_index])
@@ -352,7 +351,7 @@ func _select_chapter(chapter: int) -> void:
             "Esta misión pertenece a la campaña de 50 capítulos. Su guion está planificado, pero todavía no dispone de una escena jugable."])
         _objective.text = "La misión estará disponible cuando se integren sus reglas, contenido y pruebas de calidad."
     _play.disabled = not playable
-    _play.text = ("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4] else "CAPÍTULO EN DESARROLLO")
+    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4] else "CAPÍTULO EN DESARROLLO"))
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:
