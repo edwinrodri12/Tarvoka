@@ -188,8 +188,8 @@ def studio(path, revision, expected_sha=None):
     return {'sha256': digest, 'revision': revision, 'stages': [0, 3], 'screenshots': 2}
 
 
-def live(path, expected_sha=None):
-    """Verify the seven actual battle framebuffers, not a generated mockup."""
+def live(path, expected_sha=None, require_ambient=False):
+    """Verify actual battle framebuffers; optionally require idle FX evidence."""
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'live archive SHA-256 mismatch')
     expected = {x + '.png' for x in ('move', 'attack_impact', 'slow_impact', 'sink_start', 'sink_mid', 'sink_end', 'counter_sink')}
@@ -201,7 +201,14 @@ def live(path, expected_sha=None):
             name = PurePosixPath(info.filename).name
             need(name not in entries, f'duplicate live basename: {name}')
             entries[name] = info
-        need(set(entries) == expected | {'evidence.json'}, 'missing or unexpected live entries')
+        ambient = {'ambient_a.png', 'ambient_b.png'}
+        actual = set(entries) - {'evidence.json'}
+        has_ambient = actual == expected | ambient
+        need(actual == expected or has_ambient, 'missing or unexpected live entries')
+        need(not require_ambient or has_ambient, 'missing required ambient evidence')
+        need('evidence.json' in entries, 'missing live manifest')
+        if has_ambient:
+            expected |= ambient
         manifest = json.loads(z.read(entries['evidence.json']))
         need(isinstance(manifest, dict) and set(manifest) == expected, 'live manifest view set mismatch')
         for name, declared in manifest.items():
@@ -209,7 +216,9 @@ def live(path, expected_sha=None):
             need(hashlib.sha256(data).hexdigest() == declared, f'live PNG hash mismatch: {name}')
             need(png_size(data) == (900, 650), f'live PNG dimensions changed: {name}')
         need(len({manifest[f'sink_{stage}.png'] for stage in ('start', 'mid', 'end')}) == 3, 'live sinking phases identical')
-    return {'sha256': digest, 'screenshots': len(expected), 'distinct_sinking_phases': 3}
+        if has_ambient:
+            need(manifest['ambient_a.png'] != manifest['ambient_b.png'], 'live ambient phases identical')
+    return {'sha256': digest, 'screenshots': len(expected), 'distinct_sinking_phases': 3, 'distinct_ambient_phases': 2 if has_ambient else 0}
 
 
 def main(argv=None):
@@ -226,13 +235,14 @@ def main(argv=None):
     parser.add_argument('--studio-sha256')
     parser.add_argument('--live', type=Path)
     parser.add_argument('--live-sha256')
+    parser.add_argument('--require-live-ambient', action='store_true')
     args = parser.parse_args(argv)
     if args.webgl_sha256 and not args.webgl:
         parser.error('--webgl-sha256 needs --webgl')
     if args.studio_sha256 and not args.studio:
         parser.error('--studio-sha256 needs --studio')
-    if args.live_sha256 and not args.live:
-        parser.error('--live-sha256 needs --live')
+    if (args.live_sha256 or args.require_live_ambient) and not args.live:
+        parser.error('--live-sha256/--require-live-ambient needs --live')
     try:
         old = archive(args.before, args.before_revision, args.before_sha256)
         new = archive(args.after, args.after_revision, args.after_sha256)
@@ -242,7 +252,7 @@ def main(argv=None):
         if args.studio:
             result['studio'] = studio(args.studio, args.after_revision, args.studio_sha256)
         if args.live:
-            result['live'] = live(args.live, args.live_sha256)
+            result['live'] = live(args.live, args.live_sha256, args.require_live_ambient)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except (OSError, ValueError, TypeError, KeyError, AttributeError, zipfile.BadZipFile) as error:

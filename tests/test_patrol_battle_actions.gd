@@ -8,6 +8,7 @@ const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Actions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Models = preload("res://scripts/ui/UnitModels3D.gd")
 var failures: int=0
 const LIVE_OUTPUT := "res://build/qa/patrol-live-v115"
 const LIVE_SIZE := Vector2i(900,650)
@@ -15,7 +16,7 @@ var captures: Dictionary={}
 
 # Read back the ACTUAL live map viewport after confirmed orders, not a
 # separate model factory or Studio preview. Freeze only the test clock.
-func capture_live(view: Control, actions: Actions, board: Control, label: String, focus: Vector3) -> void:
+func capture_live(view: Control, actions: Actions, board: Control, label: String, focus: Vector3, camera_span: float=7.0) -> void:
     var before: Dictionary=board.get("state").duplicate(true)
     actions.set_process(false)
     var viewport: SubViewport=view.get("preview") as SubViewport
@@ -33,7 +34,7 @@ func capture_live(view: Control, actions: Actions, board: Control, label: String
     viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
     var rest_transform: Transform3D=camera.transform
     var rest_size: float=camera.size
-    camera.size=7.0
+    camera.size=camera_span
     camera.position=focus+Vector3(4.0,5.8,4.0)
     camera.look_at(focus,Vector3.UP)
     await process_frame
@@ -74,6 +75,83 @@ func finish() -> void:
         print("PASS M01 LIVE BATTLE: confirmed move/attack, cancel, fog and exact state parity")
         quit(0)
 
+# More than two full ambient batches, using the same real tactical factory.
+# No artificial mesh/FX placeholders and no extra graphics allocations during ticks.
+func check_ambient_fleet(terrain: Array) -> void:
+    var fleet: Array=[]
+    for i in range(17):
+        var unit: Dictionary=Roles.make_unit("M01-fleet-%d"%i,0,Vector2i(i%9,1+int(i/9.0)),"patrol")
+        unit["hp"]=4
+        fleet.append(unit)
+    fleet.append(Roles.make_unit("M01-fleet-enemy",1,Vector2i(9,7),"patrol"))
+    var state: Dictionary=Session.start(fleet,terrain,0,true)
+    var baseline: Dictionary=state.duplicate(true)
+    var scene: Node3D=Terrain.build(state,"",0)
+    check(scene!=null,"Real fleet scene")
+    if scene==null:
+        return
+    root.add_child(scene)
+    var controller: Actions=scene.get_node_or_null("M01_AccionesBatalla") as Actions
+    check(controller!=null,"Real fleet controller")
+    if controller==null:
+        scene.free()
+        return
+    controller.set_process(false)
+    var models: Array[Node3D]=[]
+    var effects: Array[Node3D]=[]
+    var rests: Array[Transform3D]=[]
+    var initial_fx: Array[Transform3D]=[]
+    var lod_counts: Dictionary={6:0,8:0}
+    for i in range(17):
+        var model: Node3D=scene.get_node_or_null("Unidad3D_M01-fleet-%d"%i) as Node3D
+        check(model!=null and model.has_meta("patrol_art_revision"),"Real fleet patrol %d"%i)
+        if model==null:
+            scene.free()
+            return
+        var smoke: Node3D=model.get_node("DanoPatrulla/Humo") as Node3D
+        models.append(model)
+        effects.append(smoke)
+        rests.append(model.transform)
+        initial_fx.append(smoke.transform)
+        var lod: int=int(model.get_meta("patrol_lod",0))
+        check(lod in [6,8],"Fleet tactical LOD")
+        if lod_counts.has(lod):
+            lod_counts[lod]+=1
+    check(lod_counts[6]>0 and lod_counts[8]>0,"Fleet exercises both tactical LODs")
+    check(controller.ambient_count()==17,"All damaged friendly patrols registered")
+    var meshes: int=scene.find_children("*","MeshInstance3D",true,false).size()
+    var covered: Dictionary={}
+    for tick in range(3):
+        var before: Array[Transform3D]=[]
+        for effect in effects:
+            before.append(effect.transform)
+        controller.advance_ambient(Actions.AMBIENT_INTERVAL)
+        var changed: int=0
+        for i in range(effects.size()):
+            if not effects[i].transform.is_equal_approx(before[i]):
+                changed+=1
+                covered[i]=true
+            check(models[i].transform==rests[i],"Ambient leaves fleet root fixed")
+        check(changed==Actions.AMBIENT_BATCH,"Exact bounded animation batch")
+    check(covered.size()==17,"Round robin visits every patrol within three ticks")
+    check(scene.find_children("*","MeshInstance3D",true,false).size()==meshes,"Fleet ticks allocate no meshes")
+    check(state==baseline,"Fleet animation leaves source state unchanged")
+    var snapshot: Array[Transform3D]=[]
+    for effect in effects:
+        snapshot.append(effect.transform)
+    controller.advance_ambient(-1.0)
+    controller.advance_ambient(0.0)
+    controller.advance_ambient(INF)
+    controller.advance_ambient(NAN)
+    for i in range(effects.size()):
+        check(effects[i].transform==snapshot[i],"Invalid ambient clock leaves fleet unchanged")
+    # A repaired model is removed from the ambient roster on its next visit.
+    Models.set_patrol_damage(models[0],0)
+    for tick in range(3):
+        controller.advance_ambient(Actions.AMBIENT_INTERVAL)
+    check(controller.ambient_count()==16 and not effects[0].visible,"Repaired model leaves ambient roster")
+    scene.free()
+
 func _run() -> void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LIVE_OUTPUT))==OK,"Create live evidence directory")
     var terrain: Array=[]
@@ -82,6 +160,7 @@ func _run() -> void:
         for x in range(10):
             row.append("plain" if y==0 else "water")
         terrain.append(row)
+    check_ambient_fleet(terrain)
     var origin:=Vector2i(1,2)
     var landing:=Vector2i(2,2)
     var target:=Vector2i(3,2)
@@ -342,6 +421,13 @@ func _run() -> void:
         check(d2.transform==d2_before and d3.transform==d3_before and clean_fx.transform==clean_before,"No movement or healthy FX drift")
         check(smoke.visible and fire.visible and not clean_fx.visible,"Damage visibility unchanged")
         check(scene.find_children("*","MeshInstance3D",true,false).size()==meshes_before and board.get("state")==idle_state,"No extra meshes or gameplay mutation")
+        # Capture two genuine frames with identical camera and tactical state.
+        # The only intentional change is the bounded idle FX clock.
+        var ambient_focus: Vector3=(d2.position+d3.position)*0.5+Vector3(0,0.40,0)
+        await capture_live(view,actions,board,"ambient_a",ambient_focus,4.5)
+        actions.advance_ambient(Actions.AMBIENT_PERIOD*0.25)
+        await capture_live(view,actions,board,"ambient_b",ambient_focus,4.5)
+        check(captures.get("ambient_a.png","")=="" or captures.get("ambient_a.png","")!=captures.get("ambient_b.png",""),"Idle FX frames differ")
         check(actions.play_hit("M01-idle-d3",0.2),"Confirmed hit controller can reserve a damaged model")
         actions.set_process(false)
         var reserved: Transform3D=fire.transform
@@ -368,8 +454,8 @@ func _run() -> void:
     view.queue_free()
     board.queue_free()
     await process_frame
-    var expected_names: Array=["move.png","attack_impact.png","slow_impact.png","sink_start.png","sink_mid.png","sink_end.png","counter_sink.png"]
-    check(captures.size()==expected_names.size(),"Seven actual battle captures")
+    var expected_names: Array=["move.png","attack_impact.png","slow_impact.png","sink_start.png","sink_mid.png","sink_end.png","counter_sink.png","ambient_a.png","ambient_b.png"]
+    check(captures.size()==expected_names.size(),"Nine actual battle captures")
     for name in expected_names:
         check(captures.has(name) and str(captures.get(name,"")).length()==64,"Evidence hash "+name)
     var manifest: FileAccess=FileAccess.open(LIVE_OUTPUT+"/evidence.json",FileAccess.WRITE)
