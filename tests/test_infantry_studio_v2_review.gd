@@ -168,6 +168,15 @@ func _run() -> void:
             var stop_spin: Tween=studio.get("infantry_360_tween") as Tween
             studio.call("_studio_quick_stop")
             must(studio.get("infantry_360_tween")==null and stop_spin!=null and not stop_spin.is_valid(),"medical Stop cancels turntable and returns to current-angle fit")
+            studio.call("_infantry_review_spin")
+            var paused_spin: Tween=studio.get("infantry_360_tween") as Tween
+            if paused_spin!=null:
+                paused_spin.pause()
+            studio.call("_infantry_review_spin")
+            var replacement_spin: Tween=studio.get("infantry_360_tween") as Tween
+            must(paused_spin!=null and not paused_spin.is_valid() and replacement_spin!=null and replacement_spin.is_running(),"medical restart invalidates even a paused turntable")
+            studio.call("_infantry_review_look",90.0,"perfil")
+            must(studio.get("infantry_360_tween")==null and replacement_spin!=null and not replacement_spin.is_valid() and is_equal_approx(float(studio.get("_yaw")),90.0),"medical manual angle cancels replacement orbit")
             var tactical: Node3D=Models.build(role,0,true,8)
             must(tactical!=null and not bool(tactical.get_meta(Models.MEDIC_STUDIO_PREVIEW,false)),
                 "medical Studio review never leaks into tactical build")
