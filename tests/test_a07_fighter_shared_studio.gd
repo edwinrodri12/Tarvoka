@@ -137,12 +137,21 @@ func _run() -> void:
     var mark := model.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
     check(mark!=null and mark.material_override is StandardMaterial3D and
         (mark.material_override as StandardMaterial3D).albedo_color.is_equal_approx(
-            Models.faction_paint_color(5).darkened(0.31)),"actual faction repaint")
+            Models.faction_paint_color(5)),"actual faction repaint")
     var repainted: Dictionary=studio.call("_fighter_entry_evidence")
     var colors: Dictionary=repainted.get("wing_enamel_colors",{})
     check(int(repainted.get("faction",-1))==5 and colors.size()==4,"runtime faction receipt")
-    for color in colors.values():
-        check(color==Models.faction_paint_color(5).darkened(0.31).to_html(false),"runtime receipt reads actual material")
+    for label in colors:
+        var pigment: Color=Models.faction_paint_color(5)
+        if str(label).begins_with("FaccionFighterVentral"):
+            pigment=pigment.darkened(0.31)
+        check(colors[label]==pigment.to_html(false),"runtime receipt reads actual material hierarchy")
+    var structural: Dictionary=repainted.get("structural_livery_colors",{})
+    check(structural.size()==6,"both painted wings, nose stripes and tail insignia reported")
+    var main_pigment: Color=Models.faction_paint_color(5)
+    for label in structural:
+        var expected: Color=Color("#56636d").lerp(main_pigment,0.58) if str(label).begins_with("FighterV1_Ala") else main_pigment
+        check(structural[label]==expected.to_html(false),"actual structural and accent pigments")
     studio.call("_set_damage",3)
     check(Models.fighter_damage_stage(model)==3,"D3 through shared damage picker path")
     if lod8!=null:
@@ -155,7 +164,7 @@ func _run() -> void:
         if model!=null:
             mark=model.find_child("FaccionFighterFranja1",true,false) as MeshInstance3D
             check(mark!=null and (mark.material_override as StandardMaterial3D).albedo_color.is_equal_approx(
-                Models.faction_paint_color(5).darkened(0.31)),"LOD8 preserves actual palette")
+                Models.faction_paint_color(5)),"LOD8 preserves actual palette")
     if lod13!=null:
         lod13.pressed.emit()
         await process_frame

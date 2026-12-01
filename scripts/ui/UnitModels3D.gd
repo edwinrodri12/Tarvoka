@@ -633,15 +633,19 @@ static func _paint_panels(node: Node, color: Color) -> int:
         var zone: String = str(node.get_meta(TANK_PAINT_META,"dark" if node.name.contains("Franja") else "accent"))
         var original: StandardMaterial3D = shape.material_override as StandardMaterial3D
         var naval_finish: bool = original != null and shape.get_meta("destroyer_surface_v15",false)
-        var material: StandardMaterial3D = original.duplicate(not naval_finish) as StandardMaterial3D if original != null else StandardMaterial3D.new()
+        var fighter_finish: bool=bool(shape.get_meta("fighter_enamel_v314",false))
+        var material: StandardMaterial3D = original.duplicate(not naval_finish and not fighter_finish) as StandardMaterial3D if original != null else StandardMaterial3D.new()
         if zone=="naval_muted" and shape.get_meta("destroyer_chromatic_hierarchy_v125",false):
             # V1.25: restrained secondary faction pigment, distinct from roof.
             material.albedo_color = Color("#596773").lerp(color,0.46)
         elif zone=="naval_lower" and shape.get_meta("destroyer_bridge_lower_v130",false):
             material.albedo_color = Color("#394754").lerp(color,0.52)
+        elif zone=="fighter_structural" and fighter_finish:
+            # Broad factory coating, not a saturated sticker over bare metal.
+            material.albedo_color=Color("#56636d").lerp(color,0.58)
         else:
             material.albedo_color = color.darkened(0.31) if zone == "dark" else color
-        if not naval_finish:
+        if not naval_finish and not fighter_finish:
             material.metallic = 0.16
             material.roughness = 0.68
         shape.material_override = material
@@ -999,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.13"
+const FIGHTER_CANDIDATE_REVISION: String="3.14"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1109,6 +1113,8 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> vo
     var wing:=_fighter_solid(root,"FighterV1_Ala%s"%side,
         _fighter_wing_points(s,main_plan),faces,tint)
     _fighter_pbr(wing,0.32,0.59)
+    wing.set_meta("fighter_enamel_v314",true)
+    wing.set_meta(TANK_PAINT_META,"fighter_structural")
     var joint:=Node3D.new()
     joint.name="FighterFlap%s"%side
     joint.position=Vector3(s*inner_x,
@@ -1280,15 +1286,51 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
                 label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or
                 label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
                 label.begins_with("FighterV35_LowerAccess") or label=="FighterV3_FlapSkin" or
-                label.begins_with("FighterHinge")):
+                label.begins_with("FighterHinge") or bool(part.get_meta("fighter_enamel_v314",false))):
             continue
         var mat:=part.material_override as StandardMaterial3D
         if mat==null:
             continue
         mat.albedo_texture=_fighter_surface_grain
+        if bool(part.get_meta("fighter_enamel_v314",false)):
+            mat.roughness_texture=_fighter_surface_grain
         mat.uv1_triplanar=true
         mat.uv1_scale=Vector3(2.4,2.4,2.4)
         mat.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+# Primary enamel and darker underside share an authored material hierarchy.
+static func _fighter_enamel(part: MeshInstance3D, secondary: bool=false) -> void:
+    part.set_meta("fighter_enamel_v314",true)
+    part.set_meta(TANK_PAINT_META,"dark" if secondary else "accent")
+    _fighter_pbr(part,0.24 if secondary else 0.32,0.72 if secondary else 0.61)
+
+# A sealed side stripe follows one actual polygon face of the forward fuselage.
+static func _fighter_nose_enamel(root: Node3D, side: int, sides: int, tint: Color) -> MeshInstance3D:
+    var front:=Vector4(-1.35,0.30,0.75,0.22)
+    var rear:=Vector4(-0.68,0.43,0.75,0.29)
+    var index: int=1 if sides>=16 else 0
+    if side<0:
+        index=int(sides/2.0)-1-index
+    var surface: Array=[]
+    for section in [front.lerp(rear,0.08),front.lerp(rear,0.82)]:
+        for j in [index,index+1]:
+            var angle: float=TAU*float(j)/float(sides)
+            surface.append(Vector3(cos(angle)*section.y,
+                section.z+sin(angle)*section.w,section.x))
+    var ordered: Array=[surface[0],surface[1],surface[3],surface[2]]
+    var normal: Vector3=(ordered[1]-ordered[0]).cross(ordered[3]-ordered[0]).normalized()
+    if normal.x*side<0.0:
+        normal=-normal
+    var center: Vector3=(ordered[0]+ordered[1]+ordered[2]+ordered[3])*0.25
+    var points: Array=[]
+    for depth in [-0.006,0.009]:
+        for p in ordered:
+            var point: Vector3=p
+            points.append(center.lerp(point,0.92)+normal*float(depth))
+    var panel:=_fighter_solid(root,"FaccionFighterMorro%s"%side,points,
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
+    _fighter_enamel(panel)
+    return panel
 
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var hero: bool=art_level>=13
@@ -1331,6 +1373,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     for side in [-1,1]:
         var s: float = float(side)
         _fighter_control_surface(root,side,skin)
+        _fighter_nose_enamel(root,side,sides,faction_paint_color(faction))
         # Subtle darker material break along the swept leading edge.
         var trim:=_fighter_skin_panel(root,"FighterV35_WingEdge%s"%side,s,
             [Vector2(0.52,-0.49),Vector2(1.71,0.48),Vector2(1.65,0.55),Vector2(0.55,-0.37)],
@@ -1364,29 +1407,25 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         if outward.x*s<0.0:
             outward=-outward
         for offset in [-0.004,0.008]:
-            for uv in [Vector2(0.18,0.40),Vector2(0.46,0.40),Vector2(0.19,0.72)]:
+            for uv in [Vector2(0.07,0.15),Vector2(0.77,0.15),Vector2(0.07,0.86)]:
                 badge_points.append(a+(b-a)*uv.x+(d-a)*uv.y+outward*float(offset))
         var tail_badge:=_fighter_solid(root,"FaccionFighterDeriva%s"%side,badge_points,
             [[0,1,2],[3,5,4],[0,3,4,1],[1,4,5,2],[2,5,3,0]],faction_paint_color(faction))
-        # Match the same muted official livery as the dorsal markings.
-        tail_badge.set_meta(TANK_PAINT_META,"dark")
-        _fighter_pbr(tail_badge,0.12,0.53)
+        _fighter_enamel(tail_badge)
         # Swept enamel follows the wing silhouette, rather than a tiny square.
         # It clears the leading trim, access panels and moving flap.
         var livery_plan: Array=[Vector2(1.22,0.34),Vector2(1.64,0.57),
             Vector2(1.61,0.73),Vector2(1.22,0.65)]
         var dorsal_mark:=_fighter_skin_panel(root,"FaccionFighterFranja%s"%side,s,
             livery_plan,true,faction_paint_color(faction))
-        dorsal_mark.set_meta(TANK_PAINT_META,"dark")
-        _fighter_pbr(dorsal_mark,0.12,0.64)
+        _fighter_enamel(dorsal_mark)
         # Matching ventral enamel is part of the closed wing skin, not a floating decal.
         # Retain the low-cost fleet silhouette; detailed tactical and review LODs
         # expose faction identity even when the aircraft banks or is seen below.
         if art_level>=8:
             var ventral:=_fighter_skin_panel(root,"FaccionFighterVentral%s"%side,s,
                 livery_plan,false,faction_paint_color(faction))
-            ventral.set_meta(TANK_PAINT_META,"dark")
-            _fighter_pbr(ventral,0.12,0.64)
+            _fighter_enamel(ventral,true)
         # Twin closed side volumes merge into the central fuselage; low
         # contrast inset dark openings keep a recognizable aircraft silhouette.
         var nacelle:=_fighter_loft(root,"FighterV3_Nacela%s"%side,[
@@ -1434,6 +1473,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_smoke_finish_revision","3.11")
     model.set_meta("fighter_damage_finish_revision","3.12")
     model.set_meta("fighter_livery_finish_revision","3.13")
+    model.set_meta("fighter_faction_art_revision","3.14")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)

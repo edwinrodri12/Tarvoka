@@ -406,6 +406,11 @@ func _fighter_entry_evidence() -> Dictionary:
     var dorsal_count: int=0
     var enamel_areas: Dictionary={}
     var enamel_colors: Dictionary={}
+    var structural_colors: Dictionary={}
+    for label in ["FighterV1_Ala-1","FighterV1_Ala1","FaccionFighterMorro-1","FaccionFighterMorro1","FaccionFighterDeriva-1","FaccionFighterDeriva1"]:
+        var piece:=model_root.find_child(label,true,false) as MeshInstance3D
+        if piece!=null and piece.is_visible_in_tree() and piece.material_override is StandardMaterial3D:
+            structural_colors[label]=(piece.material_override as StandardMaterial3D).albedo_color.to_html(false)
     for label in ["FaccionFighterFranja-1","FaccionFighterFranja1","FaccionFighterVentral-1","FaccionFighterVentral1"]:
         var mark:=model_root.find_child(label,true,false) as MeshInstance3D
         if mark==null or not mark.is_visible_in_tree() or not mark.mesh is ArrayMesh:
@@ -430,6 +435,7 @@ func _fighter_entry_evidence() -> Dictionary:
     return {"role":_role,"edition":str(model_root.get_meta("fighter_candidate_revision","")),
         "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "wing_enamel_areas":enamel_areas,"wing_enamel_colors":enamel_colors,"faction":_faction,
+        "structural_livery_colors":structural_colors,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
