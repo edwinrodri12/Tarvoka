@@ -1695,6 +1695,9 @@ func _studio_g11_turn_done(art: Node3D) -> void:
 # Reset the original Godot camera AND any specialized G16 close-up.
 # Otherwise the shared "Restablecer cámara" button did not exit hose view.
 func _studio_review_reset_camera() -> void:
+    if _role=="infantry_medic":
+        _medic_cancel_spin()
+        _infantry_helmet_focus=false
     _fighter_stop_spin()
     _fighter_review_focus="general"
     _a02_hide_inspection_fill()
@@ -2061,6 +2064,14 @@ func _infantry_review_spin_tick(angle: float) -> void:
         return
     _yaw=angle
     model_root.rotation_degrees.y=angle
+
+# Invalidate the actual Tween, not just its camera envelope. A paused
+# turntable also owns its callback until killed. Clear the reference before
+# changing roles, models or categories so it cannot rotate the next model.
+func _medic_cancel_spin() -> void:
+    if infantry_360_tween!=null and infantry_360_tween.is_valid():
+        infantry_360_tween.kill()
+    infantry_360_tween=null
 
 func _medic_spin_done() -> void:
     if _role!="infantry_medic":
@@ -2666,12 +2677,16 @@ func _studio_quick_stop() -> void:
             if A01DamageV6.stage(model_root)==4:
                 A01DamageV6.pose_crash(model_root,1.0)
     elif InfantryV1.supports(_role):
+        if _role=="infantry_medic":
+            _medic_cancel_spin()
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
         if _infantry_tween!=null and _infantry_tween.is_running():
             _infantry_tween.kill()
         if model_root!=null:
             P06Models.restore_model_pose(_role,model_root)
+        if _role=="infantry_medic":
+            _update_camera()
     elif _role=="logistics_mobile":
         if _g16_tween!=null and _g16_tween.is_running():
             _g16_tween.kill()
@@ -5375,6 +5390,8 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    if _role=="infantry_medic":
+        _medic_cancel_spin()
     _fighter_preview_stop()
     _fighter_stop_spin()
     if role!="infantry_medic":
@@ -5687,6 +5704,9 @@ func _display_role(role: String) -> void:
     _medic_web_entry_report.call_deferred()
 
 func _switch_category(index: int) -> void:
+    if index in [0,1] and _role=="infantry_medic":
+        _medic_cancel_spin()
+        _infantry_helmet_focus=false
     if index!=0:
         _fighter_preview_stop()
         _fighter_release_camera()
