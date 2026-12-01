@@ -43,13 +43,13 @@ jobs:
           fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/patrol-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/patrol-import.log; then exit 1; fi
-      - name: Check 27 variants and render 48 native images
+      - name: Check 27 variants and render 56 native images
         run: |
           set -euo pipefail
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_v1.gd 2>&1 | tee /tmp/patrol.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol.log; then exit 1; fi
-          grep -F 'PASS M01 PATROL V1.14: 27 variants, 48 PNGs' /tmp/patrol.log
-          test "$(find build/qa/patrol-v1 -name '*.png' | wc -l)" -eq 48
+          grep -F 'PASS M01 PATROL V1.16: 27 variants, 56 PNGs' /tmp/patrol.log
+          test "$(find build/qa/patrol-v1 -name '*.png' | wc -l)" -eq 56
           python3 - <<'PY'
           import hashlib, json, sys
           sys.path.insert(0, 'tools')
@@ -57,7 +57,7 @@ jobs:
           from pathlib import Path
           root = Path('build/qa/patrol-v1')
           manifest = json.loads((root/'evidence.json').read_text())
-          expected = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)} | {f'patrol_v18_roof_lod{l}.png' for l in (8,13)} | {f'patrol_v19_damage_D{d}.png' for d in (0,2,3)} | {f'patrol_v110_{v}.png' for v in ('port','starboard','deck')} | {f'patrol_v111_{v}.png' for v in ('port','starboard','deck','stern')} | {f'patrol_v112_{v}_lod{l}.png' for v in ('front','aft') for l in (8,13)} | {f'patrol_v113_{v}_lod{l}.png' for v in ('port','starboard') for l in (8,13)} | {f'patrol_v114_{v}_lod{l}.png' for v in ('mast','bow','stern','access') for l in (8,13)}
+          expected = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)} | {f'patrol_v18_roof_lod{l}.png' for l in (8,13)} | {f'patrol_v19_damage_D{d}.png' for d in (0,2,3)} | {f'patrol_v110_{v}.png' for v in ('port','starboard','deck')} | {f'patrol_v111_{v}.png' for v in ('port','starboard','deck','stern')} | {f'patrol_v112_{v}_lod{l}.png' for v in ('front','aft') for l in (8,13)} | {f'patrol_v113_{v}_lod{l}.png' for v in ('port','starboard') for l in (8,13)} | {f'patrol_v114_{v}_lod{l}.png' for v in ('mast','bow','stern','access') for l in (8,13)} | {f'patrol_v115_{v}_lod{l}.png' for v in ('lights','damage') for l in (8,13)} | {f'patrol_v116_{side}_D{stage}.png' for side in ('port','starboard') for stage in (2,3)}
           assert set(manifest) == expected == {p.name for p in root.glob('*.png')}
           for name, digest in manifest.items():
               data = (root/name).read_bytes()
@@ -75,17 +75,17 @@ jobs:
               assert 0 < x['visible_meshes'] <= ref['visible_meshes'], x
               assert x['allocated_meshes'] <= ref['allocated_meshes'], x
           assert any(x['visible_triangles'] < lod8[x['faction'],x['damage']]['visible_triangles'] for x in low)
-          # V1.14: exact tactical V1.9 baseline; LOD13 adds 544 prior triangles + 160 for five equipment bevels.
+          # V1.15: exact tactical workload; LOD13 adds 704 prior triangles + 64 for two closed navigation lenses.
           baseline = {
               6: (79, (64,66,70,75,75), (3136,3160,3480,3876,3876)),
               8: (79, (64,66,70,75,75), (3664,3688,4360,4756,4756)),
-              13: (136, (115,117,123,130,130), (5196,5220,6228,6816,6816)),
+              13: (136, (115,117,123,130,130), (5260,5284,6292,6880,6880)),
           }
           for x in rows + low:
               alloc, visible, tris = baseline[x['lod']]
               stage = x['damage']
               assert (x['allocated_meshes'],x['visible_meshes'],x['visible_triangles']) == (alloc,visible[stage],tris[stage]), x
-          print('PASS M01 EVIDENCE: 48 PNG hashes and 135 states match V1.14 approved candidate budget')
+          print('PASS M01 EVIDENCE: 56 PNG hashes and 135 states match V1.16 approved candidate budget')
           PY
       - name: Check live confirmed M01 orders
         if: ${{ !cancelled() && steps.import_project.outcome == 'success' }}
@@ -99,28 +99,29 @@ jobs:
           from pathlib import Path
           sys.path.insert(0, 'tools')
           from review_m01_evidence import png_size
-          root = Path('build/qa/patrol-live-v114')
+          root = Path('build/qa/patrol-live-v116')
           manifest = json.loads((root/'evidence.json').read_text())
-          expected = {x+'.png' for x in ('move','attack_impact','slow_impact','sink_start','sink_mid','sink_end','counter_sink')}
+          expected = {x+'.png' for x in ('move','attack_impact','slow_impact','sink_start','sink_mid','sink_end','counter_sink','ambient_a','ambient_b')}
           assert set(manifest) == expected == {p.name for p in root.glob('*.png')}
           for name, digest in manifest.items():
               data = (root/name).read_bytes()
               assert hashlib.sha256(data).hexdigest() == digest, name
               assert png_size(data) == (900,650), name
           assert len({manifest[x] for x in ('sink_start.png','sink_mid.png','sink_end.png')}) == 3, 'Identical sinking frames'
-          print('PASS M01 LIVE EVIDENCE: seven actual battle framebuffers and three distinct sinking phases')
+          assert manifest['ambient_a.png'] != manifest['ambient_b.png'], 'Identical ambient frames'
+          print('PASS M01 LIVE EVIDENCE: nine actual battle framebuffers, three distinct sinking phases and two idle FX phases')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m01-v114-live-battle
-          path: build/qa/patrol-live-v114/
+          name: tarvoka-m01-v116-live-battle
+          path: build/qa/patrol-live-v116/
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-patrol-v114-native
+          name: tarvoka-patrol-v116-native
           path: |
             build/qa/patrol-v1/*.png
             build/qa/patrol-v1/workload.json

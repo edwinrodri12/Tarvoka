@@ -99,7 +99,7 @@ class NativeEvidenceTest(unittest.TestCase):
     def browser_zip(self, revision='1.10', mutate=None):
         target = Path(self.tmp.name) / 'browser.zip'
         with zipfile.ZipFile(target, 'w') as z:
-            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14') else (0,)):
+            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16') else (0,)):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
                     info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=6 if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
@@ -214,10 +214,41 @@ class NativeEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'resource regression'):
             audit.compare(old, new)
 
-    def live_zip(self, mutate=None, identical=False):
+    def test_v115_inspection_only(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.14', '1.15'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['equal_resource_states'], 90)
+        self.assertEqual(result['inspection_triangle_delta'], 64)
+        self.assertEqual(result['matched_views'], 48)
+        self.assertEqual(set(result['added_views']), audit.FINISH)
+        self.assertEqual(audit.browser(self.browser_zip('1.15'), '1.15')['screenshots'], 4)
+
+    def test_v115_reject_wrong_inspection_delta(self):
+        def mutate(x):
+            rows = json.loads(x['workload.json'])
+            rows[-1]['visible_triangles'] -= 1
+            x['workload.json'] = json.dumps(rows).encode()
+        old = audit.archive(self.make('1.14'), '1.14')
+        new = audit.archive(self.make('1.15', mutate), '1.15')
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            audit.compare(old, new)
+
+    def test_v116_exact_resource_parity(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.15', '1.16'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['equal_resource_states'], 135)
+        self.assertEqual(result['inspection_triangle_delta'], 0)
+        self.assertEqual(result['matched_views'], 52)
+        self.assertEqual(set(result['added_views']), audit.PLUME)
+        self.assertEqual(audit.browser(self.browser_zip('1.16'), '1.16')['screenshots'], 4)
+
+    def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'
         files = {name + '.png': make_png(900, 650, 0 if identical else i)
                  for i, name in enumerate(('move', 'attack_impact', 'slow_impact', 'sink_start', 'sink_mid', 'sink_end', 'counter_sink'))}
+        if ambient:
+            files['ambient_a.png'] = make_png(900, 650, 20)
+            files['ambient_b.png'] = make_png(900, 650, 21)
         files['evidence.json'] = json.dumps({n: hashlib.sha256(data).hexdigest() for n, data in files.items()}).encode()
         if mutate:
             mutate(files)
@@ -231,6 +262,28 @@ class NativeEvidenceTest(unittest.TestCase):
         result = audit.live(path, hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(result['screenshots'], 7)
         self.assertEqual(result['distinct_sinking_phases'], 3)
+
+    def test_live_ambient_pair(self):
+        result = audit.live(self.live_zip(ambient=True), require_ambient=True)
+        self.assertEqual(result['screenshots'], 9)
+        self.assertEqual(result['distinct_ambient_phases'], 2)
+
+    def test_live_missing_required_ambient(self):
+        with self.assertRaisesRegex(ValueError, 'missing required ambient'):
+            audit.live(self.live_zip(), require_ambient=True)
+
+    def test_live_partial_ambient(self):
+        with self.assertRaisesRegex(ValueError, 'unexpected live entries'):
+            audit.live(self.live_zip(lambda x: x.pop('ambient_a.png'), ambient=True))
+
+    def test_live_identical_ambient(self):
+        def mutate(x):
+            x['ambient_b.png'] = x['ambient_a.png']
+            m = json.loads(x['evidence.json'])
+            m['ambient_b.png'] = m['ambient_a.png']
+            x['evidence.json'] = json.dumps(m).encode()
+        with self.assertRaisesRegex(ValueError, 'ambient phases identical'):
+            audit.live(self.live_zip(mutate, ambient=True))
 
     def test_live_identical_sinks(self):
         with self.assertRaisesRegex(ValueError, 'sinking phases identical'):
