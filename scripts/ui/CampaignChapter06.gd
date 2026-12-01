@@ -2,6 +2,7 @@ extends Control
 class_name TarvokaChapter06Screen
 
 const Mission = preload("res://scripts/core/CampaignLogisticsMission.gd")
+const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 const Orders = preload("res://scripts/core/CampaignLogisticsOrders.gd")
 const Evacuation = preload("res://scripts/core/CampaignEvacuationMission.gd")
 const Store = preload("res://scripts/core/CampaignLogisticsStore.gd")
@@ -24,6 +25,7 @@ var pending := Vector2i(-1,-1)
 var reachable: Dictionary = {}
 var board: Control
 var columns: BoxContainer
+var prior_context_label: Label
 var progress_label: Label
 var objective_label: Label
 var dialogue_label: Label
@@ -107,6 +109,9 @@ func _ready() -> void:
     progress_label.add_theme_color_override("font_color",Chrome.GOLD)
     objective_label = _label(panel,"Abastece los equipos A y B con el camión. Reserva combustible para regresar a BASE. Las reservas no se reponen durante la misión.",16)
     _label(panel,"16 turnos · Reservas finitas · Evita el alcance rival",13)
+    prior_context_label = _label(panel,Ledger.supply_briefing(EvacuationStore.load(c05_path),EvacuationStore.load(archive_path)),14)
+    prior_context_label.add_theme_color_override("font_color",Chrome.MUTED)
+    prior_context_label.visible = not prior_context_label.text.is_empty()
     selection_label = _label(panel,"",15)
     dialogue_label = _label(panel,"COMANDANCIA: Salvar vidas primero. Después hablaremos de firmas.",15)
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
