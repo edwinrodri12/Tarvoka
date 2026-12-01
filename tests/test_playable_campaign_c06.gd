@@ -105,6 +105,7 @@ func _test() -> void:
     screen = _open()
     await process_frame
     assert(not screen.begin_button.disabled and screen.mission.is_empty() and not screen.board.interactive)
+    assert(screen.prior_context_label.visible and screen.prior_context_label.text.contains("quedó abierta"))
     screen.begin_button.pressed.emit()
     var initial: Dictionary = screen.mission.duplicate(true)
     assert(initial == M.start() and Store.load(C06) == initial)
