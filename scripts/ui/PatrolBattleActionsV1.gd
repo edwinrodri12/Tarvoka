@@ -13,6 +13,11 @@ const MAX_WRECKS: int=2
 const HIT_TIME: float=0.55
 const HIT_FLAG := "tarvoka_m01_hit_visual"
 const MAX_HITS: int=2
+# Idle smoke/fire only on already public D2/D3 models. Round-robin
+# updates avoid increasing mesh/material counts or scanning the board.
+const AMBIENT_INTERVAL: float=0.125
+const AMBIENT_PERIOD: float=2.4
+const AMBIENT_BATCH: int=8
 var _model: Node3D
 var _kind: String=""
 var _elapsed: float=0.0
@@ -22,9 +27,69 @@ var _rest_yaw: float=0.0
 var _heading: Vector2i=Vector2i.ZERO
 var _wrecks: Array[Dictionary]=[]
 var _hits: Array[Dictionary]=[]
+var _ambient: Array[Node3D]=[]
+var _ambient_cursor: int=0
+var _ambient_time: float=0.0
+var _ambient_pending: float=0.0
 
 func _ready() -> void:
-    set_process(false)
+    var scene: Node=get_parent()
+    if scene!=null and bool(scene.get_meta("visual_only",false)):
+        for child in scene.get_children():
+            if child is Node3D and _public_damaged(child as Node3D):
+                _ambient.append(child as Node3D)
+    _refresh_processing()
+
+func _public_damaged(model: Node3D) -> bool:
+    var scene: Node=get_parent()
+    if not is_instance_valid(model) or scene==null or model.get_parent()!=scene or model.is_queued_for_deletion():
+        return false
+    if not bool(scene.get_meta("visual_only",false)) or not str(model.name).begins_with("Unidad3D_") or not model.has_meta("patrol_art_revision"):
+        return false
+    var stage: int=int(model.get_meta("patrol_damage",0))
+    if stage<2 or stage>=4:
+        return false
+    var cell: Variant=model.get_meta("cell",null)
+    var cells: Dictionary=scene.get_meta("public_cells",{})
+    if not cell is Vector2i or not cells.has(cell):
+        return false
+    var tile: Dictionary=cells[cell]
+    return bool(tile.get("seen",false)) and bool(tile.get("visible",false))
+
+func ambient_count() -> int:
+    return _ambient.size()
+
+func _refresh_processing() -> void:
+    set_process(active() or not _wrecks.is_empty() or not _hits.is_empty() or not _ambient.is_empty())
+
+func advance_ambient(delta: float) -> void:
+    if _ambient.is_empty() or not is_finite(delta) or delta<=0.0:
+        return
+    _ambient_time=fposmod(_ambient_time+fposmod(delta,AMBIENT_PERIOD),AMBIENT_PERIOD)
+    _ambient_pending+=minf(delta,AMBIENT_INTERVAL)
+    if _ambient_pending<AMBIENT_INTERVAL:
+        return
+    _ambient_pending=fposmod(_ambient_pending,AMBIENT_INTERVAL)
+    var visits: int=mini(_ambient.size(),AMBIENT_BATCH)
+    for i in range(visits):
+        if _ambient.is_empty():
+            break
+        var index: int=posmod(_ambient_cursor,_ambient.size())
+        var reference: Variant=_ambient[index]
+        if not is_instance_valid(reference) or not _public_damaged(reference as Node3D):
+            _ambient.remove_at(index)
+            _ambient_cursor=index
+            continue
+        var model: Node3D=reference as Node3D
+        _ambient_cursor=(index+1)%_ambient.size()
+        # Orders and confirmed impacts retain exclusive control of their
+        # effect transforms; the ambient clock resumes after cleanup.
+        if (active() and _model==model) or model.has_meta(HIT_FLAG):
+            continue
+        var cell: Vector2i=model.get_meta("cell")
+        var phase: float=fposmod(_ambient_time/AMBIENT_PERIOD+float(cell.x*3+cell.y*5)*0.071,1.0)
+        Models.animate_patrol_damage(model,phase)
+    _refresh_processing()
 
 # BattleSession returns a destination, not an authoritative route. Only
 # interpolate a one-cell confirmed move between two public water cells.
@@ -40,7 +105,7 @@ static func can_interpolate(cells: Dictionary, origin: Vector2i, target: Vector2
     return true
 
 func active() -> bool:
-    return is_instance_valid(_model)
+    return is_instance_valid(_model) and not _model.is_queued_for_deletion()
 
 func play(unit_id: String,kind: String,from_position: Vector3,
         heading: Vector2i=Vector2i(0,-1),translate: bool=false) -> bool:
@@ -89,7 +154,6 @@ func advance(delta: float) -> void:
         stop()
 
 func stop() -> void:
-    set_process(not _wrecks.is_empty() or not _hits.is_empty())
     if active():
         _model.position=_end
         _model.rotation.y=_rest_yaw
@@ -102,6 +166,7 @@ func stop() -> void:
     _model=null
     _kind=""
     _elapsed=0.0
+    _refresh_processing()
 
 # Consume only a previously displayed, detached model from the confirmed
 # attack. No mesh duplication, no lookup of hidden units and no tactical ID.
@@ -154,7 +219,7 @@ func advance_wrecks(delta: float) -> void:
         else:
             entry["elapsed"]=elapsed
             _wrecks[i]=entry
-    set_process(active() or not _wrecks.is_empty() or not _hits.is_empty())
+    _refresh_processing()
 
 # Only called with IDs of previously visible participants that lost HP
 # in the confirmed exchange. Never query or synthesize hidden models.
@@ -213,10 +278,17 @@ func advance_hits(delta: float) -> void:
         else:
             Models.pose_model("patrol",model,"hit",phase)
             Models.animate_patrol_damage(model,phase)
-    set_process(active() or not _wrecks.is_empty() or not _hits.is_empty())
+    _refresh_processing()
 
 func _process(delta: float) -> void:
+    if not is_finite(delta) or delta<0.0:
+        return
     if active():
         advance(delta)
-    advance_wrecks(delta)
-    advance_hits(delta)
+    elif not _kind.is_empty():
+        stop()
+    if not _wrecks.is_empty():
+        advance_wrecks(delta)
+    if not _hits.is_empty():
+        advance_hits(delta)
+    advance_ambient(delta)
