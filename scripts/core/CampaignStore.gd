@@ -7,7 +7,17 @@ const MAX_BYTES := 262144
 
 # Never write to the skirmish autosave or normal manual-battle checkpoint.
 static func _valid_path(path: String) -> bool:
-    return path.begins_with("user://tarvoka_campaign_") and path.ends_with(".json")
+    const PREFIX := "user://tarvoka_campaign_c01_"
+    if not path.begins_with(PREFIX) or not path.ends_with(".json"):
+        return false
+    var suffix: String = path.trim_prefix(PREFIX).trim_suffix(".json")
+    if suffix.is_empty() or suffix.length() > 64:
+        return false
+    for i in range(suffix.length()):
+        var n: int = suffix.unicode_at(i)
+        if not ((n >= 48 and n <= 57) or (n >= 65 and n <= 90) or (n >= 97 and n <= 122) or n in [45,95]):
+            return false
+    return true
 
 static func save(mission: Dictionary, path: String = DEFAULT_PATH, retain_previous: bool = true) -> bool:
     if not _valid_path(path):
