@@ -90,7 +90,7 @@ func _run() -> void:
     for area in initial_enamel.values():
         check(float(area)>0.085,"runtime proof of enlarged enamel geometry")
     var bodywork: Dictionary=evidence.get("bodywork",{})
-    check(bodywork.size()==6,"actual crown, sills and nozzle plates in hero preview")
+    check(bodywork.size()==14,"actual crown, sills, nozzle plates and wing service in hero preview")
     for label in ["FaccionFighterProa","FaccionFighterLomo"]:
         var panel: Dictionary=bodywork.get(label,{})
         check(float(panel.get("area",0.0))>(0.17 if label=="FaccionFighterLomo" else 0.07),
@@ -99,6 +99,11 @@ func _run() -> void:
         check(int(bodywork.get("FighterCanopySill%s"%side,{}).get("triangles",0))==20 and
             int(bodywork.get("FighterNozzlePetals%s"%side,{}).get("triangles",0))==96,
             "actual framed glazing and segmented exhaust")
+        for spec in [["FighterV35_WingAccess",28,0.04],["FighterWingAccessLid",28,0.025],
+                ["FighterWingAccessLatch",12,0.0006],["FighterWingSeam",12,0.009]]:
+            var part: Dictionary=bodywork.get("%s%s"%[spec[0],side],{})
+            check(int(part.get("triangles",0))==int(spec[1]) and float(part.get("area",0.0))>float(spec[2]),
+                "actual layered wing service in shared Studio")
     var initial_secondary: Dictionary=evidence.get("secondary_livery",{})
     var initial_access: Dictionary=evidence.get("engine_access",{})
     var initial_shoulder: Dictionary=evidence.get("shoulder_access",{})

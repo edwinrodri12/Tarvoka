@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.17"
+const FIGHTER_CANDIDATE_REVISION: String="3.18"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1286,7 +1286,7 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
                 label.begins_with("FighterV3_Nacela") or label.begins_with("FighterNacelle") or label.begins_with("FighterShoulder") or label.begins_with("FighterV1_Deriva") or
                 label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or label.begins_with("FighterNozzlePetals") or label.begins_with("FighterCanopySill") or
                 label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
-                label.begins_with("FighterV35_LowerAccess") or label=="FighterV3_FlapSkin" or
+                label.begins_with("FighterV35_LowerAccess") or label.begins_with("FighterWingAccess") or label.begins_with("FighterWingSeam") or label=="FighterV3_FlapSkin" or
                 label.begins_with("FighterHinge") or bool(part.get_meta("fighter_enamel_v314",false))):
             continue
         var mat:=part.material_override as StandardMaterial3D
@@ -1476,6 +1476,65 @@ static func _fighter_nozzle_petals(root: Node3D,side: int,sides: int) -> MeshIns
     (petals.material_override as StandardMaterial3D).metallic_specular=0.34
     return petals
 
+# Convex clipped service panels follow the same planar wing surface at every vertex.
+static func _fighter_chamfer_plan(plan: Array, scale_: float, cut: float) -> Array:
+    var center:=Vector2.ZERO
+    for vertex in plan:
+        center+=vertex as Vector2
+    center/=float(plan.size())
+    var scaled: Array=[]
+    for vertex in plan:
+        scaled.append(center.lerp(vertex as Vector2,scale_))
+    var result: Array=[]
+    for i in range(scaled.size()):
+        var corner: Vector2=scaled[i]
+        var previous: Vector2=scaled[(i+scaled.size()-1)%scaled.size()]
+        var following: Vector2=scaled[(i+1)%scaled.size()]
+        result.append(corner.lerp(previous,cut))
+        result.append(corner.lerp(following,cut))
+    return result
+
+static func _fighter_wing_hatch_layer(root: Node3D,label: String,side: float,
+        plan: Array,low: float,high: float,tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    var faces: Array=[]
+    var count: int=plan.size()
+    var lower: Array=[]
+    var upper: Array=[]
+    for depth in [low,high]:
+        for uv_ in plan:
+            var uv: Vector2=uv_
+            points.append(Vector3(side*uv.x,_fighter_wing_top(uv.x)+float(depth),uv.y))
+    for i in range(count):
+        lower.append(i)
+        upper.append(count+i)
+        var following: int=(i+1)%count
+        faces.append([i,following,count+following,count+i])
+    faces.append(lower)
+    faces.append(upper)
+    return _fighter_solid(root,label,points,faces,tint)
+
+# A dark fitted gasket, inset satin hatch and restrained spanwise seam replace
+# the simple rectangular wing patch. The hero latch is supported by the lid.
+static func _fighter_wing_service(root: Node3D,side: int,hero: bool) -> void:
+    var s: float=float(side)
+    var plan: Array=[Vector2(0.83,0.15),Vector2(1.09,0.29),Vector2(1.08,0.44),Vector2(0.79,0.35)]
+    var gasket:=_fighter_wing_hatch_layer(root,"FighterV35_WingAccess%s"%side,s,
+        _fighter_chamfer_plan(plan,1.0,0.16),-0.009,0.009,Color("#303d46"))
+    _fighter_pbr(gasket,0.24,0.78)
+    var lid:=_fighter_wing_hatch_layer(root,"FighterWingAccessLid%s"%side,s,
+        _fighter_chamfer_plan(plan,0.80,0.20),0.006,0.017,Color("#65717a"))
+    _fighter_pbr(lid,0.40,0.62)
+    var seam:=_fighter_wing_hatch_layer(root,"FighterWingSeam%s"%side,s,
+        [Vector2(0.52,0.64),Vector2(1.14,0.64),Vector2(1.14,0.657),Vector2(0.52,0.657)],
+        -0.002,0.0035,Color("#35434d"))
+    _fighter_pbr(seam,0.18,0.82)
+    if hero:
+        var latch:=_fighter_wing_hatch_layer(root,"FighterWingAccessLatch%s"%side,s,
+            [Vector2(0.919,0.292),Vector2(0.969,0.292),Vector2(0.969,0.308),Vector2(0.919,0.308)],
+            0.016,0.0225,Color("#939da5"))
+        _fighter_pbr(latch,0.56,0.46)
+
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var hero: bool=art_level>=13
     var root := Node3D.new()
@@ -1546,10 +1605,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             true,skin.darkened(0.16))
         _fighter_pbr(trim,0.30,0.59)
         if art_level>=8:
-            var panel_top:=_fighter_skin_panel(root,"FighterV35_WingAccess%s"%side,s,
-                [Vector2(0.83,0.15),Vector2(1.09,0.29),Vector2(1.08,0.44),Vector2(0.79,0.35)],
-                true,skin.darkened(0.11))
-            _fighter_pbr(panel_top,0.30,0.62)
+            _fighter_wing_service(root,side,hero)
         if hero:
             var panel_bottom:=_fighter_skin_panel(root,"FighterV35_LowerAccess%s"%side,s,
                 [Vector2(0.76,0.25),Vector2(1.19,0.34),Vector2(1.19,0.57),Vector2(0.73,0.48)],
@@ -1667,6 +1723,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_satin_art_revision","3.15")
     model.set_meta("fighter_mechanical_finish_revision","3.16")
     model.set_meta("fighter_dorsal_identity_revision","3.17")
+    model.set_meta("fighter_wing_service_revision","3.18")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1890,6 +1947,9 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterV1_Luz1",stage<4)
     _fighter_visible(rig,"FighterV35_WingEdge1",stage<4)
     _fighter_visible(rig,"FighterV35_WingAccess1",stage<4)
+    _fighter_visible(rig,"FighterWingAccessLid1",stage<4)
+    _fighter_visible(rig,"FighterWingAccessLatch1",stage<4)
+    _fighter_visible(rig,"FighterWingSeam1",stage<4)
     _fighter_visible(rig,"FighterV35_LowerAccess1",stage<4)
     _fighter_visible(rig,"FighterWreckWing",stage==4)
     _fighter_visible(rig,"FighterWreckDebris",stage==4)

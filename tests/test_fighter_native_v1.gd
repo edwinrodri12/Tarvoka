@@ -329,6 +329,7 @@ func _run() -> void:
             check(model.get_meta("fighter_satin_art_revision","")=="3.15","V3.15 satin art selected")
             check(model.get_meta("fighter_mechanical_finish_revision","")=="3.16","V3.16 mechanical finish selected")
             check(model.get_meta("fighter_dorsal_identity_revision","")=="3.17","V3.17 body livery selected")
+            check(model.get_meta("fighter_wing_service_revision","")=="3.18","V3.18 fitted wing service selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -473,6 +474,24 @@ func _run() -> void:
                 var lower_panel:=rig.get_node_or_null("FighterV35_LowerAccess%s"%side) as MeshInstance3D
                 check(edge_panel!=null and (upper_panel!=null)==(lod>=8) and (lower_panel!=null)==(lod==13),
                     "surface details follow actual LOD")
+                var service_lid:=rig.get_node_or_null("FighterWingAccessLid%s"%side) as MeshInstance3D
+                var service_latch:=rig.get_node_or_null("FighterWingAccessLatch%s"%side) as MeshInstance3D
+                var service_seam:=rig.get_node_or_null("FighterWingSeam%s"%side) as MeshInstance3D
+                check((service_lid!=null)==(lod>=8) and (service_seam!=null)==(lod>=8) and
+                    (service_latch!=null)==(lod==13),"actual wing service detail follows LOD")
+                for spec in [[upper_panel,28,-0.009,0.009],[service_lid,28,0.006,0.017],
+                        [service_latch,12,0.016,0.0225],[service_seam,12,-0.002,0.0035]]:
+                    var detail:=spec[0] as MeshInstance3D
+                    if detail==null:
+                        continue
+                    check(detail.mesh is ArrayMesh and detail.mesh.get_faces().size()==int(spec[1])*3,
+                        "closed chamfered service geometry "+str(detail.name))
+                    for vertex in detail.mesh.get_faces():
+                        var vx: float=absf(vertex.x)
+                        var offset: float=vertex.y-(0.80-(vx-0.28)*0.12/1.64)
+                        check(vx>=0.34 and vx<=1.84 and vertex.z>=-0.79+(vx-0.28)*1.34/1.64 and vertex.z<=0.78 and
+                            offset>=float(spec[2])-0.0001 and offset<=float(spec[3])+0.0001,
+                            "service piece fitted to physical wing "+str(detail.name))
                 var ventral:=rig.get_node_or_null("FaccionFighterVentral%s"%side) as MeshInstance3D
                 check((ventral!=null)==(lod>=8),"ventral enamel respects mobile LOD")
                 if ventral!=null:
@@ -700,7 +719,19 @@ func _run() -> void:
                     camera.size=3.95
                     camera.position=Vector3(0,5.77,0.35)
                     camera.look_at(Vector3(0,0.77,0.35),Vector3.FORWARD)
-                    await _render(vp,"a07-view-wing-panels")
+                    var service_view: Image=await _render(vp,"a07-view-wing-panels")
+                    var service_pieces: Array[MeshInstance3D]=[]
+                    for side in [-1,1]:
+                        for prefix in ["FighterWingAccessLid","FighterWingAccessLatch","FighterWingSeam"]:
+                            var piece:=rig.get_node_or_null("%s%s"%[prefix,side]) as MeshInstance3D
+                            if piece!=null:
+                                service_pieces.append(piece)
+                                piece.hide()
+                    var bare_service: Image=await _render(vp,"a07-view-wing-no-service")
+                    for piece in service_pieces:
+                        piece.show()
+                    check(service_pieces.size()==6 and _changed_pixels(service_view,bare_service)>20,
+                        "actual layered wing service visible in real render")
                     camera.size=2.1
                     camera.position=Vector3(0,5.8,0.35)
                     camera.look_at(Vector3(0,0.86,0.50),Vector3.FORWARD)
@@ -872,6 +903,9 @@ func _run() -> void:
                 check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
                 check(_visible(rig,"FighterV35_WingEdge1")== (stage<4) and
                     _visible(rig,"FighterV35_WingAccess1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FighterWingAccessLid1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FighterWingSeam1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FighterWingAccessLatch1")== (lod==13 and stage<4) and
                     _visible(rig,"FighterV35_LowerAccess1")== (lod==13 and stage<4),
                     "fracture removes attached right wing panels without floating geometry")
                 check(_visible(rig,"FighterV35_WingEdge-1"),"opposite wing finish remains")
@@ -960,6 +994,9 @@ func _run() -> void:
                             "repair restores engine access materials")
             check(_visible(rig,"FighterV35_WingEdge1") and
                 _visible(rig,"FighterV35_WingAccess1")== (lod>=8) and
+                _visible(rig,"FighterWingAccessLid1")== (lod>=8) and
+                _visible(rig,"FighterWingSeam1")== (lod>=8) and
+                _visible(rig,"FighterWingAccessLatch1")== (lod==13) and
                 _visible(rig,"FighterV35_LowerAccess1")== (lod==13),"repair restores all original panels")
             check(_visible(rig,"FaccionFighterVentral1")== (lod>=8),"repair restores ventral marking")
             check(smoke.transform.is_equal_approx(smoke_rest) and flame.transform.is_equal_approx(flame_rest),
@@ -986,7 +1023,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==71,"24 faction renders, 17 inspection views, 20 surface controls, 7 damage views and 3 actions")
+        check(captures==72,"24 faction renders, 17 inspection views, 21 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

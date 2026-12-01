@@ -3375,6 +3375,16 @@ jobs:
                       throw Error("Missing actual optical or exhaust finish: "+JSON.stringify(info));
                   }
                 }
+                if(major>3||(major===3&&minor>=18)){
+                  const body=info.bodywork||{};
+                  for(const side of [-1,1]){
+                    for(const [prefix,count,minArea] of [["FighterV35_WingAccess",28,0.04],["FighterWingAccessLid",28,0.025],["FighterWingAccessLatch",12,0.0006],["FighterWingSeam",12,0.009]]){
+                      const part=body[prefix+side];
+                      if(!part||part.triangles!==count||!(part.area>minArea))
+                        throw Error("Missing real fitted wing service: "+JSON.stringify(info));
+                    }
+                  }
+                }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
