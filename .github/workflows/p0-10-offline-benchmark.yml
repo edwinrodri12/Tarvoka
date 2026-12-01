@@ -19,6 +19,10 @@ on:
       - 'tests/test_p010_reachable_lookup.gd'
       - 'tests/test_p010_combat_copies.gd'
       - 'tests/test_p010_purchase_snapshot.gd'
+      - 'tests/test_p010_logistics_snapshots.gd'
+      - 'tests/test_p010_move_snapshots.gd'
+      - 'tests/fixtures/ReferenceLogisticsQuotes.gd'
+      - 'tests/fixtures/ReferenceMoveSnapshots.gd'
       - 'tests/fixtures/ReferenceCombatCopies.gd'
       - 'tests/fixtures/P010ReferenceVisibility.gd'
       - 'scripts/core/**'
@@ -128,6 +132,16 @@ jobs:
           timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_purchase_snapshot.gd 2>&1 | tee /tmp/p010/purchase-snapshot.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/purchase-snapshot.log; then exit 1; fi
           grep -F 'PASS purchase snapshot parity: 3552 exact comparisons, 888 legal purchases, 2664 detached denials' /tmp/p010/purchase-snapshot.log
+      - name: Enforce integrated logistics and movement snapshot contracts
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_logistics_snapshots.gd 2>&1 | tee /tmp/p010/logistics-snapshot.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/logistics-snapshot.log; then exit 1; fi
+          grep -F 'PASS logistics quote boundaries: 34960 base and 3200 truck comparisons' /tmp/p010/logistics-snapshot.log
+          grep -F 'PASS logistics resupply parity: 4224 exact snapshots, 1608 legal (1152 base, 456 truck), 2616 detached denials, 1224 authoritative services' /tmp/p010/logistics-snapshot.log
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_move_snapshots.gd 2>&1 | tee /tmp/p010/movement-snapshot.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/movement-snapshot.log; then exit 1; fi
+          grep -F 'PASS movement snapshot parity: 11520 exact comparisons, 2228 legal, 9292 detached denials' /tmp/p010/movement-snapshot.log
       - name: Paired A/B on the same runner, alternating execution order
         run: |
           set -euo pipefail
