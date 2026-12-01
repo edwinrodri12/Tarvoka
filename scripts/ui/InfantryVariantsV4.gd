@@ -254,6 +254,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_shoulders_v77(model,role,hero):
         return false
+    if not _refine_medic_dorsal_v82(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -1195,3 +1197,67 @@ static func _refine_v20_accessories(model: Node3D,role: String,hero: bool) -> bo
 
 static func has_model(model: Node3D, role: String) -> bool:
     return model!=null and supports(role) and str(model.get_meta(FLAG,""))==role
+
+# V82: seat the existing exact-color dorsal identifier on the real
+# rounded backpack, instead of retaining the detached flat plate.
+# Offset to the clear side of the medical case, not in front of its cross.
+# Twelve perimeter stations, two layers and two caps: 48 triangles,
+# unchanged node, pivot, material and tactical LOD.
+const MEDIC_DORSAL_V82 := "tarvoka_medic_dorsal_badge_v82"
+
+static func _refine_medic_dorsal_v82(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var pack: MeshInstance3D=_node(model,"V2_MochilaOrganica") as MeshInstance3D
+    var badge: MeshInstance3D=_node(model,"V2_FaccionMochilaDorsal") as MeshInstance3D
+    var medical_case: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if pack==null or badge==null or medical_case==null or pack.mesh==null or medical_case.mesh==null or not badge.mesh is ArrayMesh or badge.get_parent()!=pack.get_parent() or medical_case.get_parent()!=pack.get_parent():
+        return false
+    if badge.mesh.get_faces().size()!=144 or badge.material_override==null:
+        return false
+    var center:=Vector2(0.102,0.145)
+    var outline: Array[Vector2]=[
+        Vector2(-0.072,0.050),Vector2(0,0.050),Vector2(0.072,0.050),
+        Vector2(0.107,0.036),Vector2(0.116,0),Vector2(0.107,-0.036),
+        Vector2(0.072,-0.050),Vector2(0,-0.050),Vector2(-0.072,-0.050),
+        Vector2(-0.107,-0.036),Vector2(-0.116,0),Vector2(-0.107,0.036)]
+    var layers: Array[PackedVector3Array]=[]
+    var samples: Dictionary={}
+    var into_badge: Transform3D=badge.transform.affine_inverse()*pack.transform
+    var into_case: Transform3D=medical_case.transform.affine_inverse()*pack.transform
+    for layer in range(2):
+        var ring:=PackedVector3Array()
+        var shrink: float=1.0 if layer==0 else 0.94
+        var depth: float=0.015 if layer==0 else -0.006
+        for point in outline:
+            var xy: Vector2=center+point*shrink
+            var rear: float=Sculpt.kit_rear_surface(pack.mesh,xy.x,xy.y)
+            if not is_finite(rear):
+                return false
+            samples[xy]=rear
+            var surface_point:=Vector3(xy.x,xy.y,rear+depth)
+            if (into_case*surface_point).x<=medical_case.mesh.get_aabb().end.x+0.01:
+                return false
+            ring.append(into_badge*surface_point)
+        layers.append(ring)
+    var central_rear: float=Sculpt.kit_rear_surface(pack.mesh,center.x,center.y)
+    if not is_finite(central_rear):
+        return false
+    samples[center]=central_rear
+    var front_center: Vector3=into_badge*Vector3(center.x,center.y,central_rear+0.015)
+    var back_center: Vector3=into_badge*Vector3(center.x,center.y,central_rear-0.006)
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(outline.size()):
+        var j: int=(i+1)%outline.size()
+        for v in [layers[0][i],layers[1][i],layers[0][j],
+                layers[0][j],layers[1][i],layers[1][j],
+                front_center,layers[0][i],layers[0][j],
+                back_center,layers[1][j],layers[1][i]]:
+            tool.add_vertex(v)
+    tool.generate_normals()
+    badge.mesh=tool.commit()
+    badge.set_meta("tarvoka_v82_dorsal_samples",samples.size())
+    badge.set_meta(MEDIC_DORSAL_V82,true)
+    model.set_meta(MEDIC_DORSAL_V82,1)
+    return true

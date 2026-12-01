@@ -1820,6 +1820,53 @@ func _run() -> void:
                                 v76_inner=v76_inner or v76_delta< -0.001
                                 v76_outer=v76_outer or v76_delta>0.010
                             check(v76_fit and v76_inner and v76_outer,"V76 rail every vertex seated outside medical cross, latch and seam zones")
+                        var v82_expected: bool=premium and role=="infantry_medic"
+                        var v82_badge: MeshInstance3D=model.find_child("V2_FaccionMochilaDorsal",true,false) as MeshInstance3D
+                        check(int(model.get_meta(Specialist.MEDIC_DORSAL_V82,0))==(1 if v82_expected else 0),"V82 dorsal marker exclusive to detailed medic")
+                        check((v82_badge!=null and bool(v82_badge.get_meta(Specialist.MEDIC_DORSAL_V82,false)))==v82_expected,"V82 no marker revision on other roles or tactical LOD8")
+                        if v82_expected and v82_badge!=null:
+                            var v82_pack: MeshInstance3D=model.find_child("V2_MochilaOrganica",true,false) as MeshInstance3D
+                            var v82_case: MeshInstance3D=model.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
+                            var v82_mat: StandardMaterial3D=v82_badge.material_override as StandardMaterial3D
+                            check(v82_pack!=null and v82_case!=null and v82_badge.get_parent()==v82_pack.get_parent() and v82_badge.get_parent()==v82_case.get_parent() and closed_solid(v82_badge.mesh) and v82_badge.mesh.get_faces().size()==144 and int(v82_badge.get_meta("tarvoka_v82_dorsal_samples",0))==25,"V82 sealed 48-triangle original dorsal identifier")
+                            check(v82_badge.position.is_equal_approx(Vector3(0,0.145,0.509)) and v82_badge.scale.is_equal_approx(Vector3.ONE) and v82_mat!=null and v82_mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and v82_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V82 original pivot and exact opaque faction paint")
+                            if v82_pack!=null and v82_case!=null and v82_badge.mesh!=null:
+                                var v82_into_pack: Transform3D=v82_pack.transform.affine_inverse()*v82_badge.transform
+                                var v82_into_case: Transform3D=v82_case.transform.affine_inverse()*v82_badge.transform
+                                var v82_faces: PackedVector3Array=v82_badge.mesh.get_faces()
+                                var v82_cache: Dictionary={}
+                                var v82_front: int=0
+                                var v82_back: int=0
+                                var v82_fit: bool=true
+                                for i82 in range(0,v82_faces.size(),3):
+                                    var a82: Vector3=v82_into_pack*v82_faces[i82]
+                                    var b82: Vector3=v82_into_pack*v82_faces[i82+1]
+                                    var c82: Vector3=v82_into_pack*v82_faces[i82+2]
+                                    var v82_above: bool=true
+                                    var v82_below: bool=true
+                                    for v82_p in [a82,b82,c82]:
+                                        var v82_key:=Vector2(v82_p.x,v82_p.y)
+                                        if not v82_cache.has(v82_key):
+                                            v82_cache[v82_key]=Finish.kit_rear_surface(v82_pack.mesh,v82_key.x,v82_key.y)
+                                        var v82_d: float=v82_p.z-float(v82_cache[v82_key])
+                                        v82_fit=v82_fit and is_finite(v82_d) and absf(v82_d)<=0.0152
+                                        v82_above=v82_above and v82_d>0.014
+                                        v82_below=v82_below and v82_d< -0.005
+                                    if v82_above:
+                                        v82_front+=1
+                                    if v82_below:
+                                        v82_back+=1
+                                    for v82_q in [(a82+b82+c82)/3.0,(a82+b82)*0.5,(b82+c82)*0.5,(c82+a82)*0.5]:
+                                        var v82_probe: float=Finish.kit_rear_surface(v82_pack.mesh,v82_q.x,v82_q.y)
+                                        var v82_gap: float=v82_q.z-v82_probe
+                                        v82_fit=v82_fit and is_finite(v82_gap) and v82_gap>=-0.016 and v82_gap<=0.0152
+                                        if v82_above:
+                                            v82_fit=v82_fit and v82_gap>0.004
+                                        if v82_below:
+                                            v82_fit=v82_fit and v82_gap< -0.005
+                                    for v82_raw in [v82_faces[i82],v82_faces[i82+1],v82_faces[i82+2]]:
+                                        v82_fit=v82_fit and (v82_into_case*v82_raw).x>v82_case.mesh.get_aabb().end.x+0.01
+                                check(v82_front==12 and v82_back==12 and v82_fit,"V82 exposed cap clear, buried cap seated, all vertices clear of medical case")
                         var v77_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V77,0))==(4 if v77_expected else 0),"V77 scope only medic LOD13")
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V78,0))==(4 if v77_expected else 0),"V78 exact LOD13 medic scope")
