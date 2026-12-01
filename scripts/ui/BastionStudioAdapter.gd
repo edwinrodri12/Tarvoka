@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0,"medic_pack_closure":0,"medic_waist_bevel":0,"medic_strap_identifiers":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0,"medic_pack_closure":0,"medic_waist_bevel":0,"medic_strap_identifiers":0,"medic_front_plates":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -729,6 +729,20 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_strap_identifiers"]=strap_ids
         if strap_ids==2:
             result["medic_art_revision"]="V85"
+    if result["medic_art_revision"]=="V85" and int(model_root.get_meta("tarvoka_medic_front_plates_v86",0))==3:
+        var fitted_front: int=0
+        var front_specs: Array[Dictionary]=[
+            {"part":"V2_FaccionPechoArticulada","shell":"V2_CorazaPectoralHermetica","vertices":144},
+            {"part":"V4_InsigniaMedicaFaccion","shell":"V2_FaccionPechoArticulada","vertices":36},
+            {"part":"V44_MedicalBacking","shell":"V4_InsigniaMedicaFaccion","vertices":384}]
+        for spec in front_specs:
+            var front_part: MeshInstance3D=model_root.find_child(str(spec["part"]),true,false) as MeshInstance3D
+            var front_shell: MeshInstance3D=model_root.find_child(str(spec["shell"]),true,false) as MeshInstance3D
+            if front_part!=null and front_shell!=null and front_part.get_parent()==front_shell.get_parent() and front_part.is_visible_in_tree() and front_part.mesh is ArrayMesh and front_part.mesh.get_faces().size()==int(spec["vertices"]) and bool(front_part.get_meta("tarvoka_medic_front_plates_v86",false)) and str(front_part.get_meta("tarvoka_v86_front_surface",""))==str(front_shell.name):
+                fitted_front+=1
+        result["medic_front_plates"]=fitted_front
+        if fitted_front==3:
+            result["medic_art_revision"]="V86"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
