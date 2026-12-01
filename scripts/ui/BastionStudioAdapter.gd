@@ -348,7 +348,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ MÉDICO · V86 EN REVISIÓN"],
+        ["infantry_medic","MÉDICO · V87 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -738,6 +738,12 @@ func _medic_preview_report()->Dictionary:
         var front_shell: MeshInstance3D=model_root.find_child(str(spec["shell"]),true,false) as MeshInstance3D
         if front_part!=null and front_shell!=null and front_part.get_parent()==front_shell.get_parent() and front_part.is_visible_in_tree() and front_part.mesh is ArrayMesh and front_part.mesh.get_faces().size()==int(spec["vertices"]) and bool(front_part.get_meta("tarvoka_medic_front_plates_v86",false)) and str(front_part.get_meta("tarvoka_v86_front_surface",""))==str(front_shell.name):
             front_plates+=1
+    var service_rig: Node3D=model_root.find_child("V6_EquipoServicioRig",true,false) as Node3D
+    var service_gun: Node3D=model_root.find_child("ArmamentoRig",true,false) as Node3D
+    var service_left: Node3D=model_root.find_child("V2_PalmaGuante_-1",true,false) as Node3D
+    var service_right: Node3D=model_root.find_child("V2_PalmaGuante_1",true,false) as Node3D
+    var service_stance: bool=bool(model_root.get_meta("tarvoka_medic_service_stance_v87",false)) and service_rig!=null and service_gun!=null and service_left!=null and service_right!=null and service_rig.get_parent()==service_gun.get_parent() and service_left.get_parent()==service_gun
+    var service_lowered: bool=service_stance and service_rig.visible and service_right.get_parent()==service_rig and bool(model_root.get_meta("tarvoka_infantry_service_pose_v6",false)) and service_gun.basis.x.normalized().y< -0.63
     var revision: String="unverified"
     if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:
         revision="V74"
@@ -765,12 +771,14 @@ func _medic_preview_report()->Dictionary:
             revision="V85"
         if revision=="V85" and front_plates==3 and int(model_root.get_meta("tarvoka_medic_front_plates_v86",0))==3:
             revision="V86"
+        if revision=="V86" and service_stance:
+            revision="V87"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
-    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0 and strap_identifiers==0 and front_plates==0:
+    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0 and strap_identifiers==0 and front_plates==0 and not service_stance and not service_lowered:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"strap_identifiers":strap_identifiers,"front_plates":front_plates,"framing":_medic_framing_evidence(),
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"strap_identifiers":strap_identifiers,"front_plates":front_plates,"service_stance":service_stance,"service_lowered":service_lowered,"framing":_medic_framing_evidence(),
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 

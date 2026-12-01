@@ -2898,8 +2898,8 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'medic_preview_revision': 'V86',
-              'medic_art_source_commit': '51fcb5a1f7695b96a67b7f973d9d6ad7dbac94a9',
+              'medic_preview_revision': 'V87',
+              'medic_art_source_commit': '10dd79d9c8b893f2d7063ce1c0d5716a1726e07d',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -2938,7 +2938,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
-              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V86 en el mismo visor">Médico V86</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V87 en el mismo visor">Médico V87</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -3096,7 +3096,7 @@ jobs:
                 await page.waitForFunction(()=>window.__tarvokaMedicEntry?.role==='infantry_medic'&&window.__tarvokaMedicEntry?.framing?.viewport_width>0,null,{timeout:180000});
                 const medic=await page.evaluate(()=>window.__tarvokaMedicEntry);
                 const medicalLink=await page.locator('a[href="?unidad=medico"]').count();
-                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||medic.knee_caps!==2||medic.load_harness!==4||medic.case_protection!==4||medic.shoulder_plates!==4||medic.shoulder_rims!==4||medic.sleeve_clearance!==4||medic.tucked_sleeves!==2||medic.continuous_seams!==2||medic.dorsal_badge!==1||medic.pack_closure!==1||medic.waist_bevel!==2||medic.strap_identifiers!==2||medic.front_plates!==3||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
+                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||medic.knee_caps!==2||medic.load_harness!==4||medic.case_protection!==4||medic.shoulder_plates!==4||medic.shoulder_rims!==4||medic.sleeve_clearance!==4||medic.tucked_sleeves!==2||medic.continuous_seams!==2||medic.dorsal_badge!==1||medic.pack_closure!==1||medic.waist_bevel!==2||medic.strap_identifiers!==2||medic.front_plates!==3||medic.service_stance!==true||medic.service_lowered!==false||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
                   throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({name,medic,errors,medicalLink}));
                 const framing=medic.framing||{};
                 const ratios=[framing.width_ratio,framing.height_ratio,framing.center_x_ratio,framing.center_y_ratio];
