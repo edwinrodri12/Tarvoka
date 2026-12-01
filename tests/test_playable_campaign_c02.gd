@@ -8,6 +8,7 @@ const First = preload("res://scripts/core/CampaignMission.gd")
 const FirstStore = preload("res://scripts/core/CampaignStore.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
 
 const C01 := "user://tarvoka_campaign_c01_test_c02.json"
 const C02 := "user://tarvoka_campaign_c02_test_ui.json"
@@ -153,6 +154,31 @@ func _test() -> void:
     assert(FileAccess.get_file_as_string(SK) == sk_before)
     screen.queue_free()
     await process_frame
+    # Test the actual menu guard in a clean CI profile. Never overwrite an
+    # existing player's default checkpoints when this test is run manually.
+    for path in [FirstStore.DEFAULT_PATH,Store.DEFAULT_PATH,Access.C01_ARCHIVE]:
+        assert(not FileAccess.file_exists(path) and not FileAccess.file_exists(path+".bak"),"Use a fresh XDG_DATA_HOME for the menu test")
+    var menu := Menu.new()
+    root.add_child(menu)
+    await process_frame
+    menu._select_chapter(2)
+    assert(menu._play.disabled and menu._status.text.contains("BLOQUEADO"))
+    var requests: Array = []
+    menu.play_chapter_requested.connect(func(id: int): requests.append(id))
+    menu._launch_selected()
+    assert(requests.is_empty())
+    assert(Access.remember_c01(won))
+    menu._select_chapter(2)
+    assert(not menu._play.disabled and menu._rival_name.text == "CONTACTOS NEUTRALES")
+    menu._launch_selected()
+    assert(requests == [2] and not FileAccess.file_exists(Store.DEFAULT_PATH))
+    menu._select_chapter(3)
+    menu._launch_selected()
+    assert(menu._play.disabled and requests == [2])
+    menu.queue_free()
+    await process_frame
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(Access.C01_ARCHIVE))
     _cleanup()
+    print("PASS C02 selector: locked before C01, unlocked after completion, C03 remains unavailable")
     print("PASS C02 playable UI: gated briefing, real taps, confirm/cancel, 4-turn extraction, resume, recovery and isolated saves")
     quit(0)
