@@ -345,7 +345,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ CAMPAMENTO MÉDICO · Médico"],
+        ["infantry_medic","★ MÉDICO · V72 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -509,6 +509,84 @@ func _engineer_web_entry_report() -> void:
     evidence["engineer_art_revision"]="V19" if compact_arms and compact_hands else ("V18" if compact_hands else str(evidence["edition"]))
     JavaScriptBridge.eval("window.__tarvokaEngineerEntry="+JSON.stringify(evidence),true)
 
+func _medic_preview_report()->Dictionary:
+    if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return {}
+    var visible: int=0
+    var transparent: Array[String]=[]
+    var pieces: int=0
+    var curved: int=0
+    var parts: Array[String]=["V64_MedicalCaseSeam_-1","V64_MedicalCaseSeam_1","V64_MedicalRollBand_-1","V64_MedicalRollBand_1","V6_MedicalBandage","V65_MedicalPouchClosure","V66_MedicHipFlap","V66_MedicHipLatch","V67_MedicHelmetPlus_-1","V67_MedicHelmetPlus_1"]
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null:
+            continue
+        if str(part.name) in parts and part.mesh is ArrayMesh:
+            pieces+=1
+            if str(part.name).begins_with("V67_MedicHelmetPlus_") and part.mesh.get_faces().size()==1440 and int(part.get_meta("tarvoka_v68_samples",0))>90:
+                curved+=1
+        if not part.is_visible_in_tree():
+            continue
+        visible+=1
+        for surface in range(part.mesh.get_surface_count()):
+            var material: Material=part.get_active_material(surface)
+            if material is StandardMaterial3D:
+                var pbr: StandardMaterial3D=material as StandardMaterial3D
+                if pbr.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or pbr.albedo_color.a<0.999:
+                    transparent.append(str(part.name))
+    var guards: int=0
+    var hardware: int=0
+    for side in [-1,1]:
+        var guard: MeshInstance3D=model_root.find_child("V69_ArmorForearm_%d"%side,true,false) as MeshInstance3D
+        var arm: MeshInstance3D=model_root.find_child("V2_AntebrazoCerrado_%d"%side,true,false) as MeshInstance3D
+        if guard!=null and arm!=null and guard.get_parent()==arm and guard.mesh is ArrayMesh:
+            guards+=1
+        var latch: MeshInstance3D=model_root.find_child("V70_MedicCaseLatch_%d"%side,true,false) as MeshInstance3D
+        if latch!=null and latch.mesh is ArrayMesh and str(latch.get_meta("tarvoka_v42_surface",""))=="V4_KitMedicoVerde":
+            hardware+=1
+    var collar: MeshInstance3D=model_root.find_child("CuelloProtegido",true,false) as MeshInstance3D
+    var protected: bool=collar!=null and collar.mesh is ArrayMesh and bool(collar.get_meta("tarvoka_v70_collar",false)) and collar.mesh.get_aabb().size.x>=0.40
+    var lens: MeshInstance3D=model_root.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+    var panoramic: bool=false
+    if lens!=null and lens.mesh!=null:
+        var dimensions: Vector3=lens.mesh.get_aabb().size
+        panoramic=dimensions.y>0.0 and dimensions.x/dimensions.y>3.5
+    var isolated: bool=bool(model_root.get_meta(P06Models.MEDIC_STUDIO_PREVIEW,false))
+    var actual_lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
+    var actual_finish: bool=bool(model_root.get_meta("tarvoka_infantry_sculpt_finish_v2",false))
+    var valid: bool=pieces==10 and curved==2 and guards==2 and hardware==2 and protected and panoramic and isolated and actual_lod==13 and actual_finish
+    var frame: MeshInstance3D=model_root.find_child("V71_MedicOpticsFrame",true,false) as MeshInstance3D
+    var shell: MeshInstance3D=model_root.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+    var fitted: bool=frame!=null and lens!=null and shell!=null and frame.mesh is ArrayMesh and lens.mesh is ArrayMesh and frame.get_parent()==shell.get_parent() and lens.get_parent()==shell.get_parent() and bool(lens.get_meta("tarvoka_v71_conformal_optics",false))
+    var sculpted_armor: int=0
+    var chest: MeshInstance3D=model_root.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
+    if chest!=null and chest.mesh is ArrayMesh and chest.has_meta("tarvoka_v72_original_bounds") and chest.mesh.get_faces().size()==1080:
+        sculpted_armor+=1
+    for side in [-1,1]:
+        var shoulder: MeshInstance3D=model_root.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
+        if shoulder!=null and shoulder.mesh is ArrayMesh and bool(shoulder.get_meta("tarvoka_v72_shoulder",false)) and shoulder.mesh.get_aabb().size.x>=0.319:
+            sculpted_armor+=1
+    var revision: String="unverified"
+    if valid and fitted and sculpted_armor==3:
+        revision="V72"
+    elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
+        revision="V1"
+    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0:
+        revision="V2-LOD8"
+    return {"role":_role,"revision":revision,
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,
+        "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
+        "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
+
+func _medic_web_entry_report()->void:
+    if not OS.has_feature("web"):
+        return
+    await get_tree().process_frame
+    var report: Dictionary=_medic_preview_report()
+    # A stale V70 receipt must never survive selecting a different model,
+    # a building, the historical V1, or the tactical LOD8.
+    JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
+
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
     match value.strip_edges().to_lower():
@@ -522,6 +600,8 @@ func _studio_role_from_link_key(value:String) -> String:
             return "fighter"
         "g05", "ingeniero", "infantry_engineer":
             return "infantry_engineer"
+        "medico", "infantry_medic":
+            return "infantry_medic"
         _:
             return "apc"
 
@@ -1514,6 +1594,8 @@ func _studio_run_animation(action: String) -> void:
                     else:
                         P06Models.pose_model(_role,model_root,"idle",0.0)
                     status_label.text="Infantería · daños D%d · solo arte 3D" % selected_stage
+                    if _role=="infantry_medic":
+                        _medic_web_entry_report.call_deferred()
             elif _role=="attack_heli":
                 _heli_select_damage(selected_stage)
             else:
@@ -1801,6 +1883,8 @@ func _infantry_review_focus(closeup: bool) -> void:
 func _infantry_review_edition() -> String:
     if not infantry_review_v2:
         return "V1"
+    if _role=="infantry_medic" and is_instance_valid(model_root):
+        return str(_medic_preview_report().get("revision","unverified"))
     if _role=="infantry_engineer" and model_root!=null:
         if EngineerDorsalV12.is_visible(model_root):
             if EngineerOuterV17.has_model(model_root) and bool(
@@ -2055,7 +2139,7 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _infantry_tween.kill()
     var candidate: Node3D=null
     if latest:
-        candidate=P06Models.build(_role,_faction,true,lod)
+        candidate=P06Models.build_studio_infantry(_role,_faction,lod)
         if candidate==null or not bool(candidate.get_meta(
                 "tarvoka_infantry_sculpt_finish_v2",false)):
             if candidate!=null:
@@ -2083,6 +2167,9 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     infantry_review_lod=lod
     _update_camera()
     _update_details()
+    if _role=="infantry_medic":
+        _refresh_unified_studio_navigation()
+        _medic_web_entry_report.call_deferred()
     return true
 
 func _infantry_review_version(latest: bool) -> void:
@@ -2495,7 +2582,7 @@ func _refresh_unified_studio_navigation() -> void:
             "infantry_engineer": label="Ingeniero · Campamento defensivo"
             "infantry_sniper": label="Francotirador · Campamento reconocimiento"
             "infantry_logistic": label="Logístico a pie · Campamento suministros"
-            "infantry_medic": label="Médico · Campamento médico"
+            "infantry_medic": label="Médico · %s · Campamento médico"%_infantry_review_edition()
             "infantry_commando": label="Comando especial FS-24 · Infantería"
             "line": label="Infantería básica · Guardia"
             "tank": label="G09 · Tanque · V32 final"
@@ -5269,11 +5356,14 @@ func _display_role(role: String) -> void:
         if model_root!=null:
             preview.remove_child(model_root)
             model_root.queue_free()
-        model_root=P06Models.build(role,_faction,true,13)
+        model_root=P06Models.build_studio_infantry(role,_faction,13)
         if model_root==null or not InfantryV1.has_model(model_root) or not bool(model_root.get_meta("tarvoka_infantry_sculpt_finish_v2",false)):
             push_error("Infantry V2 organic native 3D finish missing in unified Studio")
             return
         preview.add_child(model_root)
+        if role=="infantry_medic":
+            var eye: Vector3=camera.global_position-model_root.global_position
+            _yaw=rad_to_deg(atan2(eye.x,eye.z))+140.0
         model_root.rotation_degrees.y=_yaw
         faction_picker.visible=true
         _update_camera()
@@ -5455,6 +5545,7 @@ func _display_role(role: String) -> void:
     _sync_p06_controls()
     _update_details()
     _refresh_unified_studio_navigation()
+    _medic_web_entry_report.call_deferred()
 
 func _switch_category(index: int) -> void:
     if index!=0:
@@ -5475,6 +5566,7 @@ func _switch_category(index: int) -> void:
         _display_role("tank")
     _sync_p06_controls()
     _refresh_unified_studio_navigation()
+    _medic_web_entry_report.call_deferred()
 
 func _on_faction(index: int) -> void:
     if _role=="fighter":
