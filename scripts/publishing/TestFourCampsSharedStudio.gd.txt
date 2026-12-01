@@ -573,7 +573,18 @@ func _run() -> void:
         if patrol_lods!=null and patrol_factions!=null:
             var initial_faction: int=patrol_factions.selected
             for progress in [0.37,1.0]:
+                var surface_camera: Transform3D=original_camera.global_transform
+                var surface_size: float=original_camera.size
                 studio.call("_patrol_studio_damage",4,progress)
+                studio.call("_patrol_viewport_resized")
+                _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size),"D4 resize callback keeps surface reference")
+                studio.set("_zoom",1.4)
+                studio.call("_update_camera")
+                _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size/1.4),"D4 zoom changes scale without following wreck")
+                studio.set("_zoom",1.0)
+                studio.call("_update_camera")
+                _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size),"D4 zoom reset restores adaptive frame")
+                _check(is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),progress),"D4 camera controls cannot change sink phase")
                 var sunk_hull: Node3D=patrol.get_node("CascoNaval") as Node3D
                 var sunk_transform: Transform3D=sunk_hull.transform
                 for target_lod in [0,1,2]:
@@ -582,6 +593,7 @@ func _run() -> void:
                     await _frames(3)
                     patrol=studio.get("model_root") as Node3D
                     _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==4 and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),progress),"Rebuild preserves exact sink phase")
+                    _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size),"D4 LOD rebuild retains adaptive surface frame")
                     if patrol!=null:
                         _check((patrol.get_node("CascoNaval") as Node3D).transform.is_equal_approx(sunk_transform),"LOD change cannot raise wreck")
                 patrol_factions.select((initial_faction+1)%patrol_factions.item_count)
@@ -589,6 +601,7 @@ func _run() -> void:
                 await _frames(3)
                 patrol=studio.get("model_root") as Node3D
                 _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==4 and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),progress),"Faction change preserves wreck phase")
+                _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size),"D4 faction rebuild retains adaptive surface frame")
                 if patrol!=null:
                     _check((patrol.get_node("CascoNaval") as Node3D).transform.is_equal_approx(sunk_transform),"Faction change cannot raise wreck")
             patrol_factions.select(initial_faction)
@@ -597,6 +610,7 @@ func _run() -> void:
             patrol=studio.get("model_root") as Node3D
         studio.call("_patrol_studio_damage",0)
         _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==0 and is_zero_approx(float(patrol.get_meta("patrol_sink_phase",-1.0))),"Explicit repair clears preserved sink")
+        _check_patrol_frame(studio,"repaired after D4")
     # Emit actual connected button signals with a deterministic tween clock.
     # No frame may elapse between starting the sink and changing the LOD.
     if patrol!=null and patrol_lods!=null and patrol_factions!=null:
