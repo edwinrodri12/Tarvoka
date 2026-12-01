@@ -90,6 +90,20 @@ func _changed_pixels(previous: Image, current: Image) -> int:
                 count+=1
     return count
 
+func _patch_luminance(image: Image, center: Vector2i) -> float:
+    if image==null:
+        return 0.0
+    var sum: float=0.0
+    var count: int=0
+    for y in range(center.y-3,center.y+4):
+        for x in range(center.x-3,center.x+4):
+            if x<0 or y<0 or x>=image.get_width() or y>=image.get_height():
+                continue
+            var p: Color=image.get_pixel(x,y)
+            sum+=p.r*0.2126+p.g*0.7152+p.b*0.0722
+            count+=1
+    return sum/maxf(1.0,float(count))
+
 func _warm_pixels(image: Image) -> int:
     if image==null:
         return 0
@@ -300,6 +314,8 @@ func _run() -> void:
             check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
             check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
             check(model.get_meta("fighter_microfinish_revision","")=="3.10","V3.10 microfinish selected")
+            check(model.get_meta("fighter_smoke_finish_revision","")=="3.11","V3.11 smoke finish selected")
+            check(model.get_meta("fighter_damage_finish_revision","")=="3.12","V3.12 damage finish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -397,6 +413,14 @@ func _run() -> void:
                         var axis_x: float=float(side)*lerpf(0.42,0.36,z_ratio)
                         var radial:=Vector2((center.x-axis_x)/inner_x,(center.y-0.60)/inner_y)
                         check(radial.length()>0.80,"intake collar does not cover aperture")
+                var outlet:=rig.get_node_or_null("FighterV1_Salida%s"%side) as MeshInstance3D
+                check(outlet!=null and outlet.mesh is ArrayMesh,"closed fitted dark exhaust termination")
+                if outlet!=null and outlet.mesh!=null:
+                    var outlet_mat:=outlet.material_override as StandardMaterial3D
+                    check(outlet_mat!=null and outlet_mat.albedo_color.is_equal_approx(Color("#202428")) and
+                        is_zero_approx(outlet_mat.metallic) and outlet_mat.roughness>0.9,"matte outlet interior")
+                    for vertex in outlet.mesh.get_faces():
+                        check(vertex.z>1.88 and vertex.z<1.925,"outlet behind solid airframe, recessed from rear lip")
                 var nozzle:=rig.get_node_or_null("FighterV1_Tobera%s"%side) as MeshInstance3D
                 check(nozzle!=null and nozzle.mesh is ArrayMesh,"closed annular engine geometry")
                 if nozzle!=null and nozzle.mesh!=null:
@@ -494,6 +518,24 @@ func _run() -> void:
                     camera.position=Vector3(1.8,1.68,5.35)
                     camera.look_at(Vector3(0,0.68,1.65),Vector3.UP)
                     await _render(vp,"a07-view-engine-finish")
+                    camera.size=1.25
+                    camera.position=Vector3(0,0.64,6.0)
+                    camera.look_at(Vector3(0,0.64,1.9),Vector3.UP)
+                    var dark_outlets: Image=await _render(vp,"a07-view-exhaust-recess")
+                    var outlets: Array[MeshInstance3D]=[]
+                    for side in [-1,1]:
+                        var outlet:=rig.get_node_or_null("FighterV1_Salida%s"%side) as MeshInstance3D
+                        if outlet!=null:
+                            outlets.append(outlet)
+                            outlet.hide()
+                    var exposed_hull: Image=await _render(vp,"a07-view-exhaust-no-termination")
+                    for outlet in outlets:
+                        outlet.show()
+                        var center:=Vector2i(camera.unproject_position(outlet.to_global(Vector3(0,0.64,1.91))))
+                        var delta: float=_patch_luminance(exposed_hull,center)-_patch_luminance(dark_outlets,center)
+                        print("A07 actual exhaust recess luminance delta: ",delta)
+                        check(delta>0.035,"each outlet visibly darkens solid hull behind rim")
+                    check(outlets.size()==2,"both recessed outlets inspected")
                     camera.size=old_frame
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
@@ -506,10 +548,28 @@ func _run() -> void:
             var flame:=rig.get_node("FighterDamageFlame") as MeshInstance3D
             check(smoke.mesh is ArrayMesh and flame.mesh is ArrayMesh,
                 "closed sculpted smoke and flame, no sphere placeholders")
+            check(int(smoke.mesh.get_faces().size()/3.0)==76,"rounded smoke reuses compact 76-triangle volume")
             var smoke_rest: Transform3D=smoke.transform
+            check(smoke_rest.origin.y-smoke.scale.z*0.5<0.81,"first puff anchored to wing-root scorch")
             var flame_rest: Transform3D=flame.transform
+            var flame_bounds: AABB=flame.mesh.get_aabb()
+            check(flame_bounds.end.x>0.35 and flame_bounds.position.x< -0.35,"curved asymmetric flame spans visible volume")
+            for name_ in ["FighterDamageScar","FighterDamageScorch"]:
+                var mark:=rig.get_node_or_null(name_) as MeshInstance3D
+                check(mark!=null and mark.mesh is ArrayMesh,"closed conformal damage mark")
+                if mark!=null and mark.mesh!=null:
+                    check(int(mark.mesh.get_faces().size()/3.0)==12,"bounded damage mark geometry")
+                    for vertex in mark.mesh.get_faces():
+                        var top: float=0.80-(vertex.x-0.28)*0.12/1.64
+                        check(absf(vertex.y-top)<0.011 and vertex.z<0.78,"mark stays on intact wing skin")
             var lobe:=rig.get_node_or_null("FighterSmokeLobe") as MeshInstance3D
             var tongue:=rig.get_node_or_null("FighterFlameTongue") as MeshInstance3D
+            var crown:=rig.get_node_or_null("FighterSmokeCrown") as MeshInstance3D
+            check((crown!=null)==(lod==13),"third plume puff reserved for inspection LOD")
+            var crown_rest: Transform3D=crown.transform if crown!=null else Transform3D.IDENTITY
+            if crown!=null:
+                check(crown.mesh==smoke.mesh and crown.material_override!=smoke.material_override,
+                    "third puff shares geometry, not mutable material")
             check((lobe!=null)==(lod>=8) and (tongue!=null)==(lod>=8),"layered effects only on detailed LODs")
             var lobe_rest: Transform3D=lobe.transform if lobe!=null else Transform3D.IDENTITY
             var tongue_rest: Transform3D=tongue.transform if tongue!=null else Transform3D.IDENTITY
@@ -524,10 +584,12 @@ func _run() -> void:
             var previous_damage: Image=null
             for stage in range(5):
                 check(Models.set_fighter_damage(model,stage) and Models.fighter_damage_stage(model)==stage,"state D%d"%stage)
-                check(_visible(rig,"FighterDamageScar")== (stage>=1),"scar D%d"%stage)
+                check(_visible(rig,"FighterDamageScar")== (stage>=1 and stage<4),"scar follows intact wing D%d"%stage)
+                check(_visible(rig,"FighterDamageScorch")== (stage>=2 and stage<4),"scorch follows intact wing D%d"%stage)
                 check(_visible(rig,"FighterDamageSmoke")== (stage>=2),"smoke D%d"%stage)
                 check(_visible(rig,"FighterDamageFlame")== (stage>=3),"fire D%d"%stage)
                 check(_visible(rig,"FighterSmokeLobe")== (lod>=8 and stage>=2),"second smoke lobe D%d"%stage)
+                check(_visible(rig,"FighterSmokeCrown")== (lod==13 and stage>=2),"third smoke puff D%d"%stage)
                 check(_visible(rig,"FighterFlameTongue")== (lod>=8 and stage>=3),"second flame tongue D%d"%stage)
                 check(_visible(rig,"FighterWreckDebris")== (stage==4),"wreck fragment D%d"%stage)
                 check(_visible(rig,"FighterV1_Ala1")== (stage<4),"intact wing D%d"%stage)
@@ -547,6 +609,11 @@ func _run() -> void:
                     check(not moved.is_equal_approx(smoke_rest),"smoke moves")
                     Models.animate_fighter_damage(model,0.3)
                     check(smoke.transform.is_equal_approx(moved),"no ambient animation drift")
+                if crown!=null and stage>=2:
+                    var crown_moved: Transform3D=crown.transform
+                    check(not crown_moved.is_equal_approx(crown_rest),"crown moves independently")
+                    Models.animate_fighter_damage(model,0.3)
+                    check(crown.transform.is_equal_approx(crown_moved),"crown animation has no drift")
                 if lobe!=null and tongue!=null and stage>=3:
                     var lobe_moved: Transform3D=lobe.transform
                     var tongue_moved: Transform3D=tongue.transform
@@ -573,6 +640,21 @@ func _run() -> void:
                         var warm_delta: int=_warm_pixels(current_damage)-_warm_pixels(previous_damage)
                         print("A07 D3 added warm flame pixels: %d"%warm_delta)
                         check(warm_delta>12,"D3 flame actually appears in rendered frame")
+                    if stage==1:
+                        var scar_node:=rig.get_node("FighterDamageScar") as MeshInstance3D
+                        scar_node.hide()
+                        var no_scar: Image=await _render(vp,"a07-damage-d1-no-scar")
+                        scar_node.show()
+                        var scar_pixels: int=_changed_pixels(current_damage,no_scar)
+                        print("A07 D1 actual conformal scar pixels: ",scar_pixels)
+                        check(scar_pixels>20,"actual D1 scar visible at standard review distance")
+                    if stage==2 and crown!=null:
+                        crown.hide()
+                        var without_crown: Image=await _render(vp,"a07-damage-d2-no-crown")
+                        crown.show()
+                        var crown_pixels: int=_changed_pixels(current_damage,without_crown)
+                        print("A07 visible crown sampled pixels: ",crown_pixels)
+                        check(crown_pixels>20,"third puff contributes actual native pixels")
                     previous_damage=current_damage
             check(Models.pose_model("fighter",model,"destroy",0.3) and rig.position.y<0.0,"crash pose")
             if debris!=null:
@@ -595,6 +677,8 @@ func _run() -> void:
                 "repair restores effect transforms")
             if lobe!=null and tongue!=null:
                 check(lobe.transform.is_equal_approx(lobe_rest) and tongue.transform.is_equal_approx(tongue_rest) and not lobe.visible and not tongue.visible,"repair restores and hides layered effects")
+            if crown!=null:
+                check(crown.transform.is_equal_approx(crown_rest) and not crown.visible,"repair restores and hides plume crown")
             if debris!=null:
                 check(debris.transform.is_equal_approx(debris_rest) and not debris.visible,"repair restores and hides debris")
             check(model.transform.is_equal_approx(base_transform),"damage never modifies tactical root")
@@ -613,7 +697,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==47,"24 faction renders, 10 inspection views, 5 surface controls, 5 damage views and 3 actions")
+        check(captures==51,"24 faction renders, 11 inspection views, 6 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
