@@ -281,6 +281,15 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
             continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
+        # The origin is not a legal move endpoint. No reverse route
+        # can contribute a scored candidate without a reachable destination.
+        var has_endpoint := false
+        for destination in reachable:
+            if destination != unit["pos"] and (not Visibility.enabled(state) or visible.has(destination)):
+                has_endpoint = true
+                break
+        if not has_endpoint:
+            continue
         var route: Dictionary = _approach_costs(knowledge["terrain"], targets, blocked, unit, Weather.from_state(knowledge))
         var from_route := int(route.get(unit["pos"], 999999))
         var from_direct := _closest_enemy_distance(unit["pos"], targets)
@@ -526,6 +535,15 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         if already_holding:
             continue
         var reachable: Dictionary = _reachable_for(knowledge, unit)
+        # The origin is not a legal move endpoint. No reverse route
+        # can contribute a scored candidate without a reachable destination.
+        var has_endpoint := false
+        for destination in reachable:
+            if destination != unit["pos"] and (not Visibility.enabled(state) or visible.has(destination)):
+                has_endpoint = true
+                break
+        if not has_endpoint:
+            continue
         for site in knowledge["economy"]["sites"]:
             if int(site.get("owner",-1)) == faction:
                 continue
@@ -960,6 +978,15 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
             continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
+        # The origin is not a legal move endpoint. No reverse route
+        # can contribute a scored candidate without a reachable destination.
+        var has_endpoint := false
+        for destination in reachable:
+            if destination != unit["pos"] and (not Visibility.enabled(state) or visible.has(destination)):
+                has_endpoint = true
+                break
+        if not has_endpoint:
+            continue
         for relay in knowledge["control"]["nodes"]:
             if int(relay["owner"]) == faction:
                 continue
