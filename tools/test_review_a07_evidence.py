@@ -111,6 +111,23 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(result['native_logs_report_pass'])
             self.assertFalse(result['canopy_fit']['pass'])
 
+    def test_canopy_weak_visible_control(self):
+        entries = self.entries.copy()
+        for i, name in enumerate(sorted(frames(23) - frames(20))):
+            entries[name] = make_png((960, 680), (255, 30 + i * 30, 200))
+        name = 'a07-optical-no-FighterCanopyFairing.png'
+        with Image.open(io.BytesIO(entries['a07-view-optical-coating.png'])) as base:
+            image = base.copy()
+        ImageDraw.Draw(image).rectangle((0, 0, 3, 3), fill=(255, 255, 255))
+        buf = io.BytesIO()
+        image.save(buf, format='PNG')
+        entries[name] = buf.getvalue()
+        self.write(entries)
+        result = audit(self.archive, 23)
+        self.assertFalse(result['image_audit_pass'])
+        self.assertEqual(result['weak_visual_controls'], [name])
+        self.assertEqual(result['controls'][name]['native_sampled_pixels'], 4)
+
     def test_missing_or_duplicate(self):
         for mutation in ('missing', 'duplicate'):
             with self.subTest(mutation=mutation):
