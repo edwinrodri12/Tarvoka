@@ -139,7 +139,7 @@ def check_webgl_frame(frame, width, height):
     need(type(vw) is int and type(vh) is int and 0 < vw <= width and 0 < vh <= height,
          'invalid WebGL framing viewport')
     values = [frame.get(k) for k in ('width_ratio', 'height_ratio', 'center_x_ratio', 'center_y_ratio')]
-    need(all(type(v) in (int, float) and math.isfinite(v) for v in values), 'nonfinite WebGL framing')
+    need(all(type(v) is int or (type(v) is float and math.isfinite(v)) for v in values), 'nonfinite WebGL framing')
     w, h, x, y = values
     zoom = frame.get('zoom')
     need(type(zoom) in (int, float) and zoom == 1 and frame.get('underwater') is False,
