@@ -10,6 +10,9 @@ const Move = preload("res://scripts/core/MoveActions.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
 const VERSION := 1
 const CHAPTER := "C03"
 const TURN_LIMIT := 12
@@ -184,6 +187,62 @@ static func narrative_flags(state: Dictionary) -> Array:
     if state["archive_recovered"]:
         flags.append("c03_archivo_salvado")
     return flags
+
+# A single mission-owned preview matches the exact movement parameters and
+# physical rubble used by move(). UI does not invent paths or action rules.
+static func reachable(state: Dictionary, id: String) -> Dictionary:
+    if not valid(state) or state["status"] != "active":
+        return {}
+    var index: int = _find(state,id)
+    if index < 0:
+        return {}
+    var units: Array = state["field"]["units"]
+    var unit: Dictionary = units[index]
+    if not Turns.can_move(unit,0):
+        return {}
+    var transit: Array[Vector2i] = []
+    for other in units:
+        if other["id"] != id and int(other["hp"]) > 0:
+            transit.append(other["pos"])
+    var blocked: Array[Vector2i] = []
+    var route: Dictionary = Rules.reachable(unit["pos"],Logistics.movement_budget(unit),
+        _routing_terrain(),blocked,Domains.domain(unit),Logistics.road_fast(unit),
+        transit,"clear",Weather.traction(unit))
+    route.erase(unit["pos"])
+    return route
+
+# At most one site operation is available for a selected unit. It is
+# deliberately a preview of the same authoritative commands, not a second
+# independent eligibility implementation.
+static func site_action(state: Dictionary, id: String) -> String:
+    if not valid(state) or state["status"] != "active":
+        return ""
+    var index: int = _find(state,id)
+    if index < 0:
+        return ""
+    var unit: Dictionary = state["field"]["units"][index]
+    if not Turns.can_act(unit,0):
+        return ""
+    match unit["pos"]:
+        SUBSTATION:
+            return "substation" if repair_site(state,id,"substation")["valid"] else ""
+        HOSPITAL:
+            return "hospital" if repair_site(state,id,"hospital")["valid"] else ""
+        ARCHIVE:
+            return "archive" if recover_archive(state,id)["valid"] else ""
+        EVACUATION:
+            return "evacuation" if verify_evacuation(state,id)["valid"] else ""
+    return ""
+
+static func perform_site_action(state: Dictionary, id: String, action: String) -> Dictionary:
+    match action:
+        "substation","hospital":
+            return repair_site(state,id,action)
+        "archive":
+            return recover_archive(state,id)
+        "evacuation":
+            return verify_evacuation(state,id)
+    return _denied(state)
 
 static func observed(state: Dictionary) -> Dictionary:
     if not valid(state):
