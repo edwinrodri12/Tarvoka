@@ -999,7 +999,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.12"
+const FIGHTER_CANDIDATE_REVISION: String="3.13"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1371,22 +1371,20 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         # Match the same muted official livery as the dorsal markings.
         tail_badge.set_meta(TANK_PAINT_META,"dark")
         _fighter_pbr(tail_badge,0.12,0.53)
-        # Physical sealed enamel panel follows the exact planar upper skin.
-        var panel: Array = []
-        for offset in [-0.008,0.008]:
-            for p in [Vector2(1.24,0.52),Vector2(1.55,0.52),
-                    Vector2(1.55,0.70),Vector2(1.24,0.70)]:
-                panel.append(Vector3(s*p.x,_fighter_wing_top(p.x)+float(offset),p.y))
-        _fighter_solid(root,"FaccionFighterFranja%s"%side,panel,
-            [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],
-            faction_paint_color(faction))
+        # Swept enamel follows the wing silhouette, rather than a tiny square.
+        # It clears the leading trim, access panels and moving flap.
+        var livery_plan: Array=[Vector2(1.22,0.34),Vector2(1.64,0.57),
+            Vector2(1.61,0.73),Vector2(1.22,0.65)]
+        var dorsal_mark:=_fighter_skin_panel(root,"FaccionFighterFranja%s"%side,s,
+            livery_plan,true,faction_paint_color(faction))
+        dorsal_mark.set_meta(TANK_PAINT_META,"dark")
+        _fighter_pbr(dorsal_mark,0.12,0.64)
         # Matching ventral enamel is part of the closed wing skin, not a floating decal.
         # Retain the low-cost fleet silhouette; detailed tactical and review LODs
         # expose faction identity even when the aircraft banks or is seen below.
         if art_level>=8:
             var ventral:=_fighter_skin_panel(root,"FaccionFighterVentral%s"%side,s,
-                [Vector2(1.24,0.52),Vector2(1.55,0.52),Vector2(1.55,0.70),Vector2(1.24,0.70)],
-                false,faction_paint_color(faction))
+                livery_plan,false,faction_paint_color(faction))
             ventral.set_meta(TANK_PAINT_META,"dark")
             _fighter_pbr(ventral,0.12,0.64)
         # Twin closed side volumes merge into the central fuselage; low
@@ -1435,6 +1433,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_microfinish_revision","3.10")
     model.set_meta("fighter_smoke_finish_revision","3.11")
     model.set_meta("fighter_damage_finish_revision","3.12")
+    model.set_meta("fighter_livery_finish_revision","3.13")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1501,7 +1500,7 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     var fx_sides: int=12 if hero else (10 if art_level>=8 else 8)
     # Closed conformal damage marks belong to the intact right wing.
     var scar:=_fighter_skin_panel(root,"FighterDamageScar",1.0,
-        [Vector2(0.55,0.12),Vector2(0.62,0.15),Vector2(0.88,0.44),Vector2(0.77,0.40)],
+        [Vector2(0.57,0.02),Vector2(0.77,0.08),Vector2(0.77,0.34),Vector2(0.56,0.23)],
         true,Color("#25292d"))
     _fighter_pbr(scar,0.05,0.91)
     scar.visible=false

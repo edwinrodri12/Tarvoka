@@ -316,6 +316,7 @@ func _run() -> void:
             check(model.get_meta("fighter_microfinish_revision","")=="3.10","V3.10 microfinish selected")
             check(model.get_meta("fighter_smoke_finish_revision","")=="3.11","V3.11 smoke finish selected")
             check(model.get_meta("fighter_damage_finish_revision","")=="3.12","V3.12 damage finish selected")
+            check(model.get_meta("fighter_livery_finish_revision","")=="3.13","V3.13 readable livery selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -388,7 +389,20 @@ func _run() -> void:
                 if ventral!=null:
                     check(ventral.mesh is ArrayMesh and int(ventral.mesh.get_faces().size()/3.0)==12,
                         "low-cost closed ventral enamel")
-                for panel in [edge_panel,upper_panel,lower_panel,ventral]:
+                var dorsal_mark:=rig.get_node_or_null("FaccionFighterFranja%s"%side) as MeshInstance3D
+                check(dorsal_mark!=null,"dorsal livery on all LODs")
+                for marking in [dorsal_mark,ventral]:
+                    if marking==null:
+                        continue
+                    var vertices: PackedVector3Array=marking.mesh.get_faces()
+                    var projected_area: float=0.0
+                    for k in range(0,vertices.size(),3):
+                        var ab: Vector3=vertices[k+1]-vertices[k]
+                        var ac: Vector3=vertices[k+2]-vertices[k]
+                        projected_area+=absf(ab.x*ac.z-ab.z*ac.x)*0.25
+                    check(vertices.size()==36 and projected_area>0.085,
+                        "swept enamel coverage increased without extra triangles")
+                for panel in [edge_panel,upper_panel,lower_panel,ventral,dorsal_mark]:
                     if panel==null:
                         continue
                     for point in panel.mesh.get_faces():
@@ -464,6 +478,18 @@ func _run() -> void:
                         camera.position=views[key]
                         camera.look_at(Vector3(0,0.48,0),Vector3.FORWARD if key=="top" else (Vector3.BACK if key=="underside" else Vector3.UP))
                         var inspection: Image=await _render(vp,"a07-view-"+str(key))
+                        if key=="top":
+                            for side in [-1,1]:
+                                var marking:=rig.get_node_or_null("FaccionFighterFranja%s"%side) as MeshInstance3D
+                                if marking==null:
+                                    check(false,"missing dorsal livery control")
+                                    continue
+                                marking.hide()
+                                var without: Image=await _render(vp,"a07-top-without-%s"%side)
+                                marking.show()
+                                var changed: int=_changed_pixels(inspection,without)
+                                print("A07 dorsal livery %s visible sampled pixels: %d"%[side,changed])
+                                check(changed>60,"enlarged dorsal livery visible in real render")
                         if key=="underside":
                             # Prove the visible paint itself changes native pixels, not just
                             # that two nodes exist. Hide one at a time at the identical pose.
@@ -647,7 +673,7 @@ func _run() -> void:
                         scar_node.show()
                         var scar_pixels: int=_changed_pixels(current_damage,no_scar)
                         print("A07 D1 actual conformal scar pixels: ",scar_pixels)
-                        check(scar_pixels>20,"actual D1 scar visible at standard review distance")
+                        check(scar_pixels>50,"D1 scar exceeds previous 37 sampled pixels at standard review distance")
                     if stage==2 and crown!=null:
                         crown.hide()
                         var without_crown: Image=await _render(vp,"a07-damage-d2-no-crown")
@@ -697,7 +723,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==51,"24 faction renders, 11 inspection views, 6 surface controls, 7 damage views and 3 actions")
+        check(captures==53,"24 faction renders, 11 inspection views, 8 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
