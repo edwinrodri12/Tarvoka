@@ -248,6 +248,12 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_case_v70(model,role,hero):
         return false
+    if not _refine_medic_harness_v75(model,role,hero):
+        return false
+    if not _refine_medic_case_v76(model,role,hero):
+        return false
+    if not _refine_medic_shoulders_v77(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -904,6 +910,186 @@ static func _refine_medic_case_v70(model: Node3D,role: String,hero: bool)->bool:
         if not _fit_medical_mark_v42(latch,bag,Vector2(float(side)*0.105,0.184),Vector2(0.035,0.020),true):
             return false
     model.set_meta(MEDIC_CASE_V70,2)
+    return true
+
+# V75: a two-point load-bearing harness conforms to the real V72 chest.
+# Reuse the original left strap and preserve medical and faction markings.
+const MEDIC_HARNESS_V75 := "tarvoka_medic_harness_v75"
+
+static func _refine_medic_harness_v75(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var chest: MeshInstance3D=_node(model,"V2_CorazaPectoralHermetica") as MeshInstance3D
+    var left: MeshInstance3D=_node(model,"V9_MedicalHarness") as MeshInstance3D
+    if chest==null or chest.mesh==null or left==null or left.get_parent()!=chest.get_parent():
+        return false
+    var upper: Node3D=chest.get_parent() as Node3D
+    var fabric: StandardMaterial3D=_mat(Color("#344942"),0.0,0.92)
+    var metal: StandardMaterial3D=_mat(Color("#7d9189"),0.18,0.61)
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(0.022,-0.16,0.006),Vector3(0.037,-0.13,0.012),
+        Vector3(0.040,-0.04,0.013),Vector3(0.039,0.085,0.013),
+        Vector3(0.028,0.16,0.006)],12,PackedFloat32Array(),0.54)
+    var points: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    for side in [-1,1]:
+        var strap: MeshInstance3D=left
+        if side>0:
+            strap=MeshInstance3D.new()
+            strap.name="V75_MedicHarnessRight"
+            upper.add_child(strap)
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var samples: Dictionary={}
+        for point in points:
+            var xy:=Vector2(point.x+float(side)*(0.215+0.10*point.y),point.y+0.005)
+            if not samples.has(xy):
+                samples[xy]=Sculpt.boot_front_surface_v32(chest.mesh,xy.x,xy.y)
+            var surface: float=samples[xy]
+            if not is_finite(surface):
+                return false
+            tool.add_vertex(chest.transform*Vector3(xy.x,xy.y,surface+point.z-0.006))
+        tool.generate_normals()
+        strap.mesh=tool.commit()
+        strap.transform=Transform3D.IDENTITY
+        strap.material_override=fabric
+        strap.set_meta("tarvoka_v75_surface",str(chest.name))
+        strap.set_meta("tarvoka_v75_samples",samples.size())
+        # Buckles are on the actual raised textile, not on the old flat vest.
+        var center: Vector3=chest.transform*Vector3(float(side)*0.223,0.085,0)
+        var buckle: MeshInstance3D=_box(upper,"V75_MedicHarnessBuckle_%d"%side,
+            Vector3.ZERO,Vector3(0.048,0.042,0.008),metal)
+        if not _fit_medical_mark_v42(buckle,strap,Vector2(center.x,center.y),Vector2(0.024,0.021),false):
+            return false
+    model.set_meta(MEDIC_HARNESS_V75,4)
+    return true
+
+# V76: protected medical case. Keep the closed V40 shell, white cross,
+# all V17/V64/V70 contact positions and the original case mount.
+const MEDIC_CASE_V76 := "tarvoka_medic_case_protection_v76"
+
+static func _refine_medic_case_v76(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var bag: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if bag==null or bag.mesh==null:
+        return false
+    var rail_mat: StandardMaterial3D=_mat(Color("#7b8d84"),0.15,0.62)
+    var seam_mat: StandardMaterial3D=_mat(Color("#273d36"),0.02,0.84)
+    # Two low-profile molded impact rails outside the emblem and latches.
+    # Sample the actual V40 curved rear rather than a flat offset plate.
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(0.105,-0.012,0.007),Vector3(0.135,-0.008,0.016),
+        Vector3(0.135,0.008,0.016),Vector3(0.105,0.012,0.007)],
+        16,PackedFloat32Array(),0.50)
+    var points: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    for side in [-1,1]:
+        var seam: MeshInstance3D=_node(model,"V64_MedicalCaseSeam_%d"%side) as MeshInstance3D
+        if seam==null or seam.get_parent()!=bag:
+            return false
+        seam.material_override=seam_mat
+        seam.set_meta("tarvoka_v76_contrast_seam",true)
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var samples: Dictionary={}
+        for point in points:
+            var xy:=Vector2(point.x,point.y+float(side)*0.232)
+            if not samples.has(xy):
+                samples[xy]=Sculpt.kit_rear_surface(bag.mesh,xy.x,xy.y)
+            var rear: float=samples[xy]
+            if not is_finite(rear):
+                return false
+            tool.add_vertex(Vector3(xy.x,xy.y,rear+point.z+0.005))
+        tool.generate_normals()
+        var rail:=MeshInstance3D.new()
+        rail.name="V76_MedicCaseRail_%d"%side
+        rail.mesh=tool.commit()
+        rail.material_override=rail_mat
+        rail.set_meta("tarvoka_v76_samples",samples.size())
+        bag.add_child(rail)
+    model.set_meta(MEDIC_CASE_V76,4)
+    return true
+
+# V77: separate the soft-looking shoulder crown from rigid impact armor.
+# Existing V72 shell, exact lateral faction badge and animated arm pivot stay.
+const MEDIC_SHOULDERS_V77 := "tarvoka_medic_shoulders_v77"
+
+# V78 uses identical 192 triangles per plate, but a regular projected
+# outline and buried back avoid the V77 coarse faces clipping the shoulder.
+const MEDIC_SHOULDERS_V78 := "tarvoka_medic_shoulders_v78"
+
+static func _medic_shoulder_point_v78(shell: MeshInstance3D,face: int,xy: Vector2,depth: float,samples: Dictionary)->Vector3:
+    if not samples.has(xy):
+        samples[xy]=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
+    var surface: float=samples[xy]
+    if not is_finite(surface):
+        return Vector3.INF
+    return Vector3(xy.x,xy.y,surface+float(face)*depth)
+
+static func _medic_shoulder_tri_v78(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,face: int)->void:
+    tool.add_vertex(a)
+    tool.add_vertex(b if face>0 else c)
+    tool.add_vertex(c if face>0 else b)
+
+static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var ceramic: StandardMaterial3D=_mat(Color("#52666a"),0.16,0.56)
+    var outline: Array[Vector2]=[
+        Vector2(0,1),Vector2(0.54,1),Vector2(0.84,0.84),Vector2(1,0.52),
+        Vector2(1,0),Vector2(1,-0.52),Vector2(0.84,-0.84),Vector2(0.54,-1),
+        Vector2(0,-1),Vector2(-0.54,-1),Vector2(-0.84,-0.84),Vector2(-1,-0.52),
+        Vector2(-1,0),Vector2(-1,0.52),Vector2(-0.84,0.84),Vector2(-0.54,1)]
+    var center:=Vector2(0,-0.015)
+    for side in [-1,1]:
+        var shell: MeshInstance3D=_node(model,"Hombrera_%d"%side) as MeshInstance3D
+        if shell==null or shell.mesh==null:
+            return false
+        for face in [-1,1]:
+            var samples: Dictionary={}
+            var top: Array[PackedVector3Array]=[]
+            var bottom: Array[PackedVector3Array]=[]
+            var top_center: Vector3=_medic_shoulder_point_v78(shell,face,center,0.021,samples)
+            var bottom_center: Vector3=_medic_shoulder_point_v78(shell,face,center,-0.006,samples)
+            if not top_center.is_finite() or not bottom_center.is_finite():
+                return false
+            for row in range(3):
+                var radius: float=[0.34,0.68,1.0][row]
+                var depth: float=0.010 if row==2 else 0.021
+                var upper:=PackedVector3Array()
+                var lower:=PackedVector3Array()
+                for unit in outline:
+                    var xy: Vector2=center+unit*Vector2(0.091,0.065)*radius
+                    var up: Vector3=_medic_shoulder_point_v78(shell,face,xy,depth,samples)
+                    var down: Vector3=_medic_shoulder_point_v78(shell,face,xy,-0.006,samples)
+                    if not up.is_finite() or not down.is_finite():
+                        return false
+                    upper.append(up)
+                    lower.append(down)
+                top.append(upper)
+                bottom.append(lower)
+            var tool:=SurfaceTool.new()
+            tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+            for i in range(outline.size()):
+                var j: int=(i+1)%outline.size()
+                _medic_shoulder_tri_v78(tool,top_center,top[0][i],top[0][j],face)
+                _medic_shoulder_tri_v78(tool,bottom_center,bottom[0][i],bottom[0][j],-face)
+                for row in range(2):
+                    _medic_shoulder_tri_v78(tool,top[row][i],top[row+1][i],top[row+1][j],face)
+                    _medic_shoulder_tri_v78(tool,top[row][i],top[row+1][j],top[row][j],face)
+                    _medic_shoulder_tri_v78(tool,bottom[row][i],bottom[row+1][i],bottom[row+1][j],-face)
+                    _medic_shoulder_tri_v78(tool,bottom[row][i],bottom[row+1][j],bottom[row][j],-face)
+                _medic_shoulder_tri_v78(tool,top[2][j],top[2][i],bottom[2][i],face)
+                _medic_shoulder_tri_v78(tool,top[2][j],bottom[2][i],bottom[2][j],face)
+            tool.generate_normals()
+            var plate:=MeshInstance3D.new()
+            plate.name="V77_ArmorShoulder_%d_%d"%[side,face]
+            plate.mesh=tool.commit()
+            plate.material_override=ceramic
+            plate.set_meta("tarvoka_v77_samples",samples.size())
+            plate.set_meta("tarvoka_v78_rim",true)
+            shell.add_child(plate)
+    model.set_meta(MEDIC_SHOULDERS_V77,4)
+    model.set_meta(MEDIC_SHOULDERS_V78,4)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
