@@ -1016,10 +1016,26 @@ const MEDIC_SHOULDERS_V77 := "tarvoka_medic_shoulders_v77"
 # V78 uses identical 192 triangles per plate, but a regular projected
 # outline and buried back avoid the V77 coarse faces clipping the shoulder.
 const MEDIC_SHOULDERS_V78 := "tarvoka_medic_shoulders_v78"
+const MEDIC_SHOULDERS_V79 := "tarvoka_medic_shoulders_v79"
 
-static func _medic_shoulder_point_v78(shell: MeshInstance3D,face: int,xy: Vector2,depth: float,samples: Dictionary)->Vector3:
+# V79: the actual closed textile sleeve can extend farther back than
+# the shoulder shell. Project onto their combined outward envelope in
+# shoulder-local coordinates, not merely onto the ceramic base.
+static func _medic_shoulder_point_v78(shell: MeshInstance3D,sleeve_faces: PackedVector3Array,face: int,xy: Vector2,depth: float,samples: Dictionary,sleeve_support: Dictionary)->Vector3:
     if not samples.has(xy):
-        samples[xy]=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
+        var surface: float=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
+        if not is_finite(surface):
+            return Vector3.INF
+        var origin:=Vector3(xy.x,xy.y,float(face))
+        var direction:=Vector3(0,0,-float(face))
+        for i in range(0,sleeve_faces.size(),3):
+            var hit: Variant=Geometry3D.ray_intersects_triangle(origin,direction,sleeve_faces[i],sleeve_faces[i+1],sleeve_faces[i+2])
+            if hit is Vector3:
+                var z: float=(hit as Vector3).z
+                if float(face)*z>float(face)*surface:
+                    surface=z
+                    sleeve_support[xy]=true
+        samples[xy]=surface
     var surface: float=samples[xy]
     if not is_finite(surface):
         return Vector3.INF
@@ -1042,14 +1058,20 @@ static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->
     var center:=Vector2(0,-0.015)
     for side in [-1,1]:
         var shell: MeshInstance3D=_node(model,"Hombrera_%d"%side) as MeshInstance3D
-        if shell==null or shell.mesh==null:
+        var sleeve: MeshInstance3D=_node(model,"V2_MangaCerrada_%d"%side) as MeshInstance3D
+        if shell==null or shell.mesh==null or sleeve==null or sleeve.mesh==null or shell.get_parent()!=sleeve.get_parent():
             return false
+        var sleeve_faces: PackedVector3Array=sleeve.mesh.get_faces()
+        var to_shell: Transform3D=shell.transform.affine_inverse()*sleeve.transform
+        for i in range(sleeve_faces.size()):
+            sleeve_faces[i]=to_shell*sleeve_faces[i]
         for face in [-1,1]:
             var samples: Dictionary={}
+            var sleeve_support: Dictionary={}
             var top: Array[PackedVector3Array]=[]
             var bottom: Array[PackedVector3Array]=[]
-            var top_center: Vector3=_medic_shoulder_point_v78(shell,face,center,0.021,samples)
-            var bottom_center: Vector3=_medic_shoulder_point_v78(shell,face,center,-0.006,samples)
+            var top_center: Vector3=_medic_shoulder_point_v78(shell,sleeve_faces,face,center,0.021,samples,sleeve_support)
+            var bottom_center: Vector3=_medic_shoulder_point_v78(shell,sleeve_faces,face,center,-0.006,samples,sleeve_support)
             if not top_center.is_finite() or not bottom_center.is_finite():
                 return false
             for row in range(3):
@@ -1059,8 +1081,8 @@ static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->
                 var lower:=PackedVector3Array()
                 for unit in outline:
                     var xy: Vector2=center+unit*Vector2(0.091,0.065)*radius
-                    var up: Vector3=_medic_shoulder_point_v78(shell,face,xy,depth,samples)
-                    var down: Vector3=_medic_shoulder_point_v78(shell,face,xy,-0.006,samples)
+                    var up: Vector3=_medic_shoulder_point_v78(shell,sleeve_faces,face,xy,depth,samples,sleeve_support)
+                    var down: Vector3=_medic_shoulder_point_v78(shell,sleeve_faces,face,xy,-0.006,samples,sleeve_support)
                     if not up.is_finite() or not down.is_finite():
                         return false
                     upper.append(up)
@@ -1087,9 +1109,12 @@ static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->
             plate.material_override=ceramic
             plate.set_meta("tarvoka_v77_samples",samples.size())
             plate.set_meta("tarvoka_v78_rim",true)
+            plate.set_meta("tarvoka_v79_sleeve_samples",sleeve_support.size())
+            plate.set_meta("tarvoka_v79_envelope",true)
             shell.add_child(plate)
     model.set_meta(MEDIC_SHOULDERS_V77,4)
     model.set_meta(MEDIC_SHOULDERS_V78,4)
+    model.set_meta(MEDIC_SHOULDERS_V79,4)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
