@@ -342,3 +342,8 @@ V71 bd1623af: native 46383905146 PASS, 160 configuraciones, 291 PNG familia, 456
 ## Médico V73 — protección inferior
 
 V72 6f9ce970: native 46386157259, Android 46386156928, reglas 46386157028 y Pages 46386157081 PASS. Comparativa nativa V71/V72/G05 revisada: hombreras mejoradas; rodilleras oscuras simples, espinilleras cortas y botas con poco contraste. V73 conserva seis mallas existentes, reconstruye ambas rodilleras, proyecta espinilleras sobre la pantorrilla real y oscurece botas sin cambiar su geometría, suelas o pivotes. Prueba por vértice, sólidos, D0-D4, LOD8 y alcance, 293 PNG familia, runtime y Chromium. Candidato V72 #882 d3a858c1 con nueve commits A07 concurrentes preservados y comprobación pública de versión/hash; V73 se valida por separado.
+
+
+## Médico V74 — rodilleras segmentadas
+
+V73 3e583ea9: native 46584563040, Android 46584563068, reglas 46584562898, Pages 46584563102 PASS. Artefacto 15456737566 inspeccionado: 458 PNG totales. Comparativa real V72/V73/G05 muestra que las rodilleras aún son bloques verdes planos, frente a la separación cerámica/rubber de G05. V74 conserva el soporte V73 y ajusta dos tapas cerradas sobre su superficie real, material gris sanitario separado del soporte oscuro, con pivotes originales y estados de daño. Solo médico LOD13; dos mallas y 384 triángulos adicionales, sin cambios LOD8. Prueba vértice a vértice, sólidos, etapas, aislamiento y captura específica (294 PNG familia). PR #882 V72 fusionado en main a9e9aa96; despliegue 46592226364 activado. No introducir V74 en main sin validar y revisar.

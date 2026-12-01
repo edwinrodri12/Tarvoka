@@ -1698,6 +1698,35 @@ func _run() -> void:
                                 else:
                                     var v73_palette: Array=v73_part.get_meta(Finish.STAGE_MATS,[])
                                     check(v73_palette.size()==5 and (v73_palette[0] as StandardMaterial3D).albedo_color.is_equal_approx(Color("#344640")),"V73 darker boot finish and five reversible states")
+                        var v74_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta("tarvoka_medic_caps_v74",0))==(2 if v74_expected else 0),"V74 two protective caps restricted to medical hero")
+                        for v74_side in [-1,1]:
+                            var v74_suffix: String="_%d"%v74_side
+                            var v74_cap: MeshInstance3D=model.find_child("V74_MedicKneeCap"+v74_suffix,true,false) as MeshInstance3D
+                            check((v74_cap!=null)==v74_expected,"V74 no extra knee meshes in other roles or LOD8")
+                            if not v74_expected or v74_cap==null:
+                                continue
+                            var v74_pad: MeshInstance3D=model.find_child("Rodillera"+v74_suffix,true,false) as MeshInstance3D
+                            check(v74_pad!=null and v74_cap.get_parent()==v74_pad.get_parent() and v74_cap.mesh is ArrayMesh and closed_solid(v74_cap.mesh) and v74_cap.mesh.get_faces().size()==576 and v74_cap.has_meta(Finish.STAGE_MATS),"V74 closed cap on actual articulated knee with five damage states")
+                            if v74_pad==null:
+                                continue
+                            var v74_palette: Array=v74_cap.get_meta(Finish.STAGE_MATS,[])
+                            var v74_backing: Array=v74_pad.get_meta(Finish.STAGE_MATS,[])
+                            check(v74_palette.size()==5 and v74_backing.size()==5 and (v74_palette[0] as StandardMaterial3D).albedo_color.is_equal_approx(Color("#a0b1ac")) and (v74_backing[0] as StandardMaterial3D).albedo_color.is_equal_approx(Color("#344640")),"V74 clear ceramic versus flexible backing")
+                            var v74_cache: Dictionary={}
+                            var v74_fit: bool=true
+                            var v74_inner: bool=false
+                            var v74_outer: bool=false
+                            for v74_point in v74_cap.mesh.get_faces():
+                                var v74_local: Vector3=v74_pad.transform.affine_inverse()*v74_point
+                                var v74_key:=Vector2(v74_local.x,v74_local.y)
+                                if not v74_cache.has(v74_key):
+                                    v74_cache[v74_key]=Finish.boot_front_surface_v32(v74_pad.mesh,v74_key.x,v74_key.y)
+                                var v74_delta: float=float(v74_cache[v74_key])-v74_local.z
+                                v74_fit=v74_fit and is_finite(v74_delta) and absf(v74_delta)<=0.0182
+                                v74_inner=v74_inner or v74_delta< -0.001
+                                v74_outer=v74_outer or v74_delta>0.001
+                            check(v74_fit and v74_inner and v74_outer,"V74 cap embedded and raised on actual pad, no floating armor")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2219,6 +2248,11 @@ func _run() -> void:
                             camera.position=v73_center+hero.global_transform.basis*Vector3(0.9,0.12,-2.5)
                             camera.look_at(v73_center,Vector3.UP)
                             await save_frame(view,"v73_medic_lower_armor")
+                            var v74_center: Vector3=hero.global_position+Vector3(0,0.44,0)
+                            camera.size=1.0
+                            camera.position=v74_center+hero.global_transform.basis*Vector3(0.45,0.1,-2.5)
+                            camera.look_at(v74_center,Vector3.UP)
+                            await save_frame(view,"v74_medic_knee_caps")
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2290,7 +2324,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==293,"293 real 3D comparison / tactical frames")
+    check(rendered==294,"294 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2312,5 +2346,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 293 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 294 true PNG")
         quit(0)

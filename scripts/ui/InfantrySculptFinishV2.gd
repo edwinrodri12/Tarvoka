@@ -772,8 +772,17 @@ static func _refine_medic_legs_v73(model: Node3D,hero: bool)->bool:
             Vector3(0.128,-0.057,0.039),Vector3(0.128,-0.005,0.039),
             Vector3(0.122,0.043,0.036),Vector3(0.107,0.076,0.029),
             Vector3(0.082,0.099,0.022)],20,PackedFloat32Array([0.010,0.004,0,0,0,0.004,0.010]),0.55)
-        knee.material_override=_coat(Color("#526562"),0.10,0.61)
+        knee.material_override=_coat(Color("#344640"),0.06,0.79)
         knee.set_meta("tarvoka_v73_leg_finish",true)
+        # V74: a hard protective cap on a darker flexible knee backing.
+        # Sample the real V73 pad surface, preserving the existing pivot.
+        var cap:=MeshInstance3D.new()
+        cap.name="V74_MedicKneeCap"+suffix
+        cap.material_override=_coat(Color("#a0b1ac"),0.13,0.55)
+        knee.get_parent().add_child(cap)
+        if not _fit_helmet_front_v46(cap,knee,-0.004,0.086,0.061,0.012,0.006):
+            return false
+        cap.set_meta("tarvoka_v74_knee_cap",true)
         # Project the existing shin shell to the actual calf, not a fixed
         # offset from the pivot. Both share the articulated knee frame.
         if not _fit_helmet_front_v46(shin,calf,-0.690,0.104,0.122,0.021,0.011):
@@ -784,6 +793,7 @@ static func _refine_medic_legs_v73(model: Node3D,hero: bool)->bool:
         boot.material_override=_coat(Color("#344640"),0.02,0.84)
         boot.set_meta("tarvoka_v73_leg_finish",true)
     model.set_meta("tarvoka_medic_legs_v73",6)
+    model.set_meta("tarvoka_medic_caps_v74",2)
     return true
 
 const ANATOMY_V27 := "tarvoka_infantry_anatomical_contours_v27"
@@ -1755,7 +1765,7 @@ static func _family_texture(kind: String,role: String) -> ImageTexture:
 static func _finish_kind(label: String) -> String:
     if label=="V2_VisorOpacoPBR" or label=="V4_CristalPrecision" or label.begins_with("V4_CristalNV_"):
         return "optic"
-    if label=="V71_MedicOpticsFrame" or label.begins_with("V70_MedicCaseLatch") or label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
+    if label.begins_with("V74_MedicKneeCap") or label=="V71_MedicOpticsFrame" or label.begins_with("V70_MedicCaseLatch") or label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
         return "armor"
     if label.begins_with("V17_Fabric") or label.begins_with("V64_MedicalCaseSeam_") or label.begins_with("V64_MedicalRollBand_") or label in ["V4_VendaEsteril","V66_MedicHipFlap"]:
         return "fabric"
