@@ -1,0 +1,123 @@
+import copy
+import io
+import json
+import tempfile
+import unittest
+import warnings
+import zipfile
+from pathlib import Path
+
+from PIL import Image
+
+import review_infantry_native_evidence as audit
+
+
+def fixture_metrics():
+    models = {}
+    for key in audit.EXPECTED:
+        role, faction, lod = key.split(':')
+        models[key] = dict(zip(audit.FIELDS, (100, 10, 10, 5, 0, 0)),
+                           role=role, faction=int(faction), lod=int(lod))
+    return {'schema': 1, 'configurations': len(models), 'models': models}
+
+
+def png(blank=False):
+    img = Image.new('RGB', (20, 20), 'black')
+    if not blank:
+        img.paste('white', (5, 5, 15, 15))
+    stream = io.BytesIO()
+    img.save(stream, format='PNG')
+    return stream.getvalue()
+
+
+class NativeAuditTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / 'evidence.zip'
+        self.metrics = fixture_metrics()
+        self.image = png()
+        self.files = {name: self.image for name in audit.MACROS}
+        self.files.update({f'infantry-v2/test-{i}.png': self.image for i in range(296)})
+        self.files.update({f'other/test-{i}.png': self.image for i in range(165)})
+
+    def archive(self, duplicate=False):
+        with zipfile.ZipFile(self.path, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr(audit.METRICS, json.dumps(self.metrics))
+            for name, data in self.files.items():
+                z.writestr(name, data)
+            if duplicate:
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore', UserWarning)
+                    z.writestr(audit.MACROS[0], self.image)
+        return self.path
+
+    def test_real_contract(self):
+        evidence = audit.inspect(self.archive())
+        report = audit.compare(evidence, evidence)
+        self.assertEqual(report['configurations'], 160)
+        self.assertEqual(report['candidate_png'], 465)
+        self.assertEqual(report['resource_changes'], [])
+        self.assertEqual(report['changed_image_count'], 0)
+
+    def test_archive_coverage(self):
+        del self.files[audit.MACROS[0]]
+        with self.assertRaisesRegex(ValueError, 'required medical macro'):
+            audit.inspect(self.archive())
+        self.files[audit.MACROS[0]] = self.image
+        del self.files['other/test-0.png']
+        with self.assertRaisesRegex(ValueError, 'image coverage'):
+            audit.inspect(self.archive())
+
+    def test_duplicate_and_unsafe_archive_paths(self):
+        with self.assertRaisesRegex(ValueError, 'duplicate archive'):
+            audit.inspect(self.archive(duplicate=True))
+        self.files['../unsafe.png'] = self.image
+        with self.assertRaisesRegex(ValueError, 'unsafe archive'):
+            audit.inspect(self.archive())
+
+    def test_png_corruption_and_blank(self):
+        with self.assertRaisesRegex(ValueError, 'blank'):
+            audit.image_evidence(png(blank=True), 'blank.png')
+        with self.assertRaises((OSError, SyntaxError, ValueError)):
+            audit.image_evidence(self.image[:40], 'corrupt.png')
+
+    def test_metrics_identity_and_types(self):
+        key = 'infantry_medic:0:13'
+        for field, value in [('lod', 8), ('faction', True), ('visible_triangles', True),
+                             ('visible_meshes', 0), ('decoded_texture_bytes', -1)]:
+            doc = copy.deepcopy(self.metrics)
+            doc['models'][key][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit.receipt(json.dumps(doc))
+        del self.metrics['models'][key]
+        with self.assertRaisesRegex(ValueError, 'configurations'):
+            audit.receipt(json.dumps(self.metrics))
+        with self.assertRaisesRegex(ValueError, 'duplicate JSON key'):
+            audit.receipt('{"schema":1,"schema":1}')
+
+    def test_scoped_resources(self):
+        before = audit.inspect(self.archive())
+        after = copy.deepcopy(before)
+        after['models']['infantry_medic:3:13']['visible_triangles'] += 1
+        with self.assertRaisesRegex(ValueError, 'resource drift'):
+            audit.compare(before, after)
+        self.assertEqual(len(audit.compare(before, after, True)['resource_changes']), 1)
+        after['models']['infantry_medic:3:8']['visible_triangles'] += 1
+        with self.assertRaisesRegex(ValueError, 'resource drift'):
+            audit.compare(before, after, True)
+
+    def test_missing_or_resized_capture(self):
+        before = audit.inspect(self.archive())
+        after = copy.deepcopy(before)
+        name = audit.MACROS[0]
+        del after['images'][name]
+        with self.assertRaisesRegex(ValueError, 'missing baseline images'):
+            audit.compare(before, after)
+        after['images'][name] = dict(before['images'][name], size=[21, 20])
+        with self.assertRaisesRegex(ValueError, 'changed capture dimensions'):
+            audit.compare(before, after)
+
+
+if __name__ == '__main__':
+    unittest.main()
