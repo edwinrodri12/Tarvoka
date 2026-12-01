@@ -1304,6 +1304,7 @@ func _run() -> void:
                                 is_equal_approx(sole.mesh.get_aabb().position.y,-0.9675),
                                 "boot and outsole overlap; original floor contact retained")
                         check(toe!=null and not toe.visible,"old detached toe hidden")
+                    check(bool(model.get_meta(Finish.MEDIC_SERVICE_STANCE_V87,false))==(role=="infantry_medic" and detailed),"V87 service stance restricted to detailed medic")
                     check(bool(model.get_meta(Finish.FAMILY_GRIPS_V5,false)),
                         "V5 physical hand contacts installed")
                     check(bool(model.get_meta(Finish.GLOVE_ROOT_V53,false))==detailed,"V53 only the detailed five-family models")
@@ -1341,15 +1342,30 @@ func _run() -> void:
                                 v51_transforms.append(v51_part.transform)
                         check(v51_nodes.size()==5,"V51 sample weapon and both physical hand chains")
                         for v50_action in ["work","repair","aim","work"]:
-                            for v50_phase in [0.0,0.039,0.041,0.5,0.959,0.961,1.0,0.5,0.0]:
+                            for v50_phase in [0.0,0.039,0.041,0.15,0.26,0.5,0.74,0.85,0.959,0.961,1.0,0.5,0.0]:
                                 check(Models.pose_model(role,model,v50_action,v50_phase),"V50 transition pose")
                                 var v50_active: bool=v50_action in ["work","repair"] and v50_phase>0.04 and v50_phase<0.96
                                 var v50_service: Node3D=model.find_child(Finish.SERVICE_RIG,true,false) as Node3D
                                 check(v50_service!=null and v50_service.visible==v50_active and bool(model.get_meta(Finish.SERVICE_FLAG,false))==v50_active,"V50 service boundary")
+                                var v87_gun: Node3D=model.find_child("ArmamentoRig",true,false) as Node3D
+                                var v87_lowered: bool=role=="infantry_medic" and detailed and v50_active
+                                var v87_weight: float=smoothstep(0.04,0.26,v50_phase)*(1.0-smoothstep(0.74,0.96,v50_phase)) if v87_lowered else 0.0
+                                if v87_gun!=null and v50_action in ["work","repair"]:
+                                    var v87_original: Transform3D=Transform3D(Basis.from_euler(Vector3(deg_to_rad(-6.0),deg_to_rad(96.0),0)),Vector3(0.04,0.015,-0.25))
+                                    var v87_expected: Vector3=(v87_original*Finish.family_grip_point(-1)).lerp(Vector3(-0.76,-0.38,-0.43),v87_weight)
+                                    check((v87_gun.transform*Finish.family_grip_point(-1)).distance_to(v87_expected)<0.0002 and absf(v87_gun.rotation_degrees.z+40.0*v87_weight)<0.001,"V87 exact continuous left-hand service weapon trajectory, no change in other roles/LOD")
+                                    if v87_lowered and v87_weight>0.999:
+                                        check(v87_gun.basis.x.normalized().y< -0.63,"V87 weapon visibly lowered during assistance")
+                                        for v87_name in ["ReceptorFusil","CulataFusil","V2_GuardamanosFusil"]:
+                                            var v87_piece: MeshInstance3D=model.find_child(v87_name,true,false) as MeshInstance3D
+                                            check(v87_piece!=null and v87_piece.mesh!=null and v87_piece.get_parent()==v87_gun,"V87 actual weapon geometry")
+                                            if v87_piece!=null and v87_piece.mesh!=null:
+                                                for v87_vertex in v87_piece.mesh.get_faces():
+                                                    check((v87_gun.transform*v87_piece.transform*v87_vertex).x< -0.58,"V87 receiver/stock/guard clear left of chest at service plateau")
                                 for v50_side in [-1,1]:
                                     check(v50_hand_holder(model,v50_side,v50_active) and family_grip_contact(model,v50_side),"V50 animated hand/tool contact "+role)
-                                    if v50_phase==0.5:
-                                        check(v56_wrist_overlap(model,v50_side),"V56 wrist overlap during service")
+                                    if v50_phase==0.5 or (role=="infantry_medic" and detailed and v50_active):
+                                        check(v56_wrist_overlap(model,v50_side),"V56/V87 physical wrist overlap through service transition")
                                     if v50_phase==0.5 or v50_phase==0.0:
                                         check(v54_prop_contact(model,v50_side,v50_active),"V58 actual equipment overlap "+role+" side="+str(v50_side)+" active="+str(v50_active)+" hero="+str(detailed))
                                         if v50_side==1 and v50_active and v50_action=="repair":
@@ -2650,7 +2666,16 @@ func _run() -> void:
                                 await save_frame(view,"v69_medic_commercial_upper")
                                 check(Models.pose_model(role,hero,"work",0.5),"V69 commercial assistance pose")
                                 await save_frame(view,"v69_medic_commercial_work")
+                                # Full-body reference frame and transition samples on the same camera.
+                                camera.size=2.85
+                                var v87_center: Vector3=v69_torso.global_position+Vector3(0,-0.21,0)
+                                camera.position=v87_center+hero.global_transform.basis*Vector3(1.5,0.32,-3.0)
+                                camera.look_at(v87_center,Vector3.UP)
+                                for v87_phase in [0.15,0.5,0.85]:
+                                    check(Models.pose_model(role,hero,"work",v87_phase),"V87 actual medical service trajectory")
+                                    await save_frame(view,"v87_medic_service_%02d"%roundi(v87_phase*100))
                                 Models.restore_model_pose(role,hero)
+                                camera.size=1.9
                                 camera.position=v69_center+hero.global_transform.basis*Vector3(1.0,0.18,2.2)
                                 camera.look_at(v69_center,Vector3.UP)
                                 await save_frame(view,"v70_medic_case_hardware_rear")
@@ -2776,7 +2801,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==300,"300 real 3D comparison / tactical frames")
+    check(rendered==303,"303 real 3D comparison / tactical frames (300 baseline + 3 V87 service phases)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2798,5 +2823,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 300 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 303 true PNG")
         quit(0)
