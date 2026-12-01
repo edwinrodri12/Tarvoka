@@ -154,7 +154,8 @@ func _run() -> void:
                         waist_relief.visible=relief_visible
                         var relief_mesh: Mesh=waist_relief.mesh
                         waist_relief.mesh=null
-                        must((studio.call("_medic_revision_evidence") as Dictionary).get("medic_art_revision","")=="V82","missing waist mesh cannot certify V83")
+                        var empty_relief: Dictionary=studio.call("_medic_revision_evidence")
+                        must(empty_relief.get("medic_art_revision","")=="V65" and int(empty_relief.get("medic_waist_parts",-1))==1,"missing waist mesh invalidates V66 and later revisions")
                         waist_relief.mesh=relief_mesh
                         waist_relief.remove_meta("tarvoka_v83_waist_bevel")
                         must((studio.call("_medic_revision_evidence") as Dictionary).get("medic_art_revision","")=="V82","missing waist marker cannot certify V83")
