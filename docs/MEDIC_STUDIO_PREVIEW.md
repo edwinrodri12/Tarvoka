@@ -13,3 +13,7 @@ V71 bd1623af38fc2dcd03e4b853c4cb2d0f51d0d3be: native 46383905146, Android 463839
 ## Consolidación V72 y comprobación pública
 
 V72 6f9ce970d48afbafb24c4f1986e16df1e5c1b1eb: native 46386157259, Android 46386156928, reglas 46386157028 y Pages 46386157081 PASS. Candidato V71 563779e0: cinco checks principales PASS y recibo WebGL 133 mallas, cero errores/transparencias. Main 3f535daea7bec8b70f057af5c121dc4551105f3f incorpora nueve commits concurrentes A07; se conservan hunks exactos, pruebas y archivos de otros roles. V72 aislada añade prueba de las tres piezas esculpidas y gate post-deploy de revisión, SHA de escultura/kit, enlace y paquete exacto. No implica aprobación artística ni publicación efectiva.
+
+## V73 posterior a la integración V72
+
+V72 fusionada en main a9e9aa96de5062f9dae2e068e13eafbc5756d7ea mediante #882; ejecución pública 46592226364 activada. V73 3e583ea9f634f48047ccd2b2605b30c572b8058a pasó native/Android/reglas/WebGL, artefacto 15456737566 con 458 capturas reales. La candidatura V73 es independiente, no altera el despliegue V72 ni los modelos tácticos. El recibo comprueba seis piezas inferiores; la prueba WebGL médica se conserva como script ejecutable y se repite con el mismo manifiesto tanto antes como después de publicar, en escritorio y móvil horizontal. No se considera aprobación artística. 
