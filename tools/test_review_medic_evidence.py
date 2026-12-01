@@ -1,0 +1,138 @@
+import json
+import struct
+import tempfile
+import unittest
+import zipfile
+import zlib
+from functools import lru_cache
+from pathlib import Path
+
+import review_medic_evidence as audit
+
+SOURCE = 'a' * 40
+ART = 'b' * 40
+
+
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+
+
+@lru_cache(maxsize=10)
+def image(width, height, blank=False):
+    bg, fg = bytes((20, 35, 45)), bytes((200, 200, 200))
+    n = width // 10
+    rows = [b'\0' + (bg * width if blank or not height//10 <= y < height*9//10 else bg*(width//2-n) + fg*(2*n) + bg*(width-width//2-n)) for y in range(height)]
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
+
+
+class MedicEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.count = 0
+        self.manifest = {'medic_preview_revision': 'V78', 'source_commit': SOURCE, 'medic_art_source_commit': ART,
+                         'medic_preview_sculpt_sha256': '1'*64, 'medic_preview_kit_sha256': '2'*64, 'bundle_sha256': '3'*64}
+
+    def make(self, mutate=None, public=False):
+        files = {} if public else {'studio-version.json': json.dumps(self.manifest)}
+        for view, (w,h) in audit.VIEWS.items():
+            medic = dict(audit.PARTS, **{k: 4 for k in audit.EXTRA}, revision='V78', role='infantry_medic', lod=13,
+                         review_only=True, native_viewport=True, protected_collar=True, panoramic_lens=True, fitted_optics=True,
+                         visible_meshes=144, transparent_meshes=[], framing={'focus':'general','zoom':1,'width_ratio':.32,'height_ratio':.78,
+                         'center_x_ratio':0,'center_y_ratio':0,'viewport_width':w,'viewport_height':h})
+            receipt = {'name':view,'source_commit':SOURCE,'errors':[],'medicalLink':1,'medic':medic,
+                       'pixel_proof':{'rect':[0,0,w,h],'margins':[.4,.1,.4,.1],'background_ratio':.84,'foreground_ratio':.16,'height_ratio':.8}}
+            files[f'medic-{view}.json'] = json.dumps(receipt)
+            files[f'medic-{view}.png'] = image(w,h)
+        if mutate:
+            mutate(files)
+        self.count += 1
+        p = self.root / f'{self.count}.zip'
+        with zipfile.ZipFile(p, 'w') as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+        return p
+
+    def check(self, path, **kwargs):
+        return audit.evidence(path, 'V78', SOURCE, ART, **kwargs)
+
+    @staticmethod
+    def change(files, key, value, group=None):
+        name = 'medic-desktop.json'
+        data = json.loads(files[name])
+        (data[group] if group else data)[key] = value
+        files[name] = json.dumps(data)
+
+    def test_pre_and_public(self):
+        pre = self.check(self.make())
+        post = self.check(self.make(public=True), manifest=pre['manifest'])
+        self.assertEqual(pre['views'], post['views'])
+        self.assertFalse(post['bundle_checked'])
+        self.assertAlmostEqual(pre['views']['desktop']['decoded_foreground'], .16, places=2)
+
+    def test_stale_commit(self):
+        with self.assertRaisesRegex(ValueError, 'stale receipt'):
+            self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
+
+    def test_wrong_rim(self):
+        with self.assertRaisesRegex(ValueError, 'shoulder_rims'):
+            self.check(self.make(lambda f: self.change(f, 'shoulder_rims', 3, 'medic')))
+
+    def test_transparency(self):
+        with self.assertRaisesRegex(ValueError, 'visible meshes'):
+            self.check(self.make(lambda f: self.change(f, 'transparent_meshes', ['helmet'], 'medic')))
+
+    def test_clipping(self):
+        with self.assertRaisesRegex(ValueError, 'clipped'):
+            self.check(self.make(lambda f: self.change(f, 'margins', [.4,0,.4,.2], 'pixel_proof')))
+
+    def test_blank_png(self):
+        with self.assertRaisesRegex(ValueError, 'PNG pixels contradict'):
+            self.check(self.make(lambda f: f.update({'medic-desktop.png': image(1280,720,True)})))
+
+    def test_wrong_png_size(self):
+        with self.assertRaisesRegex(ValueError, 'PNG dimensions'):
+            self.check(self.make(lambda f: f.update({'medic-desktop.png': image(844,390)})))
+
+    def test_corrupt_png(self):
+        with self.assertRaisesRegex(ValueError, 'PNG CRC'):
+            self.check(self.make(lambda f: f.update({'medic-desktop.png': image(1280,720)[:-1]+b'\0'})))
+
+    def test_extra_archive_entry(self):
+        with self.assertRaisesRegex(ValueError, 'archive entries'):
+            self.check(self.make(lambda f: f.update({'../outside': b'bad'})))
+
+    def test_duplicate_json(self):
+        with self.assertRaisesRegex(ValueError, 'duplicate JSON'):
+            self.check(self.make(lambda f: f.update({'studio-version.json': '{"source_commit":"x","source_commit":"y"}'})))
+
+    def test_wrong_manifest_and_bundle(self):
+        p = self.make()
+        with self.assertRaisesRegex(ValueError, 'manifest mismatch'):
+            audit.evidence(p, 'V77', SOURCE, ART)
+        bundle = self.root / 'index.pck'
+        bundle.write_bytes(b'bad')
+        with self.assertRaisesRegex(ValueError, 'bundle SHA'):
+            self.check(p, bundle=bundle)
+        self.manifest['bundle_sha256'] = audit.file_digest(bundle)
+        self.assertTrue(self.check(self.make(), bundle=bundle)['bundle_checked'])
+
+    def test_snapshot_exact_and_drift(self):
+        art, studio = self.root/'art', self.root/'studio'
+        art.mkdir(); studio.mkdir()
+        (art/audit.PAIRS[0][0]).write_bytes(b'class_name TarvokaInfantrySculptFinishV2\n')
+        (studio/audit.PAIRS[0][1]).write_bytes(b'class_name TarvokaMedicStudioSculptReview\n')
+        (art/audit.PAIRS[1][0]).write_bytes(b'class_name TarvokaInfantryVariantsV4\npreload("res://scripts/ui/InfantrySculptFinishV2.gd")\n')
+        kit = studio/audit.PAIRS[1][1]
+        kit.write_bytes(b'class_name TarvokaMedicStudioKitReview\npreload("res://scripts/ui/MedicStudioSculptReview.gd")\n')
+        hashes = audit.snapshot(art, studio)
+        self.manifest.update(hashes)
+        self.assertTrue(self.check(self.make(), hashes=hashes)['snapshot_checked'])
+        kit.write_bytes(kit.read_bytes()+b'# drift\n')
+        with self.assertRaisesRegex(ValueError, 'snapshot drift'):
+            audit.snapshot(art, studio)
+
+
+if __name__ == '__main__':
+    unittest.main()
