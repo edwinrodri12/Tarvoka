@@ -89,8 +89,25 @@ func _run() -> void:
     check(initial_enamel.size()==4,"actual four visible wing livery surfaces")
     for area in initial_enamel.values():
         check(float(area)>0.085,"runtime proof of enlarged enamel geometry")
+    var exhaust: Dictionary=evidence.get("exhaust_finish",{})
+    check(exhaust.size()==2,"actual twin recessed exhaust liners in shared Studio")
+    for side in [-1,1]:
+        var liner: Dictionary=exhaust.get(str(side),{})
+        check(int(liner.get("triangles",0))==128 and float(liner.get("area",0.0))>0.013 and
+            liner.get("color","")=="717b80" and float(liner.get("front",0.0))>1.906 and
+            float(liner.get("rear",0.0))<1.926 and not bool(liner.get("emission_enabled",true)),
+            "actual metallic annulus and neutral throttle state")
     var bodywork: Dictionary=evidence.get("bodywork",{})
-    check(bodywork.size()==19,"actual crown, sills, nozzle plates, wing service, radome and fin edges")
+    check(bodywork.size()==25,"actual fitted bodywork including segmented moving flaps")
+    for side in [-1,1]:
+        for spec in [["FighterFlapInner",0.09,"75828a"],["FighterFlapOuter",0.045,"68777f"]]:
+            var flap_detail: Dictionary=bodywork.get("%s%s"%[spec[0],side],{})
+            check(int(flap_detail.get("triangles",0))==12 and float(flap_detail.get("area",0.0))>float(spec[1]) and
+                flap_detail.get("color","")==str(spec[2]),"actual segmented flap surface material and geometry")
+    for spec in [["FighterAftSpineSeal",0.06,"303940"],["FighterAftSpineLid",0.04,"859097"]]:
+        var aft: Dictionary=bodywork.get(str(spec[0]),{})
+        check(int(aft.get("triangles",0))==20 and float(aft.get("area",0.0))>float(spec[1]) and aft.get("color","")==str(spec[2]),
+            "actual separate fitted aft mechanical layers")
     var nose: Dictionary=bodywork.get("FighterRadome",{})
     check(int(nose.get("triangles",0))==60 and float(nose.get("area",0.0))>0.06 and
         nose.get("color","")=="35434b" and float(nose.get("roughness",0.0))>0.85,"actual matte radome in shared Studio")

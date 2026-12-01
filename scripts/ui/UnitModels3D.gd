@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.19"
+const FIGHTER_CANDIDATE_REVISION: String="3.22"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1101,7 +1101,7 @@ static func _fighter_skin_panel(root: Node3D,label: String,side: float,
     return _fighter_solid(root,label,points,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
 
-static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> void:
+static func _fighter_control_surface(root: Node3D, side: int, tint: Color, art_level: int) -> void:
     var s: float=float(side)
     # Interpolate the leading and trailing planform edges at a shared z.
     var hinge_z: float=0.78
@@ -1131,6 +1131,20 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> vo
         rear[i]=v-joint.position
     var flap_skin:=_fighter_solid(joint,"FighterV3_FlapSkin",rear,faces,tint.darkened(0.08))
     _fighter_pbr(flap_skin,0.17,0.77)
+    if art_level>=8:
+        # Flush segmented control-surface skins: both are part of the moving
+        # joint, not static plates on the airframe. The narrow exposed neutral
+        # gap between them reads as a mechanical separation.
+        var inner_panel:=_fighter_skin_panel(joint,"FighterFlapInner%s"%side,s,
+            [Vector2(0.48,0.810),Vector2(1.10,0.810),Vector2(1.10,0.950),Vector2(0.48,0.990)],
+            true,Color("#75828a"))
+        inner_panel.position=-joint.position
+        _fighter_pbr(inner_panel,0.38,0.64)
+        var outer_panel:=_fighter_skin_panel(joint,"FighterFlapOuter%s"%side,s,
+            [Vector2(1.22,0.810),Vector2(1.69,0.810),Vector2(1.69,0.907),Vector2(1.22,0.940)],
+            true,Color("#68777f"))
+        outer_panel.position=-joint.position
+        _fighter_pbr(outer_panel,0.43,0.59)
     # The tiny closed hinge body bridges the deliberate seam at neutral.
     var hinge_points: Array=[]
     for v in _fighter_wing_points(s,[Vector2(inner_x+0.025,hinge_z-0.008),
@@ -1286,7 +1300,7 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
                 label.begins_with("FighterV3_Nacela") or label.begins_with("FighterNacelle") or label.begins_with("FighterShoulder") or label.begins_with("FighterV1_Deriva") or
                 label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or label.begins_with("FighterNozzlePetals") or label.begins_with("FighterCanopySill") or
                 label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
-                label.begins_with("FighterV35_LowerAccess") or label.begins_with("FighterWingAccess") or label.begins_with("FighterWingSeam") or label.begins_with("FighterFinLeading") or label.begins_with("FighterFinTrailing") or label=="FighterV3_FlapSkin" or
+                label.begins_with("FighterV35_LowerAccess") or label.begins_with("FighterWingAccess") or label.begins_with("FighterWingSeam") or label.begins_with("FighterFinLeading") or label.begins_with("FighterFinTrailing") or label.begins_with("FighterAftSpine") or label.begins_with("FighterFlapInner") or label.begins_with("FighterFlapOuter") or label=="FighterV3_FlapSkin" or
                 label.begins_with("FighterHinge") or bool(part.get_meta("fighter_enamel_v314",false))):
             continue
         var mat:=part.material_override as StandardMaterial3D
@@ -1593,6 +1607,20 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var spine_paint:=_fighter_curved_skin(root,"FaccionFighterLomo",
         [spine_a.lerp(spine_b,0.045),spine_a.lerp(spine_b,0.955)],sides,first,last,1.012,0.985,faction_paint_color(faction))
     _fighter_enamel(spine_paint)
+    if art_level>=8:
+        # Fitted aft service spine between the twin fins, clear of the nozzles.
+        # The lid overlaps the gasket radially, with exposed end bands.
+        var aft_front:=Vector4(1.53,0.35,0.67,0.19)
+        var aft_rear:=Vector4(1.88,0.27,0.67,0.15)
+        var aft_first: int=int(floor(float(sides)*0.25-0.5))
+        var aft_last: int=int(ceil(float(sides)*0.25+0.5))
+        var aft_seal:=_fighter_curved_skin(root,"FighterAftSpineSeal",
+            [aft_front.lerp(aft_rear,0.12),aft_front.lerp(aft_rear,0.90)],sides,aft_first,aft_last,1.027,0.985,Color("#303940"))
+        _fighter_pbr(aft_seal,0.22,0.83)
+        var aft_lid:=_fighter_curved_skin(root,"FighterAftSpineLid",
+            [aft_front.lerp(aft_rear,0.22),aft_front.lerp(aft_rear,0.78)],sides,aft_first,aft_last,1.065,1.019,Color("#859097"))
+        _fighter_pbr(aft_lid,0.52,0.57)
+        (aft_lid.material_override as StandardMaterial3D).metallic_specular=0.30
     _fighter_pbr(_fighter_belly_panel(root,sides),0.20,0.68)
     var glazing := _fighter_loft(root,"FighterV1_Cabina",[
         [-1.34,0.075,0.93,0.035],[-1.03,0.21,0.98,0.15],
@@ -1624,7 +1652,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
                 [Vector4(-1.03,0.21,0.98,0.15),Vector4(-0.62,0.23,1.00,0.19),Vector4(-0.22,0.18,0.94,0.10)],
                 sides,rail_first,rail_first+1,1.025,0.982,Color("#28343c"))
             _fighter_pbr(rail,0.44,0.61)
-        _fighter_control_surface(root,side,skin)
+        _fighter_control_surface(root,side,skin,art_level)
         _fighter_nose_enamel(root,side,sides,faction_paint_color(faction))
         if art_level>=8:
             _fighter_shoulder_access(root,side,sides)
@@ -1724,6 +1752,13 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         outlet.position.x=s*0.24
         _fighter_pbr(outlet,0.0,0.94)
         (outlet.material_override as StandardMaterial3D).metallic_specular=0.16
+        # Recessed annular metallic lining behind the original open nozzle lip.
+        # It overlaps the termination by 0.003; the dark central disk stays visible.
+        if art_level>=8:
+            var liner:=_fighter_annulus(root,"FighterExhaustLiner%s"%side,Vector3(s*0.24,0.64,1.916),
+                0.094,0.064,0.018,sides,Color("#717b80"))
+            _fighter_pbr(liner,0.58,0.63)
+            (liner.material_override as StandardMaterial3D).metallic_specular=0.31
         if hero:
             var cover:=_fighter_dorsal_cover(root,side,skin.darkened(0.17))
             _fighter_pbr(cover,0.26,0.62)
@@ -1757,6 +1792,9 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_dorsal_identity_revision","3.17")
     model.set_meta("fighter_wing_service_revision","3.18")
     model.set_meta("fighter_radome_fin_revision","3.19")
+    model.set_meta("fighter_aft_spine_revision","3.20")
+    model.set_meta("fighter_flap_finish_revision","3.21")
+    model.set_meta("fighter_exhaust_finish_revision","3.22")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1767,7 +1805,14 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1",
             "FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1",
             "FighterNozzlePetals-1","FighterNozzlePetals1","FighterCanopySill-1","FighterCanopySill1",
-            "FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1"]:
+            "FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1",
+            "FighterAftSpineSeal","FighterAftSpineLid","FighterV35_WingAccess-1","FighterV35_WingAccess1",
+            "FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1",
+            "FighterWingSeam-1","FighterWingSeam1",
+            "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
+            "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
+            "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
+            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
         var part:=root.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.material_override is StandardMaterial3D:
             part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
@@ -1957,7 +2002,14 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
             "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1",
             "FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1",
             "FighterNozzlePetals-1","FighterNozzlePetals1","FighterCanopySill-1","FighterCanopySill1",
-            "FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1"]:
+            "FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1",
+            "FighterAftSpineSeal","FighterAftSpineLid","FighterV35_WingAccess-1","FighterV35_WingAccess1",
+            "FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1",
+            "FighterWingSeam-1","FighterWingSeam1",
+            "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
+            "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
+            "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
+            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
         var part:=rig.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
             var base_color: Color=part.get_meta("fighter_base_albedo")
@@ -1990,6 +2042,24 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterWreckDebris",stage==4)
     return pose_fighter(model,"idle",0.0)
 
+# Per-instance, deterministic visual throttle. No lights, particles, tactical
+# effects or material allocation per frame; D4 and Stop always extinguish it.
+static func _fighter_exhaust_pose(rig: Node3D,stage: int,kind: String,t: float) -> void:
+    var active: bool=stage<4 and kind in ["move","hover","attack","aim"]
+    var energy: float=(0.30+0.72*sin(PI*t))*(0.60 if stage==3 else 1.0) if active else 0.0
+    for side in [-1,1]:
+        var liner:=rig.get_node_or_null("FighterExhaustLiner%s"%side) as MeshInstance3D
+        var outlet:=rig.get_node_or_null("FighterV1_Salida%s"%side) as MeshInstance3D
+        # Low detail uses the existing recessed outlet; detailed versions
+        # illuminate only the fitted ring so the center remains dark.
+        var surface: MeshInstance3D=liner if liner!=null else outlet
+        if surface==null or not surface.material_override is StandardMaterial3D:
+            continue
+        var mat:=surface.material_override as StandardMaterial3D
+        mat.emission_enabled=active
+        mat.emission=Color("#e78b48")
+        mat.emission_energy_multiplier=energy
+
 static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
     var rig := _fighter_rig(model)
     if rig==null or not kind in ["idle","move","hover","aim","attack","hit","hit_bullet","hit_explosive","damage","damaged","destroy","sink"]:
@@ -1999,6 +2069,7 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
             return false
     var t: float = clampf(progress,0.0,1.0)
     var wave: float = sin(PI*t)
+    _fighter_exhaust_pose(rig,fighter_damage_stage(model),kind,t)
     rig.position = Vector3.ZERO
     rig.rotation_degrees = Vector3.ZERO
     for side in [-1,1]:

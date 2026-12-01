@@ -413,7 +413,25 @@ func _fighter_entry_evidence() -> Dictionary:
     var engine_access: Dictionary={}
     var shoulder_access: Dictionary={}
     var bodywork: Dictionary={}
-    for label in ["FaccionFighterProa","FaccionFighterLomo","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterV35_WingAccess-1","FighterV35_WingAccess1","FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1","FighterWingSeam-1","FighterWingSeam1","FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1"]:
+    var exhaust_finish: Dictionary={}
+    for side in [-1,1]:
+        var liner:=model_root.find_child("FighterExhaustLiner%s"%side,true,false) as MeshInstance3D
+        if liner==null or not liner.is_visible_in_tree() or not liner.mesh is ArrayMesh:
+            continue
+        var liner_mat:=liner.get_active_material(0) as StandardMaterial3D
+        if liner_mat==null:
+            continue
+        var vertices: PackedVector3Array=liner.mesh.get_faces()
+        var xy_area: float=0.0
+        for k in range(0,vertices.size(),3):
+            var ab: Vector3=vertices[k+1]-vertices[k]
+            var ac: Vector3=vertices[k+2]-vertices[k]
+            xy_area+=absf(ab.x*ac.y-ab.y*ac.x)*0.25
+        var bounds: AABB=liner.mesh.get_aabb()
+        exhaust_finish[str(side)]={"color":liner_mat.albedo_color.to_html(false),
+            "triangles":int(vertices.size()/3.0),"area":xy_area,"front":bounds.position.z,"rear":bounds.end.z,
+            "emission_enabled":liner_mat.emission_enabled,"energy":liner_mat.emission_energy_multiplier}
+    for label in ["FaccionFighterProa","FaccionFighterLomo","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterV35_WingAccess-1","FighterV35_WingAccess1","FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1","FighterWingSeam-1","FighterWingSeam1","FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1","FighterAftSpineSeal","FighterAftSpineLid","FighterFlapInner-1","FighterFlapInner1","FighterFlapOuter-1","FighterFlapOuter1"]:
         var piece:=model_root.find_child(label,true,false) as MeshInstance3D
         if piece==null or not piece.is_visible_in_tree() or not piece.mesh is ArrayMesh:
             continue
@@ -474,7 +492,7 @@ func _fighter_entry_evidence() -> Dictionary:
         "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "wing_enamel_areas":enamel_areas,"wing_enamel_colors":enamel_colors,"faction":_faction,
         "structural_livery_colors":structural_colors,
-        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,"bodywork":bodywork,
+        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,"bodywork":bodywork,"exhaust_finish":exhaust_finish,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
