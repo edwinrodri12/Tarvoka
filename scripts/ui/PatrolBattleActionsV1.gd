@@ -204,7 +204,59 @@ func play_wreck(wreck: Node3D) -> bool:
     wreck.set_meta(WRECK_FLAG,true)
     scene.add_child(wreck)
     Models.set_patrol_damage(wreck,4,0.0)
-    _wrecks.append({"model":wreck,"elapsed":0.0})
+    _wrecks.append({"model":wreck,"elapsed":0.0,"cell":cell,"viewer":int(scene.get_meta("viewer",-1))})
+    set_process(true)
+    return true
+
+# Transfer only during a confirmed order's visual rebuild. The original
+# viewer and public cell are controller bookkeeping, not tactical metadata.
+# The caller owns detached nodes until a new controller accepts them.
+func take_wrecks_for_refresh() -> Array[Dictionary]:
+    var carried: Array[Dictionary]=[]
+    var scene: Node=get_parent()
+    for entry in _wrecks:
+        var reference: Variant=entry.get("model")
+        if not is_instance_valid(reference):
+            continue
+        var wreck: Node3D=reference as Node3D
+        if wreck==null or wreck.is_queued_for_deletion() or wreck.get_parent()!=scene:
+            continue
+        scene.remove_child(wreck)
+        carried.append(entry)
+    _wrecks.clear()
+    _refresh_processing()
+    return carried
+
+func resume_wreck(entry: Dictionary) -> bool:
+    var reference: Variant=entry.get("model")
+    if not is_instance_valid(reference):
+        return false
+    var wreck: Node3D=reference as Node3D
+    var scene: Node=get_parent()
+    if wreck==null or wreck.is_queued_for_deletion() or wreck.get_parent()!=null or scene==null:
+        return false
+    if not bool(scene.get_meta("visual_only",false)) or _wrecks.size()>=MAX_WRECKS:
+        return false
+    var viewer: int=int(scene.get_meta("viewer",-1))
+    if viewer not in [0,1] or viewer!=int(entry.get("viewer",-2)):
+        return false
+    var cell: Variant=entry.get("cell")
+    var cells: Dictionary=scene.get_meta("public_cells",{})
+    if not cell is Vector2i or not cells.has(cell):
+        return false
+    if not bool(cells[cell].get("visible",false)) or not bool(cells[cell].get("seen",false)):
+        return false
+    var elapsed: float=float(entry.get("elapsed",-1.0))
+    if not is_finite(elapsed) or elapsed<0.0 or elapsed>=SINK_TIME:
+        return false
+    if not bool(wreck.get_meta(WRECK_FLAG,false)) or int(wreck.get_meta("patrol_damage",0))!=4 or not str(wreck.name).begins_with("EfectoHundimientoM01_"):
+        return false
+    if scene.has_node(NodePath(str(wreck.name))):
+        return false
+    # Preserve the existing transforms and phase, without rebuilding or
+    # restarting D4. New wrecks get priority when the bounded pool is full.
+    scene.add_child(wreck)
+    _wrecks.append(entry)
     set_process(true)
     return true
 

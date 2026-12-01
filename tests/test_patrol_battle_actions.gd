@@ -381,7 +381,8 @@ func _run() -> void:
     var doomed: Array=[
         Roles.make_unit("M01-H",0,landing,"patrol"),
         Roles.make_unit("M01-E",1,target,"patrol"),
-        Roles.make_unit("M01-hidden",1,hidden,"patrol")]
+        Roles.make_unit("M01-hidden",1,hidden,"patrol"),
+        Roles.make_unit("M01-next",0,Vector2i(1,3),"patrol")]
     doomed[1]["hp"]=1
     var lethal: Dictionary=Session.start(doomed,terrain,0,true)
     var expected_lethal: Dictionary=Session.attack(lethal,"M01-H","M01-E")
@@ -419,9 +420,32 @@ func _run() -> void:
         check(hull.position.y<above-0.5 and is_equal_approx(float(wreck.get_meta("patrol_sink_phase",-1.0)),0.5),"Native partial sinking survives a delayed frame")
         check(board.get("state")==expected_lethal["state"],"Sinking cannot alter combat")
         await capture_live(view,actions,board,"sink_mid",wreck_focus)
-        actions.advance_wrecks(Actions.SINK_TIME)
-        check(actions.wreck_count()==0 and not scene.has_node("EfectoHundimientoM01_M01-E"),"Wreck removed at end")
-        check(board.get("state")==expected_lethal["state"],"Cleanup preserves exact state")
+        var mid_transform: Transform3D=hull.transform
+        var next_from:=Vector2i(1,3)
+        var next_to:=Vector2i(2,3)
+        var next_result: Dictionary=Session.move(expected_lethal["state"],"M01-next",next_to)
+        check(bool(next_result.get("valid",false)),"Independent second order fixture")
+        check(view.tap_battle_cell(next_from) and view.tap_battle_cell(next_to),"Preview next order while sinking")
+        check(is_instance_valid(wreck) and hull.transform==mid_transform,"Preview does not restart sink")
+        check(view.tap_battle_cell(next_to),"Confirm next order during sink")
+        check(board.get("state")==next_result.get("state",{}),"Second confirmed order exact state")
+        scene=view.get("_scene") as Node3D
+        actions=scene.get_node_or_null("M01_AccionesBatalla") as Actions
+        var resumed: Node3D=scene.get_node_or_null("EfectoHundimientoM01_M01-E") as Node3D
+        check(resumed!=null and resumed.get_instance_id()==original_enemy_id,"Same sinking node survives visual rebuild")
+        check(actions!=null and actions.wreck_count()==1,"One bounded transferred wreck")
+        if resumed!=null and actions!=null:
+            actions.set_process(false)
+            check((resumed.get_node("CascoNaval") as Node3D).transform==mid_transform and is_equal_approx(float(resumed.get_meta("patrol_sink_phase",-1.0)),0.5),"Sink phase and transform preserved")
+            # Capture the resumed sink after half of its remaining time.
+            actions.advance_wrecks(Actions.SINK_TIME*0.25)
+            check(is_equal_approx(float(resumed.get_meta("patrol_sink_phase",-1.0)),0.75),"Resumes from previous elapsed time")
+            actions.advance_wrecks(Actions.SINK_TIME*0.25)
+            check(actions.wreck_count()==0 and not scene.has_node("EfectoHundimientoM01_M01-E"),"Wreck removed at original deadline")
+            check(board.get("state")==next_result["state"],"Cleanup preserves second authoritative state")
+        else:
+            finish()
+            return
         await capture_live(view,actions,board,"sink_end",wreck_focus)
         # An orphan from a non-visible cell must be rejected, not added.
         var private_model: Node3D=preload("res://scripts/ui/UnitModels3D.gd").build("patrol",1,true,6)
@@ -429,6 +453,30 @@ func _run() -> void:
         private_model.set_meta("cell",hidden)
         check(not actions.play_wreck(private_model) and private_model.get_parent()==null,"Reject hidden-cell visual")
         private_model.free()
+        # Detached controller-owned visuals may only resume on the same
+        # public viewer and cell. No private tactical metadata is restored.
+        var transfer: Node3D=Models.build("patrol",1,true,6)
+        transfer.name="Unidad3D_M01-transfer-probe"
+        transfer.set_meta("cell",target)
+        check(actions.play_wreck(transfer),"Public transfer probe")
+        actions.advance_wrecks(Actions.SINK_TIME*0.2)
+        var carried: Array[Dictionary]=actions.take_wrecks_for_refresh()
+        check(carried.size()==1 and actions.wreck_count()==0 and transfer.get_parent()==null,"Single detached visual ownership")
+        if carried.size()==1:
+            var wrong_view: Dictionary=carried[0].duplicate()
+            wrong_view["viewer"]=1-int(scene.get_meta("viewer",0))
+            check(not actions.resume_wreck(wrong_view),"Reject transfer across viewers")
+            var hidden_cell: Dictionary=carried[0].duplicate()
+            hidden_cell["cell"]=hidden
+            check(not actions.resume_wreck(hidden_cell),"Reject transfer into fog")
+            var expired: Dictionary=carried[0].duplicate()
+            expired["elapsed"]=Actions.SINK_TIME
+            check(not actions.resume_wreck(expired),"Reject expired transfer")
+            check(actions.resume_wreck(carried[0]) and actions.wreck_count()==1,"Resume valid public transfer")
+            check(not actions.resume_wreck(carried[0]),"Cannot adopt same model twice")
+            actions.advance_wrecks(Actions.SINK_TIME)
+        if is_instance_valid(transfer) and transfer.get_parent()==null and not transfer.is_queued_for_deletion():
+            transfer.free()
     # Counterattack defeat is also a confirmed public event. A nearby
     # allied scout keeps the cell visible after the attacker is destroyed.
     view.call("close_view")
