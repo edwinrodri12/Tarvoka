@@ -24,6 +24,84 @@ func _check_patrol_frame(studio: Control, label: String) -> void:
     _check(w>0.0 and h>0.0 and w<=0.88 and h<=0.82 and maxf(w,h)>=0.69,"Patrol fills safe frame "+label)
     _check(absf(float(frame.get("center_x_ratio",1.0)))<=0.035 and absf(float(frame.get("center_y_ratio",1.0)))<=0.035,"Patrol centered "+label)
 
+# Exercise a genuine SubViewport size change and framebuffer, independently
+# of the host Window's stretch mode. Restore the shared container afterward.
+func _check_patrol_physical_resize(studio: Control, viewport: SubViewport, cam: Camera3D) -> void:
+    var holder: SubViewportContainer=studio.get("model_holder") as SubViewportContainer
+    _check(holder!=null,"Patrol resize uses actual shared viewport container")
+    if holder==null:
+        return
+    var saved_size: Vector2i=viewport.size
+    var saved_stretch: bool=holder.stretch
+    holder.stretch=false
+    viewport.size=Vector2i(960,360)
+    await _frames(4)
+    _check(viewport.size==Vector2i(960,360),"Patrol actual wide viewport size")
+    _check_patrol_frame(studio,"actual wide viewport")
+    var wide_image: Image=viewport.get_texture().get_image()
+    _check(wide_image!=null and wide_image.get_size()==Vector2i(960,360),"Patrol actual wide framebuffer")
+    var anchor: Transform3D=cam.global_transform
+    var extent: Vector2=studio.get("_patrol_surface_extent")
+    studio.call("_patrol_studio_damage",4,0.37)
+    viewport.size=Vector2i(360,640)
+    await _frames(4)
+    _check(viewport.size==Vector2i(360,640),"Patrol actual narrow viewport size")
+    var aspect: float=360.0/640.0
+    var expected_height: float=maxf(extent.y/0.73,extent.x/(0.80*aspect))
+    var expected_size: float=maxf(0.5,expected_height*aspect if cam.keep_aspect==Camera3D.KEEP_WIDTH else expected_height)
+    _check(cam.global_transform.is_equal_approx(anchor) and is_equal_approx(cam.size,expected_size),"Actual D4 resize refits surface extent, not sinking geometry")
+    var patrol: Node3D=studio.get("model_root") as Node3D
+    _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==4 and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),0.37),"Actual resize preserves D4 phase")
+    var narrow_image: Image=viewport.get_texture().get_image()
+    _check(narrow_image!=null and narrow_image.get_size()==Vector2i(360,640),"Patrol actual narrow framebuffer")
+    studio.call("_patrol_studio_damage",0)
+    await _frames(3)
+    _check_patrol_frame(studio,"actual narrow viewport after repair")
+    viewport.size=saved_size
+    holder.stretch=saved_stretch
+    await _frames(4)
+    _check(holder.stretch==saved_stretch,"Patrol restores original viewport container stretch")
+    _check_patrol_frame(studio,"restored shared viewport")
+
+# Compare each D4 inspection orientation against the actual same unsunk
+# model at that orientation. The cached geometry must never become sunk.
+func _check_patrol_sink_orientation(studio: Control, cam: Camera3D) -> void:
+    studio.call("_patrol_studio_damage",0)
+    studio.call("_patrol_studio_view",false)
+    var start: Transform3D=cam.global_transform
+    var start_size: float=cam.size
+    studio.call("_rotate",90.0)
+    var side: Transform3D=cam.global_transform
+    var side_size: float=cam.size
+    _check_patrol_frame(studio,"unsunk side reference")
+    studio.call("_patrol_studio_view",true)
+    var lower: Transform3D=cam.global_transform
+    var lower_size: float=cam.size
+    _check_patrol_frame(studio,"unsunk lower reference")
+    studio.call("_patrol_studio_view",false)
+    studio.call("_rotate",-90.0)
+    _check(cam.global_transform.is_equal_approx(start) and is_equal_approx(cam.size,start_size),"Unsunk orientation round trip")
+    var cached: PackedVector3Array=studio.get("_patrol_surface_points")
+    _check(cached.size()>0,"Actual unsunk mesh corners cached")
+    studio.call("_patrol_studio_damage",4,0.61)
+    var patrol: Node3D=studio.get("model_root") as Node3D
+    if patrol==null:
+        _check(false,"D4 orientation model valid")
+        return
+    var hull: Node3D=patrol.get_node("CascoNaval") as Node3D
+    var wreck: Transform3D=hull.transform
+    studio.call("_rotate",90.0)
+    _check(cam.global_transform.is_equal_approx(side) and is_equal_approx(cam.size,side_size),"D4 side projection equals unsunk reference")
+    studio.call("_patrol_studio_view",true)
+    _check(cam.global_transform.is_equal_approx(lower) and is_equal_approx(cam.size,lower_size),"D4 lower projection equals unsunk reference")
+    studio.call("_patrol_studio_view",false)
+    studio.call("_rotate",-90.0)
+    _check(cam.global_transform.is_equal_approx(start) and is_equal_approx(cam.size,start_size),"D4 orientation round trip restores reference")
+    _check(hull.transform.is_equal_approx(wreck) and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),0.61),"Orientation changes do not alter the actual wreck")
+    _check(studio.get("_patrol_surface_points")==cached,"D4 never replaces unsunk mesh envelope")
+    studio.call("_patrol_studio_damage",0)
+    _check_patrol_frame(studio,"repaired after D4 orientation")
+
 func _patrol_button(panel: Control, label: String) -> Button:
     if panel!=null:
         for node in panel.find_children("*","Button",true,false):
@@ -573,7 +651,18 @@ func _run() -> void:
         if patrol_lods!=null and patrol_factions!=null:
             var initial_faction: int=patrol_factions.selected
             for progress in [0.37,1.0]:
+                var surface_camera: Transform3D=original_camera.global_transform
+                var surface_size: float=original_camera.size
                 studio.call("_patrol_studio_damage",4,progress)
+                studio.call("_patrol_viewport_resized")
+                _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size),"D4 resize callback keeps surface reference")
+                studio.set("_zoom",1.4)
+                studio.call("_update_camera")
+                _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size/1.4),"D4 zoom changes scale without following wreck")
+                studio.set("_zoom",1.0)
+                studio.call("_update_camera")
+                _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size),"D4 zoom reset restores adaptive frame")
+                _check(is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),progress),"D4 camera controls cannot change sink phase")
                 var sunk_hull: Node3D=patrol.get_node("CascoNaval") as Node3D
                 var sunk_transform: Transform3D=sunk_hull.transform
                 for target_lod in [0,1,2]:
@@ -582,6 +671,7 @@ func _run() -> void:
                     await _frames(3)
                     patrol=studio.get("model_root") as Node3D
                     _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==4 and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),progress),"Rebuild preserves exact sink phase")
+                    _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size),"D4 LOD rebuild retains adaptive surface frame")
                     if patrol!=null:
                         _check((patrol.get_node("CascoNaval") as Node3D).transform.is_equal_approx(sunk_transform),"LOD change cannot raise wreck")
                 patrol_factions.select((initial_faction+1)%patrol_factions.item_count)
@@ -589,6 +679,7 @@ func _run() -> void:
                 await _frames(3)
                 patrol=studio.get("model_root") as Node3D
                 _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==4 and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),progress),"Faction change preserves wreck phase")
+                _check(original_camera.global_transform.is_equal_approx(surface_camera) and is_equal_approx(original_camera.size,surface_size),"D4 faction rebuild retains adaptive surface frame")
                 if patrol!=null:
                     _check((patrol.get_node("CascoNaval") as Node3D).transform.is_equal_approx(sunk_transform),"Faction change cannot raise wreck")
             patrol_factions.select(initial_faction)
@@ -597,6 +688,9 @@ func _run() -> void:
             patrol=studio.get("model_root") as Node3D
         studio.call("_patrol_studio_damage",0)
         _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==0 and is_zero_approx(float(patrol.get_meta("patrol_sink_phase",-1.0))),"Explicit repair clears preserved sink")
+        _check_patrol_frame(studio,"repaired after D4")
+        await _check_patrol_physical_resize(studio,original_viewport,original_camera)
+        _check_patrol_sink_orientation(studio,original_camera)
     # Emit actual connected button signals with a deterministic tween clock.
     # No frame may elapse between starting the sink and changing the LOD.
     if patrol!=null and patrol_lods!=null and patrol_factions!=null:

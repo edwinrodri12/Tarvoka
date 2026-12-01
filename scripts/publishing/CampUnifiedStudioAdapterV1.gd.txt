@@ -228,6 +228,7 @@ func _camp_restore_prior_controls() -> void:
         camp_controls.visible = false
 
 func _change_selected_building(index: int) -> void:
+    _patrol_clear_surface_frame()
     _patrol_studio_stop()
     _patrol_restore_floor()
     _patrol_underwater = false
@@ -254,6 +255,7 @@ func _change_selected_building(index: int) -> void:
 
 func _switch_category(index: int) -> void:
     if index != 0:
+        _patrol_clear_surface_frame()
         _patrol_studio_stop()
         _patrol_restore_floor()
         _patrol_underwater = false
@@ -562,17 +564,17 @@ func _patrol_camera_fit() -> void:
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
     if not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
         return
-    # Keep a stationary surface reference for a sunk hull; never follow
-    # its descending geometry. During normal playback no per-frame fit.
-    if int(model_root.get_meta("patrol_damage",0))>=4:
+    # Cache the last visible unsunk envelope in model-local space, not
+    # camera-plane space. Explicit yaw / lower-view changes can reproject
+    # it without ever measuring the descending D4 child geometry.
+    if int(model_root.get_meta("patrol_damage",0))<4:
+        _patrol_capture_surface_points()
+    var bounds: Rect2=_patrol_project_surface_points()
+    if not bounds.has_area():
         return
-    # The shared projected-bounds helper measures actual visible meshes
-    # for the current model, regardless of its role.
-    var bounds: Rect2=_fighter_projected_bounds()
-    if bounds.size.x<=0.0 or bounds.size.y<=0.0:
-        return
-    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    _patrol_surface_extent=bounds.size
     var midpoint: Vector2=bounds.get_center()
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
     camera.global_position+=camera.global_transform.basis*Vector3(midpoint.x,midpoint.y,0.0)
     var height: float=maxf(bounds.size.y/0.73,bounds.size.x/(0.80*aspect))
     var frame: float=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
@@ -882,6 +884,7 @@ func _destroyer_studio_sync_visibility() -> void:
 func _display_role(role: String) -> void:
     _patrol_studio_stop()
     if role != "patrol" or _role != "patrol":
+        _patrol_clear_surface_frame()
         _patrol_restore_floor()
         _patrol_underwater = false
     _destroyer_studio_stop()
@@ -1011,6 +1014,41 @@ var _patrol_tween: Tween
 var _patrol_fx_time: float = 0.0
 var _patrol_underwater: bool = false
 var _patrol_hidden_floor: Array[MeshInstance3D] = []
+var _patrol_surface_extent: Vector2 = Vector2.ZERO
+var _patrol_surface_points: PackedVector3Array = PackedVector3Array()
+
+func _patrol_clear_surface_frame() -> void:
+    _patrol_surface_extent=Vector2.ZERO
+    _patrol_surface_points=PackedVector3Array()
+
+func _patrol_capture_surface_points() -> void:
+    var points:=PackedVector3Array()
+    var inverse: Transform3D=model_root.global_transform.affine_inverse()
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part==null or part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var bounds: AABB=part.get_aabb()
+        var local: Transform3D=inverse*part.global_transform
+        for corner in range(8):
+            var point: Vector3=local*bounds.get_endpoint(corner)
+            if point.is_finite():
+                points.append(point)
+    _patrol_surface_points=points
+
+func _patrol_project_surface_points() -> Rect2:
+    if _patrol_surface_points.is_empty():
+        return Rect2()
+    var projection: Transform3D=camera.global_transform.affine_inverse()*model_root.global_transform
+    var minimum:=Vector2(INF,INF)
+    var maximum:=Vector2(-INF,-INF)
+    for corner in _patrol_surface_points:
+        var point: Vector3=projection*corner
+        minimum.x=minf(minimum.x,point.x)
+        minimum.y=minf(minimum.y,point.y)
+        maximum.x=maxf(maximum.x,point.x)
+        maximum.y=maxf(maximum.y,point.y)
+    return Rect2(minimum,maximum-minimum)
 
 func _patrol_studio_create() -> void:
     var idx: int = NavalArt.ROLES.find("patrol")
@@ -1103,6 +1141,10 @@ func _patrol_studio_rebuild() -> void:
         return
     preview.add_child(model_root)
     model_root.rotation_degrees.y = _yaw
+    # A direct D4 entry or returning from another role needs a surface
+    # reference from the new model before applying the preserved sink pose.
+    if patrol_damage.selected==4 and _patrol_surface_points.is_empty():
+        _update_camera()
     _patrol_studio_damage(patrol_damage.selected,sink_phase)
     _update_camera()
 
