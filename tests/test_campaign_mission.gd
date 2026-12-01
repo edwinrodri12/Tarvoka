@@ -128,4 +128,36 @@ func _check() -> void:
     payload["battle"]["terrain"][0][0] = "invalid_tile"
     assert(Campaign.decode(JSON.stringify(payload)).is_empty())
 
+    # Metadata must not unlock a chapter through duplicated or partial flags.
+    var invalid_flags: Array = [
+        ["c01_ejercicio_aprobado","c01_ejercicio_aprobado"],
+        ["c01_ejercicio_aprobado"],["c01_paquete_fuera_secuencia"],
+        ["c01_ejercicio_aprobado","forged"],[1,2],[]]
+    for flags in invalid_flags:
+        var forged: Dictionary = victory.duplicate(true)
+        forged["campaign_flags"] = flags
+        assert(not Campaign.valid_meta(forged))
+        assert(Campaign.available_unlocks(forged).is_empty())
+        assert(Campaign.encode(forged).is_empty())
+        var raw: Dictionary = JSON.parse_string(Campaign.encode(victory))
+        raw["campaign"]["campaign_flags"] = flags
+        assert(Campaign.decode(JSON.stringify(raw)).is_empty())
+    for invalid_stage in ["active","holding","failed","completed"]:
+        var fixture: Dictionary = victory.duplicate(true) if invalid_stage == "completed" else (blue.duplicate(true) if invalid_stage == "holding" else start.duplicate(true))
+        fixture["status"] = invalid_stage
+        fixture["hold_pending"] = invalid_stage != "holding"
+        assert(not Campaign.valid_meta(fixture) and Campaign.available_unlocks(fixture).is_empty())
+    var wrong_event: Dictionary = start.duplicate(true)
+    wrong_event["events_seen"].append("C01_SUCCESS")
+    assert(not Campaign.valid_meta(wrong_event))
+    for invalid_version in [true,1.5,"1",{}]:
+        var invalid: Dictionary = start.duplicate(true)
+        invalid["version"] = invalid_version
+        assert(not Campaign.valid_meta(invalid))
+    # Old valid V1 checkpoint round trips; award arrays are independent.
+    var awards: Array = Campaign.available_unlocks(victory)
+    awards.clear()
+    assert(Campaign.available_unlocks(victory) == ["G01"])
+    assert(Campaign.decode(Campaign.encode(victory)) == victory)
+    print("PASS C01 checkpoint awards: malformed flags, hold state, event and version rejected")
     print("Campaign C01 objective lifecycle, branching dialogue and checkpoint tests passed.")
