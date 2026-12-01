@@ -1,0 +1,442 @@
+extends Control
+class_name TarvokaChapter06Screen
+
+const Mission = preload("res://scripts/core/CampaignLogisticsMission.gd")
+const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
+const Orders = preload("res://scripts/core/CampaignLogisticsOrders.gd")
+const Evacuation = preload("res://scripts/core/CampaignEvacuationMission.gd")
+const Store = preload("res://scripts/core/CampaignLogisticsStore.gd")
+const EvacuationStore = preload("res://scripts/core/CampaignEvacuationStore.gd")
+const Board = preload("res://scripts/ui/CampaignLogisticsBoard.gd")
+const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+
+var checkpoint_path: String = Store.DEFAULT_PATH
+var c05_path: String = EvacuationStore.DEFAULT_PATH
+var archive_path := "user://tarvoka_campaign_c05_completed_v1.json"
+var completion_path := "user://tarvoka_campaign_c06_completed_v1.json"
+var mission: Dictionary = {}
+var view: Dictionary = {}
+var report: Dictionary = {}
+var selected := ""
+var pending := Vector2i(-1,-1)
+var reachable: Dictionary = {}
+var board: Control
+var columns: BoxContainer
+var prior_context_label: Label
+var progress_label: Label
+var objective_label: Label
+var dialogue_label: Label
+var notice_label: Label
+var selection_label: Label
+var begin_button: Button
+var confirm_button: Button
+var cancel_button: Button
+var end_button: Button
+var mode_button: Button
+var copy_button: Button
+var priority_button: Button
+var supply_mode := false
+var pending_supply := ""
+var pending_attack := false
+var restart_button: Button
+var restart_dialog: ConfirmationDialog
+var action_footer: VBoxContainer
+var sidebar_scroll: ScrollContainer
+
+func _ready() -> void:
+    theme = Chrome.create_theme()
+    set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    var background := ColorRect.new()
+    background.color = Chrome.BACKGROUND
+    background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    add_child(background)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    for edge in ["margin_left","margin_right","margin_top","margin_bottom"]:
+        margin.add_theme_constant_override(edge,10)
+    add_child(margin)
+    var frame := VBoxContainer.new()
+    frame.add_theme_constant_override("separation",8)
+    margin.add_child(frame)
+    var header := HBoxContainer.new()
+    header.add_theme_constant_override("separation",10)
+    frame.add_child(header)
+    var crest := TextureRect.new()
+    crest.texture = Style.emblem_texture(3)
+    crest.custom_minimum_size = Vector2(50,50)
+    crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    header.add_child(crest)
+    var title_box := VBoxContainer.new()
+    title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    header.add_child(title_box)
+    var kicker := _label(title_box,"CONFEDERACIÓN SOLAR  /  RED DE MERIDIAN",12)
+    kicker.add_theme_color_override("font_color",Chrome.GOLD)
+    _label(title_box,"06 · INFORME INCOMPLETO",21)
+    _button(header,"VOLVER",_back)
+    columns = BoxContainer.new()
+    columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    columns.add_theme_constant_override("separation",10)
+    frame.add_child(columns)
+    board = Board.new()
+    board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    board.size_flags_stretch_ratio = 1.8
+    columns.add_child(board)
+    board.cell_pressed.connect(_cell_pressed)
+    var sidebar := PanelContainer.new()
+    sidebar.custom_minimum_size.x = 300
+    sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    sidebar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    columns.add_child(sidebar)
+    var sidebar_layout := VBoxContainer.new()
+    sidebar_layout.add_theme_constant_override("separation",6)
+    sidebar.add_child(sidebar_layout)
+    var scroll := ScrollContainer.new()
+    sidebar_scroll = scroll
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    sidebar_layout.add_child(scroll)
+    var panel := VBoxContainer.new()
+    panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    panel.add_theme_constant_override("separation",8)
+    scroll.add_child(panel)
+    progress_label = _label(panel,"",19)
+    progress_label.add_theme_color_override("font_color",Chrome.GOLD)
+    objective_label = _label(panel,"Abastece los equipos A y B con el camión. Reserva combustible para regresar a BASE. Las reservas no se reponen durante la misión.",16)
+    _label(panel,"16 turnos · Reservas finitas · Evita el alcance rival",13)
+    prior_context_label = _label(panel,Ledger.supply_briefing(EvacuationStore.load(c05_path),EvacuationStore.load(archive_path)),14)
+    prior_context_label.add_theme_color_override("font_color",Chrome.MUTED)
+    prior_context_label.visible = not prior_context_label.text.is_empty()
+    selection_label = _label(panel,"",15)
+    dialogue_label = _label(panel,"COMANDANCIA: Salvar vidas primero. Después hablaremos de firmas.",15)
+    dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
+    notice_label = _label(panel,"",14)
+    notice_label.add_theme_color_override("font_color",Chrome.GOLD)
+    _label(panel,"T: camión · G: escolta · A/B: equipos · H: puesto rival. Azul: movimiento; turquesa: suministro; borde naranja: alcance rival.",12)
+    # Keep essential controls visible even when the narrative panel scrolls.
+    action_footer = VBoxContainer.new()
+    action_footer.add_theme_constant_override("separation",5)
+    sidebar_layout.add_child(action_footer)
+    begin_button = _button(action_footer,"INICIAR SUMINISTRO",_begin,"primary")
+    var orders := HBoxContainer.new()
+    action_footer.add_child(orders)
+    confirm_button = _button(orders,"CONFIRMAR",_confirm,"primary")
+    cancel_button = _button(orders,"CANCELAR",_cancel)
+    mode_button = _button(action_footer,"ABASTECER",_toggle_mode)
+    var decisions := HBoxContainer.new()
+    action_footer.add_child(decisions)
+    copy_button = _button(decisions,"COPIAR REG.",_decide.bind("copied"))
+    priority_button = _button(decisions,"PRIORIZAR",_decide.bind("priority"))
+    for button in [copy_button,priority_button]:
+        button.add_theme_font_size_override("font_size",14)
+        button.custom_minimum_size.x = 92
+    end_button = _button(action_footer,"TERMINAR TURNO",_end_turn)
+    restart_button = _button(action_footer,"REINICIAR MISIÓN",_ask_restart)
+    restart_dialog = ConfirmationDialog.new()
+    restart_dialog.title = "Reiniciar suministro"
+    restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C06. Los capítulos completados y las partidas libres no se modificarán."
+    restart_dialog.confirmed.connect(_restart_confirmed)
+    add_child(restart_dialog)
+    get_viewport().size_changed.connect(_layout)
+    _layout()
+    report = Store.load_report(checkpoint_path)
+    if not report["state"].is_empty():
+        begin_button.text = "REVISAR MISIÓN" if report["state"]["status"] != "active" else "REANUDAR SUMINISTRO"
+        notice_label.text = "Copia anterior recuperada; reanuda para continuar." if report["recovered"] else "Checkpoint disponible. Nada se modifica hasta confirmar."
+    elif report["exists"]:
+        begin_button.text = "INICIAR DE NUEVO"
+        notice_label.text = "No se pudo recuperar el checkpoint. Iniciar de nuevo lo reemplazará."
+    _refresh()
+
+func _label(parent: Node, value: String, font_size: int) -> Label:
+    var label := Label.new()
+    label.text = value
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    label.add_theme_font_size_override("font_size",font_size)
+    parent.add_child(label)
+    return label
+
+func _button(parent: Node, value: String, handler: Callable, variant: String = "secondary") -> Button:
+    var button := Button.new()
+    button.text = value
+    button.custom_minimum_size.y = 48
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    Chrome.emphasize(button,variant)
+    button.pressed.connect(handler)
+    parent.add_child(button)
+    return button
+
+func _layout() -> void:
+    if columns == null:
+        return
+    var bounds: Vector2 = get_viewport_rect().size
+    columns.vertical = bounds.y > bounds.x
+    board.custom_minimum_size = Vector2(300,maxf(240,bounds.y*0.42)) if columns.vertical else Vector2(300,240)
+
+func _allowed() -> bool:
+    return not Store.load(checkpoint_path).is_empty() or _completed(Store.load(completion_path)) or \
+        Evacuation.earned_profiles(EvacuationStore.load(c05_path)) == ["G02"] or \
+        Evacuation.earned_profiles(EvacuationStore.load(archive_path)) == ["G02"]
+
+func _completed(state: Dictionary) -> bool:
+    return Mission.available_unlocks(state) == ["G16"]
+
+func _remember_completion(state: Dictionary) -> bool:
+    if not _completed(state) or checkpoint_path == completion_path:
+        return false
+    return _completed(Store.load(completion_path)) or Store.save(state,completion_path)
+
+func _begin() -> void:
+    if not mission.is_empty() or not _allowed():
+        return
+    report = Store.load_report(checkpoint_path)
+    if not report["state"].is_empty():
+        mission = report["state"]
+        notice_label.text = "Copia anterior recuperada." if report["recovered"] else "Misión reanudada."
+        _restore_dialogue()
+        _refresh()
+    else:
+        _new_mission()
+
+func _new_mission() -> void:
+    if not _allowed():
+        return
+    if _completed(mission):
+        if not _remember_completion(mission):
+            notice_label.text = "No se pudo preservar la misión completada. No se reinició."
+            return
+    var fresh: Dictionary = Mission.start()
+    if fresh.is_empty() or not Store.save(fresh,checkpoint_path):
+        notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
+        return
+    mission = fresh
+    selected = ""
+    pending = Vector2i(-1,-1)
+    pending_attack = false
+    pending_supply = ""
+    supply_mode = false
+    dialogue_label.text = "COMANDANCIA: Salvar vidas primero. Después hablaremos de firmas."
+    notice_label.text = "Suministro iniciado. Guardado independiente."
+    _refresh()
+
+func _restore_dialogue() -> void:
+    var events: Array = mission.get("events_seen",[])
+    if not events.is_empty():
+        dialogue_label.text = "RADIO: "+str(Mission.EVENTS[events.back()])
+
+func _active() -> bool:
+    return not mission.is_empty() and mission.get("status") == "active"
+
+func _compute_reachable() -> Dictionary:
+    if not _active() or selected.is_empty():
+        return {}
+    if supply_mode:
+        var cells := {}
+        var services: Dictionary = Orders.supplies(mission)
+        for unit in view["field"]["units"]:
+            if services.has(unit["id"]):
+                cells[unit["pos"]] = 0
+        return cells
+    return Orders.movement(mission,selected)
+
+func _staged() -> bool:
+    return pending.x >= 0 or pending_attack or not pending_supply.is_empty()
+
+func _cell_pressed(cell: Vector2i) -> void:
+    if not _active() or not Rules.inside(cell,view["field"]["terrain"]):
+        return
+    pending_attack = false
+    pending_supply = ""
+    pending = Vector2i(-1,-1)
+    if supply_mode:
+        var services: Dictionary = Orders.supplies(mission)
+        for unit in view["field"]["units"]:
+            if unit["pos"] == cell and services.has(unit["id"]):
+                pending_supply = unit["id"]
+                pending = cell
+                notice_label.text = "Entrega preparada. Revisa las reservas y confirma."
+                _refresh()
+                return
+        notice_label.text = "No hay una entrega disponible en esta casilla."
+        _refresh()
+        return
+    for unit in view["field"]["units"]:
+        if unit["hp"] <= 0 or unit["pos"] != cell:
+            continue
+        if unit["id"] == Mission.TRUCK or unit["id"] in Mission.GUARDS:
+            selected = str(unit["id"])
+            _refresh()
+            return
+        if unit["id"] == Mission.HOSTILE and not Orders.attack_preview(mission,selected).is_empty():
+            pending_attack = true
+            notice_label.text = "Ataque preparado. Revisa la previsión y confirma."
+            _refresh()
+            return
+    if reachable.has(cell):
+        pending = cell
+        notice_label.text = "Movimiento preparado."
+    else:
+        notice_label.text = "Casilla no disponible."
+    _refresh()
+
+func _toggle_mode() -> void:
+    if not _active() or _staged() or selected != Mission.TRUCK:
+        return
+    if not supply_mode and Orders.supplies(mission).is_empty():
+        return
+    supply_mode = not supply_mode
+    pending = Vector2i(-1,-1)
+    pending_attack = false
+    pending_supply = ""
+    _refresh()
+
+func _decide(choice: String) -> void:
+    if _active() and not _staged() and choice in Orders.decisions(mission):
+        _apply(Mission.decide(mission,choice),true)
+
+func _apply(action: Dictionary,keep_selection: bool = false) -> bool:
+    if not action.get("valid",false):
+        notice_label.text = "Orden no válida. No se modificó la misión."
+        return false
+    var next: Dictionary = action["state"]
+    if not Store.save(next,checkpoint_path):
+        notice_label.text = "No se guardó la orden. Tu estado anterior sigue intacto."
+        return false
+    mission = next
+    if not keep_selection:
+        selected = ""
+    pending = Vector2i(-1,-1)
+    pending_attack = false
+    pending_supply = ""
+    supply_mode = false
+    notice_label.text = "Checkpoint guardado."
+    if _completed(mission):
+        if not _remember_completion(mission):
+            notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
+    _restore_dialogue()
+    _refresh()
+    return true
+
+func _confirm() -> void:
+    if not _active():
+        return
+    if pending_attack and not Orders.attack_preview(mission,selected).is_empty():
+        _apply(Mission.attack(mission,selected,Mission.HOSTILE))
+    elif supply_mode and not pending_supply.is_empty() and Orders.supplies(mission).has(pending_supply):
+        _apply(Mission.supply(mission,pending_supply))
+    elif not supply_mode and reachable.has(pending):
+        _apply(Mission.move(mission,selected,pending),true)
+
+func _cancel() -> void:
+    selected = ""
+    pending = Vector2i(-1,-1)
+    pending_attack = false
+    pending_supply = ""
+    supply_mode = false
+    _refresh()
+
+func _end_turn() -> void:
+    if _active() and not _staged():
+        var result: Dictionary = Mission.end_turn(mission)
+        if _apply(result):
+            for event in result["events"]:
+                if event["id"] == "enemy_attack":
+                    dialogue_label.text = "RADIO: "+event["text"]
+
+func _ask_restart() -> void:
+    if not mission.is_empty() and DisplayServer.get_name() != "headless":
+        restart_dialog.popup_centered()
+
+func _restart_confirmed() -> void:
+    if not mission.is_empty():
+        _new_mission()
+
+func _back() -> void:
+    get_tree().set_meta("tarvoka_return_to_story",true)
+    get_tree().change_scene_to_file("res://scenes/Main.tscn")
+
+func _refresh() -> void:
+    var started: bool = not mission.is_empty()
+    view = Mission.observed(mission if started else Mission.start())
+    if view.is_empty():
+        return
+    var active: bool = _active()
+    var services: Dictionary = Orders.supplies(mission) if active else {}
+    if supply_mode and (selected != Mission.TRUCK or services.is_empty()):
+        supply_mode = false
+        pending_supply = ""
+        pending = Vector2i(-1,-1)
+    reachable = _compute_reachable()
+    board.set_supply_mode(supply_mode)
+    var marked: Vector2i = pending
+    if pending_attack:
+        for unit in view["field"]["units"]:
+            if unit["id"] == Mission.HOSTILE:
+                marked = unit["pos"]
+    board.set_snapshot(view,selected,marked,reachable,active)
+    var truck: Dictionary = {}
+    for unit in view["field"]["units"]:
+        if unit["id"] == Mission.TRUCK:
+            truck = unit
+            break
+    progress_label.text = "Turno %d/%d · Combustible %d" % [view["turn"],view["limit"],truck["fuel"]]
+    var choice_text: String = "PENDIENTE" if view["decision"].is_empty() else ("COPIADO" if view["decision"] == "copied" else "PRIORIDAD")
+    objective_label.text = "Entregas: %d/2 · Registro: %s\nCarga: %d munición / %d combustible\nReserva necesaria: %d / %d\nRegreso: mínimo %d combustible" % [
+        view["delivered"].size(),choice_text,truck["supply_ammo"],truck["supply_fuel"],
+        view["remaining"]["ammo"],view["remaining"]["fuel"],view["return_fuel_min"]]
+    if truck["fuel"] < view["return_fuel_min"]:
+        objective_label.text += "\nADVERTENCIA: combustible insuficiente."
+    if started and mission["status"] == "completed":
+        progress_label.text = "MISIÓN COMPLETADA · G16"
+    elif started and mission["status"] == "failed":
+        var failures := {"timeout":"Plazo agotado","truck_lost":"Camión destruido","team_lost":"Equipo perdido","insufficient_supplies":"Reservas insuficientes","stranded":"Sin combustible"}
+        progress_label.text = "MISIÓN INCOMPLETA · "+str(failures.get(view["failure"],"Sin suministro"))
+    selection_label.text = "Selecciona el camión o una escolta." if active else "Abastece ambos equipos y vuelve a la base."
+    for unit in view["field"]["units"]:
+        if unit["id"] == selected and unit["faction"] == 0:
+            var availability: String = "Acción consumida" if unit["acted"] else ("Puede actuar" if unit.get("moved",false) else "Movimiento %d" % unit["move_points"])
+            selection_label.text = "%s · %s" % [Roles.label(unit["role"]),availability]
+            if unit["id"] == Mission.TRUCK:
+                selection_label.text += " · Combustible %d" % unit["fuel"]
+            else:
+                selection_label.text += " · Munición %d" % unit["ammo"]
+    var forecast: Dictionary = Orders.attack_preview(mission,selected) if active and pending_attack else {}
+    if not forecast.is_empty():
+        selection_label.text += "\nDaño %d · Contraataque máximo %d" % [forecast["damage"],forecast["max_counter"]]
+    var delivery: Dictionary = services.get(pending_supply,{})
+    if not delivery.is_empty():
+        selection_label.text += "\nTransferir: %d munición / %d combustible" % [delivery["ammo"],delivery["fuel"]]
+        if delivery["risks_delivery"]:
+            selection_label.text += "\nADVERTENCIA: esta orden agota la reserva obligatoria."
+    if active and selected == Mission.TRUCK and not supply_mode and pending.x >= 0:
+        var advice: Dictionary = Orders.fuel_advice(mission,pending)
+        if not advice.is_empty():
+            selection_label.text += "\nCoste %d · Restan %d · Regreso mín. %d" % [advice["cost"],advice["fuel_after"],advice["return_min"]]
+            if advice["below_return_min"]:
+                selection_label.text += "\nADVERTENCIA: reserva de regreso insuficiente."
+            if advice["in_hostile_range"]:
+                selection_label.text += "\nADVERTENCIA: destino dentro del alcance rival."
+    begin_button.visible = not started
+    begin_button.disabled = not _allowed() if not started else true
+    if not started and begin_button.disabled:
+        notice_label.text = "Completa el capítulo 05 para iniciar este suministro."
+    confirm_button.text = "ATACAR" if pending_attack else ("ENTREGAR" if supply_mode else "CONFIRMAR")
+    confirm_button.disabled = not active or (forecast.is_empty() if pending_attack else (delivery.is_empty() if supply_mode else not reachable.has(pending)))
+    cancel_button.disabled = not active or selected.is_empty()
+    end_button.disabled = not active or _staged()
+    mode_button.text = "MOVER" if supply_mode else "ABASTECER"
+    mode_button.disabled = not active or _staged() or selected != Mission.TRUCK or (not supply_mode and services.is_empty())
+    var choices: Array = Orders.decisions(mission) if active else []
+    copy_button.disabled = not active or _staged() or not "copied" in choices
+    priority_button.disabled = not active or _staged() or not "priority" in choices
+    copy_button.get_parent().visible = active and view["delivered"].size() == 1 and view["decision"].is_empty()
+    restart_button.disabled = not started
+    confirm_button.get_parent().visible = active
+    mode_button.visible = active
+    end_button.visible = active
+    restart_button.visible = started
