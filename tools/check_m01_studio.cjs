@@ -25,6 +25,14 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
     if(stage)url.searchParams.set('dano',String(stage));
     return url.href;
   };
+  // Record the final browser URL, never a caller-supplied URL that could
+  // hide an unexpected redirect to a different origin or stale alias.
+  const exactNavigation=(actual,expected)=>{
+    const a=new URL(actual),e=new URL(expected);
+    a.searchParams.sort(); e.searchParams.sort();
+    if(a.href!==e.href)throw Error('Unexpected M01 navigation: '+a.href);
+    return actual;
+  };
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
     args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   try {
@@ -41,6 +49,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
       manifestURL.searchParams.set('rev',studioManifest.source_commit);
       const served=await page.request.get(manifestURL.href,{headers:{'Cache-Control':'no-cache'},timeout:45000});
       if(!served.ok())throw Error('M01 served manifest HTTP '+served.status());
+      exactNavigation(served.url(),manifestURL.href);
       const actualManifest=await served.json();
       for(const key of identityFields)
         if(actualManifest[key]!==studioManifest[key])throw Error('M01 served manifest differs: '+key);
@@ -71,7 +80,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
       const png=PNG.sync.read(shot);
       if(png.width!==width||png.height!==height)throw Error('Wrong patrol screenshot size');
       if(errors.length)throw Error(errors.join('\n'));
-      patrolReports.push({width,height,info,errors:[...errors],identity,entry_url:entry,png_sha256:hash(shot)});
+      patrolReports.push({width,height,info,errors:[...errors],identity,entry_url:exactNavigation(page.url(),entry),png_sha256:hash(shot)});
       const damageEntry=entryURL('patrol',3);
       await page.goto(damageEntry,{waitUntil:'domcontentloaded',timeout:60000});
       if(!(await page.content()).includes(studioManifest.source_commit.slice(0,12)))
@@ -89,7 +98,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
       if(damagePng.width!==width||damagePng.height!==height)throw Error('Wrong patrol damage screenshot size');
       if(errors.length)throw Error(errors.join('\n'));
       if(hash(shot)===hash(damageShot))throw Error('M01 D0 and D3 screenshots identical');
-      patrolDamageReports.push({width,height,info:damage,errors:[...errors],identity,entry_url:damageEntry,png_sha256:hash(damageShot)});
+      patrolDamageReports.push({width,height,info:damage,errors:[...errors],identity,entry_url:exactNavigation(page.url(),damageEntry),png_sha256:hash(damageShot)});
       await page.close();
     }
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(patrolReports,null,2));

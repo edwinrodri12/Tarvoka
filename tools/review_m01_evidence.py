@@ -159,6 +159,7 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
             entries[name] = info
         expected = {report_name(stage) for stage in stages} | {image_name(w, stage) for stage in stages for w, _ in sizes}
         need(set(entries) == expected, 'missing or unexpected WebGL entries')
+        hashes = {}
         for stage in stages:
             rows = json.loads(z.read(entries[report_name(stage)]))
             need(isinstance(rows, list) and len(rows) == len(sizes), 'wrong WebGL viewport count')
@@ -178,14 +179,22 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
                 need(png_size(data) == size, 'WebGL screenshot dimensions changed')
                 if expected_identity is not None:
                     need(row.get('identity') == expected_identity, 'WebGL identity mismatch')
-                    need(row.get('png_sha256') == hashlib.sha256(data).hexdigest(), 'WebGL screenshot hash mismatch')
+                    digest_png = hashlib.sha256(data).hexdigest()
+                    need(row.get('png_sha256') == digest_png, 'WebGL screenshot hash mismatch')
+                    hashes[(size, stage)] = digest_png
                     entry = urlsplit(row.get('entry_url', ''))
                     params = parse_qs(entry.query)
                     alias = 'patrol' if stage == 3 or size[0] == 1280 else 'm01'
                     need(params.get('unidad') == [alias] and params.get('rev') == [expected_identity['source_commit']] and params.get('dano', ['0']) == [str(stage)], 'WebGL entry URL mismatch')
                     if require_public:
                         need(entry.scheme == 'https' and entry.netloc == 'edwinrodri12.github.io' and entry.path == '/Tarvoka/', 'WebGL evidence not from public studio')
-    return {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
+        if expected_identity is not None and 3 in stages:
+            need(all(hashes[(size, 0)] != hashes[(size, 3)] for size in sizes), 'WebGL D0/D3 screenshots identical')
+    result = {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
+    if expected_identity is not None:
+        result['identity'] = expected_identity
+        result['public_origin_required'] = require_public
+    return result
 
 
 def studio(path, revision, expected_sha=None):
@@ -251,14 +260,18 @@ def main(argv=None):
     parser.add_argument('--after-sha256')
     parser.add_argument('--webgl', type=Path)
     parser.add_argument('--webgl-sha256')
+    parser.add_argument('--webgl-identity', type=Path, help='Exact studio-version.json from the replay artifact')
+    parser.add_argument('--require-public-webgl', action='store_true')
     parser.add_argument('--studio', type=Path)
     parser.add_argument('--studio-sha256')
     parser.add_argument('--live', type=Path)
     parser.add_argument('--live-sha256')
     parser.add_argument('--require-live-ambient', action='store_true')
     args = parser.parse_args(argv)
-    if args.webgl_sha256 and not args.webgl:
-        parser.error('--webgl-sha256 needs --webgl')
+    if (args.webgl_sha256 or args.webgl_identity or args.require_public_webgl) and not args.webgl:
+        parser.error('WebGL options need --webgl')
+    if args.require_public_webgl and not args.webgl_identity:
+        parser.error('--require-public-webgl needs --webgl-identity')
     if args.studio_sha256 and not args.studio:
         parser.error('--studio-sha256 needs --studio')
     if (args.live_sha256 or args.require_live_ambient) and not args.live:
@@ -268,7 +281,9 @@ def main(argv=None):
         new = archive(args.after, args.after_revision, args.after_sha256)
         result = compare(old, new)
         if args.webgl:
-            result['webgl'] = browser(args.webgl, args.after_revision, args.webgl_sha256)
+            identity = json.loads(args.webgl_identity.read_text(encoding='utf-8')) if args.webgl_identity else None
+            result['webgl'] = browser(args.webgl, args.after_revision, args.webgl_sha256,
+                                      expected_identity=identity, require_public=args.require_public_webgl)
         if args.studio:
             result['studio'] = studio(args.studio, args.after_revision, args.studio_sha256)
         if args.live:
