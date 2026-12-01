@@ -736,6 +736,10 @@ jobs:
           # Preserve the exact candidate auditor outside the legacy export tree.
           test -s hq-android-v15/tools/audit_destroyer_evidence.py
           cp hq-android-v15/tools/audit_destroyer_evidence.py /tmp/tarvoka_audit_destroyer_evidence.py
+          # The overlay checkout is removed before browser validation.
+          # Preserve exact M01 proof sources alongside the other QA helper.
+          cp hq-android-v15/tools/check_m01_studio.cjs /tmp/tarvoka-check-m01.cjs
+          cp hq-android-v15/tools/review_m01_evidence.py /tmp/tarvoka-review-m01.py
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -3240,14 +3244,14 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/patrol-browser build/qa/m01-replay
           cp build/web/studio-version.json build/qa/m01-replay/studio-version.json
-          cp hq-android-v15/tools/check_m01_studio.cjs build/qa/m01-replay/check-m01.cjs
-          cp hq-android-v15/tools/review_m01_evidence.py build/qa/m01-replay/review_m01_evidence.py
+          cp /tmp/tarvoka-check-m01.cjs build/qa/m01-replay/check-m01.cjs
+          cp /tmp/tarvoka-review-m01.py build/qa/m01-replay/review_m01_evidence.py
           node --check build/qa/m01-replay/check-m01.cjs
           python3 -m http.server 8126 --directory build/web > /tmp/m01-browser-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           node build/qa/m01-replay/check-m01.cjs
-          python3 - <<'PY'
+          python3 -B - <<'PY'
           import json, sys, zipfile
           from pathlib import Path
           sys.path.insert(0, 'build/qa/m01-replay')
@@ -3580,7 +3584,7 @@ jobs:
           test -s /tmp/m01-tested/check-m01.cjs
           test -s "$M01_MANIFEST"
           node /tmp/m01-tested/check-m01.cjs
-          python3 - <<'PY'
+          python3 -B - <<'PY'
           import json, os, sys, zipfile
           from pathlib import Path
           sys.path.insert(0, '/tmp/m01-tested')
