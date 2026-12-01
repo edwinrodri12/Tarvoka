@@ -1,0 +1,52 @@
+name: TARVOKA contact tactical policy matrix
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/AIFocusFire.gd'
+      - 'tests/test_ai_contact_policy_league.gd'
+      - 'tests/test_ai_urban_capture_protection.gd'
+      - '.github/workflows/ai-contact-policy-matrix.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        policy: [focus, capture]
+        fixture: [compact_new, medium_new, large_new]
+    env:
+      TARVOKA_CONTACT_POLICY: ${{ matrix.policy }}
+      TARVOKA_CONTACT_FIXTURE: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify both contracts and compare one isolated policy
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/contact-matrix
+          git rev-parse HEAD > /tmp/contact-matrix/commit.txt
+          for suite in test_ai_contact_focus_budget test_ai_urban_capture_protection test_ai_contact_policy_league; do
+            log="/tmp/contact-matrix/$suite.log"
+            timeout --signal=TERM --kill-after=10s 600s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep -F 'PASS ' "$log"
+          done
+          grep '^AI_CONTACT_POLICY ' /tmp/contact-matrix/test_ai_contact_policy_league.log | sed 's/^AI_CONTACT_POLICY //' > /tmp/contact-matrix/games.jsonl
+          test "$(wc -l < /tmp/contact-matrix/games.jsonl)" -eq 8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: contact-policy-${{ matrix.policy }}-${{ matrix.fixture }}
+          path: /tmp/contact-matrix
