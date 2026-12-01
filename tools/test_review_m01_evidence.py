@@ -99,7 +99,7 @@ class NativeEvidenceTest(unittest.TestCase):
     def browser_zip(self, revision='1.10', mutate=None, identical=False):
         target = Path(self.tmp.name) / 'browser.zip'
         with zipfile.ZipFile(target, 'w') as z:
-            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16') else (0,)):
+            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17') else (0,)):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
                     info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=6 if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
@@ -140,6 +140,46 @@ class NativeEvidenceTest(unittest.TestCase):
             audit.browser(self.browser_zip('1.16'), '1.16', require_public=True)
         with self.assertRaisesRegex(ValueError, 'D0/D3 screenshots identical'):
             audit.browser(self.browser_zip('1.16', lambda stage, rows: bind(stage, rows, True), identical=True), '1.16', expected_identity=identity, require_public=True)
+
+    def test_webgl_framing_current_and_legacy(self):
+        def framed(stage, rows):
+            for row in rows:
+                row['info']['framing'] = dict(viewport_width=row['width']-100,
+                    viewport_height=row['height'], width_ratio=0.8, height_ratio=0.6,
+                    center_x_ratio=0.0, center_y_ratio=0.0, zoom=1, underwater=False)
+        self.assertEqual(audit.browser(self.browser_zip('1.16', framed), '1.16',
+                         require_framing=True)['framing_verified'], 4)
+        self.assertEqual(audit.browser(self.browser_zip('1.16'), '1.16')['framing_verified'], 0)
+        with self.assertRaisesRegex(ValueError, 'framing record'):
+            audit.browser(self.browser_zip('1.16'), '1.16', require_framing=True)
+        for key, value, message in (
+            ('viewport_width', 2000, 'framing viewport'),
+            ('viewport_height', 0, 'framing viewport'),
+            ('viewport_width', True, 'framing viewport'),
+            ('width_ratio', float('nan'), 'nonfinite'),
+            ('height_ratio', float('inf'), 'nonfinite'),
+            ('center_x_ratio', True, 'nonfinite'),
+            ('width_ratio', 0.92, 'unsafe or undersized'),
+            ('width_ratio', 10**400, 'unsafe or undersized'),
+            ('width_ratio', 0.1, 'unsafe or undersized'),
+            ('center_y_ratio', 0.1, 'unsafe or undersized'),
+            ('zoom', True, 'framing camera'),
+            ('zoom', 1.2, 'framing camera'),
+            ('underwater', True, 'framing camera'),
+        ):
+            def broken(stage, rows):
+                framed(stage, rows)
+                if stage == 3:
+                    rows[1]['info']['framing'][key] = value
+            with self.subTest(key=key, value=value):
+                with self.assertRaisesRegex(ValueError, message):
+                    audit.browser(self.browser_zip('1.16', broken), '1.16')
+        def missing(stage, rows):
+            framed(stage, rows)
+            if stage == 3:
+                rows[1]['info'].pop('framing')
+        with self.assertRaisesRegex(ValueError, 'framing record'):
+            audit.browser(self.browser_zip('1.16', missing), '1.16', require_framing=True)
 
     def test_webgl_damage_regression(self):
         def mutate(stage, rows):
@@ -267,6 +307,15 @@ class NativeEvidenceTest(unittest.TestCase):
         self.assertEqual(result['matched_views'], 52)
         self.assertEqual(set(result['added_views']), audit.PLUME)
         self.assertEqual(audit.browser(self.browser_zip('1.16'), '1.16')['screenshots'], 4)
+
+    def test_v117_exact_resource_parity(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.16', '1.17'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['equal_resource_states'], 135)
+        self.assertEqual(result['inspection_triangle_delta'], 0)
+        self.assertEqual(result['matched_views'], 56)
+        self.assertEqual(result['added_views'], [])
+        self.assertEqual(audit.browser(self.browser_zip('1.17'), '1.17')['screenshots'], 4)
 
     def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'
