@@ -389,12 +389,13 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",11 if compact_phone else 14)
     radar.custom_minimum_size = Vector2.ZERO
     if compact_phone:
-        _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,145)
-        # Three 44px camera controls fit in one horizontal row beneath the
-        # minimap. The old vertical rail ended at y304 and overlapped the unit
-        # dossier starting at y272 on 780×360 Android.
+        # Keep a 9px gap above the selected-unit card even on short
+        # landscape windows. Preserve the 44px camera touch targets; only
+        # the minimap height contracts (normal phone layouts are unchanged).
+        var radar_bottom: float = clampf(viewport.y - 165.0, 115.0, 145.0)
+        _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,radar_bottom)
         camera_buttons.vertical = false
-        _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,154,155,199)
+        _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,radar_bottom+9.0,155,radar_bottom+54.0)
         _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0,viewport.x - 198.0),-9)
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-38,240,-9)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-155,66,155,118)
