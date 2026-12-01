@@ -298,7 +298,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
             canonical["moved"] = unit["moved"]
         if canonical != unit or (unit["acted"] and not unit.get("moved",false)):
             return false
-        if id == RIVAL and (unit["pos"] != Vector2i(8-int(state["enemy_steps"]),4) or unit["hp"] != canonical["hp"] or unit["acted"]):
+        if id == RIVAL and (unit["pos"] != Vector2i(8-int(state["enemy_steps"]),4) or unit["hp"] != int(Roles.PROFILES["line"]["hp"]) or unit["acted"]):
             return false
     if _field_wire(field).is_empty():
         return false
