@@ -92,6 +92,16 @@ def delta(a, b, threshold):
     return {'pixels': mask.histogram()[255], 'bounds': mask.getbbox()}
 
 
+def native_sampled_delta(a, b):
+    """Match Godot _changed_pixels: even x/y, RGB channel delta > 0.04."""
+    require(a.size == b.size, 'cannot compare different image sizes')
+    r, g, b = ImageChops.difference(a, b).split()
+    peak = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    width, height = peak.size
+    mask = peak.point([0 if v <= 10 else 255 for v in range(256)]).tobytes()
+    return sum(mask[y * width:(y + 1) * width:2].count(255) for y in range(0, height, 2))
+
+
 def read_archive(path, revision, expected_sha=None):
     path = Path(path)
     with path.open('rb') as file:
@@ -156,9 +166,15 @@ def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
     if canopy_fit is not None:
         native_log_pass = native_log_pass and canopy_fit['pass']
     comparisons = {}
+    weak_controls = []
     for a, b in controls(revision):
         info = delta(images[a], images[b], threshold)
         require(info['pixels'] > 0, f'no visible change at selected threshold: {b}')
+        if b in ('a07-optical-no-FighterWindshield.png', 'a07-optical-no-FighterCanopyFairing.png'):
+            sampled = native_sampled_delta(images[a], images[b])
+            info.update(native_sampled_pixels=sampled, native_minimum_exclusive=20, native_visibility_pass=sampled > 20)
+            if sampled <= 20:
+                weak_controls.append(b)
         comparisons[b] = info
     faction_pairs, silhouette = {}, {}
     for lod in (6, 8, 13):
@@ -174,7 +190,7 @@ def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
             silhouette[name] = info
     damage = {str(d): delta(images[f'a07-damage-d{d-1}.png'], images[f'a07-damage-d{d}.png'], threshold) for d in range(1, 5)}
     require(all(row['pixels'] > 0 for row in damage.values()), 'indistinguishable damage stages')
-    result = {'revision': f'3.{revision}', 'archive_sha256': digest, 'images': len(images), 'image_audit_pass': True, 'native_logs_report_pass': native_log_pass, 'log_status': log_status, 'threshold_max_rgb_delta': threshold, 'controls': comparisons, 'faction_pairs': faction_pairs, 'silhouette': silhouette, 'damage_deltas': damage, 'image_sha256': hashes}
+    result = {'revision': f'3.{revision}', 'archive_sha256': digest, 'images': len(images), 'image_audit_pass': not weak_controls, 'weak_visual_controls': weak_controls, 'native_logs_report_pass': native_log_pass, 'log_status': log_status, 'threshold_max_rgb_delta': threshold, 'controls': comparisons, 'faction_pairs': faction_pairs, 'silhouette': silhouette, 'damage_deltas': damage, 'image_sha256': hashes}
     if fit is not None:
         result['aft_fit'] = fit
     if canopy_fit is not None:
@@ -206,6 +222,8 @@ def main(argv=None):
             args.output.write_text(payload, encoding='utf-8')
         else:
             print(payload, end='')
+        if not result['image_audit_pass']:
+            return 1
         return 0 if result['native_logs_report_pass'] else 2
     except (ValueError, OSError, zipfile.BadZipFile, UnicodeError) as error:
         print(f'A07 evidence audit failed: {error}', file=sys.stderr)
