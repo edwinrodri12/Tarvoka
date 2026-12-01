@@ -106,18 +106,30 @@ func _initialize() -> void:
     for variant in range(12):
         var raw: Dictionary = JSON.parse_string(wire)
         match variant:
-            0: raw["rescue"]["repaired"] = ["hospital"]
-            1: raw["rescue"]["repaired"] = ["substation","substation"]
-            2: raw["rescue"]["archive_recovered"] = false
-            3: raw["rescue"]["events_seen"].append("archive")
-            4: raw["rescue"]["turn"] = 13
-            5: raw["rescue"]["turn"] = 3.5
-            6: raw["field"]["units"][0]["pos"] = [5,3]
-            7: raw["field"]["units"][0]["role"] = "line"
-            8: raw["field"]["units"][0]["hp"] = 999
-            9: raw["rescue"]["status"] = "active"
-            10: raw["field"]["terrain"][3][5] = "water"
-            11: raw["field"]["units"][2]["acted"] = false
+            0:
+                raw["rescue"]["repaired"] = ["hospital"]
+            1:
+                raw["rescue"]["repaired"] = ["substation","substation"]
+            2:
+                raw["rescue"]["archive_recovered"] = false
+            3:
+                raw["rescue"]["events_seen"].append("archive")
+            4:
+                raw["rescue"]["turn"] = 13
+            5:
+                raw["rescue"]["turn"] = 3.5
+            6:
+                raw["field"]["units"][0]["pos"] = [5,3]
+            7:
+                raw["field"]["units"][0]["role"] = "line"
+            8:
+                raw["field"]["units"][0]["hp"] = 999
+            9:
+                raw["rescue"]["status"] = "active"
+            10:
+                raw["field"]["terrain"][3][5] = "water"
+            11:
+                raw["field"]["units"][2]["acted"] = false
         assert(M.decode(JSON.stringify(raw)).is_empty(),"Malformed C03 checkpoint %d" % variant)
     assert(M.decode("").is_empty() and M.decode("{").is_empty())
     print("PASS C03 rescue: physical rubble, sequential engineer repairs, 3-turn evacuation with/without optional archive")
