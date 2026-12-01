@@ -128,6 +128,7 @@ func _run() -> void:
     check(not Actions.can_interpolate(cells,Vector2i(1,1),Vector2i(1,0)),"Never interpolate onto land")
     check(not Actions.can_interpolate(cells,Vector2i(8,7),hidden),"Never interpolate through fog")
     check(not scene.has_node("Unidad3D_M01-hidden"),"Hidden enemy absent")
+    check(actions.ambient_count()==0 and not actions.is_processing(),"Healthy fleet has no idle processing")
     check(not actions.play("M01-hidden","attack",model.position),"No hidden model created")
     check(not actions.play("M01-E","attack",model.position),"Cannot animate opposing unit as friendly")
     var start_world: Vector3=model.position
@@ -287,6 +288,68 @@ func _run() -> void:
     await process_frame
     await process_frame
     check(counter_wreck_id!=0 and not is_instance_id_valid(counter_wreck_id),"Closing view destroys active sinking effect")
+    # Damage persists while idle, without requiring orders or exposing fog.
+    var idle_units: Array=[
+        Roles.make_unit("M01-idle-d2",0,landing,"patrol"),
+        Roles.make_unit("M01-idle-d3",1,target,"patrol"),
+        Roles.make_unit("M01-idle-clean",0,origin,"patrol"),
+        Roles.make_unit("M01-idle-hidden",1,hidden,"patrol")]
+    idle_units[0]["hp"]=4
+    idle_units[1]["hp"]=2
+    idle_units[3]["hp"]=2
+    var idle_state: Dictionary=Session.start(idle_units,terrain,0,true)
+    board.set("state",idle_state.duplicate(true))
+    board.set("selected_id","")
+    check(view.open_from_board(board),"Open public idle-damage fixture")
+    scene=view.get("_scene") as Node3D
+    actions=scene.get_node_or_null("M01_AccionesBatalla") as Actions
+    var d2: Node3D=scene.get_node_or_null("Unidad3D_M01-idle-d2") as Node3D
+    var d3: Node3D=scene.get_node_or_null("Unidad3D_M01-idle-d3") as Node3D
+    var healthy: Node3D=scene.get_node_or_null("Unidad3D_M01-idle-clean") as Node3D
+    check(actions!=null and d2!=null and d3!=null and healthy!=null,"Real public damaged and healthy models")
+    if actions!=null and d2!=null and d3!=null and healthy!=null:
+        check(actions.ambient_count()==2 and actions.is_processing(),"Only two public damaged units animate")
+        check(not scene.has_node("Unidad3D_M01-idle-hidden"),"No hidden smoke or fire model")
+        actions.set_process(false)
+        var smoke: Node3D=d2.get_node("DanoPatrulla/Humo") as Node3D
+        var fire: Node3D=d3.get_node("DanoPatrulla/Fuego") as Node3D
+        var clean_fx: Node3D=healthy.get_node("DanoPatrulla/Humo") as Node3D
+        var smoke_before: Transform3D=smoke.transform
+        var fire_before: Transform3D=fire.transform
+        var clean_before: Transform3D=clean_fx.transform
+        var d2_before: Transform3D=d2.transform
+        var d3_before: Transform3D=d3.transform
+        var meshes_before: int=scene.find_children("*","MeshInstance3D",true,false).size()
+        actions.advance_ambient(Actions.AMBIENT_INTERVAL*0.5)
+        check(smoke.transform==smoke_before and fire.transform==fire_before,"Ambient updates throttled")
+        actions.advance_ambient(Actions.AMBIENT_INTERVAL*0.5)
+        check(not smoke.transform.is_equal_approx(smoke_before) and not fire.transform.is_equal_approx(fire_before),"Idle D2 smoke and D3 flame move")
+        check(d2.transform==d2_before and d3.transform==d3_before and clean_fx.transform==clean_before,"No movement or healthy FX drift")
+        check(smoke.visible and fire.visible and not clean_fx.visible,"Damage visibility unchanged")
+        check(scene.find_children("*","MeshInstance3D",true,false).size()==meshes_before and board.get("state")==idle_state,"No extra meshes or gameplay mutation")
+        check(actions.play_hit("M01-idle-d3",0.2),"Confirmed hit controller can reserve a damaged model")
+        actions.set_process(false)
+        var reserved: Transform3D=fire.transform
+        actions.advance_ambient(Actions.AMBIENT_INTERVAL)
+        check(fire.transform==reserved,"Ambient does not override pending hit")
+        actions.advance_hits(Actions.HIT_TIME+0.2)
+        actions.advance_hits(Actions.HIT_TIME)
+        check(actions.hit_count()==0,"Hit reservation released")
+        var released: Transform3D=fire.transform
+        actions.advance_ambient(Actions.AMBIENT_INTERVAL)
+        check(not fire.transform.is_equal_approx(released),"Ambient resumes after hit cleanup")
+        # Simulate visibility invalidation on the visual copy only.
+        var public_cells: Dictionary=scene.get_meta("public_cells").duplicate(true)
+        public_cells[target]["visible"]=false
+        scene.set_meta("public_cells",public_cells)
+        var obscured: Transform3D=fire.transform
+        actions.advance_ambient(Actions.AMBIENT_INTERVAL)
+        check(actions.ambient_count()==1 and fire.transform==obscured,"No ambient updates for obscured cells")
+        d2.queue_free()
+        actions.advance_ambient(Actions.AMBIENT_INTERVAL)
+        check(actions.ambient_count()==0 and not actions.is_processing(),"Deleted last damaged model disables idle processing")
+        check(board.get("state")==idle_state,"Ambient never changes authoritative state")
+    view.call("close_view")
     view.queue_free()
     board.queue_free()
     await process_frame
