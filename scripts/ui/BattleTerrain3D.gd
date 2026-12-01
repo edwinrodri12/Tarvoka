@@ -925,6 +925,50 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         drawn += 1
     return drawn
 
+# M01 tactical-only, per-build primitive sharing. Never pool ArrayMesh
+# (faction-colored hull), materials, nodes, or resources with custom options.
+# Geometry is final before sharing; damage and motion modify node transforms
+# and visibility only. The scene's mesh references own the resources.
+static func _patrol_primitive_key(mesh: Mesh) -> String:
+    if not mesh is PrimitiveMesh:
+        return ""
+    var primitive: PrimitiveMesh=mesh as PrimitiveMesh
+    if primitive.material!=null or primitive.flip_faces or primitive.add_uv2 or primitive.custom_aabb!=AABB() or primitive.resource_local_to_scene or not primitive.resource_path.is_empty():
+        return ""
+    var parameters: Array=[]
+    if primitive is BoxMesh:
+        var box: BoxMesh=primitive as BoxMesh
+        parameters=["box",box.size,box.subdivide_width,box.subdivide_height,box.subdivide_depth]
+    elif primitive is SphereMesh:
+        var sphere: SphereMesh=primitive as SphereMesh
+        parameters=["sphere",sphere.radius,sphere.height,sphere.radial_segments,sphere.rings,sphere.is_hemisphere]
+    elif primitive is CylinderMesh:
+        var cylinder: CylinderMesh=primitive as CylinderMesh
+        parameters=["cylinder",cylinder.top_radius,cylinder.bottom_radius,cylinder.height,cylinder.radial_segments,cylinder.rings,cylinder.cap_top,cylinder.cap_bottom]
+    if parameters.is_empty():
+        return ""
+    # Serialize exact typed values, not rounded display strings or a hash
+    # with possible collisions. LOD tessellation is included in the key.
+    return var_to_bytes(parameters).hex_encode()
+
+static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i:
+    var instances: int=0
+    var reused: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or part.material_override==null:
+            continue
+        var key: String=_patrol_primitive_key(part.mesh)
+        if key.is_empty():
+            continue
+        instances+=1
+        if pool.has(key):
+            part.mesh=pool[key] as Mesh
+            reused+=1
+        else:
+            pool[key]=part.mesh
+    return Vector2i(instances,reused)
+
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0) -> Dictionary:
     var visible_count := 0
@@ -935,6 +979,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var g13_lod8 := 0
     var patrol_visible := 0
     var patrol_lod8 := 0
+    var patrol_primitives: Dictionary={}
+    var patrol_primitive_instances: int=0
+    var patrol_primitive_reused: int=0
     var fighter_visible := 0
     var fighter_lod8 := 0
     var hidden_enemies := 0
@@ -995,6 +1042,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var hp: int = int(unit.get("hp",0))
                 var visual_stage: int = 0 if hp >= 8 else (1 if hp >= 5 else (2 if hp >= 3 else 3))
                 Models.set_patrol_damage(model,visual_stage)
+                var shared: Vector2i=_share_patrol_primitives(model,patrol_primitives)
+                patrol_primitive_instances+=shared.x
+                patrol_primitive_reused+=shared.y
         elif role=="mobile_aa":
             # The playable G13 shares the approved V69 studio sculpt.
             # Convert the logical team to one of eight selected art factions.
@@ -1070,6 +1120,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
         "g13_visible":g13_visible,"g13_lod8":g13_lod8,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
+        "patrol_primitive_instances":patrol_primitive_instances,
+        "patrol_primitive_unique":patrol_primitives.size(),
+        "patrol_primitive_reused":patrol_primitive_reused,
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "hidden_enemies":hidden_enemies}
 

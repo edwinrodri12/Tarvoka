@@ -84,6 +84,8 @@ func check_ambient_fleet(terrain: Array) -> void:
         unit["hp"]=4
         fleet.append(unit)
     fleet.append(Roles.make_unit("M01-fleet-enemy",1,Vector2i(9,7),"patrol"))
+    # Visible opponent exercises sharing across faction pigments.
+    fleet.append(Roles.make_unit("M01-fleet-visible-enemy",1,Vector2i(8,3),"patrol"))
     var state: Dictionary=Session.start(fleet,terrain,0,true)
     var baseline: Dictionary=state.duplicate(true)
     var scene: Node3D=Terrain.build(state,"",0)
@@ -100,8 +102,12 @@ func check_ambient_fleet(terrain: Array) -> void:
     var models: Array[Node3D]=[]
     var effects: Array[Node3D]=[]
     var rests: Array[Transform3D]=[]
-    var initial_fx: Array[Transform3D]=[]
     var lod_counts: Dictionary={6:0,8:0}
+    var primitive_ids: Dictionary={}
+    var material_ids: Dictionary={}
+    var array_mesh_ids: Dictionary={}
+    var eligible: int=0
+    var references: Dictionary={}
     for i in range(17):
         var model: Node3D=scene.get_node_or_null("Unidad3D_M01-fleet-%d"%i) as Node3D
         check(model!=null and model.has_meta("patrol_art_revision"),"Real fleet patrol %d"%i)
@@ -112,12 +118,54 @@ func check_ambient_fleet(terrain: Array) -> void:
         models.append(model)
         effects.append(smoke)
         rests.append(model.transform)
-        initial_fx.append(smoke.transform)
         var lod: int=int(model.get_meta("patrol_lod",0))
+        var pieces: Array[Node]=model.find_children("*","MeshInstance3D",true,false)
+        if not references.has(lod):
+            references[lod]=Models.build("patrol",int(model.get_meta("tarvoka_patrol_visual_faction",0)),true,lod)
+        var reference: Node3D=references[lod] as Node3D
+        var original_pieces: Array[Node]=reference.find_children("*","MeshInstance3D",true,false)
+        check(pieces.size()==original_pieces.size(),"Primitive reuse leaves mesh inventory unchanged")
+        for j in range(mini(pieces.size(),original_pieces.size())):
+            var part: MeshInstance3D=pieces[j] as MeshInstance3D
+            var original: MeshInstance3D=original_pieces[j] as MeshInstance3D
+            var key: String=Terrain._patrol_primitive_key(part.mesh)
+            if not key.is_empty():
+                eligible+=1
+                primitive_ids[part.mesh.get_instance_id()]=true
+                check(part.mesh.get_aabb()==original.mesh.get_aabb() and part.mesh.surface_get_arrays(0)==original.mesh.surface_get_arrays(0),"Shared primitive preserves actual vertex/index/UV arrays")
+                check(part.material_override!=original.material_override and part.material_override.albedo_color==original.material_override.albedo_color,"Independent unchanged material")
+                var mid: int=part.material_override.get_instance_id()
+                check(not material_ids.has(mid),"Every part owns its material")
+                material_ids[mid]=true
+            elif part.mesh is ArrayMesh:
+                var aid: int=part.mesh.get_instance_id()
+                check(not array_mesh_ids.has(aid),"Authored ArrayMesh is never pooled")
+                array_mesh_ids[aid]=true
         check(lod in [6,8],"Fleet tactical LOD")
         if lod_counts.has(lod):
             lod_counts[lod]+=1
+    for reference in references.values():
+        (reference as Node3D).free()
     check(lod_counts[6]>0 and lod_counts[8]>0,"Fleet exercises both tactical LODs")
+    check(eligible>0 and primitive_ids.size()*2<eligible,"Fewer than half as many unique primitive resources as instances")
+    var enemy: Node3D=scene.get_node_or_null("Unidad3D_M01-fleet-visible-enemy") as Node3D
+    check(enemy!=null,"Visible opposing patrol for faction isolation")
+    if enemy!=null:
+        var ally_light: MeshInstance3D=models[16].get_node("CabinaPatrulla/LuzNavegacion_-1") as MeshInstance3D
+        var enemy_light: MeshInstance3D=enemy.get_node("CabinaPatrulla/LuzNavegacion_-1") as MeshInstance3D
+        check(ally_light.mesh==enemy_light.mesh and ally_light.material_override!=enemy_light.material_override,"Same geometry, independent opposing materials")
+        var enemy_color: Color=enemy_light.material_override.albedo_color
+        var enemy_transform: Transform3D=enemy_light.transform
+        Models.set_patrol_damage(models[16],3)
+        check(enemy_light.material_override.albedo_color==enemy_color and enemy_light.transform==enemy_transform and int(enemy.get_meta("patrol_damage",-1))==0,"Damage on ally cannot change opposing unit")
+        Models.set_patrol_damage(models[16],2)
+    var stats: Dictionary=scene.get_meta("render_stats",{}).get("units",{})
+    var total: int=int(stats.get("patrol_primitive_instances",0))
+    var unique: int=int(stats.get("patrol_primitive_unique",0))
+    var reused: int=int(stats.get("patrol_primitive_reused",0))
+    check(total==unique+reused and unique>0 and unique<=primitive_ids.size()+79,"Consistent scene pool accounting")
+    check(total>=eligible and reused>0,"Scene shares real patrol resources")
+    print("M01_PRIMITIVE_POOL instances=%d unique=%d reused=%d"%[total,unique,reused])
     check(controller.ambient_count()==17,"All damaged friendly patrols registered")
     var meshes: int=scene.find_children("*","MeshInstance3D",true,false).size()
     var covered: Dictionary={}
