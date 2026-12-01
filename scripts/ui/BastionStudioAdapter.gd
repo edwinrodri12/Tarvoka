@@ -348,7 +348,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ MÉDICO · V82 EN REVISIÓN"],
+        ["infantry_medic","★ MÉDICO · V84 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -694,6 +694,16 @@ func _medic_preview_report()->Dictionary:
     var backpack: MeshInstance3D=model_root.find_child("V2_MochilaOrganica",true,false) as MeshInstance3D
     if dorsal!=null and backpack!=null and dorsal.get_parent()==backpack.get_parent() and dorsal.is_visible_in_tree() and dorsal.mesh is ArrayMesh and dorsal.mesh.get_faces().size()==144 and int(dorsal.get_meta("tarvoka_v82_dorsal_samples",0))==25 and bool(dorsal.get_meta("tarvoka_medic_dorsal_badge_v82",false)):
         dorsal_badge=1
+    var pack_closure: int=0
+    var medical_closure: MeshInstance3D=model_root.find_child("V2_CierreMochila",true,false) as MeshInstance3D
+    if medical_closure!=null and backpack!=null and medical_closure.get_parent()==backpack.get_parent() and medical_closure.is_visible_in_tree() and medical_closure.mesh is ArrayMesh and medical_closure.mesh.get_faces().size()==576 and int(medical_closure.get_meta("tarvoka_v83_closure_samples",0))>=48 and bool(medical_closure.get_meta("tarvoka_medic_pack_closure_v83",false)):
+        pack_closure=1
+    var waist_bevel: int=0
+    var medical_waist: MeshInstance3D=model_root.find_child("V4_BotiquinCintura",true,false) as MeshInstance3D
+    for relief_name in ["V66_MedicHipFlap","V66_MedicHipLatch"]:
+        var waist_relief: MeshInstance3D=model_root.find_child(relief_name,true,false) as MeshInstance3D
+        if medical_waist!=null and waist_relief!=null and waist_relief.get_parent()==medical_waist and waist_relief.is_visible_in_tree() and waist_relief.mesh is ArrayMesh and waist_relief.mesh.get_faces().size()==288 and int(waist_relief.get_meta("tarvoka_v66_samples",0))==34 and bool(waist_relief.get_meta("tarvoka_v84_waist_bevel",false)):
+            waist_bevel+=1
     var revision: String="unverified"
     if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:
         revision="V74"
@@ -713,12 +723,16 @@ func _medic_preview_report()->Dictionary:
             revision="V81"
         if revision=="V81" and dorsal_badge==1 and int(model_root.get_meta("tarvoka_medic_dorsal_badge_v82",0))==1:
             revision="V82"
+        if revision=="V82" and pack_closure==1 and int(model_root.get_meta("tarvoka_medic_pack_closure_v83",0))==1:
+            revision="V83"
+        if revision=="V83" and waist_bevel==2 and int(model_root.get_meta("tarvoka_medic_waist_bevel_v84",0))==2:
+            revision="V84"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
-    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0:
+    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"framing":_medic_framing_evidence(),
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"framing":_medic_framing_evidence(),
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 

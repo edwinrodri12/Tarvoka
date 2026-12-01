@@ -101,6 +101,40 @@ class MedicEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale receipt'):
             self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
 
+    def test_v83_v84_require_cumulative_closures(self):
+        def receipt_for(files, revision, field=None, count=None, target=None):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                medic = receipt['medic']
+                medic.update(revision=revision, tucked_sleeves=2, continuous_seams=2,
+                             dorsal_badge=1, pack_closure=1)
+                if revision == 'V84':
+                    medic['waist_bevel'] = 2
+                if field and view == target:
+                    if count is None:
+                        medic.pop(field, None)
+                    else:
+                        medic[field] = count
+                files[name] = json.dumps(receipt)
+
+        for revision in ('V83', 'V84'):
+            self.manifest['medic_preview_revision'] = revision
+            def valid(files):
+                receipt_for(files, revision)
+            pre = audit.evidence(self.make(valid), revision, SOURCE, ART)
+            post = audit.evidence(self.make(valid, public=True), revision, SOURCE, ART,
+                                  manifest=pre['manifest'])
+            self.assertEqual(pre['views'], post['views'])
+            fields = [('pack_closure', 1)]
+            if revision == 'V84':
+                fields.append(('waist_bevel', 2))
+            for field, expected in fields:
+                for view in audit.VIEWS:
+                    for count in (None, 0, expected+1, True, str(expected), float(expected)):
+                        with self.subTest(revision=revision, field=field, view=view, count=count), self.assertRaisesRegex(ValueError, field):
+                            audit.evidence(self.make(lambda files: receipt_for(files, revision, field, count, view)), revision, SOURCE, ART)
+
     def test_v82_requires_one_dorsal_badge(self):
         self.manifest['medic_preview_revision'] = 'V82'
         def v82(files, count=1, target=None):
