@@ -13,13 +13,14 @@ const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
 const C01 := "user://tarvoka_campaign_c01_test_c02.json"
 const C02 := "user://tarvoka_campaign_c02_test_ui.json"
 const ARCHIVE := "user://tarvoka_campaign_c01_test_archive.json"
+const COMPLETION := "user://tarvoka_campaign_c02_test_archive.json"
 const SK := "user://tarvoka_battle_test_recon.json"
 
 func _initialize() -> void:
     call_deferred("_test")
 
 func _cleanup() -> void:
-    for path in [C01,C02,ARCHIVE,SK]:
+    for path in [C01,C02,ARCHIVE,COMPLETION,SK]:
         for suffix in ["",".tmp",".bak"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 
@@ -28,6 +29,7 @@ func _open() -> Control:
     screen.checkpoint_path = C02
     screen.c01_path = C01
     screen.archive_path = ARCHIVE
+    screen.completion_path = COMPLETION
     root.add_child(screen)
     return screen
 
@@ -124,6 +126,8 @@ func _test() -> void:
     assert(not screen.extract_button.disabled)
     screen.extract_button.pressed.emit()
     assert(screen.mission["status"] == "completed" and Mission.available_unlocks(screen.mission) == ["G03"])
+    assert(Access.has_completed_c02(C02,COMPLETION))
+    assert(Store.load(COMPLETION) == screen.mission)
     assert(screen.progress_label.text.contains("COMPLETADA") and screen.end_button.disabled and not screen.board.interactive)
     assert(Store.load(C02) == screen.mission)
     assert(screen.mission["events_seen"] == ["contact","records","extraction"])
@@ -145,6 +149,11 @@ func _test() -> void:
     assert(screen.mission == completed and screen.progress_label.text.contains("COMPLETADA"))
     screen._restart_confirmed()
     assert(screen.mission == initial and Store.load(C02) == initial)
+    assert(Store.load(COMPLETION) == completed and Access.has_completed_c02(C02,COMPLETION))
+    assert(not Access.remember_c02(initial,COMPLETION))
+    var archive_c02_before: String = FileAccess.get_file_as_string(COMPLETION)
+    assert(Access.remember_c02(completed,COMPLETION))
+    assert(FileAccess.get_file_as_string(COMPLETION) == archive_c02_before)
     assert(Store.load(C02+".bak").is_empty()) # public path guard
     assert(not Store.save(completed,C01) and not Store.save(completed,SK))
     assert(not Store.save(completed,"user://tarvoka_campaign_c02_../other.json"))
@@ -156,7 +165,7 @@ func _test() -> void:
     await process_frame
     # Test the actual menu guard in a clean CI profile. Never overwrite an
     # existing player's default checkpoints when this test is run manually.
-    for path in [FirstStore.DEFAULT_PATH,Store.DEFAULT_PATH,Access.C01_ARCHIVE]:
+    for path in [FirstStore.DEFAULT_PATH,Store.DEFAULT_PATH,Access.C01_ARCHIVE,Access.C02_ARCHIVE]:
         assert(not FileAccess.file_exists(path) and not FileAccess.file_exists(path+".bak"),"Use a fresh XDG_DATA_HOME for the menu test")
     var menu := Menu.new()
     root.add_child(menu)
@@ -179,6 +188,7 @@ func _test() -> void:
     await process_frame
     DirAccess.remove_absolute(ProjectSettings.globalize_path(Access.C01_ARCHIVE))
     _cleanup()
+    print("PASS C02 completion archive: durable G03 after replay, invalid awards rejected, idempotent save")
     print("PASS C02 selector: locked before C01, unlocked after completion, C03 remains unavailable")
     print("PASS C02 playable UI: gated briefing, real taps, confirm/cancel, 4-turn extraction, resume, recovery and isolated saves")
     quit(0)
