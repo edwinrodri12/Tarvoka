@@ -402,6 +402,12 @@ func _run() -> void:
                     check(wing_mat!=null and flap_mat!=null and hinge_mat!=null and
                         hinge_mat.metallic>wing_mat.metallic and wing_mat.metallic>flap_mat.metallic and
                         flap_mat.roughness>wing_mat.roughness,"distinct wing, flap and hinge materials")
+                    var shell_color: Color=Color("#56636d").lerp(Models.faction_paint_color(faction),0.58)
+                    check(wing_mat.albedo_color.is_equal_approx(shell_color) and
+                        flap_mat.albedo_color.is_equal_approx(Color("#56636d").darkened(0.08)),
+                        "broad structural color with neutral movable surface")
+                    check((wing_mat.roughness_texture!=null)==(lod>=8) and wing_mat.albedo_texture==wing_mat.roughness_texture,
+                        "structural paint shares bounded detailed finish")
                 else:
                     check(false,"physical wing, flap and hinge required")
                 var edge_panel:=rig.get_node_or_null("FighterV35_WingEdge%s"%side) as MeshInstance3D

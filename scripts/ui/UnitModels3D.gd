@@ -640,6 +640,9 @@ static func _paint_panels(node: Node, color: Color) -> int:
             material.albedo_color = Color("#596773").lerp(color,0.46)
         elif zone=="naval_lower" and shape.get_meta("destroyer_bridge_lower_v130",false):
             material.albedo_color = Color("#394754").lerp(color,0.52)
+        elif zone=="fighter_structural" and fighter_finish:
+            # Broad factory coating, not a saturated sticker over bare metal.
+            material.albedo_color=Color("#56636d").lerp(color,0.58)
         else:
             material.albedo_color = color.darkened(0.31) if zone == "dark" else color
         if not naval_finish and not fighter_finish:
@@ -1110,6 +1113,8 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> vo
     var wing:=_fighter_solid(root,"FighterV1_Ala%s"%side,
         _fighter_wing_points(s,main_plan),faces,tint)
     _fighter_pbr(wing,0.32,0.59)
+    wing.set_meta("fighter_enamel_v314",true)
+    wing.set_meta(TANK_PAINT_META,"fighter_structural")
     var joint:=Node3D.new()
     joint.name="FighterFlap%s"%side
     joint.position=Vector3(s*inner_x,

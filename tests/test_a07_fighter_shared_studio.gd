@@ -146,6 +146,12 @@ func _run() -> void:
         if str(label).begins_with("FaccionFighterVentral"):
             pigment=pigment.darkened(0.31)
         check(colors[label]==pigment.to_html(false),"runtime receipt reads actual material hierarchy")
+    var structural: Dictionary=repainted.get("structural_livery_colors",{})
+    check(structural.size()==6,"both painted wings, nose stripes and tail insignia reported")
+    var main_pigment: Color=Models.faction_paint_color(5)
+    for label in structural:
+        var expected: Color=Color("#56636d").lerp(main_pigment,0.58) if str(label).begins_with("FighterV1_Ala") else main_pigment
+        check(structural[label]==expected.to_html(false),"actual structural and accent pigments")
     studio.call("_set_damage",3)
     check(Models.fighter_damage_stage(model)==3,"D3 through shared damage picker path")
     if lod8!=null:

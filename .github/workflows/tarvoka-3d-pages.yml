@@ -3299,6 +3299,12 @@ jobs:
                   const labels=['FaccionFighterFranja-1','FaccionFighterFranja1','FaccionFighterVentral-1','FaccionFighterVentral1'];
                   if(labels.some(k=>!Number.isFinite(areas[k])||areas[k]<=0.085||!/^[a-f0-9]{6}$/i.test(colors[k]||'')))
                     throw Error('Wrong real A07 wing enamel coverage or material: '+JSON.stringify(info));
+                  if(major>3||minor>=14){
+                    const structural=info.structural_livery_colors||{};
+                    const required=['FighterV1_Ala-1','FighterV1_Ala1','FaccionFighterMorro-1','FaccionFighterMorro1','FaccionFighterDeriva-1','FaccionFighterDeriva1'];
+                    if(required.some(k=>!/^[a-f0-9]{6}$/i.test(structural[k]||''))||structural.FighterV1_Ala1!==structural['FighterV1_Ala-1']||structural.FighterV1_Ala1===colors.FaccionFighterFranja1||structural.FaccionFighterMorro1!==colors.FaccionFighterFranja1||structural.FaccionFighterDeriva1!==colors.FaccionFighterFranja1)
+                      throw Error('Missing actual structural paint hierarchy: '+JSON.stringify(info));
+                  }
                 }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
