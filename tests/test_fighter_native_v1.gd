@@ -300,6 +300,7 @@ func _run() -> void:
             check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
             check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
             check(model.get_meta("fighter_microfinish_revision","")=="3.10","V3.10 microfinish selected")
+            check(model.get_meta("fighter_smoke_finish_revision","")=="3.11","V3.11 smoke finish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -506,10 +507,18 @@ func _run() -> void:
             var flame:=rig.get_node("FighterDamageFlame") as MeshInstance3D
             check(smoke.mesh is ArrayMesh and flame.mesh is ArrayMesh,
                 "closed sculpted smoke and flame, no sphere placeholders")
+            check(int(smoke.mesh.get_faces().size()/3.0)==76,"rounded smoke reuses compact 76-triangle volume")
             var smoke_rest: Transform3D=smoke.transform
+            check(smoke_rest.origin.y-smoke.scale.z*0.5<0.81,"first puff anchored to wing-root scorch")
             var flame_rest: Transform3D=flame.transform
             var lobe:=rig.get_node_or_null("FighterSmokeLobe") as MeshInstance3D
             var tongue:=rig.get_node_or_null("FighterFlameTongue") as MeshInstance3D
+            var crown:=rig.get_node_or_null("FighterSmokeCrown") as MeshInstance3D
+            check((crown!=null)==(lod==13),"third plume puff reserved for inspection LOD")
+            var crown_rest: Transform3D=crown.transform if crown!=null else Transform3D.IDENTITY
+            if crown!=null:
+                check(crown.mesh==smoke.mesh and crown.material_override!=smoke.material_override,
+                    "third puff shares geometry, not mutable material")
             check((lobe!=null)==(lod>=8) and (tongue!=null)==(lod>=8),"layered effects only on detailed LODs")
             var lobe_rest: Transform3D=lobe.transform if lobe!=null else Transform3D.IDENTITY
             var tongue_rest: Transform3D=tongue.transform if tongue!=null else Transform3D.IDENTITY
@@ -528,6 +537,7 @@ func _run() -> void:
                 check(_visible(rig,"FighterDamageSmoke")== (stage>=2),"smoke D%d"%stage)
                 check(_visible(rig,"FighterDamageFlame")== (stage>=3),"fire D%d"%stage)
                 check(_visible(rig,"FighterSmokeLobe")== (lod>=8 and stage>=2),"second smoke lobe D%d"%stage)
+                check(_visible(rig,"FighterSmokeCrown")== (lod==13 and stage>=2),"third smoke puff D%d"%stage)
                 check(_visible(rig,"FighterFlameTongue")== (lod>=8 and stage>=3),"second flame tongue D%d"%stage)
                 check(_visible(rig,"FighterWreckDebris")== (stage==4),"wreck fragment D%d"%stage)
                 check(_visible(rig,"FighterV1_Ala1")== (stage<4),"intact wing D%d"%stage)
@@ -547,6 +557,11 @@ func _run() -> void:
                     check(not moved.is_equal_approx(smoke_rest),"smoke moves")
                     Models.animate_fighter_damage(model,0.3)
                     check(smoke.transform.is_equal_approx(moved),"no ambient animation drift")
+                if crown!=null and stage>=2:
+                    var crown_moved: Transform3D=crown.transform
+                    check(not crown_moved.is_equal_approx(crown_rest),"crown moves independently")
+                    Models.animate_fighter_damage(model,0.3)
+                    check(crown.transform.is_equal_approx(crown_moved),"crown animation has no drift")
                 if lobe!=null and tongue!=null and stage>=3:
                     var lobe_moved: Transform3D=lobe.transform
                     var tongue_moved: Transform3D=tongue.transform
@@ -573,6 +588,13 @@ func _run() -> void:
                         var warm_delta: int=_warm_pixels(current_damage)-_warm_pixels(previous_damage)
                         print("A07 D3 added warm flame pixels: %d"%warm_delta)
                         check(warm_delta>12,"D3 flame actually appears in rendered frame")
+                    if stage==2 and crown!=null:
+                        crown.hide()
+                        var without_crown: Image=await _render(vp,"a07-damage-d2-no-crown")
+                        crown.show()
+                        var crown_pixels: int=_changed_pixels(current_damage,without_crown)
+                        print("A07 visible crown sampled pixels: ",crown_pixels)
+                        check(crown_pixels>20,"third puff contributes actual native pixels")
                     previous_damage=current_damage
             check(Models.pose_model("fighter",model,"destroy",0.3) and rig.position.y<0.0,"crash pose")
             if debris!=null:
@@ -595,6 +617,8 @@ func _run() -> void:
                 "repair restores effect transforms")
             if lobe!=null and tongue!=null:
                 check(lobe.transform.is_equal_approx(lobe_rest) and tongue.transform.is_equal_approx(tongue_rest) and not lobe.visible and not tongue.visible,"repair restores and hides layered effects")
+            if crown!=null:
+                check(crown.transform.is_equal_approx(crown_rest) and not crown.visible,"repair restores and hides plume crown")
             if debris!=null:
                 check(debris.transform.is_equal_approx(debris_rest) and not debris.visible,"repair restores and hides debris")
             check(model.transform.is_equal_approx(base_transform),"damage never modifies tactical root")
@@ -613,7 +637,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==47,"24 faction renders, 10 inspection views, 5 surface controls, 5 damage views and 3 actions")
+        check(captures==48,"24 faction renders, 10 inspection views, 5 surface controls, 6 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

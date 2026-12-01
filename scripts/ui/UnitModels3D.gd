@@ -995,7 +995,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.10"
+const FIGHTER_CANDIDATE_REVISION: String="3.11"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1423,6 +1423,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_dorsal_finish_revision","3.8")
     model.set_meta("fighter_optical_finish_revision","3.9")
     model.set_meta("fighter_microfinish_revision","3.10")
+    model.set_meta("fighter_smoke_finish_revision","3.11")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1460,12 +1461,15 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     scorch.visible = false
     # V3.1 D3 was entirely occluded in the actual render. Keep smoke above
     # the wing-root damage rather than inside the twin fins.
-    var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.65,1.43,0.68),
-        Vector3(0.60,0.50,0.92),[
-        [-0.50,0.075,0.0,0.08],[-0.32,0.17,0.025,0.18],
-        [-0.12,0.30,-0.045,0.24],[0.08,0.34,-0.12,0.32],
-        [0.30,0.29,-0.21,0.25],[0.50,0.10,-0.28,0.10]],fx_sides,Color("#45484b"))
+    # Rounded, overlapping puffs originate at the scorched wing root.
+    # One compact 76-triangle mesh is reused; no per-frame allocation.
+    var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.71,1.08,0.74),
+        Vector3(0.57,0.52,0.60),[
+        [-0.50,0.12,0.0,0.13],[-0.30,0.39,0.02,0.38],
+        [0.0,0.50,-0.02,0.46],[0.30,0.38,0.04,0.38],
+        [0.50,0.11,0.03,0.12]],8,Color("#3b4044"))
     _fighter_pbr(smoke,0.0,0.95)
+    smoke.set_meta("fighter_fx_rest",smoke.transform)
     smoke.visible = false
     # At LOD8/13, split the previous single smoke blob into two overlapping
     # rising lobes. Reuse the sealed mesh; only the transform/material differs.
@@ -1473,14 +1477,26 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         var lobe:=MeshInstance3D.new()
         lobe.name="FighterSmokeLobe"
         lobe.mesh=smoke.mesh
-        lobe.material_override=_material(Color("#595c60"),0.0)
+        lobe.material_override=_material(Color("#50565b"),0.0)
         _fighter_pbr(lobe,0.0,0.96)
         root.add_child(lobe)
-        lobe.position=Vector3(0.72,1.57,0.83)
-        lobe.rotation_degrees=Vector3(-67,0,-12)
-        lobe.scale=Vector3(0.40,0.40,0.65)
+        lobe.position=Vector3(0.81,1.31,0.88)
+        lobe.rotation_degrees=Vector3(-70,0,-14)
+        lobe.scale=Vector3(0.54,0.50,0.48)
         lobe.set_meta("fighter_fx_rest",lobe.transform)
         lobe.visible=false
+        if hero:
+            var crown:=MeshInstance3D.new()
+            crown.name="FighterSmokeCrown"
+            crown.mesh=smoke.mesh
+            crown.material_override=_material(Color("#666c70"),0.0)
+            _fighter_pbr(crown,0.0,0.97)
+            root.add_child(crown)
+            crown.position=Vector3(0.92,1.54,1.02)
+            crown.rotation_degrees=Vector3(-53,0,18)
+            crown.scale=Vector3(0.44,0.42,0.41)
+            crown.set_meta("fighter_fx_rest",crown.transform)
+            crown.visible=false
     var flame := _fighter_effect_volume(root,"FighterDamageFlame",Vector3(0.62,1.02,0.48),
         Vector3(0.34,0.35,0.58),[
         [-0.50,0.21,0.0,0.20],[-0.30,0.46,0.0,0.43],
@@ -1574,8 +1590,9 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterDamageSmoke",stage>=2)
     _fighter_visible(rig,"FighterDamageFlame",stage>=3)
     _fighter_visible(rig,"FighterSmokeLobe",stage>=2)
+    _fighter_visible(rig,"FighterSmokeCrown",stage>=2)
     _fighter_visible(rig,"FighterFlameTongue",stage>=3)
-    for name_ in ["FighterSmokeLobe","FighterFlameTongue"]:
+    for name_ in ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown","FighterFlameTongue"]:
         var fx:=rig.get_node_or_null(name_) as Node3D
         if fx!=null:
             fx.transform=fx.get_meta("fighter_fx_rest",fx.transform)
@@ -1590,11 +1607,7 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterV35_LowerAccess1",stage<4)
     _fighter_visible(rig,"FighterWreckWing",stage==4)
     _fighter_visible(rig,"FighterWreckDebris",stage==4)
-    var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
     var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
-    if smoke!=null:
-        smoke.scale = Vector3(0.60,0.50,0.92)
-        smoke.rotation_degrees=Vector3(-90,0,0)
     if fire!=null:
         fire.scale = Vector3(0.34,0.35,0.58)
         fire.rotation_degrees=Vector3(-90,0,0)
@@ -1666,9 +1679,10 @@ static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
     var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
     var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
     if smoke!=null and smoke.visible:
+        smoke.transform=smoke.get_meta("fighter_fx_rest",smoke.transform)
         var puff: float = 1.0+0.12*sin(seconds*3.4)
-        smoke.scale = Vector3(0.60,0.50,0.92)*puff
-        smoke.rotation_degrees.z=5.0*sin(seconds*1.8)
+        smoke.scale*=puff
+        smoke.rotation_degrees.z+=5.0*sin(seconds*1.8)
     if fire!=null and fire.visible:
         fire.scale = Vector3(0.34,0.35,0.58)*(1.0+0.12*sin(seconds*9.0))
         fire.rotation_degrees.z=7.0*sin(seconds*7.0)
@@ -1677,6 +1691,12 @@ static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
         lobe.transform=lobe.get_meta("fighter_fx_rest",lobe.transform)
         lobe.position+=Vector3(0.04*sin(seconds*2.4),0.035*sin(seconds*3.1),0.035*cos(seconds*2.0))
         lobe.scale*=1.0+0.10*sin(seconds*2.7+1.1)
+    var crown:=rig.get_node_or_null("FighterSmokeCrown") as Node3D
+    if crown!=null and crown.visible:
+        crown.transform=crown.get_meta("fighter_fx_rest",crown.transform)
+        crown.position+=Vector3(0.04*sin(seconds*1.9+0.8),0.035*sin(seconds*2.5+0.4),0.04*sin(seconds*2.1))
+        crown.scale*=1.0+0.10*sin(seconds*2.2+1.4)
+        crown.rotation_degrees.z+=6.0*sin(seconds*1.7)
     var core:=rig.get_node_or_null("FighterFlameTongue") as Node3D
     if core!=null and core.visible:
         core.transform=core.get_meta("fighter_fx_rest",core.transform)
