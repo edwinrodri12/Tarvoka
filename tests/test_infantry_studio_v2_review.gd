@@ -152,6 +152,22 @@ func _run() -> void:
             await process_frame
             await process_frame
             studio.call("_infantry_review_focus",false)
+            # Exercise the real controls, not only the analytic orbit envelope.
+            studio.call("_infantry_review_focus",true)
+            studio.call("_infantry_review_spin")
+            var reset_spin: Tween=studio.get("infantry_360_tween") as Tween
+            must(reset_spin!=null and reset_spin.is_running(),"medical helmet turntable started")
+            studio.call("_studio_review_reset_camera")
+            var reset_frame: Dictionary=studio.call("_medic_framing_evidence")
+            must(studio.get("infantry_360_tween")==null and reset_spin!=null and not reset_spin.is_valid() and reset_frame.get("focus","")=="general" and is_equal_approx(float(reset_frame.get("zoom",0.0)),1.0),"medical reset cancels real orbit and restores full-body framing")
+            var reset_yaw: float=float(studio.get("_yaw"))
+            await process_frame
+            await process_frame
+            must(is_equal_approx(float(studio.get("_yaw")),reset_yaw),"cancelled orbit cannot override reset on later frames")
+            studio.call("_infantry_review_spin")
+            var stop_spin: Tween=studio.get("infantry_360_tween") as Tween
+            studio.call("_studio_quick_stop")
+            must(studio.get("infantry_360_tween")==null and stop_spin!=null and not stop_spin.is_valid(),"medical Stop cancels turntable and returns to current-angle fit")
             var tactical: Node3D=Models.build(role,0,true,8)
             must(tactical!=null and not bool(tactical.get_meta(Models.MEDIC_STUDIO_PREVIEW,false)),
                 "medical Studio review never leaks into tactical build")
@@ -218,7 +234,10 @@ func _run() -> void:
             var active: Dictionary=studio.call("_medic_preview_report")
             must(active.get("revision","")=="V74" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
             var saved_camera: Transform3D=studio.get("_medic_camera_saved")
+            studio.call("_infantry_review_spin")
+            var leaving_spin: Tween=studio.get("infantry_360_tween") as Tween
             studio.call("_display_role","infantry_engineer")
+            must(studio.get("infantry_360_tween")==null and leaving_spin!=null and not leaving_spin.is_valid(),"medical turntable is cancelled before switching to engineer")
             var next_camera: Camera3D=studio.get("camera") as Camera3D
             must(not bool(studio.get("_medic_camera_owned")) and next_camera.global_position.is_equal_approx(saved_camera.origin),"medical camera ownership and position restored before engineer")
             must((studio.call("_medic_preview_report") as Dictionary).is_empty(),"switching units clears medical receipt")
@@ -478,8 +497,12 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,0.0),
             role+" rear view")
+    studio.call("_display_role","infantry_medic")
+    studio.call("_infantry_review_spin")
+    var category_spin: Tween=studio.get("infantry_360_tween") as Tween
     studio.call("_studio_jump_category",1)
     await process_frame
+    must(studio.get("infantry_360_tween")==null and category_spin!=null and not category_spin.is_valid() and not bool(studio.get("_medic_camera_owned")),"medical turntable and camera ownership released when entering buildings")
     must(camera_panel!=null and not camera_panel.is_visible_in_tree(),
         "infantry comparison correctly hides in the buildings gallery")
     must(studio.get("preview")==original_preview,
