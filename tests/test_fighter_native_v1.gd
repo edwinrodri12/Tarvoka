@@ -307,16 +307,17 @@ func _run() -> void:
                     paint += 1
                     check(part.mesh is ArrayMesh,"conformal solid faction panel")
                     if mat!=null:
-                        var secondary: bool=str(part.name).begins_with("FaccionFighterVentral")
+                        var secondary: bool=str(part.name).begins_with("FaccionFighterVentral") or str(part.name).begins_with("FaccionFighterDerivaInterior") or str(part.name).begins_with("FaccionFighterEspina")
                         var pigment: Color=Models.faction_paint_color(faction)
                         check(mat.albedo_color.is_equal_approx(pigment.darkened(0.31) if secondary else pigment),"hierarchical faction pigment")
-                        check(is_equal_approx(mat.metallic,0.24 if secondary else 0.32) and
-                            is_equal_approx(mat.roughness,0.72 if secondary else 0.61),"enamel PBR preserved through repaint")
+                        check(is_equal_approx(mat.metallic,0.16 if secondary else 0.22) and
+                            is_equal_approx(mat.roughness,0.79 if secondary else 0.74) and
+                            is_equal_approx(mat.metallic_specular,0.28),"satin enamel PBR preserved through repaint")
                         check((mat.albedo_texture!=null)==(lod>=8) and mat.albedo_texture==mat.roughness_texture,
                             "shared mipmapped enamel finish at detailed LOD")
                         if not secondary:
                             paint_colors[mat.albedo_color.to_html()]=true
-            check(paint==(8 if lod>=8 else 6),"dorsal, nose, tail and detailed ventral enamel")
+            check(paint==(12 if lod>=8 else 6),"dorsal, nose, tail and detailed ventral/spine/inboard enamel")
             check(model.get_meta("fighter_ventral_finish_revision","")=="3.7","V3.7 ventral finish selected")
             check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
             check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
@@ -325,6 +326,7 @@ func _run() -> void:
             check(model.get_meta("fighter_damage_finish_revision","")=="3.12","V3.12 damage finish selected")
             check(model.get_meta("fighter_livery_finish_revision","")=="3.13","V3.13 readable livery selected")
             check(model.get_meta("fighter_faction_art_revision","")=="3.14","V3.14 faction art selected")
+            check(model.get_meta("fighter_satin_art_revision","")=="3.15","V3.15 satin art selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -392,6 +394,25 @@ func _run() -> void:
                     var cover_mat:=cover.material_override as StandardMaterial3D
                     check(cover_mat!=null and is_equal_approx(cover_mat.metallic,0.26) and
                         is_equal_approx(cover_mat.roughness,0.62),"distinct service cover finish")
+                var inner:=rig.get_node_or_null("FaccionFighterDerivaInterior%s"%side) as MeshInstance3D
+                var spine:=rig.get_node_or_null("FaccionFighterEspina%s"%side) as MeshInstance3D
+                check((inner!=null)==(lod>=8) and (spine!=null)==(lod>=8),"secondary livery only on detailed LODs")
+                if inner!=null and spine!=null:
+                    check(inner.mesh.get_faces().size()==24 and spine.mesh.get_faces().size()==36,
+                        "closed inboard and dorsal details within triangle budget")
+                    var ring_sides: int=16 if lod==13 else 10
+                    var ring_index: int=int(ring_sides/4.0)-1
+                    if side<0:
+                        ring_index=int(ring_sides/2.0)-1-ring_index
+                    for vertex in spine.mesh.get_faces():
+                        var t: float=(vertex.z-0.92)/0.61
+                        var section:=Vector4(0.92,0.44,0.68,0.24).lerp(Vector4(1.53,0.35,0.67,0.19),t)
+                        var a:=Vector2(cos(TAU*ring_index/ring_sides)*section.y,section.z+sin(TAU*ring_index/ring_sides)*section.w)
+                        var b:=Vector2(cos(TAU*(ring_index+1)/ring_sides)*section.y,section.z+sin(TAU*(ring_index+1)/ring_sides)*section.w)
+                        var point:=Vector2(vertex.x,vertex.y)
+                        var u: float=clampf((point-a).dot(b-a)/(b-a).length_squared(),0.0,1.0)
+                        check(t>0.04 and t<0.86 and point.distance_to(a.lerp(b,u))<0.013,
+                            "aft dorsal stripe conforms to real hull")
                 var main_wing:=rig.get_node_or_null("FighterV1_Ala%s"%side) as MeshInstance3D
                 var flap_skin:=rig.get_node_or_null("FighterFlap%s/FighterV3_FlapSkin"%side) as MeshInstance3D
                 var hinge:=rig.get_node_or_null("FighterHinge%s"%side) as MeshInstance3D
@@ -401,7 +422,7 @@ func _run() -> void:
                     var hinge_mat:=hinge.material_override as StandardMaterial3D
                     check(wing_mat!=null and flap_mat!=null and hinge_mat!=null and
                         hinge_mat.metallic>wing_mat.metallic and wing_mat.metallic>flap_mat.metallic and
-                        flap_mat.roughness>wing_mat.roughness,"distinct wing, flap and hinge materials")
+                        flap_mat.roughness>wing_mat.roughness and is_equal_approx(wing_mat.metallic_specular,0.27),"distinct satin wing, flap and hinge materials")
                     var shell_color: Color=Color("#56636d").lerp(Models.faction_paint_color(faction),0.58)
                     check(wing_mat.albedo_color.is_equal_approx(shell_color) and
                         flap_mat.albedo_color.is_equal_approx(Color("#56636d").darkened(0.08)),
@@ -522,6 +543,17 @@ func _run() -> void:
                                 print("A07 side livery %s visible sampled pixels: %d"%[label,changed])
                                 check(changed>20,"new side color visible in real render")
                         if key=="top":
+                            for label in ["FaccionFighterEspina-1","FaccionFighterEspina1"]:
+                                var marking:=rig.get_node_or_null(label) as MeshInstance3D
+                                if marking==null:
+                                    check(false,"missing aft dorsal livery")
+                                    continue
+                                marking.hide()
+                                var without: Image=await _render(vp,"a07-top-without-"+label)
+                                marking.show()
+                                var changed: int=_changed_pixels(inspection,without)
+                                print("A07 aft dorsal livery %s sampled pixels: %d"%[label,changed])
+                                check(changed>15,"actual aft dorsal color visible")
                             for side in [-1,1]:
                                 var marking:=rig.get_node_or_null("FaccionFighterFranja%s"%side) as MeshInstance3D
                                 if marking==null:
@@ -766,7 +798,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==55,"24 faction renders, 11 inspection views, 10 surface controls, 7 damage views and 3 actions")
+        check(captures==57,"24 faction renders, 11 inspection views, 12 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.14"
+const FIGHTER_CANDIDATE_REVISION: String="3.15"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1112,7 +1112,8 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> vo
     var faces: Array=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]
     var wing:=_fighter_solid(root,"FighterV1_Ala%s"%side,
         _fighter_wing_points(s,main_plan),faces,tint)
-    _fighter_pbr(wing,0.32,0.59)
+    _fighter_pbr(wing,0.24,0.72)
+    (wing.material_override as StandardMaterial3D).metallic_specular=0.27
     wing.set_meta("fighter_enamel_v314",true)
     wing.set_meta(TANK_PAINT_META,"fighter_structural")
     var joint:=Node3D.new()
@@ -1129,7 +1130,7 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color) -> vo
         var v: Vector3=rear[i]
         rear[i]=v-joint.position
     var flap_skin:=_fighter_solid(joint,"FighterV3_FlapSkin",rear,faces,tint.darkened(0.08))
-    _fighter_pbr(flap_skin,0.27,0.63)
+    _fighter_pbr(flap_skin,0.17,0.77)
     # The tiny closed hinge body bridges the deliberate seam at neutral.
     var hinge_points: Array=[]
     for v in _fighter_wing_points(s,[Vector2(inner_x+0.025,hinge_z-0.008),
@@ -1302,7 +1303,8 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
 static func _fighter_enamel(part: MeshInstance3D, secondary: bool=false) -> void:
     part.set_meta("fighter_enamel_v314",true)
     part.set_meta(TANK_PAINT_META,"dark" if secondary else "accent")
-    _fighter_pbr(part,0.24 if secondary else 0.32,0.72 if secondary else 0.61)
+    _fighter_pbr(part,0.16 if secondary else 0.22,0.79 if secondary else 0.74)
+    (part.material_override as StandardMaterial3D).metallic_specular=0.28
 
 # A sealed side stripe follows one actual polygon face of the forward fuselage.
 static func _fighter_nose_enamel(root: Node3D, side: int, sides: int, tint: Color) -> MeshInstance3D:
@@ -1311,6 +1313,10 @@ static func _fighter_nose_enamel(root: Node3D, side: int, sides: int, tint: Colo
     var index: int=1 if sides>=16 else 0
     if side<0:
         index=int(sides/2.0)-1-index
+    return _fighter_ring_enamel(root,"FaccionFighterMorro%s"%side,side,sides,index,front,rear,tint)
+
+# Reuse fitted ring-face geometry for the aft dorsal shoulders.
+static func _fighter_ring_enamel(root: Node3D,label: String,side: int,sides: int,index: int,front: Vector4,rear: Vector4,tint: Color,secondary: bool=false) -> MeshInstance3D:
     var surface: Array=[]
     for section in [front.lerp(rear,0.08),front.lerp(rear,0.82)]:
         for j in [index,index+1]:
@@ -1327,9 +1333,9 @@ static func _fighter_nose_enamel(root: Node3D, side: int, sides: int, tint: Colo
         for p in ordered:
             var point: Vector3=p
             points.append(center.lerp(point,0.92)+normal*float(depth))
-    var panel:=_fighter_solid(root,"FaccionFighterMorro%s"%side,points,
+    var panel:=_fighter_solid(root,label,points,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
-    _fighter_enamel(panel)
+    _fighter_enamel(panel,secondary)
     return panel
 
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
@@ -1412,6 +1418,26 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         var tail_badge:=_fighter_solid(root,"FaccionFighterDeriva%s"%side,badge_points,
             [[0,1,2],[3,5,4],[0,3,4,1],[1,4,5,2],[2,5,3,0]],faction_paint_color(faction))
         _fighter_enamel(tail_badge)
+        if art_level>=8:
+            # The inboard face should read as the same aircraft from above.
+            var inner_a: Vector3=fin[0]
+            var inner_b: Vector3=fin[1]
+            var inner_d: Vector3=fin[2]
+            var inward: Vector3=(inner_b-inner_a).cross(inner_d-inner_a).normalized()
+            if inward.x*s>0.0:
+                inward=-inward
+            var inner_points: Array=[]
+            for depth in [-0.004,0.008]:
+                for uv in [Vector2(0.08,0.16),Vector2(0.76,0.16),Vector2(0.08,0.84)]:
+                    inner_points.append(inner_a+(inner_b-inner_a)*uv.x+(inner_d-inner_a)*uv.y+inward*float(depth))
+            var inside:=_fighter_solid(root,"FaccionFighterDerivaInterior%s"%side,inner_points,
+                [[0,1,2],[3,5,4],[0,3,4,1],[1,4,5,2],[2,5,3,0]],faction_paint_color(faction))
+            _fighter_enamel(inside,true)
+            var dorsal_index: int=int(sides/4.0)-1
+            if side<0:
+                dorsal_index=int(sides/2.0)-1-dorsal_index
+            _fighter_ring_enamel(root,"FaccionFighterEspina%s"%side,side,sides,dorsal_index,
+                Vector4(0.92,0.44,0.68,0.24),Vector4(1.53,0.35,0.67,0.19),faction_paint_color(faction),true)
         # Swept enamel follows the wing silhouette, rather than a tiny square.
         # It clears the leading trim, access panels and moving flap.
         var livery_plan: Array=[Vector2(1.22,0.34),Vector2(1.64,0.57),
@@ -1474,6 +1500,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_damage_finish_revision","3.12")
     model.set_meta("fighter_livery_finish_revision","3.13")
     model.set_meta("fighter_faction_art_revision","3.14")
+    model.set_meta("fighter_satin_art_revision","3.15")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
