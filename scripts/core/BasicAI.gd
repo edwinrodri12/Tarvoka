@@ -281,25 +281,18 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
             continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
-        # The origin is not a legal move endpoint. No reverse route
-        # can contribute a scored candidate without a reachable destination.
-        var has_endpoint := false
+        var candidates: Array[Vector2i] = []
         for destination in reachable:
-            if destination != unit["pos"] and (not Visibility.enabled(state) or visible.has(destination)):
-                has_endpoint = true
-                break
-        if not has_endpoint:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not fog or visible.has(cell)):
+                candidates.append(cell)
+        if candidates.is_empty():
             continue
         var route: Dictionary = _approach_costs(knowledge["terrain"], targets, blocked, unit, Weather.from_state(knowledge))
         var from_route := int(route.get(unit["pos"], 999999))
         var from_direct := _closest_enemy_distance(unit["pos"], targets)
         # Preserve exact row-major scoring and ties, without scanning every
         # map tile for a unit that can reach only a small local area.
-        var candidates: Array[Vector2i] = []
-        for destination in reachable:
-            var cell: Vector2i = destination
-            if cell != unit["pos"] and (not fog or visible.has(cell)):
-                candidates.append(cell)
         candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
             return left.y < right.y or (left.y == right.y and left.x < right.x))
         for cell in candidates:
@@ -535,14 +528,13 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         if already_holding:
             continue
         var reachable: Dictionary = _reachable_for(knowledge, unit)
-        # The origin is not a legal move endpoint. No reverse route
-        # can contribute a scored candidate without a reachable destination.
-        var has_endpoint := false
+        # Filter once, retaining reachable insertion order for objective ties.
+        var candidates: Array[Vector2i] = []
         for destination in reachable:
-            if destination != unit["pos"] and (not Visibility.enabled(state) or visible.has(destination)):
-                has_endpoint = true
-                break
-        if not has_endpoint:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not fog or visible.has(cell)):
+                candidates.append(cell)
+        if candidates.is_empty():
             continue
         for site in knowledge["economy"]["sites"]:
             if int(site.get("owner",-1)) == faction:
@@ -558,10 +550,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
             var current_cost: int = int(route.get(unit["pos"],999999))
             if current_cost == 0 or current_cost >= 999999:
                 continue
-            for cell in reachable:
-                var destination: Vector2i = cell
-                if destination == unit["pos"] or (fog and not visible.has(destination)):
-                    continue
+            for destination in candidates:
                 if not route.has(destination) or int(route[destination]) >= current_cost:
                     continue
                 var score: int = 100000 - int(route[destination])*100 - int(reachable[destination])*3
@@ -978,14 +967,13 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
             continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
-        # The origin is not a legal move endpoint. No reverse route
-        # can contribute a scored candidate without a reachable destination.
-        var has_endpoint := false
+        # Filter once, retaining reachable insertion order for objective ties.
+        var candidates: Array[Vector2i] = []
         for destination in reachable:
-            if destination != unit["pos"] and (not Visibility.enabled(state) or visible.has(destination)):
-                has_endpoint = true
-                break
-        if not has_endpoint:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not Visibility.enabled(state) or visible.has(cell)):
+                candidates.append(cell)
+        if candidates.is_empty():
             continue
         for relay in knowledge["control"]["nodes"]:
             if int(relay["owner"]) == faction:
@@ -997,10 +985,7 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
             var current_cost: int = int(route.get(unit["pos"], 999999))
             if current_cost >= 999999 or current_cost == 0:
                 continue
-            for destination in reachable:
-                var cell: Vector2i = destination
-                if cell == unit["pos"] or (Visibility.enabled(state) and not visible.has(cell)):
-                    continue
+            for cell in candidates:
                 if not route.has(cell) or int(route[cell]) >= current_cost:
                     continue
                 var score: int = 100000 - int(route[cell]) * 110 - int(reachable[cell]) * 3
