@@ -294,6 +294,8 @@ var infantry_360_tween: Tween = null
 var infantry_review_v2: bool = true
 var infantry_review_lod: int = 13
 var _infantry_helmet_focus: bool = false
+var _medic_camera_owned: bool = false
+var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
 
 
 func _ready() -> void:
@@ -345,7 +347,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ MÉDICO · V73 EN REVISIÓN"],
+        ["infantry_medic","★ MÉDICO · V74 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -572,15 +574,21 @@ func _medic_preview_report()->Dictionary:
             var piece: MeshInstance3D=model_root.find_child(prefix+"_%d"%side,true,false) as MeshInstance3D
             if piece!=null and piece.mesh is ArrayMesh and bool(piece.get_meta("tarvoka_v73_leg_finish",false)):
                 lower_armor+=1
+    var knee_caps: int=0
+    for side in [-1,1]:
+        var cap: MeshInstance3D=model_root.find_child("V74_MedicKneeCap_%d"%side,true,false) as MeshInstance3D
+        var pad: MeshInstance3D=model_root.find_child("Rodillera_%d"%side,true,false) as MeshInstance3D
+        if cap!=null and pad!=null and cap.mesh is ArrayMesh and cap.mesh.get_faces().size()==576 and cap.get_parent()==pad.get_parent() and bool(cap.get_meta("tarvoka_v74_knee_cap",false)):
+            knee_caps+=1
     var revision: String="unverified"
-    if valid and fitted and sculpted_armor==3 and lower_armor==6:
-        revision="V73"
+    if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:
+        revision="V74"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
     elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"framing":_medic_framing_evidence(),
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
@@ -2059,6 +2067,8 @@ func _infantry_review_spin() -> void:
     infantry_360_tween=create_tween()
     infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
         _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
+    if _role=="infantry_medic":
+        infantry_360_tween.tween_callback(Callable(self,"_update_camera"))
     status_label.text="Infantería %s · revisión 360° real en Godot" % (
         _infantry_review_edition())
 
@@ -2249,7 +2259,7 @@ func _rotate(degrees: float) -> void:
     if _role=="fighter":
         _fighter_stop_spin()
     super._rotate(degrees)
-    if _role=="fighter":
+    if _role in ["fighter","infantry_medic"]:
         _update_camera()
 
 func _fighter_stop_spin() -> void:
@@ -2354,6 +2364,47 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
 func _fighter_viewport_resized() -> void:
     if _role=="fighter" and is_instance_valid(model_root):
         _fighter_camera_update()
+    elif _role=="infantry_medic" and _medic_camera_owned and is_instance_valid(model_root):
+        _update_camera()
+
+# Use actual visible projected mesh bounds rather than the tank camera target.
+func _medic_framing_evidence() -> Dictionary:
+    if not _medic_camera_owned or not is_instance_valid(preview) or not is_instance_valid(camera) or not is_instance_valid(model_root) or preview.size.y<=0 or camera.size<=0.0:
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    if aspect<=0.0:
+        return {}
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var bounds: Rect2=_fighter_projected_bounds()
+    if not bounds.has_area():
+        return {}
+    return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
+        "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "focus":"helmet" if _infantry_helmet_focus else "general","zoom":_zoom}
+
+func _medic_camera_release() -> void:
+    if _medic_camera_owned and is_instance_valid(camera):
+        camera.global_transform=_medic_camera_saved
+    _medic_camera_owned=false
+
+func _medic_camera_fit() -> void:
+    if not _medic_camera_owned or not is_instance_valid(camera) or not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.y<=0:
+        return
+    var target: Vector3=model_root.to_global(Vector3(0,1.10,0))
+    camera.global_position=target+Vector3(5.3,3.0,6.3)
+    camera.look_at(target,Vector3.UP)
+    var bounds: Rect2=_fighter_projected_bounds()
+    if not bounds.has_area():
+        return
+    var center: Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect: float=maxf(0.15,float(preview.size.x)/float(preview.size.y))
+    camera.size=_fighter_fit_full_view(aspect,bounds)/maxf(0.35,_zoom)
+    if infantry_review_lod==8:
+        camera.size=maxf(camera.size,8.0)
+
 
 func _fighter_camera_update(conservative_frame: bool=false) -> void:
     # The inherited role switch calls _stop_animation again after releasing
@@ -5090,6 +5141,10 @@ func _update_camera() -> void:
             camera.look_at(target,Vector3(0,0,-1 if top else 1))
             camera.size=2.75/maxf(0.65,_zoom)
     _a02_sync_inspection_fill()
+    if _role=="infantry_medic" and _medic_camera_owned and not _infantry_helmet_focus:
+        _medic_camera_fit()
+        if OS.has_feature("web"):
+            _medic_web_entry_report.call_deferred()
     if (model_root!=null and camera!=null and InfantryV1.supports(_role) and
             infantry_review_lod==13):
         if _infantry_helmet_focus:
@@ -5249,12 +5304,17 @@ func _stage_p06() -> int:
 func _display_role(role: String) -> void:
     _fighter_preview_stop()
     _fighter_stop_spin()
+    if role!="infantry_medic":
+        _medic_camera_release()
     if role!="fighter":
         _fighter_release_camera()
     elif _role!="fighter" and is_instance_valid(camera):
         _fighter_camera_saved=camera.transform
         _fighter_camera_owned=true
         _fighter_review_focus="general"
+    if role=="infantry_medic" and not _medic_camera_owned and is_instance_valid(camera):
+        _medic_camera_saved=camera.global_transform
+        _medic_camera_owned=true
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -5557,6 +5617,7 @@ func _switch_category(index: int) -> void:
     if index!=0:
         _fighter_preview_stop()
         _fighter_release_camera()
+        _medic_camera_release()
     if index!=0:
         _a02_hide_inspection_fill()
         _a02_review_stop()
