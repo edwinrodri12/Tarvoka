@@ -78,6 +78,18 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
     var road_bonus: bool = motorized and domain == Domains.GROUND
     var scale: int = 2 if road_bonus else 1
     var budget: int = points * scale
+    # The validated terrain and movement parameters are immutable for
+    # this search. Preserve relaxation order and exact half-point costs.
+    var bounds := Rect2i(Vector2i.ZERO,map_size(terrain))
+    var blocked_set: Dictionary = {}
+    for cell in blocked:
+        blocked_set[cell] = true
+    var transit_set: Dictionary = {}
+    for cell in transit_only:
+        transit_set[cell] = true
+    var costs: Dictionary = {}
+    for kind in TERRAIN_COST:
+        costs[kind] = entry_cost_half(kind,domain,road_bonus,weather,traction)
     distances[origin] = 0
     var frontier: Array[Vector2i] = [origin]
     # Weighted relaxation: keeps the cheapest route on nonuniform roads.
@@ -87,10 +99,10 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
         cursor += 1
         for direction in DIRECTIONS:
             var next: Vector2i = current + direction
-            if not inside(next, terrain) or next in blocked:
+            if not bounds.has_point(next) or blocked_set.has(next):
                 continue
             var kind: String = str(terrain[next.y][next.x])
-            var half_cost: int = entry_cost_half(kind,domain,road_bonus,weather,traction)
+            var half_cost: int = int(costs[kind])
             if half_cost < 0:
                 continue
             var cost: int = half_cost if road_bonus else half_cost / 2
@@ -107,7 +119,7 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
     # Filter only AFTER the path search so units can move through a friendly line.
     var legal_endpoints: Dictionary = {}
     for cell in distances:
-        if cell != origin and cell in transit_only:
+        if cell != origin and transit_set.has(cell):
             continue
         legal_endpoints[cell] = ceili(float(distances[cell]) / 2.0) if road_bonus else int(distances[cell])
     return legal_endpoints
