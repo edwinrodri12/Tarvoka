@@ -1,0 +1,300 @@
+extends Control
+class_name TarvokaChapter02Screen
+
+const Mission = preload("res://scripts/core/CampaignReconMission.gd")
+const Store = preload("res://scripts/core/CampaignReconStore.gd")
+const Access = preload("res://scripts/core/CampaignAccess.gd")
+const FirstStore = preload("res://scripts/core/CampaignStore.gd")
+const Board = preload("res://scripts/ui/CampaignReconBoard.gd")
+const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+
+var checkpoint_path: String = Store.DEFAULT_PATH
+var c01_path: String = FirstStore.DEFAULT_PATH
+var archive_path: String = Access.C01_ARCHIVE
+var mission: Dictionary = {}
+var view: Dictionary = {}
+var report: Dictionary = {}
+var selected := ""
+var pending := Vector2i(-1,-1)
+var reachable: Dictionary = {}
+var board: Control
+var columns: BoxContainer
+var progress_label: Label
+var objective_label: Label
+var dialogue_label: Label
+var notice_label: Label
+var selection_label: Label
+var begin_button: Button
+var confirm_button: Button
+var cancel_button: Button
+var end_button: Button
+var extract_button: Button
+var restart_button: Button
+var restart_dialog: ConfirmationDialog
+
+func _ready() -> void:
+    theme = Chrome.create_theme()
+    set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    var background := ColorRect.new()
+    background.color = Chrome.BACKGROUND
+    background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    add_child(background)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    for edge in ["margin_left","margin_right","margin_top","margin_bottom"]:
+        margin.add_theme_constant_override(edge,10)
+    add_child(margin)
+    var frame := VBoxContainer.new()
+    frame.add_theme_constant_override("separation",8)
+    margin.add_child(frame)
+    var header := HBoxContainer.new()
+    header.add_theme_constant_override("separation",10)
+    frame.add_child(header)
+    var crest := TextureRect.new()
+    crest.texture = Style.emblem_texture(7)
+    crest.custom_minimum_size = Vector2(50,50)
+    crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    header.add_child(crest)
+    var title_box := VBoxContainer.new()
+    title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    header.add_child(title_box)
+    var kicker := _label(title_box,"ORDEN ÓNIX  /  RED DE MERIDIAN",12)
+    kicker.add_theme_color_override("font_color",Chrome.GOLD)
+    _label(title_box,"02 · DOS MINUTOS DE SILENCIO",21)
+    _button(header,"VOLVER",_back)
+    columns = BoxContainer.new()
+    columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    columns.add_theme_constant_override("separation",10)
+    frame.add_child(columns)
+    board = Board.new()
+    board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    board.size_flags_stretch_ratio = 1.8
+    columns.add_child(board)
+    board.cell_pressed.connect(_cell_pressed)
+    var sidebar := PanelContainer.new()
+    sidebar.custom_minimum_size.x = 300
+    sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    sidebar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    columns.add_child(sidebar)
+    var scroll := ScrollContainer.new()
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    sidebar.add_child(scroll)
+    var panel := VBoxContainer.new()
+    panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    panel.add_theme_constant_override("separation",8)
+    scroll.add_child(panel)
+    progress_label = _label(panel,"",19)
+    progress_label.add_theme_color_override("font_color",Chrome.GOLD)
+    objective_label = _label(panel,"Confirma R1 y R2 con un Rastreador vivo a una casilla o menos. Regresa a E y confirma la extracción.",16)
+    _label(panel,"10 turnos · Contactos neutrales · Sin ataques",13)
+    selection_label = _label(panel,"",15)
+    dialogue_label = _label(panel,"ANALISTA: Hay dos minutos sin registro. Conserva las pruebas antes de informar al consejo.",15)
+    dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
+    begin_button = _button(panel,"INICIAR RECONOCIMIENTO",_begin,"primary")
+    var orders := HBoxContainer.new()
+    panel.add_child(orders)
+    confirm_button = _button(orders,"CONFIRMAR",_confirm,"primary")
+    cancel_button = _button(orders,"CANCELAR",_cancel)
+    end_button = _button(panel,"TERMINAR TURNO",_end_turn)
+    extract_button = _button(panel,"EXTRAER REGISTROS",_extract,"success")
+    restart_button = _button(panel,"REINICIAR MISIÓN",_ask_restart)
+    notice_label = _label(panel,"",14)
+    notice_label.add_theme_color_override("font_color",Chrome.GOLD)
+    _label(panel,"R1/R2: exploradores o repetidores según el marcador · G: Guardia · E: extracción · N: contacto neutral. Azul: destino posible.",12)
+    restart_dialog = ConfirmationDialog.new()
+    restart_dialog.title = "Reiniciar reconocimiento"
+    restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C02. El capítulo 01 y las partidas libres no se modificarán."
+    restart_dialog.confirmed.connect(_restart_confirmed)
+    add_child(restart_dialog)
+    get_viewport().size_changed.connect(_layout)
+    _layout()
+    report = Store.load_report(checkpoint_path)
+    if not report["state"].is_empty():
+        begin_button.text = "REVISAR MISIÓN" if report["state"]["status"] != "active" else "REANUDAR RECONOCIMIENTO"
+        notice_label.text = "Copia anterior recuperada; reanuda para continuar." if report["recovered"] else "Checkpoint disponible. Nada se modifica hasta confirmar."
+    elif report["exists"]:
+        begin_button.text = "INICIAR DE NUEVO"
+        notice_label.text = "No se pudo recuperar el checkpoint. Iniciar de nuevo lo reemplazará."
+    _refresh()
+
+func _label(parent: Node, value: String, font_size: int) -> Label:
+    var label := Label.new()
+    label.text = value
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    label.add_theme_font_size_override("font_size",font_size)
+    parent.add_child(label)
+    return label
+
+func _button(parent: Node, value: String, handler: Callable, variant: String = "secondary") -> Button:
+    var button := Button.new()
+    button.text = value
+    button.custom_minimum_size.y = 48
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    Chrome.emphasize(button,variant)
+    button.pressed.connect(handler)
+    parent.add_child(button)
+    return button
+
+func _layout() -> void:
+    if columns == null:
+        return
+    var bounds: Vector2 = get_viewport_rect().size
+    columns.vertical = bounds.y > bounds.x
+    board.custom_minimum_size = Vector2(300,maxf(240,bounds.y*0.42)) if columns.vertical else Vector2(300,240)
+
+func _allowed() -> bool:
+    return Access.can_start_c02(c01_path,checkpoint_path,archive_path)
+
+func _begin() -> void:
+    if not mission.is_empty() or not _allowed():
+        return
+    report = Store.load_report(checkpoint_path)
+    if not report["state"].is_empty():
+        mission = report["state"]
+        notice_label.text = "Copia anterior recuperada." if report["recovered"] else "Misión reanudada."
+        _restore_dialogue()
+        _refresh()
+    else:
+        _new_mission()
+
+func _new_mission() -> void:
+    if not _allowed():
+        return
+    var fresh: Dictionary = Mission.start()
+    if fresh.is_empty() or not Store.save(fresh,checkpoint_path):
+        notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
+        return
+    mission = fresh
+    selected = ""
+    pending = Vector2i(-1,-1)
+    dialogue_label.text = "ANALISTA: Hay dos minutos sin registro. Conserva las pruebas antes de informar al consejo."
+    notice_label.text = "Reconocimiento iniciado. Guardado independiente."
+    _refresh()
+
+func _restore_dialogue() -> void:
+    var events: Array = mission.get("events_seen",[])
+    if not events.is_empty():
+        dialogue_label.text = "RADIO: "+str(Mission.EVENTS[events.back()])
+
+func _active() -> bool:
+    return not mission.is_empty() and mission.get("status") == "active"
+
+func _compute_reachable() -> Dictionary:
+    if not _active() or view.is_empty() or selected.is_empty():
+        return {}
+    var field: Dictionary = view["field"] # Only projected terrain and visible units.
+    var unit: Dictionary = {}
+    var allied: Array[Vector2i] = []
+    for u in field["units"]:
+        if int(u["hp"]) <= 0:
+            continue
+        if u["id"] == selected:
+            unit = u
+        else:
+            allied.append(u["pos"])
+    if unit.is_empty() or bool(unit.get("moved",false)):
+        return {}
+    var origin: Vector2i = unit["pos"]
+    var blocked: Array[Vector2i] = []
+    # The core represents unknown terrain as water in its projection.
+    var route: Dictionary = Rules.reachable(origin,int(unit["move_points"]),field["terrain"],blocked,"ground",false,allied)
+    var legal := {}
+    for cell in route:
+        if cell != origin and cell in view["visible"]:
+            legal[cell] = route[cell]
+    return legal
+
+func _cell_pressed(cell: Vector2i) -> void:
+    if not _active() or not Rules.inside(cell,view["field"]["terrain"]):
+        return
+    for unit in view["field"]["units"]:
+        if int(unit["hp"]) > 0 and unit["pos"] == cell:
+            selected = str(unit["id"])
+            pending = Vector2i(-1,-1)
+            _refresh()
+            return
+    if reachable.has(cell):
+        pending = cell
+        notice_label.text = "Destino seleccionado. Confirma la orden."
+    else:
+        pending = Vector2i(-1,-1)
+        notice_label.text = "Elige una casilla visible y alcanzable."
+    _refresh()
+
+func _apply(action: Dictionary) -> bool:
+    if not action.get("valid",false):
+        notice_label.text = "Orden no válida. No se modificó la misión."
+        return false
+    var next: Dictionary = action["state"]
+    if not Store.save(next,checkpoint_path):
+        notice_label.text = "No se guardó la orden. Tu estado anterior sigue intacto."
+        return false
+    mission = next
+    selected = ""
+    pending = Vector2i(-1,-1)
+    notice_label.text = "Checkpoint guardado."
+    _restore_dialogue()
+    _refresh()
+    return true
+
+func _confirm() -> void:
+    if _active() and reachable.has(pending):
+        _apply(Mission.move(mission,selected,pending))
+
+func _cancel() -> void:
+    selected = ""
+    pending = Vector2i(-1,-1)
+    _refresh()
+
+func _end_turn() -> void:
+    if _active() and pending.x < 0:
+        _apply(Mission.end_turn(mission))
+
+func _extract() -> void:
+    if _active() and view.get("can_extract",false) and pending.x < 0:
+        _apply(Mission.extract(mission))
+
+func _ask_restart() -> void:
+    if not mission.is_empty() and DisplayServer.get_name() != "headless":
+        restart_dialog.popup_centered()
+
+func _restart_confirmed() -> void:
+    if not mission.is_empty():
+        _new_mission()
+
+func _back() -> void:
+    get_tree().set_meta("tarvoka_return_to_story",true)
+    get_tree().change_scene_to_file("res://scenes/Main.tscn")
+
+func _refresh() -> void:
+    var started: bool = not mission.is_empty()
+    view = Mission.observed(mission if started else Mission.start())
+    if view.is_empty():
+        return
+    var active: bool = _active()
+    reachable = _compute_reachable()
+    board.set_snapshot(view,selected,pending,reachable,active)
+    progress_label.text = "Turno %d/%d · Repetidores %d/2" % [view["turn"],view["limit"],view["confirmed"].size()]
+    if started and mission["status"] == "completed":
+        progress_label.text = "MISIÓN COMPLETADA · G03 Rastreador"
+    elif started and mission["status"] == "failed":
+        progress_label.text = "MISIÓN INCOMPLETA · "+("Plazo agotado" if view["failure"] == "timeout" else "Exploradores perdidos")
+    selection_label.text = "Selecciona un explorador o la escolta." if active else "Reconocimiento: confirma los dos registros y vuelve a la zona E."
+    for unit in view["field"]["units"]:
+        if unit["id"] == selected:
+            selection_label.text = "%s · %s · Visión %d" % [Roles.label(unit["role"]),"Ya se movió" if unit.get("moved",false) else "Movimiento %d" % unit["move_points"],unit["vision"]]
+    begin_button.visible = not started
+    begin_button.disabled = not _allowed() if not started else true
+    if not started and begin_button.disabled:
+        notice_label.text = "Completa el capítulo 01 para iniciar este reconocimiento."
+    confirm_button.disabled = not active or not reachable.has(pending)
+    cancel_button.disabled = not active or selected.is_empty()
+    end_button.disabled = not active or pending.x >= 0
+    extract_button.disabled = not active or not view["can_extract"] or pending.x >= 0
+    restart_button.disabled = not started
