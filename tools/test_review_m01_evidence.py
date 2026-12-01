@@ -233,10 +233,13 @@ class NativeEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'resource regression'):
             audit.compare(old, new)
 
-    def live_zip(self, mutate=None, identical=False):
+    def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'
         files = {name + '.png': make_png(900, 650, 0 if identical else i)
                  for i, name in enumerate(('move', 'attack_impact', 'slow_impact', 'sink_start', 'sink_mid', 'sink_end', 'counter_sink'))}
+        if ambient:
+            files['ambient_a.png'] = make_png(900, 650, 20)
+            files['ambient_b.png'] = make_png(900, 650, 21)
         files['evidence.json'] = json.dumps({n: hashlib.sha256(data).hexdigest() for n, data in files.items()}).encode()
         if mutate:
             mutate(files)
@@ -250,6 +253,28 @@ class NativeEvidenceTest(unittest.TestCase):
         result = audit.live(path, hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(result['screenshots'], 7)
         self.assertEqual(result['distinct_sinking_phases'], 3)
+
+    def test_live_ambient_pair(self):
+        result = audit.live(self.live_zip(ambient=True), require_ambient=True)
+        self.assertEqual(result['screenshots'], 9)
+        self.assertEqual(result['distinct_ambient_phases'], 2)
+
+    def test_live_missing_required_ambient(self):
+        with self.assertRaisesRegex(ValueError, 'missing required ambient'):
+            audit.live(self.live_zip(), require_ambient=True)
+
+    def test_live_partial_ambient(self):
+        with self.assertRaisesRegex(ValueError, 'unexpected live entries'):
+            audit.live(self.live_zip(lambda x: x.pop('ambient_a.png'), ambient=True))
+
+    def test_live_identical_ambient(self):
+        def mutate(x):
+            x['ambient_b.png'] = x['ambient_a.png']
+            m = json.loads(x['evidence.json'])
+            m['ambient_b.png'] = m['ambient_a.png']
+            x['evidence.json'] = json.dumps(m).encode()
+        with self.assertRaisesRegex(ValueError, 'ambient phases identical'):
+            audit.live(self.live_zip(mutate, ambient=True))
 
     def test_live_identical_sinks(self):
         with self.assertRaisesRegex(ValueError, 'sinking phases identical'):

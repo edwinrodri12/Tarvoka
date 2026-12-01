@@ -101,14 +101,15 @@ jobs:
           from review_m01_evidence import png_size
           root = Path('build/qa/patrol-live-v115')
           manifest = json.loads((root/'evidence.json').read_text())
-          expected = {x+'.png' for x in ('move','attack_impact','slow_impact','sink_start','sink_mid','sink_end','counter_sink')}
+          expected = {x+'.png' for x in ('move','attack_impact','slow_impact','sink_start','sink_mid','sink_end','counter_sink','ambient_a','ambient_b')}
           assert set(manifest) == expected == {p.name for p in root.glob('*.png')}
           for name, digest in manifest.items():
               data = (root/name).read_bytes()
               assert hashlib.sha256(data).hexdigest() == digest, name
               assert png_size(data) == (900,650), name
           assert len({manifest[x] for x in ('sink_start.png','sink_mid.png','sink_end.png')}) == 3, 'Identical sinking frames'
-          print('PASS M01 LIVE EVIDENCE: seven actual battle framebuffers and three distinct sinking phases')
+          assert manifest['ambient_a.png'] != manifest['ambient_b.png'], 'Identical ambient frames'
+          print('PASS M01 LIVE EVIDENCE: nine actual battle framebuffers, three distinct sinking phases and two idle FX phases')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
