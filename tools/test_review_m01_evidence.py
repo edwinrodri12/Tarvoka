@@ -99,7 +99,7 @@ class NativeEvidenceTest(unittest.TestCase):
     def browser_zip(self, revision='1.10', mutate=None):
         target = Path(self.tmp.name) / 'browser.zip'
         with zipfile.ZipFile(target, 'w') as z:
-            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13') else (0,)):
+            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14') else (0,)):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
                     info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=6 if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
@@ -192,6 +192,25 @@ class NativeEvidenceTest(unittest.TestCase):
             x['workload.json'] = json.dumps(rows).encode()
         old = audit.archive(self.make('1.12'), '1.12')
         new = audit.archive(self.make('1.13', mutate), '1.13')
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            audit.compare(old, new)
+
+    def test_v114_inspection_only(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.13', '1.14'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['equal_resource_states'], 90)
+        self.assertEqual(result['inspection_triangle_delta'], 160)
+        self.assertEqual(result['matched_views'], 40)
+        self.assertEqual(set(result['added_views']), audit.EQUIPMENT)
+        self.assertEqual(audit.browser(self.browser_zip('1.14'), '1.14')['screenshots'], 4)
+
+    def test_v114_reject_tactical_change(self):
+        def mutate(x):
+            rows = json.loads(x['workload_lod6.json'])
+            rows[0]['visible_triangles'] += 1
+            x['workload_lod6.json'] = json.dumps(rows).encode()
+        old = audit.archive(self.make('1.13'), '1.13')
+        new = audit.archive(self.make('1.14', mutate), '1.14')
         with self.assertRaisesRegex(ValueError, 'resource regression'):
             audit.compare(old, new)
 
