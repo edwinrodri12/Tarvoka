@@ -332,6 +332,7 @@ func _run() -> void:
             check(model.get_meta("fighter_wing_service_revision","")=="3.18","V3.18 fitted wing service selected")
             check(model.get_meta("fighter_radome_fin_revision","")=="3.19","V3.19 radome and fin edges selected")
             check(model.get_meta("fighter_aft_spine_revision","")=="3.20","V3.20 aft service spine selected")
+            check(model.get_meta("fighter_flap_finish_revision","")=="3.21","V3.21 segmented moving control surfaces selected")
             for spec in [["FighterAftSpineSeal",1.572,1.845,1.027,0.985],["FighterAftSpineLid",1.607,1.803,1.065,1.019]]:
                 var aft:=rig.get_node_or_null(str(spec[0])) as MeshInstance3D
                 check((aft!=null)==(lod>=8),"aft service spine follows detailed LOD")
@@ -490,6 +491,19 @@ func _run() -> void:
                 var main_wing:=rig.get_node_or_null("FighterV1_Ala%s"%side) as MeshInstance3D
                 var flap_skin:=rig.get_node_or_null("FighterFlap%s/FighterV3_FlapSkin"%side) as MeshInstance3D
                 var hinge:=rig.get_node_or_null("FighterHinge%s"%side) as MeshInstance3D
+                for prefix in ["FighterFlapInner","FighterFlapOuter"]:
+                    var joint:=rig.get_node_or_null("FighterFlap%s"%side) as Node3D
+                    var panel:=rig.get_node_or_null("FighterFlap%s/%s%s"%[side,prefix,side]) as MeshInstance3D
+                    check((panel!=null)==(lod>=8),"segmented flap finish follows detailed LOD")
+                    if panel!=null:
+                        check(panel.get_parent()==joint and panel.mesh is ArrayMesh and panel.mesh.get_faces().size()==36 and
+                            panel.position.is_equal_approx(-joint.position),"closed skin belongs to moving flap joint")
+                        for vertex in panel.mesh.get_faces():
+                            var x: float=absf(vertex.x)
+                            var top_y: float=0.80-(x-0.28)*0.12/1.64
+                            var rear_z: float=lerpf(1.04,0.93,(x-0.34)/1.46)
+                            check(x>=0.47 and x<=1.70 and vertex.z>0.798 and vertex.z<rear_z-0.02 and
+                                absf(vertex.y-top_y)<0.0091,"skin stays inside actual flap plan and surface")
                 if main_wing!=null and flap_skin!=null and hinge!=null:
                     var wing_mat:=main_wing.material_override as StandardMaterial3D
                     var flap_mat:=flap_skin.material_override as StandardMaterial3D
@@ -654,7 +668,12 @@ func _run() -> void:
                         var centroid: Vector3=(vertices[i]+vertices[i+1]+vertices[i+2])/3.0
                         var radial: Vector2=Vector2(centroid.x-float(side)*0.24,centroid.y-0.64)
                         check(radial.length()>0.09,"annular nozzle does not cap the opening")
+            var moving_skin:=rig.get_node_or_null("FighterFlap1/FighterFlapInner1") as MeshInstance3D
+            var skin_rest: Transform3D=flap.transform*moving_skin.transform if moving_skin!=null else Transform3D.IDENTITY
             check(Models.pose_model("fighter",model,"move",0.3),"flight pose")
+            if moving_skin!=null:
+                check(not (flap.transform*moving_skin.transform).is_equal_approx(skin_rest),
+                    "segmented skin moves with physical flap")
             check(flap!=null and opposite!=null and not flap.basis.is_equal_approx(Basis.IDENTITY) and
                 not opposite.basis.is_equal_approx(Basis.IDENTITY),"both physical flaps articulate")
             check(not rig.rotation_degrees.is_zero_approx() and model.transform.is_equal_approx(base_transform),
@@ -672,6 +691,8 @@ func _run() -> void:
             check(rig.position.is_zero_approx() and rig.rotation_degrees.is_zero_approx() and
                 not _visible(rig,"FighterImpactFlash"),"stop restores flight pose and flash")
             check(flap!=null and flap.basis.is_equal_approx(Basis.IDENTITY),"flap resets exactly")
+            if moving_skin!=null:
+                check((flap.transform*moving_skin.transform).is_equal_approx(skin_rest),"flap detail returns exactly")
             if render:
                 await _render(vp,"a07-f%d-lod%d"%[faction,lod])
                 if faction==0 and lod==13:
@@ -716,6 +737,18 @@ func _run() -> void:
                                 var bare_nose: Image=await _render(vp,"a07-top-no-radome")
                                 radome.show()
                                 check(_changed_pixels(inspection,bare_nose)>20,"matte radome visible in real render")
+                            var flap_parts: Array[MeshInstance3D]=[]
+                            for side in [-1,1]:
+                                for prefix in ["FighterFlapInner","FighterFlapOuter"]:
+                                    var panel:=rig.get_node_or_null("FighterFlap%s/%s%s"%[side,prefix,side]) as MeshInstance3D
+                                    if panel!=null:
+                                        flap_parts.append(panel)
+                                        panel.hide()
+                            var bare_flaps: Image=await _render(vp,"a07-top-no-flap-skins")
+                            for panel in flap_parts:
+                                panel.show()
+                            check(flap_parts.size()==4 and _changed_pixels(inspection,bare_flaps)>20,
+                                "actual segmented control surfaces visible")
                             var aft_parts: Array[MeshInstance3D]=[]
                             for label in ["FighterAftSpineSeal","FighterAftSpineLid"]:
                                 var aft:=rig.get_node_or_null(label) as MeshInstance3D
@@ -965,6 +998,8 @@ func _run() -> void:
                 check(_visible(rig,"FighterV1_Ala1")== (stage<4),"intact wing D%d"%stage)
                 check(_visible(rig,"FighterFlap1")== (stage<4) and _visible(rig,"FighterHinge1")== (stage<4),"fractured wing joint D%d"%stage)
                 check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
+                if moving_skin!=null:
+                    check(moving_skin.is_visible_in_tree()==(stage<4),"fractured flap hides attached surface skin")
                 check(_visible(rig,"FighterV35_WingEdge1")== (stage<4) and
                     _visible(rig,"FighterV35_WingAccess1")== (lod>=8 and stage<4) and
                     _visible(rig,"FighterWingAccessLid1")== (lod>=8 and stage<4) and
@@ -1005,7 +1040,11 @@ func _run() -> void:
                     for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1",
                             "FighterAftSpineSeal","FighterAftSpineLid","FighterV35_WingAccess-1","FighterV35_WingAccess1",
                             "FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1",
-                            "FighterWingSeam-1","FighterWingSeam1"]:
+                            "FighterWingSeam-1","FighterWingSeam1",
+                            "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
+                            "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
+                            "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
+                            "FighterHinge-1","FighterHinge1"]:
                         var panel:=rig.get_node_or_null(label) as MeshInstance3D
                         if panel!=null:
                             var panel_base: Color=panel.get_meta("fighter_base_albedo",Color.BLACK)
@@ -1063,7 +1102,11 @@ func _run() -> void:
                 for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1",
                             "FighterAftSpineSeal","FighterAftSpineLid","FighterV35_WingAccess-1","FighterV35_WingAccess1",
                             "FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1",
-                            "FighterWingSeam-1","FighterWingSeam1"]:
+                            "FighterWingSeam-1","FighterWingSeam1",
+                            "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
+                            "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
+                            "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
+                            "FighterHinge-1","FighterHinge1"]:
                     var panel:=rig.get_node_or_null(label) as MeshInstance3D
                     if panel!=null:
                         check((panel.material_override as StandardMaterial3D).albedo_color.is_equal_approx(panel.get_meta("fighter_base_albedo",Color.BLACK)),
@@ -1099,7 +1142,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==75,"24 faction renders, 17 inspection views, 24 surface controls, 7 damage views and 3 actions")
+        check(captures==76,"24 faction renders, 17 inspection views, 25 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

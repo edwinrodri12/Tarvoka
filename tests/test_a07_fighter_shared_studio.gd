@@ -90,7 +90,12 @@ func _run() -> void:
     for area in initial_enamel.values():
         check(float(area)>0.085,"runtime proof of enlarged enamel geometry")
     var bodywork: Dictionary=evidence.get("bodywork",{})
-    check(bodywork.size()==21,"actual crown, sills, nozzle plates, wing service, radome, fin edges and aft spine")
+    check(bodywork.size()==25,"actual fitted bodywork including segmented moving flaps")
+    for side in [-1,1]:
+        for spec in [["FighterFlapInner",0.09,"75828a"],["FighterFlapOuter",0.045,"68777f"]]:
+            var flap_detail: Dictionary=bodywork.get("%s%s"%[spec[0],side],{})
+            check(int(flap_detail.get("triangles",0))==12 and float(flap_detail.get("area",0.0))>float(spec[1]) and
+                flap_detail.get("color","")==str(spec[2]),"actual segmented flap surface material and geometry")
     for spec in [["FighterAftSpineSeal",0.06,"303940"],["FighterAftSpineLid",0.04,"859097"]]:
         var aft: Dictionary=bodywork.get(str(spec[0]),{})
         check(int(aft.get("triangles",0))==20 and float(aft.get("area",0.0))>float(spec[1]) and aft.get("color","")==str(spec[2]),
