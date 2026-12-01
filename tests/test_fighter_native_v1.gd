@@ -333,6 +333,7 @@ func _run() -> void:
             check(model.get_meta("fighter_radome_fin_revision","")=="3.19","V3.19 radome and fin edges selected")
             check(model.get_meta("fighter_aft_spine_revision","")=="3.20","V3.20 aft service spine selected")
             check(model.get_meta("fighter_flap_finish_revision","")=="3.21","V3.21 segmented moving control surfaces selected")
+            check(model.get_meta("fighter_exhaust_finish_revision","")=="3.22","V3.22 recessed throttle lining selected")
             for spec in [["FighterAftSpineSeal",0.12,0.90,1.027,0.985],["FighterAftSpineLid",0.22,0.78,1.065,1.019]]:
                 var aft:=rig.get_node_or_null(str(spec[0])) as MeshInstance3D
                 check((aft!=null)==(lod>=8),"aft service spine follows detailed LOD")
@@ -614,6 +615,19 @@ func _run() -> void:
                         is_zero_approx(outlet_mat.metallic) and outlet_mat.roughness>0.9,"matte outlet interior")
                     for vertex in outlet.mesh.get_faces():
                         check(vertex.z>1.88 and vertex.z<1.925,"outlet behind solid airframe, recessed from rear lip")
+                var liner:=rig.get_node_or_null("FighterExhaustLiner%s"%side) as MeshInstance3D
+                check((liner!=null)==(lod>=8),"recessed liner follows detailed LOD")
+                if liner!=null:
+                    check(liner.mesh is ArrayMesh and liner.mesh.get_faces().size()==(128 if lod==13 else 80)*3,
+                        "actual closed annular liner")
+                    for vertex in liner.mesh.get_faces():
+                        var radius: float=Vector2(vertex.x-float(side)*0.24,vertex.y-0.64).length()
+                        check(vertex.z>1.906 and vertex.z<1.926 and radius>=0.0638 and radius<=0.0942,
+                            "liner fits inside nozzle aperture and behind rear lip")
+                    var liner_mat:=liner.material_override as StandardMaterial3D
+                    check(liner_mat!=null and liner_mat.albedo_color.is_equal_approx(Color("#717b80")) and
+                        is_equal_approx(liner_mat.metallic,0.58) and not liner_mat.emission_enabled,
+                        "separate satin liner material, dark at idle")
                 var shoulder_seal:=rig.get_node_or_null("FighterShoulderSeal%s"%side) as MeshInstance3D
                 var shoulder_cover:=rig.get_node_or_null("FighterShoulderCover%s"%side) as MeshInstance3D
                 check((shoulder_seal!=null)==(lod>=8) and (shoulder_cover!=null)==(lod>=8),"cockpit shoulder details only in detailed LODs")
@@ -692,6 +706,12 @@ func _run() -> void:
             var moving_skin:=rig.get_node_or_null("FighterFlap1/FighterFlapInner1") as MeshInstance3D
             var skin_rest: Transform3D=flap.transform*moving_skin.transform if moving_skin!=null else Transform3D.IDENTITY
             check(Models.pose_model("fighter",model,"move",0.3),"flight pose")
+            for side in [-1,1]:
+                var throttle:=rig.get_node_or_null(("FighterExhaustLiner%s" if lod>=8 else "FighterV1_Salida%s")%side) as MeshInstance3D
+                if throttle!=null:
+                    var mat:=throttle.material_override as StandardMaterial3D
+                    check(mat.emission_enabled and is_equal_approx(mat.emission_energy_multiplier,0.30+0.72*sin(PI*0.3)),
+                        "actual per-instance visual throttle during flight")
             if moving_skin!=null:
                 check(not (flap.transform*moving_skin.transform).is_equal_approx(skin_rest),
                     "segmented skin moves with physical flap")
@@ -709,6 +729,11 @@ func _run() -> void:
                 _visible(rig,"FighterAttackFlash") and not flash.visible,"attack flash distinct from impact")
             Models.restore_model_pose("fighter",model)
             check(not _visible(rig,"FighterAttackFlash"),"attack effect clears on stop")
+            for side in [-1,1]:
+                var throttle:=rig.get_node_or_null(("FighterExhaustLiner%s" if lod>=8 else "FighterV1_Salida%s")%side) as MeshInstance3D
+                if throttle!=null:
+                    var mat:=throttle.material_override as StandardMaterial3D
+                    check(not mat.emission_enabled and is_zero_approx(mat.emission_energy_multiplier),"Stop extinguishes exhaust")
             check(rig.position.is_zero_approx() and rig.rotation_degrees.is_zero_approx() and
                 not _visible(rig,"FighterImpactFlash"),"stop restores flight pose and flash")
             check(flap!=null and flap.basis.is_equal_approx(Basis.IDENTITY),"flap resets exactly")
@@ -960,6 +985,24 @@ func _run() -> void:
                         print("A07 actual exhaust recess luminance delta: ",delta)
                         check(delta>0.035,"each outlet visibly darkens solid hull behind rim")
                     check(outlets.size()==2,"both recessed outlets inspected")
+                    var liners: Array[MeshInstance3D]=[]
+                    for side in [-1,1]:
+                        var liner:=rig.get_node_or_null("FighterExhaustLiner%s"%side) as MeshInstance3D
+                        if liner!=null:
+                            liners.append(liner)
+                            liner.hide()
+                    var bare_liners: Image=await _render(vp,"a07-exhaust-no-liners")
+                    for liner in liners:
+                        liner.show()
+                    check(liners.size()==2 and _changed_pixels(dark_outlets,bare_liners)>20,
+                        "actual recessed metallic liners visible")
+                    Models.pose_model("fighter",model,"move",0.3)
+                    var powered: Image=await _render(vp,"a07-exhaust-throttle")
+                    for liner in liners:
+                        (liner.material_override as StandardMaterial3D).emission_enabled=false
+                    var unpowered: Image=await _render(vp,"a07-exhaust-throttle-off")
+                    check(_changed_pixels(powered,unpowered)>20,"actual emission visible at identical flight pose")
+                    Models.restore_model_pose("fighter",model)
                     camera.size=old_frame
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
@@ -1008,6 +1051,16 @@ func _run() -> void:
             var previous_damage: Image=null
             for stage in range(5):
                 check(Models.set_fighter_damage(model,stage) and Models.fighter_damage_stage(model)==stage,"state D%d"%stage)
+                for side in [-1,1]:
+                    var throttle:=rig.get_node_or_null(("FighterExhaustLiner%s" if lod>=8 else "FighterV1_Salida%s")%side) as MeshInstance3D
+                    if throttle!=null:
+                        var mat:=throttle.material_override as StandardMaterial3D
+                        check(not mat.emission_enabled,"damage transition clears powered exhaust")
+                        Models.pose_model("fighter",model,"move",0.3)
+                        check(mat.emission_enabled==(stage<4) and is_equal_approx(mat.emission_energy_multiplier,
+                            (0.30+0.72*sin(PI*0.3))*(0.60 if stage==3 else 1.0) if stage<4 else 0.0),
+                            "throttle follows damage stage, destroyed engines stay dark")
+                        Models.restore_model_pose("fighter",model)
                 check(_visible(rig,"FighterDamageScar")== (stage>=1 and stage<4),"scar follows intact wing D%d"%stage)
                 check(_visible(rig,"FighterDamageScorch")== (stage>=2 and stage<4),"scorch follows intact wing D%d"%stage)
                 check(_visible(rig,"FighterDamageSmoke")== (stage>=2),"smoke D%d"%stage)
@@ -1067,7 +1120,7 @@ func _run() -> void:
                             "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
                             "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
                             "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
-                            "FighterHinge-1","FighterHinge1"]:
+                            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
                         var panel:=rig.get_node_or_null(label) as MeshInstance3D
                         if panel!=null:
                             var panel_base: Color=panel.get_meta("fighter_base_albedo",Color.BLACK)
@@ -1129,7 +1182,7 @@ func _run() -> void:
                             "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
                             "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
                             "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
-                            "FighterHinge-1","FighterHinge1"]:
+                            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
                     var panel:=rig.get_node_or_null(label) as MeshInstance3D
                     if panel!=null:
                         check((panel.material_override as StandardMaterial3D).albedo_color.is_equal_approx(panel.get_meta("fighter_base_albedo",Color.BLACK)),
@@ -1165,7 +1218,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==76,"24 faction renders, 17 inspection views, 25 surface controls, 7 damage views and 3 actions")
+        check(captures==79,"24 faction renders, 18 inspection views, 27 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

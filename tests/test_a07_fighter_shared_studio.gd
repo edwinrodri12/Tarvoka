@@ -89,6 +89,14 @@ func _run() -> void:
     check(initial_enamel.size()==4,"actual four visible wing livery surfaces")
     for area in initial_enamel.values():
         check(float(area)>0.085,"runtime proof of enlarged enamel geometry")
+    var exhaust: Dictionary=evidence.get("exhaust_finish",{})
+    check(exhaust.size()==2,"actual twin recessed exhaust liners in shared Studio")
+    for side in [-1,1]:
+        var liner: Dictionary=exhaust.get(str(side),{})
+        check(int(liner.get("triangles",0))==128 and float(liner.get("area",0.0))>0.013 and
+            liner.get("color","")=="717b80" and float(liner.get("front",0.0))>1.906 and
+            float(liner.get("rear",0.0))<1.926 and not bool(liner.get("emission_enabled",true)),
+            "actual metallic annulus and neutral throttle state")
     var bodywork: Dictionary=evidence.get("bodywork",{})
     check(bodywork.size()==25,"actual fitted bodywork including segmented moving flaps")
     for side in [-1,1]:

@@ -3450,6 +3450,14 @@ jobs:
                     }
                   }
                 }
+                if(major>3||(major===3&&minor>=22)){
+                  const exhaust=info.exhaust_finish||{};
+                  for(const side of [-1,1]){
+                    const p=exhaust[side];
+                    if(!p||p.triangles!==128||!(p.area>0.013)||p.color!=="717b80"||!(p.front>1.906)||!(p.rear<1.926)||p.emission_enabled!==false)
+                      throw Error("Missing actual recessed metallic exhaust lining: "+JSON.stringify(info));
+                  }
+                }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
