@@ -101,6 +101,21 @@ class MedicEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale receipt'):
             self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
 
+    def test_v80_requires_two_tucked_sleeves(self):
+        self.manifest['medic_preview_revision'] = 'V80'
+        def v80(files, count=2):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V80'
+                if count is not None:
+                    receipt['medic']['tucked_sleeves'] = count
+                files[name] = json.dumps(receipt)
+        self.assertEqual(audit.evidence(self.make(v80), 'V80', SOURCE, ART)['manifest']['medic_preview_revision'], 'V80')
+        for count in (None, 1, 4, True, '2'):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'tucked_sleeves'):
+                audit.evidence(self.make(lambda files: v80(files, count)), 'V80', SOURCE, ART)
+
     def test_v79_requires_sleeve_clearance(self):
         self.manifest['medic_preview_revision'] = 'V79'
         def v79(files):
