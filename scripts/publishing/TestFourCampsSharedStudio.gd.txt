@@ -593,7 +593,9 @@ func _run() -> void:
             patrol_lods.select(0)
             patrol_lods.item_selected.emit(0)
             patrol=studio.get("model_root") as Node3D
-            _check(not first_tween.is_valid(),"Immediate LOD switch cancels original tween")
+            _check(studio.get("_patrol_tween")==null and not first_tween.is_running(),"Immediate LOD switch stops original tween")
+            await _frames(3)
+            _check(not first_tween.is_valid(),"SceneTree removes canceled LOD tween")
             _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==4 and is_zero_approx(float(patrol.get_meta("patrol_sink_phase",-1.0))),"Immediate LOD switch cannot jump to half sunk")
             repair_button.pressed.emit()
             _check(patrol_damage.selected==0 and int(patrol.get_meta("patrol_damage",-1))==0,"Actual repair button restores D0")
@@ -605,7 +607,9 @@ func _run() -> void:
             _check(phase>0.0 and phase<1.0,"Actual sinking tween advances")
             stop_button.pressed.emit()
             # A paused tween is still valid; stop must cancel it as well.
-            _check(not sink_tween.is_valid() and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),phase),"Stop cancels paused sink without rewinding")
+            _check(studio.get("_patrol_tween")==null and not sink_tween.is_running() and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),phase),"Stop detaches paused sink without rewinding")
+            await _frames(3)
+            _check(not sink_tween.is_valid() and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),phase),"Canceled sink stays stopped after SceneTree cleanup")
             patrol_factions.select((patrol_factions.selected+1)%patrol_factions.item_count)
             patrol_factions.item_selected.emit(patrol_factions.selected)
             patrol=studio.get("model_root") as Node3D
@@ -631,7 +635,9 @@ func _run() -> void:
                 else:
                     _check(not is_zero_approx((patrol.get_node("MastilPatrulla/RadarPatrulla") as Node3D).rotation.y),"Actual radar moves")
                 stop_button.pressed.emit()
-                _check(not action_tween.is_valid(),"Stop cancels "+action)
+                _check(studio.get("_patrol_tween")==null and not action_tween.is_running(),"Stop detaches "+action)
+                await _frames(3)
+                _check(not action_tween.is_valid(),"SceneTree removes canceled "+action)
                 _check(not (patrol.get_node("ModuloVisualPatrulla/DestelloVisual") as Node3D).visible and not (patrol.get_node("DanoPatrulla/ImpactoVisualPatrulla") as Node3D).visible,"Stop clears transient flashes")
                 for foam in patrol.get_node("EstelaPatrulla").get_children():
                     _check(not (foam as Node3D).visible,"Stop clears wake")
