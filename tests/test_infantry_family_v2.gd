@@ -1453,6 +1453,7 @@ func _run() -> void:
                         var premium: bool=bool(model.get_meta("tarvoka_infantry_v2_hero",false))
                         var v64_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDIC_V64,0))==(4 if v64_expected else 0),"V64 only detailed medic case finish")
+                        check(int(model.get_meta(Specialist.MEDIC_SEAMS_V81,0))==(2 if v64_expected else 0),"V81 exclusive detailed medical case seam scope")
                         if v64_expected:
                             var v64_bag: MeshInstance3D=model.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
                             var v64_roll: MeshInstance3D=model.find_child("V4_VendaEsteril",true,false) as MeshInstance3D
@@ -1474,10 +1475,29 @@ func _run() -> void:
                                         if not v64_cache.has(v64_key):
                                             v64_cache[v64_key]=Finish.kit_rear_surface(v64_bag.mesh,v64_key.x,v64_key.y)
                                         var v64_delta: float=v64_point.z-float(v64_cache[v64_key])
-                                        v64_fit=v64_fit and is_finite(v64_delta) and absf(v64_delta)<=0.0042 and absf(v64_point.x)>0.15
+                                        v64_fit=v64_fit and is_finite(v64_delta) and v64_delta>= -0.0042 and v64_delta<=0.0122 and absf(v64_point.x)>0.15
                                         v64_inner=v64_inner or v64_delta< -0.001
                                         v64_outer=v64_outer or v64_delta>0.001
-                                    check(v64_fit and v64_inner and v64_outer,"V64 seams physically seated and leave central medical cross clear")
+                                    check(v64_fit and v64_inner and v64_outer,"V81 seams physically seated and leave central medical cross clear")
+                                    check(bool(v64_seam.get_meta("tarvoka_v81_continuous_seam",false)) and v64_seam.mesh.get_faces().size()==288 and int(v64_seam.get_meta("tarvoka_v64_surface_samples",0))==34,"V81 96 sealed triangles with eight longitudinal stations")
+                                    var v81_faces: PackedVector3Array=v64_seam.mesh.get_faces()
+                                    var v81_exposed: int=0
+                                    var v81_clear: bool=true
+                                    for v81_i in range(0,v81_faces.size(),3):
+                                        var v81_a: Vector3=v81_faces[v81_i]
+                                        var v81_b: Vector3=v81_faces[v81_i+1]
+                                        var v81_c: Vector3=v81_faces[v81_i+2]
+                                        var v81_outer: bool=true
+                                        for v81_vertex in [v81_a,v81_b,v81_c]:
+                                            var v81_xy:=Vector2(v81_vertex.x,v81_vertex.y)
+                                            v81_outer=v81_outer and v81_vertex.z-float(v64_cache[v81_xy])>=0.001
+                                        if not v81_outer:
+                                            continue
+                                        v81_exposed+=1
+                                        for v81_sample in [(v81_a+v81_b+v81_c)/3.0,(v81_a+v81_b)*0.5,(v81_b+v81_c)*0.5,(v81_c+v81_a)*0.5]:
+                                            var v81_surface: float=Finish.kit_rear_surface(v64_bag.mesh,v81_sample.x,v81_sample.y)
+                                            v81_clear=v81_clear and is_finite(v81_surface) and v81_sample.z-v81_surface>0.001
+                                    check(v81_exposed==48 and v81_clear,"V81 all exposed seam faces clear actual case at centers and midpoints")
                                 if v64_band!=null:
                                     check(is_equal_approx(v64_band.position.y,float(v64_side)*0.060) and v64_band.mesh.get_aabb().size.x<=0.18001,"V64 band stays within original roll envelope")
                                 for v64_part in [v64_seam,v64_band]:
