@@ -3717,37 +3717,70 @@ static func _patrol_equipment_sculpt(root: Node3D) -> void:
             blade.rotation_degrees.z=float(side)*12.0
             blade.set_meta("patrol_blade_v114",true)
 
-# A bounded radial deformation produces organic lobes instead of stacked
-# perfect spheres. It is an invertible map with corrected smooth normals.
-static func _patrol_cloud_sculpt(source: SphereMesh, phase: float,origin: Vector3,extent: Vector3) -> ArrayMesh:
-    var arrays: Array=source.surface_get_arrays(0)
-    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
-    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-    var a:=Vector3(5.0,4.0,3.0)
-    var b:=Vector3(3.0,-6.0,4.0)
+# V1.18: two continuous opaque plumes replace six intersecting spheres.
+# Explicit indexed poles and 18 rings: 254 vertices, 504 nondegenerate
+# triangles, one surface per plume. Preserve the total inspection budget.
+static func _patrol_plume_mesh(upper: bool, origin: Vector3, extent: Vector3) -> ArrayMesh:
+    const SIDES: int=14
+    const RINGS: int=18
+    var source:=PackedVector3Array([Vector3(0,-0.5,0)])
+    for k in range(1,RINGS+1):
+        var latitude: float=PI*float(k)/float(RINGS+1)
+        for j in range(SIDES):
+            var angle: float=TAU*float(j)/float(SIDES)
+            source.append(Vector3(0.5*sin(latitude)*cos(angle),-0.5*cos(latitude),0.5*sin(latitude)*sin(angle)))
+    source.append(Vector3(0,0.5,0))
+    var indices:=PackedInt32Array()
+    for j in range(SIDES):
+        indices.append_array(PackedInt32Array([0,1+(j+1)%SIDES,1+j]))
+    for k in range(RINGS-1):
+        for j in range(SIDES):
+            var a: int=1+k*SIDES+j
+            var b: int=1+k*SIDES+(j+1)%SIDES
+            var c: int=a+SIDES
+            var d: int=b+SIDES
+            indices.append_array(PackedInt32Array([a,b,c,b,d,c]))
+    for j in range(SIDES):
+        indices.append_array(PackedInt32Array([1+(RINGS-1)*SIDES+j,1+(RINGS-1)*SIDES+(j+1)%SIDES,source.size()-1]))
+    var vertices:=PackedVector3Array()
+    var normals:=PackedVector3Array()
     var colors:=PackedColorArray()
-    colors.resize(vertices.size())
-    for i in range(vertices.size()):
-        var p: Vector3=vertices[i]
-        var n: Vector3=normals[i]
-        var u: float=a.dot(p)+phase
-        var v: float=b.dot(p)-phase*0.7
-        # Positive radial Jacobian throughout the source sphere; preserve
-        # closed topology with a slightly stronger billowing silhouette.
-        var f: float=1.0+0.12*sin(u)+0.07*cos(v)
-        var gradient: Vector3=a*(0.12*cos(u))-b*(0.07*sin(v))
-        vertices[i]=p*f
-        normals[i]=(n/f-gradient*(p.dot(n)/(f*(f+gradient.dot(p))))).normalized()
-        # Continuous height pigment across ALL six lobes, rather than
-        # restarting the darkest color at every intersection.
-        var sample: Vector3=origin+vertices[i]*extent
+    var phase: float=1.7 if upper else 0.3
+    var axis_a:=Vector3(5,4,3)
+    var axis_b:=Vector3(3,-6,4)
+    for p in source:
+        var u: float=axis_a.dot(p)+phase
+        var v: float=axis_b.dot(p)-phase*0.7
+        var f: float=1.0+0.07*sin(u)+0.035*cos(v)
+        var gradient: Vector3=0.07*cos(u)*axis_a-0.035*sin(v)*axis_b
+        var q: Vector3=p*f
+        var n: Vector3=p.normalized()
+        var n1: Vector3=n/f-gradient*(p.dot(n)/(f*(f+gradient.dot(p))))
+        var t: float=q.y+0.5
+        var sx: float=0.76+0.28*t+0.08*sin(TAU*t+phase)
+        var sz: float=0.88+0.14*t+0.06*cos(TAU*t+phase)
+        var dx: float=0.15*sin(PI*t)+0.32*t*t
+        var dz: float=0.70*t*t+0.06*sin(TAU*t)
+        var sxp: float=0.28+0.08*TAU*cos(TAU*t+phase)
+        var szp: float=0.14-0.06*TAU*sin(TAU*t+phase)
+        var dxp: float=0.15*PI*cos(PI*t)+0.64*t
+        var dzp: float=1.4*t+0.06*TAU*cos(TAU*t)
+        var point:=Vector3(q.x*sx+dx,q.y,q.z*sz+dz)
+        var nx: float=n1.x/sx
+        var nz: float=n1.z/sz
+        var ny: float=n1.y-nx*(q.x*sxp+dxp)-nz*(q.z*szp+dzp)
+        vertices.append(point)
+        normals.append(Vector3(nx,ny,nz).normalized())
+        var sample: Vector3=origin+point*extent
         var mottling: float=0.035*sin(14.0*sample.x+9.0*sample.y+7.0*sample.z)*cos(11.0*sample.z-5.0*sample.y)
         var shade: float=clampf(lerpf(0.53,1.0,clampf((sample.y-0.82)/0.85,0.0,1.0))+mottling,0.48,1.0)
-        colors[i]=Color(shade,shade,shade,1.0)
+        colors.append(Color(shade,shade,shade,1.0))
+    var arrays: Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX]=vertices
     arrays[Mesh.ARRAY_NORMAL]=normals
     arrays[Mesh.ARRAY_COLOR]=colors
-    arrays[Mesh.ARRAY_TANGENT]=null
+    arrays[Mesh.ARRAY_INDEX]=indices
     var result:=ArrayMesh.new()
     result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     return result
@@ -3925,7 +3958,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
         _patrol_equipment_sculpt(root)
-    root.set_meta("patrol_art_revision","1.17")
+    root.set_meta("patrol_art_revision","1.18")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -4000,37 +4033,25 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
     group.name = label
     group.position = pos
     parent.add_child(group)
-    for i in range(3 if detail >= 13 else 2):
-        var f: float = float(i)
-        var cloud: MeshInstance3D = _sphere(group,"HumoNube_%d" % i,Vector3(f*0.035-0.035,f*0.033,f*0.018),Vector3(extent*(1.05+0.08*f),extent*1.32,extent*(0.96+0.04*f)),Color("#505961").lerp(Color("#727C83"),f/3.0))
-        if detail>=13:
-            var source: SphereMesh=cloud.mesh as SphereMesh
-            cloud.set_meta("patrol_cloud_source_faces",source.get_faces().size())
-            # V1.17: elongated lower spine and overlapping aft billows.
-            # Smaller final cap avoids a dominant spherical smoke crown.
-            var upper: bool=label=="HumoSuperior"
-            # Godot 4.3 produces an untyped Array for a ternary array
-            # literal. Construct each branch explicitly as PackedVector3Array.
-            var offsets: PackedVector3Array
-            if upper:
-                offsets=PackedVector3Array([Vector3(-0.15,-0.35,0.12),Vector3(0.13,-0.08,0.40),Vector3(0.32,0.18,0.60)])
-            else:
-                offsets=PackedVector3Array([Vector3(-0.08,-0.40,-0.08),Vector3(-0.12,-0.05,0.14),Vector3(0.10,0.23,0.34)])
-            var proportions: PackedVector3Array
-            if upper:
-                proportions=PackedVector3Array([Vector3(1.24,1.42,1.20),Vector3(1.15,1.36,1.28),Vector3(0.93,1.12,1.13)])
-            else:
-                proportions=PackedVector3Array([Vector3(0.78,1.65,0.86),Vector3(1.04,1.48,1.10),Vector3(1.12,1.40,1.18)])
-            cloud.position=offsets[i]*extent
-            cloud.scale=proportions[i]*extent
-            cloud.mesh=_patrol_cloud_sculpt(source,f*1.9+(0.7 if upper else 0.0),pos+cloud.position,cloud.scale)
-            var ash: StandardMaterial3D=cloud.material_override as StandardMaterial3D
-            ash.albedo_color=Color("#62686F")
-            cloud.set_meta("patrol_plume_v116",true)
-            cloud.set_meta("patrol_plume_v117",true)
-            cloud.set_meta("patrol_cloud_v114",true)
-            cloud.set_meta("patrol_cloud_pigment_v115",true)
+    if detail>=13:
+        var upper: bool=label=="HumoSuperior"
+        var offset:=Vector3(0.02,0.08,0.065) if upper else Vector3(-0.015,0.12,0.015)
+        var dimensions:=Vector3(0.16,0.48,0.19) if upper else Vector3(0.24,0.80,0.28)
+        var cloud:=MeshInstance3D.new()
+        cloud.name="HumoNube_0"
+        cloud.position=offset
+        cloud.scale=dimensions
+        cloud.mesh=_patrol_plume_mesh(upper,pos+offset,dimensions)
+        cloud.material_override=_material(Color("#62686F"))
+        cloud.set_meta("patrol_plume_v118",true)
+        cloud.set_meta("patrol_cloud_pigment_v115",true)
         cloud.set_meta("patrol_smoke_finish_v19",true)
+        group.add_child(cloud)
+    else:
+        for i in range(2):
+            var f: float=float(i)
+            var cloud: MeshInstance3D=_sphere(group,"HumoNube_%d" % i,Vector3(f*0.035-0.035,f*0.033,f*0.018),Vector3(extent*(1.05+0.08*f),extent*1.32,extent*(0.96+0.04*f)),Color("#505961").lerp(Color("#727C83"),f/3.0))
+            cloud.set_meta("patrol_smoke_finish_v19",true)
     group.hide()
 
 static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> bool:

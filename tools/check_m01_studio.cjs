@@ -97,7 +97,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
       await page.waitForFunction(()=>window.__tarvokaPatrolEntry?.stage===3,null,{timeout:180000});
       const damage=await page.evaluate(()=>window.__tarvokaPatrolEntry);
       if(damage.role!=='patrol'||'V'+damage.revision!==studioManifest.patrol||damage.lod!==13||damage.stage!==3||
-          damage.visible_smoke!==6||damage.visible_fire!==6||damage.unexpected_alpha!==0||
+          damage.visible_smoke!==(damage.revision==='1.18'?2:6)||damage.visible_fire!==6||damage.unexpected_alpha!==0||
           damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
           !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
         throw Error('Incorrect native patrol damage: '+JSON.stringify(damage));

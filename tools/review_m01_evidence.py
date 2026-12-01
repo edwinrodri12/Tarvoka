@@ -23,9 +23,10 @@ ACCESS = {f'patrol_v113_{v}_lod{lod}.png' for v in ('port', 'starboard') for lod
 EQUIPMENT = {f'patrol_v114_{v}_lod{lod}.png' for v in ('mast', 'bow', 'stern', 'access') for lod in (8, 13)}
 FINISH = {f'patrol_v115_{v}_lod{lod}.png' for v in ('lights', 'damage') for lod in (8, 13)}
 PLUME = {f'patrol_v116_{side}_D{stage}.png' for side in ('port', 'starboard') for stage in (2, 3)}
-LOD13_TRIANGLE_OFFSETS = {'1.12': 512, '1.13': 544, '1.14': 704, '1.15': 768, '1.16': 768, '1.17': 768}
+LOD13_TRIANGLE_OFFSETS = {'1.12': 512, '1.13': 544, '1.14': 704, '1.15': 768, '1.16': 768, '1.17': 768, '1.18': 768}
 VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE, '1.13': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS, '1.14': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT, '1.15': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT | FINISH, '1.16': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT | FINISH | PLUME}
 VIEWS['1.17'] = VIEWS['1.16'].copy()
+VIEWS['1.18'] = VIEWS['1.17'].copy()
 WORKLOAD = ('workload.json', 'workload_lod6.json')
 FIELDS = {'faction', 'lod', 'damage', 'allocated_meshes', 'visible_meshes', 'visible_triangles'}
 
@@ -119,13 +120,22 @@ def archive(path, revision, expected_sha=None):
     return {'revision': revision, 'sha256': digest, 'manifest': manifest, 'states': states}
 
 
+def inspection_mesh_offset(revision, lod, damage):
+    # V1.18 replaces six inspection smoke meshes with two continuous meshes.
+    if revision == '1.18' and lod == 13:
+        return -4, -4 if damage >= 2 else 0
+    return 0, 0
+
+
 def compare(old, new):
     need(old['states'].keys() == new['states'].keys(), 'state set changed')
     # Revision-specific inspection-only geometry; tactical states never change.
     delta = LOD13_TRIANGLE_OFFSETS.get(new['revision'], 0) - LOD13_TRIANGLE_OFFSETS.get(old['revision'], 0)
     def expected(k):
         a, m, t = old['states'][k]
-        return a, m, t + (delta if k[1] == 13 else 0)
+        old_a, old_m = inspection_mesh_offset(old['revision'], k[1], k[2])
+        new_a, new_m = inspection_mesh_offset(new['revision'], k[1], k[2])
+        return a + new_a - old_a, m + new_m - old_m, t + (delta if k[1] == 13 else 0)
     changes = [k for k in old['states'] if expected(k) != new['states'][k]]
     need(not changes, f'resource regression: {changes[:5]}')
     a, b = old['manifest'], new['manifest']
@@ -160,7 +170,7 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
             need(isinstance(value, str) and len(value) == length and all(c in '0123456789abcdef' for c in value), 'invalid expected WebGL source hash')
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
-    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17') else (0,)
+    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18') else (0,)
     sizes = {(1280, 720), (844, 390)}
     controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
     framing_verified = 0
@@ -191,9 +201,9 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
                 need(row['errors'] == [], 'WebGL browser errors')
                 need(info['role'] == 'patrol' and info['revision'] == revision and info['lod'] == 13 and info['stage'] == stage, 'incorrect WebGL model/state')
                 need(info['factions'] == 9 and info['damage_states'] == 5 and all(info[key] is True for key in controls), 'invalid WebGL controls')
-                if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17'):
+                if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18'):
                     count = 6 if stage == 3 else 0
-                    need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
+                    need(info['visible_smoke'] == (2 if revision == '1.18' and stage == 3 else count) and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
                 if require_framing or 'framing' in info:
                     check_webgl_frame(info.get('framing'), *size)
                     framing_verified += 1

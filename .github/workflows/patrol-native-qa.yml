@@ -48,7 +48,7 @@ jobs:
           set -euo pipefail
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_v1.gd 2>&1 | tee /tmp/patrol.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol.log; then exit 1; fi
-          grep -F 'PASS M01 PATROL V1.17: 27 variants, 56 PNGs' /tmp/patrol.log
+          grep -F 'PASS M01 PATROL V1.18: 27 variants, 56 PNGs' /tmp/patrol.log
           test "$(find build/qa/patrol-v1 -name '*.png' | wc -l)" -eq 56
           python3 - <<'PY'
           import hashlib, json, sys
@@ -79,13 +79,13 @@ jobs:
           baseline = {
               6: (79, (64,66,70,75,75), (3136,3160,3480,3876,3876)),
               8: (79, (64,66,70,75,75), (3664,3688,4360,4756,4756)),
-              13: (136, (115,117,123,130,130), (5260,5284,6292,6880,6880)),
+              13: (132, (115,117,119,126,126), (5260,5284,6292,6880,6880)),
           }
           for x in rows + low:
               alloc, visible, tris = baseline[x['lod']]
               stage = x['damage']
               assert (x['allocated_meshes'],x['visible_meshes'],x['visible_triangles']) == (alloc,visible[stage],tris[stage]), x
-          print('PASS M01 EVIDENCE: 56 PNG hashes and 135 states match V1.17 candidate budget')
+          print('PASS M01 EVIDENCE: 56 PNG hashes and 135 states match V1.18 candidate budget')
           PY
       - name: Check live confirmed M01 orders
         if: ${{ !cancelled() && steps.import_project.outcome == 'success' }}
@@ -114,14 +114,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m01-v117-live-battle
+          name: tarvoka-m01-v118-live-battle
           path: build/qa/patrol-live-v116/
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-patrol-v117-native
+          name: tarvoka-patrol-v118-native
           path: |
             build/qa/patrol-v1/*.png
             build/qa/patrol-v1/workload.json
