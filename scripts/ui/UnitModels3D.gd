@@ -3255,6 +3255,78 @@ static func _patrol_fit_access(bridge: Node3D) -> void:
         grip.position=Vector3.ZERO
         grip.set_meta("patrol_grip_v113",true)
 
+# V1.14: preserve source topology and articulation while replacing the
+# generic oval rotor appearance with a mirrored swept, pitched blade.
+static func _patrol_blade_sculpt(source: SphereMesh, side: int) -> ArrayMesh:
+    var arrays: Array=source.surface_get_arrays(0)
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    var sign: float=float(side)
+    for i in range(vertices.size()):
+        var p: Vector3=vertices[i]
+        var n: Vector3=normals[i]
+        var t: float=clampf(p.y+0.5,0.0,1.0)
+        var width: float=0.72+0.55*sin(PI*t)
+        var width_d: float=0.55*PI*cos(PI*t)
+        var depth: float=0.55+0.20*sin(PI*t)
+        var depth_d: float=0.20*PI*cos(PI*t)
+        var pitch: float=sign*(0.32-0.18*t)
+        var pitch_d: float=-sign*0.18
+        var bend: float=sign*(0.32*t*t-0.10)
+        var bend_d: float=sign*0.64*t
+        vertices[i]=Vector3(p.x*width+bend,p.y,p.z*depth+pitch*p.x)
+        # Inverse transpose of the local deformation Jacobian.
+        var nz: float=n.z/depth
+        var nx: float=(n.x-pitch*nz)/width
+        var ny: float=n.y-(p.x*width_d+bend_d)*nx-(p.z*depth_d+p.x*pitch_d)*nz
+        normals[i]=Vector3(nx,ny,nz).normalized()
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    arrays[Mesh.ARRAY_NORMAL]=normals
+    arrays[Mesh.ARRAY_TANGENT]=null
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return result
+
+static func _patrol_equipment_sculpt(root: Node3D) -> void:
+    for child in root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=child as MeshInstance3D
+        if part.mesh is BoxMesh and str(part.name) in ["BaseProaPatrulla","DetalleFrontal","PlacaMastil","TravesanoMastil","CaraSensor"]:
+            part.mesh=_patrol_beveled_box((part.mesh as BoxMesh).size)
+            part.set_meta("patrol_equipment_v114",true)
+    for side in [-1,1]:
+        var rotor: Node3D=root.get_node("RotorPatrulla_%d"%side) as Node3D
+        for child in rotor.find_children("PalaVisual","MeshInstance3D",true,false):
+            var blade: MeshInstance3D=child as MeshInstance3D
+            var source: SphereMesh=blade.mesh as SphereMesh
+            blade.set_meta("patrol_blade_source_faces",source.get_faces().size())
+            blade.mesh=_patrol_blade_sculpt(source,side)
+            blade.rotation_degrees.z=float(side)*12.0
+            blade.set_meta("patrol_blade_v114",true)
+
+# A bounded radial deformation produces organic lobes instead of stacked
+# perfect spheres. It is an invertible map with corrected smooth normals.
+static func _patrol_cloud_sculpt(source: SphereMesh, phase: float) -> ArrayMesh:
+    var arrays: Array=source.surface_get_arrays(0)
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    var a:=Vector3(5.0,4.0,3.0)
+    var b:=Vector3(3.0,-6.0,4.0)
+    for i in range(vertices.size()):
+        var p: Vector3=vertices[i]
+        var n: Vector3=normals[i]
+        var u: float=a.dot(p)+phase
+        var v: float=b.dot(p)-phase*0.7
+        var f: float=1.0+0.09*sin(u)+0.06*cos(v)
+        var gradient: Vector3=a*(0.09*cos(u))-b*(0.06*sin(v))
+        vertices[i]=p*f
+        normals[i]=(n/f-gradient*(p.dot(n)/(f*(f+gradient.dot(p))))).normalized()
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    arrays[Mesh.ARRAY_NORMAL]=normals
+    arrays[Mesh.ARRAY_TANGENT]=null
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return result
+
 static func _patrol(root: Node3D, detail: int) -> void:
     var stations: Array = [[-1.72,0.045,0.30,0.59],[-1.47,0.20,0.18,0.57],
         [-1.08,0.37,0.105,0.55],[-0.76,0.47,0.09,0.53],
@@ -3418,7 +3490,8 @@ static func _patrol(root: Node3D, detail: int) -> void:
     if detail>=13:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
-    root.set_meta("patrol_art_revision","1.13")
+        _patrol_equipment_sculpt(root)
+    root.set_meta("patrol_art_revision","1.14")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -3426,7 +3499,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
 # Small closed, tapered stylized effects, never transparent billboards.
 # V1.9: stylized visual-only flame sculpture. The same indexed, capped
 # primitive is warped continuously; no new triangles or draw surfaces.
-static func _patrol_flame_sculpt(source: CylinderMesh) -> ArrayMesh:
+static func _patrol_flame_sculpt(source: CylinderMesh, variant: int = 0) -> ArrayMesh:
     var arrays: Array = source.surface_get_arrays(0)
     var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
     var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -3435,10 +3508,13 @@ static func _patrol_flame_sculpt(source: CylinderMesh) -> ArrayMesh:
         var point: Vector3 = vertices[i]
         var n: Vector3 = normals[i]
         var t: float = clampf(point.y/height+0.5,0.0,1.0)
-        var scale: float = 1.0+0.18*sin(PI*t)
-        var slope: float = 0.18*PI*cos(PI*t)/height
-        var bend: float = 0.19*height*t*t
-        var bend_slope: float = 0.38*t
+        var phase: float=float(variant)*1.3
+        var ripple: float=sin(TAU*t+phase)
+        var scale: float=1.0+(0.26+0.08*ripple)*sin(PI*t)
+        var slope: float=((0.26+0.08*ripple)*PI*cos(PI*t)+0.08*TAU*cos(TAU*t+phase)*sin(PI*t))/height
+        var drift: float=0.22+float(variant)*0.05
+        var bend: float=drift*height*t*t
+        var bend_slope: float=2.0*drift*t
         vertices[i]=Vector3(point.x*scale+bend,point.y,point.z*scale)
         normals[i]=Vector3(n.x/scale,n.y-(n.x*(slope*point.x+bend_slope)+n.z*slope*point.z)/scale,n.z/scale).normalized()
     arrays[Mesh.ARRAY_VERTEX]=vertices
@@ -3464,7 +3540,8 @@ static func _patrol_flame(parent: Node3D, label: String, pos: Vector3, height: f
         if detail>=13:
             flame.set_meta("patrol_flame_source_faces",tapered.get_faces().size())
             flame.set_meta("patrol_flame_source_height",h)
-            flame.mesh=_patrol_flame_sculpt(tapered)
+            flame.mesh=_patrol_flame_sculpt(tapered,i)
+            flame.set_meta("patrol_flame_v114",true)
             flame.set_meta("patrol_flame_sculpt_v19",true)
     group.hide()
 
@@ -3476,6 +3553,13 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
     for i in range(3 if detail >= 13 else 2):
         var f: float = float(i)
         var cloud: MeshInstance3D = _sphere(group,"HumoNube_%d" % i,Vector3(f*0.035-0.035,f*0.033,f*0.018),Vector3(extent*(1.05+0.08*f),extent*1.32,extent*(0.96+0.04*f)),Color("#505961").lerp(Color("#727C83"),f/3.0))
+        if detail>=13:
+            var source: SphereMesh=cloud.mesh as SphereMesh
+            cloud.set_meta("patrol_cloud_source_faces",source.get_faces().size())
+            cloud.mesh=_patrol_cloud_sculpt(source,f*1.9+(0.7 if label=="HumoSuperior" else 0.0))
+            cloud.position=Vector3((f-1.0)*0.046+0.012*sin(f*2.4),f*0.042,0.020*f-0.015*cos(f*2.0))
+            cloud.scale=Vector3(extent*(1.06-0.09*f),extent*(1.26+0.05*f),extent*(0.98-0.04*f))
+            cloud.set_meta("patrol_cloud_v114",true)
         cloud.set_meta("patrol_smoke_finish_v19",true)
     group.hide()
 
@@ -3780,6 +3864,22 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
                     mat.metallic=0.36
                     mat.roughness=0.55
                     part.set_meta("patrol_hardware_v112",true)
+                elif label in ["CarcasaModulo","BaseProaPatrulla","PlacaMastil","TravesanoMastil","SoporteMastil","RefuerzoMastil"]:
+                    _patrol_fit_surface(part,mat,false)
+                    mat.albedo_texture=_patrol_hardware_sheet()
+                    mat.albedo_color=Color("#536773") if label in ["CarcasaModulo","SoporteMastil"] else Color("#34434D")
+                    mat.metallic=0.30
+                    mat.roughness=0.58
+                elif label in ["DetalleFrontal","SensorOpaco","CaraSensor"]:
+                    _patrol_fit_surface(part,mat,false)
+                    mat.albedo_texture=_destroyer_glass_sheet() if label=="CaraSensor" else _destroyer_grain()
+                    mat.albedo_color=Color("#435E70") if label=="CaraSensor" else Color("#293740")
+                    mat.metallic=0.22
+                    mat.roughness=0.30 if label=="CaraSensor" else 0.68
+                elif label=="PalaVisual" or label=="CentroRotor" or label.begins_with("UnionRotor_") or label.begins_with("PropulsionEstilizada_"):
+                    mat.albedo_color=Color("#77868A") if label=="PalaVisual" else Color("#465259")
+                    mat.metallic=0.48
+                    mat.roughness=0.46
                 elif label.begins_with("PuertaPatrulla_"):
                     _patrol_fit_surface(part,mat,false)
                     mat.albedo_texture=_patrol_hardware_sheet()
