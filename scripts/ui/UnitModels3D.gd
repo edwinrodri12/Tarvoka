@@ -3180,6 +3180,81 @@ static func _patrol_hard_surface(root: Node3D) -> void:
         part.mesh=_patrol_beveled_box(extent)
         part.set_meta("patrol_bevel_v112",true)
 
+# V1.13: fit the access hardware to the final chamfered cabin, not
+# its nominal box width. Keep both original nodes and one surface each.
+static func _patrol_access_face(surface: SurfaceTool, points: Array[Vector3], outward: Vector3) -> void:
+    for i in range(1,points.size()-1):
+        var tri: Array[Vector3]=[points[0],points[i],points[i+1]]
+        if (tri[1]-tri[0]).cross(tri[2]-tri[0]).dot(outward)>0.0:
+            var swap: Vector3=tri[1]
+            tri[1]=tri[2]
+            tri[2]=swap
+        var normal: Vector3=-(tri[1]-tri[0]).cross(tri[2]-tri[0]).normalized()
+        for p in tri:
+            surface.set_normal(normal)
+            surface.set_uv(Vector2(p.z,p.y))
+            surface.add_vertex(p)
+
+static func _patrol_fit_access(bridge: Node3D) -> void:
+    var cabin: MeshInstance3D=bridge.get_node("CarcasaCabina") as MeshInstance3D
+    var faces: PackedVector3Array=cabin.mesh.get_faces()
+    for side in [-1,1]:
+        var sign: float=float(side)
+        var door: MeshInstance3D=bridge.get_node("PuertaPatrulla_%d"%side) as MeshInstance3D
+        var grip: MeshInstance3D=bridge.get_node("PasamanosPuerta_%d"%side) as MeshInstance3D
+        var vertices: Array[Vector3]=[]
+        for corner in [Vector3(-1,-1,-1),Vector3(1,-1,-1),Vector3(1,-1,1),Vector3(-1,-1,1),Vector3(-1,1,-1),Vector3(1,1,-1),Vector3(1,1,1),Vector3(-1,1,1)]:
+            var y: float=0.790+corner.y*0.085
+            var z: float=0.335+corner.z*0.055
+            var x: float=_patrol_hull_surface_x(faces,side,y,z)
+            if not is_finite(x):
+                push_error("M01 V1.13 cabin door projection failed")
+                return
+            vertices.append(Vector3(x+sign*(0.018 if corner.x*sign>0.0 else -0.005),y,z))
+        var panel := SurfaceTool.new()
+        panel.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var quads: Array=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]
+        var normals: Array[Vector3]=[Vector3.DOWN,Vector3.UP,Vector3.FORWARD,Vector3.RIGHT,Vector3.BACK,Vector3.LEFT]
+        for i in range(quads.size()):
+            var quad: Array[Vector3]=[]
+            for index in quads[i]:
+                quad.append(vertices[index])
+            _patrol_access_face(panel,quad,normals[i])
+        # One closed extruded C-section. Both end mounts overlap the
+        # door; the raised center leaves a real opening for the hand.
+        var profile:=PackedVector2Array([Vector2(0.004,0.735),Vector2(0.058,0.735),
+            Vector2(0.058,0.854),Vector2(0.004,0.854),Vector2(0.004,0.837),
+            Vector2(0.040,0.837),Vector2(0.040,0.752),Vector2(0.004,0.752)])
+        var indices: PackedInt32Array=Geometry2D.triangulate_polygon(profile)
+        if indices.size()!=18:
+            push_error("M01 V1.13 grip triangulation failed")
+            return
+        var grip_points: Array[Vector3]=[]
+        for z in [0.360,0.378]:
+            for uv in profile:
+                var x: float=_patrol_hull_surface_x(faces,side,uv.y,z)
+                if not is_finite(x):
+                    push_error("M01 V1.13 grip projection failed")
+                    return
+                grip_points.append(Vector3(x+sign*uv.x,uv.y,z))
+        var handle := SurfaceTool.new()
+        handle.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for end in range(2):
+            for i in range(0,indices.size(),3):
+                var cap: Array[Vector3]=[grip_points[end*8+indices[i]],grip_points[end*8+indices[i+1]],grip_points[end*8+indices[i+2]]]
+                _patrol_access_face(handle,cap,Vector3.FORWARD if end==0 else Vector3.BACK)
+        for i in range(8):
+            var j: int=(i+1)%8
+            var edge: Vector2=profile[j]-profile[i]
+            var quad: Array[Vector3]=[grip_points[i],grip_points[j],grip_points[8+j],grip_points[8+i]]
+            _patrol_access_face(handle,quad,Vector3(sign*edge.y,-edge.x,0.0))
+        door.mesh=panel.commit()
+        door.position=Vector3.ZERO
+        door.set_meta("patrol_access_v113",true)
+        grip.mesh=handle.commit()
+        grip.position=Vector3.ZERO
+        grip.set_meta("patrol_grip_v113",true)
+
 static func _patrol(root: Node3D, detail: int) -> void:
     var stations: Array = [[-1.72,0.045,0.30,0.59],[-1.47,0.20,0.18,0.57],
         [-1.08,0.37,0.105,0.55],[-0.76,0.47,0.09,0.53],
@@ -3342,7 +3417,8 @@ static func _patrol(root: Node3D, detail: int) -> void:
             child.set_meta("patrol_rest",child.transform)
     if detail>=13:
         _patrol_hard_surface(root)
-    root.set_meta("patrol_art_revision","1.12")
+        _patrol_fit_access(bridge)
+    root.set_meta("patrol_art_revision","1.13")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -3704,6 +3780,12 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
                     mat.metallic=0.36
                     mat.roughness=0.55
                     part.set_meta("patrol_hardware_v112",true)
+                elif label.begins_with("PuertaPatrulla_"):
+                    _patrol_fit_surface(part,mat,false)
+                    mat.albedo_texture=_patrol_hardware_sheet()
+                    mat.albedo_color=Color("#627784")
+                    mat.metallic=0.28
+                    mat.roughness=0.60
                 elif label.begins_with("Marco") or label=="ViseraFrontal":
                     mat.metallic=0.16
                     mat.roughness=0.68
