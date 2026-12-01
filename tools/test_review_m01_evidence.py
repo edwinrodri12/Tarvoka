@@ -115,6 +115,30 @@ class NativeEvidenceTest(unittest.TestCase):
         self.assertEqual(audit.browser(self.browser_zip(), '1.10')['screenshots'], 4)
         self.assertEqual(audit.browser(self.browser_zip('1.8'), '1.8')['screenshots'], 2)
 
+    def test_webgl_bound_public_identity(self):
+        identity = dict(source_commit='a'*40, bundle_sha256='b'*64, patrol='V1.16', patrol_source_sha256='c'*64, patrol_entry='?unidad=patrol', patrol_status='EN REVISION')
+        def bind(stage, rows):
+            for row in rows:
+                width, height = row['width'], row['height']
+                alias = 'patrol' if stage or width == 1280 else 'm01'
+                row['identity'] = identity.copy()
+                row['png_sha256'] = hashlib.sha256(make_png(width, height)).hexdigest()
+                row['entry_url'] = 'https://edwinrodri12.github.io/Tarvoka/?unidad=' + alias + '&rev=' + identity['source_commit'] + ('&dano=3' if stage else '')
+        self.assertEqual(audit.browser(self.browser_zip('1.16', bind), '1.16', expected_identity=identity, require_public=True)['screenshots'], 4)
+        for field, replacement, pattern in (
+            ('identity', {}, 'identity mismatch'),
+            ('png_sha256', '0'*64, 'screenshot hash'),
+            ('entry_url', 'http://127.0.0.1:8126/?unidad=patrol&rev='+'a'*40, 'not from public'),
+        ):
+            def wrong(stage, rows):
+                bind(stage, rows)
+                if stage == 0:
+                    rows[0][field] = replacement
+            with self.assertRaisesRegex(ValueError, pattern):
+                audit.browser(self.browser_zip('1.16', wrong), '1.16', expected_identity=identity, require_public=True)
+        with self.assertRaisesRegex(ValueError, 'requires expected identity'):
+            audit.browser(self.browser_zip('1.16'), '1.16', require_public=True)
+
     def test_webgl_damage_regression(self):
         def mutate(stage, rows):
             if stage == 3:

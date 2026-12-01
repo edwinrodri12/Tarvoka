@@ -10,6 +10,7 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit, parse_qs
 
 HISTORICAL = {f'patrol_{i}.png' for i in range(16)} | {f'patrol_sink_{i}.png' for i in range(4)}
 ROOF = {f'patrol_v18_roof_lod{lod}.png' for lod in (8, 13)}
@@ -130,7 +131,15 @@ def compare(old, new):
     return {'before': old['revision'], 'after': new['revision'], 'before_sha256': old['sha256'], 'after_sha256': new['sha256'], 'matched_views': len(a), 'identical_pngs': sum(a[n] == b[n] for n in a), 'added_views': sorted(set(b) - set(a)), 'equal_resource_states': sum(old['states'][k] == new['states'][k] for k in old['states']), 'validated_resource_states': len(old['states']), 'inspection_triangle_delta': delta, 'peak_triangles': {str(lod): max(v[2] for k, v in new['states'].items() if k[1] == lod) for lod in (6, 8, 13)}}
 
 
-def browser(path, revision, expected_sha=None):
+def browser(path, revision, expected_sha=None, *, expected_identity=None, require_public=False):
+    need(not require_public or expected_identity is not None, 'public WebGL requires expected identity')
+    identity_fields = ('source_commit', 'bundle_sha256', 'patrol', 'patrol_source_sha256', 'patrol_entry', 'patrol_status')
+    if expected_identity is not None:
+        expected_identity = {k: expected_identity[k] for k in identity_fields}
+        need(expected_identity['patrol'] == 'V' + revision and expected_identity['patrol_entry'] == '?unidad=patrol' and expected_identity['patrol_status'] == 'EN REVISION', 'invalid expected WebGL identity')
+        for key, length in (('source_commit', 40), ('bundle_sha256', 64), ('patrol_source_sha256', 64)):
+            value = expected_identity[key]
+            need(isinstance(value, str) and len(value) == length and all(c in '0123456789abcdef' for c in value), 'invalid expected WebGL source hash')
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
     stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16') else (0,)
@@ -165,7 +174,17 @@ def browser(path, revision, expected_sha=None):
                 if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16'):
                     count = 6 if stage == 3 else 0
                     need(info['visible_smoke'] == count and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
-                need(png_size(z.read(entries[image_name(size[0], stage)])) == size, 'WebGL screenshot dimensions changed')
+                data = z.read(entries[image_name(size[0], stage)])
+                need(png_size(data) == size, 'WebGL screenshot dimensions changed')
+                if expected_identity is not None:
+                    need(row.get('identity') == expected_identity, 'WebGL identity mismatch')
+                    need(row.get('png_sha256') == hashlib.sha256(data).hexdigest(), 'WebGL screenshot hash mismatch')
+                    entry = urlsplit(row.get('entry_url', ''))
+                    params = parse_qs(entry.query)
+                    alias = 'patrol' if stage == 3 or size[0] == 1280 else 'm01'
+                    need(params.get('unidad') == [alias] and params.get('rev') == [expected_identity['source_commit']] and params.get('dano', ['0']) == [str(stage)], 'WebGL entry URL mismatch')
+                    if require_public:
+                        need(entry.scheme == 'https' and entry.netloc == 'edwinrodri12.github.io' and entry.path == '/Tarvoka/', 'WebGL evidence not from public studio')
     return {'sha256': digest, 'revision': revision, 'stages': list(stages), 'screenshots': len(stages) * len(sizes), 'errors': 0}
 
 
