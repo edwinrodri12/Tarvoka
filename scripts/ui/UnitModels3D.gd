@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.15"
+const FIGHTER_CANDIDATE_REVISION: String="3.16"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1283,7 +1283,7 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
         var part:=node as MeshInstance3D
         var label: String=str(part.name)
         if not (label=="FighterV1_Fuselaje" or label=="FighterBellyAccess" or
-                label.begins_with("FighterV3_Nacela") or label.begins_with("FighterV1_Deriva") or
+                label.begins_with("FighterV3_Nacela") or label.begins_with("FighterNacelle") or label.begins_with("FighterV1_Deriva") or
                 label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or
                 label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
                 label.begins_with("FighterV35_LowerAccess") or label=="FighterV3_FlapSkin" or
@@ -1337,6 +1337,37 @@ static func _fighter_ring_enamel(root: Node3D,label: String,side: int,sides: int
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
     _fighter_enamel(panel,secondary)
     return panel
+
+# Two closed layers on the exposed rear nacelle facet: a dark mechanical
+# gasket and its smaller satin service cover. No floating rivets or new shader.
+static func _fighter_nacelle_access(root: Node3D, side: int, sides: int) -> void:
+    var front:=Vector4(0.98,0.23,0.64,0.17)
+    var rear:=Vector4(1.53,0.18,0.64,0.14)
+    var index: int=0 if side>0 else int(sides/2.0)-1
+    var surface: Array=[]
+    for station in [front.lerp(rear,0.22),front.lerp(rear,0.86)]:
+        for j in [index,index+1]:
+            var angle: float=TAU*float(j)/float(sides)
+            surface.append(Vector3(float(side)*0.24+cos(angle)*station.y,
+                station.z+sin(angle)*station.w,station.x))
+    var ordered: Array=[surface[0],surface[1],surface[3],surface[2]]
+    var outward: Vector3=(ordered[1]-ordered[0]).cross(ordered[3]-ordered[0]).normalized()
+    if outward.x*side<0.0:
+        outward=-outward
+    var center: Vector3=(ordered[0]+ordered[1]+ordered[2]+ordered[3])*0.25
+    for layer in range(2):
+        var points: Array=[]
+        var depths: Array=[-0.004,0.006] if layer==0 else [0.003,0.012]
+        var inset: float=0.94 if layer==0 else 0.67
+        for depth in depths:
+            for p in ordered:
+                var point: Vector3=p
+                points.append(center.lerp(point,inset)+outward*float(depth))
+        var part:=_fighter_solid(root,("FighterNacelleSeal%s" if layer==0 else "FighterNacelleCover%s")%side,
+            points,[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],
+            Color("#2f3940") if layer==0 else Color("#68747a"))
+        _fighter_pbr(part,0.35 if layer==0 else 0.54,0.74 if layer==0 else 0.64)
+        (part.material_override as StandardMaterial3D).metallic_specular=0.32
 
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var hero: bool=art_level>=13
@@ -1460,6 +1491,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             [1.53,0.18,0.64,0.14],[1.86,0.145,0.64,0.13]],sides,skin.darkened(0.05))
         nacelle.position.x=s*0.24
         _fighter_pbr(nacelle,0.38,0.56)
+        if art_level>=8:
+            _fighter_nacelle_access(root,side,sides)
         _fighter_intake(root,s,art_level,edge)
         var nozzle:=_fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
             0.145,0.105,0.15,sides,Color("#505960"))
@@ -1501,13 +1534,15 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_livery_finish_revision","3.13")
     model.set_meta("fighter_faction_art_revision","3.14")
     model.set_meta("fighter_satin_art_revision","3.15")
+    model.set_meta("fighter_mechanical_finish_revision","3.16")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
     # Save instance material colors; do not darken faction markings.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
             "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1",
-            "FighterV1_PanelServicio-1","FighterV1_PanelServicio1"]:
+            "FighterV1_PanelServicio-1","FighterV1_PanelServicio1",
+            "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1"]:
         var part:=root.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.material_override is StandardMaterial3D:
             part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
@@ -1693,7 +1728,8 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     # Readable D3/D4 at tactical zoom, with no cumulative color drift.
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
             "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1",
-            "FighterV1_PanelServicio-1","FighterV1_PanelServicio1"]:
+            "FighterV1_PanelServicio-1","FighterV1_PanelServicio1",
+            "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1"]:
         var part:=rig.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
             var base_color: Color=part.get_meta("fighter_base_albedo")

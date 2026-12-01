@@ -327,6 +327,7 @@ func _run() -> void:
             check(model.get_meta("fighter_livery_finish_revision","")=="3.13","V3.13 readable livery selected")
             check(model.get_meta("fighter_faction_art_revision","")=="3.14","V3.14 faction art selected")
             check(model.get_meta("fighter_satin_art_revision","")=="3.15","V3.15 satin art selected")
+            check(model.get_meta("fighter_mechanical_finish_revision","")=="3.16","V3.16 mechanical finish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -487,6 +488,33 @@ func _run() -> void:
                         is_zero_approx(outlet_mat.metallic) and outlet_mat.roughness>0.9,"matte outlet interior")
                     for vertex in outlet.mesh.get_faces():
                         check(vertex.z>1.88 and vertex.z<1.925,"outlet behind solid airframe, recessed from rear lip")
+                var seal:=rig.get_node_or_null("FighterNacelleSeal%s"%side) as MeshInstance3D
+                var hatch:=rig.get_node_or_null("FighterNacelleCover%s"%side) as MeshInstance3D
+                check((seal!=null)==(lod>=8) and (hatch!=null)==(lod>=8),"mechanical access only at detailed LODs")
+                if seal!=null and hatch!=null:
+                    var nacelle_sides: int=16 if lod==13 else 10
+                    var index: int=0 if side>0 else int(nacelle_sides/2.0)-1
+                    for panel in [seal,hatch]:
+                        check(panel.mesh is ArrayMesh and panel.mesh.get_faces().size()==36,
+                            "each closed access layer costs exactly 12 triangles")
+                        for vertex in panel.mesh.get_faces():
+                            var t: float=(vertex.z-0.98)/0.55
+                            var section:=Vector4(0.98,0.23,0.64,0.17).lerp(Vector4(1.53,0.18,0.64,0.14),t)
+                            var a:=Vector2(float(side)*0.24+cos(TAU*index/nacelle_sides)*section.y,
+                                section.z+sin(TAU*index/nacelle_sides)*section.w)
+                            var b:=Vector2(float(side)*0.24+cos(TAU*(index+1)/nacelle_sides)*section.y,
+                                section.z+sin(TAU*(index+1)/nacelle_sides)*section.w)
+                            var point:=Vector2(vertex.x,vertex.y)
+                            var u: float=clampf((point-a).dot(b-a)/(b-a).length_squared(),0.0,1.0)
+                            check(t>0.18 and t<0.90 and point.distance_to(a.lerp(b,u))<0.016,
+                                "access layer follows actual engine polygon face")
+                    var seal_mat:=seal.material_override as StandardMaterial3D
+                    var hatch_mat:=hatch.material_override as StandardMaterial3D
+                    check(seal_mat.albedo_color.is_equal_approx(Color("#2f3940")) and
+                        hatch_mat.albedo_color.is_equal_approx(Color("#68747a")) and
+                        seal_mat.albedo_texture!=null and seal_mat.albedo_texture==hatch_mat.albedo_texture and
+                        seal_mat.metallic<hatch_mat.metallic and seal_mat.roughness>hatch_mat.roughness,
+                        "dark gasket and satin hatch share bounded grain but distinct materials")
                 var nozzle:=rig.get_node_or_null("FighterV1_Tobera%s"%side) as MeshInstance3D
                 check(nozzle!=null and nozzle.mesh is ArrayMesh,"closed annular engine geometry")
                 if nozzle!=null and nozzle.mesh!=null:
@@ -619,6 +647,24 @@ func _run() -> void:
                     camera.position=Vector3(1.8,1.68,5.35)
                     camera.look_at(Vector3(0,0.68,1.65),Vector3.UP)
                     await _render(vp,"a07-view-engine-finish")
+                    for side in [-1,1]:
+                        camera.size=0.95
+                        camera.position=Vector3(float(side)*3.3,1.6,4.0)
+                        camera.look_at(Vector3(float(side)*0.38,0.68,1.28),Vector3.UP)
+                        var intact: Image=await _render(vp,"a07-engine-access-%s"%side)
+                        var seal:=rig.get_node_or_null("FighterNacelleSeal%s"%side) as MeshInstance3D
+                        var hatch:=rig.get_node_or_null("FighterNacelleCover%s"%side) as MeshInstance3D
+                        if seal==null or hatch==null:
+                            check(false,"missing access visual control")
+                            continue
+                        seal.hide()
+                        hatch.hide()
+                        var bare: Image=await _render(vp,"a07-engine-access-no-panels-%s"%side)
+                        seal.show()
+                        hatch.show()
+                        var access_pixels: int=_changed_pixels(intact,bare)
+                        print("A07 engine access %s changed sampled pixels: %d"%[side,access_pixels])
+                        check(access_pixels>30,"actual nacelle detail visible on both sides")
                     camera.size=1.25
                     camera.position=Vector3(0,0.64,6.0)
                     camera.look_at(Vector3(0,0.64,1.9),Vector3.UP)
@@ -729,6 +775,14 @@ func _run() -> void:
                             var cover_mat:=cover.material_override as StandardMaterial3D
                             check(cover_mat.albedo_color.is_equal_approx(base.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
                                 "dorsal service finish follows reversible damage")
+                if lod>=8:
+                    for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1"]:
+                        var panel:=rig.get_node_or_null(label) as MeshInstance3D
+                        if panel!=null:
+                            var panel_base: Color=panel.get_meta("fighter_base_albedo",Color.BLACK)
+                            var panel_mat:=panel.material_override as StandardMaterial3D
+                            check(panel_mat.albedo_color.is_equal_approx(panel_base.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
+                                "engine access follows reversible heat damage")
                 check(hull_mat.albedo_color.is_equal_approx(hull_rest.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
                     "deterministic material damage D%d"%stage)
                 if render and faction==0 and lod==13:
@@ -770,6 +824,12 @@ func _run() -> void:
                 not _visible(rig,"FighterWreckWing") and rig.position.is_zero_approx(),
                 "exact D0 restoration of original wing instance")
             check(hull_mat.albedo_color.is_equal_approx(hull_rest),"D0 restores original airframe color")
+            if lod>=8:
+                for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1"]:
+                    var panel:=rig.get_node_or_null(label) as MeshInstance3D
+                    if panel!=null:
+                        check((panel.material_override as StandardMaterial3D).albedo_color.is_equal_approx(panel.get_meta("fighter_base_albedo",Color.BLACK)),
+                            "repair restores engine access materials")
             check(_visible(rig,"FighterV35_WingEdge1") and
                 _visible(rig,"FighterV35_WingAccess1")== (lod>=8) and
                 _visible(rig,"FighterV35_LowerAccess1")== (lod==13),"repair restores all original panels")
@@ -798,7 +858,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==57,"24 faction renders, 11 inspection views, 12 surface controls, 7 damage views and 3 actions")
+        check(captures==61,"24 faction renders, 13 inspection views, 14 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
