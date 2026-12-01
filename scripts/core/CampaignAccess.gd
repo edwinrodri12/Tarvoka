@@ -9,6 +9,9 @@ const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
 const RescueStore = preload("res://scripts/core/CampaignRescueStore.gd")
 const Convoy = preload("res://scripts/core/CampaignConvoyMission.gd")
 const ConvoyStore = preload("res://scripts/core/CampaignConvoyStore.gd")
+const Evacuation = preload("res://scripts/core/CampaignEvacuationMission.gd")
+const EvacuationStore = preload("res://scripts/core/CampaignEvacuationStore.gd")
+const C05_ARCHIVE := "user://tarvoka_campaign_c05_completed_v1.json"
 const C01_ARCHIVE := "user://tarvoka_campaign_c01_completed_v1.json"
 const C02_ARCHIVE := "user://tarvoka_campaign_c02_completed_v1.json"
 const C03_ARCHIVE := "user://tarvoka_campaign_c03_completed_v1.json"
@@ -86,27 +89,50 @@ static func can_start_c04(c03: String = RescueStore.DEFAULT_PATH,
         return true
     return has_completed_c03(c03,completion_c03)
 
+static func remember_c05(state: Dictionary, archive: String = C05_ARCHIVE) -> bool:
+    if Evacuation.earned_profiles(state) != ["G02"]:
+        return false
+    if Evacuation.earned_profiles(EvacuationStore.load(archive)) == ["G02"]:
+        return true
+    return EvacuationStore.save(state,archive)
+
+static func has_completed_c05(c05: String = EvacuationStore.DEFAULT_PATH,
+        completion: String = C05_ARCHIVE) -> bool:
+    return Evacuation.earned_profiles(EvacuationStore.load(c05)) == ["G02"] or \
+        Evacuation.earned_profiles(EvacuationStore.load(completion)) == ["G02"]
+
+static func can_start_c05(c04: String = ConvoyStore.DEFAULT_PATH,
+        completion_c04: String = C04_ARCHIVE, c05: String = EvacuationStore.DEFAULT_PATH,
+        completion_c05: String = C05_ARCHIVE) -> bool:
+    if not EvacuationStore.load(c05).is_empty() or has_completed_c05(c05,completion_c05):
+        return true
+    return has_completed_c04(c04,completion_c04)
+
 # Read-only campaign presentation, based exclusively on validated checkpoints.
 # Planned introductions in CampaignProgression are not earned awards.
 static func progress_snapshot() -> Dictionary:
-    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load()]
-    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE)]
-    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks]
-    var expected: Array = ["G01","G03","G05","G04"]
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load()]
+    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE)]
+    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles]
+    var expected: Array = ["G01","G03","G05","G04","G02"]
     var completed: Array = []
     var earned: Array = []
+    var earned_profiles: Array = []
     var statuses := {}
-    for i in range(4):
+    for i in range(5):
         var chapter: int = i+1
         var done: bool = codecs[i].call(archive[i]) == [expected[i]] or codecs[i].call(current[i]) == [expected[i]]
         if done:
             completed.append(chapter)
-            earned.append(expected[i])
+            if chapter == 5:
+                earned_profiles.append(expected[i])
+            else:
+                earned.append(expected[i])
             statuses[chapter] = "completed"
         elif chapter == 1 or not current[i].is_empty() or (chapter-1) in completed:
             statuses[chapter] = "available"
         else:
             statuses[chapter] = "locked"
-    for chapter in range(5,51):
+    for chapter in range(6,51):
         statuses[chapter] = "planned"
-    return {"completed":completed,"earned":earned,"status":statuses}
+    return {"completed":completed,"earned":earned,"earned_profiles":earned_profiles,"status":statuses}
