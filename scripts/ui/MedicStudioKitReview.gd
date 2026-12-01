@@ -260,6 +260,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_strap_identifiers_v85(model,role,hero):
         return false
+    if not _refine_medic_front_plates_v86(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -1396,4 +1398,114 @@ static func _refine_medic_strap_identifiers_v85(model: Node3D,role: String,hero:
         badge.set_meta(MEDIC_STRAP_IDS_V85,true)
         badge.set_meta("tarvoka_v85_strap_surface",str(strap.name))
     model.set_meta(MEDIC_STRAP_IDS_V85,2)
+    return true
+
+
+# V86: fit the two original faction plates and existing medical backing
+# as a compact, physically seated front assembly. Retain exact paint,
+# original plate pivots, closed topology, white cross and tactical LOD.
+const MEDIC_FRONT_PLATES_V86 := "tarvoka_medic_front_plates_v86"
+
+static func _medic_front_plate_v86(target: MeshInstance3D,shell: MeshInstance3D,
+        center: Vector2,outline: Array[Vector2],outer: float,inner: float,fan: bool)->bool:
+    if target==null or shell==null or target.get_parent()!=shell.get_parent() or shell.mesh==null:
+        return false
+    var into_target: Transform3D=target.transform.affine_inverse()*shell.transform
+    var front:=PackedVector3Array()
+    var back:=PackedVector3Array()
+    for point in outline:
+        var xy: Vector2=center+point
+        var surface: float=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y)
+        if not is_finite(surface):
+            return false
+        front.append(into_target*Vector3(xy.x,xy.y,surface-outer))
+        back.append(into_target*Vector3(xy.x,xy.y,surface+inner))
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # CCW XY contour corresponds to Godot clockwise winding on -Z.
+    for i in range(outline.size()):
+        var j: int=(i+1)%outline.size()
+        for vertex in [front[i],back[i],front[j],front[j],back[i],back[j]]:
+            tool.add_vertex(vertex)
+    if fan:
+        var central: float=Sculpt.boot_front_surface_v32(shell.mesh,center.x,center.y)
+        if not is_finite(central):
+            return false
+        var front_center: Vector3=into_target*Vector3(center.x,center.y,central-outer)
+        var back_center: Vector3=into_target*Vector3(center.x,center.y,central+inner)
+        for i in range(outline.size()):
+            var j: int=(i+1)%outline.size()
+            for vertex in [front_center,front[i],front[j],back_center,back[j],back[i]]:
+                tool.add_vertex(vertex)
+    else:
+        if outline.size()!=4:
+            return false
+        for vertex in [front[0],front[1],front[2],front[0],front[2],front[3],
+                back[0],back[2],back[1],back[0],back[3],back[2]]:
+            tool.add_vertex(vertex)
+    tool.generate_normals()
+    target.mesh=tool.commit()
+    target.set_meta(MEDIC_FRONT_PLATES_V86,true)
+    target.set_meta("tarvoka_v86_front_surface",str(shell.name))
+    return true
+
+static func _refine_medic_front_plates_v86(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var chest: MeshInstance3D=_node(model,"V2_CorazaPectoralHermetica") as MeshInstance3D
+    var base_badge: MeshInstance3D=_node(model,"V2_FaccionPechoArticulada") as MeshInstance3D
+    var medical_badge: MeshInstance3D=_node(model,"V4_InsigniaMedicaFaccion") as MeshInstance3D
+    var backing: MeshInstance3D=_node(model,"V44_MedicalBacking") as MeshInstance3D
+    var vertical: MeshInstance3D=_node(model,"V9_MedicalFrontVertical") as MeshInstance3D
+    var horizontal: MeshInstance3D=_node(model,"V9_MedicalFrontHorizontal") as MeshInstance3D
+    if chest==null or base_badge==null or medical_badge==null or backing==null or vertical==null or horizontal==null:
+        return false
+    if not base_badge.mesh is ArrayMesh or not medical_badge.mesh is BoxMesh or not backing.mesh is ArrayMesh:
+        return false
+    if base_badge.mesh.get_faces().size()!=144 or medical_badge.mesh.get_faces().size()!=36 or backing.mesh.get_faces().size()!=384:
+        return false
+    if backing.get_parent()!=medical_badge.get_parent() or not backing.scale.is_equal_approx(Vector3.ONE):
+        return false
+    var local_center: Vector3=chest.transform.affine_inverse()*medical_badge.position
+    var outline: Array[Vector2]=[Vector2(0.11,0.070),Vector2(0,0.070),Vector2(-0.11,0.070),
+        Vector2(-0.171,0.05),Vector2(-0.185,0),Vector2(-0.171,-0.05),
+        Vector2(-0.11,-0.070),Vector2(0,-0.070),Vector2(0.11,-0.070),
+        Vector2(0.171,-0.05),Vector2(0.185,0),Vector2(0.171,0.05)]
+    if not _medic_front_plate_v86(base_badge,chest,Vector2(local_center.x,local_center.y),outline,0.012,0.006,true):
+        return false
+    var badge_center: Vector3=base_badge.transform.affine_inverse()*medical_badge.position
+    var rectangle: Array[Vector2]=[Vector2(0.105,0.059),Vector2(-0.105,0.059),
+        Vector2(-0.105,-0.059),Vector2(0.105,-0.059)]
+    if not _medic_front_plate_v86(medical_badge,base_badge,Vector2(badge_center.x,badge_center.y),rectangle,0.016,0.008,false):
+        return false
+    # Reproject the original V44 relief on the smaller fitted plate.
+    # Preserve the original V44 contact contract and regenerate both
+    # existing white cross bars from the actual backing surface.
+    var center_front: float=Sculpt.boot_front_surface_v32(medical_badge.mesh,0.0,0.0)
+    if not is_finite(center_front):
+        return false
+    var old_points: PackedVector3Array=backing.mesh.get_faces()
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in old_points:
+        var xy:=Vector2(point.x,point.y)
+        if not samples.has(xy):
+            samples[xy]=Sculpt.boot_front_surface_v32(medical_badge.mesh,xy.x,xy.y)
+        var surface: float=samples[xy]
+        if not is_finite(surface):
+            return false
+        tool.add_vertex(Vector3(point.x,point.y,point.z+surface-center_front))
+    tool.generate_normals()
+    backing.mesh=tool.commit()
+    backing.position=medical_badge.transform*Vector3(0,0,center_front+0.0015)
+    backing.rotation=medical_badge.rotation
+    backing.set_meta("tarvoka_v44_contact",Vector3(0,0,center_front))
+    backing.set_meta(MEDIC_FRONT_PLATES_V86,true)
+    backing.set_meta("tarvoka_v86_front_surface",str(medical_badge.name))
+    if not _fit_medical_mark_v42(vertical,backing,Vector2.ZERO,Vector2(0.017,0.041),false):
+        return false
+    if not _fit_medical_mark_v42(horizontal,backing,Vector2.ZERO,Vector2(0.048,0.016),false):
+        return false
+    model.set_meta(MEDIC_FRONT_PLATES_V86,3)
     return true
