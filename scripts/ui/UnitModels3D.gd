@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.22"
+const FIGHTER_CANDIDATE_REVISION: String="3.23"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1298,7 +1298,7 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
         var label: String=str(part.name)
         if not (label=="FighterV1_Fuselaje" or label=="FighterBellyAccess" or
                 label.begins_with("FighterV3_Nacela") or label.begins_with("FighterNacelle") or label.begins_with("FighterShoulder") or label.begins_with("FighterV1_Deriva") or
-                label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or label.begins_with("FighterNozzlePetals") or label.begins_with("FighterCanopySill") or
+                label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or label.begins_with("FighterNozzlePetals") or label.begins_with("FighterCanopySill") or label=="FighterCanopyFairing" or
                 label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
                 label.begins_with("FighterV35_LowerAccess") or label.begins_with("FighterWingAccess") or label.begins_with("FighterWingSeam") or label.begins_with("FighterFinLeading") or label.begins_with("FighterFinTrailing") or label.begins_with("FighterAftSpine") or label.begins_with("FighterFlapInner") or label.begins_with("FighterFlapOuter") or label=="FighterV3_FlapSkin" or
                 label.begins_with("FighterHinge") or bool(part.get_meta("fighter_enamel_v314",false))):
@@ -1638,6 +1638,21 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var band:=_fighter_canopy_band(root,"FighterCanopyFrameFront",
         front_a.lerp(front_b,0.86),front_b,sides,edge)
     _fighter_pbr(band,0.58,0.45)
+    if art_level>=8:
+        # Distinct optical windshield and opaque aft fairing fitted to the
+        # existing canopy rings. Neither crosses the front or rear frame.
+        var screen:=_fighter_curved_skin(root,"FighterWindshield",
+            [front_a.lerp(front_b,0.04),front_a.lerp(front_b,0.82)],
+            sides,0,int(sides/2.0),1.025,0.985,Color("#42677b"))
+        _fighter_pbr(screen,0.12,0.36)
+        (screen.material_override as StandardMaterial3D).metallic_specular=0.48
+        var fair_a:=Vector4(-0.22,0.18,0.94,0.10)
+        var fair_b:=Vector4(-0.04,0.07,0.91,0.035)
+        var fairing:=_fighter_curved_skin(root,"FighterCanopyFairing",
+            [fair_a.lerp(fair_b,0.06),fair_a.lerp(fair_b,0.94)],
+            sides,0,int(sides/2.0),1.036,0.982,Color("#64717a"))
+        _fighter_pbr(fairing,0.31,0.71)
+        (fairing.material_override as StandardMaterial3D).metallic_specular=0.29
     if hero:
         var rear_a:=Vector4(-0.62,0.23,1.00,0.19)
         var rear_b:=Vector4(-0.22,0.18,0.94,0.10)
@@ -1795,6 +1810,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_aft_spine_revision","3.20")
     model.set_meta("fighter_flap_finish_revision","3.21")
     model.set_meta("fighter_exhaust_finish_revision","3.22")
+    model.set_meta("fighter_canopy_finish_revision","3.23")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1812,7 +1828,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
             "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
             "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
-            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
+            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1",
+            "FighterWindshield","FighterCanopyFairing","FighterCanopyFrameFront","FighterCanopyFrameRear"]:
         var part:=root.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.material_override is StandardMaterial3D:
             part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
@@ -2009,7 +2026,8 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
             "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
             "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
             "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
-            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
+            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1",
+            "FighterWindshield","FighterCanopyFairing","FighterCanopyFrameFront","FighterCanopyFrameRear"]:
         var part:=rig.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
             var base_color: Color=part.get_meta("fighter_base_albedo")
