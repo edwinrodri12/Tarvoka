@@ -1887,6 +1887,9 @@ func _infantry_review_focus(closeup: bool) -> void:
         return
     if closeup and infantry_review_lod!=13:
         _infantry_review_lod(13)
+    if _role=="infantry_medic" and infantry_360_tween!=null and infantry_360_tween.is_running():
+        infantry_360_tween.kill()
+        infantry_360_tween=null
     _infantry_helmet_focus=closeup
     _update_camera()
     if status_label!=null:
@@ -2059,16 +2062,26 @@ func _infantry_review_spin_tick(angle: float) -> void:
     _yaw=angle
     model_root.rotation_degrees.y=angle
 
+func _medic_spin_done() -> void:
+    if _role!="infantry_medic":
+        return
+    infantry_360_tween=null
+    _update_camera()
+
 func _infantry_review_spin() -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
     if infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
+    if _role=="infantry_medic":
+        _medic_camera_fit(true)
     infantry_360_tween=create_tween()
     infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
         _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
     if _role=="infantry_medic":
-        infantry_360_tween.tween_callback(Callable(self,"_update_camera"))
+        infantry_360_tween.tween_callback(Callable(self,"_medic_spin_done"))
+        if OS.has_feature("web"):
+            _medic_web_entry_report.call_deferred()
     status_label.text="Infantería %s · revisión 360° real en Godot" % (
         _infantry_review_edition())
 
@@ -2245,6 +2258,10 @@ func _infantry_pose_tick(t: float, kind: String) -> void:
 func _infantry_play(kind: String) -> void:
     if not InfantryV1.supports(_role) or model_root==null:
         return
+    if _role=="infantry_medic" and infantry_360_tween!=null and infantry_360_tween.is_running():
+        infantry_360_tween.kill()
+        infantry_360_tween=null
+        _update_camera()
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
         _engineer_v6_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2258,6 +2275,9 @@ func _infantry_play(kind: String) -> void:
 func _rotate(degrees: float) -> void:
     if _role=="fighter":
         _fighter_stop_spin()
+    elif _role=="infantry_medic" and infantry_360_tween!=null and infantry_360_tween.is_running():
+        infantry_360_tween.kill()
+        infantry_360_tween=null
     super._rotate(degrees)
     if _role in ["fighter","infantry_medic"]:
         _update_camera()
@@ -2367,7 +2387,47 @@ func _fighter_viewport_resized() -> void:
     elif _role=="infantry_medic" and _medic_camera_owned and is_instance_valid(model_root):
         _update_camera()
 
-# Use actual visible projected mesh bounds rather than the tank camera target.
+# Full-body and helmet inspections use the actual visible meshes. During
+# a turntable rotation, the radial envelope conservatively covers EVERY yaw
+# with a single bounds calculation, rather than moving the camera per frame.
+func _medic_projected_bounds(orbit: bool=false) -> Rect2:
+    if not is_instance_valid(camera) or not is_instance_valid(model_root):
+        return Rect2()
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    var helmet_only: bool=_infantry_helmet_focus and head!=null
+    var inverse: Transform3D=camera.global_transform.affine_inverse()
+    var axis_x: Vector3=camera.global_transform.basis.x.normalized()
+    var axis_y: Vector3=camera.global_transform.basis.y.normalized()
+    var radius_x: float=Vector2(axis_x.x,axis_x.z).length()
+    var radius_y: float=Vector2(axis_y.x,axis_y.z).length()
+    var origin: Vector3=model_root.global_position
+    var projected_origin: Vector3=inverse*origin
+    var minimum:=Vector2(INF,INF)
+    var maximum:=Vector2(-INF,-INF)
+    var count: int=0
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part==null or part.mesh==null or not part.is_visible_in_tree():
+            continue
+        if helmet_only and not head.is_ancestor_of(part) and str(part.name)!="CuelloProtegido":
+            continue
+        var bounds: AABB=part.get_aabb()
+        for corner in range(8):
+            var world: Vector3=part.global_transform*bounds.get_endpoint(corner)
+            if orbit:
+                var relative: Vector3=world-origin
+                var radius: float=Vector2(relative.x,relative.z).length()
+                var mid:=Vector2(projected_origin.x+relative.y*axis_x.y,projected_origin.y+relative.y*axis_y.y)
+                var span:=Vector2(radius*radius_x,radius*radius_y)
+                minimum=minimum.min(mid-span)
+                maximum=maximum.max(mid+span)
+            else:
+                var point: Vector3=inverse*world
+                minimum=minimum.min(Vector2(point.x,point.y))
+                maximum=maximum.max(Vector2(point.x,point.y))
+            count+=1
+    return Rect2(minimum,maximum-minimum) if count>0 else Rect2()
+
 func _medic_framing_evidence() -> Dictionary:
     if not _medic_camera_owned or not is_instance_valid(preview) or not is_instance_valid(camera) or not is_instance_valid(model_root) or preview.size.y<=0 or camera.size<=0.0:
         return {}
@@ -2376,7 +2436,7 @@ func _medic_framing_evidence() -> Dictionary:
         return {}
     var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
     var width: float=height*aspect
-    var bounds: Rect2=_fighter_projected_bounds()
+    var bounds: Rect2=_medic_projected_bounds()
     if not bounds.has_area():
         return {}
     return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
@@ -2389,13 +2449,17 @@ func _medic_camera_release() -> void:
         camera.global_transform=_medic_camera_saved
     _medic_camera_owned=false
 
-func _medic_camera_fit() -> void:
+func _medic_camera_fit(orbit: bool=false) -> void:
     if not _medic_camera_owned or not is_instance_valid(camera) or not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.y<=0:
         return
     var target: Vector3=model_root.to_global(Vector3(0,1.10,0))
+    if _infantry_helmet_focus:
+        var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+        if head!=null:
+            target=head.global_position
     camera.global_position=target+Vector3(5.3,3.0,6.3)
     camera.look_at(target,Vector3.UP)
-    var bounds: Rect2=_fighter_projected_bounds()
+    var bounds: Rect2=_medic_projected_bounds(orbit)
     if not bounds.has_area():
         return
     var center: Vector2=bounds.get_center()
@@ -5141,11 +5205,11 @@ func _update_camera() -> void:
             camera.look_at(target,Vector3(0,0,-1 if top else 1))
             camera.size=2.75/maxf(0.65,_zoom)
     _a02_sync_inspection_fill()
-    if _role=="infantry_medic" and _medic_camera_owned and not _infantry_helmet_focus:
-        _medic_camera_fit()
+    if _role=="infantry_medic" and _medic_camera_owned:
+        _medic_camera_fit(infantry_360_tween!=null and infantry_360_tween.is_running())
         if OS.has_feature("web"):
             _medic_web_entry_report.call_deferred()
-    if (model_root!=null and camera!=null and InfantryV1.supports(_role) and
+    elif (model_root!=null and camera!=null and InfantryV1.supports(_role) and
             infantry_review_lod==13):
         if _infantry_helmet_focus:
             camera.size=2.15

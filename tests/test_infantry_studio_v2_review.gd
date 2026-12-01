@@ -126,6 +126,26 @@ func _run() -> void:
                 studio.call("_infantry_review_focus",false)
                 var frame: Dictionary=studio.call("_medic_framing_evidence")
                 must(float(frame.get("width_ratio",2.0))<=0.83 and float(frame.get("height_ratio",2.0))<=0.79 and absf(float(frame.get("center_x_ratio",1.0)))<0.02 and absf(float(frame.get("center_y_ratio",1.0)))<0.02,"medical full body centered without clipping at "+str(window_size))
+                var orbit_camera: Camera3D=studio.get("camera") as Camera3D
+                var start_yaw: float=float(studio.get("_yaw"))
+                var body_size: float=orbit_camera.size
+                for helmet in [false,true]:
+                    studio.call("_infantry_review_focus",helmet)
+                    var focused: Dictionary=studio.call("_medic_framing_evidence")
+                    must(str(focused.get("focus",""))==("helmet" if helmet else "general") and float(focused.get("width_ratio",2.0))<=0.83 and float(focused.get("height_ratio",2.0))<=0.79,"medical actual selected mesh scope fits")
+                    if helmet:
+                        must(orbit_camera.size<body_size,"medical actual helmet closeup magnifies")
+                    studio.call("_medic_camera_fit",true)
+                    var stable: Transform3D=orbit_camera.global_transform
+                    var stable_size: float=orbit_camera.size
+                    for angle in range(0,360,15):
+                        studio.call("_infantry_review_spin_tick",start_yaw+float(angle))
+                        var sample: Dictionary=studio.call("_medic_framing_evidence")
+                        var right: float=absf(float(sample.get("center_x_ratio",1.0)))+float(sample.get("width_ratio",2.0))*0.5
+                        var top: float=absf(float(sample.get("center_y_ratio",1.0)))+float(sample.get("height_ratio",2.0))*0.5
+                        must(right<=0.42 and top<=0.40 and orbit_camera.global_transform.is_equal_approx(stable) and is_equal_approx(orbit_camera.size,stable_size),"medical 360 envelope stable and unclipped "+str([window_size,helmet,angle]))
+                    studio.call("_infantry_review_look",start_yaw,"general")
+                studio.call("_infantry_review_focus",false)
             root.size=original_window
             await process_frame
             await process_frame
@@ -195,7 +215,10 @@ func _run() -> void:
         if role=="infantry_medic":
             var active: Dictionary=studio.call("_medic_preview_report")
             must(active.get("revision","")=="V74" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
+            var saved_camera: Transform3D=studio.get("_medic_camera_saved")
             studio.call("_display_role","infantry_engineer")
+            var next_camera: Camera3D=studio.get("camera") as Camera3D
+            must(not bool(studio.get("_medic_camera_owned")) and next_camera.global_position.is_equal_approx(saved_camera.origin),"medical camera ownership and position restored before engineer")
             must((studio.call("_medic_preview_report") as Dictionary).is_empty(),"switching units clears medical receipt")
             studio.call("_display_role",role)
             final_soldier=studio.get("model_root") as Node3D
