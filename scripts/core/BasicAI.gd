@@ -240,7 +240,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
 
     # Cities are a longer-term source of reinforcements. Only guards/scouts
     # may occupy and capture an urban site; never infer unseen defenders.
-    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied)
+    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, options)
     if urban_action.get("valid", false):
         return urban_action
     var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
@@ -511,7 +511,7 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
                 return order
     return none
 
-static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], options: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
         return idle
@@ -561,6 +561,15 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 score += 15000 if site["kind"] == "city" else 10000
                 if destination == target:
                     score += 50000
+                    # Prefer comparable immediate captures that can survive
+                    # a visible counteroffensive. Never veto the only capture
+                    # or inspect the enemy's private ammo/fuel/reaction.
+                    if bool(options.get("protect_capturers",false)):
+                        var risk: Dictionary = Influence.assess(knowledge,unit,destination)
+                        if bool(risk["single_lethal"]):
+                            score -= 12000
+                        elif bool(risk["combined_lethal"]):
+                            score -= 7000
                 if score > best_score or (score == best_score and _prefer_cell(destination,best_cell,faction)):
                     best_score = score
                     best_id = str(unit["id"])
