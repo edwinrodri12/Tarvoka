@@ -401,6 +401,19 @@ func _run() -> void:
                 if inner!=null and spine!=null:
                     check(inner.mesh.get_faces().size()==24 and spine.mesh.get_faces().size()==36,
                         "closed inboard and dorsal details within triangle budget")
+                    var fin_a:=Vector3(float(side)*0.27,0.66,0.85)
+                    var fin_b:=Vector3(float(side)*0.25,0.66,1.73)
+                    var fin_c:=Vector3(float(side)*0.52,1.51,1.51)
+                    var fin_u: Vector3=fin_b-fin_a
+                    var fin_v: Vector3=fin_c-fin_a
+                    var fin_normal: Vector3=fin_u.cross(fin_v).normalized()
+                    var denom: float=fin_u.length_squared()*fin_v.length_squared()-pow(fin_u.dot(fin_v),2)
+                    for vertex in inner.mesh.get_faces():
+                        var relative: Vector3=vertex-fin_a
+                        var bu: float=(relative.dot(fin_u)*fin_v.length_squared()-relative.dot(fin_v)*fin_u.dot(fin_v))/denom
+                        var bv: float=(relative.dot(fin_v)*fin_u.length_squared()-relative.dot(fin_u)*fin_u.dot(fin_v))/denom
+                        check(absf(relative.dot(fin_normal))<0.009 and bu>0.0 and bv>0.0 and bu+bv<1.0,
+                            "inboard insignia stays inside actual fin triangle")
                     var ring_sides: int=16 if lod==13 else 10
                     var ring_index: int=int(ring_sides/4.0)-1
                     if side<0:
@@ -637,6 +650,21 @@ func _run() -> void:
                         var changed: int=_changed_pixels(dorsal,without)
                         print("A07 dorsal cover %s visible sampled pixels: %d"%[side,changed])
                         check(changed>20,"real dorsal cover contributes visible pixels")
+                    for side in [-1,1]:
+                        camera.size=1.45
+                        camera.position=Vector3(-float(side)*1.7,4.5,2.9)
+                        camera.look_at(Vector3(float(side)*0.39,1.1,1.35),Vector3.UP)
+                        var fin_view: Image=await _render(vp,"a07-inboard-fin-%s"%side)
+                        var fin_mark:=rig.get_node_or_null("FaccionFighterDerivaInterior%s"%side) as MeshInstance3D
+                        if fin_mark==null:
+                            check(false,"missing inner fin render control")
+                            continue
+                        fin_mark.hide()
+                        var bare_fin: Image=await _render(vp,"a07-inboard-fin-no-mark-%s"%side)
+                        fin_mark.show()
+                        var fin_pixels: int=_changed_pixels(fin_view,bare_fin)
+                        print("A07 inner fin %s changed sampled pixels: %d"%[side,fin_pixels])
+                        check(fin_pixels>20,"inner faction insignia visibly contributes from inspection angle")
                     camera.size=1.8
                     camera.position=Vector3(2.7,2.2,-3.75)
                     camera.look_at(Vector3(0,1.02,-0.75),Vector3.UP)
@@ -864,7 +892,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==61,"24 faction renders, 13 inspection views, 14 surface controls, 7 damage views and 3 actions")
+        check(captures==65,"24 faction renders, 15 inspection views, 16 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
