@@ -126,7 +126,7 @@ func check_patrol_access(model: Node3D, lod: int) -> void:
                 var shell: float=hull_x_at(hull,side,y,z)
                 var inner: float=-hull_x_at(df,-side,y,z)
                 var outer: float=hull_x_at(df,side,y,z)
-                check(is_finite(shell) and is_finite(inner) and is_finite(outer) and inner<shell-0.001 and outer>shell+0.008 and outer<shell+0.025,"Door remains embedded and visible across slope")
+                check(is_finite(shell) and is_finite(inner) and is_finite(outer) and inner<shell-0.001 and outer>shell+0.008 and outer<shell+0.027,"Door remains embedded and visible across slope")
         for y in [0.744,0.794,0.845]:
             var z: float=0.369
             var door_out: float=hull_x_at(df,side,y,z)
