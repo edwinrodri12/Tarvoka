@@ -64,6 +64,29 @@ class MedicEvidenceTest(unittest.TestCase):
         (data[group] if group else data)[key] = value
         files[name] = json.dumps(data)
 
+    def test_all_png_filters_and_rgba(self):
+        # Reference encoder independent of the auditor. Every row uses a
+        # different PNG predictor; both RGB and RGBA must decode identically.
+        w, h = 20, 10
+        for bpp in (3, 4):
+            prev = bytes(w*bpp)
+            rows = []
+            for y in range(h):
+                kind = y % 5
+                row = b''.join(bytes((20,35,45) if x < w//2 else (180,190,200)) + (b'\xff' if bpp==4 else b'') for x in range(w))
+                encoded = bytearray()
+                for i, value in enumerate(row):
+                    a, b, c = row[i-bpp] if i >= bpp else 0, prev[i], prev[i-bpp] if i >= bpp else 0
+                    p = a+b-c
+                    pa,pb,pc = abs(p-a),abs(p-b),abs(p-c)
+                    paeth = min(((pa,0,a),(pb,1,b),(pc,2,c)))[2]
+                    pred = (0,a,b,(a+b)//2,paeth)[kind]
+                    encoded.append((value-pred)&255)
+                rows.append(bytes([kind])+encoded)
+                prev = row
+            data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w,h,8,6 if bpp==4 else 2,0,0,0)) + chunk(b'IDAT',zlib.compress(b''.join(rows))) + chunk(b'IEND',b'')
+            self.assertEqual(audit.pixel_fractions(data,(0,0,w,h)),(.5,.5))
+
     def test_pre_and_public(self):
         pre = self.check(self.make())
         post = self.check(self.make(public=True), manifest=pre['manifest'])
