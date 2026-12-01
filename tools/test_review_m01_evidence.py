@@ -35,7 +35,7 @@ class NativeEvidenceTest(unittest.TestCase):
         files = {n: png for n in audit.VIEWS[revision]}
         files['evidence.json'] = json.dumps({n: hashlib.sha256(v).hexdigest() for n, v in files.items()}).encode()
         for name, lods in zip(audit.WORKLOAD, ((8, 13), (6,))):
-            files[name] = json.dumps([{'faction': f, 'lod': lod, 'damage': d, 'allocated_meshes': lod * 10, 'visible_meshes': lod * 5, 'visible_triangles': lod * 100 + d} for f in range(-1, 8) for lod in lods for d in range(5)]).encode()
+            files[name] = json.dumps([{'faction': f, 'lod': lod, 'damage': d, 'allocated_meshes': lod * 10, 'visible_meshes': lod * 5, 'visible_triangles': lod * 100 + d + (512 if revision == '1.12' and lod == 13 else 0)} for f in range(-1, 8) for lod in lods for d in range(5)]).encode()
         if mutate:
             mutate(files)
         with zipfile.ZipFile(target, 'w') as z:
@@ -99,7 +99,7 @@ class NativeEvidenceTest(unittest.TestCase):
     def browser_zip(self, revision='1.10', mutate=None):
         target = Path(self.tmp.name) / 'browser.zip'
         with zipfile.ZipFile(target, 'w') as z:
-            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11') else (0,)):
+            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12') else (0,)):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
                     info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=6 if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
@@ -141,6 +141,36 @@ class NativeEvidenceTest(unittest.TestCase):
         self.assertEqual(result['matched_views'], 28)
         self.assertEqual(set(result['added_views']), audit.FULL)
         self.assertEqual(audit.browser(self.browser_zip('1.11'), '1.11')['screenshots'], 4)
+
+    def test_v112_inspection_only(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.11', '1.12'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['equal_resource_states'], 90)
+        self.assertEqual(result['validated_resource_states'], 135)
+        self.assertEqual(result['inspection_triangle_delta'], 512)
+        self.assertEqual(result['matched_views'], 32)
+        self.assertEqual(set(result['added_views']), audit.HARDWARE)
+        self.assertEqual(audit.browser(self.browser_zip('1.12'), '1.12')['screenshots'], 4)
+
+    def test_v112_reject_tactical_regression(self):
+        def mutate(x):
+            rows = json.loads(x['workload_lod6.json'])
+            rows[0]['visible_triangles'] += 1
+            x['workload_lod6.json'] = json.dumps(rows).encode()
+        old = audit.archive(self.make('1.11'), '1.11')
+        new = audit.archive(self.make('1.12', mutate), '1.12')
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            audit.compare(old, new)
+
+    def test_v112_reject_inexact_inspection_delta(self):
+        def mutate(x):
+            rows = json.loads(x['workload.json'])
+            rows[-1]['visible_triangles'] += 1
+            x['workload.json'] = json.dumps(rows).encode()
+        old = audit.archive(self.make('1.11'), '1.11')
+        new = audit.archive(self.make('1.12', mutate), '1.12')
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            audit.compare(old, new)
 
     def test_png_crc(self):
         data = bytearray(make_png(8, 8)); data[-1] ^= 1
