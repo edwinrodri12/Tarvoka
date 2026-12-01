@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -667,6 +667,16 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_shoulder_rims"]=rims
         if rims==4:
             result["medic_art_revision"]="V78"
+    if result["medic_art_revision"]=="V78" and int(model_root.get_meta("tarvoka_medic_shoulders_v79",0))==4:
+        var clearance: int=0
+        for side in [-1,1]:
+            for face in [-1,1]:
+                var plate: MeshInstance3D=model_root.find_child("V77_ArmorShoulder_%d_%d"%[side,face],true,false) as MeshInstance3D
+                if plate!=null and bool(plate.get_meta("tarvoka_v79_envelope",false)) and (int(plate.get_meta("tarvoka_v79_sleeve_samples",0))>0)==(face>0):
+                    clearance+=1
+        result["medic_sleeve_clearance"]=clearance
+        if clearance==4:
+            result["medic_art_revision"]="V79"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
