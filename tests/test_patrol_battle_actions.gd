@@ -133,7 +133,9 @@ func check_ambient_fleet(terrain: Array) -> void:
                 eligible+=1
                 primitive_ids[part.mesh.get_instance_id()]=true
                 check(part.mesh.get_aabb()==original.mesh.get_aabb() and part.mesh.surface_get_arrays(0)==original.mesh.surface_get_arrays(0),"Shared primitive preserves actual vertex/index/UV arrays")
-                check(part.material_override!=original.material_override and part.material_override.albedo_color==original.material_override.albedo_color,"Independent unchanged material")
+                var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+                var original_mat: StandardMaterial3D=original.material_override as StandardMaterial3D
+                check(mat!=null and original_mat!=null and mat!=original_mat and mat.albedo_color==original_mat.albedo_color,"Independent unchanged material")
                 var mid: int=part.material_override.get_instance_id()
                 check(not material_ids.has(mid),"Every part owns its material")
                 material_ids[mid]=true
@@ -151,20 +153,33 @@ func check_ambient_fleet(terrain: Array) -> void:
     var enemy: Node3D=scene.get_node_or_null("Unidad3D_M01-fleet-visible-enemy") as Node3D
     check(enemy!=null,"Visible opposing patrol for faction isolation")
     if enemy!=null:
-        var ally_light: MeshInstance3D=models[16].get_node("CabinaPatrulla/LuzNavegacion_-1") as MeshInstance3D
-        var enemy_light: MeshInstance3D=enemy.get_node("CabinaPatrulla/LuzNavegacion_-1") as MeshInstance3D
-        check(ally_light.mesh==enemy_light.mesh and ally_light.material_override!=enemy_light.material_override,"Same geometry, independent opposing materials")
-        var enemy_color: Color=enemy_light.material_override.albedo_color
-        var enemy_transform: Transform3D=enemy_light.transform
+        for node in enemy.find_children("*","MeshInstance3D",true,false):
+            var part: MeshInstance3D=node as MeshInstance3D
+            if not Terrain._patrol_primitive_key(part.mesh).is_empty():
+                eligible+=1
+                primitive_ids[part.mesh.get_instance_id()]=true
+                var mid: int=part.material_override.get_instance_id()
+                check(not material_ids.has(mid),"Opposing unit owns independent material")
+                material_ids[mid]=true
+            elif part.mesh is ArrayMesh:
+                check(not array_mesh_ids.has(part.mesh.get_instance_id()),"Opposing authored geometry is never pooled")
+                array_mesh_ids[part.mesh.get_instance_id()]=true
+        var ally_panel: MeshInstance3D=models[16].get_node("FaccionBandaCubierta_-1") as MeshInstance3D
+        var enemy_panel: MeshInstance3D=enemy.get_node("FaccionBandaCubierta_-1") as MeshInstance3D
+        var ally_mat: StandardMaterial3D=ally_panel.material_override as StandardMaterial3D
+        var enemy_mat: StandardMaterial3D=enemy_panel.material_override as StandardMaterial3D
+        check(ally_panel.mesh==enemy_panel.mesh and ally_mat!=enemy_mat and ally_mat.albedo_color!=enemy_mat.albedo_color,"Same geometry, distinct opposing faction pigment")
+        var enemy_color: Color=enemy_mat.albedo_color
+        var enemy_transform: Transform3D=enemy_panel.transform
         Models.set_patrol_damage(models[16],3)
-        check(enemy_light.material_override.albedo_color==enemy_color and enemy_light.transform==enemy_transform and int(enemy.get_meta("patrol_damage",-1))==0,"Damage on ally cannot change opposing unit")
+        check(enemy_mat.albedo_color==enemy_color and enemy_panel.transform==enemy_transform and int(enemy.get_meta("patrol_damage",-1))==0,"Damage on ally cannot change opposing unit")
         Models.set_patrol_damage(models[16],2)
     var stats: Dictionary=scene.get_meta("render_stats",{}).get("units",{})
     var total: int=int(stats.get("patrol_primitive_instances",0))
     var unique: int=int(stats.get("patrol_primitive_unique",0))
     var reused: int=int(stats.get("patrol_primitive_reused",0))
-    check(total==unique+reused and unique>0 and unique<=primitive_ids.size()+79,"Consistent scene pool accounting")
-    check(total>=eligible and reused>0,"Scene shares real patrol resources")
+    check(total==unique+reused and unique>0 and unique==primitive_ids.size(),"Exact scene pool accounting")
+    check(total==eligible and reused>0,"Scene shares real patrol resources")
     print("M01_PRIMITIVE_POOL instances=%d unique=%d reused=%d"%[total,unique,reused])
     check(controller.ambient_count()==17,"All damaged friendly patrols registered")
     var meshes: int=scene.find_children("*","MeshInstance3D",true,false).size()
@@ -184,6 +199,23 @@ func check_ambient_fleet(terrain: Array) -> void:
     check(covered.size()==17,"Round robin visits every patrol within three ticks")
     check(scene.find_children("*","MeshInstance3D",true,false).size()==meshes,"Fleet ticks allocate no meshes")
     check(state==baseline,"Fleet animation leaves source state unchanged")
+    # Keys must distinguish exact tessellation and custom options.
+    var box_a:=BoxMesh.new()
+    var box_b:=BoxMesh.new()
+    check(Terrain._patrol_primitive_key(box_a)==Terrain._patrol_primitive_key(box_b),"Identical default boxes share")
+    box_b.subdivide_width=1
+    check(Terrain._patrol_primitive_key(box_a)!=Terrain._patrol_primitive_key(box_b),"Different subdivisions never share")
+    box_b.subdivide_width=0
+    box_b.flip_faces=true
+    check(Terrain._patrol_primitive_key(box_b).is_empty(),"Custom face orientation excluded")
+    var sphere_a:=SphereMesh.new()
+    var sphere_b:=SphereMesh.new()
+    sphere_b.radial_segments=8
+    check(Terrain._patrol_primitive_key(sphere_a)!=Terrain._patrol_primitive_key(sphere_b),"Distinct sphere LODs never share")
+    var cylinder_a:=CylinderMesh.new()
+    var cylinder_b:=CylinderMesh.new()
+    cylinder_b.cap_bottom=false
+    check(Terrain._patrol_primitive_key(cylinder_a)!=Terrain._patrol_primitive_key(cylinder_b),"Distinct cylinder caps never share")
     var snapshot: Array[Transform3D]=[]
     for effect in effects:
         snapshot.append(effect.transform)
