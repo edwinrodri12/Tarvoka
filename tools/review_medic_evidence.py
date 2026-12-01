@@ -5,6 +5,8 @@ import json
 import math
 import re
 import struct
+import subprocess
+import tarfile
 import zipfile
 import zlib
 from pathlib import Path
@@ -103,21 +105,66 @@ def pixel_fractions(data, rect):
     return bg/total, fg/total
 
 
-def snapshot(art_dir, studio_dir):
-    """Permit only the two explicit class/preload substitutions, not whitespace drift."""
+def compare_snapshot(read_art, read_studio):
+    """Permit only the explicit class/preload substitutions, not whitespace drift."""
     hashes = {}
     for i, (old, new) in enumerate(PAIRS):
-        original = (Path(art_dir) / old).read_bytes()
+        original = read_art(old)
         edits = [(b'class_name TarvokaInfantrySculptFinishV2', b'class_name TarvokaMedicStudioSculptReview')] if i == 0 else [
             (b'class_name TarvokaInfantryVariantsV4', b'class_name TarvokaMedicStudioKitReview'),
             (b'preload("res://scripts/ui/InfantrySculptFinishV2.gd")', b'preload("res://scripts/ui/MedicStudioSculptReview.gd")')]
         for a, b in edits:
             need(original.count(a) == 1, f'ambiguous source substitution: {old}')
             original = original.replace(a, b)
-        actual = (Path(studio_dir) / new).read_bytes()
+        actual = read_studio(new)
         need(actual == original, f'studio snapshot drift: {new}')
         hashes[('medic_preview_sculpt_sha256', 'medic_preview_kit_sha256')[i]] = digest(actual)
     return hashes
+
+
+def snapshot(art_dir, studio_dir):
+    return compare_snapshot(lambda name: (Path(art_dir)/name).read_bytes(),
+                            lambda name: (Path(studio_dir)/name).read_bytes())
+
+
+def git_snapshot(repo, art_commit, source_commit):
+    need(all(re.fullmatch('[a-f0-9]{40}', sha) for sha in (art_commit, source_commit)), 'expected full commit SHAs')
+    def read(sha, name):
+        return subprocess.run(['git','-C',str(repo),'show',f'{sha}:scripts/ui/{name}'],
+                              check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30).stdout
+    return compare_snapshot(lambda name: read(art_commit, name), lambda name: read(source_commit, name))
+
+
+def pages_archive(path, manifest):
+    """Audit the actual root Pages package without extracting arbitrary TAR paths."""
+    found = {}
+    with zipfile.ZipFile(path) as z:
+        need(z.namelist() == ['artifact.tar'], 'unexpected Pages archive entries')
+        need(0 < z.getinfo('artifact.tar').file_size <= 1024**3, 'invalid Pages tar size')
+        with z.open('artifact.tar') as f, tarfile.open(fileobj=f, mode='r|') as tar:
+            for count, member in enumerate(tar, 1):
+                need(count <= 10000, 'too many Pages entries')
+                # Only the root package. Never match basenames in e.g. apc/.
+                name = member.name.removeprefix('./')
+                if name not in ('index.pck', 'studio-version.json'):
+                    continue
+                need(name not in found, f'duplicate root Pages member: {name}')
+                limit = 512*1024**2 if name=='index.pck' else 64*1024
+                need(member.isfile() and 0 < member.size <= limit, f'invalid root Pages member: {name}')
+                with tar.extractfile(member) as data:
+                    if name=='index.pck':
+                        h=hashlib.sha256()
+                        size=0
+                        for block in iter(lambda: data.read(1024*1024), b''):
+                            h.update(block); size+=len(block)
+                        need(size==member.size, 'truncated root PCK')
+                        found[name]={'sha256':h.hexdigest(),'bytes':size}
+                    else:
+                        found[name]=parse(data.read())
+    need(set(found)=={'index.pck','studio-version.json'}, 'missing root Pages package or manifest')
+    need(found['studio-version.json']==manifest, 'Pages manifest differs from browser evidence')
+    need(found['index.pck']['sha256']==manifest['bundle_sha256'], 'root Pages bundle SHA-256 mismatch')
+    return found['index.pck']
 
 
 def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes=None, bundle=None):
@@ -185,12 +232,19 @@ def main():
     ap.add_argument('--public', type=Path, help='post-deploy archive, checked against pre-deploy manifest')
     ap.add_argument('--art-dir', type=Path)
     ap.add_argument('--studio-dir', type=Path)
-    ap.add_argument('--bundle', type=Path)
+    ap.add_argument('--git-repo', type=Path, help='local Git repo containing both exact commits; no checkout or fetch')
+    package = ap.add_mutually_exclusive_group()
+    package.add_argument('--bundle', type=Path)
+    package.add_argument('--pages-archive', type=Path, help='original github-pages artifact ZIP containing artifact.tar')
     a = ap.parse_args()
     need(bool(a.art_dir) == bool(a.studio_dir), 'specify both source directories')
-    hashes = snapshot(a.art_dir, a.studio_dir) if a.art_dir else None
+    need(not (a.git_repo and a.art_dir), 'choose Git refs or source directories')
+    hashes = git_snapshot(a.git_repo, a.art_commit, a.source_commit) if a.git_repo else snapshot(a.art_dir, a.studio_dir) if a.art_dir else None
     args = (a.revision, a.source_commit, a.art_commit)
     result = evidence(a.archive, *args, hashes=hashes, bundle=a.bundle)
+    if a.pages_archive:
+        result['root_pages_package'] = pages_archive(a.pages_archive, result['manifest'])
+        result['bundle_checked'] = True
     if a.public:
         result['public'] = evidence(a.public, *args, manifest=result['manifest'], hashes=hashes, bundle=a.bundle)['views']
     print(json.dumps(result, indent=2, allow_nan=False))
