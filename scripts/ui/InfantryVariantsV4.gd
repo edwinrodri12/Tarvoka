@@ -250,6 +250,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_harness_v75(model,role,hero):
         return false
+    if not _refine_medic_case_v76(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -957,6 +959,52 @@ static func _refine_medic_harness_v75(model: Node3D,role: String,hero: bool)->bo
         if not _fit_medical_mark_v42(buckle,strap,Vector2(center.x,center.y),Vector2(0.024,0.021),false):
             return false
     model.set_meta(MEDIC_HARNESS_V75,4)
+    return true
+
+# V76: protected medical case. Keep the closed V40 shell, white cross,
+# all V17/V64/V70 contact positions and the original case mount.
+const MEDIC_CASE_V76 := "tarvoka_medic_case_protection_v76"
+
+static func _refine_medic_case_v76(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var bag: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if bag==null or bag.mesh==null:
+        return false
+    var rail_mat: StandardMaterial3D=_mat(Color("#7b8d84"),0.15,0.62)
+    var seam_mat: StandardMaterial3D=_mat(Color("#273d36"),0.02,0.84)
+    # Two low-profile molded impact rails outside the emblem and latches.
+    # Sample the actual V40 curved rear rather than a flat offset plate.
+    var source: ArrayMesh=Sculpt._organic_mesh([
+        Vector3(0.105,-0.012,0.007),Vector3(0.135,-0.008,0.016),
+        Vector3(0.135,0.008,0.016),Vector3(0.105,0.012,0.007)],
+        16,PackedFloat32Array(),0.50)
+    var points: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    for side in [-1,1]:
+        var seam: MeshInstance3D=_node(model,"V64_MedicalCaseSeam_%d"%side) as MeshInstance3D
+        if seam==null or seam.get_parent()!=bag:
+            return false
+        seam.material_override=seam_mat
+        seam.set_meta("tarvoka_v76_contrast_seam",true)
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var samples: Dictionary={}
+        for point in points:
+            var xy:=Vector2(point.x,point.y+float(side)*0.232)
+            if not samples.has(xy):
+                samples[xy]=Sculpt.kit_rear_surface(bag.mesh,xy.x,xy.y)
+            var rear: float=samples[xy]
+            if not is_finite(rear):
+                return false
+            tool.add_vertex(Vector3(xy.x,xy.y,rear+point.z+0.005))
+        tool.generate_normals()
+        var rail:=MeshInstance3D.new()
+        rail.name="V76_MedicCaseRail_%d"%side
+        rail.mesh=tool.commit()
+        rail.material_override=rail_mat
+        rail.set_meta("tarvoka_v76_samples",samples.size())
+        bag.add_child(rail)
+    model.set_meta(MEDIC_CASE_V76,4)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"

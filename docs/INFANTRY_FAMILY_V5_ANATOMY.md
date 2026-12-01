@@ -352,3 +352,8 @@ V73 3e583ea9: native 46584563040, Android 46584563068, reglas 46584562898, Pages
 ## Médico V75 — arnés de transporte esculpido
 
 V74 d792c9bb PASS native 46592620103, Android 46592620623, reglas 46592620126, Pages 46592620632. Artefacto 15459753788 contiene 459 PNG, comparación real V73/V74/G05 muestra rodilleras segmentadas pero torso visualmente uniforme y correa izquierda poco definida. V75 reutiliza correa izquierda, proyecta dos cinchas sobre la coraza real y dos cierres sobre las cinchas; tres mallas adicionales y geometría cerrada en LOD13, sin tocar insignias, pivotes o LOD8. QA por vértice, sólido, etapas y aislamiento, 295 PNG familia. V72 pública confirmada; V73 merge ff16e8b0, V74 candidato #907 con cámara adaptable sobre main ff8dadcc. V75 independiente y no aprobado visualmente.
+
+
+## Médico V76 — protección de maletín dorsal
+
+V75 7e5400ef: native 46597063772 PASS, 160 configuraciones, 295 PNG familia/460 PNG totales, artefacto 15462936161 inspeccionado. Comparativas reales de frente/espalda confirman arnés visible y maletín aún liso frente al G05. V76 conserva la carcasa cerrada V40 y todos los anclajes V17/V64/V70, añade dos raíles protectores de 128 triángulos cada uno sobre la superficie real, recolorea ambas costuras existentes; evita zonas de cruz blanca, cierres y costuras. Solo LOD13 médico, 2 mallas nuevas y 256 triángulos; prueba de contacto por vértice, materiales D0-D4, aislamiento, macro trasera y recibo Chromium. Pendiente CI exacta y revisión visual. No altera el candidato del visor V74 #907/#914.

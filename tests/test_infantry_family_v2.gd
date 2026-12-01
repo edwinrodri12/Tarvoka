@@ -1760,6 +1760,34 @@ func _run() -> void:
                                     v75_inner=v75_inner or v75_delta< -0.001
                                     v75_outer=v75_outer or v75_delta>0.001
                                 check(v75_fit and v75_inner and v75_outer,"V75 all strap and buckle vertices attached to real shell")
+                        var v76_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_CASE_V76,0))==(4 if v76_expected else 0),"V76 case protection only detailed medic")
+                        for v76_side in [-1,1]:
+                            var v76_rail: MeshInstance3D=model.find_child("V76_MedicCaseRail_%d"%v76_side,true,false) as MeshInstance3D
+                            check((v76_rail!=null)==v76_expected,"V76 no new case rails on tactical LOD or other roles")
+                            if not v76_expected or v76_rail==null:
+                                continue
+                            var v76_bag: MeshInstance3D=model.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
+                            var v76_seam: MeshInstance3D=model.find_child("V64_MedicalCaseSeam_%d"%v76_side,true,false) as MeshInstance3D
+                            check(v76_bag!=null and v76_seam!=null and v76_rail.get_parent()==v76_bag and v76_seam.get_parent()==v76_bag and closed_solid(v76_rail.mesh) and v76_rail.mesh.get_faces().size()==384 and v76_rail.has_meta(Finish.STAGE_MATS) and int(v76_rail.get_meta("tarvoka_v76_samples",0))>12,"V76 actual sealed 128-triangle rail on original case pivot")
+                            if v76_bag==null or v76_seam==null:
+                                continue
+                            var v76_palette: Array=v76_rail.get_meta(Finish.STAGE_MATS,[])
+                            var v76_seam_palette: Array=v76_seam.get_meta(Finish.STAGE_MATS,[])
+                            check(v76_palette.size()==5 and v76_seam_palette.size()==5 and bool(v76_seam.get_meta("tarvoka_v76_contrast_seam",false)) and (v76_palette[0] as StandardMaterial3D).albedo_color.is_equal_approx(Color("#7b8d84")) and (v76_seam_palette[0] as StandardMaterial3D).albedo_color.is_equal_approx(Color("#273d36")),"V76 contrasting opaque protective and textile materials in all damage states")
+                            var v76_cache: Dictionary={}
+                            var v76_fit: bool=true
+                            var v76_inner: bool=false
+                            var v76_outer: bool=false
+                            for v76_point in v76_rail.mesh.get_faces():
+                                var v76_key:=Vector2(v76_point.x,v76_point.y)
+                                if not v76_cache.has(v76_key):
+                                    v76_cache[v76_key]=Finish.kit_rear_surface(v76_bag.mesh,v76_key.x,v76_key.y)
+                                var v76_delta: float=v76_point.z-float(v76_cache[v76_key])
+                                v76_fit=v76_fit and is_finite(v76_delta) and absf(v76_delta)<=0.0212 and absf(v76_point.y)>=0.219 and absf(v76_point.x)<=0.136
+                                v76_inner=v76_inner or v76_delta< -0.001
+                                v76_outer=v76_outer or v76_delta>0.010
+                            check(v76_fit and v76_inner and v76_outer,"V76 rail every vertex seated outside medical cross, latch and seam zones")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2292,6 +2320,13 @@ func _run() -> void:
                                 camera.position=v75_center+hero.global_transform.basis*Vector3(-0.8,0.24,-2.5)
                                 camera.look_at(v75_center,Vector3.UP)
                                 await save_frame(view,"v75_medic_load_harness")
+                            var v76_bag: Node3D=hero.find_child("V4_KitMedicoVerde",true,false) as Node3D
+                            if v76_bag!=null:
+                                var v76_center: Vector3=v76_bag.global_position
+                                camera.size=1.05
+                                camera.position=v76_center+hero.global_transform.basis*Vector3(-0.5,0.15,2.4)
+                                camera.look_at(v76_center,Vector3.UP)
+                                await save_frame(view,"v76_medic_protected_case")
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2363,7 +2398,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==295,"295 real 3D comparison / tactical frames")
+    check(rendered==296,"296 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2385,5 +2420,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 295 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 296 true PNG")
         quit(0)
