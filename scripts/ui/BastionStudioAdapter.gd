@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -611,6 +611,16 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_lower_armor"]=lower
         if lower==6:
             result["medic_art_revision"]="V73"
+    if result["medic_art_revision"]=="V73" and int(model_root.get_meta("tarvoka_medic_caps_v74",0))==2:
+        var caps: int=0
+        for side in [-1,1]:
+            var cap: MeshInstance3D=model_root.find_child("V74_MedicKneeCap_%d"%side,true,false) as MeshInstance3D
+            var pad: MeshInstance3D=model_root.find_child("Rodillera_%d"%side,true,false) as MeshInstance3D
+            if cap!=null and pad!=null and cap.mesh is ArrayMesh and cap.mesh.get_faces().size()==576 and cap.get_parent()==pad.get_parent() and bool(cap.get_meta("tarvoka_v74_knee_cap",false)):
+                caps+=1
+        result["medic_knee_caps"]=caps
+        if caps==2:
+            result["medic_art_revision"]="V74"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
