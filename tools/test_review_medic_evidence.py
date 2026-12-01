@@ -101,6 +101,30 @@ class MedicEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale receipt'):
             self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
 
+    def test_v79_requires_sleeve_clearance(self):
+        self.manifest['medic_preview_revision'] = 'V79'
+        def v79(files):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V79'
+                files[name] = json.dumps(receipt)
+        p = self.make(v79)
+        self.assertEqual(audit.evidence(p, 'V79', SOURCE, ART)['manifest']['medic_preview_revision'], 'V79')
+        def wrong(files):
+            v79(files)
+            self.change(files, 'sleeve_clearance', 3, 'medic')
+        with self.assertRaisesRegex(ValueError, 'sleeve_clearance'):
+            audit.evidence(self.make(wrong), 'V79', SOURCE, ART)
+        def missing(files):
+            v79(files)
+            name = 'medic-desktop.json'
+            receipt = json.loads(files[name])
+            receipt['medic'].pop('sleeve_clearance')
+            files[name] = json.dumps(receipt)
+        with self.assertRaisesRegex(ValueError, 'sleeve_clearance'):
+            audit.evidence(self.make(missing), 'V79', SOURCE, ART)
+
     def test_wrong_rim(self):
         with self.assertRaisesRegex(ValueError, 'shoulder_rims'):
             self.check(self.make(lambda f: self.change(f, 'shoulder_rims', 3, 'medic')))
