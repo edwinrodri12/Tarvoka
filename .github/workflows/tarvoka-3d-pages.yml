@@ -2870,8 +2870,8 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'medic_preview_revision': 'V73',
-              'medic_art_source_commit': '3e583ea9f634f48047ccd2b2605b30c572b8058a',
+              'medic_preview_revision': 'V74',
+              'medic_art_source_commit': 'd792c9bbcb74a7af13104899d220c1b9f1bc6804',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -2906,7 +2906,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
-              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V73 en el mismo visor">Médico V73</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V74 en el mismo visor">Médico V74</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -3014,6 +3014,38 @@ jobs:
           const out=process.env.MEDIC_EVIDENCE_DIR||'build/qa/medic-browser';
           const manifest=JSON.parse(fs.readFileSync(process.env.MEDIC_MANIFEST||path.join(out,'studio-version.json'),'utf8'));
           fs.mkdirSync(out,{recursive:true});
+          // Screenshot-level gate independent of camera AABB evidence.
+          function verifyRenderedMedic(image,canvas,holder,menu){
+            if(!canvas||!Array.isArray(holder)||holder.length!==4||!holder.every(Number.isFinite))
+              throw Error('Missing actual native preview rectangle');
+            const [hx0,hy0,hx1,hy1]=holder;
+            const x0=Math.ceil(canvas.x+canvas.width*hx0),y0=Math.ceil(canvas.y+canvas.height*hy0);
+            const x1=Math.floor(canvas.x+canvas.width*hx1),y1=Math.floor(canvas.y+canvas.height*hy1);
+            const w=x1-x0,h=y1-y0;
+            if(w<160||h<160||x0< -1||y0< -1||x1>image.width+1||y1>image.height+1)
+              throw Error('Native preview is outside visible screenshot '+JSON.stringify({holder,canvas,x0,y0,x1,y1}));
+            let count=0,bg=0,total=0,minX=x1,minY=y1,maxX=x0,maxY=y0;
+            for(let y=Math.max(0,y0);y<Math.min(image.height,y1);y++){
+              for(let x=Math.max(0,x0);x<Math.min(image.width,x1);x++){
+                if(menu&&x>=menu.x-4&&x<=menu.x+menu.width+4&&y>=menu.y-4&&y<=menu.y+menu.height+4)continue;
+                const i=(y*image.width+x)*4;
+                const delta=Math.abs(image.data[i]-20)+Math.abs(image.data[i+1]-35)+Math.abs(image.data[i+2]-45);
+                total++;
+                if(delta<=12){bg++;continue;}
+                if(delta<=40)continue;
+                count++;
+                minX=Math.min(minX,x);minY=Math.min(minY,y);
+                maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+              }
+            }
+            const proof={rect:[x0,y0,x1,y1],background_ratio:bg/Math.max(1,total),foreground_ratio:count/Math.max(1,total),
+              margins:[(minX-x0)/w,(minY-y0)/h,(x1-1-maxX)/w,(y1-1-maxY)/h],
+              height_ratio:(maxY-minY+1)/h};
+            if(proof.background_ratio<0.35||proof.foreground_ratio<0.008||proof.height_ratio<0.30||
+              proof.margins.some(v=>v<0.025))
+              throw Error('Actual rendered medical pixels clipped, blank or wrong viewport '+JSON.stringify(proof));
+            return proof;
+          }
           (async()=>{
             const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -3027,15 +3059,25 @@ jobs:
                 url.searchParams.set('unidad','medico');
                 url.searchParams.set('rev',manifest.source_commit);
                 await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
-                await page.waitForFunction(()=>window.__tarvokaMedicEntry?.role==='infantry_medic',null,{timeout:180000});
+                await page.waitForFunction(()=>window.__tarvokaMedicEntry?.role==='infantry_medic'&&window.__tarvokaMedicEntry?.framing?.viewport_width>0,null,{timeout:180000});
                 const medic=await page.evaluate(()=>window.__tarvokaMedicEntry);
                 const medicalLink=await page.locator('a[href="?unidad=medico"]').count();
-                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
+                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||medic.knee_caps!==2||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
                   throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({name,medic,errors,medicalLink}));
+                const framing=medic.framing||{};
+                const ratios=[framing.width_ratio,framing.height_ratio,framing.center_x_ratio,framing.center_y_ratio];
+                if(!ratios.every(Number.isFinite)||framing.focus!=='general'||framing.zoom!==1||
+                   framing.width_ratio>0.83||framing.height_ratio>0.79||
+                   Math.max(framing.width_ratio,framing.height_ratio)<0.74||
+                   Math.abs(framing.center_x_ratio)>0.02||Math.abs(framing.center_y_ratio)>0.02)
+                  throw Error('Medical full-body frame clipped, tiny or off-center '+JSON.stringify({name,framing}));
                 const png=await page.screenshot({path:path.join(out,'medic-'+name+'.png')});
                 const image=PNG.sync.read(png);
                 if(image.width!==width||image.height!==height)throw Error('Unexpected medical screenshot dimensions');
-                fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,source_commit:manifest.source_commit},null,2));
+                const canvas=await page.locator('#canvas').boundingBox();
+                const menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
+                const pixel_proof=verifyRenderedMedic(image,canvas,framing.holder_normalized,menu);
+                fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,pixel_proof,source_commit:manifest.source_commit},null,2));
                 if(errors.length)throw Error(errors.join('\n'));
                 console.log('PASS ACTUAL MEDIC WEBGL',name,medic.revision,medic.visible_meshes);
                 await page.close();
