@@ -1,0 +1,78 @@
+name: TARVOKA contact policy evidence audit
+on:
+  pull_request:
+    paths:
+      - 'tools/aggregate_ai_contact_policy.py'
+      - 'tools/test_aggregate_ai_contact_policy.py'
+      - '.github/workflows/ai-contact-policy-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: relay
+            run: 46584230159
+            commit: fe86bc2970ee5ee637be395e87a3a538fe26bbf9
+            workflow: TARVOKA contact tactical policy matrix
+            pattern: contact-policy-*
+          - mode: no_relay
+            run: 46584399852
+            commit: 4e3abe1466d40a13ea302e964204ad02bfa32e6b
+            workflow: TARVOKA contact combat and economy without relays
+            pattern: contact-no-relay-*
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Validate synthetic evidence contract
+        run: python3 tools/test_aggregate_ai_contact_policy.py
+      - name: Verify immutable source run
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ matrix.run }}
+          SOURCE_SHA: ${{ matrix.commit }}
+          SOURCE_NAME: ${{ matrix.workflow }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          r=json.loads(subprocess.check_output(["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['SOURCE_RUN']}"]))
+          assert r["head_sha"]==os.environ["SOURCE_SHA"] and r["name"]==os.environ["SOURCE_NAME"]
+          ready=r["status"]=="completed"
+          if ready:
+              assert r["conclusion"]=="success"
+          else:
+              print("Source pending; only contract tests have run. Rerun after completion.")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write("ready="+str(ready).lower()+"\n")
+          PY
+      - uses: actions/download-artifact@v4
+        if: steps.source.outputs.ready == 'true'
+        with:
+          pattern: ${{ matrix.pattern }}
+          path: /tmp/contact-evidence
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - name: Audit actual matched game artifacts
+        if: steps.source.outputs.ready == 'true'
+        env:
+          MODE: ${{ matrix.mode }}
+          SOURCE_SHA: ${{ matrix.commit }}
+        run: |
+          set -euo pipefail
+          python3 tools/aggregate_ai_contact_policy.py --mode "$MODE" --root /tmp/contact-evidence --commit "$SOURCE_SHA" --output /tmp/contact-report | tee /tmp/contact-evidence.log
+          grep -F "PASS contact evidence audit: 48 $MODE records" /tmp/contact-evidence.log
+          cat /tmp/contact-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.ready == 'true'
+        with:
+          name: contact-evidence-${{ matrix.mode }}
+          path: /tmp/contact-report
