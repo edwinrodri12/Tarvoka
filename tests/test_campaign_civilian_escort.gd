@@ -67,36 +67,39 @@ func _initialize() -> void:
     var overlapping: Array = army.duplicate(true)
     overlapping[0]["pos"] = groups[1]["pos"]
     assert(Civil.quote(groups,Civil.IDS[0],overlapping,"G1",0,EXIT,map,BLOCKED).is_empty())
-    # Two groups may each move this turn, but an escort cannot spend the
-    # same ordinary action twice. The other group remains a physical blocker.
-    var first: Dictionary = _escort(groups,army,Civil.IDS[0],"G1",Vector2i(3,4),map)
+    # A single escort adjacent to both groups still has only one action.
+    var shared: Array = Civil.start(Vector2i(3,3),Vector2i(1,3),EXIT,map)
+    assert(not Civil.quote(shared,Civil.IDS[1],army,"G1",0,EXIT,map,BLOCKED).is_empty())
+    var spent: Dictionary = _escort(shared,army,Civil.IDS[0],"G1",Vector2i(3,4),map)
+    assert(Civil.quote(spent["groups"],Civil.IDS[1],spent["units"],"G1",0,EXIT,map,BLOCKED).is_empty())
+    # Two groups may each move in one turn using different escorts.
+    var first: Dictionary = _escort(groups,army,Civil.IDS[0],"G1",Vector2i(2,4),map)
     groups = first["groups"]
     army = first["units"]
-    assert(Civil.quote(groups,Civil.IDS[1],army,"G1",0,EXIT,map,BLOCKED).is_empty())
-    assert(not Civil.quote(groups,Civil.IDS[1],army,"G2",0,EXIT,map,BLOCKED).has(Vector2i(3,4)))
-    var second: Dictionary = _escort(groups,army,Civil.IDS[1],"G2",Vector2i(2,4),map)
+    assert(not Civil.quote(groups,Civil.IDS[1],army,"G2",0,EXIT,map,BLOCKED).has(Vector2i(2,4)))
+    var second: Dictionary = _escort(groups,army,Civil.IDS[1],"G2",Vector2i(3,4),map)
     groups = second["groups"]
     army = second["units"]
     _verify(groups,army,map)
     groups = Civil.begin_turn(groups,EXIT,map)
     army = Turns.begin_turn(army,0)
-    # Escort group two into the shared exit first, then clear the corridor
-    # so group one can also arrive. Completed markers are not obstacles.
-    var arrived: Dictionary = _escort(groups,army,Civil.IDS[1],"G2",EXIT,map)
+    # Group one reaches the shared exit. Its completed marker no longer
+    # blocks group two, which follows through the vacated corridor.
+    var arrived: Dictionary = _escort(groups,army,Civil.IDS[0],"G1",EXIT,map)
     groups = arrived["groups"]
     army = arrived["units"]
     assert(Civil.evacuated_count(groups,EXIT,map) == 1 and Civil.active_cells(groups,EXIT,map) == [Vector2i(3,4)])
-    army = _move(army,groups,"G1",Vector2i(3,3),map)
-    first = _escort(groups,army,Civil.IDS[0],"G1",Vector2i(2,4),map)
-    groups = first["groups"]
-    army = first["units"]
+    army = _move(army,groups,"G2",Vector2i(3,5),map)
+    second = _escort(groups,army,Civil.IDS[1],"G2",Vector2i(2,4),map)
+    groups = second["groups"]
+    army = second["units"]
     _verify(groups,army,map)
     groups = Civil.begin_turn(groups,EXIT,map)
     army = Turns.begin_turn(army,0)
-    army = _move(army,groups,"G1",Vector2i(2,3),map)
-    first = _escort(groups,army,Civil.IDS[0],"G1",EXIT,map)
-    groups = first["groups"]
-    army = first["units"]
+    army = _move(army,groups,"G2",Vector2i(2,5),map)
+    second = _escort(groups,army,Civil.IDS[1],"G2",EXIT,map)
+    groups = second["groups"]
+    army = second["units"]
     assert(Civil.valid(groups,EXIT,map) and Civil.evacuated_count(groups,EXIT,map) == 2)
     assert(Civil.active_cells(groups,EXIT,map).is_empty() and Civil.begin_turn(groups,EXIT,map) == groups)
     assert(groups[0]["pos"] == EXIT and groups[1]["pos"] == EXIT)
