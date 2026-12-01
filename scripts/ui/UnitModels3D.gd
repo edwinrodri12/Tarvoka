@@ -3386,7 +3386,7 @@ static func _patrol_equipment_sculpt(root: Node3D) -> void:
 
 # A bounded radial deformation produces organic lobes instead of stacked
 # perfect spheres. It is an invertible map with corrected smooth normals.
-static func _patrol_cloud_sculpt(source: SphereMesh, phase: float) -> ArrayMesh:
+static func _patrol_cloud_sculpt(source: SphereMesh, phase: float,height_origin: float,height_scale: float) -> ArrayMesh:
     var arrays: Array=source.surface_get_arrays(0)
     var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
@@ -3399,11 +3399,15 @@ static func _patrol_cloud_sculpt(source: SphereMesh, phase: float) -> ArrayMesh:
         var n: Vector3=normals[i]
         var u: float=a.dot(p)+phase
         var v: float=b.dot(p)-phase*0.7
-        var f: float=1.0+0.09*sin(u)+0.06*cos(v)
-        var gradient: Vector3=a*(0.09*cos(u))-b*(0.06*sin(v))
+        # Positive radial Jacobian throughout the source sphere; preserve
+        # closed topology with a slightly stronger billowing silhouette.
+        var f: float=1.0+0.12*sin(u)+0.07*cos(v)
+        var gradient: Vector3=a*(0.12*cos(u))-b*(0.07*sin(v))
         vertices[i]=p*f
         normals[i]=(n/f-gradient*(p.dot(n)/(f*(f+gradient.dot(p))))).normalized()
-        var shade: float=lerpf(0.62,1.0,clampf(p.y+0.5,0.0,1.0))
+        # Continuous height pigment across ALL six lobes, rather than
+        # restarting the darkest color at every intersection.
+        var shade: float=lerpf(0.58,1.0,clampf((height_origin+vertices[i].y*height_scale-0.90)/0.82,0.0,1.0))
         colors[i]=Color(shade,shade,shade,1.0)
     arrays[Mesh.ARRAY_VERTEX]=vertices
     arrays[Mesh.ARRAY_NORMAL]=normals
@@ -3586,7 +3590,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
         _patrol_equipment_sculpt(root)
-    root.set_meta("patrol_art_revision","1.15")
+    root.set_meta("patrol_art_revision","1.16")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -3656,15 +3660,23 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
         if detail>=13:
             var source: SphereMesh=cloud.mesh as SphereMesh
             cloud.set_meta("patrol_cloud_source_faces",source.get_faces().size())
-            cloud.mesh=_patrol_cloud_sculpt(source,f*1.9+(0.7 if label=="HumoSuperior" else 0.0))
-            # Separate the lobes into an overlapping, rising zigzag.
-            # Keep the source vertex count and distinct per-lobe shading.
-            var offsets: Array[Vector3]=[Vector3(-0.22,-0.10,-0.10),Vector3(0.20,0.38,0.09),Vector3(-0.22,0.82,0.22)]
-            var proportions: Array[Vector3]=[Vector3(0.98,0.96,0.95),Vector3(1.10,1.12,1.02),Vector3(0.92,1.0,0.92)]
+            # V1.16: overlapping expanding lobes form a single leaning
+            # plume; avoid the disconnected snowman profile of V1.15.
+            var upper: bool=label=="HumoSuperior"
+            # Godot 4.3 produces an untyped Array for a ternary array
+            # literal. Construct each branch explicitly as PackedVector3Array.
+            var offsets: PackedVector3Array
+            if upper:
+                offsets=PackedVector3Array([Vector3(-0.20,-0.20,-0.02),Vector3(0.04,0.10,0.10),Vector3(0.27,0.36,0.21)])
+            else:
+                offsets=PackedVector3Array([Vector3(-0.13,-0.14,-0.07),Vector3(0.09,0.17,0.06),Vector3(0.24,0.45,0.16)])
+            var proportions: Array[Vector3]=[Vector3(0.92,1.20,1.08),Vector3(1.22,1.24,1.16),Vector3(1.24,1.08,1.20)]
             cloud.position=offsets[i]*extent
             cloud.scale=proportions[i]*extent
+            cloud.mesh=_patrol_cloud_sculpt(source,f*1.9+(0.7 if upper else 0.0),pos.y+cloud.position.y,cloud.scale.y)
             var ash: StandardMaterial3D=cloud.material_override as StandardMaterial3D
-            ash.albedo_color=Color("#414950").lerp(Color("#697178"),f/2.0)
+            ash.albedo_color=Color("#687078")
+            cloud.set_meta("patrol_plume_v116",true)
             cloud.set_meta("patrol_cloud_v114",true)
             cloud.set_meta("patrol_cloud_pigment_v115",true)
         cloud.set_meta("patrol_smoke_finish_v19",true)
