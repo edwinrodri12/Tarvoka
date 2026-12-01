@@ -758,6 +758,24 @@ func _show_defeated_patrols(wrecks: Array[Node3D]) -> void:
         if is_instance_valid(wreck) and (actions==null or not bool(actions.call("play_wreck",wreck))):
             wreck.free()
 
+func _resume_patrol_wrecks(carried: Array[Dictionary]) -> void:
+    if carried.is_empty():
+        return
+    var actions: Node=null
+    if is_instance_valid(_scene) and _live_board!=null:
+        actions=_scene.get_node_or_null("M01_AccionesBatalla")
+        if actions==null:
+            actions=PatrolActions.new()
+            actions.name="M01_AccionesBatalla"
+            _scene.add_child(actions)
+    for entry in carried:
+        var reference: Variant=entry.get("model")
+        if not is_instance_valid(reference):
+            continue
+        var wreck: Node3D=reference as Node3D
+        if wreck!=null and (actions==null or not bool(actions.call("resume_wreck",entry))):
+            wreck.free()
+
 # Extract only participant losses from the authoritative before/after
 # snapshots, intersected with models already visible before confirmation.
 func _confirmed_patrol_hits(order: Dictionary, before: Node3D, prior: Dictionary, after: Dictionary) -> Array[Dictionary]:
@@ -847,15 +865,21 @@ func _confirm_3d_order() -> void:
     var wrecks: Array[Dictionary]=[]
     var patrol_wrecks: Array[Node3D]=[]
     var patrol_hits: Array[Dictionary]=[]
+    var carried_patrol_wrecks: Array[Dictionary]=[]
     if committed:
         wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
         var after: Dictionary=_current_state()
         patrol_hits=_confirmed_patrol_hits(order,before_scene,_order_quote.get("state",{}),after)
         patrol_wrecks=_take_defeated_patrols(order,before_scene,after)
+        if is_instance_valid(before_scene):
+            var prior_patrol: PatrolActions=before_scene.get_node_or_null("M01_AccionesBatalla") as PatrolActions
+            if prior_patrol!=null:
+                carried_patrol_wrecks=prior_patrol.take_wrecks_for_refresh()
     _order_quote.clear()
     _refresh_from_board()
     _adopt_a07_public_wrecks(wrecks)
     _show_defeated_patrols(patrol_wrecks)
+    _resume_patrol_wrecks(carried_patrol_wrecks)
     if _live_board == null:
         return
     if committed:
