@@ -1,5 +1,10 @@
 extends SceneTree
 
+const Access = preload("res://scripts/core/CampaignAccess.gd")
+const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
+const FirstStore = preload("res://scripts/core/CampaignStore.gd")
+const ReconStore = preload("res://scripts/core/CampaignReconStore.gd")
+const RescueStore = preload("res://scripts/core/CampaignRescueStore.gd")
 const M = preload("res://scripts/core/CampaignEvacuationMission.gd")
 const Civil = preload("res://scripts/core/CampaignCivilianEscort.gd")
 const Store = preload("res://scripts/core/CampaignEvacuationStore.gd")
@@ -170,6 +175,44 @@ func _test() -> void:
     assert(FileAccess.get_file_as_string(C04_ARCHIVE) == before_archive)
     screen.queue_free()
     await process_frame
+    assert(Access.has_completed_c05(C05,C05_ARCHIVE))
+    assert(not Access.remember_c05(initial,C05_ARCHIVE))
+    assert(Access.remember_c05(completed,C05_ARCHIVE))
+    assert(Store.load(C05_ARCHIVE) == completed)
+    for path in [FirstStore.DEFAULT_PATH,ReconStore.DEFAULT_PATH,RescueStore.DEFAULT_PATH,ConvoyStore.DEFAULT_PATH,Store.DEFAULT_PATH,
+            Access.C01_ARCHIVE,Access.C02_ARCHIVE,Access.C03_ARCHIVE,Access.C04_ARCHIVE,Access.C05_ARCHIVE]:
+        assert(not FileAccess.file_exists(path) and not FileAccess.file_exists(path+".bak"),"Use a fresh isolated profile")
+    var menu := Menu.new()
+    root.add_child(menu)
+    await process_frame
+    var requests: Array = []
+    menu.play_chapter_requested.connect(func(id: int): requests.append(id))
+    menu._select_chapter(5)
+    assert(menu._play.disabled and menu._status.text.contains("COMPLETA CAPÍTULO 04"))
+    menu._launch_selected()
+    assert(requests.is_empty())
+    assert(Access.remember_c04(_complete_c04()))
+    menu._select_chapter(5)
+    assert(not menu._play.disabled and menu._rival_name.text.contains("EVACUACIÓN"))
+    menu._launch_selected()
+    assert(requests == [5] and not FileAccess.file_exists(Store.DEFAULT_PATH))
+    var progress: Dictionary = Access.progress_snapshot()
+    assert(progress["completed"] == [4] and progress["earned"] == ["G04"] and progress["earned_profiles"].is_empty())
+    assert(progress["status"][5] == "available" and progress["status"][6] == "planned")
+    assert(Access.remember_c05(completed))
+    assert(Store.save(initial))
+    progress = Access.progress_snapshot()
+    assert(progress["completed"] == [4,5] and progress["earned"] == ["G04"] and progress["earned_profiles"] == ["G02"])
+    menu._select_chapter(5)
+    assert(menu._status.text.contains("COMPLETADO") and menu._map._buttons[4].tooltip_text.contains("completado"))
+    menu._select_chapter(6)
+    menu._launch_selected()
+    assert(menu._play.disabled and requests == [5])
+    menu.queue_free()
+    await process_frame
+    for path in [Access.C04_ARCHIVE,Access.C05_ARCHIVE,Store.DEFAULT_PATH]:
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
     _cleanup()
+    print("PASS C05 selector: earned C04 gate, G02 profile separate from families, replay archive, C06 unavailable")
     print("PASS C05 native scene: earned C04 access, two captures, forest decision, separate escorts, announced pause, recovery and durable urban profile")
     quit(0)
