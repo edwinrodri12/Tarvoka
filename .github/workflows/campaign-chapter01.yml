@@ -42,6 +42,7 @@ jobs:
             echo 'Campaign rules regression'; exit 1
           fi
           grep -F 'Campaign C01 objective lifecycle, branching dialogue and checkpoint tests passed.' /tmp/campaign-c01.log
+          grep -F 'PASS C01 earned objective: complete flags without held markers or rival response rejected' /tmp/campaign-c01.log
           grep -F 'PASS C01 checkpoint awards: malformed flags, hold state, event and version rejected' /tmp/campaign-c01.log
       - name: Validate complete campaign introduction schedule
         shell: bash
