@@ -4,7 +4,8 @@
 // Self-test data is synthetic; it is never counted as engine matches.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-function audit(cert, groups) {
+const HISTORICAL_COMMIT = "63964b419cd24de54b6ccc5c8cd9986950263767";
+function audit(cert, groups, expectedCommit = HISTORICAL_COMMIT) {
   const require = (ok, message) => { if (!ok) throw new Error(message); };
   const sizes = {compact:"10x8", medium:"24x18", large:"40x30"};
   const climates = ["rain","snow","clear","rain"];
@@ -36,10 +37,11 @@ function audit(cert, groups) {
     bucket[r.initiative_outcome]++;
     if (r.winner !== -1) bucket[`faction${r.winner}`]++;
   };
+  require(typeof expectedCommit === "string" && /^[a-f0-9]{40}$/.test(expectedCommit),"invalid expected game commit");
   require(Array.isArray(groups) && groups.length === 3,"expected three game artifacts");
   const seenSizes = new Set();
   for (const g of groups) {
-    require(g.commit === "63964b419cd24de54b6ccc5c8cd9986950263767","wrong game commit");
+    require(g.commit === expectedCommit,"wrong game commit");
     require(Array.isArray(g.rows) && g.rows.length === 16,"expected 16 records per artifact");
     const fixture = g.rows[0].fixture;
     require(Object.prototype.hasOwnProperty.call(sizes,fixture) && !seenSizes.has(fixture),"invalid/duplicate artifact fixture");
@@ -89,6 +91,26 @@ function audit(cert, groups) {
   return {games:gameKeys.size,certificates:pins.size,overall,bySize,byTemplate,byFog,byFirst,sweeps,pairDetails};
 }
 
+// A one-off integration check: same maps, rules and policies, so even one
+// deterministic field changing is a regression. Timing is explicitly excluded.
+function compareDeterministic(cert, historical, current, expectedCommit) {
+  const baseline = audit(cert,historical);
+  const candidate = audit(cert,current,expectedCommit);
+  const stable = v => {
+    if (Array.isArray(v)) return v.map(stable);
+    if (v !== null && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])]));
+    return v;
+  };
+  const index = groups => new Map(groups.flatMap(g=>g.rows).map(r=>{
+    const {cpu_us,max_step_us,...deterministic}=r;
+    return [`${r.fixture}/${r.seed}/${r.fog}/${r.first}`,JSON.stringify(stable(deterministic))];
+  }));
+  const a=index(historical),b=index(current),different=[];
+  for (const [k,v] of a) if(b.get(k)!==v) different.push(k);
+  if(a.size!==48 || b.size!==48 || different.length) throw Error("Deterministic league regression: "+different.join(", "));
+  return {baselineCommit:HISTORICAL_COMMIT,candidateCommit:expectedCommit,exactGames:a.size,excludedFields:["cpu_us","max_step_us"],baseline,candidate};
+}
+
 function selfTest() {
   const hex = n => n.toString(16).padStart(64,"0");
   const sizes = {compact:"10x8",medium:"24x18",large:"40x30"};
@@ -115,7 +137,22 @@ function selfTest() {
     mutate(c,g);let rejected=false;try{audit(c,g)}catch{rejected=true}
     if(!rejected)throw Error("accepted malformed synthetic evidence");
   }
-  return {syntheticGames:48,negativeCases:cases.length,summary:summary.overall};
+  const sha="0123456789abcdef0123456789abcdef01234567";
+  const current=JSON.parse(JSON.stringify(groups)).reverse();
+  for(const g of current){g.commit=sha;g.rows.reverse();for(const r of g.rows){r.cpu_us=[50,60];r.max_step_us=[30,40];}}
+  if(compareDeterministic(cert,groups,current,sha).exactGames!==48) throw Error("timing/order independence failed");
+  const comparisonCases=[
+    g=>g[0].rows[0].final_sha256=hex(999999),
+    g=>g[0].rows[0].unexpected_field=true,
+    g=>g[0].commit=HISTORICAL_COMMIT,
+    g=>g[0].rows[0].opening_trace[0].hp[0]++
+  ];
+  for(const mutate of comparisonCases){
+    const g=JSON.parse(JSON.stringify(current));mutate(g);
+    let rejected=false;try{compareDeterministic(cert,groups,g,sha)}catch{rejected=true}
+    if(!rejected)throw Error("accepted changed deterministic evidence");
+  }
+  return {syntheticGames:48,negativeCases:cases.length,exactComparisonGames:48,comparisonNegativeCases:comparisonCases.length,summary:summary.overall};
 }
 
 function read(dir, file) {
@@ -124,4 +161,5 @@ function read(dir, file) {
 const args=process.argv.slice(2);
 if(args.length===1&&args[0]==="--self-test") console.log(JSON.stringify(selfTest(),null,2));
 else if(args.length===4) console.log(JSON.stringify(audit(read(args[0],"maps.jsonl"),args.slice(1).map(dir=>read(dir,"games.jsonl"))),null,2));
-else { console.error("Usage: node tools/audit_certified_map_league.mjs CERT_DIR COMPACT_DIR MEDIUM_DIR LARGE_DIR | --self-test"); process.exitCode=2; }
+else if(args.length===9&&args[0]==="--compare-current") console.log(JSON.stringify(compareDeterministic(read(args[2],"maps.jsonl"),args.slice(3,6).map(dir=>read(dir,"games.jsonl")),args.slice(6,9).map(dir=>read(dir,"games.jsonl")),args[1]),null,2));
+else { console.error("Usage: node tools/audit_certified_map_league.mjs CERT_DIR COMPACT_DIR MEDIUM_DIR LARGE_DIR | --self-test | --compare-current SHA CERT_DIR OLD_COMPACT OLD_MEDIUM OLD_LARGE NEW_COMPACT NEW_MEDIUM NEW_LARGE"); process.exitCode=2; }
