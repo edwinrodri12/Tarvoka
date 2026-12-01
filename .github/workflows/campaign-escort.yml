@@ -1,0 +1,37 @@
+name: TARVOKA campaign convoy escort primitive
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/CampaignEscort.gd'
+      - 'tests/test_campaign_escort.gd'
+      - '.github/workflows/campaign-escort.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  escort:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify convoy routes and action integrity
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/campaign-escort
+          git rev-parse HEAD > /tmp/campaign-escort/commit.txt
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_escort.gd 2>&1 | tee /tmp/campaign-escort/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/campaign-escort/results.log; then exit 1; fi
+          grep -F 'PASS campaign escort primitive: 8560 exact previews, 8-turn detour, action cost, physical obstacles and detached state' /tmp/campaign-escort/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campaign-escort-evidence
+          path: /tmp/campaign-escort
