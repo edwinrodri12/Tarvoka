@@ -23,6 +23,175 @@ func closed(mesh: Mesh) -> bool:
         if n != 2:
             return false
     return not counts.is_empty()
+# Independent segment/triangle query (not the production projection helper).
+func legacy_segment_x_at(faces: PackedVector3Array, side: int, y: float, z: float) -> float:
+    var farthest: float=-INF
+    var start:=Vector3(float(side)*2.0,y,z)
+    var end:=Vector3(0,y,z)
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.segment_intersects_triangle(start,end,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            var point: Vector3=hit
+            farthest=maxf(farthest,float(side)*point.x)
+    return farthest
+
+# Independent full 3D plane/half-space intersection, not the factory's
+# projected YZ barycentric formula. Bounds the signed gap to the final mesh.
+func hull_x_at(faces: PackedVector3Array, side: int, y: float, z: float) -> float:
+    var farthest: float=-INF
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        var normal: Vector3=(b-a).cross(c-a)
+        if absf(normal.x)<0.00000001:
+            continue
+        var hit:=Vector3(a.x-(normal.y*(y-a.y)+normal.z*(z-a.z))/normal.x,y,z)
+        var tolerance: float=normal.length_squared()*0.00001
+        if (b-a).cross(hit-a).dot(normal)<-tolerance:
+            continue
+        if (c-b).cross(hit-b).dot(normal)<-tolerance:
+            continue
+        if (a-c).cross(hit-c).dot(normal)<-tolerance:
+            continue
+        farthest=maxf(farthest,float(side)*hit.x)
+    return farthest
+
+# Verify the sculpted pieces against the original dimensions independently
+# of the construction function. All 16 solids stay in their original slots.
+func check_patrol_hard_surface(model: Node3D, lod: int) -> void:
+    var expected: Dictionary={
+        "MarcoTrasero":Vector3(0.24,0.29,0.032),
+        "PuertaTrasera":Vector3(0.19,0.23,0.022),
+        "ViseraFrontal":Vector3(0.46,0.045,0.16),
+        "RegistroPopaPatrulla":Vector3(0.36,0.04,0.37)}
+    for side in [-1,1]:
+        for i in range(2):
+            expected["MarcoPatrulla_%d_%d"%[side,i]]=Vector3(0.048,0.16,0.19)
+            expected["CristalPatrulla_%d_%d"%[side,i]]=Vector3(0.020,0.124,0.15)
+    for i in range(2):
+        expected["MarcoFrontalPatrulla_%d"%i]=Vector3(0.195,0.155,0.030)
+        expected["CristalFrontalPatrulla_%d"%i]=Vector3(0.16,0.12,0.020)
+    var found: int=0
+    var sculpted: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        var label: String=str(part.name)
+        var beveled: bool=bool(part.get_meta("patrol_bevel_v112",false))
+        if beveled:
+            sculpted+=1
+        if not expected.has(label):
+            check(not beveled,"No unrelated piece sculpted "+label)
+            continue
+        found+=1
+        check(part.get_aabb().size.is_equal_approx(expected[label]),"V1.12 preserves original extent "+label)
+        check(beveled==(lod>=13),"Bevel only in inspection LOD "+label)
+        if lod<13:
+            check(part.mesh is BoxMesh,"Tactical mesh remains original "+label)
+            continue
+        check(part.mesh is ArrayMesh and closed(part.mesh),"Closed beveled solid "+label)
+        var faces: PackedVector3Array=part.mesh.get_faces()
+        check(faces.size()==44*3,"Exact 44 triangles "+label)
+        for j in range(0,faces.size(),3):
+            var a: Vector3=faces[j]
+            var b: Vector3=faces[j+1]
+            var c: Vector3=faces[j+2]
+            var n: Vector3=(b-a).cross(c-a)
+            check(n.length_squared()>0.0 and n.dot(a+b+c)<0.0,"Nondegenerate outward CW face "+label)
+    check(found==16 and sculpted==(16 if lod>=13 else 0),"All 16 inspection pieces; no tactical resource increase")
+
+func check_patrol_relief(model: Node3D, lod: int) -> void:
+    var hull: MeshInstance3D=model.get_node("CascoNaval") as MeshInstance3D
+    var hull_faces: PackedVector3Array=hull.mesh.get_faces()
+    for path in ["RegistroPopaPatrulla","CabinaPatrulla/PuertaTrasera","EscalonPopa_-1","EscalonPopa_1"]:
+        var aft: MeshInstance3D=model.get_node(path) as MeshInstance3D
+        check(aft.get_meta("patrol_aft_finish_v111",false)==(lod>=13),"Aft finish inspection only")
+        if lod>=13:
+            var mat: StandardMaterial3D=aft.material_override as StandardMaterial3D
+            check(mat.albedo_texture!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Aft finish remains opaque")
+    for side in [-1,1]:
+        var plate: MeshInstance3D=model.get_node_or_null("PlacaServicio_%d"%side) as MeshInstance3D
+        check((plate!=null)==(lod>=13),"Plate detail tier")
+        if lod<13 or plate==null:
+            continue
+        check(plate.get_meta("patrol_conformal_plate_v111",false) and closed(plate.mesh) and plate.mesh.get_faces().size()==36,"Closed conformal plate at unchanged triangle count")
+        var outer_count: int=0
+        var inner_count: int=0
+        var ray_delta: float=0.0
+        var outer_min: float=INF
+        var outer_max: float=-INF
+        var inner_min: float=INF
+        var inner_max: float=-INF
+        var plate_faces: PackedVector3Array=plate.mesh.get_faces()
+        # A closed edge inventory alone cannot detect inside-out geometry.
+        # Godot uses clockwise front faces; verify all twelve triangles
+        # point out from a convex volume with back-face culling enabled.
+        var center: Vector3=plate.get_aabb().get_center()
+        var min_winding: float=INF
+        for i in range(0,plate_faces.size(),3):
+            var a: Vector3=plate_faces[i]
+            var b: Vector3=plate_faces[i+1]
+            var c: Vector3=plate_faces[i+2]
+            var cross: Vector3=(b-a).cross(c-a)
+            var outward: Vector3=(a+b+c)/3.0-center
+            var signed_distance: float=-cross.normalized().dot(outward)
+            min_winding=minf(min_winding,signed_distance)
+            check(cross.length_squared()>0.0000000001 and signed_distance>0.002,
+                "Plate clockwise exterior face side=%d triangle=%d signed=%.8f"%[side,i/3,signed_distance])
+        var plate_material: StandardMaterial3D=plate.material_override as StandardMaterial3D
+        check(plate_material!=null and plate_material.cull_mode==BaseMaterial3D.CULL_BACK,
+            "Plate preserves back-face culling; no double-sided disguise")
+        print("M01 relief winding side=",side," min_exterior_distance=",min_winding)
+        check(plate.has_meta("patrol_rest"),"Late-built plate is reversible in sinking")
+        for point in plate_faces:
+            var hull_x: float=hull_x_at(hull_faces,side,point.y,point.z)
+            var gap: float=float(side)*point.x-hull_x
+            var old_ray: float=legacy_segment_x_at(hull_faces,side,point.y,point.z)
+            if is_finite(old_ray) and is_finite(hull_x):
+                ray_delta=maxf(ray_delta,absf(old_ray-hull_x))
+            # 0.0005 world units, far smaller than the 0.004 insertion
+            # depth; independent CPU reconstruction found ~0.000343 maximum
+            # interpolation residual across the entire outer relief.
+            check(is_finite(hull_x) and (absf(gap-0.012)<=0.0005 or absf(gap+0.004)<=0.0005),
+                "Plate vertex contact side=%d point=%s hull=%.8f gap=%.8f legacy_ray=%.8f"%[side,str(point),hull_x,gap,old_ray])
+            if gap>0.0:
+                outer_count+=1
+                outer_min=minf(outer_min,gap)
+                outer_max=maxf(outer_max,gap)
+            else:
+                inner_count+=1
+                inner_min=minf(inner_min,gap)
+                inner_max=maxf(inner_max,gap)
+        check(outer_count>0 and inner_count>0,"Plate spans outer and inner skin")
+        # Test actual face interiors as well as corners. Mixed inner/outer
+        # triangles are the closed side walls, so do not require a fixed gap.
+        for i in range(0,plate_faces.size(),3):
+            var a: Vector3=plate_faces[i]
+            var b: Vector3=plate_faces[i+1]
+            var c: Vector3=plate_faces[i+2]
+            var ga: float=float(side)*a.x-hull_x_at(hull_faces,side,a.y,a.z)
+            var gb: float=float(side)*b.x-hull_x_at(hull_faces,side,b.y,b.z)
+            var gc: float=float(side)*c.x-hull_x_at(hull_faces,side,c.y,c.z)
+            if (ga>0 and gb>0 and gc>0) or (ga<0 and gb<0 and gc<0):
+                for sample in [(a+b+c)/3.0,(a+b)*0.5,(b+c)*0.5,(c+a)*0.5]:
+                    var gap: float=float(side)*sample.x-hull_x_at(hull_faces,side,sample.y,sample.z)
+                    check(is_finite(gap) and (absf(gap-0.012)<=0.0006 if ga>0 else absf(gap+0.004)<=0.0006),
+                        "Plate face contact side=%d point=%s gap=%.8f"%[side,str(sample),gap])
+        print("M01 relief side=",side," outer=[",outer_min,",",outer_max,"] inner=[",inner_min,",",inner_max,"] legacy_ray_delta=",ray_delta)
+        # The top-level rim segments must follow all three coordinates.
+        var sign: float=float(side)
+        var expected: Array[Vector3]=[Vector3(sign*0.13,0.602,-1.47),
+            Vector3(sign*0.27,0.582,-1.08),Vector3(sign*0.35,0.566,-0.76),
+            Vector3(sign*0.43,0.566,0),Vector3(sign*0.40,0.566,0.72),
+            Vector3(sign*0.32,0.566,1.20)]
+        for i in range(expected.size()-1):
+            var rim: MeshInstance3D=model.get_node("BordePatrulla_%d_%d"%[side,i]) as MeshInstance3D
+            var segment: Vector3=expected[i+1]-expected[i]
+            check(rim.basis.z.normalized().dot(segment.normalized())>0.99999,"Rim follows slope and yaw")
+            check(rim.position.is_equal_approx((expected[i]+expected[i+1])*0.5),"Rim center aligned")
+            var length: float=(rim.mesh as BoxMesh).size.z
+            check(is_equal_approx(length,segment.length()+0.014),"Rim joint overlap retained")
+
 func triangles_of(model: Node3D) -> int:
     var count: int = 0
     for piece in model.find_children("*","MeshInstance3D",true,false):
@@ -71,6 +240,7 @@ func _run() -> void:
     var workload_lod6: Array = []
     var shared_enamel: Texture2D
     var shared_surfaces: Dictionary={}
+    var shared_hardware: Texture2D
     for faction in range(-1,8):
         var low_meshes: int = 0
         var low_triangles: int = 0
@@ -79,7 +249,28 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.10","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.12","Correct revision")
+            check_patrol_hard_surface(model,lod)
+            for path in ["RegistroPopaPatrulla","CabinaPatrulla/PuertaTrasera"]:
+                var hardware: MeshInstance3D=model.get_node(path) as MeshInstance3D
+                var hardware_mat: StandardMaterial3D=hardware.material_override as StandardMaterial3D
+                check(hardware.get_meta("patrol_hardware_v112",false)==(lod>=13),"Hardware texture inspection only")
+                if lod>=13:
+                    check(hardware_mat.albedo_texture!=null and is_equal_approx(hardware_mat.metallic,0.36) and is_equal_approx(hardware_mat.roughness,0.55),"Distinct opaque metal hardware")
+                    if shared_hardware==null and hardware_mat.albedo_texture!=null:
+                        shared_hardware=hardware_mat.albedo_texture
+                        var panel_image: Image=shared_hardware.get_image()
+                        check(panel_image!=null and panel_image.get_size()==Vector2i(128,128) and panel_image.has_mipmaps(),"One shared mipmapped hardware panel")
+                        if panel_image!=null:
+                            var opaque: bool=true
+                            for y in range(128):
+                                for x in range(128):
+                                    opaque=opaque and panel_image.get_pixel(x,y).a>0.999
+                            check(opaque,"Hardware texture fully opaque")
+                    else:
+                        check(hardware_mat.albedo_texture==shared_hardware,"Hardware texture shared across panels and factions")
+                else:
+                    check(hardware_mat.albedo_texture==null,"Tactical hardware has no new texture")
             for path in ["CascoNaval","CubiertaPatrulla","CabinaPatrulla/CarcasaCabina","CabinaPatrulla/FaccionTechoCabina"]:
                 var part: MeshInstance3D = model.get_node_or_null(path) as MeshInstance3D
                 check(part != null and closed(part.mesh),"Closed "+path)
@@ -176,6 +367,7 @@ func _run() -> void:
                     check(surface_mat.albedo_texture==null,"Tactical surface unchanged")
             if lod>=13:
                 check(shared_surfaces.get("CascoNaval")!=shared_surfaces.get("CubiertaPatrulla"),"Independent hull/deck pigments")
+            check_patrol_relief(model,lod)
             check(model.has_node("BordePatrulla_1_0") == (lod >= 13),"Deck relief LOD")
             check(model.has_node("RefuerzoCasco_1_0") == (lod >= 13),"Hull trim LOD")
             var cabin_panel: MeshInstance3D = model.get_node_or_null("CabinaPatrulla/FaccionPanelCabina_1") as MeshInstance3D
@@ -280,7 +472,19 @@ func _run() -> void:
                 if stage == 4:
                     check(hull.position.y < -1.0,"Sinking")
                     check(not Art.pose_patrol(model,"move",0.25),"No resurrection")
+                    check(is_equal_approx(float(model.get_meta("patrol_sink_phase",-1.0)),0.7),"Partial sink progress stored")
+                    var sunk_pose: Transform3D=hull.transform
+                    Art.set_patrol_damage(model,4,0.7)
+                    check(hull.transform.is_equal_approx(sunk_pose),"Repeated sink phase never drifts")
+                    Art.set_patrol_damage(model,4,1.5)
+                    check(is_equal_approx(float(model.get_meta("patrol_sink_phase",-1.0)),1.0),"Sink progress clamps")
+                    check(hull.position.y < -2.0,"Complete sink remains below water")
+                    var complete: Transform3D=hull.transform
+                    Art.restore_model_pose("patrol",model)
+                    check(hull.transform.is_equal_approx(complete),"Restoring action does not resurrect wreck")
+                    check(not Art.animate_patrol_damage(model,0.4),"No effect motion on sunk wreck")
             Art.set_patrol_damage(model,0)
+            check(is_zero_approx(float(model.get_meta("patrol_sink_phase",-1.0))),"Repair clears sink progress")
             check(hull.transform.is_equal_approx(rest),"Restore")
             check(hatch.transform.is_equal_approx(hatch_rest),"Hatch restored")
             check(not Art.animate_patrol_damage(model,0.25),"No effect animation after repair")
@@ -412,6 +616,53 @@ func _run() -> void:
         check(surface_macro!=null and not surface_macro.is_empty(),"Surface macro")
         if surface_macro!=null and not surface_macro.is_empty():
             check(surface_macro.save_png(output+"/patrol_v110_"+surface_view+".png")==OK,"Saved surface macro")
+    # Full-length views complement the deliberately cropped V1.10 macros.
+    for full_view in ["port","starboard","deck","stern"]:
+        if full_view=="deck":
+            camera.size=3.4
+            camera.position=Vector3(0.1,4.2,-0.23)
+            camera.look_at(Vector3(0,0.42,-0.23),Vector3.BACK)
+        elif full_view=="stern":
+            camera.size=1.65
+            camera.position=Vector3(2.1,2.0,3.4)
+            camera.look_at(Vector3(0,0.48,0.87),Vector3.UP)
+        else:
+            camera.size=2.7
+            camera.position=Vector3(-4.2 if full_view=="port" else 4.2,1.3,-0.23)
+            camera.look_at(Vector3(0,0.65,-0.23),Vector3.UP)
+        await process_frame
+        await process_frame
+        await process_frame
+        var full_macro: Image=view.get_texture().get_image()
+        check(full_macro!=null and not full_macro.is_empty(),"Full surface view")
+        if full_macro!=null and not full_macro.is_empty():
+            check(full_macro.save_png(output+"/patrol_v111_"+full_view+".png")==OK,"Saved full surface view")
+    # Identical front/rear cameras for visual comparison of LOD13 hardware
+    # against the unchanged tactical LOD8. Keep the earlier 32 camera names.
+    var hardware_tactical: Node3D=Art.build("patrol",0,true,8)
+    check(hardware_tactical!=null,"Hardware macro tactical factory")
+    if hardware_tactical!=null:
+        view.add_child(hardware_tactical)
+        for hardware_view in ["front","aft"]:
+            camera.size=1.05 if hardware_view=="front" else 1.25
+            if hardware_view=="front":
+                camera.position=Vector3(1.4,1.45,-3.2)
+                camera.look_at(Vector3(0,0.93,-0.20),Vector3.UP)
+            else:
+                camera.position=Vector3(1.35,2.2,3.1)
+                camera.look_at(Vector3(0,0.72,0.58),Vector3.UP)
+            for hardware_lod in [13,8]:
+                model.visible=hardware_lod==13
+                hardware_tactical.visible=hardware_lod==8
+                await process_frame
+                await process_frame
+                await RenderingServer.frame_post_draw
+                var hardware_image: Image=view.get_texture().get_image()
+                check(hardware_image!=null and not hardware_image.is_empty(),"Real hardware macro")
+                if hardware_image!=null and not hardware_image.is_empty():
+                    check(hardware_image.save_png(output+"/patrol_v112_%s_lod%d.png"%[hardware_view,hardware_lod])==OK,"Saved hardware macro")
+        hardware_tactical.queue_free()
+        model.show()
     camera.size = 2.8
     camera.position = Vector3(4,3,-5)
     camera.look_at(Vector3(0,0.35,0),Vector3.UP)
@@ -480,6 +731,15 @@ func _run() -> void:
     for surface_view in ["port","starboard","deck"]:
         var surface_filename: String="patrol_v110_"+surface_view+".png"
         evidence[surface_filename]=FileAccess.get_sha256(output+"/"+surface_filename)
+    for full_view in ["port","starboard","deck","stern"]:
+        var full_filename: String="patrol_v111_"+full_view+".png"
+        evidence[full_filename]=FileAccess.get_sha256(output+"/"+full_filename)
+    for hardware_view in ["front","aft"]:
+        for hardware_lod in [13,8]:
+            var hardware_filename: String="patrol_v112_%s_lod%d.png"%[hardware_view,hardware_lod]
+            evidence[hardware_filename]=FileAccess.get_sha256(output+"/"+hardware_filename)
+        check(evidence["patrol_v112_%s_lod13.png"%hardware_view]!=evidence["patrol_v112_%s_lod8.png"%hardware_view],"Real inspection/tactical visual difference "+hardware_view)
+    check(evidence.size()==36,"Complete historical and new hardware captures")
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -490,5 +750,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.10: 27 variants, 28 PNGs")
+        print("PASS M01 PATROL V1.12: 27 variants, 36 PNGs")
         quit(0)

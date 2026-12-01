@@ -1,0 +1,302 @@
+extends SceneTree
+
+# End-to-end native 3D order confirmation for M01. The real engine
+# independently produces expected states; the renderer only plays them.
+const Board = preload("res://scripts/ui/TouchBoard.gd")
+const View = preload("res://scripts/ui/Battle3DMapView.gd")
+const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Actions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+var failures: int=0
+const LIVE_OUTPUT := "res://build/qa/patrol-live-v112"
+const LIVE_SIZE := Vector2i(900,650)
+var captures: Dictionary={}
+
+# Read back the ACTUAL live map viewport after confirmed orders, not a
+# separate model factory or Studio preview. Freeze only the test clock.
+func capture_live(view: Control, actions: Actions, board: Control, label: String, focus: Vector3) -> void:
+    var before: Dictionary=board.get("state").duplicate(true)
+    actions.set_process(false)
+    var viewport: SubViewport=view.get("preview") as SubViewport
+    var holder: SubViewportContainer=view.get("holder") as SubViewportContainer
+    var camera: Camera3D=view.get("camera") as Camera3D
+    var rest_stretch: bool=holder.stretch
+    var rest_shrink: int=holder.stretch_shrink
+    var rest_viewport_size: Vector2i=viewport.size
+    var rest_update_mode: int=viewport.render_target_update_mode
+    holder.stretch=false
+    # Let pending Control layout and the previous stretch allocation settle.
+    await process_frame
+    await process_frame
+    viewport.size=LIVE_SIZE
+    viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    var rest_transform: Transform3D=camera.transform
+    var rest_size: float=camera.size
+    camera.size=7.0
+    camera.position=focus+Vector3(4.0,5.8,4.0)
+    camera.look_at(focus,Vector3.UP)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image: Image=viewport.get_texture().get_image()
+    var filename: String=label+".png"
+    check(image!=null and not image.is_empty(),"Actual battle framebuffer "+label)
+    if image!=null and not image.is_empty():
+        check(image.get_size()==LIVE_SIZE,"Fixed live capture dimensions %s: got %s, expected %s" % [label,image.get_size(),LIVE_SIZE])
+        var output: String=ProjectSettings.globalize_path(LIVE_OUTPUT)
+        check(image.save_png(output+"/"+filename)==OK,"Save live capture "+label)
+        captures[filename]=FileAccess.get_sha256(output+"/"+filename)
+    camera.transform=rest_transform
+    camera.size=rest_size
+    viewport.render_target_update_mode=rest_update_mode
+    holder.stretch_shrink=rest_shrink
+    holder.stretch=rest_stretch
+    if rest_stretch:
+        view.call_deferred("_sync_viewport_size")
+    else:
+        viewport.size=rest_viewport_size
+    check(holder.stretch==rest_stretch and holder.stretch_shrink==rest_shrink,"Capture restores viewport policy "+label)
+    check(board.get("state")==before,"Capture does not mutate authoritative state "+label)
+
+func check(ok: bool,label: String) -> void:
+    if not ok:
+        failures+=1
+        push_error("M01 live battle: "+label)
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func finish() -> void:
+    if failures>0:
+        quit(1)
+    else:
+        print("PASS M01 LIVE BATTLE: confirmed move/attack, cancel, fog and exact state parity")
+        quit(0)
+
+func _run() -> void:
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LIVE_OUTPUT))==OK,"Create live evidence directory")
+    var terrain: Array=[]
+    for y in range(8):
+        var row: Array=[]
+        for x in range(10):
+            row.append("plain" if y==0 else "water")
+        terrain.append(row)
+    var origin:=Vector2i(1,2)
+    var landing:=Vector2i(2,2)
+    var target:=Vector2i(3,2)
+    var hidden:=Vector2i(9,7)
+    var units: Array=[
+        Roles.make_unit("M01-H",0,origin,"patrol"),
+        Roles.make_unit("M01-E",1,target,"patrol"),
+        Roles.make_unit("M01-hidden",1,hidden,"patrol")]
+    var baseline: Dictionary=Session.start(units,terrain,0,true)
+    var expected_move: Dictionary=Session.move(baseline,"M01-H",landing)
+    check(bool(expected_move.get("valid",false)),"Real naval move fixture")
+    if not bool(expected_move.get("valid",false)):
+        finish()
+        return
+    var expected_attack: Dictionary=Session.attack(expected_move["state"],"M01-H","M01-E")
+    check(bool(expected_attack.get("valid",false)),"Real naval attack fixture")
+    if not bool(expected_attack.get("valid",false)):
+        finish()
+        return
+
+    var board: Control=Board.new()
+    board.set("autosave_enabled",false)
+    board.set("ai_enabled",false)
+    root.add_child(board)
+    board.set("autosave_enabled",false)
+    board.set("ai_enabled",false)
+    board.set("require_order_confirmation",true)
+    board.set("state",baseline.duplicate(true))
+    board.set("selected_id","")
+    var view: Control=View.new()
+    root.add_child(view)
+    await process_frame
+    check(view.open_from_board(board),"Actual immersive battle view")
+    var scene: Node3D=view.get("_scene") as Node3D
+    var actions: Actions=scene.find_child("M01_AccionesBatalla",false,false) as Actions
+    var model: Node3D=scene.find_child("Unidad3D_M01-H",false,false) as Node3D
+    check(actions!=null and model!=null,"Real visible patrol/controller")
+    if actions==null or model==null:
+        finish()
+        return
+    var cells: Dictionary=scene.get_meta("public_cells")
+    check(Actions.can_interpolate(cells,origin,landing),"Adjacent known water may interpolate")
+    check(not Actions.can_interpolate(cells,origin,target),"Longer move has no authoritative route")
+    check(not Actions.can_interpolate(cells,Vector2i(1,1),Vector2i(1,0)),"Never interpolate onto land")
+    check(not Actions.can_interpolate(cells,Vector2i(8,7),hidden),"Never interpolate through fog")
+    check(not scene.has_node("Unidad3D_M01-hidden"),"Hidden enemy absent")
+    check(not actions.play("M01-hidden","attack",model.position),"No hidden model created")
+    check(not actions.play("M01-E","attack",model.position),"Cannot animate opposing unit as friendly")
+    var start_world: Vector3=model.position
+    check(view.tap_battle_cell(origin),"Select actual patrol")
+    check(view.tap_battle_cell(landing),"Preview order")
+    check(board.get("state")==baseline and not actions.active(),"Preview is not execution")
+    view.call("_cancel_3d_order")
+    check(board.get("state")==baseline and not actions.active(),"Cancel no side effects")
+    check(view.tap_battle_cell(landing) and view.tap_battle_cell(landing),"Confirm via two real map taps")
+    check(board.get("state")==expected_move["state"],"Authoritative move exactly matches Session")
+    scene=view.get("_scene") as Node3D
+    actions=scene.find_child("M01_AccionesBatalla",false,false) as Actions
+    model=scene.find_child("Unidad3D_M01-H",false,false) as Node3D
+    check(actions!=null and model!=null and actions.active(),"Committed order invokes actual controller")
+    if actions==null or model==null:
+        finish()
+        return
+    actions.set_process(false)
+    var destination: Vector3=Terrain.world_at(landing)+Vector3(0,Terrain.height_at(scene.get_meta("public_cells"),landing)-0.07,0)
+    check(model.position.is_equal_approx(start_world),"Waterline start (no elevation jump)")
+    actions.advance(Actions.MOVE_TIME*0.45)
+    check(model.position.distance_to(start_world)>0.1 and model.position.distance_to(destination)>0.1,"Interpolates visible one-cell movement")
+    var wake: Node3D=model.get_node("EstelaPatrulla/Espuma_0") as Node3D
+    check(wake.visible,"Real native sailing wake")
+    await capture_live(view,actions,board,"move",model.position)
+    actions.advance(Actions.MOVE_TIME)
+    check(not actions.active() and not wake.visible and model.position.is_equal_approx(destination),"Restores exact destination and clears wake")
+    check(board.get("state")==expected_move["state"],"Playback cannot mutate turn/fuel/state")
+    check(view.tap_battle_cell(target) and view.tap_battle_cell(target),"Confirm actual adjacent naval attack")
+    check(board.get("state")==expected_attack["state"],"Authoritative attack exactly matches Session")
+    scene=view.get("_scene") as Node3D
+    actions=scene.find_child("M01_AccionesBatalla",false,false) as Actions
+    model=scene.find_child("Unidad3D_M01-H",false,false) as Node3D
+    check(actions!=null and model!=null and actions.active(),"Committed attack invokes native model")
+    if actions!=null and model!=null:
+        actions.set_process(false)
+        actions.advance(Actions.ATTACK_TIME*0.10)
+        var flash: Node3D=model.get_node("ModuloVisualPatrulla/DestelloVisual") as Node3D
+        check(flash.visible,"Native action flash")
+        var defender: Node3D=scene.get_node_or_null("Unidad3D_M01-E") as Node3D
+        check(defender!=null and actions.hit_count()>0,"Confirmed damage schedules visible impact")
+        if defender!=null:
+            var defender_effect: Node3D=defender.get_node("DanoPatrulla/ImpactoVisualPatrulla") as Node3D
+            actions.advance_hits(0.20)
+            check(defender_effect.visible and flash.visible,"Defender impact does not override actor flash")
+            await capture_live(view,actions,board,"attack_impact",(model.position+defender.position)*0.5)
+            check(not actions.play_hit("M01-E"),"Duplicate hit rejected")
+            check(not actions.play_hit("M01-hidden"),"Hidden hit rejected")
+            var defender_damage: int=int(defender.get_meta("patrol_damage",-1))
+            actions.advance_hits(Actions.HIT_TIME)
+            check(not defender_effect.visible and int(defender.get_meta("patrol_damage",-2))==defender_damage,"Impact clears and preserves damage")
+            check(actions.play_hit("M01-E",0.16),"Repeat impact after previous cleanup")
+            actions.advance_hits(2.0)
+            check(defender_effect.visible,"Slow frame cannot skip entire impact")
+            await capture_live(view,actions,board,"slow_impact",defender.position)
+            actions.advance_hits(Actions.HIT_TIME)
+            check(not defender_effect.visible and not defender.has_meta(Actions.HIT_FLAG),"Slow-frame impact cleaned")
+        var damage: int=int(model.get_meta("patrol_damage",-1))
+        actions.advance(Actions.ATTACK_TIME)
+        check(not actions.active() and not flash.visible and int(model.get_meta("patrol_damage",-2))==damage,"Attack cleanup preserves damage")
+        if model.has_meta(Actions.HIT_FLAG):
+            actions.advance_hits(0.06)
+            check((model.get_node("DanoPatrulla/ImpactoVisualPatrulla") as Node3D).visible,"Counter-hit waits until firing ends")
+        actions.advance_hits(Actions.HIT_TIME)
+        check(actions.hit_count()==0 and not model.has_meta(Actions.HIT_FLAG),"All impact feedback cleaned")
+        check(board.get("state")==expected_attack["state"],"Playback cannot mutate authoritative combat")
+        check(actions.play("M01-H","move",destination-Vector3(0,0,2*Terrain.CELL),Vector2i(0,1),false),"Unrecorded route still gets cosmetic movement")
+        actions.set_process(false)
+        actions.advance(Actions.MOVE_TIME*0.5)
+        check(model.position.is_equal_approx(destination),"No invented long-route interpolation")
+        actions.stop()
+        check(board.get("state")==expected_attack["state"],"Stop does not mutate gameplay")
+    # Confirm a genuinely lethal order in the same native board. Reuse
+    # the exact previous visible mesh, then remove it after bounded D4.
+    view.call("close_view")
+    var doomed: Array=[
+        Roles.make_unit("M01-H",0,landing,"patrol"),
+        Roles.make_unit("M01-E",1,target,"patrol"),
+        Roles.make_unit("M01-hidden",1,hidden,"patrol")]
+    doomed[1]["hp"]=1
+    var lethal: Dictionary=Session.start(doomed,terrain,0,true)
+    var expected_lethal: Dictionary=Session.attack(lethal,"M01-H","M01-E")
+    var defeated_hp: int=-1
+    for unit in expected_lethal.get("state",{}).get("units",[]):
+        if str(unit.get("id",""))=="M01-E":
+            defeated_hp=int(unit.get("hp",-1))
+    check(bool(expected_lethal.get("valid",false)) and defeated_hp==0,"Lethal fixture")
+    board.set("state",lethal.duplicate(true))
+    board.set("selected_id","")
+    check(view.open_from_board(board),"Reopen lethal battle")
+    scene=view.get("_scene") as Node3D
+    var original_enemy: Node3D=scene.get_node_or_null("Unidad3D_M01-E") as Node3D
+    check(original_enemy!=null,"Previously visible defeated model")
+    var original_enemy_id: int=original_enemy.get_instance_id() if original_enemy!=null else 0
+    check(view.tap_battle_cell(landing) and view.tap_battle_cell(target),"Preview lethal attack")
+    check(board.get("state")==lethal and scene.get_node_or_null("EfectoHundimientoM01_M01-E")==null,"Preview creates no wreck")
+    check(view.tap_battle_cell(target),"Confirm lethal attack")
+    check(board.get("state")==expected_lethal.get("state",{}),"Lethal state exactly authoritative")
+    scene=view.get("_scene") as Node3D
+    actions=scene.get_node_or_null("M01_AccionesBatalla") as Actions
+    var wreck: Node3D=scene.get_node_or_null("EfectoHundimientoM01_M01-E") as Node3D
+    check(actions!=null and wreck!=null,"Actual defeated patrol sinks")
+    if actions!=null and wreck!=null:
+        actions.set_process(false)
+        check(wreck.get_instance_id()==original_enemy_id,"Same rendered model, no duplicate mesh")
+        check(actions.wreck_count()==1 and not scene.has_node("Unidad3D_M01-E") and not scene.has_node("Unidad3D_M01-hidden"),"No dead or hidden tactical unit")
+        check(not wreck.has_meta("cell") and not wreck.has_meta("faction") and bool(wreck.get_meta(Actions.WRECK_FLAG,false)),"Wreck is visual only")
+        check(not actions.play("M01-E","move",Vector3.ZERO),"Wreck cannot receive orders")
+        var hull: Node3D=wreck.get_node("CascoNaval") as Node3D
+        var above: float=hull.position.y
+        var wreck_focus: Vector3=wreck.position
+        await capture_live(view,actions,board,"sink_start",wreck_focus)
+        actions.advance_wrecks(Actions.SINK_TIME*0.5)
+        check(hull.position.y<above-0.5 and is_equal_approx(float(wreck.get_meta("patrol_sink_phase",-1.0)),0.5),"Native partial sinking")
+        check(board.get("state")==expected_lethal["state"],"Sinking cannot alter combat")
+        await capture_live(view,actions,board,"sink_mid",wreck_focus)
+        actions.advance_wrecks(Actions.SINK_TIME)
+        check(actions.wreck_count()==0 and not scene.has_node("EfectoHundimientoM01_M01-E"),"Wreck removed at end")
+        check(board.get("state")==expected_lethal["state"],"Cleanup preserves exact state")
+        await capture_live(view,actions,board,"sink_end",wreck_focus)
+        # An orphan from a non-visible cell must be rejected, not added.
+        var private_model: Node3D=preload("res://scripts/ui/UnitModels3D.gd").build("patrol",1,true,6)
+        private_model.name="Unidad3D_M01-test-hidden"
+        private_model.set_meta("cell",hidden)
+        check(not actions.play_wreck(private_model) and private_model.get_parent()==null,"Reject hidden-cell visual")
+        private_model.free()
+    # Counterattack defeat is also a confirmed public event. A nearby
+    # allied scout keeps the cell visible after the attacker is destroyed.
+    view.call("close_view")
+    var counter_units: Array=[
+        Roles.make_unit("M01-H",0,landing,"patrol"),
+        Roles.make_unit("M01-E",1,target,"patrol"),
+        Roles.make_unit("M01-ally",0,Vector2i(1,2),"patrol")]
+    counter_units[0]["hp"]=1
+    var counter_state: Dictionary=Session.start(counter_units,terrain,0,true)
+    var counter_result: Dictionary=Session.attack(counter_state,"M01-H","M01-E")
+    var attacker_hp: int=-1
+    for unit in counter_result.get("state",{}).get("units",[]):
+        if str(unit.get("id",""))=="M01-H":
+            attacker_hp=int(unit.get("hp",-1))
+    check(bool(counter_result.get("valid",false)) and attacker_hp==0,"Counterattack lethal fixture")
+    board.set("state",counter_state.duplicate(true))
+    board.set("selected_id","")
+    check(view.open_from_board(board),"Open counterattack fixture")
+    check(view.tap_battle_cell(landing) and view.tap_battle_cell(target) and view.tap_battle_cell(target),"Confirm counterattack defeat")
+    check(board.get("state")==counter_result.get("state",{}),"Counterattack state parity")
+    scene=view.get("_scene") as Node3D
+    var counter_wreck: Node3D=scene.get_node_or_null("EfectoHundimientoM01_M01-H") as Node3D
+    check(counter_wreck!=null and not scene.has_node("Unidad3D_M01-H"),"Defeated attacker becomes visual wreck only")
+    var counter_wreck_id: int=counter_wreck.get_instance_id() if counter_wreck!=null else 0
+    var counter_actions: Actions=scene.get_node_or_null("M01_AccionesBatalla") as Actions
+    if counter_wreck!=null and counter_actions!=null:
+        counter_actions.set_process(false)
+        counter_actions.advance_wrecks(Actions.SINK_TIME*0.35)
+        await capture_live(view,counter_actions,board,"counter_sink",counter_wreck.position)
+    view.call("close_view")
+    await process_frame
+    await process_frame
+    check(counter_wreck_id!=0 and not is_instance_id_valid(counter_wreck_id),"Closing view destroys active sinking effect")
+    view.queue_free()
+    board.queue_free()
+    await process_frame
+    var expected_names: Array=["move.png","attack_impact.png","slow_impact.png","sink_start.png","sink_mid.png","sink_end.png","counter_sink.png"]
+    check(captures.size()==expected_names.size(),"Seven actual battle captures")
+    for name in expected_names:
+        check(captures.has(name) and str(captures.get(name,"")).length()==64,"Evidence hash "+name)
+    var manifest: FileAccess=FileAccess.open(LIVE_OUTPUT+"/evidence.json",FileAccess.WRITE)
+    check(manifest!=null,"Open live evidence manifest")
+    if manifest!=null:
+        manifest.store_string(JSON.stringify(captures,"  "))
+        manifest.close()
+    finish()
