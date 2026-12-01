@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0,"medic_waist_bevel":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -703,6 +703,16 @@ func _medic_revision_evidence() -> Dictionary:
         if dorsal!=null and backpack!=null and dorsal.get_parent()==backpack.get_parent() and dorsal.is_visible_in_tree() and dorsal.mesh is ArrayMesh and dorsal.mesh.get_faces().size()==144 and int(dorsal.get_meta("tarvoka_v82_dorsal_samples",0))==25 and bool(dorsal.get_meta("tarvoka_medic_dorsal_badge_v82",false)):
             result["medic_dorsal_badge"]=1
             result["medic_art_revision"]="V82"
+    if result["medic_art_revision"]=="V82" and int(model_root.get_meta("tarvoka_medic_waist_bevel_v83",0))==2:
+        var waist_bevel: int=0
+        var waist_pouch: MeshInstance3D=model_root.find_child("V4_BotiquinCintura",true,false) as MeshInstance3D
+        for label in ["V66_MedicHipFlap","V66_MedicHipLatch"]:
+            var relief: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+            if waist_pouch!=null and relief!=null and relief.get_parent()==waist_pouch and relief.is_visible_in_tree() and relief.mesh is ArrayMesh and relief.mesh.get_faces().size()==288 and int(relief.get_meta("tarvoka_v66_samples",0))==34 and bool(relief.get_meta("tarvoka_v83_waist_bevel",false)):
+                waist_bevel+=1
+        result["medic_waist_bevel"]=waist_bevel
+        if waist_bevel==2:
+            result["medic_art_revision"]="V83"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:

@@ -1539,6 +1539,7 @@ func _run() -> void:
                             check(model.find_child("V65_MedicalPouchClosure",true,false)==null,"V65 does not add parts in other roles or mobile")
                         var v66_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDIC_WAIST_V66,0))==(2 if v66_expected else 0),"V66 only detailed medic hip pouch")
+                        check(int(model.get_meta(Specialist.MEDIC_WAIST_V83,0))==(2 if v66_expected else 0),"V83 exclusive detailed waist reliefs")
                         var v66_pouch: MeshInstance3D=model.find_child("V4_BotiquinCintura",true,false) as MeshInstance3D
                         for v66_label in ["V66_MedicHipFlap","V66_MedicHipLatch"]:
                             var v66_part: MeshInstance3D=model.find_child(v66_label,true,false) as MeshInstance3D
@@ -1555,10 +1556,29 @@ func _run() -> void:
                                 if not v66_cache.has(v66_key):
                                     v66_cache[v66_key]=Specialist.medic_waist_surface_v66(v66_pouch.mesh,v66_key.x,v66_key.y)
                                 var v66_delta: float=v66_point.x-float(v66_cache[v66_key])
-                                v66_fit=v66_fit and is_finite(v66_delta) and v66_delta>=-0.0061 and v66_delta<=0.0081
+                                v66_fit=v66_fit and is_finite(v66_delta) and v66_delta>=-0.0042 and v66_delta<=0.0102
                                 v66_inner=v66_inner or v66_delta< -0.001
                                 v66_outer=v66_outer or v66_delta>0.001
-                            check(v66_fit and v66_inner and v66_outer,"V66 actual side relief contact at every vertex")
+                            check(v66_fit and v66_inner and v66_outer,"V83 actual side relief contact at every vertex")
+                            check(bool(v66_part.get_meta("tarvoka_v83_waist_bevel",false)) and int(v66_part.get_meta("tarvoka_v66_samples",0))==34 and v66_part.mesh.get_faces().size()==288,"V83 original two closed 96-triangle reliefs, 34 surface samples")
+                            var v83_faces: PackedVector3Array=v66_part.mesh.get_faces()
+                            var v83_exposed: int=0
+                            var v83_clear: bool=true
+                            for v83_i in range(0,v83_faces.size(),3):
+                                var v83_a: Vector3=v83_faces[v83_i]
+                                var v83_b: Vector3=v83_faces[v83_i+1]
+                                var v83_c: Vector3=v83_faces[v83_i+2]
+                                var v83_outer: bool=true
+                                for v83_vertex in [v83_a,v83_b,v83_c]:
+                                    var v83_yz:=Vector2(v83_vertex.y,v83_vertex.z)
+                                    v83_outer=v83_outer and v83_vertex.x-float(v66_cache[v83_yz])>=0.001
+                                if not v83_outer:
+                                    continue
+                                v83_exposed+=1
+                                for v83_sample in [(v83_a+v83_b+v83_c)/3.0,(v83_a+v83_b)*0.5,(v83_b+v83_c)*0.5,(v83_c+v83_a)*0.5]:
+                                    var v83_surface: float=Specialist.medic_waist_surface_v66(v66_pouch.mesh,v83_sample.y,v83_sample.z)
+                                    v83_clear=v83_clear and is_finite(v83_surface) and v83_sample.x-v83_surface>0.001
+                            check(v83_exposed==48 and v83_clear,"V83 all exposed relief faces clear the actual pouch at centers and edge midpoints")
                             var v66_mat: StandardMaterial3D=v66_part.material_override as StandardMaterial3D
                             check(v66_mat!=null and v66_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v66_part.has_meta(Finish.STAGE_MATS),"V66 opaque material damage stages")
                         var v67_expected: bool=premium and role=="infantry_medic"
