@@ -1804,7 +1804,32 @@ func _run() -> void:
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V77,0))==(4 if v77_expected else 0),"V77 scope only medic LOD13")
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V78,0))==(4 if v77_expected else 0),"V78 exact LOD13 medic scope")
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V79,0))==(4 if v77_expected else 0),"V79 exact LOD13 medic scope")
+                        check(int(model.get_meta(Finish.MEDIC_SLEEVES_V80,0))==(2 if v77_expected else 0),"V80 exact LOD13 medic sleeve scope")
                         for v77_side in [-1,1]:
+                            var v80_sleeve: MeshInstance3D=model.find_child("V2_MangaCerrada_%d"%v77_side,true,false) as MeshInstance3D
+                            check((v80_sleeve!=null and bool(v80_sleeve.get_meta("tarvoka_v80_tucked_sleeve",false)))==v77_expected,"V80 no proximal sleeve deformation in other roles or LOD8")
+                            if v77_expected and v80_sleeve!=null and v80_sleeve.mesh!=null:
+                                var v80_shell: MeshInstance3D=model.find_child("Hombrera_%d"%v77_side,true,false) as MeshInstance3D
+                                check(v80_shell!=null and v80_shell.mesh!=null and v80_shell.get_parent()==v80_sleeve.get_parent() and closed_solid(v80_sleeve.mesh) and v80_sleeve.mesh.get_faces().size()==960,"V80 sealed original sleeve topology on original arm rig")
+                                if v80_shell!=null and v80_shell.mesh!=null:
+                                    var v80_faces: PackedVector3Array=v80_sleeve.mesh.get_faces()
+                                    var v80_xf: Transform3D=v80_shell.transform.affine_inverse()*v80_sleeve.transform
+                                    for v80_i in range(v80_faces.size()):
+                                        v80_faces[v80_i]=v80_xf*v80_faces[v80_i]
+                                    var v80_count: int=0
+                                    var v80_clear: bool=true
+                                    for v80_y in [-0.025,-0.01,0.005,0.025,0.05]:
+                                        for v80_x in [-0.105,-0.07,-0.035,0.0,0.035,0.07,0.105]:
+                                            var v80_xy:=Vector2(v80_x,v80_y)
+                                            var v80_front: float=sleeve_outer_v79(v80_faces,v80_xy,-1)
+                                            var v80_back: float=sleeve_outer_v79(v80_faces,v80_xy,1)
+                                            if not is_finite(v80_front) or not is_finite(v80_back):
+                                                continue
+                                            var v80_shell_front: float=Finish.boot_front_surface_v32(v80_shell.mesh,v80_x,v80_y)
+                                            var v80_shell_back: float=Finish.kit_rear_surface(v80_shell.mesh,v80_x,v80_y)
+                                            v80_count+=1
+                                            v80_clear=v80_clear and is_finite(v80_shell_front) and is_finite(v80_shell_back) and v80_front-v80_shell_front>0.003 and v80_shell_back-v80_back>0.003
+                                    check(v80_count>=25 and v80_clear,"V80 upper textile physically inside both sides of actual shoulder crown")
                             for v77_face in [-1,1]:
                                 var v77_plate: MeshInstance3D=model.find_child("V77_ArmorShoulder_%d_%d"%[v77_side,v77_face],true,false) as MeshInstance3D
                                 check((v77_plate!=null)==v77_expected,"V77 no shoulder layers on LOD8 or other roles")
