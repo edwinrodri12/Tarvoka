@@ -1283,7 +1283,7 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
         var part:=node as MeshInstance3D
         var label: String=str(part.name)
         if not (label=="FighterV1_Fuselaje" or label=="FighterBellyAccess" or
-                label.begins_with("FighterV3_Nacela") or label.begins_with("FighterNacelle") or label.begins_with("FighterV1_Deriva") or
+                label.begins_with("FighterV3_Nacela") or label.begins_with("FighterNacelle") or label.begins_with("FighterShoulder") or label.begins_with("FighterV1_Deriva") or
                 label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or
                 label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
                 label.begins_with("FighterV35_LowerAccess") or label=="FighterV3_FlapSkin" or
@@ -1369,6 +1369,37 @@ static func _fighter_nacelle_access(root: Node3D, side: int, sides: int) -> void
         _fighter_pbr(part,0.35 if layer==0 else 0.54,0.74 if layer==0 else 0.64)
         (part.material_override as StandardMaterial3D).metallic_specular=0.32
 
+# Two nested closed layers on the real upper-side fuselage facet.
+static func _fighter_shoulder_access(root: Node3D, side: int, sides: int) -> void:
+    var front:=Vector4(-0.68,0.43,0.75,0.29)
+    var rear:=Vector4(0.15,0.48,0.71,0.27)
+    var surface: Array=[]
+    for station in [front.lerp(rear,0.15),front.lerp(rear,0.82)]:
+        var a: float=TAU/float(sides)
+        var b: float=2.0*a
+        var pa:=Vector3(float(side)*cos(a)*station.y,station.z+sin(a)*station.w,station.x)
+        var pb:=Vector3(float(side)*cos(b)*station.y,station.z+sin(b)*station.w,station.x)
+        for t in [0.08,0.64]:
+            surface.append(pa.lerp(pb,float(t)))
+    var ordered: Array=[surface[0],surface[1],surface[3],surface[2]]
+    var normal: Vector3=(ordered[1]-ordered[0]).cross(ordered[3]-ordered[0]).normalized()
+    if normal.y<0.0:
+        normal=-normal
+    var center: Vector3=(ordered[0]+ordered[1]+ordered[2]+ordered[3])*0.25
+    for layer in range(2):
+        var points: Array=[]
+        var depths: Array=[-0.003,0.005] if layer==0 else [0.002,0.010]
+        var inset: float=0.96 if layer==0 else 0.68
+        for depth in depths:
+            for p in ordered:
+                var point: Vector3=p
+                points.append(center.lerp(point,inset)+normal*float(depth))
+        var part:=_fighter_solid(root,("FighterShoulderSeal%s" if layer==0 else "FighterShoulderCover%s")%side,
+            points,[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],
+            Color("#303d46") if layer==0 else Color("#65717a"))
+        _fighter_pbr(part,0.29 if layer==0 else 0.48,0.78 if layer==0 else 0.66)
+        (part.material_override as StandardMaterial3D).metallic_specular=0.30
+
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var hero: bool=art_level>=13
     var root := Node3D.new()
@@ -1411,6 +1442,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         var s: float = float(side)
         _fighter_control_surface(root,side,skin)
         _fighter_nose_enamel(root,side,sides,faction_paint_color(faction))
+        if art_level>=8:
+            _fighter_shoulder_access(root,side,sides)
         # Subtle darker material break along the swept leading edge.
         var trim:=_fighter_skin_panel(root,"FighterV35_WingEdge%s"%side,s,
             [Vector2(0.52,-0.49),Vector2(1.71,0.48),Vector2(1.65,0.55),Vector2(0.55,-0.37)],
@@ -1542,7 +1575,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
             "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1",
             "FighterV1_PanelServicio-1","FighterV1_PanelServicio1",
-            "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1"]:
+            "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1",
+            "FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1"]:
         var part:=root.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.material_override is StandardMaterial3D:
             part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
@@ -1729,7 +1763,8 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     for part_name in ["FighterV1_Fuselaje","FighterV1_Cabina","FighterBellyAccess",
             "FighterV3_Nacela-1","FighterV3_Nacela1","FighterV1_Deriva-1","FighterV1_Deriva1",
             "FighterV1_PanelServicio-1","FighterV1_PanelServicio1",
-            "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1"]:
+            "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1",
+            "FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1"]:
         var part:=rig.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
             var base_color: Color=part.get_meta("fighter_base_albedo")
