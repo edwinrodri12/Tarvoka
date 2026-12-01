@@ -32,7 +32,10 @@ func _run() -> void:
     assert(hud.turn_label.text == "TU TURNO")
     assert(not hud.end_turn_button.disabled)
 
-    for viewport in [Vector2(568,320),Vector2(640,360),Vector2(780,360),Vector2(915,412),Vector2(1280,720),Vector2(1600,900)]:
+    # Include short landscape windows and return from desktop to the minimum size.
+    for viewport in [Vector2(568,320),Vector2(640,360),Vector2(780,360),
+            Vector2(882,411),Vector2(915,412),Vector2(640,300),Vector2(560,280),
+            Vector2(1280,720),Vector2(1600,900),Vector2(560,280)]:
         host.size = viewport
         hud.size = viewport
         board.state = enemy["state"]
@@ -62,6 +65,10 @@ func _run() -> void:
         assert(not hud.end_turn_button.get_rect().intersects(hud.supply_button.get_rect()))
         assert(not hud.radar_panel.get_rect().intersects(hud.order_panel.get_rect()))
         assert(not hud.camera_buttons.get_rect().intersects(hud.unit_panel.get_rect()))
+        if viewport.y < 530.0:
+            assert(hud.unit_panel.position.y - hud.camera_buttons.get_rect().end.y >= 8.0)
+            assert(hud.radar_panel.size.y >= 54.0)
+            assert(not hud.radar_panel.get_rect().intersects(hud.camera_buttons.get_rect()))
         assert(board.state == enemy["state"])
         print("PASS HUD viewport %dx%d: turn text, 44px controls and non-overlapping panels" % [viewport.x,viewport.y])
     board.state = human
