@@ -3432,6 +3432,14 @@ jobs:
                     }
                   }
                 }
+                if(major>3||(major===3&&minor>=20)){
+                  const body=info.bodywork||{};
+                  for(const [label,minArea,color] of [["FighterAftSpineSeal",0.06,"303940"],["FighterAftSpineLid",0.04,"859097"]]){
+                    const p=body[label];
+                    if(!p||p.triangles!==20||!(p.area>minArea)||p.color!==color)
+                      throw Error("Missing actual fitted aft mechanical layers: "+JSON.stringify(info));
+                  }
+                }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||

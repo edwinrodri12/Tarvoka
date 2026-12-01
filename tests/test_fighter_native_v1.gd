@@ -331,6 +331,21 @@ func _run() -> void:
             check(model.get_meta("fighter_dorsal_identity_revision","")=="3.17","V3.17 body livery selected")
             check(model.get_meta("fighter_wing_service_revision","")=="3.18","V3.18 fitted wing service selected")
             check(model.get_meta("fighter_radome_fin_revision","")=="3.19","V3.19 radome and fin edges selected")
+            check(model.get_meta("fighter_aft_spine_revision","")=="3.20","V3.20 aft service spine selected")
+            for spec in [["FighterAftSpineSeal",1.572,1.845,1.027,0.985],["FighterAftSpineLid",1.607,1.803,1.065,1.019]]:
+                var aft:=rig.get_node_or_null(str(spec[0])) as MeshInstance3D
+                check((aft!=null)==(lod>=8),"aft service spine follows detailed LOD")
+                if aft!=null:
+                    check(aft.mesh is ArrayMesh and aft.mesh.get_faces().size()==(20 if lod==13 else 12)*3,
+                        "closed aft service skin")
+                    for vertex in aft.mesh.get_faces():
+                        var t: float=(vertex.z-1.53)/0.35
+                        var rx: float=lerpf(0.35,0.27,t)
+                        var ry: float=lerpf(0.19,0.15,t)
+                        var radial: float=Vector2(vertex.x/rx,(vertex.y-0.67)/ry).length()
+                        check(vertex.z>=float(spec[1])-0.0001 and vertex.z<=float(spec[2])+0.0001 and
+                            absf(vertex.x)<0.14 and vertex.y>0.80 and radial>=float(spec[4])-0.0001 and radial<=float(spec[3])+0.0001,
+                            "aft skin stays on actual hull rings inside twin fins")
             var radome:=rig.get_node_or_null("FighterRadome") as MeshInstance3D
             check(radome!=null and radome.mesh is ArrayMesh,"closed forward ceramic radome")
             if radome!=null:
@@ -701,6 +716,17 @@ func _run() -> void:
                                 var bare_nose: Image=await _render(vp,"a07-top-no-radome")
                                 radome.show()
                                 check(_changed_pixels(inspection,bare_nose)>20,"matte radome visible in real render")
+                            var aft_parts: Array[MeshInstance3D]=[]
+                            for label in ["FighterAftSpineSeal","FighterAftSpineLid"]:
+                                var aft:=rig.get_node_or_null(label) as MeshInstance3D
+                                if aft!=null:
+                                    aft_parts.append(aft)
+                                    aft.hide()
+                            var bare_aft: Image=await _render(vp,"a07-top-no-aft-spine")
+                            for aft in aft_parts:
+                                aft.show()
+                            check(aft_parts.size()==2 and _changed_pixels(inspection,bare_aft)>20,
+                                "actual aft spine mechanical layers visible")
                             var crown_parts: Array[MeshInstance3D]=[]
                             for label in ["FaccionFighterProa","FaccionFighterLomo"]:
                                 var crown:=rig.get_node_or_null(label) as MeshInstance3D
@@ -976,7 +1002,10 @@ func _run() -> void:
                             check(cover_mat.albedo_color.is_equal_approx(base.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
                                 "dorsal service finish follows reversible damage")
                 if lod>=8:
-                    for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1"]:
+                    for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1",
+                            "FighterAftSpineSeal","FighterAftSpineLid","FighterV35_WingAccess-1","FighterV35_WingAccess1",
+                            "FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1",
+                            "FighterWingSeam-1","FighterWingSeam1"]:
                         var panel:=rig.get_node_or_null(label) as MeshInstance3D
                         if panel!=null:
                             var panel_base: Color=panel.get_meta("fighter_base_albedo",Color.BLACK)
@@ -1031,7 +1060,10 @@ func _run() -> void:
             if radome!=null:
                 check((radome.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Color("#35434b")),"repair restores original radome")
             if lod>=8:
-                for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1"]:
+                for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1",
+                            "FighterAftSpineSeal","FighterAftSpineLid","FighterV35_WingAccess-1","FighterV35_WingAccess1",
+                            "FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1",
+                            "FighterWingSeam-1","FighterWingSeam1"]:
                     var panel:=rig.get_node_or_null(label) as MeshInstance3D
                     if panel!=null:
                         check((panel.material_override as StandardMaterial3D).albedo_color.is_equal_approx(panel.get_meta("fighter_base_albedo",Color.BLACK)),
@@ -1067,7 +1099,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==74,"24 faction renders, 17 inspection views, 23 surface controls, 7 damage views and 3 actions")
+        check(captures==75,"24 faction renders, 17 inspection views, 24 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
