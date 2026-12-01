@@ -101,7 +101,7 @@ class MedicEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale receipt'):
             self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
 
-    def test_v83_v84_require_cumulative_closures(self):
+    def test_v83_v84_v85_require_cumulative_closures(self):
         def receipt_for(files, revision, field=None, count=None, target=None):
             for view in audit.VIEWS:
                 name = f'medic-{view}.json'
@@ -109,8 +109,10 @@ class MedicEvidenceTest(unittest.TestCase):
                 medic = receipt['medic']
                 medic.update(revision=revision, tucked_sleeves=2, continuous_seams=2,
                              dorsal_badge=1, pack_closure=1)
-                if revision == 'V84':
+                if revision in ('V84', 'V85'):
                     medic['waist_bevel'] = 2
+                if revision == 'V85':
+                    medic['strap_identifiers'] = 2
                 if field and view == target:
                     if count is None:
                         medic.pop(field, None)
@@ -118,7 +120,7 @@ class MedicEvidenceTest(unittest.TestCase):
                         medic[field] = count
                 files[name] = json.dumps(receipt)
 
-        for revision in ('V83', 'V84'):
+        for revision in ('V83', 'V84', 'V85'):
             self.manifest['medic_preview_revision'] = revision
             def valid(files):
                 receipt_for(files, revision)
@@ -127,8 +129,11 @@ class MedicEvidenceTest(unittest.TestCase):
                                   manifest=pre['manifest'])
             self.assertEqual(pre['views'], post['views'])
             fields = [('pack_closure', 1)]
-            if revision == 'V84':
+            if revision in ('V84', 'V85'):
                 fields.append(('waist_bevel', 2))
+            if revision == 'V85':
+                fields.append(('strap_identifiers', 2))
+                fields.extend([('dorsal_badge', 1), ('continuous_seams', 2), ('tucked_sleeves', 2)])
             for field, expected in fields:
                 for view in audit.VIEWS:
                     for count in (None, 0, expected+1, True, str(expected), float(expected)):
