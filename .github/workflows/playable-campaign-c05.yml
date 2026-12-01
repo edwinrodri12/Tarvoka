@@ -45,6 +45,7 @@ jobs:
           git rev-parse HEAD > /tmp/c05-playable/commit.txt
           XDG_DATA_HOME=/tmp/c05-isolated-profile timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_playable_campaign_c05.gd 2>&1 | tee /tmp/c05-playable/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c05-playable/results.log; then exit 1; fi
+          grep -F 'PASS C05 selector: earned C04 gate, G02 profile separate from families, replay archive, C06 unavailable' /tmp/c05-playable/results.log
           grep -F 'PASS C05 native scene: earned C04 access, two captures, forest decision, separate escorts, announced pause, recovery and durable urban profile' /tmp/c05-playable/results.log
       - uses: actions/upload-artifact@v4
         if: always()
