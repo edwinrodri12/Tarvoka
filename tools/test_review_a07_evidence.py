@@ -1,0 +1,94 @@
+"""Small regression tests for the offline audit; no real art or Godot required."""
+import io
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from review_a07_evidence import LOG_MARKERS, REVISIONS, audit, frames, read_archive
+
+
+def make_png(size, color):
+    image = Image.new('RGB', size, (20, 40, 50))
+    ImageDraw.Draw(image).rectangle((100, 100, 180, 180), fill=color)
+    buf = io.BytesIO()
+    image.save(buf, format='PNG')
+    return buf.getvalue()
+
+
+class EvidenceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.entries = {}
+        for i, name in enumerate(sorted(frames(20))):
+            size = ((1152, 648) if name.startswith('a07-battle-') else (1280, 720) if name == 'a07-shared-studio.png' else (844, 390) if name == 'a07-studio-adaptive-mobile.png' else (960, 680))
+            cls.entries[name] = make_png(size, ((i % 5) * 48, ((i // 5) % 5) * 48, (i // 25) * 64))
+        cls.entries.update({name: (marker + '\n').encode() for name, marker in LOG_MARKERS.items()})
+        cls.entries['import.log'] = b'Godot import complete\n'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.archive = Path(self.tmp.name) / 'evidence.zip'
+
+    def write(self, entries):
+        with zipfile.ZipFile(self.archive, 'w') as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+
+    def test_inventory(self):
+        self.assertEqual({v: len(frames(v)) for v in REVISIONS}, REVISIONS)
+
+    def test_valid_archive(self):
+        self.write(self.entries)
+        result = audit(self.archive, 20)
+        self.assertTrue(result['image_audit_pass'])
+        self.assertTrue(result['native_logs_report_pass'])
+        self.assertEqual(result['images'], 81)
+        self.assertEqual(len(result['controls']), 26)
+
+    def test_failed_native_log_is_not_pass(self):
+        entries = self.entries.copy()
+        entries['fighter-render.log'] += b'ERROR: fit regression\n'
+        self.write(entries)
+        result = audit(self.archive, 20)
+        self.assertTrue(result['image_audit_pass'])
+        self.assertFalse(result['native_logs_report_pass'])
+
+    def test_missing_or_duplicate(self):
+        for mutation in ('missing', 'duplicate'):
+            with self.subTest(mutation=mutation):
+                entries = self.entries.copy()
+                name = 'a07-top-no-aft-spine.png'
+                if mutation == 'missing':
+                    del entries[name]
+                else:
+                    entries['extra/' + name] = entries[name]
+                self.write(entries)
+                with self.assertRaises(ValueError):
+                    read_archive(self.archive, 20)
+
+    def test_bad_hash(self):
+        self.write(self.entries)
+        with self.assertRaisesRegex(ValueError, 'SHA256'):
+            read_archive(self.archive, 20, '0' * 64)
+
+    def test_identical_control(self):
+        entries = self.entries.copy()
+        entries['a07-top-no-aft-spine.png'] = entries['a07-view-top.png']
+        self.write(entries)
+        with self.assertRaisesRegex(ValueError, 'no visible change'):
+            audit(self.archive, 20)
+
+    def test_corrupt_png(self):
+        entries = self.entries.copy()
+        entries['a07-top-no-aft-spine.png'] = b'broken'
+        self.write(entries)
+        with self.assertRaises(OSError):
+            read_archive(self.archive, 20)
+
+
+if __name__ == '__main__':
+    unittest.main()
