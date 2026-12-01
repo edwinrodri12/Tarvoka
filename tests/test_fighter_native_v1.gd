@@ -518,6 +518,15 @@ func _run() -> void:
                             var u: float=clampf((point-a).dot(b-a)/(b-a).length_squared(),0.0,1.0)
                             check(t>0.12 and t<0.85 and point.distance_to(a.lerp(b,u))<0.013 and vertex.y>0.81,
                                 "shoulder layer follows fuselage above wing")
+                            var glass_stations: Array=[Vector4(-0.62,0.23,1.00,0.19),Vector4(-0.22,0.18,0.94,0.10),Vector4(-0.04,0.07,0.91,0.035)]
+                            for k in range(glass_stations.size()-1):
+                                var ga: Vector4=glass_stations[k]
+                                var gb: Vector4=glass_stations[k+1]
+                                if vertex.z<ga.x or vertex.z>gb.x:
+                                    continue
+                                var glass_section: Vector4=ga.lerp(gb,(vertex.z-ga.x)/(gb.x-ga.x))
+                                var glass_radius: float=pow(vertex.x/glass_section.y,2)+pow((vertex.y-glass_section.z)/glass_section.w,2)
+                                check(glass_radius>1.08,"shoulder panel clears conservative canopy envelope")
                     var s_mat:=shoulder_seal.material_override as StandardMaterial3D
                     var c_mat:=shoulder_cover.material_override as StandardMaterial3D
                     check(s_mat.albedo_color.is_equal_approx(Color("#303d46")) and c_mat.albedo_color.is_equal_approx(Color("#65717a")) and

@@ -3306,7 +3306,7 @@ jobs:
                       throw Error('Missing actual structural paint hierarchy: '+JSON.stringify(info));
                   }
                   if(major>3||minor>=16){
-                    const secondary=info.secondary_livery||{}, access=info.engine_access||{};
+                    const secondary=info.secondary_livery||{}, access=info.engine_access||{}, shoulder=info.shoulder_access||{};
                     const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<0.0001;
                     for(const side of [-1,1]){
                       for(const [prefix,count] of [['FaccionFighterDerivaInterior',8],['FaccionFighterEspina',12]]){
@@ -3318,6 +3318,11 @@ jobs:
                         const p=access[prefix+side];
                         if(!p||p.triangles!==12||p.color!==color||!p.textured||!near(p.metallic,metallic)||!near(p.roughness,roughness))
                           throw Error('Missing actual engine access detail: '+JSON.stringify(info));
+                      }
+                      for(const [prefix,color,metallic,roughness] of [['FighterShoulderSeal','303d46',0.29,0.78],['FighterShoulderCover','65717a',0.48,0.66]]){
+                        const p=shoulder[prefix+side];
+                        if(!p||p.triangles!==12||p.color!==color||!p.textured||!near(p.metallic,metallic)||!near(p.roughness,roughness))
+                          throw Error('Missing actual cockpit side access detail: '+JSON.stringify(info));
                       }
                     }
                   }

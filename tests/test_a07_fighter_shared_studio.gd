@@ -91,7 +91,12 @@ func _run() -> void:
         check(float(area)>0.085,"runtime proof of enlarged enamel geometry")
     var initial_secondary: Dictionary=evidence.get("secondary_livery",{})
     var initial_access: Dictionary=evidence.get("engine_access",{})
-    check(initial_secondary.size()==4 and initial_access.size()==4,"all eight new physical surface details in hero preview")
+    var initial_shoulder: Dictionary=evidence.get("shoulder_access",{})
+    check(initial_secondary.size()==4 and initial_access.size()==4 and initial_shoulder.size()==4,"all twelve new physical surface details in hero preview")
+    for label in initial_shoulder:
+        var part: Dictionary=initial_shoulder[label]
+        var seal: bool=str(label).begins_with("FighterShoulderSeal")
+        check(int(part.get("triangles",0))==12 and bool(part.get("textured",false)) and part.get("color","")==("303d46" if seal else "65717a"),"actual cockpit side access layers")
     for label in initial_secondary:
         var part: Dictionary=initial_secondary[label]
         check(int(part.get("triangles",0))==(8 if str(label).begins_with("FaccionFighterDerivaInterior") else 12) and
@@ -239,7 +244,7 @@ func _run() -> void:
         check(int(fleet_proof.get("lod",0))==6 and int(fleet_proof.get("stage",-1))==3 and
             fleet_enamel.size()==2 and int(fleet_proof.get("ventral_panels",-1))==0,
             "runtime receipt reports actual fleet LOD and damage")
-        check(fleet_proof.get("secondary_livery",{}).is_empty() and fleet_proof.get("engine_access",{}).is_empty(),
+        check(fleet_proof.get("secondary_livery",{}).is_empty() and fleet_proof.get("engine_access",{}).is_empty() and fleet_proof.get("shoulder_access",{}).is_empty(),
             "fleet preview omits all detailed secondary and engine layers")
         check(studio.get("_fighter_review_focus")=="bottom" and fill.visible and
             camera.global_position.y<model.global_position.y,"quality rebuild keeps underside camera")

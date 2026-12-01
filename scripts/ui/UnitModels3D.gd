@@ -1379,7 +1379,8 @@ static func _fighter_shoulder_access(root: Node3D, side: int, sides: int) -> voi
         var b: float=2.0*a
         var pa:=Vector3(float(side)*cos(a)*station.y,station.z+sin(a)*station.w,station.x)
         var pb:=Vector3(float(side)*cos(b)*station.y,station.z+sin(b)*station.w,station.x)
-        for t in [0.08,0.64]:
+        # Coarser ring facets need a narrower inboard margin at the canopy.
+        for t in [0.08,0.56 if sides<16 else 0.64]:
             surface.append(pa.lerp(pb,float(t)))
     var ordered: Array=[surface[0],surface[1],surface[3],surface[2]]
     var normal: Vector3=(ordered[1]-ordered[0]).cross(ordered[3]-ordered[0]).normalized()

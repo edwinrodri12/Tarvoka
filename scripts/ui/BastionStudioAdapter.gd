@@ -409,8 +409,9 @@ func _fighter_entry_evidence() -> Dictionary:
     var structural_colors: Dictionary={}
     var secondary_livery: Dictionary={}
     var engine_access: Dictionary={}
+    var shoulder_access: Dictionary={}
     # Inspect the actual visible meshes and active material properties, not revision labels.
-    for label in ["FaccionFighterDerivaInterior-1","FaccionFighterDerivaInterior1","FaccionFighterEspina-1","FaccionFighterEspina1","FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1"]:
+    for label in ["FaccionFighterDerivaInterior-1","FaccionFighterDerivaInterior1","FaccionFighterEspina-1","FaccionFighterEspina1","FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1"]:
         var detail:=model_root.find_child(label,true,false) as MeshInstance3D
         if detail==null or not detail.is_visible_in_tree() or not detail.mesh is ArrayMesh:
             continue
@@ -422,6 +423,8 @@ func _fighter_entry_evidence() -> Dictionary:
             "textured":finish.albedo_texture!=null}
         if str(label).begins_with("Faccion"):
             secondary_livery[label]=entry
+        elif str(label).begins_with("FighterShoulder"):
+            shoulder_access[label]=entry
         else:
             engine_access[label]=entry
     for label in ["FighterV1_Ala-1","FighterV1_Ala1","FaccionFighterMorro-1","FaccionFighterMorro1","FaccionFighterDeriva-1","FaccionFighterDeriva1"]:
@@ -453,7 +456,7 @@ func _fighter_entry_evidence() -> Dictionary:
         "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "wing_enamel_areas":enamel_areas,"wing_enamel_colors":enamel_colors,"faction":_faction,
         "structural_livery_colors":structural_colors,
-        "secondary_livery":secondary_livery,"engine_access":engine_access,
+        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
