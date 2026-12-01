@@ -9,10 +9,12 @@ const Weather = preload("res://scripts/core/Weather.gd")
 
 # Immutable movement action. Relocation is once per turn; it does NOT consume a subsequent attack.
 static func move(units: Array, unit_id: String, destination: Vector2i, faction: int, terrain: Array, weather: String = "clear") -> Dictionary:
-    var rejected := {"valid": false, "units": units.duplicate(true)}
+    # All validation is read-only until the final successful movement.
+    # A single detached army serves both success and every rejection.
+    var result: Array = units.duplicate(true)
+    var rejected := {"valid": false, "units": result}
     if not Rules.inside(destination,terrain) or unit_id.is_empty():
         return rejected
-    var result: Array = units.duplicate(true)
     var seen_ids := {}
     var occupied_layers: Dictionary = {}
     var moving_index := -1
@@ -32,10 +34,10 @@ static func move(units: Array, unit_id: String, destination: Vector2i, faction: 
                 return rejected
             var layer: String = Domains.layer(unit)
             if not occupied_layers.has(layer):
-                occupied_layers[layer] = []
-            if position in occupied_layers[layer]:
+                occupied_layers[layer] = {}
+            if occupied_layers[layer].has(position):
                 return rejected
-            occupied_layers[layer].append(position)
+            occupied_layers[layer][position] = true
         if uid == unit_id:
             moving_index = i
     if moving_index < 0:
