@@ -893,12 +893,12 @@ func _run() -> void:
                                 check(v35_after.size.x>=0.40 and v35_after.size.x<=0.42 and
                                     is_equal_approx(v35_before.position.y,v35_after.position.y) and
                                     is_equal_approx(v35_before.end.y,v35_after.end.y) and
-                                    v35_neck.mesh.get_faces().size()==1298,
+                                    v35_neck.mesh.get_faces().size()==1296,
                                     "V70 compact protective collar, unchanged height and triangle count")
                             else:
                                 check(v35_before.size.is_equal_approx(v35_after.size) and
                                     v35_before.get_center().is_equal_approx(v35_after.get_center()) and
-                                    v35_neck.mesh.get_faces().size()==1298,
+                                    v35_neck.mesh.get_faces().size()==1296,
                                     "V35 original envelope and 432 triangles")
                     else:
                         check(not model.has_meta(Finish.BADGE_COUNT_V34),
@@ -1893,7 +1893,7 @@ func _run() -> void:
                             if v40_kit!=null and v40_kit.has_meta("tarvoka_v40_original_bounds"):
                                 var v40_before: AABB=v40_kit.get_meta("tarvoka_v40_original_bounds")
                                 var v40_after: AABB=v40_kit.mesh.get_aabb()
-                                check(v40_kit.mesh.get_faces().size()==1298 and
+                                check(v40_kit.mesh.get_faces().size()==1296 and
                                     is_equal_approx(v40_after.size.z,v40_before.size.z) and
                                     v40_after.size.y>v40_before.size.y and
                                     v40_after.size.y<v40_before.size.y+0.05,
