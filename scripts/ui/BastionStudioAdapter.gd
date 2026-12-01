@@ -1890,9 +1890,8 @@ func _infantry_review_focus(closeup: bool) -> void:
         return
     if closeup and infantry_review_lod!=13:
         _infantry_review_lod(13)
-    if _role=="infantry_medic" and infantry_360_tween!=null and infantry_360_tween.is_running():
-        infantry_360_tween.kill()
-        infantry_360_tween=null
+    if _role=="infantry_medic":
+        _medic_cancel_spin()
     _infantry_helmet_focus=closeup
     _update_camera()
     if status_label!=null:
@@ -2051,7 +2050,9 @@ func _engineer_v17_compare(refined: bool) -> void:
 func _infantry_review_look(yaw: float, perspective: String) -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
-    if infantry_360_tween!=null and infantry_360_tween.is_running():
+    if _role=="infantry_medic":
+        _medic_cancel_spin()
+    elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     _yaw=yaw
     model_root.rotation_degrees.y=yaw
@@ -2082,10 +2083,11 @@ func _medic_spin_done() -> void:
 func _infantry_review_spin() -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
-    if infantry_360_tween!=null and infantry_360_tween.is_running():
-        infantry_360_tween.kill()
     if _role=="infantry_medic":
+        _medic_cancel_spin()
         _medic_camera_fit(true)
+    elif infantry_360_tween!=null and infantry_360_tween.is_running():
+        infantry_360_tween.kill()
     infantry_360_tween=create_tween()
     infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
         _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
@@ -2173,7 +2175,9 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _engineer_v6_tween.kill()
     if lod not in [8,13]:
         return false
-    if infantry_360_tween!=null and infantry_360_tween.is_running():
+    if _role=="infantry_medic":
+        _medic_cancel_spin()
+    elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
         _infantry_tween.kill()
@@ -2269,9 +2273,8 @@ func _infantry_pose_tick(t: float, kind: String) -> void:
 func _infantry_play(kind: String) -> void:
     if not InfantryV1.supports(_role) or model_root==null:
         return
-    if _role=="infantry_medic" and infantry_360_tween!=null and infantry_360_tween.is_running():
-        infantry_360_tween.kill()
-        infantry_360_tween=null
+    if _role=="infantry_medic":
+        _medic_cancel_spin()
         _update_camera()
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
         _engineer_v6_tween.kill()
@@ -2286,9 +2289,8 @@ func _infantry_play(kind: String) -> void:
 func _rotate(degrees: float) -> void:
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role=="infantry_medic" and infantry_360_tween!=null and infantry_360_tween.is_running():
-        infantry_360_tween.kill()
-        infantry_360_tween=null
+    elif _role=="infantry_medic":
+        _medic_cancel_spin()
     super._rotate(degrees)
     if _role in ["fighter","infantry_medic"]:
         _update_camera()
@@ -5707,6 +5709,7 @@ func _switch_category(index: int) -> void:
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
         _infantry_helmet_focus=false
+        _medic_camera_release()
     if index!=0:
         _fighter_preview_stop()
         _fighter_release_camera()
