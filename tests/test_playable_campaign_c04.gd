@@ -1,0 +1,175 @@
+extends SceneTree
+
+const M = preload("res://scripts/core/CampaignConvoyMission.gd")
+const Store = preload("res://scripts/core/CampaignConvoyStore.gd")
+const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
+const RescueStore = preload("res://scripts/core/CampaignRescueStore.gd")
+const C03 := "user://tarvoka_campaign_c03_test_c04_ui.json"
+const C03_ARCHIVE := "user://tarvoka_campaign_c03_test_c04_archive.json"
+const C04 := "user://tarvoka_campaign_c04_test_ui.json"
+const C04_ARCHIVE := "user://tarvoka_campaign_c04_test_archive.json"
+
+func _initialize() -> void:
+    call_deferred("_test")
+
+func _cleanup() -> void:
+    for path in [C03,C03_ARCHIVE,C04,C04_ARCHIVE]:
+        for suffix in ["",".tmp",".bak"]:
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
+
+func _rescue_step(result: Dictionary) -> Dictionary:
+    assert(result["valid"])
+    return result["state"]
+
+func _complete_c03() -> Dictionary:
+    var s: Dictionary = Rescue.start()
+    s = _rescue_step(Rescue.move(s,"C03_E1",Vector2i(3,3)))
+    s = _rescue_step(Rescue.move(s,"C03_E2",Vector2i(4,5)))
+    s = _rescue_step(Rescue.move(s,"C03_G1",Vector2i(3,5)))
+    s = _rescue_step(Rescue.end_turn(s))
+    s = _rescue_step(Rescue.move(s,"C03_E1",Rescue.SUBSTATION))
+    s = _rescue_step(Rescue.repair_site(s,"C03_E1","substation"))
+    s = _rescue_step(Rescue.move(s,"C03_E2",Rescue.HOSPITAL))
+    s = _rescue_step(Rescue.repair_site(s,"C03_E2","hospital"))
+    s = _rescue_step(Rescue.move(s,"C03_G1",Vector2i(5,5)))
+    s = _rescue_step(Rescue.end_turn(s))
+    s = _rescue_step(Rescue.move(s,"C03_G1",Rescue.EVACUATION))
+    s = _rescue_step(Rescue.verify_evacuation(s,"C03_G1"))
+    assert(Rescue.available_unlocks(s) == ["G05"])
+    return s
+
+func _open() -> Control:
+    var packed := load("res://scenes/CampaignChapter04.tscn") as PackedScene
+    assert(packed != null)
+    var screen: Control = packed.instantiate()
+    screen.checkpoint_path = C04
+    screen.c03_path = C03
+    screen.archive_path = C03_ARCHIVE
+    screen.completion_path = C04_ARCHIVE
+    root.add_child(screen)
+    return screen
+
+func _tap(screen: Control,cell: Vector2i) -> void:
+    var event := InputEventMouseButton.new()
+    event.button_index = MOUSE_BUTTON_LEFT
+    event.pressed = true
+    event.position = screen.board._center(cell)
+    assert(screen.board.cell_at(event.position) == cell)
+    screen.board._gui_input(event)
+
+func _move(screen: Control,from: Vector2i,to: Vector2i) -> void:
+    var prior: Dictionary = screen.mission.duplicate(true)
+    _tap(screen,from)
+    assert(screen.reachable.has(to) and not screen.escort_mode)
+    _tap(screen,to)
+    assert(screen.pending == to and not screen.confirm_button.disabled and screen.end_button.disabled)
+    assert(screen.mission == prior and Store.load(C04) == prior)
+    screen.confirm_button.pressed.emit()
+    assert(screen.pending.x < 0 and not screen.selected.is_empty() and Store.load(C04) == screen.mission)
+
+func _inspect(screen: Control,cell: Vector2i,caption: String) -> void:
+    _tap(screen,cell)
+    assert(not screen.inspect_button.disabled and screen.inspect_button.text.contains(caption))
+    var prior: Dictionary = screen.mission.duplicate(true)
+    screen.inspect_button.pressed.emit()
+    assert(screen.mission != prior and Store.load(C04) == screen.mission)
+
+func _escort(screen: Control,from: Vector2i,to: Vector2i) -> void:
+    _tap(screen,from)
+    assert(not screen.mode_button.disabled)
+    screen.mode_button.pressed.emit()
+    assert(screen.escort_mode and screen.board.escort_mode and screen.reachable.has(to))
+    var prior: Dictionary = screen.mission.duplicate(true)
+    _tap(screen,to)
+    assert(screen.pending == to and screen.confirm_button.text == "ESCOLTAR" and not screen.confirm_button.disabled)
+    assert(Store.load(C04) == prior and screen.mission == prior)
+    screen.confirm_button.pressed.emit()
+    assert(screen.mission["convoy"]["pos"] == to and not screen.escort_mode and Store.load(C04) == screen.mission)
+
+func _test() -> void:
+    _cleanup()
+    assert(RescueStore.save(Rescue.start(),C03))
+    var screen: Control = _open()
+    await process_frame
+    assert(screen.begin_button.disabled and screen.mission.is_empty())
+    screen._begin()
+    assert(not FileAccess.file_exists(C04))
+    screen.queue_free()
+    await process_frame
+    assert(RescueStore.save(_complete_c03(),C03_ARCHIVE))
+    var before_c03: String = FileAccess.get_file_as_string(C03)
+    var before_archive: String = FileAccess.get_file_as_string(C03_ARCHIVE)
+    screen = _open()
+    await process_frame
+    assert(not screen.begin_button.disabled and screen.mission.is_empty() and not screen.board.interactive)
+    assert(screen.view["contacts"].size() == 2 and screen.view["field"]["units"].size() == 3)
+    screen.begin_button.pressed.emit()
+    var initial: Dictionary = screen.mission.duplicate(true)
+    assert(initial == M.start() and Store.load(C04) == initial)
+    _tap(screen,Vector2i(1,3))
+    _tap(screen,Vector2i(6,5))
+    assert(not screen.pending_attack and screen.confirm_button.disabled)
+    _tap(screen,Vector2i(3,3))
+    screen.cancel_button.pressed.emit()
+    assert(screen.mission == initial and Store.load(C04) == initial)
+    _move(screen,Vector2i(1,3),Vector2i(3,3))
+    _inspect(screen,Vector2i(3,3),"C1")
+    _move(screen,Vector2i(2,2),Vector2i(5,2))
+    _move(screen,Vector2i(1,5),Vector2i(3,5))
+    _inspect(screen,Vector2i(3,5),"PUESTO")
+    screen.end_button.pressed.emit()
+    _move(screen,Vector2i(3,3),Vector2i(6,3))
+    _move(screen,Vector2i(5,2),Vector2i(7,3))
+    assert(screen.inspect_button.disabled)
+    _inspect(screen,Vector2i(6,3),"C2")
+    _inspect(screen,Vector2i(7,3),"REGISTRO")
+    screen.end_button.pressed.emit()
+    var before_combat: Dictionary = screen.mission.duplicate(true)
+    _move(screen,Vector2i(6,3),Vector2i(6,4))
+    var after_move: Dictionary = screen.mission.duplicate(true)
+    _tap(screen,Vector2i(6,5))
+    assert(screen.pending_attack and screen.confirm_button.text == "ATACAR" and not screen.confirm_button.disabled)
+    assert(screen.selection_label.text.contains("Contraataque máximo") and screen.end_button.disabled)
+    assert(screen.mission == after_move and Store.load(C04) == after_move)
+    screen.cancel_button.pressed.emit()
+    assert(screen.mission == after_move)
+    _tap(screen,Vector2i(6,4))
+    _tap(screen,Vector2i(6,5))
+    screen.confirm_button.pressed.emit()
+    assert(screen.mission["field"]["units"][0]["ammo"] == after_move["field"]["units"][0]["ammo"]-1)
+    assert(Store.load(C04) == screen.mission)
+    # Reopen a real checkpoint before the optional combat to exercise the
+    # alternative noncombat rescue path, not an in-memory state mutation.
+    assert(Store.save(before_combat,C04))
+    screen.queue_free()
+    await process_frame
+    screen = _open()
+    await process_frame
+    screen.begin_button.pressed.emit()
+    assert(screen.mission == before_combat)
+    _move(screen,Vector2i(6,3),Vector2i(6,2))
+    var route: Array = [
+        [Vector2i(6,4),Vector2i(6,3)],[Vector2i(6,4),Vector2i(5,3)],
+        [Vector2i(6,3),Vector2i(4,3)],[Vector2i(4,2),Vector2i(3,2)],
+        [Vector2i(3,3),Vector2i(2,3)],[Vector2i(2,4),Vector2i(1,4)]
+    ]
+    for i in range(route.size()):
+        if i > 0:
+            screen.end_button.pressed.emit()
+        var current: Vector2i = screen.mission["field"]["units"][2]["pos"]
+        if current != route[i][0]:
+            _move(screen,current,route[i][0])
+        _escort(screen,route[i][0],route[i][1])
+    var completed: Dictionary = screen.mission.duplicate(true)
+    assert(completed["turn"] == 8 and completed["status"] == "completed")
+    assert(M.available_unlocks(completed) == ["G04"] and M.narrative_flags(completed).size() == 2)
+    assert(screen.progress_label.text.contains("COMPLETADA") and Store.load(C04_ARCHIVE) == completed)
+    screen._restart_confirmed()
+    assert(screen.mission == initial and Store.load(C04_ARCHIVE) == completed)
+    assert(FileAccess.get_file_as_string(C03) == before_c03)
+    assert(FileAccess.get_file_as_string(C03_ARCHIVE) == before_archive)
+    screen.queue_free()
+    await process_frame
+    _cleanup()
+    print("PASS C04 native scene: earned C03 access, staged inspection/movement/combat/escort, 8-turn rescue and preserved completion")
+    quit(0)
