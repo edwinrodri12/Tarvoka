@@ -2086,6 +2086,71 @@ func _run() -> void:
                                         var v79_sleeve_clearance: float=(v78_sample.z-float(v79_cache[v78_xy]))*float(v77_face)
                                         v78_clear=v78_clear and is_finite(v78_clearance) and v78_clearance>0.001 and v79_sleeve_clearance>0.001
                                 check(v78_external==80 and v78_clear,"V79 all 80 exposed faces clear actual shoulder AND sleeve at centers and edge midpoints")
+                        var v86_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Specialist.MEDIC_FRONT_PLATES_V86,0))==(3 if v86_expected else 0),"V86 exact detailed medical front scope")
+                        var v86_specs: Array[Dictionary]=[
+                            {"part":"V2_FaccionPechoArticulada","shell":"V2_CorazaPectoralHermetica","triangles":48,"caps":12,"outer":0.012,"inner":0.006},
+                            {"part":"V4_InsigniaMedicaFaccion","shell":"V2_FaccionPechoArticulada","triangles":12,"caps":2,"outer":0.016,"inner":0.008}]
+                        for v86_spec in v86_specs:
+                            var v86_part: MeshInstance3D=model.find_child(str(v86_spec["part"]),true,false) as MeshInstance3D
+                            check((v86_part!=null and bool(v86_part.get_meta(Specialist.MEDIC_FRONT_PLATES_V86,false)))==v86_expected,"V86 only detailed medical faction plates")
+                            if not v86_expected or v86_part==null:
+                                continue
+                            var v86_shell: MeshInstance3D=model.find_child(str(v86_spec["shell"]),true,false) as MeshInstance3D
+                            var v86_mat: StandardMaterial3D=v86_part.material_override as StandardMaterial3D
+                            check(v86_shell!=null and v86_part.get_parent()==v86_shell.get_parent() and closed_solid(v86_part.mesh) and v86_part.mesh.get_faces().size()==int(v86_spec["triangles"])*3 and str(v86_part.get_meta("tarvoka_v86_front_surface",""))==str(v86_shell.name),"V86 closed original faction plate on its actual supporting surface")
+                            check(v86_mat!=null and v86_mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and v86_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V86 exact opaque faction color preserved")
+                            if str(v86_spec["part"])=="V4_InsigniaMedicaFaccion":
+                                check(v86_part.position.is_equal_approx(Vector3(0,0.22,-0.389)),"V86 original medical identifier pivot")
+                            if v86_shell==null or v86_part.mesh==null:
+                                continue
+                            var v86_into: Transform3D=v86_shell.transform.affine_inverse()*v86_part.transform
+                            var v86_faces: PackedVector3Array=v86_part.mesh.get_faces()
+                            var v86_outer: float=float(v86_spec["outer"])
+                            var v86_inner: float=float(v86_spec["inner"])
+                            var v86_visible_caps: int=0
+                            var v86_buried_caps: int=0
+                            var v86_fit: bool=true
+                            for v86_i in range(0,v86_faces.size(),3):
+                                var v86_a: Vector3=v86_into*v86_faces[v86_i]
+                                var v86_b: Vector3=v86_into*v86_faces[v86_i+1]
+                                var v86_c: Vector3=v86_into*v86_faces[v86_i+2]
+                                var v86_front: bool=true
+                                var v86_back: bool=true
+                                for v86_p in [v86_a,v86_b,v86_c]:
+                                    var v86_delta: float=Finish.boot_front_surface_v32(v86_shell.mesh,v86_p.x,v86_p.y)-v86_p.z
+                                    v86_fit=v86_fit and is_finite(v86_delta) and v86_delta>=-v86_inner-0.0002 and v86_delta<=v86_outer+0.0002
+                                    v86_front=v86_front and v86_delta>v86_outer-0.0002
+                                    v86_back=v86_back and v86_delta< -v86_inner+0.0002
+                                if v86_front:
+                                    v86_visible_caps+=1
+                                if v86_back:
+                                    v86_buried_caps+=1
+                                for v86_q in [(v86_a+v86_b+v86_c)/3.0,(v86_a+v86_b)*0.5,(v86_b+v86_c)*0.5,(v86_c+v86_a)*0.5]:
+                                    var v86_gap: float=Finish.boot_front_surface_v32(v86_shell.mesh,v86_q.x,v86_q.y)-v86_q.z
+                                    v86_fit=v86_fit and is_finite(v86_gap)
+                                    if v86_front:
+                                        v86_fit=v86_fit and v86_gap>0.003
+                                    if v86_back:
+                                        v86_fit=v86_fit and v86_gap< -0.004
+                            check(v86_fit and v86_visible_caps==int(v86_spec["caps"]) and v86_buried_caps==int(v86_spec["caps"]),"V86 exposed and embedded caps remain physically seated at face centers and edge midpoints")
+                        var v86_backing: MeshInstance3D=model.find_child("V44_MedicalBacking",true,false) as MeshInstance3D
+                        check((v86_backing!=null and bool(v86_backing.get_meta(Specialist.MEDIC_FRONT_PLATES_V86,false)))==v86_expected,"V86 exact medical backing scope")
+                        if v86_expected and v86_backing!=null:
+                            var v86_plate: MeshInstance3D=model.find_child("V4_InsigniaMedicaFaccion",true,false) as MeshInstance3D
+                            check(v86_plate!=null and closed_solid(v86_backing.mesh) and v86_backing.mesh.get_faces().size()==384 and str(v86_backing.get_meta("tarvoka_v86_front_surface",""))==str(v86_plate.name),"V86 original sealed backing retained")
+                            if v86_plate!=null and v86_backing.mesh!=null:
+                                var v86_to_plate: Transform3D=v86_plate.transform.affine_inverse()*v86_backing.transform
+                                var v86_backing_fit: bool=true
+                                var v86_backing_inside: bool=false
+                                var v86_backing_outside: bool=false
+                                for v86_raw in v86_backing.mesh.get_faces():
+                                    var v86_point: Vector3=v86_to_plate*v86_raw
+                                    var v86_relief: float=Finish.boot_front_surface_v32(v86_plate.mesh,v86_point.x,v86_point.y)-v86_point.z
+                                    v86_backing_fit=v86_backing_fit and is_finite(v86_relief) and v86_relief>=-0.0062 and v86_relief<=0.0032
+                                    v86_backing_inside=v86_backing_inside or v86_relief< -0.001
+                                    v86_backing_outside=v86_backing_outside or v86_relief>0.001
+                                check(v86_backing_fit and v86_backing_inside and v86_backing_outside,"V86 every original backing vertex is seated on actual fitted medical plate")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
