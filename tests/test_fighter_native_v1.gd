@@ -307,9 +307,16 @@ func _run() -> void:
                     paint += 1
                     check(part.mesh is ArrayMesh,"conformal solid faction panel")
                     if mat!=null:
-                        check(mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction).darkened(0.31)),"faction pigment")
-                        paint_colors[mat.albedo_color.to_html()]=true
-            check(paint==(6 if lod>=8 else 4),"dorsal and tail identity plus detailed ventral enamel")
+                        var secondary: bool=str(part.name).begins_with("FaccionFighterVentral")
+                        var pigment: Color=Models.faction_paint_color(faction)
+                        check(mat.albedo_color.is_equal_approx(pigment.darkened(0.31) if secondary else pigment),"hierarchical faction pigment")
+                        check(is_equal_approx(mat.metallic,0.24 if secondary else 0.32) and
+                            is_equal_approx(mat.roughness,0.72 if secondary else 0.61),"enamel PBR preserved through repaint")
+                        check((mat.albedo_texture!=null)==(lod>=8) and mat.albedo_texture==mat.roughness_texture,
+                            "shared mipmapped enamel finish at detailed LOD")
+                        if not secondary:
+                            paint_colors[mat.albedo_color.to_html()]=true
+            check(paint==(8 if lod>=8 else 6),"dorsal, nose, tail and detailed ventral enamel")
             check(model.get_meta("fighter_ventral_finish_revision","")=="3.7","V3.7 ventral finish selected")
             check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
             check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
@@ -317,6 +324,7 @@ func _run() -> void:
             check(model.get_meta("fighter_smoke_finish_revision","")=="3.11","V3.11 smoke finish selected")
             check(model.get_meta("fighter_damage_finish_revision","")=="3.12","V3.12 damage finish selected")
             check(model.get_meta("fighter_livery_finish_revision","")=="3.13","V3.13 readable livery selected")
+            check(model.get_meta("fighter_faction_art_revision","")=="3.14","V3.14 faction art selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -348,6 +356,23 @@ func _run() -> void:
             var opposite: Node3D=rig.get_node("FighterFlap-1") as Node3D
             check(flap!=null and opposite!=null,"two real hinged control surfaces")
             for side in [-1,1]:
+                var nose_mark:=rig.get_node_or_null("FaccionFighterMorro%s"%side) as MeshInstance3D
+                check(nose_mark!=null and nose_mark.mesh is ArrayMesh,"conformal forward side enamel")
+                if nose_mark!=null:
+                    check(nose_mark.mesh.get_faces().size()==36,"one closed low-cost nose panel")
+                    var nose_sides: int=16 if lod==13 else (10 if lod>=8 else 8)
+                    var nose_index: int=1 if nose_sides>=16 else 0
+                    if side<0:
+                        nose_index=int(nose_sides/2.0)-1-nose_index
+                    for vertex in nose_mark.mesh.get_faces():
+                        var t: float=(vertex.z+1.35)/0.67
+                        var section:=Vector4(-1.35,0.30,0.75,0.22).lerp(Vector4(-0.68,0.43,0.75,0.29),t)
+                        var a:=Vector2(cos(TAU*nose_index/nose_sides)*section.y,section.z+sin(TAU*nose_index/nose_sides)*section.w)
+                        var b:=Vector2(cos(TAU*(nose_index+1)/nose_sides)*section.y,section.z+sin(TAU*(nose_index+1)/nose_sides)*section.w)
+                        var point:=Vector2(vertex.x,vertex.y)
+                        var u: float=clampf((point-a).dot(b-a)/(b-a).length_squared(),0.0,1.0)
+                        check(t>0.04 and t<0.86 and point.distance_to(a.lerp(b,u))<0.013,
+                            "nose stripe follows actual fuselage surface")
                 var cover:=rig.get_node_or_null("FighterV1_PanelServicio%s"%side) as MeshInstance3D
                 check((cover!=null)==(lod==13),"dorsal service cover only at hero LOD")
                 if cover!=null:
@@ -478,6 +503,18 @@ func _run() -> void:
                         camera.position=views[key]
                         camera.look_at(Vector3(0,0.48,0),Vector3.FORWARD if key=="top" else (Vector3.BACK if key=="underside" else Vector3.UP))
                         var inspection: Image=await _render(vp,"a07-view-"+str(key))
+                        if key=="side":
+                            for label in ["FaccionFighterMorro1","FaccionFighterDeriva1"]:
+                                var marking:=rig.get_node_or_null(label) as MeshInstance3D
+                                if marking==null:
+                                    check(false,"missing side livery control")
+                                    continue
+                                marking.hide()
+                                var without: Image=await _render(vp,"a07-side-without-"+label)
+                                marking.show()
+                                var changed: int=_changed_pixels(inspection,without)
+                                print("A07 side livery %s visible sampled pixels: %d"%[label,changed])
+                                check(changed>20,"new side color visible in real render")
                         if key=="top":
                             for side in [-1,1]:
                                 var marking:=rig.get_node_or_null("FaccionFighterFranja%s"%side) as MeshInstance3D
@@ -723,7 +760,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==53,"24 faction renders, 11 inspection views, 8 surface controls, 7 damage views and 3 actions")
+        check(captures==55,"24 faction renders, 11 inspection views, 10 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
