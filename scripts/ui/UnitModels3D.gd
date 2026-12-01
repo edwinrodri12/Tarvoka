@@ -3663,7 +3663,13 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
             # V1.16: overlapping expanding lobes form a single leaning
             # plume; avoid the disconnected snowman profile of V1.15.
             var upper: bool=label=="HumoSuperior"
-            var offsets: Array[Vector3]=[Vector3(-0.20,-0.20,-0.02),Vector3(0.04,0.10,0.10),Vector3(0.27,0.36,0.21)] if upper else [Vector3(-0.13,-0.14,-0.07),Vector3(0.09,0.17,0.06),Vector3(0.24,0.45,0.16)]
+            # Godot 4.3 produces an untyped Array for a ternary array
+            # literal. Construct each branch explicitly as PackedVector3Array.
+            var offsets: PackedVector3Array
+            if upper:
+                offsets=PackedVector3Array([Vector3(-0.20,-0.20,-0.02),Vector3(0.04,0.10,0.10),Vector3(0.27,0.36,0.21)])
+            else:
+                offsets=PackedVector3Array([Vector3(-0.13,-0.14,-0.07),Vector3(0.09,0.17,0.06),Vector3(0.24,0.45,0.16)])
             var proportions: Array[Vector3]=[Vector3(0.92,1.20,1.08),Vector3(1.22,1.24,1.16),Vector3(1.24,1.08,1.20)]
             cloud.position=offsets[i]*extent
             cloud.scale=proportions[i]*extent

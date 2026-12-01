@@ -550,8 +550,16 @@ func _run() -> void:
                         check_opaque_pigment(cloud.mesh,"smoke")
                         check(cloud.get_meta("patrol_plume_v116",false) and cloud_mat.albedo_color==Color("#687078"),"Continuous plume pigment")
                         var cloud_arrays: Array=cloud.mesh.surface_get_arrays(0)
+                        # Report missing arrays cleanly instead of throwing a
+                        # secondary conversion error that strands SceneTree QA.
+                        if not cloud_arrays[Mesh.ARRAY_VERTEX] is PackedVector3Array or not cloud_arrays[Mesh.ARRAY_COLOR] is PackedColorArray:
+                            check(false,"Missing V1.16 plume vertex/pigment arrays")
+                            continue
                         var cloud_vertices: PackedVector3Array=cloud_arrays[Mesh.ARRAY_VERTEX]
                         var cloud_colors: PackedColorArray=cloud_arrays[Mesh.ARRAY_COLOR]
+                        if cloud_vertices.size()!=cloud_colors.size():
+                            check(false,"Plume vertex/pigment size mismatch")
+                            continue
                         for vertex_index in range(cloud_vertices.size()):
                             var local_height: float=(group.transform*cloud.transform*cloud_vertices[vertex_index]).y
                             var shade: float=lerpf(0.58,1.0,clampf((local_height-0.90)/0.82,0.0,1.0))
