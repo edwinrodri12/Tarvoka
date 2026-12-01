@@ -987,10 +987,13 @@ func _run() -> void:
                                 continue
                             var v30_before: AABB=v30_part.get_meta("tarvoka_v30_original_bounds")
                             var v30_after: AABB=v30_part.mesh.get_aabb()
-                            check(v30_after.size.is_equal_approx(v30_before.size) and
-                                v30_after.get_center().is_equal_approx(v30_before.get_center()) and
-                                v30_part.mesh.get_faces().size()==576,
-                                "V30 original envelope with 192 closed triangles")
+                            if role=="infantry_medic" and v30_label=="V2_CierreMochila":
+                                check(bool(v30_part.get_meta(Specialist.MEDIC_PACK_CLOSURE_V83,false)) and is_equal_approx(v30_after.size.x,v30_before.size.x) and is_equal_approx(v30_after.size.y,v30_before.size.y) and is_equal_approx(v30_after.get_center().x,v30_before.get_center().x+0.10) and is_equal_approx(v30_after.get_center().y,v30_before.get_center().y) and v30_part.mesh.get_faces().size()==576,"V83 closure keeps V30 topology and XY envelope, depth follows real backpack")
+                            else:
+                                check(v30_after.size.is_equal_approx(v30_before.size) and
+                                    v30_after.get_center().is_equal_approx(v30_before.get_center()) and
+                                    v30_part.mesh.get_faces().size()==576,
+                                    "V30 original envelope with 192 closed triangles")
                             if v30_label.begins_with("V2_BolsilloCurvo"):
                                 check(absf(v30_before.get_center().x)>0.0001 and
                                     is_equal_approx(v30_after.get_center().x,v30_before.get_center().x),
@@ -1867,6 +1870,51 @@ func _run() -> void:
                                     for v82_raw in [v82_faces[i82],v82_faces[i82+1],v82_faces[i82+2]]:
                                         v82_fit=v82_fit and (v82_into_case*v82_raw).x>v82_case.mesh.get_aabb().end.x+0.01
                                 check(v82_front==12 and v82_back==12 and v82_fit,"V82 exposed cap clear, buried cap seated, all vertices clear of medical case")
+                        var v83_expected: bool=premium and role=="infantry_medic"
+                        var v83_closure: MeshInstance3D=model.find_child("V2_CierreMochila",true,false) as MeshInstance3D
+                        check(int(model.get_meta(Specialist.MEDIC_PACK_CLOSURE_V83,0))==(1 if v83_expected else 0),"V83 exclusive medical backpack closure")
+                        check((v83_closure!=null and bool(v83_closure.get_meta(Specialist.MEDIC_PACK_CLOSURE_V83,false)))==v83_expected,"V83 not leaked to other roles or LOD8")
+                        if v83_expected and v83_closure!=null:
+                            var v83_pack: MeshInstance3D=model.find_child("V2_MochilaOrganica",true,false) as MeshInstance3D
+                            var v83_case: MeshInstance3D=model.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
+                            check(v83_pack!=null and v83_case!=null and v83_closure.get_parent()==v83_pack.get_parent() and v83_closure.get_parent()==v83_case.get_parent() and closed_solid(v83_closure.mesh) and v83_closure.mesh.get_faces().size()==576 and int(v83_closure.get_meta("tarvoka_v83_closure_samples",0))>=48 and v83_closure.has_meta(Finish.STAGE_MATS) and v83_closure.position.is_equal_approx(Vector3(0,-0.135,0.513)),"V83 sealed original closure and staged PBR on original pivot")
+                            if v83_pack!=null and v83_case!=null and v83_closure.mesh!=null:
+                                var v83_into_pack: Transform3D=v83_pack.transform.affine_inverse()*v83_closure.transform
+                                var v83_into_case: Transform3D=v83_case.transform.affine_inverse()*v83_closure.transform
+                                var v83_faces: PackedVector3Array=v83_closure.mesh.get_faces()
+                                var v83_cache: Dictionary={}
+                                var v83_front: int=0
+                                var v83_back: int=0
+                                var v83_fit: bool=true
+                                for i83 in range(0,v83_faces.size(),3):
+                                    var a83: Vector3=v83_into_pack*v83_faces[i83]
+                                    var b83: Vector3=v83_into_pack*v83_faces[i83+1]
+                                    var c83: Vector3=v83_into_pack*v83_faces[i83+2]
+                                    var v83_above: bool=true
+                                    var v83_below: bool=true
+                                    for v83_p in [a83,b83,c83]:
+                                        var v83_key:=Vector2(v83_p.x,v83_p.y)
+                                        if not v83_cache.has(v83_key):
+                                            v83_cache[v83_key]=Finish.kit_rear_surface(v83_pack.mesh,v83_key.x,v83_key.y)
+                                        var v83_delta: float=v83_p.z-float(v83_cache[v83_key])
+                                        v83_fit=v83_fit and is_finite(v83_delta) and v83_delta>=-0.0096 and v83_delta<=0.0176
+                                        v83_above=v83_above and v83_delta>=0.006
+                                        v83_below=v83_below and v83_delta<=0.002
+                                    if v83_above:
+                                        v83_front+=1
+                                    if v83_below:
+                                        v83_back+=1
+                                    for v83_q in [(a83+b83+c83)/3.0,(a83+b83)*0.5,(b83+c83)*0.5,(c83+a83)*0.5]:
+                                        var v83_probe: float=Finish.kit_rear_surface(v83_pack.mesh,v83_q.x,v83_q.y)
+                                        var v83_gap: float=v83_q.z-v83_probe
+                                        v83_fit=v83_fit and is_finite(v83_gap) and v83_gap>=-0.012 and v83_gap<=0.0176
+                                        if v83_above:
+                                            v83_fit=v83_fit and v83_gap>0.006
+                                        if v83_below:
+                                            v83_fit=v83_fit and v83_gap< -0.001
+                                    for v83_raw in [v83_faces[i83],v83_faces[i83+1],v83_faces[i83+2]]:
+                                        v83_fit=v83_fit and (v83_into_case*v83_raw).x>v83_case.mesh.get_aabb().end.x+0.02
+                                check(v83_front==60 and v83_back==60 and v83_fit,"V83 closure actual exposed faces, buried rear and clearance from case")
                         var v77_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V77,0))==(4 if v77_expected else 0),"V77 scope only medic LOD13")
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V78,0))==(4 if v77_expected else 0),"V78 exact LOD13 medic scope")

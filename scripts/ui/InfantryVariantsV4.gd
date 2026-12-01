@@ -256,6 +256,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_dorsal_v82(model,role,hero):
         return false
+    if not _refine_medic_pack_closure_v83(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -1260,4 +1262,47 @@ static func _refine_medic_dorsal_v82(model: Node3D,role: String,hero: bool)->boo
     badge.set_meta("tarvoka_v82_dorsal_samples",samples.size())
     badge.set_meta(MEDIC_DORSAL_V82,true)
     model.set_meta(MEDIC_DORSAL_V82,1)
+    return true
+
+# V83: conform the existing six-ring V30 backpack closure. Its previous
+# back face was fully separated from the rounded backpack. Reproject
+# every triangle onto the real shell with the original local relief.
+# Preserve 192 triangles, original node/transform, staged PBR and paint.
+const MEDIC_PACK_CLOSURE_V83 := "tarvoka_medic_pack_closure_v83"
+
+static func _refine_medic_pack_closure_v83(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var pack: MeshInstance3D=_node(model,"V2_MochilaOrganica") as MeshInstance3D
+    var closure: MeshInstance3D=_node(model,"V2_CierreMochila") as MeshInstance3D
+    var medical_case: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if pack==null or closure==null or medical_case==null or pack.mesh==null or medical_case.mesh==null or not closure.mesh is ArrayMesh or closure.get_parent()!=pack.get_parent() or medical_case.get_parent()!=pack.get_parent():
+        return false
+    if closure.mesh.get_faces().size()!=576 or not closure.has_meta("tarvoka_v30_original_bounds") or not closure.has_meta(Sculpt.STAGE_MATS):
+        return false
+    var from_closure: Transform3D=pack.transform.affine_inverse()*closure.transform
+    var into_closure: Transform3D=closure.transform.affine_inverse()*pack.transform
+    var into_case: Transform3D=medical_case.transform.affine_inverse()*pack.transform
+    var z_center: float=closure.mesh.get_aabb().get_center().z
+    var points: PackedVector3Array=closure.mesh.get_faces()
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in points:
+        var local: Vector3=from_closure*point
+        var xy:=Vector2(local.x+0.10,local.y)
+        if not samples.has(xy):
+            samples[xy]=Sculpt.kit_rear_surface(pack.mesh,xy.x,xy.y)
+        var rear: float=samples[xy]
+        if not is_finite(rear):
+            return false
+        var projected:=Vector3(xy.x,xy.y,rear+point.z-z_center+0.004)
+        if (into_case*projected).x<=medical_case.mesh.get_aabb().end.x+0.02:
+            return false
+        tool.add_vertex(into_closure*projected)
+    tool.generate_normals()
+    closure.mesh=tool.commit()
+    closure.set_meta(MEDIC_PACK_CLOSURE_V83,true)
+    closure.set_meta("tarvoka_v83_closure_samples",samples.size())
+    model.set_meta(MEDIC_PACK_CLOSURE_V83,1)
     return true
