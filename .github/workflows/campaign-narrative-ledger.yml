@@ -1,0 +1,39 @@
+name: TARVOKA narrative evidence ledger
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/CampaignNarrativeLedger.gd'
+      - 'scripts/core/Campaign*Mission.gd'
+      - 'scripts/core/Campaign*Store.gd'
+      - 'tests/test_campaign_narrative_ledger.gd'
+      - '.github/workflows/campaign-narrative-ledger.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  narrative-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify actual archived outcomes and read-only provenance
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/campaign-ledger-profile /tmp/campaign-ledger
+          git rev-parse HEAD > /tmp/campaign-ledger/commit.txt
+          XDG_DATA_HOME=/tmp/campaign-ledger-profile timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_narrative_ledger.gd 2>&1 | tee /tmp/campaign-ledger/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/campaign-ledger/results.log; then exit 1; fi
+          grep -F 'PASS campaign narrative ledger: real archived choices override replay, invalid archives fall back, evidence categories and read-only disk snapshots' /tmp/campaign-ledger/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campaign-narrative-ledger-evidence
+          path: /tmp/campaign-ledger
