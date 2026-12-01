@@ -1790,6 +1790,7 @@ func _run() -> void:
                             check(v76_fit and v76_inner and v76_outer,"V76 rail every vertex seated outside medical cross, latch and seam zones")
                         var v77_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V77,0))==(4 if v77_expected else 0),"V77 scope only medic LOD13")
+                        check(int(model.get_meta(Specialist.MEDIC_SHOULDERS_V78,0))==(4 if v77_expected else 0),"V78 exact LOD13 medic scope")
                         for v77_side in [-1,1]:
                             for v77_face in [-1,1]:
                                 var v77_plate: MeshInstance3D=model.find_child("V77_ArmorShoulder_%d_%d"%[v77_side,v77_face],true,false) as MeshInstance3D
@@ -1820,6 +1821,28 @@ func _run() -> void:
                                     v77_inner=v77_inner or v77_delta< -0.001
                                     v77_outer=v77_outer or v77_delta>0.010
                                 check(v77_fit and v77_inner and v77_outer,"V77 front and back layers seated on actual shoulder without reaching lateral badge")
+                                check(bool(v77_plate.get_meta("tarvoka_v78_rim",false)) and int(v77_plate.get_meta("tarvoka_v77_samples",0))==49,"V78 regular three-ring contour with fixed 192-triangle budget")
+                                var v78_faces: PackedVector3Array=v77_plate.mesh.get_faces()
+                                var v78_external: int=0
+                                var v78_clear: bool=true
+                                for v78_idx in range(0,v78_faces.size(),3):
+                                    var v78_a: Vector3=v78_faces[v78_idx]
+                                    var v78_b: Vector3=v78_faces[v78_idx+1]
+                                    var v78_c: Vector3=v78_faces[v78_idx+2]
+                                    var v78_top: bool=true
+                                    for v78_vertex in [v78_a,v78_b,v78_c]:
+                                        var v78_key:=Vector2(v78_vertex.x,v78_vertex.y)
+                                        v78_top=v78_top and (v78_vertex.z-float(v77_cache[v78_key]))*float(v77_face)>=0.009
+                                    if not v78_top:
+                                        continue
+                                    v78_external+=1
+                                    for v78_sample in [(v78_a+v78_b+v78_c)/3.0,(v78_a+v78_b)*0.5,(v78_b+v78_c)*0.5,(v78_c+v78_a)*0.5]:
+                                        var v78_xy:=Vector2(v78_sample.x,v78_sample.y)
+                                        if not v77_cache.has(v78_xy):
+                                            v77_cache[v78_xy]=Finish.boot_front_surface_v32(v77_shell.mesh,v78_xy.x,v78_xy.y) if v77_face<0 else Finish.kit_rear_surface(v77_shell.mesh,v78_xy.x,v78_xy.y)
+                                        var v78_clearance: float=(v78_sample.z-float(v77_cache[v78_xy]))*float(v77_face)
+                                        v78_clear=v78_clear and is_finite(v78_clearance) and v78_clearance>0.001
+                                check(v78_external==80 and v78_clear,"V78 all 80 exposed faces clear actual shoulder at centers and edge midpoints")
                         var v44_expected: bool=premium and role=="infantry_medic"
                         check(bool(model.get_meta(Specialist.MEDICAL_FRONT_V44,false))==v44_expected,
                             "V44 exact medic hero scope")
@@ -2366,6 +2389,14 @@ func _run() -> void:
                                     camera.position=v77_center+hero.global_transform.basis*Vector3(0.45,0.19,float(v77_face)*2.5)
                                     camera.look_at(v77_center,Vector3.UP)
                                     await save_frame(view,"v77_medic_shoulder_layers_%d"%v77_face)
+                            for v78_side in [-1,1]:
+                                var v78_shoulder: Node3D=hero.find_child("Hombrera_%d"%v78_side,true,false) as Node3D
+                                if v78_shoulder!=null:
+                                    var v78_center: Vector3=v78_shoulder.global_position
+                                    camera.size=0.60
+                                    camera.position=v78_center+v78_shoulder.global_transform.basis*Vector3(float(v78_side)*0.55,0.20,2.2)
+                                    camera.look_at(v78_center,Vector3.UP)
+                                    await save_frame(view,"v78_medic_shoulder_rear_macro_%d"%v78_side)
                         camera.transform=v48_camera
                         camera.size=v48_size
                         hero.rotation_degrees=v48_rotation
@@ -2437,7 +2468,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==298,"298 real 3D comparison / tactical frames")
+    check(rendered==300,"300 real 3D comparison / tactical frames")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2459,5 +2490,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 298 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 300 true PNG")
         quit(0)
