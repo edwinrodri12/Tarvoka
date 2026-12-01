@@ -6,6 +6,7 @@ class_name TarvokaChapter01Screen
 const BoardScript = preload("res://scripts/ui/TouchBoard.gd")
 const Mission = preload("res://scripts/core/CampaignMission.gd")
 const Store = preload("res://scripts/core/CampaignStore.gd")
+const Access = preload("res://scripts/core/CampaignAccess.gd")
 const MinimapScript = preload("res://scripts/ui/BattleMinimap.gd")
 
 var checkpoint_path: String = Store.DEFAULT_PATH
@@ -164,6 +165,11 @@ func _layout() -> void:
     board_holder.custom_minimum_size = Vector2(260,maxf(260.0,bounds.y*0.50)) if tall else Vector2(260,250)
 
 func _start_fresh() -> void:
+    # Keep a completed chapter earned even when its replay slot is replaced.
+    if checkpoint_path == Store.DEFAULT_PATH and Mission.available_unlocks(mission) == ["G01"]:
+        if not Access.remember_c01(mission):
+            notice_label.text = "No se pudo preservar el progreso. No se reinició el capítulo."
+            return
     mission = Mission.start_c01()
     if mission.is_empty():
         notice_label.text = "No se pudo iniciar el capítulo."
@@ -229,7 +235,7 @@ func _finish_if_terminal() -> void:
     if outcome == "completed":
         _emit_narrative("C01_SUCCESS")
         board.campaign_locked = true
-        notice_label.text = "CAPÍTULO COMPLETADO · Guardia (G01) desbloqueada para la campaña. Siguiente: Dos minutos de silencio (en desarrollo)."
+        notice_label.text = "CAPÍTULO COMPLETADO · Guardia (G01) desbloqueada para la campaña. Siguiente: Dos minutos de silencio. Vuelve al mapa de capítulos."
     elif outcome == "failed":
         board.campaign_locked = true
         notice_label.text = "EJERCICIO FALLIDO · Tienes que conservar ambas balizas; puedes reiniciar sin penalización."
@@ -259,6 +265,9 @@ func _save_checkpoint() -> void:
     mission["battle"] = board.state.duplicate(true)
     if not Store.save(mission,checkpoint_path):
         notice_label.text = "Atención: no se pudo guardar el capítulo."
+    elif checkpoint_path == Store.DEFAULT_PATH and Mission.available_unlocks(mission) == ["G01"]:
+        if not Access.remember_c01(mission):
+            notice_label.text = "Guardado listo, pero no se pudo archivar el desbloqueo."
     _refresh()
 
 func _confirm_order() -> void:
