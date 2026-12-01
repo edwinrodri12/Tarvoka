@@ -103,7 +103,7 @@ func _run() -> void:
             role+" V1 comparison remains in same 3D viewport")
         if role=="infantry_medic":
             var historic: Dictionary=studio.call("_medic_preview_report")
-            must(historic.get("revision","")=="V1" and not bool(historic.get("review_only",true)), "medical report identifies actual V1 not stale V73")
+            must(historic.get("revision","")=="V1" and not bool(historic.get("review_only",true)), "medical report identifies actual V1 not stale V78")
         studio.call("_infantry_review_version",true)
         var v2: Node3D=studio.get("model_root") as Node3D
         must(v2!=null and bool(v2.get_meta(
@@ -113,17 +113,102 @@ func _run() -> void:
             role+" V2 comparison remains in same 3D viewport")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
-            must(str(medical.get("revision",""))=="V73" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
-                "actual V73 medical review in same native Studio viewport")
-            must(str(studio.call("_infantry_review_edition"))=="V73","medical active edition readout identifies V73")
-            must(int(medical.get("forearm_parts",0))==2 and int(medical.get("case_hardware",0))==2 and bool(medical.get("protected_collar",false)) and bool(medical.get("panoramic_lens",false)) and bool(medical.get("fitted_optics",false)) and int(medical.get("sculpted_armor",0))==3 and int(medical.get("lower_armor",0))==6,
-                "V73 actual protective collar, case hardware, lens and forearm plates")
+            must(str(medical.get("revision",""))=="V78" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
+                "actual V78 medical review in same native Studio viewport")
+            must(str(studio.call("_infantry_review_edition"))=="V78","medical active edition readout identifies V78")
+            must(int(medical.get("forearm_parts",0))==2 and int(medical.get("case_hardware",0))==2 and bool(medical.get("protected_collar",false)) and bool(medical.get("panoramic_lens",false)) and bool(medical.get("fitted_optics",false)) and int(medical.get("sculpted_armor",0))==3 and int(medical.get("lower_armor",0))==6 and int(medical.get("knee_caps",0))==2 and int(medical.get("load_harness",0))==4 and int(medical.get("case_protection",0))==4 and int(medical.get("shoulder_plates",0))==4 and int(medical.get("shoulder_rims",0))==4,
+                "V78 actual harness, protective case and four conformal shoulder rims alongside earlier medical geometry")
+            # Exercise the isolated snapshot rather than the tactical art.
+            var rim_names: Array[String]=[]
+            for side in [-1,1]:
+                var shoulder: MeshInstance3D=v2.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
+                for face in [-1,1]:
+                    var name_rim: String="V77_ArmorShoulder_%d_%d"%[side,face]
+                    rim_names.append(name_rim)
+                    var rim: MeshInstance3D=v2.find_child(name_rim,true,false) as MeshInstance3D
+                    must(shoulder!=null and rim!=null and rim.get_parent()==shoulder and rim.mesh is ArrayMesh and rim.mesh.get_faces().size()==576 and bool(rim.get_meta("tarvoka_v78_rim",false)),"V78 real plate attached to the animated shoulder in native Studio")
+            # A missing physical rim must lower the reported revision.
+            var receipt_rim: MeshInstance3D=v2.find_child(rim_names[0],true,false) as MeshInstance3D
+            if receipt_rim!=null:
+                receipt_rim.remove_meta("tarvoka_v78_rim")
+                must(str((studio.call("_medic_preview_report") as Dictionary).get("revision",""))=="V77","missing V78 rim evidence cannot retain V78 label")
+                receipt_rim.set_meta("tarvoka_v78_rim",true)
+            var original_window: Vector2i=root.size
+            for window_size in [Vector2i(1280,720),Vector2i(844,390)]:
+                root.size=window_size
+                await process_frame
+                await process_frame
+                studio.call("_infantry_review_focus",false)
+                var frame: Dictionary=studio.call("_medic_framing_evidence")
+                var holder: Array=frame.get("holder_normalized",[])
+                must(holder.size()==4 and float(holder[2])>float(holder[0]) and float(holder[3])>float(holder[1]),"medical receipt includes actual visible native canvas rectangle")
+                must(float(frame.get("width_ratio",2.0))<=0.83 and float(frame.get("height_ratio",2.0))<=0.79 and absf(float(frame.get("center_x_ratio",1.0)))<0.02 and absf(float(frame.get("center_y_ratio",1.0)))<0.02,"medical full body centered without clipping at "+str(window_size))
+                var orbit_camera: Camera3D=studio.get("camera") as Camera3D
+                var start_yaw: float=float(studio.get("_yaw"))
+                var body_size: float=orbit_camera.size
+                for helmet in [false,true]:
+                    studio.call("_infantry_review_focus",helmet)
+                    var focused: Dictionary=studio.call("_medic_framing_evidence")
+                    must(str(focused.get("focus",""))==("helmet" if helmet else "general") and float(focused.get("width_ratio",2.0))<=0.83 and float(focused.get("height_ratio",2.0))<=0.79,"medical actual selected mesh scope fits")
+                    if helmet:
+                        must(orbit_camera.size<body_size,"medical actual helmet closeup magnifies")
+                    studio.call("_medic_camera_fit",true)
+                    var stable: Transform3D=orbit_camera.global_transform
+                    var stable_size: float=orbit_camera.size
+                    for angle in range(0,360,15):
+                        studio.call("_infantry_review_spin_tick",start_yaw+float(angle))
+                        var sample: Dictionary=studio.call("_medic_framing_evidence")
+                        var right: float=absf(float(sample.get("center_x_ratio",1.0)))+float(sample.get("width_ratio",2.0))*0.5
+                        var top: float=absf(float(sample.get("center_y_ratio",1.0)))+float(sample.get("height_ratio",2.0))*0.5
+                        must(right<=0.42 and top<=0.40 and orbit_camera.global_transform.is_equal_approx(stable) and is_equal_approx(orbit_camera.size,stable_size),"medical 360 envelope stable and unclipped "+str([window_size,helmet,angle]))
+                    studio.call("_infantry_review_look",start_yaw,"general")
+                studio.call("_infantry_review_focus",false)
+            root.size=original_window
+            await process_frame
+            await process_frame
+            studio.call("_infantry_review_focus",false)
+            # Exercise the real controls, not only the analytic orbit envelope.
+            studio.call("_infantry_review_focus",true)
+            studio.call("_infantry_review_spin")
+            var reset_spin: Tween=studio.get("infantry_360_tween") as Tween
+            must(reset_spin!=null and reset_spin.is_running(),"medical helmet turntable started")
+            studio.call("_studio_review_reset_camera")
+            var reset_frame: Dictionary=studio.call("_medic_framing_evidence")
+            must(studio.get("infantry_360_tween")==null and reset_spin!=null and not reset_spin.is_running() and reset_frame.get("focus","")=="general" and is_equal_approx(float(reset_frame.get("zoom",0.0)),1.0),"medical reset cancels real orbit and restores full-body framing")
+            var reset_yaw: float=float(studio.get("_yaw"))
+            await process_frame
+            await process_frame
+            must(reset_spin!=null and not reset_spin.is_valid() and is_equal_approx(float(studio.get("_yaw")),reset_yaw),"cancelled orbit removed from SceneTree and cannot override reset on later frames")
+            studio.call("_infantry_review_spin")
+            var stop_spin: Tween=studio.get("infantry_360_tween") as Tween
+            studio.call("_studio_quick_stop")
+            must(studio.get("infantry_360_tween")==null and stop_spin!=null and not stop_spin.is_running(),"medical Stop cancels turntable and returns to current-angle fit")
+            await process_frame
+            await process_frame
+            must(stop_spin!=null and not stop_spin.is_valid(),"medical Stop orbit removed from SceneTree")
+            studio.call("_infantry_review_spin")
+            var paused_spin: Tween=studio.get("infantry_360_tween") as Tween
+            if paused_spin!=null:
+                paused_spin.pause()
+            studio.call("_infantry_review_spin")
+            var replacement_spin: Tween=studio.get("infantry_360_tween") as Tween
+            must(paused_spin!=null and not paused_spin.is_running() and replacement_spin!=null and replacement_spin.is_running(),"medical restart invalidates even a paused turntable")
+            await process_frame
+            await process_frame
+            must(paused_spin!=null and not paused_spin.is_valid() and replacement_spin!=null and replacement_spin.is_running(),"paused orbit retired while replacement remains active")
+            studio.call("_infantry_review_look",90.0,"perfil")
+            must(studio.get("infantry_360_tween")==null and replacement_spin!=null and not replacement_spin.is_running() and is_equal_approx(float(studio.get("_yaw")),90.0),"medical manual angle cancels replacement orbit")
+            await process_frame
+            await process_frame
+            must(replacement_spin!=null and not replacement_spin.is_valid() and is_equal_approx(float(studio.get("_yaw")),90.0),"manual angle remains stable after SceneTree retires orbit")
             var tactical: Node3D=Models.build(role,0,true,8)
             must(tactical!=null and not bool(tactical.get_meta(Models.MEDIC_STUDIO_PREVIEW,false)),
                 "medical Studio review never leaks into tactical build")
             if tactical!=null:
+                for name_rim in rim_names:
+                    must(tactical.find_child(name_rim,true,false)==null,"medical tactical LOD8 does not acquire hero rim "+name_rim)
                 tactical.free()
-            must(Models.pose_model(role,v2,"work",0.5),"medical V73 real work pose")
+            must(Models.pose_model(role,v2,"work",0.5),"medical V78 real work pose")
             Models.restore_model_pose(role,v2)
         # Switch between genuine dense 3D hero and smaller tactical LOD8
         # without changing the original Godot SubViewport or controls.
@@ -141,7 +226,7 @@ func _run() -> void:
             role+" tactical distance preview actually moves camera out")
         if role=="infantry_medic":
             var low_receipt: Dictionary=studio.call("_medic_preview_report")
-            must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0,"medical tactical comparison does not falsely claim V73 detail")
+            must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0 and int(low_receipt.get("load_harness",-1))==0 and int(low_receipt.get("case_protection",-1))==0 and int(low_receipt.get("shoulder_plates",-1))==0 and int(low_receipt.get("shoulder_rims",-1))==0,"medical tactical comparison does not falsely claim V78 detail")
         studio.call("_on_faction",5)
         var recolored: Node3D=studio.get("model_root") as Node3D
         var badge: MeshInstance3D=recolored.find_child(
@@ -182,9 +267,19 @@ func _run() -> void:
             role+" hero colors restore exactly after switching factions")
         if role=="infantry_medic":
             var active: Dictionary=studio.call("_medic_preview_report")
-            must(active.get("revision","")=="V73" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
+            must(active.get("revision","")=="V78" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
+            var saved_camera: Transform3D=studio.get("_medic_camera_saved")
+            studio.call("_infantry_review_spin")
+            var leaving_spin: Tween=studio.get("infantry_360_tween") as Tween
             studio.call("_display_role","infantry_engineer")
+            must(studio.get("infantry_360_tween")==null and leaving_spin!=null and not leaving_spin.is_running(),"medical turntable is cancelled before switching to engineer")
+            var next_camera: Camera3D=studio.get("camera") as Camera3D
+            must(not bool(studio.get("_medic_camera_owned")) and next_camera.global_position.is_equal_approx(saved_camera.origin),"medical camera ownership and position restored before engineer")
             must((studio.call("_medic_preview_report") as Dictionary).is_empty(),"switching units clears medical receipt")
+            var engineer_yaw: float=float(studio.get("_yaw"))
+            await process_frame
+            await process_frame
+            must(leaving_spin!=null and not leaving_spin.is_valid() and is_equal_approx(float(studio.get("_yaw")),engineer_yaw),"retired medical orbit cannot rotate engineer on later frames")
             studio.call("_display_role",role)
             final_soldier=studio.get("model_root") as Node3D
         if role=="infantry_engineer":
@@ -441,8 +536,12 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,0.0),
             role+" rear view")
+    studio.call("_display_role","infantry_medic")
+    studio.call("_infantry_review_spin")
+    var category_spin: Tween=studio.get("infantry_360_tween") as Tween
     studio.call("_studio_jump_category",1)
     await process_frame
+    must(studio.get("infantry_360_tween")==null and category_spin!=null and not category_spin.is_valid() and not bool(studio.get("_medic_camera_owned")),"medical turntable and camera ownership released when entering buildings")
     must(camera_panel!=null and not camera_panel.is_visible_in_tree(),
         "infantry comparison correctly hides in the buildings gallery")
     must(studio.get("preview")==original_preview,
