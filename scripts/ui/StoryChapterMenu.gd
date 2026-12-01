@@ -17,7 +17,7 @@ const ACTS = [
     "EL PRECIO DE DETENERSE"
 ]
 # The actual 50-chapter narrative is specified in CAMPAIGN_STORY_50.md.
-# C01 and the gated C02 have native scenes. Chapters 03–50 remain read-only.
+# C01–C04 have native scenes with earned access. Chapters 05–50 remain read-only.
 const CHAPTERS = [
     "Escudo compartido","Dos minutos de silencio","Nudo Siete",
     "Convoy perdido","Los primeros evacuados","Informe incompleto",
@@ -320,12 +320,14 @@ func _select_chapter(chapter: int) -> void:
         ["I","II","III","IV","V"][active_act],selected_chapter]
     _title.text = str(CHAPTERS[chapter_index]).to_upper()
     var recon_available: bool = selected_chapter == 2 and Access.can_start_c02()
-    var playable: bool = selected_chapter == 1 or recon_available
-    _status.text = "DISPONIBLE · ESCENA DE PRUEBA" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO 01" if selected_chapter == 2 else "EN DESARROLLO · MISIÓN NO JUGABLE")
+    var rescue_available: bool = selected_chapter == 3 and Access.can_start_c03()
+    var convoy_available: bool = selected_chapter == 4 and Access.can_start_c04()
+    var playable: bool = selected_chapter == 1 or recon_available or rescue_available or convoy_available
+    _status.text = "DISPONIBLE · ESCENA DE PRUEBA" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4] else "EN DESARROLLO · MISIÓN NO JUGABLE")
     _status.add_theme_color_override("font_color",
         Color("#84DDB6") if playable else Chrome.GOLD)
     var protagonist: int = int(FACTION_BY_CHAPTER[chapter_index])
-    var opponent: int = 1 if selected_chapter == 1 else (-1 if selected_chapter == 2 else (protagonist+1)%8)
+    var opponent: int = 1 if selected_chapter == 1 else (-1 if selected_chapter in [2,3,4] else (protagonist+1)%8)
     _set_official_character(_player_portrait,_player_crest,_player_name,protagonist)
     _set_official_character(_rival_portrait,_rival_crest,_rival_name,opponent)
     if selected_chapter == 1:
@@ -335,6 +337,14 @@ func _select_chapter(chapter: int) -> void:
         _rival_name.text = "CONTACTOS NEUTRALES"
         _briefing.text = "Orden Ónix investiga dos minutos sin registros. Los repetidores conservan información que debe regresar al centro de análisis."
         _objective.text = "Confirma ambos repetidores con Rastreador y regresa a extracción. Diez turnos; sin ataques."
+    elif selected_chapter == 3:
+        _rival_name.text = "RESCATE CIVIL · SIN ENEMIGOS"
+        _briefing.text = "Sindicato Violeta debe restablecer la energía del hospital y abrir una salida tras el incidente de Nudo Siete. El origen de la emergencia todavía no se conoce."
+        _objective.text = "Repara subestación y hospital con ingenieros. Verifica la evacuación. Archivo opcional; doce turnos."
+    elif selected_chapter == 4:
+        _rival_name.text = "CONTACTOS SIN IDENTIFICAR"
+        _briefing.text = "Pacto Escarlata busca un convoy de rescate desaparecido. Investiga los últimos registros antes de atribuir responsabilidades."
+        _objective.text = "Inspecciona dos contactos, recupera el registro y escolta el convoy hasta la salida. Protege el puesto neutral. Catorce turnos."
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
@@ -342,7 +352,7 @@ func _select_chapter(chapter: int) -> void:
             "Esta misión pertenece a la campaña de 50 capítulos. Su guion está planificado, pero todavía no dispone de una escena jugable."])
         _objective.text = "La misión estará disponible cuando se integren sus reglas, contenido y pruebas de calidad."
     _play.disabled = not playable
-    _play.text = ("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO 01" if selected_chapter == 2 else "CAPÍTULO EN DESARROLLO")
+    _play.text = ("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4] else "CAPÍTULO EN DESARROLLO")
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:
@@ -356,9 +366,15 @@ func _set_official_character(portrait: TextureRect, crest: TextureRect,
     name.text = str(Style.FACTIONS[index]["name"]).to_upper()
 
 func _launch_selected() -> void:
-    # C02 presents its own read-only preflight and explicit begin button.
+    # C02–C04 present their own read-only preflight and explicit begin button.
     if selected_chapter == 2 and Access.can_start_c02():
         play_chapter_requested.emit(2)
+        return
+    if selected_chapter == 3 and Access.can_start_c03():
+        play_chapter_requested.emit(3)
+        return
+    if selected_chapter == 4 and Access.can_start_c04():
+        play_chapter_requested.emit(4)
         return
     if selected_chapter != 1 or _mission_briefing == null:
         return
