@@ -1,0 +1,29 @@
+name: Campaign narrative and runtime contract
+on:
+  pull_request:
+    paths:
+      - 'CAMPAIGN_STORY_50.md'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'tools/qa_campaign_chapters.py'
+      - '.github/workflows/campaign-chapter-contract.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'CAMPAIGN_STORY_50.md'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'tools/qa_campaign_chapters.py'
+      - '.github/workflows/campaign-chapter-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  narrative-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: python3 tools/qa_campaign_chapters.py
