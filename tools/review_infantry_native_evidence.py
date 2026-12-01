@@ -11,7 +11,7 @@ import warnings
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 METRICS = 'infantry-v2/family-performance.json'
 FIELDS = ('visible_triangles', 'visible_meshes', 'visible_surfaces',
@@ -127,6 +127,50 @@ def inspect(path):
             'models': models, 'images': images}
 
 
+FAMILY_COMPOSITES = {'infantry-v2/v15_six_official_front.png',
+                     'infantry-v2/v15_six_official_rear.png'}
+
+
+def pixel_delta(old, new):
+    """Exact RGB difference; PNG metadata/compression is not a visual change."""
+    with Image.open(io.BytesIO(old)) as a, Image.open(io.BytesIO(new)) as b:
+        need(a.size == b.size, 'pixel comparison requires identical dimensions')
+        diff = ImageChops.difference(a.convert('RGB'), b.convert('RGB'))
+        red, green, blue = diff.split()
+        maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+        histogram = maximum.histogram()
+        pixels = a.width * a.height
+        changed = pixels - histogram[0]
+        return {'changed_pixels': changed, 'total_pixels': pixels,
+                'changed_fraction': changed / pixels,
+                'max_channel_delta': maximum.getextrema()[1],
+                'mean_absolute_channel_delta': sum(ImageStat.Stat(diff).mean) / 3,
+                'bounds': maximum.getbbox()}
+
+
+def visual_scope(before_path, after_path, before, after, max_other_changed_pixels=None):
+    """Name-based grouping only; report pixels, never infer artistic equivalence."""
+    changed = sorted(name for name in before['images'] if
+                     before['images'][name]['sha256'] != after['images'][name]['sha256'])
+    report = {'medical_named_changes': 0, 'family_composites': [], 'other_images': []}
+    with zipfile.ZipFile(before_path) as a, zipfile.ZipFile(after_path) as b:
+        for name in changed:
+            if 'medic' in PurePosixPath(name).name.lower():
+                report['medical_named_changes'] += 1
+                continue
+            old, new = a.read(name), b.read(name)
+            need(sha(old) == before['images'][name]['sha256'] and
+                 sha(new) == after['images'][name]['sha256'],
+                 f'archive changed during comparison: {name}')
+            row = {'image': name, **pixel_delta(old, new)}
+            bucket = 'family_composites' if name in FAMILY_COMPOSITES else 'other_images'
+            report[bucket].append(row)
+            if bucket == 'other_images' and max_other_changed_pixels is not None:
+                need(row['changed_pixels'] <= max_other_changed_pixels,
+                     f'outside medical scope: {name}: {row["changed_pixels"]} changed pixels')
+    return report
+
+
 def compare(before, after, allow_medic_hero_resources=False):
     missing = sorted(set(before['images']) - set(after['images']))
     need(not missing, f'missing baseline images: {missing}')
@@ -161,9 +205,16 @@ def main():
     parser.add_argument('candidate', type=Path)
     parser.add_argument('--allow-medic-hero-resources', action='store_true',
                         help='allow disclosed changes only to medic LOD13 resource counts')
+    parser.add_argument('--max-other-changed-pixels', type=int, default=None,
+                        help='optional per-image limit outside named medic/family captures; default reports only')
     args = parser.parse_args()
-    print(json.dumps(compare(inspect(args.baseline), inspect(args.candidate),
-                             args.allow_medic_hero_resources), indent=2, sort_keys=True))
+    if args.max_other_changed_pixels is not None and args.max_other_changed_pixels < 0:
+        parser.error('--max-other-changed-pixels must be nonnegative')
+    before, after = inspect(args.baseline), inspect(args.candidate)
+    report = compare(before, after, args.allow_medic_hero_resources)
+    report['visual_scope'] = visual_scope(args.baseline, args.candidate, before, after,
+                                          args.max_other_changed_pixels)
+    print(json.dumps(report, indent=2, sort_keys=True))
 
 
 if __name__ == '__main__':

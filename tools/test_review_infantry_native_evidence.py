@@ -117,6 +117,42 @@ class NativeAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'resource drift'):
             audit.compare(before, after, True)
 
+    def test_pixel_delta_distinguishes_encoding_from_visual_change(self):
+        with Image.open(io.BytesIO(self.image)) as original:
+            stream = io.BytesIO()
+            original.save(stream, format='PNG', compress_level=0)
+            self.assertNotEqual(self.image, stream.getvalue())
+            self.assertEqual(audit.pixel_delta(self.image, stream.getvalue())['changed_pixels'], 0)
+            changed = original.copy()
+            changed.putpixel((2, 3), (1, 20, 0))
+            stream = io.BytesIO()
+            changed.save(stream, format='PNG')
+        delta = audit.pixel_delta(self.image, stream.getvalue())
+        self.assertEqual(delta['changed_pixels'], 1)
+        self.assertEqual(delta['bounds'], (2, 3, 3, 4))
+        self.assertEqual(delta['max_channel_delta'], 20)
+        self.assertAlmostEqual(delta['mean_absolute_channel_delta'], 21 / 1200)
+
+    def test_visual_scope_reports_and_optionally_rejects_outside_changes(self):
+        before_path = self.archive()
+        before = audit.inspect(before_path)
+        self.path = before_path.with_name('candidate.zip')
+        with Image.open(io.BytesIO(self.image)) as original:
+            original.putpixel((2, 3), (30, 0, 0))
+            stream = io.BytesIO()
+            original.save(stream, format='PNG')
+        self.files[audit.MACROS[0]] = stream.getvalue()
+        self.files['other/test-0.png'] = stream.getvalue()
+        after_path = self.archive()
+        after = audit.inspect(after_path)
+        report = audit.visual_scope(before_path, after_path, before, after)
+        self.assertEqual(report['medical_named_changes'], 1)
+        self.assertEqual(report['other_images'][0]['changed_pixels'], 1)
+        self.assertEqual(report['family_composites'], [])
+        self.assertEqual(audit.visual_scope(before_path, after_path, before, after, 1), report)
+        with self.assertRaisesRegex(ValueError, 'outside medical scope'):
+            audit.visual_scope(before_path, after_path, before, after, 0)
+
     def test_missing_or_resized_capture(self):
         before = audit.inspect(self.archive())
         after = copy.deepcopy(before)
