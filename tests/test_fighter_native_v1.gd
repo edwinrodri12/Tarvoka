@@ -999,7 +999,9 @@ func _run() -> void:
                 check(_visible(rig,"FighterFlap1")== (stage<4) and _visible(rig,"FighterHinge1")== (stage<4),"fractured wing joint D%d"%stage)
                 check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
                 if moving_skin!=null:
-                    check(moving_skin.is_visible_in_tree()==(stage<4),"fractured flap hides attached surface skin")
+                    check(moving_skin.visible and flap.visible==(stage<4),"fractured flap hides attached surface skin")
+                    if render:
+                        check(moving_skin.is_visible_in_tree()==(stage<4),"actual scene-tree visibility follows fractured joint")
                 check(_visible(rig,"FighterV35_WingEdge1")== (stage<4) and
                     _visible(rig,"FighterV35_WingAccess1")== (lod>=8 and stage<4) and
                     _visible(rig,"FighterWingAccessLid1")== (lod>=8 and stage<4) and
