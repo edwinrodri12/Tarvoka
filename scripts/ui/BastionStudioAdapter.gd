@@ -347,7 +347,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","★ MÉDICO · V74 EN REVISIÓN"],
+        ["infantry_medic","★ MÉDICO · V78 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -580,15 +580,50 @@ func _medic_preview_report()->Dictionary:
         var pad: MeshInstance3D=model_root.find_child("Rodillera_%d"%side,true,false) as MeshInstance3D
         if cap!=null and pad!=null and cap.mesh is ArrayMesh and cap.mesh.get_faces().size()==576 and cap.get_parent()==pad.get_parent() and bool(cap.get_meta("tarvoka_v74_knee_cap",false)):
             knee_caps+=1
+    # Certify the actual studio-only physical meshes; never trust a
+    # revision label or the tactical factory's unrelated source version.
+    var harness: int=0
+    var case_protection: int=0
+    var shoulder_plates: int=0
+    var shoulder_rims: int=0
+    var bag: MeshInstance3D=model_root.find_child("V4_KitMedicoVerde",true,false) as MeshInstance3D
+    for side in [-1,1]:
+        var strap: MeshInstance3D=model_root.find_child("V9_MedicalHarness" if side<0 else "V75_MedicHarnessRight",true,false) as MeshInstance3D
+        var buckle: MeshInstance3D=model_root.find_child("V75_MedicHarnessBuckle_%d"%side,true,false) as MeshInstance3D
+        if strap!=null and strap.mesh is ArrayMesh and str(strap.get_meta("tarvoka_v75_surface",""))=="V2_CorazaPectoralHermetica":
+            harness+=1
+            if buckle!=null and buckle.mesh is ArrayMesh and str(buckle.get_meta("tarvoka_v42_surface",""))==str(strap.name):
+                harness+=1
+        var rail: MeshInstance3D=model_root.find_child("V76_MedicCaseRail_%d"%side,true,false) as MeshInstance3D
+        var seam: MeshInstance3D=model_root.find_child("V64_MedicalCaseSeam_%d"%side,true,false) as MeshInstance3D
+        if bag!=null and rail!=null and rail.mesh is ArrayMesh and rail.get_parent()==bag and rail.mesh.get_faces().size()==384:
+            case_protection+=1
+        if bag!=null and seam!=null and seam.get_parent()==bag and bool(seam.get_meta("tarvoka_v76_contrast_seam",false)):
+            case_protection+=1
+        var shoulder: MeshInstance3D=model_root.find_child("Hombrera_%d"%side,true,false) as MeshInstance3D
+        for face in [-1,1]:
+            var plate: MeshInstance3D=model_root.find_child("V77_ArmorShoulder_%d_%d"%[side,face],true,false) as MeshInstance3D
+            if shoulder!=null and plate!=null and plate.mesh is ArrayMesh and plate.get_parent()==shoulder and plate.mesh.get_faces().size()==576 and int(plate.get_meta("tarvoka_v77_samples",0))>30:
+                shoulder_plates+=1
+                if bool(plate.get_meta("tarvoka_v78_rim",false)) and int(plate.get_meta("tarvoka_v77_samples",0))==49:
+                    shoulder_rims+=1
     var revision: String="unverified"
     if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:
         revision="V74"
+        if harness==4 and int(model_root.get_meta("tarvoka_medic_harness_v75",0))==4:
+            revision="V75"
+        if revision=="V75" and case_protection==4 and int(model_root.get_meta("tarvoka_medic_case_protection_v76",0))==4:
+            revision="V76"
+        if revision=="V76" and shoulder_plates==4 and int(model_root.get_meta("tarvoka_medic_shoulders_v77",0))==4:
+            revision="V77"
+        if revision=="V77" and shoulder_rims==4 and int(model_root.get_meta("tarvoka_medic_shoulders_v78",0))==4:
+            revision="V78"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
-    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0:
+    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"framing":_medic_framing_evidence(),
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"framing":_medic_framing_evidence(),
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
