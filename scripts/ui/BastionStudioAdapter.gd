@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0,"medic_pack_closure":0,"medic_waist_bevel":0,"medic_strap_identifiers":0,"medic_front_plates":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0,"medic_pack_closure":0,"medic_waist_bevel":0,"medic_strap_identifiers":0,"medic_front_plates":0,"medic_service_stance":false,"medic_service_lowered":false}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -743,6 +743,15 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_front_plates"]=fitted_front
         if fitted_front==3:
             result["medic_art_revision"]="V86"
+    if result["medic_art_revision"]=="V86" and bool(model_root.get_meta("tarvoka_medic_service_stance_v87",false)):
+        var service_rig: Node3D=model_root.find_child("V6_EquipoServicioRig",true,false) as Node3D
+        var service_gun: Node3D=model_root.find_child("ArmamentoRig",true,false) as Node3D
+        var service_left: Node3D=model_root.find_child("V2_PalmaGuante_-1",true,false) as Node3D
+        var service_right: Node3D=model_root.find_child("V2_PalmaGuante_1",true,false) as Node3D
+        if service_rig!=null and service_gun!=null and service_left!=null and service_right!=null and service_rig.get_parent()==service_gun.get_parent() and service_left.get_parent()==service_gun:
+            result["medic_service_stance"]=true
+            result["medic_service_lowered"]=service_rig.visible and service_right.get_parent()==service_rig and bool(model_root.get_meta("tarvoka_infantry_service_pose_v6",false)) and service_gun.basis.x.normalized().y< -0.63
+            result["medic_art_revision"]="V87"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
