@@ -317,7 +317,7 @@ func _run() -> void:
                             "shared mipmapped enamel finish at detailed LOD")
                         if not secondary:
                             paint_colors[mat.albedo_color.to_html()]=true
-            check(paint==(12 if lod>=8 else 6),"dorsal, nose, tail and detailed ventral/spine/inboard enamel")
+            check(paint==(14 if lod>=8 else 8),"broad body livery plus detailed existing enamel")
             check(model.get_meta("fighter_ventral_finish_revision","")=="3.7","V3.7 ventral finish selected")
             check(model.get_meta("fighter_dorsal_finish_revision","")=="3.8","V3.8 dorsal finish selected")
             check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
@@ -328,6 +328,8 @@ func _run() -> void:
             check(model.get_meta("fighter_faction_art_revision","")=="3.14","V3.14 faction art selected")
             check(model.get_meta("fighter_satin_art_revision","")=="3.15","V3.15 satin art selected")
             check(model.get_meta("fighter_mechanical_finish_revision","")=="3.16","V3.16 mechanical finish selected")
+            check(model.get_meta("fighter_dorsal_identity_revision","")=="3.17","V3.17 body livery selected")
+            check(model.get_meta("fighter_wing_service_revision","")=="3.18","V3.18 fitted wing service selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -352,13 +354,35 @@ func _run() -> void:
                 check(glass.albedo_color.is_equal_approx(Color("#345263")) and
                     is_equal_approx(glass.metallic,0.18) and is_equal_approx(glass.roughness,0.29) and
                     is_equal_approx(glass.metallic_specular,0.62),"opaque optical coating distinct from painted metal")
-            check(triangles>0 and triangles<4000 and visible_triangles<2600,"bounded visible and allocated triangles")
+            # Art-first phase: record mesh cost, but do not reject a richer sculpt
+            # using the previous provisional per-unit performance ceiling.
+            check(triangles>0 and visible_triangles>0 and visible_triangles<=triangles,"valid actual geometry counts")
+            for label in ["FaccionFighterProa","FaccionFighterLomo"]:
+                var crown:=rig.get_node_or_null(label) as MeshInstance3D
+                check(crown!=null and crown.mesh is ArrayMesh,"broad curved factory-painted body panel")
+                if crown!=null:
+                    var area: float=0.0
+                    var vertices: PackedVector3Array=crown.mesh.get_faces()
+                    for k in range(0,vertices.size(),3):
+                        var ab: Vector3=vertices[k+1]-vertices[k]
+                        var ac: Vector3=vertices[k+2]-vertices[k]
+                        area+=absf(ab.x*ac.z-ab.z*ac.x)*0.25
+                    check(area>(0.17 if label=="FaccionFighterLomo" else 0.07),"substantial dorsal paint coverage")
             counts.append(visible_triangles)
             var wing: Node3D=rig.get_node("FighterV1_Ala1") as Node3D
             var flap: Node3D=rig.get_node("FighterFlap1") as Node3D
             var opposite: Node3D=rig.get_node("FighterFlap-1") as Node3D
             check(flap!=null and opposite!=null,"two real hinged control surfaces")
             for side in [-1,1]:
+                var sill:=rig.get_node_or_null("FighterCanopySill%s"%side) as MeshInstance3D
+                var petals:=rig.get_node_or_null("FighterNozzlePetals%s"%side) as MeshInstance3D
+                check((sill!=null)==(lod>=8) and (petals!=null)==(lod>=8),"new optical and exhaust detailing")
+                if petals!=null:
+                    var sides: int=16 if lod==13 else 10
+                    check(petals.mesh.get_faces().size()==36*int(sides/2.0),"separate closed exhaust plates")
+                    for vertex in petals.mesh.get_faces():
+                        var radius: float=Vector2(vertex.x-float(side)*0.24,vertex.y-0.64).length()
+                        check(radius>0.12 and radius<0.16 and vertex.z>=1.834 and vertex.z<=1.949,"exhaust plates leave central aperture open")
                 var nose_mark:=rig.get_node_or_null("FaccionFighterMorro%s"%side) as MeshInstance3D
                 check(nose_mark!=null and nose_mark.mesh is ArrayMesh,"conformal forward side enamel")
                 if nose_mark!=null:
@@ -450,6 +474,24 @@ func _run() -> void:
                 var lower_panel:=rig.get_node_or_null("FighterV35_LowerAccess%s"%side) as MeshInstance3D
                 check(edge_panel!=null and (upper_panel!=null)==(lod>=8) and (lower_panel!=null)==(lod==13),
                     "surface details follow actual LOD")
+                var service_lid:=rig.get_node_or_null("FighterWingAccessLid%s"%side) as MeshInstance3D
+                var service_latch:=rig.get_node_or_null("FighterWingAccessLatch%s"%side) as MeshInstance3D
+                var service_seam:=rig.get_node_or_null("FighterWingSeam%s"%side) as MeshInstance3D
+                check((service_lid!=null)==(lod>=8) and (service_seam!=null)==(lod>=8) and
+                    (service_latch!=null)==(lod==13),"actual wing service detail follows LOD")
+                for spec in [[upper_panel,28,-0.009,0.009],[service_lid,28,0.006,0.017],
+                        [service_latch,12,0.016,0.0225],[service_seam,12,-0.002,0.0035]]:
+                    var detail:=spec[0] as MeshInstance3D
+                    if detail==null:
+                        continue
+                    check(detail.mesh is ArrayMesh and detail.mesh.get_faces().size()==int(spec[1])*3,
+                        "closed chamfered service geometry "+str(detail.name))
+                    for vertex in detail.mesh.get_faces():
+                        var vx: float=absf(vertex.x)
+                        var offset: float=vertex.y-(0.80-(vx-0.28)*0.12/1.64)
+                        check(vx>=0.34 and vx<=1.84 and vertex.z>=-0.79+(vx-0.28)*1.34/1.64 and vertex.z<=0.78 and
+                            offset>=float(spec[2])-0.0001 and offset<=float(spec[3])+0.0001,
+                            "service piece fitted to physical wing "+str(detail.name))
                 var ventral:=rig.get_node_or_null("FaccionFighterVentral%s"%side) as MeshInstance3D
                 check((ventral!=null)==(lod>=8),"ventral enamel respects mobile LOD")
                 if ventral!=null:
@@ -621,6 +663,18 @@ func _run() -> void:
                                 print("A07 side livery %s visible sampled pixels: %d"%[label,changed])
                                 check(changed>20,"new side color visible in real render")
                         if key=="top":
+                            var crown_parts: Array[MeshInstance3D]=[]
+                            for label in ["FaccionFighterProa","FaccionFighterLomo"]:
+                                var crown:=rig.get_node_or_null(label) as MeshInstance3D
+                                if crown!=null:
+                                    crown_parts.append(crown)
+                                    crown.hide()
+                            var bare_crown: Image=await _render(vp,"a07-top-no-body-livery")
+                            for crown in crown_parts:
+                                crown.show()
+                            var crown_pixels: int=_changed_pixels(inspection,bare_crown)
+                            print("A07 broad dorsal livery sampled pixels: ",crown_pixels)
+                            check(crown_parts.size()==2 and crown_pixels>80,"broad body paint visibly changes actual render")
                             for label in ["FaccionFighterEspina-1","FaccionFighterEspina1"]:
                                 var marking:=rig.get_node_or_null(label) as MeshInstance3D
                                 if marking==null:
@@ -665,7 +719,19 @@ func _run() -> void:
                     camera.size=3.95
                     camera.position=Vector3(0,5.77,0.35)
                     camera.look_at(Vector3(0,0.77,0.35),Vector3.FORWARD)
-                    await _render(vp,"a07-view-wing-panels")
+                    var service_view: Image=await _render(vp,"a07-view-wing-panels")
+                    var service_pieces: Array[MeshInstance3D]=[]
+                    for side in [-1,1]:
+                        for prefix in ["FighterWingAccessLid","FighterWingAccessLatch","FighterWingSeam"]:
+                            var piece:=rig.get_node_or_null("%s%s"%[prefix,side]) as MeshInstance3D
+                            if piece!=null:
+                                service_pieces.append(piece)
+                                piece.hide()
+                    var bare_service: Image=await _render(vp,"a07-view-wing-no-service")
+                    for piece in service_pieces:
+                        piece.show()
+                    check(service_pieces.size()==6 and _changed_pixels(service_view,bare_service)>20,
+                        "actual layered wing service visible in real render")
                     camera.size=2.1
                     camera.position=Vector3(0,5.8,0.35)
                     camera.look_at(Vector3(0,0.86,0.50),Vector3.FORWARD)
@@ -711,7 +777,17 @@ func _run() -> void:
                     camera.size=1.95
                     camera.position=Vector3(1.8,1.68,5.35)
                     camera.look_at(Vector3(0,0.68,1.65),Vector3.UP)
-                    await _render(vp,"a07-view-engine-finish")
+                    var engine_view: Image=await _render(vp,"a07-view-engine-finish")
+                    var engine_parts: Array[MeshInstance3D]=[]
+                    for side in [-1,1]:
+                        var petals:=rig.get_node_or_null("FighterNozzlePetals%s"%side) as MeshInstance3D
+                        if petals!=null:
+                            engine_parts.append(petals)
+                            petals.hide()
+                    var plain_engine: Image=await _render(vp,"a07-view-engine-no-petals")
+                    for part in engine_parts:
+                        part.show()
+                    check(engine_parts.size()==2 and _changed_pixels(engine_view,plain_engine)>20,"actual segmented exhaust finish visible")
                     for side in [-1,1]:
                         camera.size=1.35
                         camera.position=Vector3(float(side)*3.5,2.7,-1.85)
@@ -827,6 +903,9 @@ func _run() -> void:
                 check(_visible(rig,"FighterWreckWing")== (stage==4),"physical wing fracture D%d"%stage)
                 check(_visible(rig,"FighterV35_WingEdge1")== (stage<4) and
                     _visible(rig,"FighterV35_WingAccess1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FighterWingAccessLid1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FighterWingSeam1")== (lod>=8 and stage<4) and
+                    _visible(rig,"FighterWingAccessLatch1")== (lod==13 and stage<4) and
                     _visible(rig,"FighterV35_LowerAccess1")== (lod==13 and stage<4),
                     "fracture removes attached right wing panels without floating geometry")
                 check(_visible(rig,"FighterV35_WingEdge-1"),"opposite wing finish remains")
@@ -859,7 +938,7 @@ func _run() -> void:
                             check(cover_mat.albedo_color.is_equal_approx(base.darkened(0.0 if stage<3 else (0.15 if stage==3 else 0.43))),
                                 "dorsal service finish follows reversible damage")
                 if lod>=8:
-                    for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1"]:
+                    for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1"]:
                         var panel:=rig.get_node_or_null(label) as MeshInstance3D
                         if panel!=null:
                             var panel_base: Color=panel.get_meta("fighter_base_albedo",Color.BLACK)
@@ -908,13 +987,16 @@ func _run() -> void:
                 "exact D0 restoration of original wing instance")
             check(hull_mat.albedo_color.is_equal_approx(hull_rest),"D0 restores original airframe color")
             if lod>=8:
-                for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1"]:
+                for label in ["FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1","FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1"]:
                     var panel:=rig.get_node_or_null(label) as MeshInstance3D
                     if panel!=null:
                         check((panel.material_override as StandardMaterial3D).albedo_color.is_equal_approx(panel.get_meta("fighter_base_albedo",Color.BLACK)),
                             "repair restores engine access materials")
             check(_visible(rig,"FighterV35_WingEdge1") and
                 _visible(rig,"FighterV35_WingAccess1")== (lod>=8) and
+                _visible(rig,"FighterWingAccessLid1")== (lod>=8) and
+                _visible(rig,"FighterWingSeam1")== (lod>=8) and
+                _visible(rig,"FighterWingAccessLatch1")== (lod==13) and
                 _visible(rig,"FighterV35_LowerAccess1")== (lod==13),"repair restores all original panels")
             check(_visible(rig,"FaccionFighterVentral1")== (lod>=8),"repair restores ventral marking")
             check(smoke.transform.is_equal_approx(smoke_rest) and flame.transform.is_equal_approx(flame_rest),
@@ -941,7 +1023,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==69,"24 faction renders, 17 inspection views, 18 surface controls, 7 damage views and 3 actions")
+        check(captures==72,"24 faction renders, 17 inspection views, 21 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

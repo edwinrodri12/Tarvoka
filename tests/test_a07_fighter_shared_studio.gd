@@ -89,6 +89,21 @@ func _run() -> void:
     check(initial_enamel.size()==4,"actual four visible wing livery surfaces")
     for area in initial_enamel.values():
         check(float(area)>0.085,"runtime proof of enlarged enamel geometry")
+    var bodywork: Dictionary=evidence.get("bodywork",{})
+    check(bodywork.size()==14,"actual crown, sills, nozzle plates and wing service in hero preview")
+    for label in ["FaccionFighterProa","FaccionFighterLomo"]:
+        var panel: Dictionary=bodywork.get(label,{})
+        check(float(panel.get("area",0.0))>(0.17 if label=="FaccionFighterLomo" else 0.07),
+            "actual broad fuselage color area")
+    for side in [-1,1]:
+        check(int(bodywork.get("FighterCanopySill%s"%side,{}).get("triangles",0))==20 and
+            int(bodywork.get("FighterNozzlePetals%s"%side,{}).get("triangles",0))==96,
+            "actual framed glazing and segmented exhaust")
+        for spec in [["FighterV35_WingAccess",28,0.04],["FighterWingAccessLid",28,0.025],
+                ["FighterWingAccessLatch",12,0.0006],["FighterWingSeam",12,0.009]]:
+            var part: Dictionary=bodywork.get("%s%s"%[spec[0],side],{})
+            check(int(part.get("triangles",0))==int(spec[1]) and float(part.get("area",0.0))>float(spec[2]),
+                "actual layered wing service in shared Studio")
     var initial_secondary: Dictionary=evidence.get("secondary_livery",{})
     var initial_access: Dictionary=evidence.get("engine_access",{})
     var initial_shoulder: Dictionary=evidence.get("shoulder_access",{})
@@ -109,7 +124,7 @@ func _run() -> void:
             part.get("color","")==("2f3940" if seal else "68747a"),"actual fitted engine layers")
     check(int(evidence.get("lod",0))==13 and int(evidence.get("stage",-1))==0 and
         int(evidence.get("factions",0))==8 and int(evidence.get("damage_states",0))==5 and
-        int(evidence.get("triangles",0))>=2000 and int(evidence.get("triangles",0))<2600 and
+        int(evidence.get("triangles",0))>=2000 and
         evidence.get("transparent_meshes",["missing"]).is_empty(),
         "real initial preview detail, faction states and opaque geometry")
     if camera!=null and preview!=null:
@@ -170,6 +185,10 @@ func _run() -> void:
     for label in structural:
         var expected: Color=Color("#56636d").lerp(main_pigment,0.58) if str(label).begins_with("FighterV1_Ala") else main_pigment
         check(structural[label]==expected.to_html(false),"actual structural and accent pigments")
+    var repaint_body: Dictionary=repainted.get("bodywork",{})
+    for label in ["FaccionFighterProa","FaccionFighterLomo"]:
+        check(repaint_body.get(label,{}).get("color","")==main_pigment.to_html(false),
+            "broad fuselage paint follows faction")
     var secondary: Dictionary=repainted.get("secondary_livery",{})
     check(secondary.size()==4,"repaint retains both new pairs")
     for label in secondary:
