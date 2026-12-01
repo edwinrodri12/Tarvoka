@@ -113,10 +113,10 @@ func _run() -> void:
             role+" V2 comparison remains in same 3D viewport")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
-            must(str(medical.get("revision",""))=="V86" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
+            must(str(medical.get("revision",""))=="V87" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
                 "actual V86 medical review in same native Studio viewport")
-            must(str(studio.call("_infantry_review_edition"))=="V86","medical active edition readout identifies V86")
-            must(int(medical.get("forearm_parts",0))==2 and int(medical.get("case_hardware",0))==2 and bool(medical.get("protected_collar",false)) and bool(medical.get("panoramic_lens",false)) and bool(medical.get("fitted_optics",false)) and int(medical.get("sculpted_armor",0))==3 and int(medical.get("lower_armor",0))==6 and int(medical.get("knee_caps",0))==2 and int(medical.get("load_harness",0))==4 and int(medical.get("case_protection",0))==4 and int(medical.get("shoulder_plates",0))==4 and int(medical.get("shoulder_rims",0))==4 and int(medical.get("sleeve_clearance",0))==4 and int(medical.get("tucked_sleeves",0))==2 and int(medical.get("continuous_seams",0))==2 and int(medical.get("dorsal_badge",0))==1 and int(medical.get("pack_closure",0))==1 and int(medical.get("waist_bevel",0))==2 and int(medical.get("strap_identifiers",0))==2 and int(medical.get("front_plates",0))==3,
+            must(str(studio.call("_infantry_review_edition"))=="V87","medical active edition readout identifies V86")
+            must(int(medical.get("forearm_parts",0))==2 and int(medical.get("case_hardware",0))==2 and bool(medical.get("protected_collar",false)) and bool(medical.get("panoramic_lens",false)) and bool(medical.get("fitted_optics",false)) and int(medical.get("sculpted_armor",0))==3 and int(medical.get("lower_armor",0))==6 and int(medical.get("knee_caps",0))==2 and int(medical.get("load_harness",0))==4 and int(medical.get("case_protection",0))==4 and int(medical.get("shoulder_plates",0))==4 and int(medical.get("shoulder_rims",0))==4 and int(medical.get("sleeve_clearance",0))==4 and int(medical.get("tucked_sleeves",0))==2 and int(medical.get("continuous_seams",0))==2 and int(medical.get("dorsal_badge",0))==1 and int(medical.get("pack_closure",0))==1 and int(medical.get("waist_bevel",0))==2 and int(medical.get("strap_identifiers",0))==2 and int(medical.get("front_plates",0))==3 and bool(medical.get("service_stance",false)) and not bool(medical.get("service_lowered",true)),
                 "V86 actual harness, protective case and four conformal shoulder rims alongside earlier medical geometry")
             # Exercise the isolated snapshot rather than the tactical art.
             var rim_names: Array[String]=[]
@@ -162,7 +162,7 @@ func _run() -> void:
                     var absent_geometry: Dictionary=studio.call("_medic_preview_report")
                     must(absent_geometry.get("revision","")!="V86" and int(absent_geometry.get("continuous_seams",0))==1,"empty medical seam mesh cannot retain V86 label")
                     case_seam.mesh=seam_mesh
-                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V86","restored visible seam geometry recovers V86")
+                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V87","restored visible seam geometry recovers V86")
             var dorsal_badge: MeshInstance3D=v2.find_child("V2_FaccionMochilaDorsal",true,false) as MeshInstance3D
             var dorsal_pack: MeshInstance3D=v2.find_child("V2_MochilaOrganica",true,false) as MeshInstance3D
             must(dorsal_badge!=null and dorsal_pack!=null and dorsal_badge.get_parent()==dorsal_pack.get_parent() and dorsal_badge.mesh is ArrayMesh and dorsal_badge.mesh.get_faces().size()==144 and int(dorsal_badge.get_meta("tarvoka_v82_dorsal_samples",0))==25,"V86 actual closed conformal badge remains in original viewport")
@@ -179,7 +179,7 @@ func _run() -> void:
                 dorsal_badge.mesh=null
                 must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V81","missing badge geometry cannot certify V86")
                 dorsal_badge.mesh=dorsal_mesh
-                must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V86","restored physical badge recovers V86 proof")
+                must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V87","restored physical badge recovers V86 proof")
             var pack_closure: MeshInstance3D=v2.find_child("V2_CierreMochila",true,false) as MeshInstance3D
             must(pack_closure!=null and dorsal_pack!=null and pack_closure.get_parent()==dorsal_pack.get_parent() and pack_closure.mesh is ArrayMesh and pack_closure.mesh.get_faces().size()==576,"V86 actual original fitted backpack closure")
             if pack_closure!=null:
@@ -195,7 +195,7 @@ func _run() -> void:
                 pack_closure.remove_meta("tarvoka_medic_pack_closure_v83")
                 must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V82","missing closure marker cannot certify V86")
                 pack_closure.set_meta("tarvoka_medic_pack_closure_v83",true)
-                must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V86","restored backpack closure recovers V86")
+                must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V87","restored backpack closure recovers V86")
             var waist_pouch: MeshInstance3D=v2.find_child("V4_BotiquinCintura",true,false) as MeshInstance3D
             for relief_name in ["V66_MedicHipFlap","V66_MedicHipLatch"]:
                 var waist_relief: MeshInstance3D=v2.find_child(relief_name,true,false) as MeshInstance3D
@@ -214,7 +214,7 @@ func _run() -> void:
                     waist_relief.remove_meta("tarvoka_v84_waist_bevel")
                     must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V83","missing waist marker cannot certify V86")
                     waist_relief.set_meta("tarvoka_v84_waist_bevel",true)
-                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V86","restored waist relief recovers V86")
+                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V87","restored waist relief recovers V86")
             for side in [-1,1]:
                 var strap_tag: MeshInstance3D=v2.find_child("V2_FaccionCincha_%d"%side,true,false) as MeshInstance3D
                 var tag_strap: MeshInstance3D=v2.find_child("V2_CinchaPortaequipo_%d"%side,true,false) as MeshInstance3D
@@ -232,7 +232,7 @@ func _run() -> void:
                     strap_tag.remove_meta("tarvoka_medic_strap_identifiers_v85")
                     must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V84","absent strap tag marker cannot certify V86")
                     strap_tag.set_meta("tarvoka_medic_strap_identifiers_v85",true)
-                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V86","restored physical tag recovers V86")
+                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V87","restored physical tag recovers V86")
             for front_name in ["V2_FaccionPechoArticulada","V4_InsigniaMedicaFaccion","V44_MedicalBacking"]:
                 var front_part: MeshInstance3D=v2.find_child(front_name,true,false) as MeshInstance3D
                 must(front_part!=null and front_part.mesh is ArrayMesh and bool(front_part.get_meta("tarvoka_medic_front_plates_v86",false)),"V86 actual fitted frontal component")
@@ -249,7 +249,7 @@ func _run() -> void:
                     front_part.remove_meta("tarvoka_medic_front_plates_v86")
                     must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V85","missing frontal marker cannot certify V86")
                     front_part.set_meta("tarvoka_medic_front_plates_v86",true)
-                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V86","restored frontal component recovers V86")
+                    must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V87","restored frontal component recovers V86")
             var original_window: Vector2i=root.size
             for window_size in [Vector2i(1280,720),Vector2i(844,390)]:
                 root.size=window_size
@@ -325,8 +325,20 @@ func _run() -> void:
                 for name_rim in rim_names:
                     must(tactical.find_child(name_rim,true,false)==null,"medical tactical LOD8 does not acquire hero rim "+name_rim)
                 tactical.free()
-            must(Models.pose_model(role,v2,"work",0.5),"medical V86 real work pose")
-            Models.restore_model_pose(role,v2)
+            v2.remove_meta("tarvoka_medic_service_stance_v87")
+            must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V86","missing service capability cannot certify V87")
+            v2.set_meta("tarvoka_medic_service_stance_v87",true)
+            var service_weapon: Node3D=v2.find_child("ArmamentoRig",true,false) as Node3D
+            var service_prop: Node3D=v2.find_child("V6_EquipoServicioRig",true,false) as Node3D
+            var service_hand: Node3D=v2.find_child("V2_PalmaGuante_1",true,false) as Node3D
+            var weapon_rest: Transform3D=service_weapon.transform
+            for service_action in ["work","repair"]:
+                must(Models.pose_model(role,v2,service_action,0.5),"V87 actual medical assistance pose")
+                var active_service: Dictionary=studio.call("_medic_preview_report")
+                must(active_service.get("revision","")=="V87" and bool(active_service.get("service_lowered",false)) and service_weapon.basis.x.normalized().y< -0.63 and service_prop.visible and service_hand.get_parent()==service_prop,"V87 actual lowered weapon and original active medical tool")
+                Models.restore_model_pose(role,v2)
+                var restored_service: Dictionary=studio.call("_medic_preview_report")
+                must(not bool(restored_service.get("service_lowered",true)) and service_weapon.transform.is_equal_approx(weapon_rest) and not service_prop.visible and service_hand.get_parent()==service_weapon,"V87 exact repeatable restoration")
         # Switch between genuine dense 3D hero and smaller tactical LOD8
         # without changing the original Godot SubViewport or controls.
         studio.call("_infantry_review_lod",8)
@@ -343,7 +355,7 @@ func _run() -> void:
             role+" tactical distance preview actually moves camera out")
         if role=="infantry_medic":
             var low_receipt: Dictionary=studio.call("_medic_preview_report")
-            must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0 and int(low_receipt.get("load_harness",-1))==0 and int(low_receipt.get("case_protection",-1))==0 and int(low_receipt.get("shoulder_plates",-1))==0 and int(low_receipt.get("shoulder_rims",-1))==0 and int(low_receipt.get("sleeve_clearance",-1))==0 and int(low_receipt.get("tucked_sleeves",-1))==0 and int(low_receipt.get("continuous_seams",-1))==0 and int(low_receipt.get("dorsal_badge",-1))==0 and int(low_receipt.get("pack_closure",-1))==0 and int(low_receipt.get("waist_bevel",-1))==0 and int(low_receipt.get("strap_identifiers",-1))==0 and int(low_receipt.get("front_plates",-1))==0,"medical tactical comparison does not falsely claim V86 detail")
+            must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0 and int(low_receipt.get("load_harness",-1))==0 and int(low_receipt.get("case_protection",-1))==0 and int(low_receipt.get("shoulder_plates",-1))==0 and int(low_receipt.get("shoulder_rims",-1))==0 and int(low_receipt.get("sleeve_clearance",-1))==0 and int(low_receipt.get("tucked_sleeves",-1))==0 and int(low_receipt.get("continuous_seams",-1))==0 and int(low_receipt.get("dorsal_badge",-1))==0 and int(low_receipt.get("pack_closure",-1))==0 and int(low_receipt.get("waist_bevel",-1))==0 and int(low_receipt.get("strap_identifiers",-1))==0 and int(low_receipt.get("front_plates",-1))==0 and not bool(low_receipt.get("service_stance",true)) and not bool(low_receipt.get("service_lowered",true)),"medical tactical comparison does not falsely claim V86 detail")
         studio.call("_on_faction",5)
         var recolored: Node3D=studio.get("model_root") as Node3D
         var badge: MeshInstance3D=recolored.find_child(
@@ -384,7 +396,7 @@ func _run() -> void:
             role+" hero colors restore exactly after switching factions")
         if role=="infantry_medic":
             var active: Dictionary=studio.call("_medic_preview_report")
-            must(active.get("revision","")=="V86" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
+            must(active.get("revision","")=="V87" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
             var saved_camera: Transform3D=studio.get("_medic_camera_saved")
             studio.call("_infantry_review_spin")
             var leaving_spin: Tween=studio.get("infantry_360_tween") as Tween

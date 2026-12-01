@@ -101,7 +101,7 @@ class MedicEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale receipt'):
             self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
 
-    def test_v83_v84_v85_v86_require_cumulative_geometry(self):
+    def test_v83_v84_v85_v86_v87_require_cumulative_geometry(self):
         def receipt_for(files, revision, field=None, count=None, target=None):
             for view in audit.VIEWS:
                 name = f'medic-{view}.json'
@@ -109,12 +109,15 @@ class MedicEvidenceTest(unittest.TestCase):
                 medic = receipt['medic']
                 medic.update(revision=revision, tucked_sleeves=2, continuous_seams=2,
                              dorsal_badge=1, pack_closure=1)
-                if revision in ('V84', 'V85', 'V86'):
+                if revision in ('V84', 'V85', 'V86', 'V87'):
                     medic['waist_bevel'] = 2
-                if revision in ('V85', 'V86'):
+                if revision in ('V85', 'V86', 'V87'):
                     medic['strap_identifiers'] = 2
-                if revision == 'V86':
+                if revision in ('V86', 'V87'):
                     medic['front_plates'] = 3
+                if revision == 'V87':
+                    medic['service_stance'] = True
+                    medic['service_lowered'] = False
                 if field and view == target:
                     if count is None:
                         medic.pop(field, None)
@@ -122,7 +125,7 @@ class MedicEvidenceTest(unittest.TestCase):
                         medic[field] = count
                 files[name] = json.dumps(receipt)
 
-        for revision in ('V83', 'V84', 'V85', 'V86'):
+        for revision in ('V83', 'V84', 'V85', 'V86', 'V87'):
             self.manifest['medic_preview_revision'] = revision
             def valid(files):
                 receipt_for(files, revision)
@@ -131,11 +134,11 @@ class MedicEvidenceTest(unittest.TestCase):
                                   manifest=pre['manifest'])
             self.assertEqual(pre['views'], post['views'])
             fields = [('pack_closure', 1)]
-            if revision in ('V84', 'V85', 'V86'):
+            if revision in ('V84', 'V85', 'V86', 'V87'):
                 fields.append(('waist_bevel', 2))
-            if revision in ('V85', 'V86'):
+            if revision in ('V85', 'V86', 'V87'):
                 fields.append(('strap_identifiers', 2))
-            if revision == 'V86':
+            if revision in ('V86', 'V87'):
                 fields.append(('front_plates', 3))
                 fields.extend([('dorsal_badge', 1), ('continuous_seams', 2), ('tucked_sleeves', 2)])
             for field, expected in fields:
@@ -143,6 +146,14 @@ class MedicEvidenceTest(unittest.TestCase):
                     for count in (None, 0, expected+1, True, str(expected), float(expected)):
                         with self.subTest(revision=revision, field=field, view=view, count=count), self.assertRaisesRegex(ValueError, field):
                             audit.evidence(self.make(lambda files: receipt_for(files, revision, field, count, view)), revision, SOURCE, ART)
+
+            if revision == 'V87':
+                for field, values in (('service_stance', (None, False, 1, 0, 'true')),
+                                      ('service_lowered', (None, True, 0, 1, 'false'))):
+                    for view in audit.VIEWS:
+                        for value in values:
+                            with self.subTest(field=field, view=view, value=value), self.assertRaisesRegex(ValueError, field):
+                                audit.evidence(self.make(lambda files: receipt_for(files, revision, field, value, view)), revision, SOURCE, ART)
 
     def test_v82_requires_one_dorsal_badge(self):
         self.manifest['medic_preview_revision'] = 'V82'
