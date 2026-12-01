@@ -1,0 +1,38 @@
+name: TARVOKA campaign recon mission C02
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/CampaignReconMission.gd'
+      - 'tests/test_campaign_recon_mission.gd'
+      - '.github/workflows/campaign-recon-c02.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate actual C02 routes and persistent objective state
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c02
+          git rev-parse HEAD > /tmp/c02/commit.txt
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_recon_mission.gd 2>&1 | tee /tmp/c02/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c02/results.log; then exit 1; fi
+          grep -F 'PASS C02 recon mission: legal movement, honest fog, neutral contacts, both repeaters, extraction, 10-turn timeout and scout loss' /tmp/c02/results.log
+          grep -F 'PASS C02 recon checkpoint: exact roundtrips, 12 invalid payloads, once-only events' /tmp/c02/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campaign-recon-c02
+          path: /tmp/c02
