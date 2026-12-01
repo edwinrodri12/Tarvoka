@@ -1431,6 +1431,9 @@ static func _fighter_curved_skin(root: Node3D,label: String,stations: Array,side
         var end: int=(rows-1)*width+j
         faces.append([j,layer_size+j,layer_size+j+1,j+1])
         faces.append([end,end+1,layer_size+end+1,layer_size+end])
+    # All constructed faces use mathematical outward winding; Godot uses clockwise.
+    for face in faces:
+        face.reverse()
     return _fighter_cached_hull(root,label,points,faces,tint)
 
 # The exposed nacelle rim stays open. Discrete closed metallic petals are
@@ -1489,8 +1492,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     _fighter_pbr(body,0.34,0.68)
     (body.material_override as StandardMaterial3D).metallic_specular=0.30
     # Broad top paint breaks the long gray fuselage into an intentional livery.
-    var first: int=int(ceil(float(sides)*0.125))
-    var last: int=int(floor(float(sides)*0.375))
+    var first: int=int(floor(float(sides)*0.125))
+    var last: int=int(ceil(float(sides)*0.375))
     var nose_a:=Vector4(-1.98,0.15,0.72,0.12)
     var nose_b:=Vector4(-1.35,0.30,0.75,0.22)
     var spine_a:=Vector4(0.15,0.48,0.71,0.27)
