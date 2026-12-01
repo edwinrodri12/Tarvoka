@@ -1397,8 +1397,14 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         var nozzle:=_fighter_annulus(root,"FighterV1_Tobera%s"%side,Vector3(s*0.24,0.64,1.89),
             0.145,0.105,0.15,sides,Color("#505960"))
         _fighter_pbr(nozzle,0.64,0.43)
-        _cylinder(root,"FighterV1_Salida%s"%side,Vector3(s*0.24,0.64,1.84),
-            0.104,0.024,BLACK,Vector3(90,0,0),sides)
+        # The former dark cylinder sat inside the solid fuselage end (z=1.88).
+        # Move a fitted, opaque termination behind that end but inside the
+        # annular rim (rear lip z=1.965). The visible opening is truly recessed.
+        var outlet:=_fighter_loft(root,"FighterV1_Salida%s"%side,[
+            [1.89,0.106,0.64,0.106],[1.91,0.106,0.64,0.106]],sides,Color("#202428"))
+        outlet.position.x=s*0.24
+        _fighter_pbr(outlet,0.0,0.94)
+        (outlet.material_override as StandardMaterial3D).metallic_specular=0.16
         if hero:
             var cover:=_fighter_dorsal_cover(root,side,skin.darkened(0.17))
             _fighter_pbr(cover,0.26,0.62)

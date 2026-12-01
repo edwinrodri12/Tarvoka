@@ -90,6 +90,20 @@ func _changed_pixels(previous: Image, current: Image) -> int:
                 count+=1
     return count
 
+func _patch_luminance(image: Image, center: Vector2i) -> float:
+    if image==null:
+        return 0.0
+    var sum: float=0.0
+    var count: int=0
+    for y in range(center.y-3,center.y+4):
+        for x in range(center.x-3,center.x+4):
+            if x<0 or y<0 or x>=image.get_width() or y>=image.get_height():
+                continue
+            var p: Color=image.get_pixel(x,y)
+            sum+=p.r*0.2126+p.g*0.7152+p.b*0.0722
+            count+=1
+    return sum/maxf(1.0,float(count))
+
 func _warm_pixels(image: Image) -> int:
     if image==null:
         return 0
@@ -398,6 +412,14 @@ func _run() -> void:
                         var axis_x: float=float(side)*lerpf(0.42,0.36,z_ratio)
                         var radial:=Vector2((center.x-axis_x)/inner_x,(center.y-0.60)/inner_y)
                         check(radial.length()>0.80,"intake collar does not cover aperture")
+                var outlet:=rig.get_node_or_null("FighterV1_Salida%s"%side) as MeshInstance3D
+                check(outlet!=null and outlet.mesh is ArrayMesh,"closed fitted dark exhaust termination")
+                if outlet!=null and outlet.mesh!=null:
+                    var outlet_mat:=outlet.material_override as StandardMaterial3D
+                    check(outlet_mat!=null and outlet_mat.albedo_color.is_equal_approx(Color("#202428")) and
+                        is_zero_approx(outlet_mat.metallic) and outlet_mat.roughness>0.9,"matte outlet interior")
+                    for vertex in outlet.mesh.get_faces():
+                        check(vertex.z>1.88 and vertex.z<1.925,"outlet behind solid airframe, recessed from rear lip")
                 var nozzle:=rig.get_node_or_null("FighterV1_Tobera%s"%side) as MeshInstance3D
                 check(nozzle!=null and nozzle.mesh is ArrayMesh,"closed annular engine geometry")
                 if nozzle!=null and nozzle.mesh!=null:
@@ -495,6 +517,24 @@ func _run() -> void:
                     camera.position=Vector3(1.8,1.68,5.35)
                     camera.look_at(Vector3(0,0.68,1.65),Vector3.UP)
                     await _render(vp,"a07-view-engine-finish")
+                    camera.size=1.25
+                    camera.position=Vector3(0,0.64,6.0)
+                    camera.look_at(Vector3(0,0.64,1.9),Vector3.UP)
+                    var dark_outlets: Image=await _render(vp,"a07-view-exhaust-recess")
+                    var outlets: Array[MeshInstance3D]=[]
+                    for side in [-1,1]:
+                        var outlet:=rig.get_node_or_null("FighterV1_Salida%s"%side) as MeshInstance3D
+                        if outlet!=null:
+                            outlets.append(outlet)
+                            outlet.hide()
+                    var exposed_hull: Image=await _render(vp,"a07-view-exhaust-no-termination")
+                    for outlet in outlets:
+                        outlet.show()
+                        var center:=Vector2i(camera.unproject_position(outlet.to_global(Vector3(0,0.64,1.91))))
+                        var delta: float=_patch_luminance(exposed_hull,center)-_patch_luminance(dark_outlets,center)
+                        print("A07 actual exhaust recess luminance delta: ",delta)
+                        check(delta>0.035,"each outlet visibly darkens solid hull behind rim")
+                    check(outlets.size()==2,"both recessed outlets inspected")
                     camera.size=old_frame
                     camera.position=Vector3(4.8,3.4,-5.5)
                     camera.look_at(Vector3(0,0.48,0),Vector3.UP)
@@ -637,7 +677,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==48,"24 faction renders, 10 inspection views, 5 surface controls, 6 damage views and 3 actions")
+        check(captures==50,"24 faction renders, 11 inspection views, 6 surface controls, 6 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
