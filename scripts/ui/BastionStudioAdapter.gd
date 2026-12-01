@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0,"medic_pack_closure":0,"medic_waist_bevel":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0,"medic_knee_caps":0,"medic_load_harness":0,"medic_case_protection":0,"medic_shoulder_plates":0,"medic_shoulder_rims":0,"medic_sleeve_clearance":0,"medic_tucked_sleeves":0,"medic_continuous_seams":0,"medic_dorsal_badge":0,"medic_pack_closure":0,"medic_waist_bevel":0,"medic_strap_identifiers":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -719,6 +719,16 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_waist_bevel"]=waist_bevel
         if waist_bevel==2:
             result["medic_art_revision"]="V84"
+    if result["medic_art_revision"]=="V84" and int(model_root.get_meta("tarvoka_medic_strap_identifiers_v85",0))==2:
+        var strap_ids: int=0
+        for side in [-1,1]:
+            var tag: MeshInstance3D=model_root.find_child("V2_FaccionCincha_%d"%side,true,false) as MeshInstance3D
+            var strap: MeshInstance3D=model_root.find_child("V2_CinchaPortaequipo_%d"%side,true,false) as MeshInstance3D
+            if tag!=null and strap!=null and tag.get_parent()==strap.get_parent() and tag.is_visible_in_tree() and tag.mesh is ArrayMesh and tag.mesh.get_faces().size()==36 and str(tag.get_meta("tarvoka_v85_strap_surface",""))==str(strap.name) and bool(tag.get_meta("tarvoka_medic_strap_identifiers_v85",false)):
+                strap_ids+=1
+        result["medic_strap_identifiers"]=strap_ids
+        if strap_ids==2:
+            result["medic_art_revision"]="V85"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
