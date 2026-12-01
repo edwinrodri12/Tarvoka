@@ -513,7 +513,7 @@ func _medic_revision_evidence() -> Dictionary:
     var result: Dictionary={"medic_art_revision":"", "medic_case_parts":0,
         "medic_service_parts":0,"medic_waist_parts":0,"medic_helmet_parts":0,"medic_curved_helmet_parts":0,
         "medic_commercial_parts":0,"medic_panoramic_lens":false,"medic_neutral_ceramic":false,
-        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0}
+        "medic_case_hardware":0,"medic_protected_collar":false,"medic_fitted_optics":false,"medic_sculpted_armor":0,"medic_lower_armor":0}
     if _role!="infantry_medic" or not is_instance_valid(model_root):
         return result
     var groups: Array[Dictionary]=[
@@ -601,6 +601,16 @@ func _medic_revision_evidence() -> Dictionary:
         result["medic_sculpted_armor"]=armor
         if armor==3:
             result["medic_art_revision"]="V72"
+    if result["medic_art_revision"]=="V72" and int(model_root.get_meta("tarvoka_medic_legs_v73",0))==6:
+        var lower: int=0
+        for side in [-1,1]:
+            for prefix in ["Rodillera","V16_ArmorShin","V2_BotaMoldeada"]:
+                var piece: MeshInstance3D=model_root.find_child(prefix+"_%d"%side,true,false) as MeshInstance3D
+                if piece!=null and piece.mesh is ArrayMesh and bool(piece.get_meta("tarvoka_v73_leg_finish",false)):
+                    lower+=1
+        result["medic_lower_armor"]=lower
+        if lower==6:
+            result["medic_art_revision"]="V73"
     return result
 
 func _studio_role_from_link_key(value:String) -> String:
