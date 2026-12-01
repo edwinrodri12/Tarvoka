@@ -102,6 +102,53 @@ func check_patrol_hard_surface(model: Node3D, lod: int) -> void:
 
 # Sample actual rendered-mesh surfaces with the independent triangle query.
 # Verify door contact and the open grip, not just metadata or vertex count.
+func check_deformed_normals(mesh: Mesh, label: String) -> void:
+    var arrays: Array=mesh.surface_get_arrays(0)
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    check(vertices.size()==normals.size() and mesh.get_surface_count()==1,"One deformed surface "+label)
+    for i in range(vertices.size()):
+        check(vertices[i].is_finite() and normals[i].is_finite() and absf(normals[i].length()-1.0)<0.001,"Finite corrected normal "+label)
+
+func check_patrol_equipment(model: Node3D, lod: int) -> void:
+    var expected: Dictionary={
+        "BaseProaPatrulla":Vector3(0.30,0.06,0.32),
+        "DetalleFrontal":Vector3(0.055,0.055,0.18),
+        "PlacaMastil":Vector3(0.20,0.055,0.22),
+        "TravesanoMastil":Vector3(0.22,0.045,0.06),
+        "CaraSensor":Vector3(0.25,0.055,0.018)}
+    var sculpted: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if not expected.has(str(part.name)):
+            check(not part.get_meta("patrol_equipment_v114",false),"Unrelated equipment unchanged")
+            continue
+        check(part.get_aabb().size.is_equal_approx(expected[str(part.name)]),"Preserved equipment extent")
+        if lod>=13:
+            check(part.get_meta("patrol_equipment_v114",false) and part.mesh.get_faces().size()==132 and closed(part.mesh),"Closed equipment bevel")
+            check((part.material_override as StandardMaterial3D).albedo_texture!=null,"Fitted equipment surface")
+            sculpted+=1
+        else:
+            check(part.mesh is BoxMesh and not part.get_meta("patrol_equipment_v114",false),"Original tactical equipment")
+    check(sculpted==(5 if lod>=13 else 0),"Exact five inspection equipment solids")
+    var count: int=0
+    for side in [-1,1]:
+        var rotor: Node3D=model.get_node("RotorPatrulla_%d"%side) as Node3D
+        var blades: Array[Node]=rotor.find_children("PalaVisual","MeshInstance3D",true,false)
+        check(blades.size()==3,"Three original rotor pivots")
+        for candidate in blades:
+            var blade: MeshInstance3D=candidate as MeshInstance3D
+            count+=1
+            check(blade.position.is_equal_approx(Vector3(0,0.063,0)) and blade.scale.is_equal_approx(Vector3(0.070,0.13,0.027)),"Blade mounting and footprint retained")
+            if lod>=13:
+                check(blade.mesh is ArrayMesh and blade.get_meta("patrol_blade_v114",false),"Swept rotor blade")
+                check(blade.mesh.get_faces().size()==int(blade.get_meta("patrol_blade_source_faces",0)),"Blade source triangle parity")
+                check(is_equal_approx(blade.rotation_degrees.z,float(side)*12.0),"Mirrored rotor pitch")
+                check_deformed_normals(blade.mesh,"rotor")
+            else:
+                check(blade.mesh is SphereMesh and is_equal_approx(blade.rotation_degrees.z,18.0),"Original tactical rotor")
+    check(count==6,"No added rotor meshes")
+
 func check_patrol_access(model: Node3D, lod: int) -> void:
     var cabin: MeshInstance3D=model.get_node("CabinaPatrulla/CarcasaCabina") as MeshInstance3D
     var hull: PackedVector3Array=cabin.mesh.get_faces()
@@ -292,7 +339,8 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.13","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.14","Correct revision")
+            check_patrol_equipment(model,lod)
             check_patrol_hard_surface(model,lod)
             check_patrol_access(model,lod)
             for path in ["RegistroPopaPatrulla","CabinaPatrulla/PuertaTrasera"]:
@@ -451,6 +499,11 @@ func _run() -> void:
                     var bounds_cloud: AABB=group.transform*cloud.transform*cloud.get_aabb()
                     var cloud_mat: StandardMaterial3D=cloud.material_override as StandardMaterial3D
                     check(cloud.get_meta("patrol_smoke_finish_v19",false) and is_equal_approx(cloud_mat.roughness,1.0),"Matte smoke V1.9")
+                    if lod>=13:
+                        check(cloud.mesh is ArrayMesh and cloud.get_meta("patrol_cloud_v114",false) and cloud.mesh.get_faces().size()==int(cloud.get_meta("patrol_cloud_source_faces",0)),"Organic smoke preserves topology")
+                        check_deformed_normals(cloud.mesh,"smoke")
+                    else:
+                        check(cloud.mesh is SphereMesh,"Original tactical smoke")
                     if j==0:
                         merged=bounds_cloud
                     else:
@@ -467,7 +520,8 @@ func _run() -> void:
                     var flame_mat: StandardMaterial3D=tongue.material_override as StandardMaterial3D
                     check(flame_mat.emission_enabled and is_equal_approx(flame_mat.emission_energy_multiplier,0.42),"Restrained flame glow")
                     if lod>=13:
-                        check(tongue.mesh is ArrayMesh and tongue.get_meta("patrol_flame_sculpt_v19",false),"Sculpted inspection flame")
+                        check(tongue.mesh is ArrayMesh and tongue.get_meta("patrol_flame_sculpt_v19",false) and tongue.get_meta("patrol_flame_v114",false),"Sculpted inspection flame")
+                        check_deformed_normals(tongue.mesh,"flame")
                         check(tongue.mesh.get_faces().size()==int(tongue.get_meta("patrol_flame_source_faces",0)),"Unchanged flame triangle inventory")
                         check(is_equal_approx(tongue.get_aabb().size.y,float(tongue.get_meta("patrol_flame_source_height",0.0))),"Flame retains original height")
                     else:
@@ -719,6 +773,33 @@ func _run() -> void:
                 check(access_image!=null and not access_image.is_empty(),"Real access macro")
                 if access_image!=null and not access_image.is_empty():
                     check(access_image.save_png(output+"/patrol_v113_%s_lod%d.png"%[access_view,access_lod])==OK,"Saved access macro")
+        for equipment_view in ["mast","bow","stern","access"]:
+            if equipment_view=="mast":
+                camera.size=0.82
+                camera.position=Vector3(1.3,1.68,-2.5)
+                camera.look_at(Vector3(0,1.28,0.10),Vector3.UP)
+            elif equipment_view=="bow":
+                camera.size=1.10
+                camera.position=Vector3(1.4,1.48,-3.2)
+                camera.look_at(Vector3(0,0.64,-0.96),Vector3.UP)
+            elif equipment_view=="stern":
+                camera.size=0.96
+                camera.position=Vector3(0.95,0.42,3.2)
+                camera.look_at(Vector3(0,0.23,1.12),Vector3.UP)
+            else:
+                camera.size=1.20
+                camera.position=Vector3(3.2,0.98,1.15)
+                camera.look_at(Vector3(0,0.76,0.30),Vector3.UP)
+            for equipment_lod in [13,8]:
+                model.visible=equipment_lod==13
+                hardware_tactical.visible=equipment_lod==8
+                await process_frame
+                await process_frame
+                await RenderingServer.frame_post_draw
+                var equipment_image: Image=view.get_texture().get_image()
+                check(equipment_image!=null and not equipment_image.is_empty(),"Real equipment macro")
+                if equipment_image!=null and not equipment_image.is_empty():
+                    check(equipment_image.save_png(output+"/patrol_v114_%s_lod%d.png"%[equipment_view,equipment_lod])==OK,"Saved equipment macro")
         hardware_tactical.queue_free()
         model.show()
     camera.size = 2.8
@@ -802,7 +883,12 @@ func _run() -> void:
             var access_name: String="patrol_v113_%s_lod%d.png"%[access_view,access_lod]
             evidence[access_name]=FileAccess.get_sha256(output+"/"+access_name)
         check(evidence["patrol_v113_%s_lod13.png"%access_view]!=evidence["patrol_v113_%s_lod8.png"%access_view],"Fitted access visual difference "+access_view)
-    check(evidence.size()==40,"Complete historical and new access captures")
+    for equipment_view in ["mast","bow","stern","access"]:
+        for equipment_lod in [13,8]:
+            var equipment_name: String="patrol_v114_%s_lod%d.png"%[equipment_view,equipment_lod]
+            evidence[equipment_name]=FileAccess.get_sha256(output+"/"+equipment_name)
+        check(evidence["patrol_v114_%s_lod13.png"%equipment_view]!=evidence["patrol_v114_%s_lod8.png"%equipment_view],"Real equipment detail difference "+equipment_view)
+    check(evidence.size()==48,"Complete historical and new equipment captures")
     for digest in evidence.values():
         check(str(digest).length()==64,"Capture SHA-256")
     var evidence_file: FileAccess = FileAccess.open(output+"/evidence.json",FileAccess.WRITE)
@@ -813,5 +899,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.13: 27 variants, 40 PNGs")
+        print("PASS M01 PATROL V1.14: 27 variants, 48 PNGs")
         quit(0)
