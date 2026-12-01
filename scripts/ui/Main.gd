@@ -26,6 +26,7 @@ const HomeMenu = preload("res://scripts/ui/HomeMenu.gd")
 const CreditsHomeScreen = preload("res://scripts/ui/CreditsHomeScreen.gd")
 const SettingsHomeScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const StoryChapterMenu = preload("res://scripts/ui/StoryChapterMenu.gd")
+const CampaignAccess = preload("res://scripts/core/CampaignAccess.gd")
 const SavedMatchesMenu = preload("res://scripts/ui/SavedMatchesMenu.gd")
 const SkirmishSetup = preload("res://scripts/ui/SkirmishSetup.gd")
 const FactionSelection = preload("res://scripts/ui/FactionSelection.gd")
@@ -2686,6 +2687,8 @@ func _launch_story_chapter(chapter_id: int) -> void:
     # Guard against stale UI signals and future chapters without real scenes.
     if chapter_id == 1:
         _open_campaign()
+    elif chapter_id == 2 and CampaignAccess.can_start_c02():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter02.tscn")
 
 func _open_campaign() -> void:
     # Main keeps the existing skirmish autosave unchanged. Campaign resumes
