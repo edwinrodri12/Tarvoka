@@ -1451,8 +1451,9 @@ static func _fighter_nozzle_petals(root: Node3D,side: int,sides: int) -> MeshIns
         for ring in [Vector2(0.143,1.835),Vector2(0.143,1.948),
                 Vector2(0.152,1.835),Vector2(0.158,1.948)]:
             for u in [0.08,0.92]:
-                var point:=center+direction_a.lerp(direction_b,float(u))*ring.x
-                point.z=ring.y
+                var section: Vector2=ring
+                var point: Vector3=center+direction_a.lerp(direction_b,float(u))*section.x
+                point.z=section.y
                 vertices.append(point)
         var centroid:=Vector3.ZERO
         for vertex in vertices:
