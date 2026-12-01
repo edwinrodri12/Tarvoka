@@ -13,6 +13,7 @@ on:
       - 'scripts/ui/Main.gd'
       - 'scenes/CampaignChapter02.tscn'
       - 'tests/test_playable_campaign_c02.gd'
+      - 'tests/test_campaign_c02_render.gd'
       - '.github/workflows/playable-campaign-c02.yml'
   workflow_dispatch:
 permissions:
@@ -39,9 +40,50 @@ jobs:
           XDG_DATA_HOME=/tmp/c02-isolated-profile timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_playable_campaign_c02.gd 2>&1 | tee /tmp/c02-playable/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c02-playable/results.log; then exit 1; fi
           grep -F 'PASS C02 playable UI: gated briefing, real taps, confirm/cancel, 4-turn extraction, resume, recovery and isolated saves' /tmp/c02-playable/results.log
+          grep -F 'PASS C02 completion archive: durable G03 after replay, invalid awards rejected, idempotent save' /tmp/c02-playable/results.log
           grep -F 'PASS C02 selector: locked before C01, unlocked after completion, C03 remains unavailable' /tmp/c02-playable/results.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: c02-playable-evidence
           path: /tmp/c02-playable
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot and software OpenGL
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+      - name: Render actual C02 at 960x540 and 1280x720
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c02-render /tmp/c02-render-profile
+          git rev-parse HEAD > /tmp/c02-render/commit.txt
+          timeout --signal=TERM --kill-after=10s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/c02-render/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/c02-render/import.log; then exit 1; fi
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_DATA_HOME=/tmp/c02-render-profile
+          export TARVOKA_C02_RENDER_DIR=/tmp/c02-render
+          timeout --signal=TERM --kill-after=10s 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/test_campaign_c02_render.gd 2>&1 | tee /tmp/c02-render/render.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c02-render/render.log; then exit 1; fi
+          grep -F 'PASS C02 OpenGL render: two landscape sizes, 12 screenshots, fixed controls, unknown-cell privacy and real extraction' /tmp/c02-render/render.log
+          for size in 960x540 1280x720; do
+            for state in briefing initial staged contacts extraction completed; do
+              test -s "/tmp/c02-render/${size}_${state}.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c02-opengl-render-evidence
+          path: /tmp/c02-render
