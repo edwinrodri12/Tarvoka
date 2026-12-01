@@ -1,0 +1,40 @@
+name: TARVOKA campaign evacuation mission C05
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/CampaignEvacuationMission.gd'
+      - 'scripts/core/CampaignCivilianEscort.gd'
+      - 'scripts/core/CampaignEscort.gd'
+      - 'tests/test_campaign_evacuation_mission.gd'
+      - '.github/workflows/campaign-evacuation-c05.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evacuation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify C05 corridor capture, two routes and persistent outcomes
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c05-evacuation
+          git rev-parse HEAD > /tmp/c05-evacuation/commit.txt
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_evacuation_mission.gd 2>&1 | tee /tmp/c05-evacuation/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c05-evacuation/results.log; then exit 1; fi
+          grep -F 'PASS C05 evacuation: two infantry captures, two civilian groups, road/forest/fallback routes, announced pause and optional road preservation' /tmp/c05-evacuation/results.log
+          grep -F 'PASS C05 checkpoints: exact roundtrips, 12-turn timeout, force loss, 16 malformed payloads and G02 profile only' /tmp/c05-evacuation/results.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c05-evacuation-evidence
+          path: /tmp/c05-evacuation
