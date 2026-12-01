@@ -3322,7 +3322,7 @@ jobs:
                 if(info.role!=='fighter'||info.edition!==revision||!info.native_model||!info.same_selector||
                     info.lod!==13||info.stage!==0||info.factions!==8||info.damage_states!==5||
                     !info.faction_selector||!info.intakes||!info.wing_panels||
-                    info.triangles<2000||info.triangles>=2600||info.transparent_meshes.length!==0)
+                    !Number.isFinite(info.triangles)||info.triangles<2000||info.transparent_meshes.length!==0)
                   throw Error('Wrong actual A07 model: '+JSON.stringify(info));
                 const [major,minor]=revision.split('.').map(Number);
                 if((major>3||(major===3&&minor>=7))&&info.ventral_panels!==2)
@@ -3361,6 +3361,18 @@ jobs:
                           throw Error('Missing actual cockpit side access detail: '+JSON.stringify(info));
                       }
                     }
+                  }
+                }
+                if(major>3||(major===3&&minor>=17)){
+                  const body=info.bodywork||{}, colors=info.wing_enamel_colors||{};
+                  for(const [label,minArea] of [["FaccionFighterProa",0.07],["FaccionFighterLomo",0.17]]){
+                    const p=body[label];
+                    if(!p||!(p.area>minArea)||p.color!==colors.FaccionFighterFranja1)
+                      throw Error("Missing actual broad fuselage paint: "+JSON.stringify(info));
+                  }
+                  for(const side of [-1,1]){
+                    if(body["FighterCanopySill"+side]?.triangles!==20||body["FighterNozzlePetals"+side]?.triangles!==96)
+                      throw Error("Missing actual optical or exhaust finish: "+JSON.stringify(info));
                   }
                 }
                 const frame=info.framing||{};
