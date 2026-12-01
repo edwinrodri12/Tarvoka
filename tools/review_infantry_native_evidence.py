@@ -87,6 +87,9 @@ def image_evidence(raw, name):
             img.verify()
         with Image.open(io.BytesIO(raw)) as img:
             img.load()
+            if img.mode == 'RGBA':
+                need(img.getchannel('A').getextrema() == (255, 255),
+                     f'nonopaque native screenshot: {name}')
             rgb = img.convert('RGB')
             rgb.thumbnail((96, 96), Image.Resampling.BOX)
             contrast = max(ImageStat.Stat(rgb).stddev)

@@ -82,6 +82,16 @@ class NativeAuditTest(unittest.TestCase):
         with self.assertRaises((OSError, SyntaxError, ValueError)):
             audit.image_evidence(self.image[:40], 'corrupt.png')
 
+    def test_transparent_colored_pixels_cannot_pass(self):
+        with Image.open(io.BytesIO(self.image)) as original:
+            for alpha in (0, 128):
+                img = original.convert('RGBA')
+                img.putalpha(alpha)
+                stream = io.BytesIO()
+                img.save(stream, format='PNG')
+                with self.subTest(alpha=alpha), self.assertRaisesRegex(ValueError, 'nonopaque'):
+                    audit.image_evidence(stream.getvalue(), 'transparent.png')
+
     def test_metrics_identity_and_types(self):
         key = 'infantry_medic:0:13'
         for field, value in [('lod', 8), ('faction', True), ('visible_triangles', True),
