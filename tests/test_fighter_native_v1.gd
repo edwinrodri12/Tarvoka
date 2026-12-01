@@ -315,6 +315,7 @@ func _run() -> void:
             check(model.get_meta("fighter_optical_finish_revision","")=="3.9","V3.9 optical finish selected")
             check(model.get_meta("fighter_microfinish_revision","")=="3.10","V3.10 microfinish selected")
             check(model.get_meta("fighter_smoke_finish_revision","")=="3.11","V3.11 smoke finish selected")
+            check(model.get_meta("fighter_damage_finish_revision","")=="3.12","V3.12 damage finish selected")
             var hull:=rig.get_node_or_null("FighterV1_Fuselaje") as MeshInstance3D
             var glazing:=rig.get_node_or_null("FighterV1_Cabina") as MeshInstance3D
             var band:=rig.get_node_or_null("FighterCanopyFrameFront") as MeshInstance3D
@@ -551,6 +552,16 @@ func _run() -> void:
             var smoke_rest: Transform3D=smoke.transform
             check(smoke_rest.origin.y-smoke.scale.z*0.5<0.81,"first puff anchored to wing-root scorch")
             var flame_rest: Transform3D=flame.transform
+            var flame_bounds: AABB=flame.mesh.get_aabb()
+            check(flame_bounds.end.x>0.35 and flame_bounds.position.x< -0.35,"curved asymmetric flame spans visible volume")
+            for name_ in ["FighterDamageScar","FighterDamageScorch"]:
+                var mark:=rig.get_node_or_null(name_) as MeshInstance3D
+                check(mark!=null and mark.mesh is ArrayMesh,"closed conformal damage mark")
+                if mark!=null and mark.mesh!=null:
+                    check(int(mark.mesh.get_faces().size()/3.0)==12,"bounded damage mark geometry")
+                    for vertex in mark.mesh.get_faces():
+                        var top: float=0.80-(vertex.x-0.28)*0.12/1.64
+                        check(absf(vertex.y-top)<0.011 and vertex.z<0.78,"mark stays on intact wing skin")
             var lobe:=rig.get_node_or_null("FighterSmokeLobe") as MeshInstance3D
             var tongue:=rig.get_node_or_null("FighterFlameTongue") as MeshInstance3D
             var crown:=rig.get_node_or_null("FighterSmokeCrown") as MeshInstance3D
@@ -573,7 +584,8 @@ func _run() -> void:
             var previous_damage: Image=null
             for stage in range(5):
                 check(Models.set_fighter_damage(model,stage) and Models.fighter_damage_stage(model)==stage,"state D%d"%stage)
-                check(_visible(rig,"FighterDamageScar")== (stage>=1),"scar D%d"%stage)
+                check(_visible(rig,"FighterDamageScar")== (stage>=1 and stage<4),"scar follows intact wing D%d"%stage)
+                check(_visible(rig,"FighterDamageScorch")== (stage>=2 and stage<4),"scorch follows intact wing D%d"%stage)
                 check(_visible(rig,"FighterDamageSmoke")== (stage>=2),"smoke D%d"%stage)
                 check(_visible(rig,"FighterDamageFlame")== (stage>=3),"fire D%d"%stage)
                 check(_visible(rig,"FighterSmokeLobe")== (lod>=8 and stage>=2),"second smoke lobe D%d"%stage)
@@ -628,6 +640,14 @@ func _run() -> void:
                         var warm_delta: int=_warm_pixels(current_damage)-_warm_pixels(previous_damage)
                         print("A07 D3 added warm flame pixels: %d"%warm_delta)
                         check(warm_delta>12,"D3 flame actually appears in rendered frame")
+                    if stage==1:
+                        var scar_node:=rig.get_node("FighterDamageScar") as MeshInstance3D
+                        scar_node.hide()
+                        var no_scar: Image=await _render(vp,"a07-damage-d1-no-scar")
+                        scar_node.show()
+                        var scar_pixels: int=_changed_pixels(current_damage,no_scar)
+                        print("A07 D1 actual conformal scar pixels: ",scar_pixels)
+                        check(scar_pixels>20,"actual D1 scar visible at standard review distance")
                     if stage==2 and crown!=null:
                         crown.hide()
                         var without_crown: Image=await _render(vp,"a07-damage-d2-no-crown")
@@ -677,7 +697,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==50,"24 faction renders, 11 inspection views, 6 surface controls, 6 damage views and 3 actions")
+        check(captures==51,"24 faction renders, 11 inspection views, 6 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

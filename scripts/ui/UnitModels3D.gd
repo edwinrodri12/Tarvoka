@@ -999,7 +999,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.11"
+const FIGHTER_CANDIDATE_REVISION: String="3.12"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1434,6 +1434,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_optical_finish_revision","3.9")
     model.set_meta("fighter_microfinish_revision","3.10")
     model.set_meta("fighter_smoke_finish_revision","3.11")
+    model.set_meta("fighter_damage_finish_revision","3.12")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1460,15 +1461,55 @@ static func _fighter_effect_volume(root: Node3D, label: String, pos: Vector3,
     mesh.scale=extent
     return mesh
 
+# Closed stylized flame with offset rings and irregular radii.
+static func _fighter_flame_volume(root: Node3D, sides: int) -> MeshInstance3D:
+    var stations: Array=[
+        Vector4(-0.50,0.30,0.00,0.26),Vector4(-0.32,0.48,0.04,0.39),
+        Vector4(-0.07,0.34,-0.07,0.29),Vector4(0.23,0.23,-0.18,0.21),
+        Vector4(0.50,0.055,-0.30,0.05)]
+    var offsets: Array=[0.0,-0.04,0.06,0.16,0.30]
+    var points: Array=[]
+    var faces: Array=[]
+    for i in range(stations.size()):
+        var section: Vector4=stations[i]
+        for j in range(sides):
+            var angle: float=TAU*float(j)/float(sides)
+            var ripple: float=1.0+0.10*sin(angle*3.0+float(i)*0.8)
+            points.append(Vector3(float(offsets[i])+cos(angle)*section.y*ripple,
+                section.z+sin(angle)*section.w*ripple,section.x))
+    for i in range(stations.size()-1):
+        for j in range(sides):
+            var k: int=(j+1)%sides
+            faces.append([(i+1)*sides+j,(i+1)*sides+k,i*sides+k,i*sides+j])
+    var first: Array=[]
+    var last: Array=[]
+    for j in range(sides):
+        first.append(j)
+        last.append((stations.size()-1)*sides+j)
+    faces.append(first)
+    last.reverse()
+    faces.append(last)
+    var mesh:=_fighter_cached_hull(root,"FighterDamageFlame",points,faces,Color("#cf5d22"))
+    mesh.position=Vector3(0.64,1.04,0.50)
+    mesh.rotation_degrees=Vector3(-90,0,-8)
+    mesh.scale=Vector3(0.44,0.40,0.62)
+    mesh.set_meta("fighter_fx_rest",mesh.transform)
+    return mesh
+
 static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     var hero: bool=art_level>=13
     var fx_sides: int=12 if hero else (10 if art_level>=8 else 8)
-    var scar := _sphere(root,"FighterDamageScar",Vector3(0.72,_fighter_wing_top(0.72)+0.012,0.39),
-        Vector3(0.27,0.04,0.24),Color("#292d30"))
-    scar.visible = false
-    var scorch := _sphere(root,"FighterDamageScorch",Vector3(0.64,_fighter_wing_top(0.64)+0.013,0.58),
-        Vector3(0.36,0.045,0.34),Color("#382e29"))
-    scorch.visible = false
+    # Closed conformal damage marks belong to the intact right wing.
+    var scar:=_fighter_skin_panel(root,"FighterDamageScar",1.0,
+        [Vector2(0.55,0.12),Vector2(0.62,0.15),Vector2(0.88,0.44),Vector2(0.77,0.40)],
+        true,Color("#25292d"))
+    _fighter_pbr(scar,0.05,0.91)
+    scar.visible=false
+    var scorch:=_fighter_skin_panel(root,"FighterDamageScorch",1.0,
+        [Vector2(0.51,0.43),Vector2(0.70,0.43),Vector2(0.80,0.69),Vector2(0.54,0.73)],
+        true,Color("#40332d"))
+    _fighter_pbr(scorch,0.0,0.96)
+    scorch.visible=false
     # V3.1 D3 was entirely occluded in the actual render. Keep smoke above
     # the wing-root damage rather than inside the twin fins.
     # Rounded, overlapping puffs originate at the scorched wing root.
@@ -1507,15 +1548,12 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
             crown.scale=Vector3(0.44,0.42,0.41)
             crown.set_meta("fighter_fx_rest",crown.transform)
             crown.visible=false
-    var flame := _fighter_effect_volume(root,"FighterDamageFlame",Vector3(0.62,1.02,0.48),
-        Vector3(0.34,0.35,0.58),[
-        [-0.50,0.21,0.0,0.20],[-0.30,0.46,0.0,0.43],
-        [-0.04,0.35,0.035,0.31],[0.20,0.21,0.08,0.18],
-        [0.50,0.035,0.16,0.035]],fx_sides,Color("#e28335"))
+    var flame:=_fighter_flame_volume(root,fx_sides)
     var glow: StandardMaterial3D = flame.material_override as StandardMaterial3D
     glow.emission_enabled = true
-    glow.emission = Color("#f06e20")
-    glow.emission_energy_multiplier=1.2
+    glow.emission = Color("#e95016")
+    glow.emission_energy_multiplier=0.95
+    glow.roughness=0.92
     flame.visible = false
     if art_level>=8:
         # The smaller brighter tongue protrudes from the outer shape rather
@@ -1530,9 +1568,9 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         core_mat.emission=Color("#ffac44")
         core_mat.emission_energy_multiplier=0.9
         root.add_child(core)
-        core.position=Vector3(0.73,0.99,0.40)
-        core.rotation_degrees=Vector3(-105,0,10)
-        core.scale=Vector3(0.18,0.18,0.43)
+        core.position=Vector3(0.75,1.01,0.40)
+        core.rotation_degrees=Vector3(-113,0,12)
+        core.scale=Vector3(0.24,0.22,0.46)
         core.set_meta("fighter_fx_rest",core.transform)
         core.visible=false
     var impact := _sphere(root,"FighterImpactFlash",Vector3(0.0,0.98,0.18),
@@ -1595,14 +1633,14 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
             var base_color: Color=part.get_meta("fighter_base_albedo")
             var char_amount: float=0.0 if stage<3 else (0.15 if stage==3 else 0.43)
             (part.material_override as StandardMaterial3D).albedo_color=base_color.darkened(char_amount)
-    _fighter_visible(rig,"FighterDamageScar",stage>=1)
-    _fighter_visible(rig,"FighterDamageScorch",stage>=2)
+    _fighter_visible(rig,"FighterDamageScar",stage>=1 and stage<4)
+    _fighter_visible(rig,"FighterDamageScorch",stage>=2 and stage<4)
     _fighter_visible(rig,"FighterDamageSmoke",stage>=2)
     _fighter_visible(rig,"FighterDamageFlame",stage>=3)
     _fighter_visible(rig,"FighterSmokeLobe",stage>=2)
     _fighter_visible(rig,"FighterSmokeCrown",stage>=2)
     _fighter_visible(rig,"FighterFlameTongue",stage>=3)
-    for name_ in ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown","FighterFlameTongue"]:
+    for name_ in ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown","FighterDamageFlame","FighterFlameTongue"]:
         var fx:=rig.get_node_or_null(name_) as Node3D
         if fx!=null:
             fx.transform=fx.get_meta("fighter_fx_rest",fx.transform)
@@ -1617,10 +1655,6 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     _fighter_visible(rig,"FighterV35_LowerAccess1",stage<4)
     _fighter_visible(rig,"FighterWreckWing",stage==4)
     _fighter_visible(rig,"FighterWreckDebris",stage==4)
-    var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
-    if fire!=null:
-        fire.scale = Vector3(0.34,0.35,0.58)
-        fire.rotation_degrees=Vector3(-90,0,0)
     return pose_fighter(model,"idle",0.0)
 
 static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
@@ -1694,8 +1728,9 @@ static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
         smoke.scale*=puff
         smoke.rotation_degrees.z+=5.0*sin(seconds*1.8)
     if fire!=null and fire.visible:
-        fire.scale = Vector3(0.34,0.35,0.58)*(1.0+0.12*sin(seconds*9.0))
-        fire.rotation_degrees.z=7.0*sin(seconds*7.0)
+        fire.transform=fire.get_meta("fighter_fx_rest",fire.transform)
+        fire.scale*=1.0+0.12*sin(seconds*9.0)
+        fire.rotation_degrees.z+=7.0*sin(seconds*7.0)
     var lobe:=rig.get_node_or_null("FighterSmokeLobe") as Node3D
     if lobe!=null and lobe.visible:
         lobe.transform=lobe.get_meta("fighter_fx_rest",lobe.transform)
