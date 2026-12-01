@@ -125,6 +125,8 @@ func _run() -> void:
                 await process_frame
                 studio.call("_infantry_review_focus",false)
                 var frame: Dictionary=studio.call("_medic_framing_evidence")
+                var holder: Array=frame.get("holder_normalized",[])
+                must(holder.size()==4 and float(holder[2])>float(holder[0]) and float(holder[3])>float(holder[1]),"medical receipt includes actual visible native canvas rectangle")
                 must(float(frame.get("width_ratio",2.0))<=0.83 and float(frame.get("height_ratio",2.0))<=0.79 and absf(float(frame.get("center_x_ratio",1.0)))<0.02 and absf(float(frame.get("center_y_ratio",1.0)))<0.02,"medical full body centered without clipping at "+str(window_size))
                 var orbit_camera: Camera3D=studio.get("camera") as Camera3D
                 var start_yaw: float=float(studio.get("_yaw"))

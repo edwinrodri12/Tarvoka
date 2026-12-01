@@ -25,3 +25,7 @@ V72 pública confirmada en 46592226364 (a9e9aa96). V73 candidata 7156bcd2: cinco
 ## Seguimiento de cámara V74 — inspección 360 y casco
 
 V73 móvil real (15460188488) confirma casco recortado. V74 #907 corrige cuerpo completo; esta rama independiente no reinicia sus pruebas. El encuadre del casco utiliza la geometría real de CabezaRig y CuelloProtegido. La vuelta 360 utiliza envolvente radial conservadora de las esquinas de cada AABB, proyectada sobre ejes de cámara; no cambia la cámara cada fotograma. El arrastre manual y cambio de foco cancelan el giro; al terminar vuelve al encuadre ajustado. Pruebas nativas en ambas resoluciones, 24 ángulos por foco y resolución, límites proyectados y restauración al ingeniero. No se modifica geometría ni gameplay. CI pendiente; no fusionar antes de validar #907.
+
+## Candidato consolidado V74 y píxeles reales
+
+V73 pública confirmada en 46595952680, deploy 142472794869 PASS (ff16e8b0; PCK ba86b642fc5f540a27274a4810c419f6bb5c09d365d83f82b5ddb1a600d83da8), Chromium público desktop/móvil V73 133 mallas. Capturas V73 muestran casco recortado en ambas resoluciones. Se consolida #914 con V74 #907 y main 127b03d36bcf0c49a2a6b5ccf58544f93d8a9bf1: cambios de IA P010 y A07 preservados, único solapamiento UnitModels3D resuelto con dos cambios de identidad médica sobre el archivo main. Se añade prueba PNG de fondo/primer plano y cuatro márgenes, con rectángulo nativo normalizado y exclusión del menú HTML. CI exacta pendiente; V75/V76 independientes.

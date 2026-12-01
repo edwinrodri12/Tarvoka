@@ -2439,9 +2439,18 @@ func _medic_framing_evidence() -> Dictionary:
     var bounds: Rect2=_medic_projected_bounds()
     if not bounds.has_area():
         return {}
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var root_rect: Rect2=get_viewport().get_visible_rect()
+        if root_rect.size.x>0.0 and root_rect.size.y>0.0:
+            var canvas_transform: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(canvas_transform*Vector2.ZERO-root_rect.position)/root_rect.size
+            var last: Vector2=(canvas_transform*model_holder.size-root_rect.position)/root_rect.size
+            holder=[first.x,first.y,last.x,last.y]
     return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
         "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "holder_normalized":holder,
         "focus":"helmet" if _infantry_helmet_focus else "general","zoom":_zoom}
 
 func _medic_camera_release() -> void:
