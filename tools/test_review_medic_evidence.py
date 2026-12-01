@@ -101,6 +101,28 @@ class MedicEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale receipt'):
             self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
 
+    def test_v81_requires_two_continuous_seams(self):
+        self.manifest['medic_preview_revision'] = 'V81'
+        def v81(files, count=2, target=None):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V81'
+                receipt['medic']['tucked_sleeves'] = 2
+                if target is None or view != target:
+                    receipt['medic']['continuous_seams'] = 2
+                elif count is not None:
+                    receipt['medic']['continuous_seams'] = count
+                files[name] = json.dumps(receipt)
+        pre = audit.evidence(self.make(v81), 'V81', SOURCE, ART)
+        self.assertEqual(pre['manifest']['medic_preview_revision'], 'V81')
+        post = audit.evidence(self.make(v81, public=True), 'V81', SOURCE, ART, manifest=pre['manifest'])
+        self.assertEqual(pre['views'], post['views'])
+        for view in audit.VIEWS:
+            for count in (None, 0, 1, 3, True, '2', 2.0):
+                with self.subTest(view=view, count=count), self.assertRaisesRegex(ValueError, 'continuous_seams'):
+                    audit.evidence(self.make(lambda files: v81(files, count, view)), 'V81', SOURCE, ART)
+
     def test_v80_requires_two_tucked_sleeves(self):
         self.manifest['medic_preview_revision'] = 'V80'
         def v80(files, count=2):
