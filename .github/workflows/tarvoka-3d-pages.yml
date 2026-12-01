@@ -3305,6 +3305,22 @@ jobs:
                     if(required.some(k=>!/^[a-f0-9]{6}$/i.test(structural[k]||''))||structural.FighterV1_Ala1!==structural['FighterV1_Ala-1']||structural.FighterV1_Ala1===colors.FaccionFighterFranja1||structural.FaccionFighterMorro1!==colors.FaccionFighterFranja1||structural.FaccionFighterDeriva1!==colors.FaccionFighterFranja1)
                       throw Error('Missing actual structural paint hierarchy: '+JSON.stringify(info));
                   }
+                  if(major>3||minor>=16){
+                    const secondary=info.secondary_livery||{}, access=info.engine_access||{};
+                    const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<0.0001;
+                    for(const side of [-1,1]){
+                      for(const [prefix,count] of [['FaccionFighterDerivaInterior',8],['FaccionFighterEspina',12]]){
+                        const p=secondary[prefix+side];
+                        if(!p||p.triangles!==count||p.color!==colors['FaccionFighterVentral'+side]||!p.textured||!near(p.roughness,0.79)||!near(p.metallic,0.16))
+                          throw Error('Missing actual secondary satin finish: '+JSON.stringify(info));
+                      }
+                      for(const [prefix,color,metallic,roughness] of [['FighterNacelleSeal','2f3940',0.35,0.74],['FighterNacelleCover','68747a',0.54,0.64]]){
+                        const p=access[prefix+side];
+                        if(!p||p.triangles!==12||p.color!==color||!p.textured||!near(p.metallic,metallic)||!near(p.roughness,roughness))
+                          throw Error('Missing actual engine access detail: '+JSON.stringify(info));
+                      }
+                    }
+                  }
                 }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];

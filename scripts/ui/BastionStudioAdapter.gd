@@ -407,6 +407,23 @@ func _fighter_entry_evidence() -> Dictionary:
     var enamel_areas: Dictionary={}
     var enamel_colors: Dictionary={}
     var structural_colors: Dictionary={}
+    var secondary_livery: Dictionary={}
+    var engine_access: Dictionary={}
+    # Inspect the actual visible meshes and active material properties, not revision labels.
+    for label in ["FaccionFighterDerivaInterior-1","FaccionFighterDerivaInterior1","FaccionFighterEspina-1","FaccionFighterEspina1","FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1"]:
+        var detail:=model_root.find_child(label,true,false) as MeshInstance3D
+        if detail==null or not detail.is_visible_in_tree() or not detail.mesh is ArrayMesh:
+            continue
+        var finish:=detail.get_active_material(0) as StandardMaterial3D
+        if finish==null:
+            continue
+        var entry: Dictionary={"color":finish.albedo_color.to_html(false),"triangles":int(detail.mesh.get_faces().size()/3.0),
+            "metallic":finish.metallic,"roughness":finish.roughness,"specular":finish.metallic_specular,
+            "textured":finish.albedo_texture!=null}
+        if str(label).begins_with("Faccion"):
+            secondary_livery[label]=entry
+        else:
+            engine_access[label]=entry
     for label in ["FighterV1_Ala-1","FighterV1_Ala1","FaccionFighterMorro-1","FaccionFighterMorro1","FaccionFighterDeriva-1","FaccionFighterDeriva1"]:
         var piece:=model_root.find_child(label,true,false) as MeshInstance3D
         if piece!=null and piece.is_visible_in_tree() and piece.material_override is StandardMaterial3D:
@@ -436,6 +453,7 @@ func _fighter_entry_evidence() -> Dictionary:
         "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "wing_enamel_areas":enamel_areas,"wing_enamel_colors":enamel_colors,"faction":_faction,
         "structural_livery_colors":structural_colors,
+        "secondary_livery":secondary_livery,"engine_access":engine_access,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
