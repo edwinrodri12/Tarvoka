@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/Rules.gd'
       - 'scripts/core/AIInfluence.gd'
       - 'tests/test_core_ai_relay_urgency*.gd'
       - '.github/workflows/ai-relay-candidate.yml'

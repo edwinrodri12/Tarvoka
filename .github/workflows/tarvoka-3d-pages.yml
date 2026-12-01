@@ -167,6 +167,7 @@ on:
       - "scripts/ui/G11TacticalPaintReadabilityV27.gd"
       - "scripts/ui/G11CameraIdentityV28.gd"
       - "scripts/ui/G11BattleActionsV29.gd"
+      - "scripts/ui/PatrolBattleActionsV1.gd"
       - "scripts/ui/G11RearUndercarriageV30.gd"
       - "scripts/ui/G11RocketTrailsV30.gd"
       - "scripts/ui/G11RocketFlightV31.gd"
@@ -325,6 +326,8 @@ jobs:
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
       medic_kit_sha: ${{ steps.studio_identity.outputs.medic_kit_sha }}
+      studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
+      patrol_source_sha256: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -358,6 +361,15 @@ jobs:
             if [ ! -s "hq-android-v15/scripts/ui/${item}" ]; then echo "::error::Missing combined Studio file: ${item}"; exit 1; fi
             cp "hq-android-v15/scripts/ui/${item}" "scripts/ui/${item}"
           done
+          # Keep the M01 live-battle dependency in the same snapshot as the
+          # overlaid BattleTerrain3D. Older release snapshots may not use it.
+          if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd
+            cp hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+            cmp -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+            sha256sum scripts/ui/PatrolBattleActionsV1.gd > /tmp/tarvoka-patrol-actions.sha256
+            echo 'PASS M01 shared Studio dependency matches source'
+          fi
           # The pinned HQ 3D release scene predates the Workshop battle
           # integration. Its Studio adapter now preloads these two real
           # mainline battle/LOD scripts. Ship them from the SAME tested main
@@ -1239,6 +1251,11 @@ jobs:
           test -s scripts/ui/G13MobileAirDefenseV1.gd
           test -s scripts/ui/G13GroundAirFinishV4.gd
           test -s scripts/ui/BattleTerrain3D.gd
+          if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s scripts/ui/PatrolBattleActionsV1.gd
+            test -s /tmp/tarvoka-patrol-actions.sha256
+            sha256sum -c /tmp/tarvoka-patrol-actions.sha256
+          fi
           test -s scripts/ui/TerrainVisualMapBridge3D.gd
           test -s scripts/ui/WinterBattleBiome.gd
           grep -q 'G11_Lanzador_V1_EstudioReal' scripts/ui/BastionStudioAdapter.gd
@@ -2825,7 +2842,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v110-shared-studio
+          name: tarvoka-m01-v114-shared-studio
           path: build/qa/patrol-shared-studio/*.png
           if-no-files-found: warn
 
@@ -2844,6 +2861,9 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c /tmp/tarvoka-engineer-source.sha256
+          if test -s /tmp/tarvoka-patrol-actions.sha256; then
+            sha256sum -c /tmp/tarvoka-patrol-actions.sha256
+          fi
           grep -Fq 'InfantryEngineerV17.apply' scripts/ui/UnitModels3D.gd
           source_sha="$(cat /tmp/tarvoka-studio-source-sha)"
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
@@ -2857,6 +2877,10 @@ jobs:
           import re
           root = Path('build/web')
           source = Path('scripts/ui/InfantryEngineerOuterArmorV17.gd')
+          naval_source = Path('scripts/ui/UnitModels3D.gd')
+          patrol_versions = re.findall(r'root\.set_meta\("patrol_art_revision","([0-9]+\.[0-9]+)"\)', naval_source.read_text(encoding='utf-8'))
+          assert len(patrol_versions) == 1, 'Ambiguous M01 source revision'
+          patrol_revision = patrol_versions[0]
           commit = os.environ['STUDIO_SOURCE_SHA']
           rig = Path('scripts/ui/InfantryEngineerFinishV9.gd')
           sculpt_text = source.read_text(encoding='utf-8')
@@ -2882,6 +2906,10 @@ jobs:
               'a02_source_sha256': hashlib.sha256(Path('scripts/ui/A02FpvArtV1.gd').read_bytes()).hexdigest(),
               'source_commit': commit,
               'destroyer': 'V1.36',
+              'patrol': 'V' + patrol_revision,
+              'patrol_status': 'EN REVISION',
+              'patrol_entry': '?unidad=patrol',
+              'patrol_source_sha256': hashlib.sha256(naval_source.read_bytes()).hexdigest(),
               'destroyer_source_sha256': hashlib.sha256(Path('scripts/ui/UnitModels3D.gd').read_bytes()).hexdigest(),
               'engineer_source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
               'bundle_sha256': hashlib.sha256((root / 'index.pck').read_bytes()).hexdigest(),
@@ -2904,7 +2932,7 @@ jobs:
               'Estudio · ' + html.escape(info['engineer']) + ' incluido · ' + html.escape(commit[:12])
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
-              + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero</a>'
+              + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V73 en el mismo visor">Médico V73</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
@@ -2915,7 +2943,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','m01'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -2945,6 +2973,8 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('source_commit=' + commit + '\n')
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
+              output.write('patrol_revision=' + info['patrol'] + '\n')
+              output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
@@ -3182,15 +3212,20 @@ jobs:
               fs.mkdirSync('build/qa/patrol-browser',{recursive:true});
               const patrolReports=[];
               const patrolDamageReports=[];
+              const studioManifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+              if(studioManifest.patrol!=='V1.14'||studioManifest.patrol_entry!=='?unidad=patrol'||studioManifest.patrol_status!=='EN REVISION'||!(/^[a-f0-9]{64}$/.test(studioManifest.patrol_source_sha256)))
+                throw Error('Invalid M01 source manifest');
               for(const [width,height] of [[1280,720],[844,390]]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
                 const errors=[];
                 page.on('pageerror',e=>errors.push(String(e)));
                 page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
-                await page.goto('http://127.0.0.1:8124/?unidad=patrol',{waitUntil:'domcontentloaded',timeout:60000});
+                // Exercise the canonical and short-code links in the SAME native studio.
+                const patrolAlias=width===1280?'patrol':'m01';
+                await page.goto('http://127.0.0.1:8124/?unidad='+patrolAlias,{waitUntil:'domcontentloaded',timeout:60000});
                 await page.waitForFunction(()=>window.__tarvokaPatrolEntry!==undefined,null,{timeout:180000});
                 const info=await page.evaluate(()=>window.__tarvokaPatrolEntry);
-                if(info.role!=='patrol'||info.revision!=='1.10'||info.lod!==13||info.stage!==0||
+                if(info.role!=='patrol'||'V'+info.revision!==studioManifest.patrol||info.lod!==13||info.stage!==0||
                     info.factions!==9||info.damage_states!==5||!info.controls_visible||!info.water_visible||
                     !info.controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden||
                     info.visible_smoke!==0||info.visible_fire!==0||info.unexpected_alpha!==0)
@@ -3200,8 +3235,9 @@ jobs:
                 if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
                   throw Error('Patrol compact menu missing');
                 await summary.click();
-                if(!(await menu.locator('#tarvoka-engineer-build a[href="?unidad=patrol"]').isVisible()))
-                  throw Error('Patrol accessible navigation link missing');
+                const patrolLink=menu.locator('#tarvoka-engineer-build a[href="?unidad=patrol"]');
+                if(!(await patrolLink.isVisible())||(await patrolLink.innerText())!=='M01 Patrullero '+studioManifest.patrol)
+                  throw Error('Patrol accessible navigation link/version missing');
                 await summary.click();
                 await page.waitForTimeout(1200);
                 const png=PNG.sync.read(await page.screenshot({path:'build/qa/patrol-browser/patrol-'+width+'.png'}));
@@ -3211,7 +3247,7 @@ jobs:
                 await page.goto('http://127.0.0.1:8124/?unidad=patrol&dano=3',{waitUntil:'domcontentloaded',timeout:60000});
                 await page.waitForFunction(()=>window.__tarvokaPatrolEntry?.stage===3,null,{timeout:180000});
                 const damage=await page.evaluate(()=>window.__tarvokaPatrolEntry);
-                if(damage.role!=='patrol'||damage.revision!=='1.10'||damage.lod!==13||damage.stage!==3||
+                if(damage.role!=='patrol'||'V'+damage.revision!==studioManifest.patrol||damage.lod!==13||damage.stage!==3||
                     damage.visible_smoke!==6||damage.visible_fire!==6||damage.unexpected_alpha!==0||
                     damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
                     !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
@@ -3402,7 +3438,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v110-webgl
+          name: tarvoka-m01-v114-webgl
           path: build/qa/patrol-browser/
           if-no-files-found: warn
           retention-days: 14
@@ -3433,6 +3469,8 @@ jobs:
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
+          EXPECTED_PATROL: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -3455,6 +3493,10 @@ jobs:
           if a07:
               assert re.fullmatch(r'V[0-9.]+ EN REVISION', a07)
               assert re.fullmatch('[a-f0-9]{64}', a07_source)
+          patrol = os.environ['EXPECTED_PATROL']
+          patrol_source = os.environ['EXPECTED_PATROL_SOURCE']
+          assert re.fullmatch('[a-f0-9]{64}', patrol_source)
+          assert re.fullmatch(r'V[0-9]+\.[0-9]+', patrol)
           assert re.fullmatch('[a-f0-9]{40}', source)
           assert re.fullmatch('[a-f0-9]{64}', digest)
           base = 'https://edwinrodri12.github.io/Tarvoka/'
@@ -3481,6 +3523,11 @@ jobs:
                   assert re.fullmatch('[a-f0-9]{64}', manifest['destroyer_source_sha256'])
                   assert 'href="?unidad=destroyer"' in page, 'Missing public destroyer entry link'
                   assert 'href="?unidad=patrol"' in page, 'Missing public patrol entry link'
+                  assert manifest['patrol'] == patrol, 'Wrong deployed M01 revision'
+                  assert manifest['patrol_entry'] == '?unidad=patrol'
+                  assert manifest['patrol_status'] == 'EN REVISION'
+                  assert manifest['patrol_source_sha256'] == patrol_source, 'Public M01 model source differs'
+                  assert 'M01 Patrullero ' + patrol in page, 'Wrong visible M01 label'
                   assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
                   if a07:
                       assert manifest.get('a07') == a07, 'Expected A07 edition missing or stale'
@@ -3492,7 +3539,7 @@ jobs:
                       for chunk in iter(lambda: response.read(1024 * 1024), b''):
                           actual.update(chunk)
                   assert actual.hexdigest() == digest, 'Public Godot package differs from tested package'
-                  print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest, 'A07:', a07 or 'not included')
+                  print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest, 'A07:', a07 or 'not included', 'M01', patrol)
                   break
               except Exception as exc:
                   print('Public revision check', attempt, str(exc), flush=True)

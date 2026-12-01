@@ -32,8 +32,10 @@ static func _maximum_hp(unit: Dictionary) -> int:
 
 static func _strike(attacker: Dictionary, defender: Dictionary, terrain: Array, economy: Dictionary, units: Array) -> Dictionary:
     var effects: Dictionary = Terrain.modifiers(attacker,defender,terrain,economy,units)
-    var shooting: Dictionary = attacker.duplicate(true)
-    var exposed: Dictionary = defender.duplicate(true)
+    # Temporary projections only replace scalar fields; the resolver
+    # reads nested role metadata without mutating it or returning it.
+    var shooting: Dictionary = attacker.duplicate()
+    var exposed: Dictionary = defender.duplicate()
     shooting["attack"] = maxi(0,int(shooting.get("attack",0))+int(effects["attack_bonus"]))
     exposed["cover"] = maxi(0,int(exposed.get("cover",0))+int(effects["defense_cover"]))
     var outcome: Dictionary = Roles.resolve(shooting,exposed)
@@ -62,7 +64,7 @@ static func preview_exchange(attacker: Dictionary, defender: Dictionary, allow_c
     can_answer = can_answer and defender_role not in ONE_WAY_ROLES
     can_answer = can_answer and int(defender.get("attack",0)) > 0 and Logistics.can_fire(defender)
     if can_answer:
-        var surviving: Dictionary = defender.duplicate(true)
+        var surviving: Dictionary = defender.duplicate()
         surviving["hp"] = remaining
         if Turns.in_attack_range(surviving,attacker):
             var retaliation: Dictionary = _strike(surviving,attacker,terrain,economy,units)
@@ -89,7 +91,7 @@ static func preview_exchange(attacker: Dictionary, defender: Dictionary, allow_c
 # Assume the defender can answer, so this number is an upper bound; actual
 # Session.attack checks real ammo, available reaction and its own vision.
 static func public_preview_exchange(attacker: Dictionary, defender: Dictionary, terrain: Array = [], economy: Dictionary = {}, units: Array = []) -> Dictionary:
-    var public_defender: Dictionary = defender.duplicate(true)
+    var public_defender: Dictionary = defender.duplicate()
     public_defender.erase("reacted")
     if public_defender.has("ammo"):
         public_defender["ammo"] = maxi(1,int(public_defender["ammo"]))
@@ -98,14 +100,16 @@ static func public_preview_exchange(attacker: Dictionary, defender: Dictionary, 
 # Pure adjacent attack action; never mutates the supplied unit array.
 static func attack(units: Array, attacker_id: String, defender_id: String, faction: int, allow_counter: bool = true, grid_size: Vector2i = Vector2i(10,8), terrain: Array = [], economy: Dictionary = {}) -> Dictionary:
     var result: Array = units.duplicate(true)
+    # All invalid exits precede mutation, so the initial detached army
+    # copy can be returned without copying the entire input a second time.
     # Reject ambiguous identifiers before resolving any combat action.
     var seen_ids := {}
     for unit in result:
         if not (unit is Dictionary):
-            return {"valid": false, "units": units.duplicate(true)}
+            return {"valid": false, "units": result}
         var uid = unit.get("id", null)
         if not (uid is String) or uid.is_empty() or seen_ids.has(uid):
-            return {"valid": false, "units": units.duplicate(true)}
+            return {"valid": false, "units": result}
         seen_ids[uid] = true
     var attacker_index := -1
     var defender_index := -1
@@ -118,25 +122,25 @@ static func attack(units: Array, attacker_id: String, defender_id: String, facti
         if str(unit.get("id", "")) == defender_id:
             defender_index = i
     if attacker_index < 0 or defender_index < 0 or attacker_index == defender_index:
-        return {"valid": false, "units": units.duplicate(true)}
+        return {"valid": false, "units": result}
     var attacker: Dictionary = result[attacker_index]
     var defender: Dictionary = result[defender_index]
     if not Turns.can_act(attacker, faction) or not Logistics.can_fire(attacker) or int(defender.get("hp", 0)) <= 0:
-        return {"valid": false, "units": units.duplicate(true)}
+        return {"valid": false, "units": result}
     if int(defender.get("faction", -1)) == faction:
-        return {"valid": false, "units": units.duplicate(true)}
+        return {"valid": false, "units": result}
     var a_pos = attacker.get("pos", Vector2i(-999, -999))
     var d_pos = defender.get("pos", Vector2i(-999, -999))
     if not (a_pos is Vector2i) or not (d_pos is Vector2i):
-        return {"valid": false, "units": units.duplicate(true)}
+        return {"valid": false, "units": result}
     # Reject off-board combat even when two invalid coordinates are adjacent.
     if not _inside_board(a_pos,grid_size) or not _inside_board(d_pos,grid_size):
-        return {"valid": false, "units": units.duplicate(true)}
+        return {"valid": false, "units": result}
     if not Turns.in_attack_range(attacker, defender):
-        return {"valid": false, "units": units.duplicate(true)}
+        return {"valid": false, "units": result}
     var exchange: Dictionary = preview_exchange(attacker, defender, allow_counter, terrain, economy, result)
     if not bool(exchange["valid"]):
-        return {"valid": false, "units": units.duplicate(true)}
+        return {"valid": false, "units": result}
     defender["hp"] = int(exchange["defender_hp"])
     attacker["hp"] = int(exchange["attacker_hp"])
     Logistics.consume_attack(attacker)
