@@ -16,6 +16,14 @@ func _check(value: bool, what: String) -> void:
         issues += 1
         push_error("CAMP SHARED STUDIO: " + what)
 
+func _check_patrol_frame(studio: Control, label: String) -> void:
+    var frame: Dictionary=studio.call("_patrol_framing_evidence")
+    var w: float=float(frame.get("width_ratio",0.0))
+    var h: float=float(frame.get("height_ratio",0.0))
+    _check(float(frame.get("viewport_width",0))>0 and float(frame.get("viewport_height",0))>0,"Patrol real viewport "+label)
+    _check(w>0.0 and h>0.0 and w<=0.88 and h<=0.82 and maxf(w,h)>=0.69,"Patrol fills safe frame "+label)
+    _check(absf(float(frame.get("center_x_ratio",1.0)))<=0.035 and absf(float(frame.get("center_y_ratio",1.0)))<=0.035,"Patrol centered "+label)
+
 func _patrol_button(panel: Control, label: String) -> Button:
     if panel!=null:
         for node in panel.find_children("*","Button",true,false):
@@ -520,6 +528,12 @@ func _run() -> void:
     _check(patrol_factions!=null and patrol_factions.item_count==9 and patrol_lods!=null and patrol_lods.item_count==3 and patrol_damage!=null and patrol_damage.item_count==5,"All M01 factions, LODs and damage states")
     _check(not generic_animation.visible and not generic_faction.visible and not destroyer_controls.visible,"No duplicate controls in patrol")
     _check(destroyer_water!=null and destroyer_water.visible,"Shared sea visible in patrol")
+    studio.set("_zoom",1.0)
+    studio.call("_update_camera")
+    _check_patrol_frame(studio,"initial")
+    for angle in [45.0,90.0,135.0,90.0]:
+        studio.call("_rotate",angle)
+        _check_patrol_frame(studio,"rotation")
     if patrol_controls!=null:
         for button in patrol_controls.find_children("*","Button",true,false):
             _check((button as Button).custom_minimum_size.y>=44,"Patrol minimum touch target")
@@ -535,9 +549,11 @@ func _run() -> void:
             await _frames(3)
             patrol=studio.get("model_root") as Node3D
             _check(patrol!=null and int(patrol.get_meta("patrol_lod",0))==[6,8,13][i],"Patrol LOD selection")
+            _check_patrol_frame(studio,"LOD%d"%[6,8,13][i])
     studio.call("_patrol_studio_view",true)
     await _frames(3)
     _check(not destroyer_water.visible and lower_fill.visible and original_camera.position.y<0,"Patrol underbody lighting and camera")
+    _check_patrol_frame(studio,"underbody")
     studio.call("_patrol_studio_view",false)
     _check(destroyer_water.visible and not lower_fill.visible and original_camera.position.y>0,"Patrol surface view restored")
     var patrol_dir: String = ProjectSettings.globalize_path("res://build/qa/patrol-shared-studio")
@@ -547,6 +563,7 @@ func _run() -> void:
             studio.call("_patrol_studio_damage",stage)
             await _frames(5)
             _check(int(patrol.get_meta("patrol_damage",-1))==stage,"Patrol stage selected")
+            _check_patrol_frame(studio,"D%d"%stage)
             var patrol_image: Image = original_viewport.get_texture().get_image()
             _check(patrol_image!=null and not patrol_image.is_empty(),"Patrol real shared viewport image")
             if patrol_image!=null and not patrol_image.is_empty():
@@ -602,7 +619,10 @@ func _run() -> void:
             sink_button.pressed.emit()
             var sink_tween: Tween=studio.get("_patrol_tween") as Tween
             sink_tween.pause()
+            var sink_camera: Transform3D=original_camera.global_transform
+            var sink_size: float=original_camera.size
             sink_tween.custom_step(0.75)
+            _check(original_camera.global_transform.is_equal_approx(sink_camera) and is_equal_approx(original_camera.size,sink_size),"Sinking does not track descending geometry")
             var phase: float=float(patrol.get_meta("patrol_sink_phase",-1.0))
             _check(phase>0.0 and phase<1.0,"Actual sinking tween advances")
             stop_button.pressed.emit()
