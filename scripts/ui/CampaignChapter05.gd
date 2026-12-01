@@ -4,7 +4,7 @@ class_name TarvokaChapter05Screen
 const Mission = preload("res://scripts/core/CampaignEvacuationMission.gd")
 const Civil = preload("res://scripts/core/CampaignCivilianEscort.gd")
 const Orders = preload("res://scripts/core/CampaignEvacuationOrders.gd")
-const Convoy = preload("res://scripts/core/CampaignConvoyMission.gd")
+const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Store = preload("res://scripts/core/CampaignEvacuationStore.gd")
 const ConvoyStore = preload("res://scripts/core/CampaignConvoyStore.gd")
 const Board = preload("res://scripts/ui/CampaignEvacuationBoard.gd")
@@ -15,8 +15,8 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 
 var checkpoint_path: String = Store.DEFAULT_PATH
 var c04_path: String = ConvoyStore.DEFAULT_PATH
-var archive_path := "user://tarvoka_campaign_c04_completed_v1.json"
-var completion_path := "user://tarvoka_campaign_c05_completed_v1.json"
+var archive_path: String = Access.C04_ARCHIVE
+var completion_path: String = Access.C05_ARCHIVE
 var mission: Dictionary = {}
 var view: Dictionary = {}
 var report: Dictionary = {}
@@ -173,17 +173,13 @@ func _layout() -> void:
     board.custom_minimum_size = Vector2(300,maxf(240,bounds.y*0.42)) if columns.vertical else Vector2(300,240)
 
 func _allowed() -> bool:
-    return not Store.load(checkpoint_path).is_empty() or _completed(Store.load(completion_path)) or \
-        Convoy.available_unlocks(ConvoyStore.load(c04_path)) == ["G04"] or \
-        Convoy.available_unlocks(ConvoyStore.load(archive_path)) == ["G04"]
+    return Access.can_start_c05(c04_path,archive_path,checkpoint_path,completion_path)
 
 func _completed(state: Dictionary) -> bool:
     return Mission.earned_profiles(state) == ["G02"]
 
 func _remember_completion(state: Dictionary) -> bool:
-    if not _completed(state) or checkpoint_path == completion_path:
-        return false
-    return _completed(Store.load(completion_path)) or Store.save(state,completion_path)
+    return checkpoint_path != completion_path and Access.remember_c05(state,completion_path)
 
 func _begin() -> void:
     if not mission.is_empty() or not _allowed():
