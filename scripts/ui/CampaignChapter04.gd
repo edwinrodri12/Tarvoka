@@ -124,6 +124,11 @@ func _ready() -> void:
     action_footer.add_child(operations)
     mode_button = _button(operations,"ESCOLTAR",_toggle_mode)
     inspect_button = _button(operations,"INSPECCIONAR",_inspect,"success")
+    # Long contextual labels must not enlarge the tactical sidebar.
+    mode_button.add_theme_font_size_override("font_size",14)
+    inspect_button.add_theme_font_size_override("font_size",14)
+    mode_button.custom_minimum_size.x = 92
+    inspect_button.custom_minimum_size.x = 92
     end_button = _button(action_footer,"TERMINAR TURNO",_end_turn)
     restart_button = _button(action_footer,"REINICIAR MISIÓN",_ask_restart)
     restart_dialog = ConfirmationDialog.new()
@@ -369,7 +374,7 @@ func _refresh() -> void:
     mode_button.text = "MOVER" if escort_mode else "ESCOLTAR"
     mode_button.disabled = not active or _staged() or (not escort_mode and Orders.escort_moves(mission,selected).is_empty())
     var choices: Array = Orders.inspections(mission,selected) if active and not escort_mode else []
-    var labels := {"truck":"INSPECCIONAR C1","last_signal":"INSPECCIONAR C2","record":"RECUPERAR REGISTRO","neutral":"REGISTRAR PUESTO"}
+    var labels := {"truck":"INSPECCIONAR C1","last_signal":"INSPECCIONAR C2","record":"REGISTRO","neutral":"PUESTO NEUTRAL"}
     inspect_button.text = labels.get(choices[0],"INSPECCIONAR") if choices.size() == 1 else "INSPECCIONAR"
     inspect_button.disabled = not active or _staged() or choices.size() != 1
     restart_button.disabled = not started
