@@ -3420,6 +3420,18 @@ jobs:
                     }
                   }
                 }
+                if(major>3||(major===3&&minor>=19)){
+                  const body=info.bodywork||{}, nose=body.FighterRadome;
+                  if(!nose||nose.triangles!==60||!(nose.area>0.06)||nose.color!=="35434b"||!(nose.roughness>0.85))
+                    throw Error("Missing actual matte ceramic radome: "+JSON.stringify(info));
+                  for(const side of [-1,1]){
+                    for(const prefix of ["FighterFinLeading","FighterFinTrailing"]){
+                      const part=body[prefix+side];
+                      if(!part||part.triangles!==12||!(part.area>0.009))
+                        throw Error("Missing actual metallic fin edge: "+JSON.stringify(info));
+                    }
+                  }
+                }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||

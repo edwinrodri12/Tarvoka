@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.18"
+const FIGHTER_CANDIDATE_REVISION: String="3.19"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1286,7 +1286,7 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
                 label.begins_with("FighterV3_Nacela") or label.begins_with("FighterNacelle") or label.begins_with("FighterShoulder") or label.begins_with("FighterV1_Deriva") or
                 label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or label.begins_with("FighterNozzlePetals") or label.begins_with("FighterCanopySill") or
                 label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
-                label.begins_with("FighterV35_LowerAccess") or label.begins_with("FighterWingAccess") or label.begins_with("FighterWingSeam") or label=="FighterV3_FlapSkin" or
+                label.begins_with("FighterV35_LowerAccess") or label.begins_with("FighterWingAccess") or label.begins_with("FighterWingSeam") or label.begins_with("FighterFinLeading") or label.begins_with("FighterFinTrailing") or label=="FighterV3_FlapSkin" or
                 label.begins_with("FighterHinge") or bool(part.get_meta("fighter_enamel_v314",false))):
             continue
         var mat:=part.material_override as StandardMaterial3D
@@ -1535,6 +1535,29 @@ static func _fighter_wing_service(root: Node3D,side: int,hero: bool) -> void:
             0.016,0.0225,Color("#939da5"))
         _fighter_pbr(latch,0.56,0.46)
 
+# Fitted erosion-resistant edges on the actual fin leading and trailing faces.
+# Four inset points follow the original face; the hidden layer overlaps it.
+static func _fighter_fin_edge(root: Node3D,fin: Array,side: int,leading: bool) -> void:
+    var a: Vector3=fin[0 if leading else 1]
+    var b: Vector3=fin[4 if leading else 5]
+    var c: Vector3=fin[7 if leading else 6]
+    var d: Vector3=fin[3 if leading else 2]
+    var outward: Vector3=(b-a).cross(d-a).normalized()
+    if outward.z*(-1.0 if leading else 1.0)<0.0:
+        outward=-outward
+    var points: Array=[]
+    for depth in [-0.004,0.010]:
+        for uv_ in [Vector2(0.10,0.10),Vector2(0.90,0.10),Vector2(0.90,0.93),Vector2(0.10,0.93)]:
+            var uv: Vector2=uv_
+            var point: Vector3=a.lerp(d,uv.y).lerp(b.lerp(c,uv.y),uv.x)
+            points.append(point+outward*float(depth))
+    var edge_label: String="FighterFinLeading" if leading else "FighterFinTrailing"
+    var strip:=_fighter_solid(root,"%s%s"%[edge_label,side],points,
+        [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],
+        Color("#78848c") if leading else Color("#69747c"))
+    _fighter_pbr(strip,0.54,0.59)
+    (strip.material_override as StandardMaterial3D).metallic_specular=0.29
+
 static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var hero: bool=art_level>=13
     var root := Node3D.new()
@@ -1551,6 +1574,12 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         [1.53,0.35,0.67,0.19],[1.88,0.27,0.67,0.15]],sides,skin)
     _fighter_pbr(body,0.34,0.68)
     (body.material_override as StandardMaterial3D).metallic_specular=0.30
+    # Matte ceramic radome follows the forward loft and ends before the painted nose.
+    # The closed cap overlaps the original volume; no open gap or floating ring.
+    var radome:=_fighter_loft(root,"FighterRadome",[
+        [-2.432,0.0359,0.72,0.0359],[-2.02,0.14325,0.72,0.1150]],sides,Color("#35434b"))
+    _fighter_pbr(radome,0.06,0.89)
+    (radome.material_override as StandardMaterial3D).metallic_specular=0.24
     # Broad top paint breaks the long gray fuselage into an intentional livery.
     var first: int=int(floor(float(sides)*0.125))
     var last: int=int(ceil(float(sides)*0.375))
@@ -1619,6 +1648,9 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
         var tail:=_fighter_solid(root,"FighterV1_Deriva%s"%side,fin,
             [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],edge)
         _fighter_pbr(tail,0.37,0.55)
+        if art_level>=8:
+            _fighter_fin_edge(root,fin,side,true)
+            _fighter_fin_edge(root,fin,side,false)
         # Side livery lies inside the actual outer tail triangle; visible
         # from low tactical camera angles as well as the dorsal wing panels.
         var a: Vector3=fin[4]
@@ -1724,6 +1756,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_mechanical_finish_revision","3.16")
     model.set_meta("fighter_dorsal_identity_revision","3.17")
     model.set_meta("fighter_wing_service_revision","3.18")
+    model.set_meta("fighter_radome_fin_revision","3.19")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1733,7 +1766,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             "FighterV1_PanelServicio-1","FighterV1_PanelServicio1",
             "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1",
             "FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1",
-            "FighterNozzlePetals-1","FighterNozzlePetals1","FighterCanopySill-1","FighterCanopySill1"]:
+            "FighterNozzlePetals-1","FighterNozzlePetals1","FighterCanopySill-1","FighterCanopySill1",
+            "FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1"]:
         var part:=root.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.material_override is StandardMaterial3D:
             part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
@@ -1922,7 +1956,8 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
             "FighterV1_PanelServicio-1","FighterV1_PanelServicio1",
             "FighterNacelleSeal-1","FighterNacelleSeal1","FighterNacelleCover-1","FighterNacelleCover1",
             "FighterShoulderSeal-1","FighterShoulderSeal1","FighterShoulderCover-1","FighterShoulderCover1",
-            "FighterNozzlePetals-1","FighterNozzlePetals1","FighterCanopySill-1","FighterCanopySill1"]:
+            "FighterNozzlePetals-1","FighterNozzlePetals1","FighterCanopySill-1","FighterCanopySill1",
+            "FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1"]:
         var part:=rig.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
             var base_color: Color=part.get_meta("fighter_base_albedo")
