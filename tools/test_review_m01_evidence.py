@@ -160,6 +160,7 @@ class NativeEvidenceTest(unittest.TestCase):
             ('height_ratio', float('inf'), 'nonfinite'),
             ('center_x_ratio', True, 'nonfinite'),
             ('width_ratio', 0.92, 'unsafe or undersized'),
+            ('width_ratio', 10**400, 'unsafe or undersized'),
             ('width_ratio', 0.1, 'unsafe or undersized'),
             ('center_y_ratio', 0.1, 'unsafe or undersized'),
             ('zoom', True, 'framing camera'),
