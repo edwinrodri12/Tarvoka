@@ -21,6 +21,7 @@ const AMBIENT_BATCH: int=8
 var _model: Node3D
 var _kind: String=""
 var _elapsed: float=0.0
+var _attack_flash_shown: bool=false
 var _start: Vector3
 var _end: Vector3
 var _rest_yaw: float=0.0
@@ -109,13 +110,13 @@ func active() -> bool:
 
 func play(unit_id: String,kind: String,from_position: Vector3,
         heading: Vector2i=Vector2i(0,-1),translate: bool=false) -> bool:
-    if unit_id.is_empty() or kind not in ["move","attack"]:
+    if unit_id.is_empty() or kind not in ["move","attack"] or not from_position.is_finite():
         return false
     var scene: Node=get_parent()
     if scene==null or not bool(scene.get_meta("visual_only",false)):
         return false
     var candidate: Node3D=scene.find_child("Unidad3D_"+unit_id,false,false) as Node3D
-    if candidate==null or not candidate.has_meta("patrol_art_revision") or int(candidate.get_meta("patrol_damage",4))>=4:
+    if candidate==null or candidate.is_queued_for_deletion() or not candidate.has_meta("patrol_art_revision") or int(candidate.get_meta("patrol_damage",4))>=4:
         return false
     if int(candidate.get_meta("faction",-2))!=int(scene.get_meta("viewer",-1)):
         return false
@@ -127,6 +128,7 @@ func play(unit_id: String,kind: String,from_position: Vector3,
     _start=from_position if kind=="move" and translate else _end
     _rest_yaw=candidate.rotation.y
     _elapsed=0.0
+    _attack_flash_shown=false
     if kind=="move":
         _model.position=_start
         if heading!=Vector2i.ZERO:
@@ -137,6 +139,8 @@ func play(unit_id: String,kind: String,from_position: Vector3,
     return true
 
 func advance(delta: float) -> void:
+    if not is_finite(delta) or delta<0.0:
+        return
     if not active():
         stop()
         return
@@ -146,6 +150,13 @@ func advance(delta: float) -> void:
     _elapsed+=maxf(delta,0.0)
     var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
     var t: float=clampf(_elapsed/duration,0.0,1.0)
+    # The native flash is visible only in phase (0.02, 0.20).
+    # A slow frame must present it once before advancing past that window.
+    if _kind=="attack" and not _attack_flash_shown and t>=0.20:
+        t=0.10
+        _elapsed=duration*t
+    if _kind=="attack" and t>0.02 and t<0.20:
+        _attack_flash_shown=true
     if _kind=="move":
         _model.position=_start.lerp(_end,t*t*(3.0-2.0*t))
     Models.pose_model("patrol",_model,_kind,t,_heading)
@@ -166,6 +177,7 @@ func stop() -> void:
     _model=null
     _kind=""
     _elapsed=0.0
+    _attack_flash_shown=false
     _refresh_processing()
 
 # Consume only a previously displayed, detached model from the confirmed
@@ -173,7 +185,7 @@ func stop() -> void:
 # Ownership transfers on success only; the caller frees rejected models.
 func play_wreck(wreck: Node3D) -> bool:
     var scene: Node=get_parent()
-    if not is_instance_valid(wreck) or wreck.get_parent()!=null or scene==null:
+    if not is_instance_valid(wreck) or wreck.is_queued_for_deletion() or wreck.get_parent()!=null or scene==null:
         return false
     if not bool(scene.get_meta("visual_only",false)) or _wrecks.size()>=MAX_WRECKS:
         return false
@@ -200,13 +212,23 @@ func wreck_count() -> int:
     return _wrecks.size()
 
 func advance_wrecks(delta: float) -> void:
+    if not is_finite(delta) or delta<0.0:
+        return
     for i in range(_wrecks.size()-1,-1,-1):
         var entry: Dictionary=_wrecks[i]
-        var wreck: Node3D=entry["model"] as Node3D
-        if not is_instance_valid(wreck):
+        var reference: Variant=entry["model"]
+        if not is_instance_valid(reference):
             _wrecks.remove_at(i)
             continue
-        var elapsed: float=float(entry["elapsed"])+maxf(delta,0.0)
+        var wreck: Node3D=reference as Node3D
+        if wreck==null or wreck.is_queued_for_deletion():
+            _wrecks.remove_at(i)
+            continue
+        var previous: float=float(entry["elapsed"])
+        var elapsed: float=previous+delta
+        # A delayed frame cannot erase the whole visible sinking effect.
+        if previous<SINK_TIME*0.5 and elapsed>=SINK_TIME:
+            elapsed=SINK_TIME*0.5
         var phase: float=clampf(elapsed/SINK_TIME,0.0,1.0)
         Models.set_patrol_damage(wreck,4,phase)
         if phase>=1.0:
@@ -225,10 +247,10 @@ func advance_wrecks(delta: float) -> void:
 # in the confirmed exchange. Never query or synthesize hidden models.
 func play_hit(unit_id: String, delay: float=0.0) -> bool:
     var scene: Node=get_parent()
-    if unit_id.is_empty() or scene==null or not bool(scene.get_meta("visual_only",false)) or _hits.size()>=MAX_HITS:
+    if unit_id.is_empty() or not is_finite(delay) or scene==null or not bool(scene.get_meta("visual_only",false)) or _hits.size()>=MAX_HITS:
         return false
     var model: Node3D=scene.find_child("Unidad3D_"+unit_id,false,false) as Node3D
-    if model==null or not model.has_meta("patrol_art_revision") or int(model.get_meta("patrol_damage",4))>=4 or model.has_meta(HIT_FLAG):
+    if model==null or model.is_queued_for_deletion() or not model.has_meta("patrol_art_revision") or int(model.get_meta("patrol_damage",4))>=4 or model.has_meta(HIT_FLAG):
         return false
     var cell: Variant=model.get_meta("cell",null)
     var cells: Dictionary=scene.get_meta("public_cells",{})
@@ -242,11 +264,17 @@ func play_hit(unit_id: String, delay: float=0.0) -> bool:
 func hit_count() -> int:
     return _hits.size()
 
-func advance_hits(delta: float) -> void:
+func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) -> void:
+    if not is_finite(delta) or delta<0.0:
+        return
     for i in range(_hits.size()-1,-1,-1):
         var entry: Dictionary=_hits[i]
-        var model: Node3D=entry["model"] as Node3D
-        if not is_instance_valid(model):
+        var reference: Variant=entry["model"]
+        if not is_instance_valid(reference):
+            _hits.remove_at(i)
+            continue
+        var model: Node3D=reference as Node3D
+        if model==null or model.is_queued_for_deletion():
             _hits.remove_at(i)
             continue
         if int(model.get_meta("patrol_damage",4))>=4:
@@ -257,7 +285,12 @@ func advance_hits(delta: float) -> void:
         # counterattack feedback begins when that action has finished.
         if active() and _model==model:
             continue
-        var elapsed: float=float(entry["elapsed"])+maxf(delta,0.0)
+        var step: float=delta
+        # On the frame the primary action ends, the same model's deferred
+        # reaction consumes only time after that action, not the whole frame.
+        if model.get_instance_id()==primary_id:
+            step=maxf(0.0,delta-primary_consumed)
+        var elapsed: float=float(entry["elapsed"])+step
         entry["elapsed"]=elapsed
         _hits[i]=entry
         if elapsed<0.0:
@@ -283,12 +316,17 @@ func advance_hits(delta: float) -> void:
 func _process(delta: float) -> void:
     if not is_finite(delta) or delta<0.0:
         return
+    var primary_id: int=0
+    var primary_consumed: float=0.0
     if active():
+        primary_id=_model.get_instance_id()
+        var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
+        primary_consumed=minf(delta,maxf(0.0,duration-_elapsed))
         advance(delta)
     elif not _kind.is_empty():
         stop()
     if not _wrecks.is_empty():
         advance_wrecks(delta)
     if not _hits.is_empty():
-        advance_hits(delta)
+        advance_hits(delta,primary_id,primary_consumed)
     advance_ambient(delta)

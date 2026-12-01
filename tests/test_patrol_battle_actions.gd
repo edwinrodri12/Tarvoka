@@ -201,6 +201,21 @@ func _run() -> void:
         check(model.position.is_equal_approx(destination),"No invented long-route interpolation")
         actions.stop()
         check(board.get("state")==expected_attack["state"],"Stop does not mutate gameplay")
+        # Replay the visual controller only: a long render frame cannot
+        # suppress the first flash or steal time from deferred self-impact.
+        check(actions.play("M01-H","attack",destination),"Slow-frame action fixture")
+        check(actions.play_hit("M01-H",0.20),"Deferred self-hit fixture")
+        actions.set_process(false)
+        var self_effect: Node3D=model.get_node("DanoPatrulla/ImpactoVisualPatrulla") as Node3D
+        actions.call("_process",2.0)
+        check(actions.active() and flash.visible and not self_effect.visible,"Slow-frame flash precedes self-hit")
+        actions.call("_process",Actions.ATTACK_TIME*0.95)
+        check(not actions.active() and not flash.visible and not self_effect.visible and actions.hit_count()==1,"Only residual frame time reaches deferred hit")
+        actions.call("_process",0.20)
+        check(self_effect.visible,"Deferred impact starts after primary action")
+        actions.call("_process",Actions.HIT_TIME)
+        check(not self_effect.visible and actions.hit_count()==0 and not model.has_meta(Actions.HIT_FLAG),"Slow-frame sequence cleans up")
+        check(board.get("state")==expected_attack["state"],"Slow-frame playback preserves exact combat state")
     # Confirm a genuinely lethal order in the same native board. Reuse
     # the exact previous visible mesh, then remove it after bounded D4.
     view.call("close_view")
@@ -241,8 +256,8 @@ func _run() -> void:
         var above: float=hull.position.y
         var wreck_focus: Vector3=wreck.position
         await capture_live(view,actions,board,"sink_start",wreck_focus)
-        actions.advance_wrecks(Actions.SINK_TIME*0.5)
-        check(hull.position.y<above-0.5 and is_equal_approx(float(wreck.get_meta("patrol_sink_phase",-1.0)),0.5),"Native partial sinking")
+        actions.advance_wrecks(Actions.SINK_TIME*2.0)
+        check(hull.position.y<above-0.5 and is_equal_approx(float(wreck.get_meta("patrol_sink_phase",-1.0)),0.5),"Native partial sinking survives a delayed frame")
         check(board.get("state")==expected_lethal["state"],"Sinking cannot alter combat")
         await capture_live(view,actions,board,"sink_mid",wreck_focus)
         actions.advance_wrecks(Actions.SINK_TIME)
