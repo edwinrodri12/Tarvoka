@@ -3,7 +3,7 @@ class_name TarvokaChapter04Screen
 
 const Mission = preload("res://scripts/core/CampaignConvoyMission.gd")
 const Orders = preload("res://scripts/core/CampaignConvoyOrders.gd")
-const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
+const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Store = preload("res://scripts/core/CampaignConvoyStore.gd")
 const RescueStore = preload("res://scripts/core/CampaignRescueStore.gd")
 const Board = preload("res://scripts/ui/CampaignConvoyBoard.gd")
@@ -14,8 +14,8 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 
 var checkpoint_path: String = Store.DEFAULT_PATH
 var c03_path: String = RescueStore.DEFAULT_PATH
-var archive_path := "user://tarvoka_campaign_c03_completed_v1.json"
-var completion_path := "user://tarvoka_campaign_c04_completed_v1.json"
+var archive_path: String = Access.C03_ARCHIVE
+var completion_path: String = Access.C04_ARCHIVE
 var mission: Dictionary = {}
 var view: Dictionary = {}
 var report: Dictionary = {}
@@ -168,17 +168,13 @@ func _layout() -> void:
     board.custom_minimum_size = Vector2(300,maxf(240,bounds.y*0.42)) if columns.vertical else Vector2(300,240)
 
 func _allowed() -> bool:
-    return not Store.load(checkpoint_path).is_empty() or _completed(Store.load(completion_path)) or \
-        Rescue.available_unlocks(RescueStore.load(c03_path)) == ["G05"] or \
-        Rescue.available_unlocks(RescueStore.load(archive_path)) == ["G05"]
+    return Access.can_start_c04(c03_path,archive_path,checkpoint_path,completion_path)
 
 func _completed(state: Dictionary) -> bool:
     return Mission.available_unlocks(state) == ["G04"]
 
 func _remember_completion(state: Dictionary) -> bool:
-    if not _completed(state) or checkpoint_path == completion_path:
-        return false
-    return _completed(Store.load(completion_path)) or Store.save(state,completion_path)
+    return checkpoint_path != completion_path and Access.remember_c04(state,completion_path)
 
 func _begin() -> void:
     if not mission.is_empty() or not _allowed():
