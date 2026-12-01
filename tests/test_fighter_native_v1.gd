@@ -508,6 +508,12 @@ func _run() -> void:
                             var u: float=clampf((point-a).dot(b-a)/(b-a).length_squared(),0.0,1.0)
                             check(t>0.18 and t<0.90 and point.distance_to(a.lerp(b,u))<0.016,
                                 "access layer follows actual engine polygon face")
+                            # Conservative continuous ellipse encloses the polygonal central hull.
+                            # Values above one ensure neither layer disappears inside it.
+                            var body_t: float=(vertex.z-0.92)/0.61
+                            var body:=Vector4(0.92,0.44,0.68,0.24).lerp(Vector4(1.53,0.35,0.67,0.19),body_t)
+                            var radius_squared: float=pow(vertex.x/body.y,2)+pow((vertex.y-body.z)/body.w,2)
+                            check(radius_squared>1.04,"engine cover remains outside central fuselage")
                     var seal_mat:=seal.material_override as StandardMaterial3D
                     var hatch_mat:=hatch.material_override as StandardMaterial3D
                     check(seal_mat.albedo_color.is_equal_approx(Color("#2f3940")) and
