@@ -54,5 +54,44 @@ class NativeComparisonTest(unittest.TestCase):
             self.check()
 
 
+class AttentionComparisonTest(unittest.TestCase):
+    def setUp(self):
+        self.a = {f'other_{i}.png': f'old-{i}' for i in range(300)}
+        self.a.update({name: 'baseline-'+name for name in audit.PHASES})
+        self.b = dict(self.a)
+        self.b.update({name: 'focused-'+name for name in audit.PHASES})
+        self.b.update({name: 'profile-'+name for name in audit.ATTENTION_PHASES})
+        self.states = {k:(100, 5, 5, 2, 0, 0) for k in audit.KEYS}
+
+    def check(self):
+        return audit.compare((self.a, self.states), (self.b, dict(self.states)), 'V88')
+
+    def test_valid_attention(self):
+        result = self.check()
+        self.assertEqual((result['baseline_frames'], result['candidate_frames'], result['equal_resource_values']), (303, 306, 960))
+        self.assertEqual(set(result['changed_medical_pngs']), audit.PHASES)
+        self.assertFalse(result['art_approved'])
+
+    def test_reject_unchanged_service_phase(self):
+        phase = 'v87_medic_service_50.png'
+        self.b[phase] = self.a[phase]
+        with self.assertRaisesRegex(ValueError, 'each original'):
+            self.check()
+
+    def test_reject_reused_profile(self):
+        self.b['v88_medic_attention_50.png'] = self.a['v87_medic_service_50.png']
+        with self.assertRaisesRegex(ValueError, 'reused'):
+            self.check()
+
+    def test_reject_other_unit_change(self):
+        self.b['other_0.png'] = 'changed'
+        with self.assertRaisesRegex(ValueError, 'non-medical'):
+            self.check()
+
+    def test_reject_wrong_revision(self):
+        with self.assertRaisesRegex(ValueError, 'unsupported'):
+            audit.compare((self.a, self.states), (self.b, self.states), 'V89')
+
+
 if __name__ == '__main__':
     unittest.main()

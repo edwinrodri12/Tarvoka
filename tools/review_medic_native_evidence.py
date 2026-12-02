@@ -1,4 +1,4 @@
-"""Compare V86 and V87 native family evidence; not an artistic approval."""
+"""Compare successive native medical pose revisions (V86→V87 or V87→V88)."""
 import argparse
 import hashlib
 import json
@@ -10,6 +10,8 @@ from review_m01_evidence import png_size
 
 PREFIX = 'infantry-v2/'
 PHASES = {f'v87_medic_service_{p}.png' for p in (15, 50, 85)}
+ATTENTION_PHASES = {f'v88_medic_attention_{p}.png' for p in (15, 50, 85)}
+REVISIONS = {'V87': (300, 303, PHASES), 'V88': (303, 306, ATTENTION_PHASES)}
 ROLES = ('infantry_antitank', 'infantry_commando', 'infantry_defense',
          'infantry_engineer', 'infantry_logistic', 'infantry_medic',
          'infantry_sniper', 'infantry_urban', 'line', 'scout')
@@ -52,29 +54,36 @@ def archive(path, count):
         return frames, states
 
 
-def compare(old, new):
+def compare(old, new, revision='V87'):
+    need(revision in REVISIONS, 'unsupported native revision')
+    old_count, new_count, phases = REVISIONS[revision]
     a, states_a = old
     b, states_b = new
-    need(len(a) == 300 and len(b) == 303 and set(b)-set(a) == PHASES and set(a) <= set(b),
-         'historical frames missing or V87 phase set incorrect')
-    need(len({b[n] for n in PHASES}) == 3 and not any(b[n] in a.values() for n in PHASES),
-         'duplicate V87 phase or reused historical frame')
+    need(len(a) == old_count and len(b) == new_count and set(b)-set(a) == phases and set(a) <= set(b),
+         f'historical frames missing or {revision} phase set incorrect')
+    need(len({b[n] for n in phases}) == 3 and not any(b[n] in a.values() for n in phases),
+         f'duplicate {revision} phase or reused historical frame')
+    if revision == 'V88':
+        need(PHASES <= set(a) and all(a[n] != b[n] for n in PHASES),
+             'V88 must update each original V87 service phase')
     need(set(states_a) == set(states_b) == KEYS, 'wrong configuration set')
     need(states_a == states_b, 'native resource regression')
     changed = sorted(n for n in a if a[n] != b[n])
     need(changed and all('medic' in n for n in changed), 'unchanged medical pose or non-medical PNG changed')
     return {'baseline_frames':len(a), 'candidate_frames':len(b), 'retained_names':len(a),
-            'added_phases':sorted(PHASES), 'changed_medical_pngs':changed,
+            'added_phases':sorted(phases), 'changed_medical_pngs':changed,
             'configurations':len(states_a), 'equal_resource_values':len(states_a)*len(FIELDS),
             'timing_compared':False, 'art_approved':False}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('v86', type=Path)
-    ap.add_argument('v87', type=Path)
+    ap.add_argument('baseline', type=Path)
+    ap.add_argument('candidate', type=Path)
+    ap.add_argument('--revision', choices=REVISIONS, default='V87')
     a = ap.parse_args()
-    print(json.dumps(compare(archive(a.v86, 300), archive(a.v87, 303)), indent=2, allow_nan=False))
+    old_count, new_count, _ = REVISIONS[a.revision]
+    print(json.dumps(compare(archive(a.baseline, old_count), archive(a.candidate, new_count), a.revision), indent=2, allow_nan=False))
 
 
 if __name__ == '__main__':
