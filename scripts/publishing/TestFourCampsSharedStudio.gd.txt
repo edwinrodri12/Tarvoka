@@ -885,6 +885,28 @@ func _run() -> void:
         _check(not landing_panel.visible,"M07 animation panel hidden in camera tab")
         studio.call("_studio_select_tab",0)
         _check(landing_panel.visible,"M07 animation panel restored in animation tab")
+        # If the concurrently integrated V21 weather adapter is present,
+        # use its original selector and verify the naval panel releases its model.
+        if category.item_count==3 and category.get_item_text(2)=="BIOMAS Y CLIMA 3D":
+            category.select(2)
+            category.item_selected.emit(2)
+            await _frames(3)
+            _check(bool(studio.get("_biome_active")) and str(studio.get("_role"))=="biome_v21","M07 to V21 weather uses original scene")
+            _check(not landing_panel.visible and landing_panel.get("_model")==null,"M07 releases model on biome entry")
+            _check(destroyer_water==null or not destroyer_water.visible,"M07 water does not leak into biome")
+            _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"Biome retains same viewport and camera")
+            var biome_model: Node3D=studio.get("model_root") as Node3D
+            studio.call("_m07_rebuild",0,13)
+            _check(studio.get("model_root")==biome_model,"M07 stale rebuild cannot replace biome")
+            category.select(0)
+            category.item_selected.emit(0)
+            units.select(landing_index)
+            units.item_selected.emit(landing_index)
+            await _frames(3)
+            var restored: Node3D=studio.get("model_root") as Node3D
+            _check(not bool(studio.get("_biome_active")) and restored!=null and restored.has_meta("m07_art_revision"),"M07 restores native model from biome")
+            _check(landing_panel.get("_model")==restored and landing_panel.visible,"M07 controls attach only to restored model")
+            _check(destroyer_water!=null and destroyer_water.visible,"M07 restores inspection water")
         landing_panel.set_process(true)
     studio.call("_display_role","tank")
     _check(landing_panel==null or not landing_panel.visible,"M07 controls hidden for tank")
