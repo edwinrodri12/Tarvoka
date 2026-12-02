@@ -13,29 +13,36 @@ const UnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
 const SitePanel = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const ThemeFactory = preload("res://scripts/ui/GameUiTheme.gd")
 const MainLayout = preload("res://scripts/ui/Main.gd")
+const BattleLayout3D = preload("res://scripts/ui/Battle3DMapView.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 # Exercise native container rectangles using the exact production layout
 # functions, on a deterministic overlay independent of window stretch.
-func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary) -> void:
+func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary, in_3d: bool) -> void:
     var host := Control.new()
     host.theme = ThemeFactory.create_theme()
     root.add_child(host)
-    var layout = MainLayout.new()
-    layout.battle_hud_overlay = host
-    layout.battle_hud_compact = true
+    # Detached view controllers: only production layout methods are used,
+    # so no scene construction or renderer is required for this geometry test.
+    var layout = BattleLayout3D.new() if in_3d else MainLayout.new()
+    if not in_3d:
+        layout.battle_hud_overlay = host
+        layout.battle_hud_compact = true
     var unit = UnitPanel.new()
     var building = SitePanel.new()
     host.add_child(unit)
     host.add_child(building)
     layout.unit_detail_panel = unit
     layout.building_info_panel = building
-    host.resized.connect(layout._layout_unit_detail)
-    host.resized.connect(layout._layout_building_info)
-    unit.minimum_size_changed.connect(layout._layout_unit_detail)
-    building.minimum_size_changed.connect(layout._layout_building_info)
+    var unit_layout: Callable = Callable(layout,"_layout_3d_unit_detail" if in_3d else "_layout_unit_detail")
+    var building_layout: Callable = Callable(layout,"_layout_3d_building_card" if in_3d else "_layout_building_info")
+    if not in_3d:
+        host.resized.connect(unit_layout)
+        host.resized.connect(building_layout)
+    unit.minimum_size_changed.connect(unit_layout)
+    building.minimum_size_changed.connect(building_layout)
     var unit_before: Dictionary = unit_data.duplicate(true)
     var site_before: Dictionary = site_data.duplicate(true)
     var requests: Array = []
@@ -45,8 +52,10 @@ func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary)
     for dimensions in [Vector2(1280,720),Vector2(882,411),Vector2(780,360),
             Vector2(640,300),Vector2(560,280),Vector2(1280,720),Vector2(560,280)]:
         host.size = dimensions
+        if in_3d:
+            layout.size = dimensions
         unit.bind_dossier(unit_data)
-        layout._layout_unit_detail()
+        unit_layout.call()
         await process_frame
         await process_frame
         var bounds := Rect2(Vector2.ZERO,dimensions)
@@ -60,7 +69,7 @@ func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary)
         unit.close_button.pressed.emit()
         assert(not unit.visible)
         building.bind_site(site_data,true)
-        layout._layout_building_info()
+        building_layout.call()
         await process_frame
         await process_frame
         var site_rect: Rect2 = building.get_rect()
@@ -77,7 +86,7 @@ func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary)
         assert(requests.back() == site_data["pos"])
         building.close_button.pressed.emit()
         assert(not building.visible)
-        print("PASS inspection cards viewport %s" % dimensions)
+        print("PASS inspection cards %s viewport %s" % ["3D" if in_3d else "2D",dimensions])
     assert(requests.size() == 7)
     assert(unit_data == unit_before and site_data == site_before)
     host.free()
@@ -145,7 +154,8 @@ func _run() -> void:
     var full_unit: Dictionary = FullUnit.inspect(visible,"A",0)
     var full_site: Dictionary = SiteData.describe(modern,armor)
     assert(not full_unit.is_empty() and not full_site.is_empty())
-    await _check_short_inspection_cards(full_unit,full_site)
+    await _check_short_inspection_cards(full_unit,full_site,false)
+    await _check_short_inspection_cards(full_unit,full_site,true)
     assert(visible == visible_before and modern == saved)
 
     var distant: Dictionary = Session.start([
