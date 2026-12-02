@@ -10,19 +10,21 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
   const base=process.env.M07_STUDIO_BASE||'http://127.0.0.1:8127/';
   const out=process.env.M07_EVIDENCE_DIR||'build/qa/m07-browser';
   fs.mkdirSync(out,{recursive:true});
-  const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+  const manifest=JSON.parse(fs.readFileSync(process.env.M07_MANIFEST||'build/web/studio-version.json','utf8'));
   if(!/^[a-f0-9]{40}$/.test(manifest.source_commit)||!(/^[a-f0-9]{64}$/.test(manifest.bundle_sha256)))
     throw Error('M07 missing shared source/bundle identity');
   if(process.env.EXPECTED_SOURCE&&process.env.EXPECTED_SOURCE!==manifest.source_commit)
     throw Error('M07 source identity differs');
   if(process.env.EXPECTED_BUNDLE&&process.env.EXPECTED_BUNDLE!==manifest.bundle_sha256)
     throw Error('M07 bundle identity differs');
-  const localArtSha=sha(fs.readFileSync('scripts/ui/M07LandingShipV1.gd'));
-  const localControlsSha=sha(fs.readFileSync('scripts/ui/M07StudioControlsV1.gd'));
+  const localArtSha=sha(fs.readFileSync(process.env.M07_ART_SOURCE||'scripts/ui/M07LandingShipV1.gd'));
+  const localControlsSha=sha(fs.readFileSync(process.env.M07_CONTROLS_SOURCE||'scripts/ui/M07StudioControlsV1.gd'));
   const identity=['source_commit','bundle_sha256','m07','m07_entry','m07_status','m07_source_sha256','m07_controls_sha256'];
   if(!/^V[0-9]+\.[0-9]+$/.test(manifest.m07)||manifest.m07_entry!=='?unidad=m07'||manifest.m07_status!=='EN REVISION'||
     localArtSha!==manifest.m07_source_sha256||localControlsSha!==manifest.m07_controls_sha256)
     throw Error('M07 manifest revision/source mismatch');
+  for(const [env,key] of [['EXPECTED_M07','m07'],['EXPECTED_M07_SOURCE','m07_source_sha256'],['EXPECTED_M07_CONTROLS','m07_controls_sha256']])
+    if(process.env[env]&&process.env[env]!==manifest[key])throw Error('M07 expected identity mismatch: '+key);
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
     args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const reports=[];
