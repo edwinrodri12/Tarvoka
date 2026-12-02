@@ -51,6 +51,30 @@ class EvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'non-target'):
             self.check()
 
+    def test_bounded_raster_noise(self):
+        self.new[0]['other_0.png'] = 'different'
+        result = audit.compare(self.old, self.new, lambda _: (228, 38, 5939))
+        self.assertEqual(result['raster_variation_totals'], [228, 38, 5939])
+        self.assertFalse(result['native_geometry_approved'])
+
+    def test_raster_noise_limit(self):
+        self.new[0]['other_0.png'] = 'different'
+        for metric in ((257, 0, 257), (40, 41, 400), (40, 0, 6401)):
+            with self.assertRaisesRegex(ValueError, 'non-target'):
+                audit.compare(self.old, self.new, lambda _: metric)
+
+    def test_aggregate_raster_noise_limit(self):
+        for i in range(28):
+            self.new[0][f'other_{i}.png'] = 'different'
+        with self.assertRaisesRegex(ValueError, 'aggregate'):
+            audit.compare(self.old, self.new, lambda _: (256, 0, 256))
+
+    def test_legacy_hero_target_is_not_v1_geometry(self):
+        for frame in (self.old[3], self.new[3]):
+            frame[audit.LEGACY_TARGET] = frame.pop('0')
+        self.new[3][audit.LEGACY_TARGET] = 'new detailed logistic'
+        self.check()
+
     def test_formation_mask(self):
         self.new[2]['v15_six_official_rear.png'] = 'different'
         with self.assertRaisesRegex(ValueError, 'outside'):
@@ -99,6 +123,17 @@ class PixelTest(unittest.TestCase):
         self.assertEqual(original[1], changed[1])
         im.putpixel((606, 330), (1, 2, 3))
         self.assertNotEqual(original[1], self.receipt(im)[1])
+
+    def test_pixel_metrics(self):
+        a = Image.new('RGB', (2, 2), (0, 0, 0))
+        b = a.copy()
+        b.putpixel((0, 0), (1, 4, 9))
+        b.putpixel((1, 0), (8, 0, 1))
+        def encode(im):
+            out = io.BytesIO()
+            im.save(out, format='PNG')
+            return out.getvalue()
+        self.assertEqual(audit.pixel_metrics(encode(a), encode(b)), (2, 1, 17))
 
     def test_transparent(self):
         im = Image.new('RGBA', (840, 700), (32, 46, 56, 255))

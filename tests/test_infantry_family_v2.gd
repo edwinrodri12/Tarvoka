@@ -507,6 +507,29 @@ func save_frame(view: SubViewport, name: String) -> void:
         check(png.save_png(OUT+"/"+name+".png")==OK,"save genuine PNG "+name)
         rendered+=1
 
+# Independent scalar barycentric XY projection, not a second Godot ray.
+# Include shared triangle edges despite Float32 transform roundoff.
+func logistic_shell_z_v94(faces: PackedVector3Array,x: float,y: float)->float:
+    var top: float=-INF
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        var bx: float=b.x-a.x
+        var by: float=b.y-a.y
+        var cx: float=c.x-a.x
+        var cy: float=c.y-a.y
+        var det: float=bx*cy-by*cx
+        if absf(det)<0.0000000001:
+            continue
+        var px: float=x-a.x
+        var py: float=y-a.y
+        var u: float=(px*cy-py*cx)/det
+        var v: float=(bx*py-by*px)/det
+        if u>=-0.00002 and v>=-0.00002 and u+v<=1.00002:
+            top=maxf(top,a.z+u*(b.z-a.z)+v*(c.z-a.z))
+    return top
+
 func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)->void:
     var expected: bool=role=="infantry_logistic" and hero
     check(int(model.get_meta(Specialist.LOGISTIC_PACK_V94,0))==(3 if expected else 0),"V94 only affects detailed logistic specialist")
@@ -541,12 +564,16 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
         var correct: bool=true
         for v in vertices:
             var p: Vector3=into_pack*v
-            var z: float=sleeve_outer_v79(faces,Vector2(p.x,p.y),1)
+            var z: float=logistic_shell_z_v94(faces,p.x,p.y)
             if not is_finite(z) or minf(absf(p.z-z-0.012),absf(p.z-z+0.006))>0.00004:
                 correct=false
+                push_warning("V94 contact diagnostic F%d %s vertex=%s shell_z=%s offset=%s"%[faction,part.name,p,z,p.z-z])
                 break
         check(correct,"V94 every rear marker vertex follows actual backpack shell")
         if faction==0 and index==0:
+            var calibration:=PackedVector3Array([Vector3(0,0,0.1),Vector3(1,0,0.2),Vector3(0,1,0.3),Vector3(1,0,0.2),Vector3(1,1,0.4),Vector3(0,1,0.3)])
+            check(absf(logistic_shell_z_v94(calibration,0.5,0.5)-0.25)<0.000001,"V94 independent shared-edge calibration")
+            check(not is_finite(logistic_shell_z_v94(calibration,1.01,0.5)),"V94 independent out-of-surface calibration")
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.5,0.6]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects unsupported shell projection")
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.0,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects duplicate grid coordinates")
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.1,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects reversed grid coordinates")

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import zipfile
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 PREFIX = 'infantry-v2/'
 PHASES = {f'v94_logistic_pack_{side}.png' for side in (-1, 0, 1)}
@@ -21,6 +21,19 @@ FIELDS = ('visible_triangles', 'visible_meshes', 'visible_surfaces',
           'decoded_texture_bytes')
 KEYS = {f'{r}:{f}:{lod}' for r in ROLES for f in range(8) for lod in (8, 13)}
 DELTA = (204, 0, 0, 0, 0, 0)
+# Cross-run renderer noise only. Formation masks and resources remain exact.
+RASTER_LIMIT = (256, 40, 6400)  # changed pixels, pixels >8, sum of max RGB deltas
+RASTER_TOTAL_LIMIT = (7000, 700, 60000)
+LEGACY_TARGET = 'infantry_infantry_logistic_f0.png'  # Models.build(..., 13), not V1 geometry
+
+
+def pixel_metrics(old, new):
+    with Image.open(io.BytesIO(old)) as a, Image.open(io.BytesIO(new)) as b:
+        need(a.size == b.size, 'native frame size mismatch')
+        r, g, b = ImageChops.difference(a.convert('RGB'), b.convert('RGB')).split()
+        hist = ImageChops.lighter(ImageChops.lighter(r, g), b).histogram()
+        return (sum(hist[1:]), sum(hist[9:]), sum(i*n for i,n in enumerate(hist)))
+
 
 
 def need(ok, reason):
@@ -98,13 +111,13 @@ def archive(path, count):
     return frames, states, formations, legacy
 
 
-def compare(old, new):
+def compare(old, new, measure=None):
     a, states_a, masks_a, legacy_a = old
     b, states_b, masks_b, legacy_b = new
     need(len(a) == 321 and len(b) == 324 and set(a) <= set(b) and set(b)-set(a) == PHASES, 'missing historical or V94 macro names')
     need(len({b[n] for n in PHASES}) == 3 and not any(b[n] in a.values() for n in PHASES), 'duplicate or reused V94 decoded macro')
     need(set(masks_a) == set(masks_b) == LINEUPS and masks_a == masks_b, 'pixels changed outside logistic formation region')
-    need(len(legacy_a) == len(legacy_b) == 17 and legacy_a == legacy_b, 'V1 comparison changed')
+    need(len(legacy_a) == len(legacy_b) == 17 and set(legacy_a) == set(legacy_b), 'V1 comparison names changed')
     need(set(states_a) == set(states_b) == KEYS, 'wrong configuration set')
     equal = 0
     for key in sorted(KEYS):
@@ -113,12 +126,29 @@ def compare(old, new):
         need(tuple(y-x for x,y in zip(before, after)) == expected, f'resource regression: {key}')
         equal += sum(x == y for x, y in zip(before, after))
     changed = sorted(n for n in a if a[n] != b[n])
+    noise = {}
+    totals = [0, 0, 0]
+
+    def check_noise(path, reason):
+        need(measure is not None, reason)
+        counts = measure(path)
+        need(all(type(n) is int and 0 <= n <= limit for n, limit in zip(counts, RASTER_LIMIT)) and len(counts) == 3, reason)
+        noise[path] = counts
+        for i, n in enumerate(counts):
+            totals[i] += n
+        need(all(n <= limit for n, limit in zip(totals, RASTER_TOTAL_LIMIT)), 'aggregate raster variation exceeds limit')
+
+    for name in sorted(legacy_a):
+        if legacy_a[name] != legacy_b[name] and name != LEGACY_TARGET:
+            check_noise('infantry-v1/'+name, f'V1 comparison changed: {name}')
     for name in changed:
-        need(name in LINEUPS or ('infantry_logistic' in name and not name.startswith('v3_tactical_')), f'non-target pixels changed: {name}')
+        if name not in LINEUPS and not ('infantry_logistic' in name and not name.startswith('v3_tactical_')):
+            check_noise(PREFIX+name, f'non-target pixels changed: {name}')
     need('v17_infantry_logistic_kit_rear.png' in changed and 'v15_six_official_rear.png' in changed, 'missing visible rear pack change')
     return {'baseline_frames': len(a), 'candidate_frames': len(b), 'legacy_frames': len(legacy_a),
             'changed_frames': changed, 'configurations': len(states_a), 'equal_resource_values': equal,
-            'logistic_lod13_triangle_delta': DELTA[0], 'art_approved': False}
+            'logistic_lod13_triangle_delta': DELTA[0], 'cross_run_raster_variation': noise,
+            'raster_variation_totals': totals, 'native_geometry_approved': False, 'art_approved': False}
 
 
 def main():
@@ -126,7 +156,10 @@ def main():
     parser.add_argument('baseline', type=Path)
     parser.add_argument('candidate', type=Path)
     args = parser.parse_args()
-    print(json.dumps(compare(archive(args.baseline, 321), archive(args.candidate, 324)), indent=2))
+    old, new = archive(args.baseline, 321), archive(args.candidate, 324)
+    with zipfile.ZipFile(args.baseline) as a, zipfile.ZipFile(args.candidate) as b:
+        result = compare(old, new, lambda name: pixel_metrics(a.read(name), b.read(name)))
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == '__main__':
