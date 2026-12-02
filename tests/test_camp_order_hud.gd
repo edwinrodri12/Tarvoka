@@ -69,6 +69,18 @@ func _run() -> void:
     assert(board.state["units"][2]["hp"]==prior["units"][2]["hp"])
     assert(board.pending_order.is_empty() and not hud.camp_confirm_button.visible)
     assert(Codec.decode(Codec.encode(board.state))==board.state)
+    # An acted friendly infantry occupant still receives the end-turn
+    # forecast, not an immediate charge or a second action.
+    board.state["camps"].append({"kind":"medico","owner":0,"pos":Vector2i(4,3),"hp":5,"max_hp":5,"vision":0})
+    board.state["units"][1]["hp"]=7
+    board.selected_id="guard"
+    var service_before:Dictionary=board.state.duplicate(true)
+    hud.refresh_from_board()
+    assert(hud.unit_panel.visible and hud.unit_stats.text.contains("Fin de turno: +2 PV · 40 cr."))
+    assert(board.state==service_before)
+    board.selected_id="eng"
+    hud.refresh_from_board()
+    assert(not hud.unit_stats.text.contains("Fin de turno:"))
     view.close_view()
     main.queue_free()
     await process_frame
