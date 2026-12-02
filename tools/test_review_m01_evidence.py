@@ -99,12 +99,14 @@ class NativeEvidenceTest(unittest.TestCase):
     def browser_zip(self, revision='1.10', mutate=None, identical=False):
         target = Path(self.tmp.name) / 'browser.zip'
         with zipfile.ZipFile(target, 'w') as z:
-            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19') else (0,)):
+            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.20') else (0,)):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
-                    info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=(2 if revision in ('1.18', '1.19') else 6) if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
-                    if revision == '1.19':
+                    info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=(2 if revision in ('1.18', '1.19', '1.20') else 6) if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
+                    if revision in ('1.19', '1.20'):
                         info['compact_panel'] = dict(state_row=True, same_height=True, quick_actions=2, min_visible_ratio=1.0, min_touch_height=44)
+                    if revision == '1.20':
+                        info.update(soft_smoke=2, visible_soft_smoke=2 if stage else 0)
                     rows.append(dict(width=width, height=height, info=info, errors=[]))
                     png = make_png(width, height, 0 if identical else stage)
                     z.writestr(f'patrol-{width}' + ('-D3' if stage else '') + '.png', png)
@@ -370,6 +372,22 @@ class NativeEvidenceTest(unittest.TestCase):
                 rows[1]['info'].pop('compact_panel')
         with self.assertRaisesRegex(ValueError, 'compact panel record'):
             audit.browser(self.browser_zip('1.19', missing), '1.19')
+
+    def test_v120_soft_smoke_budget_and_inventory(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.19', '1.20'))
+        self.assertEqual(audit.compare(old, new)['equal_resource_states'], 135)
+        self.assertEqual(audit.browser(self.browser_zip('1.20'), '1.20')['screenshots'], 4)
+        for key, value in (('soft_smoke', 3), ('visible_soft_smoke', 0), ('soft_smoke', True)):
+            def broken(stage, rows):
+                if stage == 3:
+                    rows[0]['info'][key] = value
+            with self.assertRaisesRegex(ValueError, 'intentional smoke shader'):
+                audit.browser(self.browser_zip('1.20', broken), '1.20')
+        def missing(stage, rows):
+            if stage == 0:
+                rows[0]['info'].pop('soft_smoke')
+        with self.assertRaisesRegex(ValueError, 'intentional smoke shader'):
+            audit.browser(self.browser_zip('1.20', missing), '1.20')
 
     def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'
