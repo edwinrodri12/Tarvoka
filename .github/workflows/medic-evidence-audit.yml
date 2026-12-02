@@ -18,10 +18,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   offline-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,3 +55,34 @@ jobs:
           hashes = git_snapshot('.', sys.argv[1], sys.argv[2])
           print('PASS EXACT MEDIC ART SNAPSHOT:', json.dumps(hashes, sort_keys=True))
           PY
+      - name: Compare exact native V92 and V93 renders and tactical isolation
+        # Historical evidence is time-limited. Gate only this V93 candidate,
+        # never a main push or later medical revision.
+        if: github.head_ref == 'integration/medic-v93-consolidated-climate-v21-20261202' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/medic-v93-consolidated-climate-v21-20261202')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/medic-native build/qa/medic-native-audit
+          download() {
+            curl --fail --location --retry 3 --max-time 180 \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/edwinrodri12/Tarvoka/actions/artifacts/$1/zip" \
+              -o "/tmp/medic-native/$2.zip"
+          }
+          download 15582927166 V92
+          download 15585996924 V93
+          printf '%s  %s\n' \
+            '3231a7474bcbd2841f7ba63d89359dd7d4df42bd3a58cb4f4b72c3d0b9766ada' '/tmp/medic-native/V92.zip' \
+            '53bd841f9ae516d36ebb113b393dde1dfdf8d00d63ca79a558d1a0dfc1da9591' '/tmp/medic-native/V93.zip' | sha256sum --check --strict
+          python -B tools/review_medic_native_evidence.py /tmp/medic-native/V92.zip /tmp/medic-native/V93.zip --revision V93 \
+            | tee build/qa/medic-native-audit/receipt.json
+      - name: Retain exact native comparison receipt
+        if: github.head_ref == 'integration/medic-v93-consolidated-climate-v21-20261202' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/medic-v93-consolidated-climate-v21-20261202')
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-medic-v93-native-comparison
+          path: build/qa/medic-native-audit/receipt.json
+          if-no-files-found: error
+          retention-days: 14
