@@ -1003,11 +1003,12 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.26"
+const FIGHTER_CANDIDATE_REVISION: String="3.27"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 static var _fighter_smoke_sculpt: ArrayMesh
 static var _fighter_flash_meshes: Dictionary={}
+static var _fighter_flame_meshes: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
         faces: Array,tint: Color) -> MeshInstance3D:
@@ -1908,6 +1909,26 @@ static func _fighter_flame_volume(root: Node3D, sides: int) -> MeshInstance3D:
     last.reverse()
     faces.append(last)
     var mesh:=_fighter_cached_hull(root,"FighterDamageFlame",points,faces,Color("#cf5d22"))
+    if sides>=10:
+        # Preserve the sealed sculpt and its normals; add a warm-to-dark
+        # pigment gradient in a separate immutable mesh shared by both tongues.
+        if not _fighter_flame_meshes.has(sides):
+            var arrays: Array=mesh.mesh.surface_get_arrays(0)
+            var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var colors:=PackedColorArray()
+            for p in vertices:
+                var t: float=clampf(p.z+0.5,0.0,1.0)
+                var pigment: Color=Color("#fff2b0").lerp(Color("#ffad48"),smoothstep(0.0,0.48,t))
+                pigment=pigment.lerp(Color("#bc3618"),smoothstep(0.48,1.0,t))
+                colors.append(pigment)
+            arrays[Mesh.ARRAY_COLOR]=colors
+            var graded:=ArrayMesh.new()
+            graded.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+            _fighter_flame_meshes[sides]=graded
+        mesh.mesh=_fighter_flame_meshes[sides] as ArrayMesh
+        var mat:=mesh.material_override as StandardMaterial3D
+        mat.albedo_color=Color.WHITE
+        mat.vertex_color_use_as_albedo=true
     mesh.position=Vector3(0.64,1.04,0.50)
     mesh.rotation_degrees=Vector3(-90,0,-8)
     mesh.scale=Vector3(0.44,0.40,0.62)
@@ -2076,6 +2097,7 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         core.material_override=_material(Color("#ffc16b"),0.0)
         var core_mat:=core.material_override as StandardMaterial3D
         core_mat.roughness=0.88
+        core_mat.vertex_color_use_as_albedo=true
         core_mat.emission_enabled=true
         core_mat.emission=Color("#ffac44")
         core_mat.emission_energy_multiplier=0.9
@@ -2112,6 +2134,11 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         Vector3(0.72,0.73,0.40),Vector3(0.34,0.77,1.04)]
     var wreck := _fighter_solid(root,"FighterWreckWing",stump,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#41474c"))
+    if art_level>=8:
+        # A star-shaped footprint with alternating torn tips and notches.
+        # The cap fan center is inside every edge; explicit triangles avoid
+        # diagonal ambiguity on the uneven upper fracture surface.
+        wreck.mesh=_fighter_fracture_mesh(root,wreck.mesh)
     wreck.visible = false
     var debris := _fighter_solid(root,"FighterWreckDebris",[
         Vector3(-0.22,-0.035,-0.12),Vector3(0.22,-0.035,0.01),
@@ -2121,6 +2148,32 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#454b51"))
     debris.position=Vector3(1.02,0.69,0.56)
     debris.visible = false
+
+static func _fighter_fracture_mesh(root: Node3D, fallback: Mesh) -> Mesh:
+    var outline: Array[Vector2]=[Vector2(0.28,-0.79),Vector2(0.70,-0.38),
+        Vector2(0.84,-0.24),Vector2(0.65,-0.10),Vector2(0.91,0.04),
+        Vector2(0.68,0.18),Vector2(0.79,0.38),Vector2(0.55,0.60),Vector2(0.34,1.04)]
+    var heights: Array[float]=[0.80,0.75,0.82,0.71,0.81,0.70,0.79,0.73,0.77]
+    var points: Array=[]
+    var faces: Array=[]
+    var n: int=outline.size()
+    for p in outline:
+        points.append(Vector3(p.x,0.65,p.y))
+    for i in range(n):
+        points.append(Vector3(outline[i].x,heights[i],outline[i].y))
+    points.append(Vector3(0.40,0.65,-0.10))
+    points.append(Vector3(0.40,0.76,-0.10))
+    for i in range(n):
+        var j: int=(i+1)%n
+        faces.append([2*n,j,i])
+        faces.append([2*n+1,n+i,n+j])
+        faces.append([i,j,n+j])
+        faces.append([i,n+j,n+i])
+    var temporary:=_fighter_cached_hull(root,"FighterFractureSculpt",points,faces,Color("#41474c"))
+    var result: Mesh=temporary.mesh
+    root.remove_child(temporary)
+    temporary.free()
+    return result if result!=null else fallback
 
 static func fighter_damage_stage(model: Node3D) -> int:
     return int(model.get_meta("fighter_damage_stage",0)) if is_instance_valid(model) else 0

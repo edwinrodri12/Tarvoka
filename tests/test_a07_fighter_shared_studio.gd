@@ -104,6 +104,15 @@ func _run() -> void:
         check(int(puff.get("triangles",0))==140 and int(puff.get("pigment_vertices",0))==72 and
             float(puff.get("pigment_range",0.0))>0.25 and bool(puff.get("graded",false)) and not bool(puff.get("visible",true)),
             "actual graded smoke mesh hidden in D0")
+    var fire: Dictionary=evidence.get("fire_profile",{})
+    check(fire.size()==2,"actual two graded flame layers in shared Studio")
+    for label in ["FighterDamageFlame","FighterFlameTongue"]:
+        var layer: Dictionary=fire.get(label,{})
+        check(int(layer.get("pigment_vertices",0))>0 and float(layer.get("pigment_range",0.0))>0.65 and
+            bool(layer.get("graded",false)) and not bool(layer.get("visible",true)),"graded fire hidden at D0")
+    var fracture: Dictionary=evidence.get("fracture_profile",{})
+    check(int(fracture.get("triangles",0))==36 and not bool(fracture.get("visible",true)),
+        "actual torn wing geometry hidden at D0")
     var profile: Dictionary=evidence.get("wing_profile",{})
     check(profile.size()==2,"two actual profiled wings in shared Studio")
     for side in [-1,1]:
@@ -246,6 +255,10 @@ func _run() -> void:
     check(damaged_smoke.size()==3,"actual D3 smoke layers")
     for label in damaged_smoke:
         check(bool(damaged_smoke[label].get("visible",false)),"D3 displays organic smoke")
+    var damaged_fire: Dictionary=studio.call("_fighter_entry_evidence").get("fire_profile",{})
+    check(damaged_fire.size()==2,"D3 retains two fire layers")
+    for label in damaged_fire:
+        check(bool(damaged_fire[label].get("visible",false)),"D3 displays graded flame")
     if lod8!=null:
         lod8.pressed.emit()
         await process_frame
@@ -276,6 +289,8 @@ func _run() -> void:
         check(wreck_smoke.size()==3,"D4 retains smoke geometry")
         for label in wreck_smoke:
             check(bool(wreck_smoke[label].get("visible",false)),"D4 retains visible smoke")
+        var torn: Dictionary=broken.get("fracture_profile",{})
+        check(int(torn.get("triangles",0))==36 and bool(torn.get("visible",false)),"D4 displays the torn wing")
         var surviving: Dictionary=broken.get("wing_enamel_areas",{})
         check(int(broken.get("stage",-1))==4 and surviving.size()==2 and
             surviving.has("FaccionFighterFranja-1") and surviving.has("FaccionFighterVentral-1"),

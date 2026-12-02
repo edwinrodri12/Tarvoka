@@ -272,6 +272,7 @@ func _run() -> void:
     var flat_wing_meshes: Dictionary={}
     var legacy_smoke_mesh: Mesh=null
     var legacy_impact_mesh: Mesh=null
+    var legacy_wreck_mesh: Mesh=null
     for faction in range(8):
         var counts: Array[int] = []
         for lod in [6,8,13]:
@@ -1191,6 +1192,31 @@ func _run() -> void:
                     "real graded vertex pigment enabled")
             var smoke_rest: Transform3D=smoke.transform
             check(smoke_rest.origin.y-smoke.scale.z*0.5<0.81,"first puff anchored to wing-root scorch")
+            var flame_mat:=flame.material_override as StandardMaterial3D
+            var wreck_wing:=rig.get_node("FighterWreckWing") as MeshInstance3D
+            if lod==6 and faction==0:
+                legacy_wreck_mesh=wreck_wing.mesh
+            check(_closed_clockwise(wreck_wing.mesh),"fractured wing is a sealed clockwise volume")
+            check(wreck_wing.mesh.get_faces().size()==(108 if lod>=8 else 36),
+                "detailed torn outline and compact LOD6 fracture")
+            if lod>=8:
+                var flame_arrays: Array=flame.mesh.surface_get_arrays(0)
+                var flame_points: PackedVector3Array=flame_arrays[Mesh.ARRAY_VERTEX]
+                var flame_colors: PackedColorArray=flame_arrays[Mesh.ARRAY_COLOR]
+                check(flame_colors.size()==flame_points.size() and flame_mat.vertex_color_use_as_albedo,
+                    "actual flame vertex pigment is enabled")
+                var base_count: int=0
+                var tip_count: int=0
+                for i in range(flame_colors.size()):
+                    if flame_points[i].z < -0.49:
+                        base_count+=1
+                        check(flame_colors[i].g>0.9 and flame_colors[i].a==1.0,"hot opaque flame base")
+                    if flame_points[i].z > 0.49:
+                        tip_count+=1
+                        check(flame_colors[i].g<0.25 and flame_colors[i].a==1.0,"darker opaque flame tip")
+                check(base_count>0 and tip_count>0,"real gradient covers both ends of flame")
+            else:
+                check(not flame_mat.vertex_color_use_as_albedo,"LOD6 retains legacy flame")
             var flame_rest: Transform3D=flame.transform
             var flame_bounds: AABB=flame.mesh.get_aabb()
             check(flame_bounds.end.x>0.35 and flame_bounds.position.x< -0.35,"curved asymmetric flame spans visible volume")
@@ -1216,6 +1242,8 @@ func _run() -> void:
             if lobe!=null and tongue!=null:
                 check(lobe.mesh==smoke.mesh and tongue.mesh==flame.mesh,"layered effects reuse immutable meshes")
                 check(lobe.material_override!=smoke.material_override and tongue.material_override!=flame.material_override,"distinct layer colors and emission")
+                check((tongue.material_override as StandardMaterial3D).vertex_color_use_as_albedo,
+                    "second flame tongue uses shared gradient")
             var debris:=rig.get_node_or_null("FighterWreckDebris") as MeshInstance3D
             check(debris!=null,"all LODs include physical wreck fragment")
             var debris_rest: Transform3D=debris.transform if debris!=null else Transform3D.IDENTITY
@@ -1317,6 +1345,26 @@ func _run() -> void:
                         var warm_delta: int=_warm_pixels(current_damage)-_warm_pixels(previous_damage)
                         print("A07 D3 added warm flame pixels: %d"%warm_delta)
                         check(warm_delta>12,"D3 flame actually appears in rendered frame")
+                        var tongue_mat:=tongue.material_override as StandardMaterial3D
+                        flame_mat.vertex_color_use_as_albedo=false
+                        tongue_mat.vertex_color_use_as_albedo=false
+                        var flat_fire: Image=await _render(vp,"a07-damage-d3-flat-flame")
+                        flame_mat.vertex_color_use_as_albedo=true
+                        tongue_mat.vertex_color_use_as_albedo=true
+                        var flame_delta: int=_changed_pixels(current_damage,flat_fire)
+                        print("A07 graded flame visual delta: ",flame_delta)
+                        check(flame_delta>20,"graded flame differs at identical pose")
+                    if stage==4:
+                        if legacy_wreck_mesh!=null:
+                            var torn_mesh: Mesh=wreck_wing.mesh
+                            wreck_wing.mesh=legacy_wreck_mesh
+                            var flat_wreck: Image=await _render(vp,"a07-damage-d4-legacy-fracture")
+                            wreck_wing.mesh=torn_mesh
+                            var fracture_delta: int=_changed_pixels(current_damage,flat_wreck)
+                            print("A07 torn wing visual delta: ",fracture_delta)
+                            check(fracture_delta>20,"torn wing differs at identical pose")
+                        else:
+                            check(false,"missing legacy fracture reference")
                     if stage==1:
                         var scar_node:=rig.get_node("FighterDamageScar") as MeshInstance3D
                         scar_node.hide()
@@ -1409,7 +1457,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==86,"24 faction renders, 19 inspection views, 30 surface controls, 8 damage views and 5 actions")
+        check(captures==88,"24 faction renders, 19 inspection views, 30 surface controls, 10 damage views and 5 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
