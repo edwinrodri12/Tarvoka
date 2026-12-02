@@ -3,6 +3,7 @@ const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Services=preload("res://scripts/core/CampServices.gd")
 
 func _initialize() -> void:
     var map: Array=[]
@@ -46,6 +47,11 @@ func _initialize() -> void:
     var saved: Dictionary=Codec.decode(Codec.encode(next))
     assert(saved==next)
     assert(not Session.end_turn(saved,{"medical_hp":9,"medical_cost":1})["valid"])
+    var forged:Dictionary={"medical_hp":9,"medical_cost":1}
+    assert(not Services.quote(saved,saved["camps"][1],saved["units"][1],forged)["valid"])
+    assert(Services.apply_end_turn(saved,forged)==saved)
+    var expected:Dictionary=Services.quote(saved,saved["camps"][1],saved["units"][1],rules["medical"])
+    assert(expected["valid"] and expected["cost"]==40 and expected["hp"]==2)
     var ended: Dictionary=Session.end_turn(saved)
     assert(ended["valid"] and ended["state"]["units"][1]["hp"]==9)
     assert(ended["state"]["economy"]["credits"][0]==saved["economy"]["credits"][0]-40)
