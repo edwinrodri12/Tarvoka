@@ -53,5 +53,26 @@ func _initialize() -> void:
     assert(not Move.move(column,"T",Vector2i(3,3),0,corridor)["valid"])
     assert(not Move.move(column,"T",Vector2i(7,3),0,corridor)["valid"])
     assert(column[0]["pos"] == Vector2i(1,3))
+    # Cross-layer occupancy must not charge extra fuel or block surface transit.
+    var mixed: Array = column.duplicate(true)
+    mixed[0]["role"] = "tank"
+    mixed[0]["ammo"] = 5
+    mixed[0]["fuel"] = 3
+    mixed.append({"id":"H","faction":1,"hp":10,"pos":Vector2i(4,3),"move_points":4,"acted":false,"domain":"air"})
+    var snapshot: Array = mixed.duplicate(true)
+    var layered: Dictionary = Move.move(mixed,"T",Vector2i(4,3),0,corridor)
+    assert(layered["valid"] and layered["cost"] == 3)
+    assert(layered["units"][0]["fuel"] == 0)
+    assert(layered["units"][4] == snapshot[4])
+    assert(mixed == snapshot)
+    mixed[0]["fuel"] = 2
+    var low_fuel: Array = mixed.duplicate(true)
+    var denied: Dictionary = Move.move(mixed,"T",Vector2i(4,3),0,corridor)
+    assert(not denied["valid"] and denied["units"] == low_fuel)
+    assert(mixed == low_fuel)
+    # A same-layer enemy in the corridor blocks passage even with ample fuel.
+    mixed[0]["fuel"] = 10
+    mixed[3]["pos"] = Vector2i(4,3)
+    assert(not Move.move(mixed,"T",Vector2i(5,3),0,corridor)["valid"])
     print("PASS: movement action integration, friendly transit and enemy blocking")
     quit(0)
