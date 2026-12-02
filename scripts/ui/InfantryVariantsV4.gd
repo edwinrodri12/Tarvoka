@@ -1526,8 +1526,12 @@ static func _logistic_pack_grid_v94(pack: MeshInstance3D,target: MeshInstance3D,
         xs: PackedFloat32Array,ys: PackedFloat32Array)->ArrayMesh:
     var nx: int=xs.size()
     var ny: int=ys.size()
-    if nx<2 or ny<2:
+    if pack==null or target==null or pack.mesh==null or nx<2 or ny<2:
         return null
+    for axis in [xs,ys]:
+        for i in range(axis.size()):
+            if not is_finite(axis[i]) or (i>0 and axis[i]<=axis[i-1]):
+                return null
     var into_target: Transform3D=target.transform.affine_inverse()*pack.transform
     var outer:=PackedVector3Array()
     var inner:=PackedVector3Array()
@@ -1586,7 +1590,8 @@ static func _refine_logistic_pack_v94(model: Node3D,role: String,hero: bool)->bo
             xs=PackedFloat32Array([x-0.020,x,x+0.020])
             ys=PackedFloat32Array([-0.225,-0.17,-0.13,-0.07,0.02,0.11,0.18,0.225])
         var mesh: ArrayMesh=_logistic_pack_grid_v94(pack,part,xs,ys)
-        if mesh==null or mesh.get_faces().size()!=(168 if index==0 else 276):
+        # 4x3 grid: 44 triangles; each 3x8 grid: 92 triangles.
+        if mesh==null or mesh.get_faces().size()!=(132 if index==0 else 276):
             return false
         parts.append(part)
         meshes.append(mesh)

@@ -530,9 +530,13 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
         if part.mesh==null:
             continue
         var vertices: PackedVector3Array=part.mesh.get_faces()
-        check(vertices.size()==(168 if index==0 else 276),"V94 exact tessellation budget")
+        check(vertices.size()==(132 if index==0 else 276),"V94 exact tessellation budget")
         var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
-        check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and part.has_meta(Finish.STAGE_MATS),"V94 opaque staged rear material")
+        check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V94 opaque rear material")
+        if index==0:
+            check(mat!=null and mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and not part.has_meta(Finish.STAGE_MATS),"V94 original exact faction color is not weathered")
+        else:
+            check(part.has_meta(Finish.STAGE_MATS),"V94 original cloth damage palette retained")
         var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
         var correct: bool=true
         for v in vertices:
@@ -544,6 +548,8 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
         check(correct,"V94 every rear marker vertex follows actual backpack shell")
         if faction==0 and index==0:
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.5,0.6]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects unsupported shell projection")
+            check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.0,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects duplicate grid coordinates")
+            check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.1,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects reversed grid coordinates")
 
 func _run() -> void:
     check_v19_surfaces()

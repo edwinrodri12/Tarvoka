@@ -48,8 +48,12 @@ El runner V1 había pasado la auditoría de 96 instancias y 13 PNG, **pero el wo
 Rama artística independiente sobre la revisión nativa V93 `310bed947d0b20b91951818fde4dd42991e74c9d`. No altera la candidatura de publicación del médico, el catálogo táctico ni sus reglas.
 
 - La placa de identificación y las dos cinchas dorsales reutilizan sus nodos, pivotes y materiales originales. Sus tres cajas planas se sustituyen por mallas cerradas ajustadas mediante proyección sobre la mochila real, con relieve exterior de 0.012 y penetración interior de 0.006.
-- Exclusivo del logístico LOD13; LOD8 y los demás perfiles conservan su construcción. Presupuesto previsto: 56 + 92 + 92 triángulos en sustitución de 36; delta +204 por instancia detallada, sin añadir nodos de malla.
+- Exclusivo del logístico LOD13; LOD8 y los demás perfiles conservan su construcción. Presupuesto previsto: 44 + 92 + 92 triángulos en sustitución de 36; delta +192 por instancia detallada, sin añadir nodos de malla.
 - Validación geométrica independiente de Godot sobre la mochila reconstruida: 4752 muestras interiores por capa, contornos cerrados y orientados; relieve exterior 0.011957–0.012062, capa interior -0.006043 a -0.005938. No equivale a render nativo.
 - Se añadieron aserciones nativas de geometría, anclajes, materiales, aislamiento de roles y rechazo de proyección fuera de la mochila. El workflow exige 324 imágenes (321 V93 + 3 macros dorsales V94). Pruebas nativas pendientes.
 - Cambios: `f1a8dfb` geometría, `3f00ac9` QA, `1fff56f` workflow.
 - Reanudación: comprobar parser Godot 4.3 y CI en el SHA exacto de la rama; revisar las tres macros y comparar recursos/aislamiento con el artefacto V93. No fusionar ni publicar hasta obtener resultados verificables. Mantener separada la aprobación visual y la implementación del perfil jugable.
+
+### V94.1 — corrección previa al render
+
+El recuento inicial de la placa 4×3 era incorrecto: 44 triángulos/132 vértices, no 56/168. Se corrige el gate de producción y QA (delta +192). Comprobación independiente del algoritmo de topología: 5 dimensiones de grilla, aristas opuestas exactamente una vez, sin caras duplicadas, fórmula de triángulos exacta; PASS. Se rechazan ejes no finitos, repetidos o invertidos. La insignia conserva su pintura original sin paleta de desgaste; sólo las cinchas de tela conservan sus etapas PBR. El trigger push de QA incorpora exclusivamente la rama V94. CI de 229f998: reglas 46936298231 y Android 46936298235 SUCCESS; Pages 46936298517 FAILURE con las 35 aserciones médicas heredadas V86/V87, no prueba de render V94. No afirmar aprobación Godot ni WebGL del cambio corregido.
