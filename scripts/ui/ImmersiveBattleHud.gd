@@ -176,6 +176,24 @@ func _build() -> void:
     center.custom_minimum_size = Vector2(44,44)
     center.pressed.connect(func(): center_requested.emit())
     camera_buttons.add_child(center)
+    # These are three icon-only controls. Keep their chrome and touch area
+    # consistent in standalone, 2D and 3D HUDs instead of inheriting a
+    # potentially taller button theme from the owning screen.
+    for button in camera_buttons.get_children():
+        button.add_theme_font_size_override("font_size",16)
+        button.add_theme_color_override("font_color",Chrome.TEXT)
+        button.add_theme_color_override("font_hover_color",Color.WHITE)
+        button.add_theme_color_override("font_pressed_color",Chrome.GOLD)
+        button.add_theme_stylebox_override("normal",
+            Chrome.box_style(Chrome.SURFACE_RAISED,Chrome.EDGE,7,4))
+        button.add_theme_stylebox_override("hover",
+            Chrome.box_style(Chrome.BLUE_HOVER,Chrome.EDGE_BRIGHT,7,4))
+        button.add_theme_stylebox_override("pressed",
+            Chrome.box_style(Color("#163B56"),Chrome.BLUE,7,4))
+        button.add_theme_stylebox_override("disabled",
+            Chrome.box_style(Color("#111D28"),Color("#253949"),7,4))
+        var focus_style: StyleBoxFlat = Chrome.box_style(Color.TRANSPARENT,Chrome.GOLD,7,4)
+        button.add_theme_stylebox_override("focus",focus_style)
 
     idle_label = _label(self,"Selecciona una unidad para actuar",13,Chrome.GOLD)
     _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
