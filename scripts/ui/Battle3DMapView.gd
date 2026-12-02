@@ -370,6 +370,26 @@ func _set_immersive_mode(enabled: bool) -> void:
     _three_d_shortcuts.visible = enabled
     call_deferred("_sync_viewport_size")
 
+# Main invokes this from its existing change-gated tactical summary, not
+# every render frame. Detailed enemy turns can outlive the original tap.
+# Hidden actions must not trigger an expensive visible scene rebuild.
+func sync_live_battle() -> void:
+    if not visible or not is_instance_valid(_live_board):
+        return
+    var current: Dictionary = _current_state()
+    if current != _state_snapshot:
+        if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
+            return
+        if int(current.get("winner",-1)) != -1:
+            close_view()
+            return
+        _drop_3d_quote()
+        _refresh_from_board()
+        return
+    _sync_immersive_hud()
+    if immersive_hud != null and immersive_hud.radar != null:
+        immersive_hud.radar.queue_redraw()
+
 func _sync_immersive_hud() -> void:
     if immersive_hud == null or not _immersive_mode or _live_board == null:
         return
@@ -688,6 +708,10 @@ func tap_battle_cell(cell: Vector2i) -> bool:
         return false
     if _live_board == null:
         return inspect_cell(cell)
+    # Camera gestures remain available, but a stale inspection during a
+    # detailed enemy phase must not force a rebuild after a hidden action.
+    if bool(_live_board.get("_ai_running")):
+        return false
     if _current_state() != _state_snapshot:
         _drop_3d_quote()
         _refresh_from_board()
