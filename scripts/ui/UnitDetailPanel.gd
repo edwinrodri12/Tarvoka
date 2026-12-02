@@ -19,6 +19,7 @@ var note_label: Label
 var features_label: Label
 var level_label: Label
 var close_button: Button
+var detail_scroll: ScrollContainer
 
 func _txt(parent: Node, value: String, size: int, tint: Color) -> Label:
     var label:=Label.new()
@@ -52,18 +53,31 @@ func _ready() -> void:
     _txt(titles,"TARVOKA  /  UNIDAD",10,Chrome.MUTED)
     title_label=_txt(titles,"UNIDAD",18,Chrome.GOLD)
     title_label.clip_text=true
-    subtitle_label=_txt(titles,"",12,Chrome.TEXT)
+    title_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
     close_button=Button.new()
     close_button.name="CerrarFichaDeUnidad"
     close_button.text="✕"
-    close_button.custom_minimum_size=Vector2(43,44)
+    close_button.custom_minimum_size=Vector2(44,44)
     close_button.pressed.connect(func():close_requested.emit())
     top.add_child(close_button)
 
+    # Keep the close control fixed and put every long or variable-height
+    # field inside a scroll area, including identity and health.
+    detail_scroll=ScrollContainer.new()
+    detail_scroll.name="EstadisticasDesplazablesDeUnidad"
+    detail_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+    detail_scroll.custom_minimum_size.y=44.0
+    detail_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+    body.add_child(detail_scroll)
+    var details:=VBoxContainer.new()
+    details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    details.add_theme_constant_override("separation",8)
+    detail_scroll.add_child(details)
+    subtitle_label=_txt(details,"",12,Chrome.TEXT)
     var strip:=PanelContainer.new()
     strip.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#102C40"),Chrome.EDGE,7,7))
-    body.add_child(strip)
+    details.add_child(strip)
     var health_col:=VBoxContainer.new()
     health_col.add_theme_constant_override("separation",4)
     strip.add_child(health_col)
@@ -74,15 +88,6 @@ func _ready() -> void:
     health_col.add_child(health)
     status_label=_txt(health_col,"",12,Chrome.GOLD)
 
-    var scroll:=ScrollContainer.new()
-    scroll.name="EstadisticasDesplazablesDeUnidad"
-    scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
-    scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-    body.add_child(scroll)
-    var details:=VBoxContainer.new()
-    details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-    details.add_theme_constant_override("separation",8)
-    scroll.add_child(details)
     _txt(details,"CARACTERÍSTICAS DE COMBATE",12,Chrome.GOLD)
     stats_grid=GridContainer.new()
     stats_grid.name="TablaRealDeEstadisticas"
@@ -114,8 +119,12 @@ func bind_dossier(data: Dictionary) -> void:
         inspected_id=""
         hide()
         return
-    inspected_id=str(data.get("unit_id",""))
+    var next_id: String=str(data.get("unit_id",""))
+    if next_id!=inspected_id or not visible:
+        detail_scroll.scroll_vertical=0
+    inspected_id=next_id
     title_label.text=str(data.get("name","Unidad")).to_upper()
+    title_label.tooltip_text=title_label.text
     subtitle_label.text="%s  ·  %s  ·  %s  ·  ID %s" % [
         str(data.get("code","")),str(data.get("domain_label","")),
         str(data.get("faction_name","")),inspected_id]

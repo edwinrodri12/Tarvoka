@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from PIL import Image, ImageChops
 
-REVISIONS = {17: 77, 18: 78, 19: 80, 20: 81, 21: 82, 22: 85, 23: 87}
+REVISIONS = {17: 77, 18: 78, 19: 80, 20: 81, 21: 82, 22: 85, 23: 87, 24: 89, 25: 90}
 LOG_MARKERS = {
     'fighter-render.log': 'PASS A07 fighter V3 native geometry and reversible damage',
     'fighter-battle.log': 'PASS A07 real confirmed battle orders',
@@ -53,6 +53,10 @@ def frames(revision):
         names |= {'exhaust-no-liners', 'exhaust-throttle', 'exhaust-throttle-off'}
     if revision >= 23:
         names |= {'optical-no-FighterWindshield', 'optical-no-FighterCanopyFairing'}
+    if revision >= 24:
+        names |= {'wing-profile', 'wing-profile-flat'}
+    if revision >= 25:
+        names.add('damage-d2-legacy-smoke')
     require(len(names) == REVISIONS[revision], 'internal revision inventory mismatch')
     return {f'a07-{s}.png' for s in names}
 
@@ -81,6 +85,10 @@ def controls(revision):
         pairs += [('view-exhaust-recess', 'exhaust-no-liners'), ('exhaust-throttle', 'exhaust-throttle-off')]
     if revision >= 23:
         pairs += [('view-optical-coating', f'optical-no-{name}') for name in ('FighterWindshield', 'FighterCanopyFairing')]
+    if revision >= 24:
+        pairs.append(('wing-profile', 'wing-profile-flat'))
+    if revision >= 25:
+        pairs.append(('damage-d2', 'damage-d2-legacy-smoke'))
     return [(f'a07-{a}.png', f'a07-{b}.png') for a, b in pairs]
 
 
@@ -135,10 +143,10 @@ def read_archive(path, revision, expected_sha=None):
     return digest, images, hashes, logs
 
 
-def fit_report(log, region, names):
+def fit_report(log, region, names, lods=(8, 13)):
     """Require all faction/LOD measurements from an actual native geometry gate."""
-    matches = re.findall(rf'(?m)^A07 {re.escape(region)} fit lod(\d+) (\w+) max position error: (\S+)$', log)
-    expected = {(str(lod), name): 8 for lod in (8, 13) for name in names}
+    matches = re.findall(rf'(?m)^A07 {re.escape(region)} fit lod(\d+) ([\w-]+) max position error: (\S+)$', log)
+    expected = {(str(lod), name): 8 for lod in lods for name in names}
     counts = Counter((lod, name) for lod, name, _ in matches)
     try:
         errors = [float(value) for _, _, value in matches]
@@ -165,12 +173,15 @@ def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
     canopy_fit = fit_report(logs['fighter-render.log'], 'canopy', ('FighterWindshield', 'FighterCanopyFairing')) if revision >= 23 else None
     if canopy_fit is not None:
         native_log_pass = native_log_pass and canopy_fit['pass']
+    wing_fit = fit_report(logs['fighter-render.log'], 'wing profile', ('side-1', 'side1'), (6, 8, 13)) if revision >= 24 else None
+    if wing_fit is not None:
+        native_log_pass = native_log_pass and wing_fit['pass']
     comparisons = {}
     weak_controls = []
     for a, b in controls(revision):
         info = delta(images[a], images[b], threshold)
         require(info['pixels'] > 0, f'no visible change at selected threshold: {b}')
-        if b in ('a07-optical-no-FighterWindshield.png', 'a07-optical-no-FighterCanopyFairing.png'):
+        if b in ('a07-optical-no-FighterWindshield.png', 'a07-optical-no-FighterCanopyFairing.png', 'a07-wing-profile-flat.png', 'a07-damage-d2-legacy-smoke.png'):
             sampled = native_sampled_delta(images[a], images[b])
             info.update(native_sampled_pixels=sampled, native_minimum_exclusive=20, native_visibility_pass=sampled > 20)
             if sampled <= 20:
@@ -195,6 +206,8 @@ def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
         result['aft_fit'] = fit
     if canopy_fit is not None:
         result['canopy_fit'] = canopy_fit
+    if wing_fit is not None:
+        result['wing_fit'] = wing_fit
     if baseline is not None:
         base_path, base_revision = baseline
         base_digest, base_images, _, _ = read_archive(base_path, base_revision)
