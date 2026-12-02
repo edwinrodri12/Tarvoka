@@ -165,6 +165,62 @@ func _run() -> void:
     assert(main.board.state["units"] != baseline["units"])
     main.command_menu.hide()
 
+    # Real detailed enemy phases must advance a live 3D battlefield without
+    # requiring an extra player tap. Drive the native process explicitly so
+    # timing is deterministic even on a slow headless runner.
+    var observed_actions := 0
+    var hidden_actions := 0
+    main.board.set_process(false)
+    main.board.ai_enabled = true
+    main.board.set_ai_detailed(true)
+    for fog_mode in [false,true]:
+        main.board.new_game(0,false,fog_mode)
+        main._open_battle_3d()
+        assert(view.visible)
+        view._end_turn_3d()
+        assert(main.board._ai_running)
+        var phase_focus: Vector3 = view._look_at
+        var phase_zoom: float = view._camera_size
+        var phase_yaw: float = view._yaw
+        var before_tap: Dictionary = main.board.state.duplicate(true)
+        assert(not view.tap_battle_cell(Vector2i(1,2)))
+        assert(main.board.state == before_tap)
+        for step in range(40):
+            if not main.board._ai_running:
+                break
+            var old_scene_id: int = view._scene.get_instance_id()
+            var before_step: Dictionary = main.board.state.duplicate(true)
+            main.board._process(1.0)
+            var after_step: Dictionary = main.board.state.duplicate(true)
+            var running: bool = main.board._ai_running
+            var observable: bool = main.board._ai_last_action_observable
+            main._process(0.0)
+            assert(main.board.state == after_step)
+            if running and after_step != before_step:
+                if observable:
+                    observed_actions += 1
+                    assert(view._state_snapshot == after_step)
+                    assert(view._scene.get_instance_id() != old_scene_id)
+                else:
+                    hidden_actions += 1
+                    assert(view._scene.get_instance_id() == old_scene_id)
+            if not running:
+                break
+        assert(not main.board._ai_running)
+        if int(main.board.state.get("winner",-1)) == -1:
+            assert(view.visible and view._state_snapshot == main.board.state)
+            assert(view._look_at.is_equal_approx(phase_focus))
+            assert(is_equal_approx(view._camera_size,phase_zoom))
+            assert(is_equal_approx(view._yaw,phase_yaw))
+            assert(not view.immersive_hud.end_turn_button.disabled)
+        else:
+            assert(not view.visible)
+        view.close_view()
+    assert(observed_actions > 0)
+    assert(hidden_actions > 0)
+    main.board.set_ai_detailed(false)
+    print("PASS live 3D detailed AI: visible refresh, hidden-action suppression, final sync and camera preservation")
+
     view.queue_free()
     main.board.autosave_enabled = false
     main.queue_free()
