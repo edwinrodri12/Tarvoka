@@ -1646,6 +1646,47 @@ static func _refine_logistic_pack_v94(model: Node3D,role: String,hero: bool)->bo
     model.set_meta(LOGISTIC_PACK_V94,3)
     return true
 
+# Preserve a receipt of the exact resources and local anchors after verifying
+# the real geometry once. Edition checks are cheap during camera updates.
+const LOGISTIC_RECEIPT_V94 := "tarvoka_logistic_physical_receipt_v94"
+
+static func seal_logistic_pack_v94(model: Node3D)->bool:
+    if model==null or int(model.get_meta(LOGISTIC_PACK_V94,0))!=3:
+        return false
+    var pack: MeshInstance3D=_node(model,"V4_BolsaSuministros") as MeshInstance3D
+    if pack==null or not pack.mesh is ArrayMesh or not pack.visible:
+        return false
+    var shell: PackedVector3Array=pack.mesh.get_faces()
+    var receipt: Dictionary={"pack":pack.mesh.get_instance_id(),"pack_transform":pack.transform}
+    for index in range(LOGISTIC_PACK_NAMES_V94.size()):
+        var part: MeshInstance3D=_node(model,LOGISTIC_PACK_NAMES_V94[index]) as MeshInstance3D
+        if part==null or not part.mesh is ArrayMesh or not part.visible or part.get_parent()!=pack.get_parent():
+            return false
+        var relative: Transform3D=pack.transform.affine_inverse()*part.transform
+        var samples: Dictionary={}
+        var outer: int=0
+        var inner: int=0
+        for vertex in part.mesh.get_faces():
+            var point: Vector3=relative*vertex
+            var xy:=Vector2(point.x,point.y)
+            if not samples.has(xy):
+                samples[xy]=_logistic_shell_plane_v94(shell,point.x,point.y)
+            var z: float=samples[xy]
+            if not is_finite(z):
+                return false
+            if absf(point.z-z-0.012)<=0.00004:
+                outer+=1
+            elif absf(point.z-z+0.006)<=0.00004:
+                inner+=1
+            else:
+                return false
+        var count: int=84 if index==0 else 138
+        if outer!=count or inner!=count:
+            return false
+        receipt[str(part.name)]={"mesh":part.mesh.get_instance_id(),"transform":part.transform}
+    model.set_meta(LOGISTIC_RECEIPT_V94,receipt)
+    return true
+
 # Presentation receipt: a stale marker alone cannot certify the visible kit.
 static func logistic_pack_visible_v94(model: Node3D)->bool:
     if model==null or int(model.get_meta(LOGISTIC_PACK_V94,0))!=3:
@@ -1653,8 +1694,17 @@ static func logistic_pack_visible_v94(model: Node3D)->bool:
     var pack: MeshInstance3D=_node(model,"V4_BolsaSuministros") as MeshInstance3D
     if pack==null or not pack.mesh is ArrayMesh or not pack.visible:
         return false
+    var receipt: Dictionary=model.get_meta(LOGISTIC_RECEIPT_V94,{})
+    if receipt.get("pack",0)!=pack.mesh.get_instance_id() or not pack.transform.is_equal_approx(receipt.get("pack_transform",Transform3D.IDENTITY)):
+        return false
     for index in range(LOGISTIC_PACK_NAMES_V94.size()):
         var part: MeshInstance3D=_node(model,LOGISTIC_PACK_NAMES_V94[index]) as MeshInstance3D
         if part==null or not part.visible or part.get_parent()!=pack.get_parent() or not part.mesh is ArrayMesh or part.mesh.get_faces().size()!=(168 if index==0 else 276):
+            return false
+        var saved: Dictionary=receipt.get(str(part.name),{})
+        if saved.get("mesh",0)!=part.mesh.get_instance_id() or not part.transform.is_equal_approx(saved.get("transform",Transform3D.IDENTITY)):
+            return false
+        var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999:
             return false
     return true

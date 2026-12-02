@@ -5377,7 +5377,7 @@ static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
     if role=="infantry_medic":
         model.set_meta(MEDIC_STUDIO_PREVIEW,true)
     else:
-        if not MedicStudioKit.logistic_pack_visible_v94(model):
+        if not MedicStudioKit.seal_logistic_pack_v94(model) or not MedicStudioKit.logistic_pack_visible_v94(model):
             model.free()
             return null
         model.scale=Vector3.ONE*0.83

@@ -5,6 +5,7 @@ extends SceneTree
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const MedicalArt=preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticArt=preload("res://scripts/ui/MedicStudioKitReview.gd")
+const LogisticRig=preload("res://scripts/ui/InfantryFamilyV1.gd")
 const Roster=preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Specialist=preload("res://scripts/ui/InfantryVariantsV4.gd")
 const EngineerV6=preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
@@ -82,10 +83,24 @@ func check_studio_logistic_v94(model: Node3D,faction: int)->void:
         if index==0:
             var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
             must(mat!=null and mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),"Studio V94.4 exact faction paint")
-    var tactical: Node3D=Models.build("infantry_logistic",faction,true,8)
-    must(tactical!=null and not tactical.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not tactical.has_meta(LogisticArt.LOGISTIC_PACK_V94),"V94.4 never changes combat LOD8")
-    if tactical!=null:
-        tactical.free()
+    for lod in [8,13]:
+        var tactical: Node3D=Models.build("infantry_logistic",faction,true,lod)
+        must(tactical!=null and not tactical.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not tactical.has_meta(LogisticArt.LOGISTIC_PACK_V94),"V94.4 never changes combat build LOD%d"%lod)
+        if tactical!=null:
+            tactical.free()
+    var strap: MeshInstance3D=model.find_child("V9_CargaCincha_1",true,false) as MeshInstance3D
+    var plate: MeshInstance3D=model.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
+    if strap!=null and plate!=null:
+        var clean: Material=strap.material_override
+        var clean_badge: Material=plate.material_override
+        var anchor: Transform3D=strap.transform
+        must(LogisticRig.set_damage(model,3) and Models.pose_model("infantry_logistic",model,"move",0.25),"V94.4 persistent damage while walking")
+        must(LogisticRig.damage_stage(model)==3 and strap.material_override!=clean and plate.material_override==clean_badge and strap.transform.is_equal_approx(anchor) and LogisticArt.logistic_pack_visible_v94(model),"V94.4 damaged strap retains anchor and exact faction badge")
+        must(LogisticRig.set_damage(model,4) and Models.pose_model("infantry_logistic",model,"attack",0.5),"V94.4 destroyed preview handles later attack")
+        var body: Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
+        must(body!=null and absf(body.rotation_degrees.z)>50.0 and LogisticRig.damage_stage(model)==4,"V94.4 destroyed body remains collapsed")
+        Models.restore_model_pose("infantry_logistic",model)
+        must(LogisticRig.damage_stage(model)==0 and strap.material_override==clean and plate.material_override==clean_badge and LogisticArt.logistic_pack_visible_v94(model),"V94.4 restores exact clean materials and physical pack")
 
 func _run() -> void:
     root.size=Vector2i(1280,720)
@@ -179,6 +194,15 @@ func _run() -> void:
                 must(studio.call("_infantry_review_edition")=="unverified","hidden logistics badge cannot certify version")
                 plate.visible=true
                 must(studio.call("_infantry_review_edition")=="V94.4","restored logistics badge recovers version")
+                var original_transform: Transform3D=plate.transform
+                plate.position.z+=0.05
+                must(studio.call("_infantry_review_edition")=="unverified","detached logistics badge cannot certify version")
+                plate.transform=original_transform
+                var original_mesh: Mesh=plate.mesh
+                plate.mesh=original_mesh.duplicate() as Mesh
+                must(studio.call("_infantry_review_edition")=="unverified","substituted mesh cannot reuse verified receipt")
+                plate.mesh=original_mesh
+                must(studio.call("_infantry_review_edition")=="V94.4","restored exact mesh and anchor recover version")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
             must(str(medical.get("revision",""))=="V93" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
