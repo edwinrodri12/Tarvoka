@@ -41,3 +41,15 @@ La primera maqueta tenía un chaleco rectangular, un macromódulo de mochila osc
 ### Nota de QA anterior
 
 El runner V1 había pasado la auditoría de 96 instancias y 13 PNG, **pero el workflow de Pages de la V1 falló debido a un test que todavía esperaba que G01/G03 no tuvieran animaciones**. La V2 corrige esa expectativa en `tests/test_studio_full_animation_inventory.gd`; el resultado de la nueva compilación debe verificarse en CI. No se debe afirmar que el visor web está publicado hasta lograr éxito y revisar la URL real.
+
+
+## V94 — especialista logístico, ajuste dorsal (2026-12-02)
+
+Rama artística independiente sobre la revisión nativa V93 `310bed947d0b20b91951818fde4dd42991e74c9d`. No altera la candidatura de publicación del médico, el catálogo táctico ni sus reglas.
+
+- La placa de identificación y las dos cinchas dorsales reutilizan sus nodos, pivotes y materiales originales. Sus tres cajas planas se sustituyen por mallas cerradas ajustadas mediante proyección sobre la mochila real, con relieve exterior de 0.012 y penetración interior de 0.006.
+- Exclusivo del logístico LOD13; LOD8 y los demás perfiles conservan su construcción. Presupuesto previsto: 56 + 92 + 92 triángulos en sustitución de 36; delta +204 por instancia detallada, sin añadir nodos de malla.
+- Validación geométrica independiente de Godot sobre la mochila reconstruida: 4752 muestras interiores por capa, contornos cerrados y orientados; relieve exterior 0.011957–0.012062, capa interior -0.006043 a -0.005938. No equivale a render nativo.
+- Se añadieron aserciones nativas de geometría, anclajes, materiales, aislamiento de roles y rechazo de proyección fuera de la mochila. El workflow exige 324 imágenes (321 V93 + 3 macros dorsales V94). Pruebas nativas pendientes.
+- Cambios: `f1a8dfb` geometría, `3f00ac9` QA, `1fff56f` workflow.
+- Reanudación: comprobar parser Godot 4.3 y CI en el SHA exacto de la rama; revisar las tres macros y comparar recursos/aislamiento con el artefacto V93. No fusionar ni publicar hasta obtener resultados verificables. Mantener separada la aprobación visual y la implementación del perfil jugable.
