@@ -970,6 +970,43 @@ func _run() -> void:
                     if absf(before.r-after.r)+absf(before.g-after.g)+absf(before.b-after.b)>0.06:
                         affected+=1
         check(affected>30,"Real soft smoke shader changes actual native framebuffer")
+        # Re-render the exact same two meshes with only alpha forced to 1.
+        # This is a temporary QA material, never assigned to the final model.
+        var lower_cloud: MeshInstance3D=lower_smoke.get_child(0) as MeshInstance3D
+        var upper_cloud: MeshInstance3D=upper_smoke.get_child(0) as MeshInstance3D
+        var original_materials: Array[Material]=[lower_cloud.material_override,upper_cloud.material_override]
+        var original_shader: Shader=(original_materials[0] as ShaderMaterial).shader
+        var opaque_shader:=Shader.new()
+        opaque_shader.code=original_shader.code.replace("ALPHA = clamp(density * edge * turbulence * envelope, 0.0, 0.88);","ALPHA = 1.0;")
+        check(opaque_shader.code!=original_shader.code,"QA opaque reference changes only alpha expression")
+        var clouds: Array[MeshInstance3D]=[lower_cloud,upper_cloud]
+        for i in range(2):
+            var reference: ShaderMaterial=(original_materials[i] as ShaderMaterial).duplicate() as ShaderMaterial
+            reference.shader=opaque_shader
+            reference.set_shader_parameter("density",float((original_materials[i] as ShaderMaterial).get_shader_parameter("density")))
+            reference.set_shader_parameter("phase",float((original_materials[i] as ShaderMaterial).get_shader_parameter("phase")))
+            clouds[i].material_override=reference
+        lower_smoke.show()
+        upper_smoke.show()
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var opaque_smoke: Image=view.get_texture().get_image()
+        for i in range(2):
+            clouds[i].material_override=original_materials[i]
+            check(Art.is_patrol_soft_smoke(clouds[i]),"Original soft smoke material restored")
+        var partial: int=0
+        if with_smoke!=null and without_smoke!=null and opaque_smoke!=null and with_smoke.get_size()==without_smoke.get_size() and with_smoke.get_size()==opaque_smoke.get_size():
+            for y in range(0,with_smoke.get_height(),3):
+                for x in range(0,with_smoke.get_width(),3):
+                    var bg: Color=without_smoke.get_pixel(x,y)
+                    var translucent: Color=with_smoke.get_pixel(x,y)
+                    var opaque: Color=opaque_smoke.get_pixel(x,y)
+                    var full: Vector3=Vector3(opaque.r-bg.r,opaque.g-bg.g,opaque.b-bg.b)
+                    var blended: Vector3=Vector3(translucent.r-bg.r,translucent.g-bg.g,translucent.b-bg.b)
+                    if full.length()>0.08 and blended.length()>0.02 and blended.length()<full.length()*0.85 and blended.dot(full)>0.0:
+                        partial+=1
+        check(partial>30,"Actual GPU smoke blends background instead of opaque silhouette")
         Art.set_patrol_damage(model,0)
         Art.set_patrol_damage(hardware_tactical,0)
         hardware_tactical.queue_free()
