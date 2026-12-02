@@ -106,5 +106,47 @@ func _initialize()->void:
     assert(Planner._useful("medico",builder,support,[],0))
     support["units"][2]["hp"]+=2
     assert(not Planner._useful("medico",builder,support,[],0))
+    # Real movement into an existing service site, then paid service at
+    # the end of the turn. No placement or stock is fabricated by the AI.
+    var recovery:Dictionary=Session.start([
+        Roles.make_unit("tank",0,Vector2i(3,3),"tank"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"tank")
+    ],_map(),0,false,false,true,true)
+    _own_sites(recovery)
+    recovery=Session.configure_camps(recovery,_rules())["state"]
+    recovery["camps"]=[{"kind":"suministros","owner":0,"pos":Vector2i(3,2),"hp":6,"max_hp":6,"vision":0}]
+    recovery["units"][0]["ammo"]-=2
+    recovery["economy"]["credits"][0]=200
+    assert(Camps.valid(recovery))
+    var snapshot:Dictionary=recovery.duplicate(true)
+    var view:Dictionary=Observe.for_faction(recovery,0)
+    var travel:Dictionary=Planner.step(recovery,view,[view["units"][0]],[view["units"][1]])
+    assert(travel["valid"] and travel["action"]=="move" and travel["reason"]=="camp_service")
+    assert(travel["destination"]==Vector2i(3,2) and travel["state"]["units"][0]["moved"])
+    assert(recovery==snapshot and travel["state"]["economy"]["credits"][0]==200)
+    var serviced:Dictionary=Session.end_turn(travel["state"])
+    assert(serviced["valid"] and serviced["state"]["units"][0]["ammo"]==Logistics.ammo_capacity("tank"))
+    assert(serviced["state"]["units"][0]["fuel"]==Logistics.fuel_capacity("tank"))
+    var occupied:Dictionary=travel["state"].duplicate(true)
+    occupied["units"][0]["moved"]=false
+    var holding:Dictionary=Observe.for_faction(occupied,0)
+    Planner.hold_service_occupants(holding,[holding["units"][0]],0)
+    assert(holding["units"][0]["moved"] and not occupied["units"][0]["moved"])
+    var poor_recovery:Dictionary=recovery.duplicate(true)
+    poor_recovery["economy"]["credits"][0]=0
+    view=Observe.for_faction(poor_recovery,0)
+    assert(not Planner.step(poor_recovery,view,[view["units"][0]],[view["units"][1]])["valid"])
+    var threat:Dictionary=recovery.duplicate(true)
+    threat["units"][1]["pos"]=Vector2i(4,2)
+    view=Observe.for_faction(threat,0)
+    assert(not Planner.step(threat,view,[view["units"][0]],[view["units"][1]])["valid"])
+    var full:Dictionary=recovery.duplicate(true)
+    full["units"][0]["ammo"]=Logistics.ammo_capacity("tank")
+    view=Observe.for_faction(full,0)
+    assert(not Planner.step(full,view,[view["units"][0]],[view["units"][1]])["valid"])
+    var blocked:Dictionary=recovery.duplicate(true)
+    blocked["units"][1]["pos"]=Vector2i(3,2)
+    view=Observe.for_faction(blocked,0)
+    assert(not Planner.step(blocked,view,[view["units"][0]],[view["units"][1]])["valid"])
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)
