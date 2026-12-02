@@ -3,6 +3,7 @@ extends SceneTree
 # QA against the EXACT Pages-native combined Godot Studio scene; the V1/V2
 # buttons must swap real Godot meshes inside the existing SubViewport.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const MedicalArt=preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const Roster=preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Specialist=preload("res://scripts/ui/InfantryVariantsV4.gd")
 const EngineerV6=preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
@@ -130,6 +131,36 @@ func _run() -> void:
                 v91_eye.position=old_eye
                 must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V92","V91 physical optic restoration")
             must(int(medical.get("ear_rings",0))==2 and bool(medical.get("jaw_integrated",false)) and bool(medical.get("smooth_helmet",false)),"V92 real improved helmet and lateral rings")
+            # Compare optimized receipt rays with the original art fitter
+            # for every unique projected sample on each physical support.
+            for part_name in MedicalArt.MEDIC_FACE_PARTS_V91+MedicalArt.MEDIC_EAR_RINGS_V92:
+                var detail: MeshInstance3D=v2.find_child(part_name,true,false) as MeshInstance3D
+                if detail==null or detail.mesh==null:
+                    must(false,"medical ray comparison missing "+part_name)
+                    continue
+                var lateral: bool=part_name.begins_with("V92_MedicEarRing_")
+                var support_name: String=str(detail.get_meta("tarvoka_v92_ear_support" if lateral else "tarvoka_v91_support",""))
+                var support: MeshInstance3D=v2.find_child(support_name,true,false) as MeshInstance3D
+                if support==null or support.mesh==null:
+                    must(false,"medical ray comparison missing support")
+                    continue
+                var faces: PackedVector3Array=support.mesh.get_faces()
+                var bounds: AABB=support.mesh.get_aabb()
+                var relative: Transform3D=support.transform.affine_inverse()*detail.transform
+                var samples: Dictionary={}
+                var side: int=int(detail.get_meta("tarvoka_v92_side",0))
+                for vertex in detail.mesh.get_faces():
+                    var p: Vector3=relative*vertex
+                    var key:=Vector2(p.y,p.z) if lateral else Vector2(p.x,p.y)
+                    if samples.has(key):
+                        continue
+                    samples[key]=true
+                    var original: float=MedicalArt.side_surface_v34(support.mesh,side,p.y,p.z) if lateral else MedicalArt.boot_front_surface_v32(support.mesh,p.x,p.y)
+                    var outside: float=bounds.end.x+1.0 if side>0 else bounds.position.x-1.0
+                    var origin:=Vector3(outside,p.y,p.z) if lateral else Vector3(p.x,p.y,bounds.position.z-1.0)
+                    var direction:=Vector3(-side,0,0) if lateral else Vector3(0,0,1)
+                    var actual: float=float(studio.call("_medic_probe_surface",faces,origin,direction,0 if lateral else 2,float(side) if lateral else -1.0))
+                    must(is_finite(original) and is_equal_approx(actual,original),"medical optimized ray preserves exact support "+part_name)
             var v92_ring: MeshInstance3D=v2.find_child("V92_MedicEarRing_1",true,false) as MeshInstance3D
             must(v92_ring!=null and v92_ring.mesh!=null,"V92 actual ear ring")
             if v92_ring!=null:

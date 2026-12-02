@@ -624,6 +624,17 @@ func _medic_service_motion()->Dictionary:
     var service_active: bool=service_stance and service_rig.visible and service_right.get_parent()==service_rig
     return {"service_stance":service_stance,"service_active":service_active,"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused}
 
+# Same exact ray test as the art fitter, but reuse one extracted triangle
+# array per support and per report. Never retain a cache across reports:
+# a detached, replaced or damaged mesh must still be detected immediately.
+func _medic_probe_surface(faces: PackedVector3Array,origin: Vector3,direction: Vector3,axis: int,side: float)->float:
+    var nearest: float=-INF
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.ray_intersects_triangle(origin,direction,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            nearest=maxf(nearest,side*(hit as Vector3)[axis])
+    return nearest*side
+
 # A real receipt for the new face: check geometry, support, seating and
 # material on each actual part; metadata alone cannot promote the edition.
 func _medic_face_report_v91()->Dictionary:
@@ -631,6 +642,8 @@ func _medic_face_report_v91()->Dictionary:
     var triangles: int=0
     var optics: int=0
     var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    var support_faces: Dictionary={}
+    var support_bounds: Dictionary={}
     for label in MedicFaceReview.MEDIC_FACE_PARTS_V91:
         var part: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
         if part==null or not part.mesh is ArrayMesh or part.get_parent()!=head or not part.is_visible_in_tree():
@@ -649,6 +662,11 @@ func _medic_face_report_v91()->Dictionary:
         var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
         if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999 or not part.has_meta(MedicFaceReview.STAGE_MATS):
             continue
+        if not support_faces.has(expected_support):
+            support_faces[expected_support]=support.mesh.get_faces()
+            support_bounds[expected_support]=support.mesh.get_aabb()
+        var faces: PackedVector3Array=support_faces[expected_support]
+        var bounds: AABB=support_bounds[expected_support]
         var relative: Transform3D=support.transform.affine_inverse()*part.transform
         var samples: Dictionary={}
         var fit: bool=true
@@ -659,7 +677,7 @@ func _medic_face_report_v91()->Dictionary:
             var p: Vector3=relative*vertex
             var xy:=Vector2(p.x,p.y)
             if not samples.has(xy):
-                samples[xy]=MedicFaceReview.boot_front_surface_v32(support.mesh,p.x,p.y)
+                samples[xy]=_medic_probe_surface(faces,Vector3(p.x,p.y,bounds.position.z-1.0),Vector3(0,0,1),2,-1.0)
             var delta: float=float(samples[xy])-p.z
             if not is_finite(delta) or absf(delta)>limit:
                 fit=false
@@ -692,6 +710,9 @@ func _medic_ear_report_v92()->int:
         var mat: StandardMaterial3D=ring.material_override as StandardMaterial3D
         if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999 or not ring.has_meta(MedicFaceReview.STAGE_MATS) or mat.emission_enabled!=(InfantryV1.damage_stage(model_root)<4):
             continue
+        var faces: PackedVector3Array=ear.mesh.get_faces()
+        var bounds: AABB=ear.mesh.get_aabb()
+        var outside: float=bounds.end.x+1.0 if side>0 else bounds.position.x-1.0
         var relative: Transform3D=ear.transform.affine_inverse()*ring.transform
         var samples: Dictionary={}
         var fit: bool=true
@@ -701,7 +722,7 @@ func _medic_ear_report_v92()->int:
             var p: Vector3=relative*vertex
             var yz:=Vector2(p.y,p.z)
             if not samples.has(yz):
-                samples[yz]=MedicFaceReview.side_surface_v34(ear.mesh,side,p.y,p.z)
+                samples[yz]=_medic_probe_surface(faces,Vector3(outside,p.y,p.z),Vector3(-side,0,0),0,float(side))
             var delta: float=float(side)*(p.x-float(samples[yz]))
             if not is_finite(delta) or delta< -0.0033 or delta>0.0073:
                 fit=false
