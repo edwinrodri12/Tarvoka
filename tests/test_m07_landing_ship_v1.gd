@@ -2,6 +2,7 @@ extends SceneTree
 
 const Art = preload("res://scripts/ui/M07LandingShipV1.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Studio = preload("res://scripts/ui/M07StudioControlsV1.gd")
 var failures: int=0
 
 func _initialize() -> void:
@@ -166,8 +167,52 @@ func changed_pixels(before: Image, after: Image) -> int:
                 changed+=1
     return changed
 
+func check_studio_controls() -> void:
+    var panel:=Studio.new()
+    root.add_child(panel)
+    check(panel.faction_picker.item_count==9 and panel.lod_picker.item_count==3 and panel.damage_picker.item_count==5,"Studio selector inventory")
+    for item in panel.find_children("*","BaseButton",true,false):
+        check((item as BaseButton).custom_minimum_size.y>=44.0,"Mobile touch target")
+    var requests: Array[Vector2i]=[]
+    panel.rebuild_requested.connect(func(faction: int,lod: int): requests.append(Vector2i(faction,lod)))
+    panel.faction_picker.select(2)
+    panel.faction_picker.item_selected.emit(2)
+    check(requests.size()==1 and requests[0]==Vector2i(1,13),"Studio selector signal")
+    var first: Node3D=Art.build(0,13)
+    var second: Node3D=Art.build(1,8)
+    check(panel.attach_model(first),"Attach initial model")
+    panel.select_damage(3)
+    panel.play_action("deploy")
+    panel._process(0.5)
+    var deployed: float=float(first.get_meta("m07_ramp_phase"))
+    var smoke_scale: Vector3=(first.get_node("Buque/Dano/Humo") as Node3D).scale
+    panel.stop()
+    check(panel.attach_model(second),"Attach replacement model")
+    check(is_equal_approx(float(second.get_meta("m07_ramp_phase")),deployed),"Ramp continuity after faction/LOD switch")
+    check(int(second.get_meta("m07_damage"))==3 and (second.get_node("Buque/Dano/Humo") as Node3D).scale.is_equal_approx(smoke_scale),"Damage phase continuity after rebuild")
+    panel.play_action("recover")
+    check(is_equal_approx(float(second.get_meta("m07_ramp_phase")),deployed),"Reverse ramp without jump")
+    panel._process(2.0)
+    check(is_zero_approx(float(second.get_meta("m07_ramp_phase"))),"Recover completes")
+    panel.play_impact("explosive")
+    panel._process(0.15)
+    check((second.get_node("Buque/Impactos") as Node3D).visible,"Studio impact")
+    panel.play_action("sink")
+    panel._process(1.0)
+    var sink_phase: float=float(second.get_meta("m07_sink_phase"))
+    check(sink_phase>0.0 and sink_phase<1.0,"Studio progressive sink")
+    panel.stop()
+    check(panel.attach_model(first) and is_equal_approx(float(first.get_meta("m07_sink_phase")),sink_phase),"Sink continuity after rebuild")
+    panel.select_damage(0)
+    check(int(first.get_meta("m07_damage"))==0 and (first.get_node("Buque") as Node3D).visible,"Studio repair")
+    panel.detach_model()
+    first.free()
+    second.free()
+    panel.free()
+
 func _run() -> void:
     check_instance_isolation()
+    check_studio_controls()
     for faction in range(-1,8):
         var low: int=check_variant(faction,6)
         var medium: int=check_variant(faction,8)
