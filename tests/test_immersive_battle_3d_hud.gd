@@ -16,8 +16,18 @@ func _run() -> void:
     # Deterministic live match; fog + real economy exercise the HUD.
     main.board.new_game(0,false,true,false,false,true,false,0,0,Vector2i(10,8))
     var baseline: Dictionary = main.board.state.duplicate(true)
+    # Respect a disabled minimap even on lazy creation of the 3D view.
+    main._minimap_preference = false
+    main._apply_minimap_visibility()
     main._open_battle_3d()
     var view: Control = main.battle_3d_view
+    assert(not view.immersive_hud.radar_panel.visible)
+    assert(view.immersive_hud.camera_buttons.visible)
+    main._minimap_preference = true
+    main._apply_minimap_visibility()
+    assert(view.immersive_hud.radar_panel.visible)
+    assert(main.immersive_battle_hud.radar_panel.visible)
+    assert(main.board.state == baseline)
     assert(view != null and view.visible)
     assert(view._live_board == main.board and view._immersive_mode)
     assert(view.holder.offset_top == 0 and view.holder.offset_bottom == 0)
