@@ -32,6 +32,8 @@ static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy:
     var invalid := {"valid":false}
     if not valid_policy(policy) or not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state.get("terrain",[])):
         return invalid
+    if state.has(Camps.RULES_FIELD) and policy!=state[Camps.RULES_FIELD]["medical"]:
+        return invalid
     if not camp in state.get("camps",[]) or not unit in state.get("units",[]):
         return invalid
     var side: int=int(state.get("faction",-1))
@@ -70,17 +72,27 @@ static func quote_unit(kind:String,unit:Dictionary,modern:bool,credits:int,polic
 # Apply against the evolving detached state so credits cannot be overspent.
 # No surrounding units, aircraft overhead, enemies, income or production.
 static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
-    if not valid_policy(policy) or not state.has("camps") or not Camps.valid(state):
+    if not valid_policy(policy) or not state.has("camps") or not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state.get("terrain",[])):
         return state
+    if state.has(Camps.RULES_FIELD) and policy!=state[Camps.RULES_FIELD]["medical"]:
+        return state
+    var side:int=int(state.get("faction",-1))
+    if side not in [0,1] or int(state.get("winner",-1))!=-1:
+        return state
+    # Validate the state once, then preserve the exact original camp order.
+    # The only evolving fields are own credits and the occupying unit stock.
     var next: Dictionary=state.duplicate(true)
+    var modern:bool=bool(next["economy"].get("modern",false))
     for camp in next["camps"]:
+        if int(camp["owner"])!=side:
+            continue
         for unit in next.get("units",[]):
-            if not unit is Dictionary:
+            if not unit is Dictionary or int(unit.get("faction",-1))!=side or unit.get("pos")!=camp["pos"]:
                 continue
-            var service: Dictionary=quote(next,camp,unit,policy)
+            var service: Dictionary=quote_unit(str(camp["kind"]),unit,modern,int(next["economy"]["credits"][side]),policy)
             if not service.get("valid",false):
                 continue
-            next["economy"]["credits"][int(next["faction"])]-=int(service["cost"])
+            next["economy"]["credits"][side]-=int(service["cost"])
             unit["hp"]=int(unit["hp"])+int(service["hp"])
             if unit.has("ammo"):
                 unit["ammo"]=int(unit["ammo"])+int(service["ammo"])
