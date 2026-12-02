@@ -814,6 +814,7 @@ func _run() -> void:
     check(DirAccess.make_dir_recursive_absolute(output)==OK,"Output")
     var view := SubViewport.new()
     view.size = Vector2i(900,650)
+    view.transparent_bg = false # Opaque composited framebuffer for smoke proof.
     view.own_world_3d = true
     view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     root.add_child(view)
