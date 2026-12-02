@@ -619,7 +619,12 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     return true
 
 func open_from_board(board: Control, show_ranges: bool = true) -> bool:
-    if board == null:
+    if not is_instance_valid(board):
+        return false
+    # A 2D pending order has no validated 3D quote. Require its resolution
+    # in the originating view instead of silently cancelling or adopting it.
+    var pending: Variant = board.get("pending_order")
+    if pending is Dictionary and not pending.is_empty():
         return false
     var state: Variant = board.get("state")
     if not state is Dictionary:
