@@ -239,6 +239,26 @@ func v90_seated_waist(model: Node3D)->bool:
             return false
     return true
 
+func v91_face_contact(part: MeshInstance3D,support: MeshInstance3D)->bool:
+    if part==null or support==null or part.mesh==null or support.mesh==null or part.get_parent()!=support.get_parent():
+        return false
+    var relative: Transform3D=support.transform.affine_inverse()*part.transform
+    var cache: Dictionary={}
+    var inward: bool=false
+    var outward: bool=false
+    var limit: float=float(part.get_meta("tarvoka_v91_depth_limit",0.0))+0.0003
+    for vertex in part.mesh.get_faces():
+        var p: Vector3=relative*vertex
+        var xy:=Vector2(p.x,p.y)
+        if not cache.has(xy):
+            cache[xy]=Finish.boot_front_surface_v32(support.mesh,p.x,p.y)
+        var delta: float=float(cache[xy])-p.z
+        if not is_finite(delta) or absf(delta)>limit:
+            return false
+        inward=inward or delta< -0.0008
+        outward=outward or delta>0.0008
+    return inward and outward
+
 func v49_digit_root_inside(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
     if palm==null or digit==null or digit.mesh==null or digit.get_parent()!=palm.get_parent():
         return false
@@ -1768,7 +1788,7 @@ func _run() -> void:
                             var v69_helmet: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
                             var v69_mask: MeshInstance3D=model.find_child("V2_ProteccionBarbilla",true,false) as MeshInstance3D
                             check(v69_lens!=null and closed_solid(v69_lens.mesh) and v69_lens.mesh.get_aabb().size.x/v69_lens.mesh.get_aabb().size.y>3.5,"V69 panoramic lower-profile opaque lens")
-                            check(v69_helmet!=null and v69_helmet.get_meta("tarvoka_v26_base_paint",Color.BLACK).is_equal_approx(Color("#a5b5b0")),"V69 neutral ceramic helmet with preserved faction blend")
+                            check(v69_helmet!=null and v69_helmet.get_meta("tarvoka_v26_base_paint",Color.BLACK).is_equal_approx(Color("#d0dad8")),"V91 light medical ceramic helmet with preserved faction blend")
                             check(v69_mask!=null and v69_mask.mesh.get_aabb().size.x>=0.38 and closed_solid(v69_mask.mesh),"V69 wider sealed protective jaw")
                         var v70_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Specialist.MEDIC_CASE_V70,0))==(2 if v70_expected else 0),"V70 case hardware only detailed medic")
@@ -1812,6 +1832,29 @@ func _run() -> void:
                                         v71_inner=v71_inner or v71_delta< -0.001
                                         v71_outer=v71_outer or v71_delta>0.001
                                     check(v71_fit and v71_inner and v71_outer,"V71 every real optical vertex fitted to shell")
+                        var v91_expected: bool=premium and role=="infantry_medic"
+                        check(int(model.get_meta(Finish.MEDIC_FACE_V91,0))==(8 if v91_expected else 0),"V91 face restricted to detailed medical model")
+                        var v91_triangles: int=0
+                        for v91_name in Finish.MEDIC_FACE_PARTS_V91:
+                            var v91_part: MeshInstance3D=model.find_child(v91_name,true,false) as MeshInstance3D
+                            check((v91_part!=null)==v91_expected,"V91 face isolation "+v91_name)
+                            if v91_part==null:
+                                continue
+                            var v91_support: MeshInstance3D=model.find_child(str(v91_part.get_meta("tarvoka_v91_support","")),true,false) as MeshInstance3D
+                            check(v91_part.get_parent().name=="CabezaRig" and closed_solid(v91_part.mesh) and v91_face_contact(v91_part,v91_support),"V91 closed seated facial relief "+v91_name)
+                            v91_triangles+=v91_part.mesh.get_faces().size()/3
+                            var v91_mat: StandardMaterial3D=v91_part.material_override as StandardMaterial3D
+                            var v91_optic: bool=v91_name.begins_with("V91_MedicEye_") or v91_name.begins_with("V91_MedicVent_")
+                            check(v91_mat!=null and v91_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v91_mat.albedo_color.a==1.0 and v91_part.has_meta(Finish.STAGE_MATS),"V91 opaque staged face "+v91_name)
+                            if v91_optic and v91_mat!=null and v91_part.has_meta(Finish.STAGE_MATS):
+                                var v91_stages: Array=v91_part.get_meta(Finish.STAGE_MATS)
+                                check(v91_mat.emission_enabled and v91_mat.emission_energy_multiplier<=0.5 and not v91_stages[4].emission_enabled,"V91 restrained optical illumination extinguishes at destroyed stage")
+                            if v91_name=="V91_MedicEye_1":
+                                var v91_pos: Vector3=v91_part.position
+                                v91_part.position.z-=0.12
+                                check(not v91_face_contact(v91_part,v91_support),"V91 rejects floating optic")
+                                v91_part.position=v91_pos
+                        check(v91_triangles==(720 if v91_expected else 0),"V91 exact bounded face geometry budget")
                         var v72_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta("tarvoka_medic_armor_v72",0))==(3 if v72_expected else 0),"V72 sculpt only detailed medical role")
                         var v72_chest: MeshInstance3D=model.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
@@ -2808,6 +2851,11 @@ func _run() -> void:
                                 camera.position=v71_center+hero.global_transform.basis*Vector3(0.65,0.05,-2.4)
                                 camera.look_at(v71_center,Vector3.UP)
                                 await save_frame(view,"v71_medic_conformal_optics")
+                                camera.size=0.74
+                                for v91_side in [0,-1,1]:
+                                    camera.position=v71_center+hero.global_transform.basis*Vector3(float(v91_side)*1.8,0.02,-2.4)
+                                    camera.look_at(v71_center,Vector3.UP)
+                                    await save_frame(view,"v91_medic_face_%d"%v91_side)
                             if v69_torso!=null:
                                 var v72_center: Vector3=v69_torso.global_position+Vector3(0,0.05,0)
                                 camera.size=1.48
@@ -2923,7 +2971,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==312,"312 real 3D comparison / tactical frames (309 baseline + 3 V90 waist macros)")
+    check(rendered==315,"315 real 3D comparison / tactical frames (312 baseline + 3 V91 face macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2945,5 +2993,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 312 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 315 true PNG")
         quit(0)
