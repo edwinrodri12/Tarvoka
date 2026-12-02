@@ -35,6 +35,38 @@ func _run() -> void:
     var hud: Control = view.immersive_hud
     assert(hud.visible and hud.board == main.board)
     assert(hud.radar.board == main.board)
+    await process_frame
+    await process_frame
+    # The radar follows the actual 3D camera, not the unused 2D zoom/pan.
+    var old_focus: Vector3 = view._look_at
+    var old_zoom: float = view._camera_size
+    var old_yaw: float = view._yaw
+    view._camera_size = 7.0
+    view._look_at = Vector3(10.8,0.0,8.4)
+    view._yaw = 0.0
+    view._refresh_camera()
+    var first_outline: PackedVector2Array = hud.radar.current_viewport_corners()
+    assert(first_outline.size() >= 4 and first_outline[0] == first_outline[-1])
+    var original_grid: PackedVector2Array = hud.radar._projected_viewport.duplicate()
+    assert(original_grid.size() == 4)
+    var center := Vector2.ZERO
+    for point in original_grid:
+        center += point
+    center /= 4.0
+    assert(center.distance_to(Vector2(5,4)) < 0.2)
+    var previous_pan: Vector2 = main.board.view_pan
+    main.board.view_pan += Vector2(500,300)
+    assert(hud.radar.current_viewport_corners() == first_outline)
+    main.board.view_pan = previous_pan
+    view._look_at.x += 2.4
+    view._refresh_camera()
+    assert(hud.radar._projected_viewport != original_grid)
+    assert(hud.radar.current_viewport_corners() != first_outline)
+    view._look_at = old_focus
+    view._camera_size = old_zoom
+    view._yaw = old_yaw
+    view._refresh_camera()
+    assert(main.board.state == baseline)
     assert(hud.faction_crest.texture != null)
     assert(hud.menu_button.custom_minimum_size.y >= 44)
     assert(hud.end_turn_button.custom_minimum_size.y >= 44)
