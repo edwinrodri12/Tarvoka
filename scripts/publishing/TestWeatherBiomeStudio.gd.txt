@@ -26,6 +26,9 @@ func _run() -> void:
         studio._biome_choice.item_selected.emit(index)
         assert(studio.preview==viewport)
         assert(studio.model_root.get_meta("visual_biome")==Biomes.CHOICES[index])
+        var battlefield: Node3D=studio.model_root.get_child(0) as Node3D
+        assert(int(battlefield.get_meta("render_stats")["sites"])==6)
+        assert(battlefield.find_child("Instalacion3D_city_3_4",true,false)!=null)
         var preceding: Image
         for climate_index in range(Weather.TYPES.size()):
             studio._climate_choice.select(climate_index)

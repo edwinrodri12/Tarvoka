@@ -1150,11 +1150,36 @@ static func _make_units(parent: Node3D,state: Dictionary,
 
 # Build only from already-sanitized public cells. One conforming overlay
 # and a bounded set of particle origins; no collision or state mutations.
-static func weather_geometry(cells: Dictionary) -> Dictionary:
+# Natural asymmetric low dunes. Inner vertices follow the four radial
+# edges of the base terrain's triangle fan; the same vertices are shared
+# by the weather overlay, so no bright rectangular islands poke through.
+const DUNE_WEATHER_LIFT := 0.018
+
+static func _desert_dune_points(cells: Dictionary,cell: Vector2i) -> Array[Vector3]:
+    var result: Array[Vector3] = []
+    var tile: Dictionary = cells.get(cell,{})
+    if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain":
+        return result
+    var seed: int = posmod(cell.x*73+cell.y*137+cell.x*cell.y*17,97)
+    if seed%5==0:
+        return result
+    var at: Vector3 = world_at(cell)
+    var half: float = CELL*0.5
+    var offsets: Array[Vector2] = [Vector2(-half,-half),Vector2(half,-half),Vector2(half,half),Vector2(-half,half)]
+    for i in range(4):
+        var fraction: float = 0.28+float(posmod(seed*19+i*23,53))/100.0
+        var offset: Vector2 = offsets[i]*fraction
+        result.append(Vector3(at.x+offset.x,height_at(cells,cell,offset.x,offset.y)+0.012,at.z+offset.y))
+    var crest: float = 0.055+float(seed%9)*0.012
+    result.append(Vector3(at.x,height_at(cells,cell)+crest,at.z))
+    return result
+
+static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE) -> Dictionary:
     var origins: Array[Vector3] = []
     var surface := SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
     var land: int = 0
+    var dunes: int = 0
     for cell in cells:
         var tile: Dictionary = cells[cell]
         if not bool(tile.get("details",false)):
@@ -1175,16 +1200,33 @@ static func weather_geometry(cells: Dictionary) -> Dictionary:
         var se: Vector3 = Vector3(at.x+h,corners[2]+lift,at.z+h)
         var sw: Vector3 = Vector3(at.x-h,corners[3]+lift,at.z+h)
         var center: Vector3 = at+Vector3.UP*lift
-        _tri(surface,nw,center,ne,Color.WHITE)
-        _tri(surface,ne,center,se,Color.WHITE)
-        _tri(surface,se,center,sw,Color.WHITE)
-        _tri(surface,sw,center,nw,Color.WHITE)
+        var dune: Array[Vector3] = []
+        if biome==Biomes.DESERT:
+            dune = _desert_dune_points(cells,cell)
+        if not dune.is_empty():
+            var outer: Array[Vector3] = [nw,ne,se,sw]
+            var inner: Array[Vector3] = []
+            for point in dune:
+                inner.append(point+Vector3.UP*DUNE_WEATHER_LIFT)
+            # A non-overlapping ring plus four crest triangles, rather than
+            # two translucent layers competing at the edge of a dune.
+            for i in range(4):
+                var j: int = (i+1)%4
+                _tri(surface,outer[i],inner[i],outer[j],Color.WHITE)
+                _tri(surface,outer[j],inner[i],inner[j],Color.WHITE)
+                _tri(surface,inner[i],inner[4],inner[j],Color.WHITE)
+            dunes += 1
+        else:
+            _tri(surface,nw,center,ne,Color.WHITE)
+            _tri(surface,ne,center,se,Color.WHITE)
+            _tri(surface,se,center,sw,Color.WHITE)
+            _tri(surface,sw,center,nw,Color.WHITE)
         land += 1
     var mesh: ArrayMesh
     if land>0:
         surface.generate_normals()
         mesh = surface.commit()
-    return {"origins":origins,"surface":mesh}
+    return {"origins":origins,"surface":mesh,"dune_tiles":dunes}
 
 # Ground-level decoration, never new tactical sites or collision. One
 # batch for dunes/ripple crests or street paving, visible tiles only.
@@ -1198,20 +1240,21 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
         var tile: Dictionary = cells[cell]
         if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain":
             continue
-        var at: Vector3 = world_at(cell)
-        var offsets: Array[Vector2] = [Vector2(-0.72,-0.32),Vector2(0.72,-0.32),Vector2(0.72,0.32),Vector2(-0.72,0.32)]
-        var points: Array[Vector3] = []
-        for offset in offsets:
-            points.append(Vector3(at.x+offset.x,height_at(cells,cell,offset.x,offset.y)+0.038,at.z+offset.y))
-        var center: Vector3 = Vector3(at.x,height_at(cells,cell)+0.04,at.z)
         if biome==Biomes.DESERT:
-            center.y += 0.085
+            var dune: Array[Vector3] = _desert_dune_points(cells,cell)
+            if dune.is_empty():
+                continue
             var sand: Color = Biomes.tile_color("plain",cell.x,cell.y,biome)
-            _tri_tinted(tool,points[0],center,points[1],sand,sand.lightened(0.16),sand)
-            _tri_tinted(tool,points[1],center,points[2],sand,sand.lightened(0.12),sand.darkened(0.07))
-            _tri_tinted(tool,points[2],center,points[3],sand,sand.darkened(0.13),sand)
-            _tri_tinted(tool,points[3],center,points[0],sand,sand.lightened(0.07),sand)
+            _tri_tinted(tool,dune[0],dune[4],dune[1],sand,sand.lightened(0.10),sand)
+            _tri_tinted(tool,dune[1],dune[4],dune[2],sand,sand.lightened(0.07),sand.darkened(0.04))
+            _tri_tinted(tool,dune[2],dune[4],dune[3],sand,sand.darkened(0.09),sand)
+            _tri_tinted(tool,dune[3],dune[4],dune[0],sand,sand.lightened(0.04),sand)
         else:
+            var at: Vector3 = world_at(cell)
+            var offsets: Array[Vector2] = [Vector2(-0.72,-0.32),Vector2(0.72,-0.32),Vector2(0.72,0.32),Vector2(-0.72,0.32)]
+            var points: Array[Vector3] = []
+            for offset in offsets:
+                points.append(Vector3(at.x+offset.x,height_at(cells,cell,offset.x,offset.y)+0.038,at.z+offset.y))
             var concrete: Color = Biomes.tile_color("plain",cell.x,cell.y,biome).lightened(0.12)
             _panel(tool,points[0],points[1],points[2],points[3],concrete)
         count += 1

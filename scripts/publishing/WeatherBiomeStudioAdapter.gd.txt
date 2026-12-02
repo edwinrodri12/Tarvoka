@@ -7,6 +7,7 @@ const V21Climate = preload("res://scripts/ui/BattleWeather3D.gd")
 const V21Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const V21Weather = preload("res://scripts/core/Weather.gd")
 const V21Scenarios = preload("res://scripts/core/Scenarios.gd")
+const V21Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const BIOME_CATEGORY := 2
 var _biome_panel: VBoxContainer
 var _biome_choice: OptionButton
@@ -141,6 +142,9 @@ func _v21_rebuild() -> void:
     var biome: String=V21Biomes.from_index(_biome_choice.selected)
     var mode: String=V21Weather.TYPES[_climate_choice.selected]
     var state: Dictionary={"terrain":V21Scenarios.terrain(2),"units":[],"faction":0,"winner":-1}
+    # The read-only preview uses the same legacy income city/factory layout
+    # as the actual game, not decorative fake producers or a new battle rule.
+    state["economy"]=V21Economy.create(state["terrain"])
     state[V21Biomes.FIELD]=biome
     var actual: Node3D=V21Terrain.build(state,"",0)
     if actual==null:
@@ -155,7 +159,7 @@ func _v21_rebuild() -> void:
     actual.position=-V21Terrain.world_at(Vector2i(dims.x/2,dims.y/2))
     model_root.rotation_degrees.y=_yaw
     _role="biome_v21"
-    var data: Dictionary=V21Terrain.weather_geometry(actual.get_meta("public_cells"))
+    var data: Dictionary=V21Terrain.weather_geometry(actual.get_meta("public_cells"),biome)
     _biome_fx=V21Climate.new()
     actual.add_child(_biome_fx)
     var background: Color=Color("#394d5b")

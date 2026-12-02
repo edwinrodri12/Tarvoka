@@ -44,12 +44,31 @@ func _check_biome(value: String,dims: Vector2i,
     assert(int(stats["terrain_blend_palette_samples"])<=(dims.x+1)*(dims.y+1))
     assert(model.get_meta("public_cells").size()==dims.x*dims.y)
     var public: Dictionary = model.get_meta("public_cells")
-    var weather_geometry: Dictionary = Terrain.weather_geometry(public)
+    var weather_geometry: Dictionary = Terrain.weather_geometry(public,value)
     var observed: int = 0
     for tile in public.values():
         if bool(tile.get("details",false)):
             observed += 1
     assert(weather_geometry["origins"].size()==observed)
+    if value==Biomes.DESERT:
+        assert(weather_geometry["dune_tiles"]==stats["biome_detail_tiles"])
+        var detail: MeshInstance3D = model.get_node_or_null("DunasArena3D") as MeshInstance3D
+        if detail!=null:
+            var cover: ArrayMesh = weather_geometry["surface"]
+            assert(cover!=null)
+            var vertices: PackedVector3Array = cover.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+            var lookup: Dictionary = {}
+            for vertex in vertices:
+                lookup[Vector3i((vertex*10000.0).round())]=true
+            var dune_vertices: PackedVector3Array = detail.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+            for vertex in dune_vertices:
+                var expected: Vector3 = vertex+Vector3.UP*Terrain.DUNE_WEATHER_LIFT
+                assert(lookup.has(Vector3i((expected*10000.0).round())))
+            var visible_land: int = 0
+            for tile in public.values():
+                if bool(tile.get("details",false)) and str(tile["kind"])!="water":
+                    visible_land += 1
+            assert(vertices.size()==visible_land*12+int(weather_geometry["dune_tiles"])*24)
     if value in [Biomes.DESERT,Biomes.URBAN] and not fog:
         assert(int(stats["biome_detail_tiles"])>0)
         assert(model.get_node_or_null("DunasArena3D" if value==Biomes.DESERT else "PavimentoUrbano3D")!=null)
