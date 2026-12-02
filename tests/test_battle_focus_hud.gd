@@ -36,7 +36,10 @@ func _check_short_landscape_hud() -> void:
             assert(card_rect.position.y - camera_rect.end.y >= 8.0,
                 "Camera/card separation lost at %s" % dimensions)
             assert(not hud.camera_buttons.vertical)
-            assert(radar_rect.size.y >= 54.0)
+            # The themed 56px camera row needs more space than the old
+            # nominal 45px estimate. The extreme 280px viewport still
+            # retains at least 40px of minimap without shrinking controls.
+            assert(radar_rect.size.y >= 40.0)
         else:
             assert(hud.camera_buttons.vertical)
         for button in hud.camera_buttons.get_children():
