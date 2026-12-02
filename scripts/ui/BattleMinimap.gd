@@ -21,6 +21,9 @@ var cached_snapshot: Dictionary = {}
 var terrain_texture: Texture2D = null
 var cache_rebuild_count := 0
 var cache_reuse_count := 0
+# Optional grid-space footprint from a separate read-only 3D camera.
+var _projected_viewport_enabled := false
+var _projected_viewport := PackedVector2Array()
 
 func _ready() -> void:
     custom_minimum_size = Vector2(220, 138)
@@ -159,10 +162,44 @@ static func classic_viewport_corners(canvas_size: Vector2, state: Dictionary,
         result.append(bounds.position+Vector2(corner)*scale)
     return result
 
+# A convex camera footprint intersected with the playable rectangle.
+# The output is closed, clipped, and empty for zero-area contact.
+static func projected_viewport_corners(canvas_size: Vector2, dims: Vector2i,
+        grid: PackedVector2Array) -> PackedVector2Array:
+    var result := PackedVector2Array()
+    var bounds: Rect2 = local_bounds(canvas_size,dims)
+    if grid.size() < 3 or bounds.size.x <= 0.0 or bounds.size.y <= 0.0:
+        return result
+    var frame := PackedVector2Array([Vector2.ZERO,Vector2(dims.x,0),
+        Vector2(dims),Vector2(0,dims.y)])
+    var clipped: Array[PackedVector2Array] = Geometry2D.intersect_polygons(grid,frame)
+    if clipped.is_empty() or clipped[0].size() < 3:
+        return result
+    var polygon: PackedVector2Array = clipped[0]
+    var area: float = 0.0
+    for index in range(polygon.size()):
+        area += polygon[index].cross(polygon[(index+1)%polygon.size()])
+    if absf(area) <= 0.00001:
+        return result
+    var tile: Vector2 = bounds.size/Vector2(dims)
+    for point in polygon:
+        result.append(bounds.position+point.clamp(Vector2.ZERO,Vector2(dims))*tile)
+    result.append(result[0])
+    return result
+
+func set_projected_viewport(grid: PackedVector2Array) -> void:
+    if _projected_viewport_enabled and _projected_viewport == grid:
+        return
+    _projected_viewport_enabled = true
+    _projected_viewport = grid.duplicate()
+    queue_redraw()
+
 func current_viewport_corners() -> PackedVector2Array:
     if board == null:
         return PackedVector2Array()
     var state: Dictionary = board.get("state")
+    if _projected_viewport_enabled:
+        return projected_viewport_corners(size,dimensions(state),_projected_viewport)
     if bool(board.get("iso_enabled")):
         return viewport_corners(size,state,board.size,
             float(board.get("iso_zoom")),board.get("iso_pan"))
@@ -244,7 +281,7 @@ func _draw() -> void:
     ThreatPainter.draw_minimap(self,board.call("threat_preview"),bounds,dims)
     ComparisonPainter.draw_minimap(self,board.call("comparison_cells"),bounds,dims)
     var view: PackedVector2Array = current_viewport_corners()
-    if view.size() == 5:
+    if view.size() >= 4:
         draw_polyline(view,Color("#F9EBB9"),1.8,true)
     draw_rect(bounds,Color("#C4D5DC"),false,1.0)
 
