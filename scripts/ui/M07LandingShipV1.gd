@@ -22,6 +22,8 @@ static var _cylinders: Dictionary={}
 static var _solids: Dictionary={}
 static var _plumes: Dictionary={}
 static var _hull_mesh: ArrayMesh
+static var _effect_meshes: Dictionary={}
+static var _wake_meshes: Dictionary={}
 
 static func _mat(color: Color, roughness: float, metallic: float=0.15) -> StandardMaterial3D:
     var mat := StandardMaterial3D.new()
@@ -327,6 +329,9 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
 # Tapered curved water-surface ribbon with a restrained color gradient.
 # Two shared-material meshes, no particle system or alpha sorting.
 static func _wake_strip(parent: Node3D, side: int, material: Material) -> void:
+    if _wake_meshes.has(side):
+        _mesh(parent,"Espuma_%d"%side,_wake_meshes[side] as Mesh,material,Vector3.ZERO)
+        return
     var tool:=SurfaceTool.new()
     tool.begin(Mesh.PRIMITIVE_TRIANGLES)
     var centers: Array[float]=[0.37,0.40,0.46,0.55,0.65]
@@ -343,7 +348,9 @@ static func _wake_strip(parent: Node3D, side: int, material: Material) -> void:
             tool.set_color(item[1])
             tool.add_vertex(item[0])
     tool.generate_normals()
-    _mesh(parent,"Espuma_%d"%side,tool.commit(),material,Vector3.ZERO)
+    var mesh: ArrayMesh=tool.commit()
+    _wake_meshes[side]=mesh
+    _mesh(parent,"Espuma_%d"%side,mesh,material,Vector3.ZERO)
 
 static func pose(root: Node3D, action: String, phase: float) -> bool:
     if root==null or not root.has_meta("m07_art_revision") or not is_finite(phase):
@@ -408,6 +415,28 @@ static func _plume_mesh(sides: int) -> ArrayMesh:
     _plumes[sides]=mesh
     return mesh
 
+static func _effect_shape(key: String) -> Mesh:
+    if _effect_meshes.has(key):
+        return _effect_meshes[key] as Mesh
+    var result: Mesh
+    if key=="flame":
+        var cone:=CylinderMesh.new()
+        cone.top_radius=0.012
+        cone.bottom_radius=0.08
+        cone.height=0.25
+        cone.radial_segments=6
+        cone.rings=0
+        result=cone
+    else:
+        var sphere:=SphereMesh.new()
+        sphere.radius=0.15 if key=="core" else 0.12
+        sphere.height=sphere.radius*2.0
+        sphere.radial_segments=8 if key=="core" else 6
+        sphere.rings=3 if key=="core" else 2
+        result=sphere
+    _effect_meshes[key]=result
+    return result
+
 static func _build_damage(hull: Node3D, detail: int) -> void:
     # Preallocated visual groups. No new mesh/material allocation per animation.
     var fx := _group(hull,"Dano")
@@ -421,13 +450,7 @@ static func _build_damage(hull: Node3D, detail: int) -> void:
         _box(fx,"Marca_%d"%side,Vector3(float(side)*0.86,0.64,0.12),Vector3(0.022,0.17,0.27),scar)
     var fire := _group(fx,"Fuego",Vector3(-0.48,0.94,0.91))
     for i in range(2 if detail<8 else 3):
-        var cone := CylinderMesh.new()
-        cone.top_radius=0.012
-        cone.bottom_radius=0.08
-        cone.height=0.25
-        cone.radial_segments=6
-        cone.rings=0
-        var flame := _mesh(fire,"Llama_%d"%i,cone,ember,Vector3(0.075*i,0.10,0.035*i))
+        var flame := _mesh(fire,"Llama_%d"%i,_effect_shape("flame"),ember,Vector3(0.075*i,0.10,0.035*i))
         flame.rotation.z=0.10*float(i-1)
     var plume := _group(fx,"Humo",Vector3(-0.44,1.06,0.93))
     _mesh(plume,"NubeContinua",_plume_mesh(8 if detail<13 else 12),smoke,Vector3.ZERO)
@@ -503,18 +526,8 @@ static func _build_impacts(hull: Node3D, detail: int) -> void:
     var burst:=_group(effects,"Explosion")
     for i in range(3 if detail<13 else 5):
         var a: float=TAU*float(i)/float(3 if detail<13 else 5)
-        var p:=SphereMesh.new()
-        p.radius=0.12
-        p.height=0.24
-        p.radial_segments=6
-        p.rings=2
-        _mesh(burst,"Volumen_%d"%i,p,ash,Vector3(cos(a)*0.12,sin(a)*0.12,0.06))
-    var core:=SphereMesh.new()
-    core.radius=0.15
-    core.height=0.30
-    core.radial_segments=8
-    core.rings=3
-    _mesh(effects,"Nucleo",core,hot,Vector3.ZERO)
+        _mesh(burst,"Volumen_%d"%i,_effect_shape("burst"),ash,Vector3(cos(a)*0.12,sin(a)*0.12,0.06))
+    _mesh(effects,"Nucleo",_effect_shape("core"),hot,Vector3.ZERO)
     _reset_impact(hull)
 
 static func _reset_impact(hull: Node3D) -> void:
