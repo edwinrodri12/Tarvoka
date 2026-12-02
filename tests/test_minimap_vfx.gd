@@ -7,6 +7,7 @@ const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const ArtGallery = preload("res://scripts/ui/UnitArtGallery.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -103,6 +104,27 @@ func _run() -> void:
     for site in hidden_data["sites"]:
         if not visible.has(site["pos"]) and int(site["owner"]) != 0:
             assert(int(site["owner"]) == -1)
+
+    # All eight public visual factions must color minimap units and sites
+    # consistently with the HUD. Recoloring must not reveal hidden markers.
+    for first in range(VisualStyle.FACTIONS.size()):
+        for second in range(VisualStyle.FACTIONS.size()):
+            if first == second:
+                continue
+            var recolored: Dictionary = original.duplicate(true)
+            recolored[Identity.STATE_FIELD] = {
+                "0":str(VisualStyle.FACTIONS[first]["key"]),
+                "1":str(VisualStyle.FACTIONS[second]["key"])}
+            var safe: Dictionary = Minimap.safe_snapshot(recolored)
+            assert(safe["side_colors"] == [
+                VisualStyle.faction_color(first),VisualStyle.faction_color(second)])
+            for field in ["tiles","units","sites","nodes","alerts"]:
+                assert(safe[field] == hidden_data[field])
+    var invalid_palette: Dictionary = original.duplicate(true)
+    invalid_palette[Identity.STATE_FIELD] = {"0":"invalid","1":"invalid"}
+    assert(Minimap.safe_snapshot(invalid_palette)["side_colors"] == [
+        VisualStyle.faction_color(0),VisualStyle.faction_color(1)])
+    assert(board.state == original)
 
     map._focus(touch)
     assert(board.state == original)
