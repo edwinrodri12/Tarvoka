@@ -28,3 +28,11 @@ Rama: art/m07-landing-ship-v1-20261202. Este registro no equivale a aprobación 
 - Diagnóstico matemático independiente: reconstrucción del algoritmo del casco con 92 triángulos, 138 aristas, 0 aristas no manifold ni orientación inconsistente, volumen orientado -2.847524575, área mínima .0104167197. Contacto de rampa/cubierta sin brecha (error numérico <1e-15). No equivale a ejecutar Godot.
 - Regresión ampliada a continuidad, soporte fijo, daño, hundimiento, reparación y diez vistas reales. CI y prueba de materiales/renderizado siguen pendientes. No se cambió el presupuesto de juego ni se integró el visor. Límite provisional de inspección de la prueba sube de 3000 a 4500 triángulos para incluir todos los FX preasignados; pendiente medir conteos reales.
 - Próximo paso: comprobar #1037, corregir defectos, aplicar V1.1 sobre rama validada y ejecutar QA nativa; luego refinar puente/casco, FX y visor compartido.
+
+
+## 2026-12-02 — V1.2: exterior y superestructura
+
+- Commit be8b9856: tres sólidos octogonales biselados para bloque de popa, puente y techo, sustituyen cajas rectangulares. Cristales frontales ajustados a la cara plana; bordas y hombros de proa bajan hasta penetrar casco .015; registros laterales se embeben .003 en borda. Remates, amarres y puerta de servicio solo LOD13.
+- Superficie antideslizante original 64x64 RGB8 con mipmaps y proyección triplanar, compartida por cubierta/rampa en LOD8/13 y entre instancias, sin geometría ni textura nueva para LOD6. Pigmentos oficiales intactos.
+- Reconstrucción matemática independiente de los tres sólidos: 28 triángulos/42 aristas cada uno, 0 aristas no manifold o inconsistentes; volúmenes orientados -.5784525, -.2036295, -.0593055; áreas mínimas .024925514, .011773328, .003500179. Solape frontal de vidrio .002; margen al chaflán .025. No es validación real de Godot.
+- Regresión ampliada en 541e12e7 y workflow alineado en 2784765f: verificar las cuatro mallas cerradas, contacto, texturas, LOD, estados D0–D4 y 10 capturas. Pendiente ejecución nativa y revisión visual. V1.0 #1037 sigue como referencia en CI. V1.2 queda en rama de seguimiento sin alterar main ni M01. Próximo: validar candidato original y luego esta rama, corregir según PNG reales, desarrollar impactos y humo mejorado, conectar al visor compartido sin cambios de reglas.
