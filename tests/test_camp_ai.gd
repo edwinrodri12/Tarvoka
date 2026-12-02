@@ -6,6 +6,7 @@ const Planner=preload("res://scripts/core/CampPlanner.gd")
 const Observe=preload("res://scripts/core/AIObservation.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
+const Logistics=preload("res://scripts/core/Logistics.gd")
 
 func _rules()->Dictionary:
     return {"construction":{"defensivo":{"cost":80,"hp":7},
@@ -81,8 +82,16 @@ func _initialize()->void:
     support["units"][1]["ammo"]-=2
     support["units"][2]["hp"]-=2
     var builder:Dictionary=support["units"][0]
-    support["economy"]["credits"][0]=90
+    var build_price:int=int(_rules()["construction"]["suministros"]["cost"])
+    support["economy"]["credits"][0]=build_price
     assert(not Planner._useful("suministros",builder,support,[],0))
+    support["economy"]["credits"][0]=build_price+Logistics.MIN_SERVICE_PRICE-1
+    assert(not Planner._useful("suministros",builder,support,[],0))
+    support["economy"]["credits"][0]=build_price+Logistics.MIN_SERVICE_PRICE
+    assert(Planner._useful("suministros",builder,support,[],0))
+    # At the minimum fee only one of two missing rounds is affordable.
+    var partial:Dictionary=Logistics._calculate_quote(support["units"][1],Logistics.MIN_SERVICE_PRICE,"camp","",1000,1000)
+    assert(partial["valid"] and partial["ammo"]==1 and partial["cost"]==Logistics.MIN_SERVICE_PRICE)
     support["economy"]["credits"][0]=200
     assert(Planner._useful("suministros",builder,support,[],0))
     var baseline_support:Dictionary=support.duplicate(true)
