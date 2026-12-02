@@ -206,6 +206,32 @@ func _run() -> void:
             var logistic: Dictionary=studio.call("_logistic_preview_report")
             must(logistic.get("revision","")=="V94.5" and logistic.get("pack_parts",0)==3 and logistic.get("pack_triangles",0)==240 and bool(logistic.get("native_viewport",false)) and bool(logistic.get("physical_pack",false)) and float(logistic.get("rear_alignment",0.0))>0.65,"logistic native evidence for the real fitted pack")
             must((logistic.get("transparent_meshes",[]) as Array).is_empty() and bool(logistic.get("faction_paint_valid",false)),"logistic visible model opaque with exact faction paint")
+            studio.call("_infantry_review_spin")
+            var paused_orbit: Tween=studio.get("infantry_360_tween") as Tween
+            must(paused_orbit!=null and paused_orbit.is_running(),"logistic actual turntable starts")
+            if paused_orbit!=null:
+                paused_orbit.pause()
+                studio.call("_logistic_entry_rear")
+                must(not paused_orbit.is_valid() and studio.get("infantry_360_tween")==null,"logistic paused orbit retired by rear view")
+            studio.call("_infantry_play","work")
+            var paused_work: Tween=studio.get("_infantry_tween") as Tween
+            must(paused_work!=null and paused_work.is_running(),"logistic actual service starts")
+            if paused_work!=null:
+                paused_work.pause()
+                paused_work.custom_step(0.575)
+                studio.call("_on_faction",5)
+                must(not paused_work.is_valid() and studio.get("_infantry_tween")==null,"logistic paused service retired by faction rebuild")
+                var recolored_logistic: Node3D=studio.get("model_root") as Node3D
+                var recolored_report: Dictionary=studio.call("_logistic_preview_report")
+                must(recolored_logistic!=v2 and recolored_report.get("faction",-1)==5 and bool(recolored_report.get("faction_paint_valid",false)),"logistic faction rebuild uses correct new physical model")
+                studio.call("_on_faction",0)
+                v2=studio.get("model_root") as Node3D
+                studio.call("_infantry_play","work")
+                var completed_work: Tween=studio.get("_infantry_tween") as Tween
+                if completed_work!=null:
+                    completed_work.pause()
+                    completed_work.custom_step(1.16)
+                    must(studio.get("_infantry_tween")==null and bool((studio.call("_logistic_preview_report") as Dictionary).get("physical_pack",false)),"logistic completed service restores idle model")
             must(studio.call("_infantry_review_edition")=="V94.5","same Studio identifies actual logistics version")
             var plate: MeshInstance3D=v2.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
             if plate!=null:
@@ -911,6 +937,15 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,0.0),
             role+" rear view")
+    studio.call("_display_role","infantry_logistic")
+    studio.call("_infantry_review_spin")
+    var category_logistic: Tween=studio.get("infantry_360_tween") as Tween
+    if category_logistic!=null:
+        category_logistic.pause()
+        studio.call("_studio_jump_category",1)
+        await process_frame
+        must(not category_logistic.is_valid() and studio.get("infantry_360_tween")==null and (studio.call("_logistic_preview_report") as Dictionary).is_empty(),"logistic paused orbit cannot survive category change")
+    studio.call("_studio_jump_category",0)
     studio.call("_display_role","infantry_medic")
     must((studio.call("_logistic_preview_report") as Dictionary).is_empty(),"other role clears logistic receipt")
     studio.call("_infantry_review_spin")

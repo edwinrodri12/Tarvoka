@@ -1053,6 +1053,36 @@ func _logistic_preview_report()->Dictionary:
         "rear_alignment":rear,"pack_rect":box,"holder_normalized":holder,
         "viewport_width":preview.size.x,"viewport_height":preview.size.y}
 
+# Bind logistic inspection callbacks to the model that started them.
+# Paused tweens are valid even when is_running() is false.
+func _logistic_cancel_motion()->void:
+    _medic_cancel_spin()
+    if _infantry_tween!=null and _infantry_tween.is_valid():
+        _infantry_tween.kill()
+    _infantry_tween=null
+
+func _logistic_motion_owned(art: Node3D)->bool:
+    return _role=="infantry_logistic" and is_instance_valid(art) and art==model_root and category_picker!=null and category_picker.selected==0
+
+func _logistic_spin_tick(angle: float,art: Node3D)->void:
+    if _logistic_motion_owned(art):
+        _infantry_review_spin_tick(angle)
+
+func _logistic_spin_done(art: Node3D)->void:
+    if _logistic_motion_owned(art):
+        infantry_360_tween=null
+        _medic_web_entry_report.call_deferred()
+
+func _logistic_pose_tick(t: float,kind: String,art: Node3D)->void:
+    if _logistic_motion_owned(art):
+        P06Models.pose_model("infantry_logistic",art,kind,t,Vector2i(0,-1))
+
+func _logistic_motion_done(art: Node3D)->void:
+    if _logistic_motion_owned(art):
+        _infantry_tween=null
+        P06Models.pose_model("infantry_logistic",art,"idle",0.0,Vector2i(0,-1))
+        _medic_web_entry_report.call_deferred()
+
 func _logistic_entry_rear()->bool:
     if _role!="infantry_logistic" or not is_instance_valid(model_root) or not is_instance_valid(camera):
         return false
@@ -2539,7 +2569,7 @@ func _engineer_v17_compare(refined: bool) -> void:
 func _infantry_review_look(yaw: float, perspective: String) -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
-    if _role=="infantry_medic":
+    if _role in ["infantry_medic","infantry_logistic"]:
         _medic_cancel_spin()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
@@ -2577,11 +2607,19 @@ func _infantry_review_spin() -> void:
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_camera_fit(true)
+    elif _role=="infantry_logistic":
+        _logistic_cancel_motion()
+        P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     infantry_360_tween=create_tween()
-    infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
-        _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
+    if _role=="infantry_logistic":
+        var logistic_art: Node3D=model_root
+        infantry_360_tween.tween_method(Callable(self,"_logistic_spin_tick").bind(logistic_art),_yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
+        infantry_360_tween.tween_callback(Callable(self,"_logistic_spin_done").bind(logistic_art))
+    else:
+        infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
+            _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
     if _role=="infantry_medic":
         infantry_360_tween.tween_callback(Callable(self,"_medic_spin_done"))
         if OS.has_feature("web"):
@@ -2669,6 +2707,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
+    elif _role=="infantry_logistic":
+        _logistic_cancel_motion()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2793,6 +2833,8 @@ func _infantry_play(kind: String) -> void:
         _medic_cancel_spin()
         _medic_cancel_service_animation()
         _update_camera()
+    elif _role=="infantry_logistic":
+        _logistic_cancel_motion()
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
         _engineer_v6_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2802,6 +2844,10 @@ func _infantry_play(kind: String) -> void:
         var medical_art: Node3D=model_root
         _infantry_tween.tween_method(Callable(self,"_medic_pose_tick").bind(kind,medical_art),0.0,1.0,1.15)
         _infantry_tween.tween_callback(Callable(self,"_medic_service_animation_done").bind(medical_art))
+    elif _role=="infantry_logistic":
+        var logistic_art: Node3D=model_root
+        _infantry_tween.tween_method(Callable(self,"_logistic_pose_tick").bind(kind,logistic_art),0.0,1.0,1.15)
+        _infantry_tween.tween_callback(Callable(self,"_logistic_motion_done").bind(logistic_art))
     else:
         _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),0.0,1.0,1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
@@ -2810,7 +2856,7 @@ func _infantry_play(kind: String) -> void:
 func _rotate(degrees: float) -> void:
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role=="infantry_medic":
+    elif _role in ["infantry_medic","infantry_logistic"]:
         _medic_cancel_spin()
     super._rotate(degrees)
     if _role in ["fighter","infantry_medic"]:
@@ -3213,6 +3259,8 @@ func _studio_quick_stop() -> void:
         if _role=="infantry_medic":
             _medic_cancel_spin()
             _medic_cancel_service_animation()
+        elif _role=="infantry_logistic":
+            _logistic_cancel_motion()
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
         if _infantry_tween!=null and _infantry_tween.is_running():
@@ -5927,6 +5975,8 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    if _role=="infantry_logistic":
+        _logistic_cancel_motion()
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -6243,6 +6293,8 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    if _role=="infantry_logistic":
+        _logistic_cancel_motion()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -6877,6 +6929,8 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _role=="infantry_logistic":
+        _logistic_cancel_motion()
     if _role=="fighter":
         _fighter_preview_stop()
         return
