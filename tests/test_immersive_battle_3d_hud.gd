@@ -212,6 +212,18 @@ func _run() -> void:
                     assert(view._scene.get_instance_id() != old_scene_id)
                     assert(view._touch_points.has(17))
                     assert(view._touch_suppressed)
+                    # Continue panning after the rebuild, using the same
+                    # finger. No camera snap, stale selection or order.
+                    if observed_actions == 1:
+                        var drag := InputEventScreenDrag.new()
+                        drag.index = 17
+                        drag.relative = Vector2(24,12)
+                        drag.position = held_point+drag.relative
+                        view._on_viewport_input(drag)
+                        assert(not view._look_at.is_equal_approx(phase_focus))
+                        assert(main.board.state == after_step)
+                        phase_focus = view._look_at
+                        held_point = drag.position
                 else:
                     hidden_actions += 1
                     assert(view._scene.get_instance_id() == old_scene_id)
