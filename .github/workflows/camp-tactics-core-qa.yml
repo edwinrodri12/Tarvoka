@@ -24,6 +24,7 @@ permissions:
   contents: read
 jobs:
   tactical-camps:
+    name: V1.3 camp combat, services and native battle QA
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -58,6 +59,14 @@ jobs:
             --script res://tests/test_camp_battle_3d.gd 2>&1 | tee /tmp/tarvoka-camp-battle-3d.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/tarvoka-camp-battle-3d.log; then exit 1; fi
           grep -F 'PASS native tactical camps:' /tmp/tarvoka-camp-battle-3d.log
+          test -s artifacts/tarvoka_native_camps_v1.png
+      - name: Validate exact native evidence set
+        run: |
+          set -euo pipefail
+          test -s /tmp/tarvoka-source.log
+          for test in camp_tactics_core camp_services camp_combat battle_session save_codec logistics rules; do
+            test -s "/tmp/tarvoka-${test}.log"
+          done
           test -s artifacts/tarvoka_native_camps_v1.png
       - name: Archive native checks
         if: always()
