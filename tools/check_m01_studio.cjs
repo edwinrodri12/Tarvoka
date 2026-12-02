@@ -57,7 +57,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
       const errors=[];
       page.on('pageerror',e=>errors.push(String(e)));
-      page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
+      page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Shader compilation failed|Shader error/.test(m.text())) errors.push(m.text());});
       // Exercise the canonical and short-code links in the SAME native studio.
       const patrolAlias=width===1280?'patrol':'m01';
       const manifestURL=new URL('studio-version.json',base);
@@ -81,6 +81,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
         throw Error('Incorrect native patrol entry: '+JSON.stringify(info));
       checkFrame(info);
       checkCompactPanel(info);
+      if(info.revision==='1.20'&&(info.soft_smoke!==2||info.visible_soft_smoke!==0))throw Error('M01 D0 intentional shader inventory');
       const menu=page.locator('#tarvoka-a02-compact-nav');
       const summary=menu.locator('summary');
       if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
@@ -105,12 +106,13 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
       await page.waitForFunction(()=>window.__tarvokaPatrolEntry?.stage===3,null,{timeout:180000});
       const damage=await page.evaluate(()=>window.__tarvokaPatrolEntry);
       if(damage.role!=='patrol'||'V'+damage.revision!==studioManifest.patrol||damage.lod!==13||damage.stage!==3||
-          damage.visible_smoke!==(['1.18','1.19'].includes(damage.revision)?2:6)||damage.visible_fire!==6||damage.unexpected_alpha!==0||
+          damage.visible_smoke!==(['1.18','1.19','1.20'].includes(damage.revision)?2:6)||damage.visible_fire!==6||damage.unexpected_alpha!==0||
           damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
           !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
         throw Error('Incorrect native patrol damage: '+JSON.stringify(damage));
       checkFrame(damage);
       checkCompactPanel(damage);
+      if(damage.revision==='1.20'&&(damage.soft_smoke!==2||damage.visible_soft_smoke!==2))throw Error('M01 D3 intentional shader inventory');
       await page.waitForTimeout(1200);
       const damageShot=await page.screenshot({path:path.join(out,'patrol-'+width+'-D3.png')});
       const damagePng=PNG.sync.read(damageShot);

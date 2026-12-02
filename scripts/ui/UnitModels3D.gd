@@ -4145,7 +4145,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
         _patrol_equipment_sculpt(root)
-    root.set_meta("patrol_art_revision","1.19")
+    root.set_meta("patrol_art_revision","1.20")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -4215,6 +4215,56 @@ static func _patrol_flame(parent: Node3D, label: String, pos: Vector3, height: f
             flame.set_meta("patrol_flame_sculpt_v19",true)
     group.hide()
 
+# V1.20: only the two inspection plumes use intentional soft alpha.
+# Mesh topology, transforms, and tactical material path remain unchanged.
+static func _patrol_smoke_material(upper: bool) -> ShaderMaterial:
+    if _patrol_soft_smoke_shader==null:
+        _patrol_soft_smoke_shader=Shader.new()
+        _patrol_soft_smoke_shader.code="""
+shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_never, shadows_disabled;
+uniform float density : hint_range(0.0,1.0) = 0.86;
+uniform float phase = 0.0;
+varying vec3 smoke_position;
+varying vec3 smoke_normal;
+varying float soot;
+void vertex() {
+    smoke_position = VERTEX;
+    smoke_normal = NORMAL;
+    soot = COLOR.r;
+}
+void fragment() {
+    vec3 p = smoke_position;
+    float h = clamp(p.y + 0.5, 0.0, 1.0);
+    float facing = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+    float edge = smoothstep(0.015, 0.78, facing);
+    float eddy = sin(12.0*p.x + 9.0*p.y + 7.0*p.z + phase)
+                * cos(11.0*p.z - 6.0*p.y - phase);
+    float fine = sin(23.0*p.x - 17.0*p.y + 19.0*p.z + phase);
+    float turbulence = clamp(0.83 + 0.13*eddy + 0.04*fine, 0.60, 1.0);
+    float envelope = smoothstep(0.0, 0.16, h)
+                   * (1.0 - 0.44*smoothstep(0.58, 1.0, h));
+    float light = 0.5 + 0.5*dot(normalize(smoke_normal), normalize(vec3(-0.4,0.8,-0.3)));
+    float shade = clamp(0.32 + 0.37*soot + 0.12*light + 0.05*eddy, 0.0, 1.0);
+    ALBEDO = mix(vec3(0.085,0.090,0.100), vec3(0.37,0.39,0.42), shade);
+    ALPHA = clamp(density * edge * turbulence * envelope, 0.0, 0.88);
+}
+"""
+    var mat:=ShaderMaterial.new()
+    mat.shader=_patrol_soft_smoke_shader
+    mat.set_shader_parameter("density",0.70 if upper else 0.92)
+    mat.set_shader_parameter("phase",1.7 if upper else 0.3)
+    return mat
+
+# Strict allowlist for inspection-only smoke; no hull/glass/material exemption.
+static func is_patrol_soft_smoke(part: MeshInstance3D) -> bool:
+    if part==null or not part.get_meta("patrol_soft_smoke_v120",false) or str(part.name)!="HumoNube_0":
+        return false
+    if part.get_parent()==null or str(part.get_parent().name) not in ["Humo","HumoSuperior"]:
+        return false
+    var mat: ShaderMaterial=part.material_override as ShaderMaterial
+    return mat!=null and mat.shader!=null and mat.shader==_patrol_soft_smoke_shader and part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: float, detail: int) -> void:
     var group := Node3D.new()
     group.name = label
@@ -4229,7 +4279,9 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
         cloud.position=offset
         cloud.scale=dimensions
         cloud.mesh=_patrol_plume_mesh(upper,pos+offset,dimensions)
-        cloud.material_override=_material(Color("#62686F"))
+        cloud.material_override=_patrol_smoke_material(upper)
+        cloud.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        cloud.set_meta("patrol_soft_smoke_v120",true)
         cloud.set_meta("patrol_plume_v119",true)
         cloud.set_meta("patrol_cloud_pigment_v115",true)
         cloud.set_meta("patrol_smoke_finish_v19",true)
@@ -4423,6 +4475,7 @@ static func _patrol_fit_surface(part: MeshInstance3D, mat: StandardMaterial3D, d
 # Shared neutral hardware panel: gasket, raised inner panel and inset
 # fastener heads. No transparency, no separate decal geometry or draw calls.
 static var _patrol_hardware_texture: ImageTexture
+static var _patrol_soft_smoke_shader: Shader
 static func _patrol_hardware_sheet() -> ImageTexture:
     if _patrol_hardware_texture!=null:
         return _patrol_hardware_texture
