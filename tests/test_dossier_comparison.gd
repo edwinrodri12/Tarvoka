@@ -7,9 +7,82 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Compare = preload("res://scripts/ui/UnitComparisonData.gd")
+const FullUnit = preload("res://scripts/ui/UnitDetailData.gd")
+const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
+const UnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const SitePanel = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const ThemeFactory = preload("res://scripts/ui/GameUiTheme.gd")
+const MainLayout = preload("res://scripts/ui/Main.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
+
+# Exercise native container rectangles using the exact production layout
+# functions, on a deterministic overlay independent of window stretch.
+func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary) -> void:
+    var host := Control.new()
+    host.theme = ThemeFactory.create_theme()
+    root.add_child(host)
+    var layout = MainLayout.new()
+    layout.battle_hud_overlay = host
+    layout.battle_hud_compact = true
+    var unit = UnitPanel.new()
+    var building = SitePanel.new()
+    host.add_child(unit)
+    host.add_child(building)
+    layout.unit_detail_panel = unit
+    layout.building_info_panel = building
+    host.resized.connect(layout._layout_unit_detail)
+    host.resized.connect(layout._layout_building_info)
+    unit.minimum_size_changed.connect(layout._layout_unit_detail)
+    building.minimum_size_changed.connect(layout._layout_building_info)
+    var unit_before: Dictionary = unit_data.duplicate(true)
+    var site_before: Dictionary = site_data.duplicate(true)
+    var requests: Array = []
+    building.production_requested.connect(func(pos: Vector2i): requests.append(pos))
+    unit.close_requested.connect(func(): unit.hide())
+    building.close_requested.connect(func(): building.hide())
+    for dimensions in [Vector2(1280,720),Vector2(882,411),Vector2(780,360),
+            Vector2(640,300),Vector2(560,280),Vector2(1280,720),Vector2(560,280)]:
+        host.size = dimensions
+        unit.bind_dossier(unit_data)
+        layout._layout_unit_detail()
+        await process_frame
+        await process_frame
+        var bounds := Rect2(Vector2.ZERO,dimensions)
+        var unit_rect: Rect2 = unit.get_rect()
+        assert(bounds.encloses(unit_rect), "Unit dossier outside overlay at %s: %s" % [dimensions,unit_rect])
+        assert(unit.detail_scroll.size.y >= 44.0)
+        assert(unit.close_button.size.x >= 44.0 and unit.close_button.size.y >= 44.0)
+        assert(unit.get_global_rect().encloses(unit.close_button.get_global_rect()))
+        assert(unit.detail_scroll.is_ancestor_of(unit.health))
+        assert(unit.detail_scroll.is_ancestor_of(unit.subtitle_label))
+        unit.close_button.pressed.emit()
+        assert(not unit.visible)
+        building.bind_site(site_data,true)
+        layout._layout_building_info()
+        await process_frame
+        await process_frame
+        var site_rect: Rect2 = building.get_rect()
+        assert(bounds.encloses(site_rect), "Building dossier outside overlay at %s: %s" % [dimensions,site_rect])
+        assert(building._info_scroll.size.y >= 44.0)
+        assert(building._info_scroll.is_ancestor_of(building.owner_label))
+        assert(building.close_button.size.x >= 44.0 and building.close_button.size.y >= 44.0)
+        assert(building.get_global_rect().encloses(building.close_button.get_global_rect()))
+        assert(building.production_button.visible and not building.production_button.disabled)
+        assert(building.get_global_rect().encloses(building.production_button.get_global_rect()))
+        assert(building.production_button.size.y >= 48.0)
+        assert(not building.production_button.get_global_rect().intersects(building._info_scroll.get_global_rect()))
+        building.production_button.pressed.emit()
+        assert(requests.back() == site_data["pos"])
+        building.close_button.pressed.emit()
+        assert(not building.visible)
+        print("PASS inspection cards viewport %s" % dimensions)
+    assert(requests.size() == 7)
+    assert(unit_data == unit_before and site_data == site_before)
+    host.free()
+    layout.free()
+    await process_frame
 
 func _run() -> void:
     var terrain: Array = Scenarios.terrain(3)
@@ -69,6 +142,11 @@ func _run() -> void:
     assert(not opponent_card.has("reacted") and not opponent_card.has("acted"))
     assert(not str(opponent_card).contains("combustible"))
     assert(visible == visible_before)
+    var full_unit: Dictionary = FullUnit.inspect(visible,"A",0)
+    var full_site: Dictionary = SiteData.describe(modern,armor)
+    assert(not full_unit.is_empty() and not full_site.is_empty())
+    await _check_short_inspection_cards(full_unit,full_site)
+    assert(visible == visible_before and modern == saved)
 
     var distant: Dictionary = Session.start([
         Roles.make_unit("A",0,Vector2i(1,2),"line"),
@@ -92,6 +170,8 @@ func _run() -> void:
     var view: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(view)
     await process_frame
+    assert(view.battle_hud_overlay.resized.is_connected(view._layout_unit_detail))
+    assert(view.battle_hud_overlay.resized.is_connected(view._layout_building_info))
     var board = view.board
     board.new_game(0)
     var ui_snapshot: Dictionary = board.state.duplicate(true)
