@@ -261,11 +261,26 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             x0, y0, x1, y1 = rect
             need(0 <= x0 < x1 <= size[0] and 0 <= y0 < y1 <= size[1] and min(x1-x0, y1-y0) >= 160, f'pixel rectangle outside PNG: {name}')
             need(number(f.get('viewport_width'), x1-x0-2, x1-x0+2) and number(f.get('viewport_height'), y1-y0-2, y1-y0+2), f'viewport/PNG mismatch: {name}')
-            need(len(margins) == 4 and all(number(v, .025, .975) for v in margins), f'clipped pixel receipt: {name}')
+            margin_floor = 0 if head else .025
+            need(len(margins) == 4 and all(number(v, margin_floor, .975) for v in margins) and margins[1]>=.025, f'clipped pixel receipt: {name}')
             need(margins[0]+margins[2] < 1 and number(p.get('height_ratio'), .30, 1) and abs(p['height_ratio']+margins[1]+margins[3]-1) <= 2/(y1-y0), f'inconsistent pixel margins: {name}')
-            need(number(p.get('background_ratio'), .35, 1) and number(p.get('foreground_ratio'), .008, 1) and p['background_ratio']+p['foreground_ratio'] <= 1.000001, f'invalid foreground receipt: {name}')
+            bg_floor = .10 if head else .35
+            need(number(p.get('background_ratio'), bg_floor, 1) and number(p.get('foreground_ratio'), .008, 1) and p['background_ratio']+p['foreground_ratio'] <= 1.000001, f'invalid foreground receipt: {name}')
             bg, fg = pixel_fractions(image, rect)
-            need(bg >= .35 and fg >= .008 and abs(bg-p['background_ratio']) <= .03 and abs(fg-p['foreground_ratio']) <= .03, f'PNG pixels contradict receipt: {name}')
+            need(bg >= bg_floor and fg >= .008 and abs(bg-p['background_ratio']) <= .03 and abs(fg-p['foreground_ratio']) <= .03, f'PNG pixels contradict receipt: {name}')
+            if head:
+                width,height=x1-x0,y1-y0
+                cx,cy=.5+f['center_x_ratio'],.5-f['center_y_ratio']
+                expected_roi=[max(x0,math.ceil(x0+width*(cx-f['width_ratio']*.5))),
+                              max(y0,math.ceil(y0+height*(cy-f['height_ratio']*.5))),
+                              min(x1,math.floor(x0+width*(cx+f['width_ratio']*.5))),
+                              min(y1,math.floor(y0+height*cy))]
+                roi=p.get('head_roi')
+                need(isinstance(roi,list) and len(roi)==4 and all(type(v) is int for v in roi) and all(abs(x-y)<=1 for x,y in zip(roi,expected_roi)) and roi[2]-roi[0]>=40 and roi[3]-roi[1]>=40, f'wrong head pixel rectangle: {name}')
+                _,head_fg=pixel_fractions(image,roi)
+                need(number(p.get('head_foreground_ratio'),.12,1) and head_fg>=.12 and abs(head_fg-p['head_foreground_ratio'])<=.04, f'head pixels contradict receipt: {name}')
+            else:
+                need('head_roi' not in p and 'head_foreground_ratio' not in p, f'unexpected head proof: {name}')
             views[name] = {'png_sha256': digest(image), 'margins': margins, 'visible_meshes': m['visible_meshes'], 'decoded_background': bg, 'decoded_foreground': fg}
         return {'manifest': manifest, 'views': views, 'snapshot_checked': hashes is not None, 'bundle_checked': bundle is not None}
 

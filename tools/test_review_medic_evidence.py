@@ -208,6 +208,12 @@ class MedicEvidenceTest(unittest.TestCase):
                 files[name]=json.dumps(row)
                 row['name']=view+'-head'
                 row['medic']['framing'].update(focus='helmet',camera_size=1.4)
+                w,h=audit.VIEWS[view]
+                # Fixture uses the exact same independently decoded PNG.
+                # Its central upper ROI intersects the known foreground.
+                import math
+                roi=[math.ceil(w*(.5-.32*.5)), math.ceil(h*(.5-.78*.5)), math.floor(w*(.5+.32*.5)), math.floor(h*.5)]
+                row['pixel_proof'].update(head_roi=roi,head_foreground_ratio=audit.pixel_fractions(files[f'medic-{view}.png'],roi)[1])
                 files[f'medic-{view}-head.json']=json.dumps(row)
                 files[f'medic-{view}-head.png']=files[f'medic-{view}.png']
         pre=audit.evidence(self.make(proof),'V92',SOURCE,ART)
@@ -223,6 +229,22 @@ class MedicEvidenceTest(unittest.TestCase):
                 files[name]=json.dumps(row)
             with self.subTest(field=field),self.assertRaisesRegex(ValueError,match):
                 audit.evidence(self.make(invalid),'V92',SOURCE,ART)
+        def invalid_roi(files):
+            proof(files)
+            name='medic-desktop-head.json'
+            row=json.loads(files[name])
+            row['pixel_proof']['head_roi'][0]+=20
+            files[name]=json.dumps(row)
+        with self.assertRaisesRegex(ValueError,'wrong head pixel rectangle'):
+            audit.evidence(self.make(invalid_roi),'V92',SOURCE,ART)
+        def invalid_fg(files):
+            proof(files)
+            name='medic-desktop-head.json'
+            row=json.loads(files[name])
+            row['pixel_proof']['head_foreground_ratio']=.99
+            files[name]=json.dumps(row)
+        with self.assertRaisesRegex(ValueError,'head pixels contradict'):
+            audit.evidence(self.make(invalid_fg),'V92',SOURCE,ART)
         def missing(files):
             proof(files)
             del files['medic-desktop-head.png']

@@ -3051,7 +3051,7 @@ jobs:
           const manifest=JSON.parse(fs.readFileSync(process.env.MEDIC_MANIFEST||path.join(out,'studio-version.json'),'utf8'));
           fs.mkdirSync(out,{recursive:true});
           // Screenshot-level gate independent of camera AABB evidence.
-          function verifyRenderedMedic(image,canvas,holder,menu){
+          function verifyRenderedMedic(image,canvas,holder,menu,headFraming=null){
             if(!canvas||!Array.isArray(holder)||holder.length!==4||!holder.every(Number.isFinite))
               throw Error('Missing actual native preview rectangle');
             const [hx0,hy0,hx1,hy1]=holder;
@@ -3077,7 +3077,30 @@ jobs:
             const proof={rect:[x0,y0,x1,y1],background_ratio:bg/Math.max(1,total),foreground_ratio:count/Math.max(1,total),
               margins:[(minX-x0)/w,(minY-y0)/h,(x1-1-maxX)/w,(y1-1-maxY)/h],
               height_ratio:(maxY-minY+1)/h};
-            if(proof.background_ratio<0.35||proof.foreground_ratio<0.008||proof.height_ratio<0.30||
+            // A head close-up intentionally crops the body below the neck.
+            // Only the actual head must be unclipped. Inspect the top half
+            // of the native projected head/neck envelope independently of
+            // the full-body pixel margins (which stay strict).
+            if(headFraming){
+              const f=headFraming;
+              const cx=0.5+f.center_x_ratio,cy=0.5-f.center_y_ratio;
+              const left=Math.max(x0,Math.ceil(x0+w*(cx-f.width_ratio*0.5)));
+              const right=Math.min(x1,Math.floor(x0+w*(cx+f.width_ratio*0.5)));
+              const top=Math.max(y0,Math.ceil(y0+h*(cy-f.height_ratio*0.5)));
+              const bottom=Math.min(y1,Math.floor(y0+h*cy));
+              let headCount=0,headTotal=0;
+              for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+                if(menu&&x>=menu.x-4&&x<=menu.x+menu.width+4&&y>=menu.y-4&&y<=menu.y+menu.height+4)continue;
+                const i=(y*image.width+x)*4;
+                const delta=Math.abs(image.data[i]-20)+Math.abs(image.data[i+1]-35)+Math.abs(image.data[i+2]-45);
+                headCount+=delta>40?1:0;headTotal++;
+              }
+              proof.head_roi=[left,top,right,bottom];
+              proof.head_foreground_ratio=headCount/Math.max(1,headTotal);
+              if(right-left<40||bottom-top<40||proof.margins[1]<0.025||proof.head_foreground_ratio<0.12||
+                proof.background_ratio<0.10||proof.foreground_ratio<0.008||proof.height_ratio<0.30)
+                throw Error('Medical head pixels blank or clipped '+JSON.stringify(proof));
+            }else if(proof.background_ratio<0.35||proof.foreground_ratio<0.008||proof.height_ratio<0.30||
               proof.margins.some(v=>v<0.025))
               throw Error('Actual rendered medical pixels clipped, blank or wrong viewport '+JSON.stringify(proof));
             return proof;
@@ -3122,7 +3145,7 @@ jobs:
                 if(image.width!==width||image.height!==height)throw Error('Unexpected medical screenshot dimensions');
                 const canvas=await page.locator('#canvas').boundingBox();
                 const menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
-                const pixel_proof=verifyRenderedMedic(image,canvas,framing.holder_normalized,menu);
+                const pixel_proof=verifyRenderedMedic(image,canvas,framing.holder_normalized,menu,head?framing:null);
                 fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,headLink,pixel_proof,source_commit:manifest.source_commit},null,2));
                 if(errors.length)throw Error(errors.join('\n'));
                 console.log('PASS ACTUAL MEDIC WEBGL',name,medic.revision,medic.visible_meshes);
