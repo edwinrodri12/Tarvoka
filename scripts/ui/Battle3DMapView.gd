@@ -855,6 +855,17 @@ func _confirm_3d_order() -> void:
     var command_id: String=str(order.get("unit_id",""))
     var a07_pre_hp: Dictionary={}
     var a07_public_models: Dictionary={}
+    var a08_pre_hp: Dictionary={}
+    if str(order.get("kind",""))=="attack" and _scene!=null:
+        for unit in _state_snapshot.get("units",[]):
+            if not unit is Dictionary or str(unit.get("role",""))!="bomber":
+                continue
+            var id: String=str(unit.get("id",""))
+            if id.is_empty() or id not in [command_id,str(order.get("target_id",""))]:
+                continue
+            var public_model:=_scene.find_child("Unidad3D_"+id,false,false) as Node3D
+            if public_model!=null and public_model.has_meta("a08_revision"):
+                a08_pre_hp[id]=int(unit.get("hp",0))
     if str(order.get("kind",""))=="attack" and _scene!=null:
         var target_id: String=str(order.get("target_id",""))
         for unit in _state_snapshot.get("units",[]):
@@ -873,7 +884,7 @@ func _confirm_3d_order() -> void:
     if str(order.get("kind","")) in ["move","attack"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol","bomber"]) and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
                 var is_patrol: bool=str(item.get("role",""))=="patrol"
@@ -881,9 +892,10 @@ func _confirm_3d_order() -> void:
                 var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
                 var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
                     0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
-                if str(item.get("role",""))=="fighter":
+                if str(item.get("role","")) in ["fighter","bomber"]:
                     var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
-                    if aircraft==null or not aircraft.has_meta("fighter_art_revision"):
+                    var marker: String="a08_revision" if str(item.get("role",""))=="bomber" else "fighter_art_revision"
+                    if aircraft==null or not aircraft.has_meta(marker):
                         break
                     # Take the authoritative old cell altitude, not a transient pose.
                     origin_world=Terrain.world_at(item["pos"])+Vector3(
@@ -946,6 +958,8 @@ func _confirm_3d_order() -> void:
                     action_name="A07_AccionesBatalla"
                 elif str(visual["role"])=="patrol":
                     action_name="M01_AccionesBatalla"
+                elif str(visual["role"])=="bomber":
+                    action_name="A08_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]
@@ -963,6 +977,16 @@ func _confirm_3d_order() -> void:
             if patrol_controller!=null:
                 for hit in patrol_hits:
                     patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))
+        if not a08_pre_hp.is_empty() and _scene!=null:
+            var bomber_actions: Node=_scene.get_node_or_null("A08_AccionesBatalla")
+            if bomber_actions!=null:
+                for unit in _current_state().get("units",[]):
+                    if not unit is Dictionary:
+                        continue
+                    var id: String=str(unit.get("id",""))
+                    var hp: int=int(unit.get("hp",0))
+                    if a08_pre_hp.has(id) and hp>0 and hp<int(a08_pre_hp[id]):
+                        bomber_actions.call("queue_impact",id,0.22)
         if not a07_pre_hp.is_empty() and _scene!=null:
             var fighter_actions: Node=_scene.get_node_or_null("A07_AccionesBatalla")
             if fighter_actions!=null:

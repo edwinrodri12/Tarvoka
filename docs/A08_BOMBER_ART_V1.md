@@ -13,3 +13,6 @@ Corrección de sentido de las compuertas (hacia abajo), D1 con marcas 3D persist
 
 ## Integración candidata V1.1
 Se añade bomber al final de ROLES, sin desplazar índices. Fábrica compartida, rol seleccionable en Studio, 8 facciones, cinco estados, tres LOD, acciones y cancelación de tween; entrada a08. En mapa 3D se emplea la misma geometría para unidades visibles, tamaño táctico, daño derivado de HP sin mutar reglas y límite de LOD8. Las órdenes confirmadas de combate aún no están enlazadas a animación A08; no afirmar integración final. Validación nativa pendiente. Se conserva la actualización concurrente de médico V93 tomando main 0d2889eb como base.
+
+## V1.2 — acciones de batalla
+Se corrige el encastre ventral de la bodega para que las compuertas estén fuera del fuselaje y se fija la pose D4 al terminar. Driver A08 independiente en mapa 3D: vuelo/ataque solo después de confirmar, impactos de supervivientes a partir de HP real, sin mostrar unidades ocultas, reloj residual para contraimpacto y humo a 8 Hz. El derribo de A08 en partida aún requiere efecto temporal D4 aislado, no confundir con el D4 disponible en Studio. QA nativo y dispositivo pendientes.

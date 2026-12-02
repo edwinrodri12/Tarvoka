@@ -7,6 +7,8 @@ on:
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'tests/test_a08_shared_studio.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'tests/test_a08_live_battle_actions.gd'
       - 'tests/test_a08_bomber_v1.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
@@ -17,6 +19,8 @@ on:
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'tests/test_a08_shared_studio.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'tests/test_a08_live_battle_actions.gd'
       - 'tests/test_a08_bomber_v1.gd'
       - '.github/workflows/a08-native-qa.yml'
   workflow_dispatch:
@@ -74,6 +78,12 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio.log; then exit 1; fi
           grep -F 'PASS A08 shared Studio' /tmp/a08-studio.log
           test -s build/qa/a08-v1/a08-shared-studio.png
+      - name: Confirmed native battle actions
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_live_battle_actions.gd 2>&1 | tee /tmp/a08-battle.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-battle.log; then exit 1; fi
+          grep -F 'PASS A08 real confirmed battle orders' /tmp/a08-battle.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -83,4 +93,5 @@ jobs:
             /tmp/a08.log
             /tmp/a08-import.log
             /tmp/a08-studio.log
+            /tmp/a08-battle.log
           if-no-files-found: warn

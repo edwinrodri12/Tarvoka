@@ -337,7 +337,7 @@ func _ready() -> void:
             "A01 · Dron de reconocimiento · V30 FINAL")
     var bomber_index: int=P06Models.ROLES.find("bomber")
     if bomber_index>=0 and role_picker!=null:
-        role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V1.1 EN REVISIÓN")
+        role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V1.2 EN REVISIÓN")
     var fighter_index: int=P06Models.ROLES.find("fighter")
     if fighter_index>=0 and role_picker!=null:
         role_picker.set_item_text(fighter_index,("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION))
@@ -3238,7 +3238,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
-            "bomber": label="A08 · Bombardero táctico · V1.1 EN REVISIÓN"
+            "bomber": label="A08 · Bombardero táctico · V1.2 EN REVISIÓN"
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
             "ew_mobile": label="G15 · Guerra electrónica · V11 (neumáticos, óptica y electrónica 3D)"

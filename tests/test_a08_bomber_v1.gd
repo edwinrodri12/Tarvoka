@@ -73,6 +73,10 @@ func variant(faction: int, lod: int) -> int:
     check(Art.pose(model,"idle",0.0,0) and body.position.is_zero_approx() and body.rotation.is_zero_approx(),"restore body")
     check(not smoke.visible and not fire.visible and not flash.visible and absf(door.rotation.z)<0.0001,"restore effects")
     check(outer.visible and not scar.visible,"restore physical damage")
+    check(Art.pose(model,"idle",0.0,2),"ambient stage")
+    var stable: Transform3D=body.transform
+    var initial_smoke: Vector3=smoke.scale
+    check(Art.ambient(model,0.3) and not smoke.scale.is_equal_approx(initial_smoke) and body.transform==stable,"ambient isolation")
     model.free()
     return triangles
 

@@ -8,7 +8,7 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.1"
+const REVISION := "1.2"
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 
@@ -200,8 +200,14 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
             for j in range(3):
                 _box(engine,"ServiceInset%d"%j,Vector3(0.12,0.018,0.028),Vector3(0,0.16,0.04+float(j)*0.10),dark)
             _box(body,"CanopyFrame_%d"%side,Vector3(0.035,0.045,0.37),Vector3(s*0.14,0.29,-0.83),trim)
-    var bay := _group(body,"Bay",Vector3(0,-0.21,0.12))
+    # External closed fairing follows the lower fuselage, leaving the animated
+    # doors outside the skin. The dark panel is a visual recess, not an open mesh.
+    var bay := _group(body,"Bay",Vector3(0,-0.285,0.12))
     _box(bay,"Recess",Vector3(0.65,0.045,0.75),Vector3.ZERO,dark)
+    for side in [-1,1]:
+        _box(bay,"Rim_%d"%side,Vector3(0.06,0.085,0.78),Vector3(float(side)*0.325,0.01,0),skin)
+    for end in [-1,1]:
+        _box(bay,"EndRim_%d"%end,Vector3(0.59,0.075,0.055),Vector3(0,0.01,float(end)*0.39),skin)
     for side in [-1,1]:
         var s: float=float(side)
         var door := _group(bay,"Door_%d"%side,Vector3(s*0.30,-0.03,0))
@@ -233,7 +239,7 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
     var destroyed: bool=damage==4 or action=="destroy"
     root.set_meta("a08_damage",4 if destroyed else damage)
     body.position=Vector3(0,-0.24*(t if action=="destroy" else 1.0) if destroyed else (0.12*sin(t*PI) if action=="move" else 0.0),0)
-    body.rotation=Vector3(0.10*t if destroyed else 0.0,0,0.35*(t if action=="destroy" else 1.0) if destroyed else (0.12*sin(t*TAU) if action=="move" else 0.0))
+    body.rotation=Vector3(0.10*(t if action=="destroy" else 1.0) if destroyed else 0.0,0,0.35*(t if action=="destroy" else 1.0) if destroyed else (0.12*sin(t*TAU) if action=="move" else 0.0))
     for side in [-1,1]:
         var s: float=float(side)
         var wing := body.get_node("Wing_%d"%side) as Node3D
@@ -251,4 +257,12 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
     smoke.scale=Vector3.ONE*(1.0+0.18*sin(t*TAU) if smoke.visible else 1.0)
     (effects.get_node("Fire") as Node3D).visible=damage>=3 or destroyed
     (effects.get_node("Impact") as Node3D).visible=action=="impact" and t>0.0 and t<0.65
+    return true
+
+# Bounded ambient tick does not overwrite action/body transforms.
+static func ambient(root: Node3D,seconds: float) -> bool:
+    if not has_model(root) or not is_finite(seconds) or stage(root)<2:
+        return false
+    var smoke := root.get_node("Effects/Smoke") as Node3D
+    smoke.scale=Vector3.ONE*(1.0+0.12*sin(seconds*4.0))
     return true
