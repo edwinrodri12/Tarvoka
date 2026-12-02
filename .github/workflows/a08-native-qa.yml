@@ -46,7 +46,7 @@ jobs:
           from PIL import Image
           root = Path('build/qa/a08-v1')
           files = sorted(root.glob('*.png'))
-          assert len(files) == 16
+          assert len(files) == 20
           hashes = {}
           for path in files:
               with Image.open(path) as im:
@@ -56,7 +56,7 @@ jobs:
                   count = sum(max(abs(a-b) for a,b in zip(px,bg)) > 12 for px in rgb.getdata())
                   assert count > 1200, path
               hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
-          assert len(set(hashes.values())) == 16
+          assert len(set(hashes.values())) == 20
           (root/'evidence.json').write_text(json.dumps(hashes,indent=2))
           PY
       - uses: actions/upload-artifact@v4

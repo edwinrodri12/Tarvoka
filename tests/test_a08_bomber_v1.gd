@@ -54,10 +54,16 @@ func variant(faction: int, lod: int) -> int:
     var flash := model.get_node("Effects/Impact") as Node3D
     var door := body.get_node("Bay/Door_1") as Node3D
     var control := body.get_node("Wing_1/Control") as Node3D
+    var outer := body.get_node("Wing_1/OuterWing") as Node3D
+    var scar := body.get_node("Nacelle_1/Scorch") as Node3D
     for stage in range(5):
         check(Art.pose(model,"idle",0.0,stage),"damage stage")
         check(smoke.visible==(stage>=2) and fire.visible==(stage>=3),"damage effect threshold")
+        check(scar.visible==(stage>=1) and outer.visible==(stage<4),"physical damage progression")
     check(Art.pose(model,"attack",0.5,0) and absf(door.rotation.z)>0.8,"open bay")
+    for side in [-1,1]:
+        var leaf := body.get_node("Bay/Door_%d"%side) as Node3D
+        check((leaf.transform*Vector3(-float(side)*0.30,0,0)).y < -0.20,"door opens downward, outside hull")
     check(Art.pose(model,"attack",1.0,0) and absf(door.rotation.z)<0.0001,"close bay")
     check(Art.pose(model,"move",0.25,0) and absf(control.rotation.x)>0.1,"flight control")
     check(Art.pose(model,"impact",0.3,1) and flash.visible,"impact visible")
@@ -66,6 +72,7 @@ func variant(faction: int, lod: int) -> int:
     check(Art.pose(model,"destroy",1.0,4) and body.position.y<0 and smoke.visible,"destruction")
     check(Art.pose(model,"idle",0.0,0) and body.position.is_zero_approx() and body.rotation.is_zero_approx(),"restore body")
     check(not smoke.visible and not fire.visible and not flash.visible and absf(door.rotation.z)<0.0001,"restore effects")
+    check(outer.visible and not scar.visible,"restore physical damage")
     model.free()
     return triangles
 
@@ -75,6 +82,15 @@ func _run() -> void:
         var medium: int=variant(faction,8)
         var high: int=variant(faction,13)
         check(low<medium and medium<high and high<4500,"LOD budget order")
+    var a: Node3D=Art.build(0,13)
+    var b: Node3D=Art.build(1,13)
+    var am := a.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
+    var bm := b.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
+    check(am.mesh==bm.mesh and am.material_override!=bm.material_override,"shared mesh, isolated material")
+    check(Art.repaint(a,5) and (bm.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Style.faction_color(1)),"isolated repaint")
+    check(Art.cached_lofts()<=Art.MAX_SHARED_LOFTS,"bounded cache")
+    a.free()
+    b.free()
     var view := SubViewport.new()
     view.size=Vector2i(900,650)
     view.own_world_3d=true
@@ -107,9 +123,15 @@ func _run() -> void:
         camera.position=Vector3(sin(yaw)*6.0,-3.8 if i==4 else (6.3 if i==5 else 3.4),cos(yaw)*6.0)
         camera.look_at(Vector3.ZERO)
         await capture(view,folder+"/a08_view_%d.png"%i)
-    for stage in [2,4]:
+    for stage in [1,2,3,4]:
         Art.pose(model,"idle",0.35,stage)
         await capture(view,folder+"/a08_damage_%d.png"%stage)
+    camera.position=Vector3(3,-4,-5)
+    camera.look_at(Vector3.ZERO)
+    Art.pose(model,"attack",0.5,0)
+    await capture(view,folder+"/a08_bay_open.png")
+    Art.pose(model,"impact",0.3,1)
+    await capture(view,folder+"/a08_impact.png")
     model.free()
     camera.position=Vector3(4,4,-6)
     camera.look_at(Vector3.ZERO)
@@ -120,7 +142,7 @@ func _run() -> void:
         model.free()
     view.queue_free()
     if failures==0:
-        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 16 native renders")
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 20 native renders")
     quit(0 if failures==0 else 1)
 
 func capture(view: SubViewport, path: String) -> void:

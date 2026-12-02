@@ -7,3 +7,6 @@ Modelo 3D original: fuselaje ancho de perfil bajo, ala larga de hombro escalonad
 Archivos: scripts/ui/A08BomberV1.gd, tests/test_a08_bomber_v1.gd, .github/workflows/a08-native-qa.yml. La prueba programada exige 27 variantes, mallas cerradas y orientadas, materiales opacos, orden de presupuesto, poses reversibles, 16 renders reales de seis ángulos, daños y ocho facciones. CI pendiente al registrar; no declarar aprobado ni integrado.
 
 Siguiente: revisar CI y las imágenes; corregir geometría/contactos, materiales y acabado comparado con Bastion/A07. Luego integrar en UnitModels3D y visor común con controles nativos; pruebas WebGL y Android, y enlace de publicación comprobado. Integración real de movimientos, daño y órdenes visuales sin tocar reglas ni campaña. Medir rendimiento físico después del cierre de arte.
+
+## V1.1 — seguimiento 2026-12-02
+Corrección de sentido de las compuertas (hacia abajo), D1 con marcas 3D persistentes, D4 con extremo alar ausente y resto cerrado; animación de caída progresiva, recursos geométricos compartidos con caché acotada y material independiente por aeronave. Se amplía QA a 20 capturas, aislamiento de pigmento, bisagras y restauración. Pruebas nativas pendientes; no afirmar acabado final. 

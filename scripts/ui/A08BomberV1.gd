@@ -8,6 +8,28 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
+const REVISION := "1.1"
+const MAX_SHARED_LOFTS := 96
+static var _loft_cache: Dictionary={}
+
+static func cached_lofts() -> int:
+    return _loft_cache.size()
+
+static func has_model(root: Node3D) -> bool:
+    return is_instance_valid(root) and root.has_meta("a08_revision")
+
+static func stage(root: Node3D) -> int:
+    return int(root.get_meta("a08_damage",0)) if has_model(root) else 0
+
+static func repaint(root: Node3D, faction: int) -> bool:
+    if not has_model(root) or faction < -1 or faction >= 8:
+        return false
+    var enamel := root.get_meta("a08_enamel") as StandardMaterial3D
+    if enamel==null:
+        return false
+    enamel.albedo_color=Style.faction_color(faction) if faction>=0 else STEEL
+    root.set_meta("a08_faction",faction)
+    return true
 
 static func _mat(color: Color, roughness: float, metal: float=0.15) -> StandardMaterial3D:
     var m := StandardMaterial3D.new()
@@ -68,6 +90,11 @@ static func _face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, outside: 
         st.add_vertex(c)
 
 static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array], mat: Material) -> MeshInstance3D:
+    # Share immutable geometry, never instance-specific material or transforms.
+    var key: String=var_to_str(rings)
+    var shared := _loft_cache.get(key) as ArrayMesh
+    if shared!=null:
+        return _mesh(parent,label,shared,mat)
     var st := SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     st.set_smooth_group(-1)
@@ -91,20 +118,25 @@ static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array
         for j in range(sides):
             _face(st,center,ring[j],ring[(j+1)%sides],outward)
     st.generate_normals()
-    return _mesh(parent,label,st.commit(),mat)
+    var result: ArrayMesh=st.commit()
+    if _loft_cache.size()<MAX_SHARED_LOFTS:
+        _loft_cache[key]=result
+    return _mesh(parent,label,result,mat)
 
 static func build(faction: int=-1, detail: int=8) -> Node3D:
     var lod: int=6 if detail<=6 else (13 if detail>=13 else 8)
     var sides: int=8 if lod==6 else (16 if lod==13 else 12)
     var root := Node3D.new()
     root.name="Modelo3D_A08"
-    root.set_meta("a08_revision","1.0")
+    root.set_meta("a08_revision",REVISION)
     root.set_meta("a08_lod",lod)
     root.set_meta("a08_damage",0)
     var body := _group(root,"Airframe")
     var paint: Color=Style.faction_color(faction) if faction>=0 and faction<8 else STEEL
     var skin := _mat(STEEL,0.66,0.27)
     var enamel := _mat(paint,0.52,0.24)
+    root.set_meta("a08_enamel",enamel)
+    root.set_meta("a08_faction",faction)
     var dark := _mat(DARK,0.82,0.13)
     var trim := _mat(TRIM,0.58,0.38)
     var glass := _mat(GLASS,0.30,0.36)
@@ -128,9 +160,14 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         var wing_rings: Array[PackedVector3Array]=[
             _wing_ring(0,-0.96,1.16,0.15),
             _wing_ring(s*0.60,-0.44,1.18,0.10),
+            _wing_ring(s*1.12,-0.15,1.055,0.075)]
+        _loft(wing,"WingShell",wing_rings,enamel)
+        # Nested closed tip avoids coincident caps and open wreck surfaces.
+        var tip: Array[PackedVector3Array]=[
+            _wing_ring(s*1.10,-0.155,1.045,0.069),
             _wing_ring(s*1.47,0.04,0.97,0.058),
             _wing_ring(s*1.84,0.40,0.72,0.026)]
-        _loft(wing,"WingShell",wing_rings,enamel)
+        _loft(wing,"OuterWing",tip,enamel)
         var fin := _group(body,"Fin_%d"%side,Vector3(s*0.43,0.12,0.84))
         var fin_rings: Array[PackedVector3Array]=[
             _ring(-0.12,0.075,0.18,8,0.10),_ring(0.26,0.061,0.31,8,0.22),
@@ -144,6 +181,9 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         _loft(engine,"EngineShell",nacelle,skin)
         var exhaust: Array[PackedVector3Array]=[_ring(0.82,0.135,0.105,sides),_ring(0.89,0.12,0.09,sides)]
         _loft(engine,"RecessedExhaust",exhaust,dark)
+        var scar := _box(engine,"Scorch",Vector3(0.11,0.029,0.22),Vector3(s*0.12,0.143,0.20),soot)
+        scar.rotation.z=-s*0.46
+        scar.rotation.y=s*0.14
         var panel: Array[PackedVector3Array]=[
             _wing_ring(s*0.20,-0.36,0.69,0.012,0.124),
             _wing_ring(s*0.48,-0.13,0.63,0.011,0.105)]
@@ -183,7 +223,7 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     return root
 
 static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> bool:
-    if root==null or not root.has_meta("a08_revision") or not is_finite(phase):
+    if not has_model(root) or not is_finite(phase):
         return false
     if action not in ["idle","move","attack","impact","destroy"] or damage<0 or damage>4:
         return false
@@ -191,17 +231,20 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
     var body := root.get_node("Airframe") as Node3D
     var effects := root.get_node("Effects") as Node3D
     var destroyed: bool=damage==4 or action=="destroy"
-    root.set_meta("a08_damage",damage)
-    body.position=Vector3(0,-0.24 if destroyed else (0.12*sin(t*PI) if action=="move" else 0.0),0)
-    body.rotation=Vector3(0.10*t if destroyed else 0.0,0,0.35 if destroyed else (0.12*sin(t*TAU) if action=="move" else 0.0))
+    root.set_meta("a08_damage",4 if destroyed else damage)
+    body.position=Vector3(0,-0.24*(t if action=="destroy" else 1.0) if destroyed else (0.12*sin(t*PI) if action=="move" else 0.0),0)
+    body.rotation=Vector3(0.10*t if destroyed else 0.0,0,0.35*(t if action=="destroy" else 1.0) if destroyed else (0.12*sin(t*TAU) if action=="move" else 0.0))
     for side in [-1,1]:
         var s: float=float(side)
         var wing := body.get_node("Wing_%d"%side) as Node3D
         wing.rotation=Vector3(0,0,-s*0.28 if destroyed and side==1 else 0.0)
+        (wing.get_node("OuterWing") as Node3D).visible=not (destroyed and side==1)
         var control := wing.get_node("Control") as Node3D
+        control.visible=not (destroyed and side==1)
         control.rotation.x=0.20*sin(t*TAU) if action=="move" and not destroyed else 0.0
+        (body.get_node("Nacelle_%d/Scorch"%side) as Node3D).visible=damage>=1 or destroyed
         var door := body.get_node("Bay/Door_%d"%side) as Node3D
-        door.rotation.z=-s*0.98*sin(t*PI) if action=="attack" and not destroyed else 0.0
+        door.rotation.z=s*0.98*sin(t*PI) if action=="attack" and not destroyed else 0.0
     effects.transform=body.transform
     var smoke := effects.get_node("Smoke") as Node3D
     smoke.visible=damage>=2 or destroyed
