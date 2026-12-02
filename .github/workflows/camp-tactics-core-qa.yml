@@ -1,7 +1,7 @@
 name: TARVOKA tactical camps core and legacy regression
 on:
   push:
-    branches: [main, feat/campamentos-tacticos-core-v1-20261124]
+    branches: [main, feat/campamentos-tacticos-core-v1-20261124, fix/camp-ai-service-affordability-20261202]
     paths:
       - 'scripts/core/**'
       - 'tests/test_camp_tactics_core.gd'
@@ -9,6 +9,7 @@ on:
       - 'tests/test_camp_combat.gd'
       - 'tests/test_camp_rules.gd'
       - 'tests/test_camp_ai.gd'
+      - 'tests/test_save_codec.gd'
       - 'tests/test_camp_order_hud.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Battle3DOrders.gd'
@@ -25,6 +26,7 @@ on:
       - 'tests/test_camp_combat.gd'
       - 'tests/test_camp_rules.gd'
       - 'tests/test_camp_ai.gd'
+      - 'tests/test_save_codec.gd'
       - 'tests/test_camp_order_hud.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Battle3DOrders.gd'
