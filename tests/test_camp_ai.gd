@@ -68,5 +68,34 @@ func _initialize()->void:
     var no_policy:Dictionary=defense.duplicate(true)
     no_policy.erase(Camps.RULES_FIELD)
     assert(not Planner.step(no_policy,info,[info["units"][0]],[info["units"][1]])["valid"])
+    # Service usefulness must match the real paid service contract.
+    # The fixture invokes the planning predicate directly; no new playable
+    # specialist profile or balance value is introduced.
+    var support:Dictionary=Session.start([
+        Roles.make_unit("builder",0,Vector2i(3,2),"engineer"),
+        Roles.make_unit("tank",0,Vector2i(4,2),"tank"),
+        Roles.make_unit("guard",0,Vector2i(3,3),"line"),
+        Roles.make_unit("enemy",1,Vector2i(8,6),"tank")
+    ],_map(),0,false,false,true,true)
+    support=Session.configure_camps(support,_rules())["state"]
+    support["units"][1]["ammo"]-=2
+    support["units"][2]["hp"]-=2
+    var builder:Dictionary=support["units"][0]
+    support["economy"]["credits"][0]=90
+    assert(not Planner._useful("suministros",builder,support,[],0))
+    support["economy"]["credits"][0]=200
+    assert(Planner._useful("suministros",builder,support,[],0))
+    var baseline_support:Dictionary=support.duplicate(true)
+    assert(Planner._useful("suministros",builder,support,[],0))
+    assert(support==baseline_support)
+    support["economy"]["modern"]=false
+    assert(not Planner._useful("suministros",builder,support,[],0))
+    support["economy"]["modern"]=true
+    support["economy"]["credits"][0]=99
+    assert(not Planner._useful("medico",builder,support,[],0))
+    support["economy"]["credits"][0]=100
+    assert(Planner._useful("medico",builder,support,[],0))
+    support["units"][2]["hp"]+=2
+    assert(not Planner._useful("medico",builder,support,[],0))
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)
