@@ -165,6 +165,27 @@ func _run() -> void:
     assert(main.board.state["units"] != baseline["units"])
     main.command_menu.hide()
 
+    # Battery mode must be reversible both during play and across reopening.
+    var budget_state: Dictionary = main.board.state.duplicate(true)
+    main.board.set_battery_saver(true)
+    main._open_battle_3d()
+    assert(view.visible and not view._sun.shadow_enabled)
+    var budget_scene_id: int = view._scene.get_instance_id()
+    main.board.set_battery_saver(false)
+    view._process(0.0)
+    assert(view._sun.shadow_enabled)
+    assert(view._scene.get_instance_id() == budget_scene_id)
+    assert(main.board.state == budget_state)
+    main.board.set_battery_saver(true)
+    view._process(0.0)
+    assert(not view._sun.shadow_enabled)
+    view.close_view()
+    main.board.set_battery_saver(false)
+    main._open_battle_3d()
+    assert(view._sun.shadow_enabled)
+    assert(main.board.state == budget_state)
+    view.close_view()
+
     # Real detailed enemy phases must advance a live 3D battlefield without
     # requiring an extra player tap. Drive the native process explicitly so
     # timing is deterministic even on a slow headless runner.
