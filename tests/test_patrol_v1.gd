@@ -362,8 +362,125 @@ func check_live_battle() -> void:
     check(state == original,"Battle state never mutated")
     parent.free()
 
+# Exercise two actual factory instances. The shared Shader resource must
+# not share mutable material phase between models or factions.
+# Sample actual triangle solids along x-directed rays. Deduplicate hits
+# at shared triangle edges before pairing interior intervals. This checks
+# contact, not merely overlapping AABBs of two effects.
+func patrol_fx_faces(part: MeshInstance3D) -> PackedVector3Array:
+    var group: Node3D=part.get_parent() as Node3D
+    var result: PackedVector3Array=part.mesh.get_faces()
+    var xf: Transform3D=group.transform*part.transform
+    for i in range(result.size()):
+        result[i]=xf*result[i]
+    return result
+
+func patrol_fx_intervals(faces: PackedVector3Array,y: float,z: float) -> PackedFloat32Array:
+    var hits:=PackedFloat32Array()
+    var start:=Vector3(-2,y,z)
+    var end:=Vector3(2,y,z)
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.segment_intersects_triangle(start,end,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            var point: Vector3=hit
+            hits.append(point.x)
+    hits.sort()
+    var distinct:=PackedFloat32Array()
+    for x in hits:
+        if distinct.is_empty() or absf(x-distinct[distinct.size()-1])>0.00001:
+            distinct.append(x)
+    return distinct
+
+func patrol_fx_contact(a: MeshInstance3D,b: MeshInstance3D) -> bool:
+    var ag: Node3D=a.get_parent() as Node3D
+    var bg: Node3D=b.get_parent() as Node3D
+    var box_a: AABB=ag.transform*a.transform*a.get_aabb()
+    var box_b: AABB=bg.transform*b.transform*b.get_aabb()
+    if not box_a.intersects(box_b):
+        return false
+    var region: AABB=box_a.intersection(box_b)
+    if region.size.x<=0.0 or region.size.y<=0.0 or region.size.z<=0.0:
+        return false
+    var af: PackedVector3Array=patrol_fx_faces(a)
+    var bf: PackedVector3Array=patrol_fx_faces(b)
+    for yi in range(11):
+        var y: float=region.position.y+region.size.y*(float(yi)+0.5)/11.0
+        for zi in range(11):
+            var z: float=region.position.z+region.size.z*(float(zi)+0.5)/11.0
+            var ia: PackedFloat32Array=patrol_fx_intervals(af,y,z)
+            if ia.is_empty() or ia.size()%2!=0:
+                continue
+            var ib: PackedFloat32Array=patrol_fx_intervals(bf,y,z)
+            if ib.is_empty() or ib.size()%2!=0:
+                continue
+            for i in range(0,ia.size(),2):
+                for j in range(0,ib.size(),2):
+                    if minf(ia[i+1],ib[j+1])-maxf(ia[i],ib[j])>0.0001:
+                        return true
+    return false
+
+func check_patrol_shader_clock() -> void:
+    var first: Node3D=Art.build("patrol",0,true,13)
+    var second: Node3D=Art.build("patrol",1,true,13)
+    if first==null or second==null:
+        check(false,"Two inspection models for shader clock")
+        if first!=null:
+            first.free()
+        if second!=null:
+            second.free()
+        return
+    var first_cloud: MeshInstance3D=first.get_node("DanoPatrulla/Humo/HumoNube_0") as MeshInstance3D
+    var upper_cloud: MeshInstance3D=first.get_node("DanoPatrulla/HumoSuperior/HumoNube_0") as MeshInstance3D
+    var second_cloud: MeshInstance3D=second.get_node("DanoPatrulla/Humo/HumoNube_0") as MeshInstance3D
+    var one: ShaderMaterial=first_cloud.material_override as ShaderMaterial
+    var upper: ShaderMaterial=upper_cloud.material_override as ShaderMaterial
+    var two: ShaderMaterial=second_cloud.material_override as ShaderMaterial
+    if one==null or upper==null or two==null:
+        check(false,"Inspection smoke uses actual shader materials")
+        first.free()
+        second.free()
+        return
+    check(one!=two and one!=upper and one.shader==two.shader and one.shader==upper.shader,"Shared shader, independent material state")
+    Art.set_patrol_damage(first,3)
+    # Test real indexed plume and flame surfaces at nine evenly spaced
+    # phases of the native ambient animation. No scene-tree raycast needed.
+    var source_fire: Node3D=first.get_node("DanoPatrulla/FuegoSecundario") as Node3D
+    for step in range(9):
+        Art.animate_patrol_damage(first,float(step)/8.0)
+        check(patrol_fx_contact(first_cloud,upper_cloud),"Continuous actual smoke volumes at phase %d"%step)
+        var contact: bool=false
+        for part in source_fire.get_children():
+            if patrol_fx_contact(first_cloud,part as MeshInstance3D):
+                contact=true
+                break
+        check(contact,"Actual smoke meets aft flame volume at phase %d"%step)
+    Art.set_patrol_damage(first,3)
+    Art.set_patrol_damage(second,2)
+    check(Art.animate_patrol_damage(first,0.25),"Animate shader clock")
+    check(is_equal_approx(float(one.get_shader_parameter("phase")),0.3+TAU*0.25),"Lower plume phase follows clock")
+    check(is_equal_approx(float(upper.get_shader_parameter("phase")),1.7+TAU*0.25),"Upper plume phase follows clock")
+    check(is_equal_approx(float(two.get_shader_parameter("phase")),0.3),"Another faction phase unaffected")
+    var quarter: float=float(one.get_shader_parameter("phase"))
+    Art.animate_patrol_damage(first,1.25)
+    check(is_equal_approx(float(one.get_shader_parameter("phase")),quarter),"Wrapped phase has no cumulative drift")
+    Art.animate_patrol_damage(first,-0.75)
+    check(is_equal_approx(float(one.get_shader_parameter("phase")),quarter),"Negative clock wraps deterministically")
+    var smoke_pose: Transform3D=(first_cloud.get_parent() as Node3D).transform
+    check(not Art.animate_patrol_damage(first,NAN) and not Art.animate_patrol_damage(first,INF),"Invalid clock rejected")
+    check(is_equal_approx(float(one.get_shader_parameter("phase")),quarter) and (first_cloud.get_parent() as Node3D).transform.is_equal_approx(smoke_pose),"Invalid clock leaves shader and transform untouched")
+    Art.animate_patrol_damage(first,1.0)
+    check(is_equal_approx(float(one.get_shader_parameter("phase")),0.3),"Cycle closes at phase zero")
+    Art.animate_patrol_damage(first,0.75)
+    Art.set_patrol_damage(first,4,0.4)
+    check(is_equal_approx(float(one.get_shader_parameter("phase")),0.3) and not Art.animate_patrol_damage(first,0.5),"Sink resets and freezes shader")
+    Art.set_patrol_damage(first,0)
+    check(is_equal_approx(float(upper.get_shader_parameter("phase")),1.7) and not Art.animate_patrol_damage(first,0.5),"Repair resets and freezes upper shader")
+    first.free()
+    second.free()
+
 func _run() -> void:
     check_live_battle()
+    check_patrol_shader_clock()
     var workload: Array = []
     var workload_lod6: Array = []
     var shared_enamel: Texture2D
@@ -377,7 +494,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.20","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.21","Correct revision")
             check_patrol_lenses(model,lod)
             check_patrol_equipment(model,lod)
             check_patrol_hard_surface(model,lod)
@@ -554,7 +671,7 @@ func _run() -> void:
                         check(Art.is_patrol_soft_smoke(cloud),"Only explicit shader smoke is transparent")
                         var soft: ShaderMaterial=cloud.material_override as ShaderMaterial
                         if soft!=null and soft.shader!=null:
-                            check(is_equal_approx(float(soft.get_shader_parameter("density")),0.70 if group_name=="HumoSuperior" else 0.92),"Distinct smoke densities")
+                            check(is_equal_approx(float(soft.get_shader_parameter("density")),0.82 if group_name=="HumoSuperior" else 0.96),"Distinct smoke densities")
                             check(soft.shader.code.contains("ALPHA = clamp") and soft.shader.code.contains("depth_draw_never"),"Soft alpha and no depth write")
                         check(cloud.get_meta("patrol_cloud_pigment_v115",false),"Stratified ash pigment")
                         check_opaque_pigment(cloud.mesh,"smoke")
@@ -953,6 +1070,30 @@ func _run() -> void:
         await process_frame
         await RenderingServer.frame_post_draw
         var with_smoke: Image=view.get_texture().get_image()
+        # Keep every FX transform fixed, so only the shader's clock changes.
+        var clock_fx: Node3D=model.get_node("DanoPatrulla") as Node3D
+        var clock_poses: Dictionary={}
+        for child in clock_fx.get_children():
+            if child is Node3D:
+                clock_poses[child]=child.transform
+        Art.animate_patrol_damage(model,0.25)
+        for key in clock_poses:
+            var effect: Node3D=key as Node3D
+            effect.transform=clock_poses[key]
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var animated_smoke: Image=view.get_texture().get_image()
+        var clock_pixels: int=0
+        if with_smoke!=null and animated_smoke!=null and with_smoke.get_size()==animated_smoke.get_size():
+            for y in range(0,with_smoke.get_height(),3):
+                for x in range(0,with_smoke.get_width(),3):
+                    var before: Color=with_smoke.get_pixel(x,y)
+                    var after: Color=animated_smoke.get_pixel(x,y)
+                    if absf(before.r-after.r)+absf(before.g-after.g)+absf(before.b-after.b)>0.025:
+                        clock_pixels+=1
+        check(clock_pixels>20,"Actual smoke pigment evolves with geometry frozen")
+        Art.set_patrol_damage(model,3)
         var lower_smoke: Node3D=model.get_node("DanoPatrulla/Humo") as Node3D
         var upper_smoke: Node3D=model.get_node("DanoPatrulla/HumoSuperior") as Node3D
         lower_smoke.hide()
@@ -1118,5 +1259,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.20: 27 variants, 56 PNGs")
+        print("PASS M01 PATROL V1.21: 27 variants, 56 PNGs")
         quit(0)

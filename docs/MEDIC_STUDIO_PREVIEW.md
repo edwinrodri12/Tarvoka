@@ -159,3 +159,8 @@ Preparación sobre 63153090: `?unidad=medico&vista=casco` (alias cara/helmet) ab
 
 
 Ajuste del contrato del acercamiento: no exige márgenes inferiores/laterales del cuerpo recortado deliberadamente. Mantiene encuadre nativo del casco completo, margen superior real y prueba independiente de píxeles en ROI superior del casco (proyectada desde AABB real, no desde una imagen conceptual), tanto escritorio como móvil. Auditor recalcula ROI, compara PNG y rechaza desplazamiento o fracción falsa. Cuerpo completo conserva límites estrictos anteriores. Todavía pendiente CI. Revisión de los ZIP V90/V91: 44 archivos no médicos difieren en 286 píxeles fuera de máscara médica, máximo 29 por archivo, máxima diferencia RGB por canal 145; no equivale a ruido de baja amplitud ni prueba de regresión. #1034 corrección 998da5fd acepta rechazo esperado de run legado y maneja PrimitiveMesh sin método de ArrayMesh. Main 0188cc1e M01 V1.21 actualizado; no se integró ni reinició #1029.
+
+
+## Conciliación V92 Studio con M01 V1.21 y HUD
+
+Main 0188cc1e (2 dic.) integra HUD móvil dd866050 y M01 V1.21. Candidatura de preparación b9a4edcd reconciliada sin tocar #1029: 16 archivos main respecto a 608e8d17, sólo Pages solapa; cambio exacto/reversible de dos nombres de artefactos v120→v121. Los otros 10 archivos médicos se conservan byte por byte excepto este registro. No mover main ni abrir PR hasta native V92 y comparación de aislamiento. #1029 al último control 16/26 PASS y sin fallos; #1032 native en cola. Reanudar con comprobación concurrente del nuevo main y artefactos reales.
