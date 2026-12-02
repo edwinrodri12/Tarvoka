@@ -540,6 +540,11 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
         return false
+    # A valid detached preview must not orphan a live pending order either.
+    if is_instance_valid(_live_board):
+        var pending: Variant = _live_board.get("pending_order")
+        if pending is Dictionary and not pending.is_empty():
+            return false
     var weather_mode: String = WeatherRules.from_state(state)
     var initial := Vector2(1.0 if weather_mode==WeatherRules.RAIN else 0.0,
         1.0 if weather_mode==WeatherRules.SNOW else 0.0)
