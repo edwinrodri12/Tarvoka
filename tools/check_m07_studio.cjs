@@ -53,9 +53,14 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
           info.unexpected_alpha!==0||!Number.isFinite(info.triangles)||info.triangles<=0||
           info.visible_meshes<=0)
           throw Error('Incorrect real M07 model/controls: '+JSON.stringify(info));
+        const panel=info.compact_panel||{};
+        if(panel.state_row!==true||panel.quick_actions!==2||panel.min_touch_height<44||
+          !Number.isFinite(panel.min_visible_ratio)||panel.min_visible_ratio<0.97||
+          !Number.isFinite(info.frame_points)||info.frame_points<=0)
+          throw Error('M07 quick controls or camera envelope invalid: '+JSON.stringify(info));
         const nums=[info.width_ratio,info.height_ratio,info.center_x,info.center_y];
         if(!nums.every(Number.isFinite)||info.viewport_width<=0||info.viewport_height<=0||
-          info.width_ratio<=0||info.height_ratio<=0||info.width_ratio>0.98||info.height_ratio>0.98||
+          info.width_ratio<=0||info.height_ratio<=0||Math.max(info.width_ratio,info.height_ratio)<0.4||info.width_ratio>0.98||info.height_ratio>0.98||
           info.center_x-info.width_ratio/2<0||info.center_x+info.width_ratio/2>1||
           info.center_y-info.height_ratio/2<0||info.center_y+info.height_ratio/2>1)
           throw Error('M07 actual frame clipped: '+JSON.stringify(info));
