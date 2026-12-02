@@ -75,6 +75,8 @@ static func plan_services(state:Dictionary,side:int,policy:Dictionary) -> Dictio
     var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
     if side not in [0,1] or not valid_policy(policy) or int(state.get("winner",-1))!=-1:
         return result
+    if state.has(Camps.RULES_FIELD) and (not Camps.valid_rules(state[Camps.RULES_FIELD]) or policy!=state[Camps.RULES_FIELD]["medical"]):
+        return result
     if not state.get("economy") is Dictionary or not state.get("units") is Array or not state.get("camps",[]) is Array:
         return result
     var economy:Dictionary=state["economy"]
