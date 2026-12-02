@@ -43,9 +43,37 @@ func _check_biome(value: String,dims: Vector2i,
     assert(int(stats["biome_extra_batches"])<=2)
     assert(int(stats["terrain_blend_palette_samples"])<=(dims.x+1)*(dims.y+1))
     assert(model.get_meta("public_cells").size()==dims.x*dims.y)
+    var public: Dictionary = model.get_meta("public_cells")
+    var weather_geometry: Dictionary = Terrain.weather_geometry(public,value)
+    var observed: int = 0
+    for tile in public.values():
+        if bool(tile.get("details",false)):
+            observed += 1
+    assert(weather_geometry["origins"].size()==observed)
+    if value==Biomes.DESERT:
+        assert(weather_geometry["dune_tiles"]==stats["biome_detail_tiles"])
+        var detail: MeshInstance3D = model.get_node_or_null("DunasArena3D") as MeshInstance3D
+        if detail!=null:
+            var cover: ArrayMesh = weather_geometry["surface"]
+            assert(cover!=null)
+            var vertices: PackedVector3Array = cover.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+            var lookup: Dictionary = {}
+            for vertex in vertices:
+                lookup[Vector3i((vertex*10000.0).round())]=true
+            var dune_vertices: PackedVector3Array = detail.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+            for vertex in dune_vertices:
+                var expected: Vector3 = vertex+Vector3.UP*Terrain.DUNE_WEATHER_LIFT
+                assert(lookup.has(Vector3i((expected*10000.0).round())))
+            var visible_land: int = 0
+            for tile in public.values():
+                if bool(tile.get("details",false)) and str(tile["kind"])!="water":
+                    visible_land += 1
+            assert(vertices.size()==visible_land*12+int(weather_geometry["dune_tiles"])*24)
+    if value in [Biomes.DESERT,Biomes.URBAN] and not fog:
+        assert(int(stats["biome_detail_tiles"])>0)
+        assert(model.get_node_or_null("DunasArena3D" if value==Biomes.DESERT else "PavimentoUrbano3D")!=null)
     assert(model.find_child("Unidad3D_F",true,false)!=null)
     if fog:
-        var public: Dictionary = model.get_meta("public_cells")
         for cell in public:
             var exposed: Dictionary = public[cell]
             if not bool(exposed["seen"]):
@@ -73,11 +101,13 @@ func _check_biome(value: String,dims: Vector2i,
 
 func _run() -> void:
     root.content_scale_size = Vector2i(1280,800)
-    assert(Biomes.CHOICES.size()==4)
+    assert(Biomes.CHOICES.size()==6)
     assert(Biomes.from_index(0)==Biomes.TEMPERATE)
     assert(Biomes.from_index(1)==Biomes.WINTER)
     assert(Biomes.from_index(2)==Biomes.CANYON)
     assert(Biomes.from_index(3)==Biomes.COASTAL)
+    assert(Biomes.from_index(4)==Biomes.DESERT)
+    assert(Biomes.from_index(5)==Biomes.URBAN)
     assert(Biomes.index_for({})==0)
     assert(Biomes.index_for({Biomes.FIELD:Biomes.WINTER})==1)
     assert(not Biomes.valid("unknown"))
@@ -88,17 +118,20 @@ func _run() -> void:
         var s: Color = Terrain._biome_color("plain",Vector2i(2,4),value)
         assert(c!=s)
         _check_biome(value,Vector2i(10,8))
-    assert(different_colors.size()==4)
+    assert(different_colors.size()==6)
     _check_biome(Biomes.COASTAL,Vector2i(24,18))
     _check_biome(Biomes.WINTER,Vector2i(40,30))
     _check_biome(Biomes.CANYON,Vector2i(40,30),true)
+    for extra in [Biomes.DESERT,Biomes.URBAN]:
+        _check_biome(extra,Vector2i(24,18))
+        _check_biome(extra,Vector2i(40,30),true)
 
     var main: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
     for i in range(7):
         await process_frame
-    assert(main.biome_picker.item_count==4)
-    assert(main.skirmish_setup.biome_picker.item_count==4)
+    assert(main.biome_picker.item_count==6)
+    assert(main.skirmish_setup.biome_picker.item_count==6)
     assert(main.battle_3d_button!=null)
     assert(main.compact_3d!=null)
     assert(main.battle_3d_view==null)

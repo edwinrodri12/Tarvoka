@@ -4,6 +4,7 @@ extends SceneTree
 # No duplicate scene or fake mocked asset. Uses all original seven entries,
 # the four appended camps, official faction picker, camera and live SubViewport.
 const CAMP = preload("res://scripts/ui/CampModels3DV1.gd")
+const PATROL_ART = preload("res://scripts/ui/UnitModels3D.gd")
 const EXPECTED := [
     "suministros", "reconocimiento", "defensivo", "medico"
 ]
@@ -101,6 +102,49 @@ func _check_patrol_sink_orientation(studio: Control, cam: Camera3D) -> void:
     _check(studio.get("_patrol_surface_points")==cached,"D4 never replaces unsunk mesh envelope")
     studio.call("_patrol_studio_damage",0)
     _check_patrol_frame(studio,"repaired after D4 orientation")
+
+# Actual connected selector signals, no intervening process tick. The
+# shared clock and both plume transforms must survive rebuilds exactly.
+func _check_patrol_ambient_rebuild(studio: Control, factions: OptionButton, lods: OptionButton) -> void:
+    var initial_faction: int=factions.selected
+    var initial_lod: int=lods.selected
+    for stage in [2,3]:
+        studio.call("_patrol_studio_damage",stage)
+        studio.set("_patrol_fx_time",0.375)
+        var original: Node3D=studio.get("model_root") as Node3D
+        PATROL_ART.animate_patrol_damage(original,0.375)
+        var lower_pose: Transform3D=(original.get_node("DanoPatrulla/Humo") as Node3D).transform
+        var upper_pose: Transform3D=(original.get_node("DanoPatrulla/HumoSuperior") as Node3D).transform
+        for lod in [0,1,2]:
+            lods.select(lod)
+            lods.item_selected.emit(lod)
+            var rebuilt: Node3D=studio.get("model_root") as Node3D
+            _check(rebuilt!=null and int(rebuilt.get_meta("patrol_damage",-1))==stage,"Ambient rebuild keeps damage")
+            _check(is_equal_approx(float(studio.get("_patrol_fx_time")),0.375),"LOD selection preserves ambient phase")
+            _check((rebuilt.get_node("DanoPatrulla/Humo") as Node3D).transform.is_equal_approx(lower_pose) and (rebuilt.get_node("DanoPatrulla/HumoSuperior") as Node3D).transform.is_equal_approx(upper_pose),"LOD selection preserves both smoke group poses")
+            if lod==2:
+                var cloud: MeshInstance3D=rebuilt.get_node("DanoPatrulla/Humo/HumoNube_0") as MeshInstance3D
+                var material: ShaderMaterial=cloud.material_override as ShaderMaterial
+                _check(material!=null and is_equal_approx(float(material.get_shader_parameter("phase")),0.3+TAU*0.375),"Inspection rebuild restores exact pigment phase")
+        factions.select((initial_faction+1)%factions.item_count)
+        factions.item_selected.emit(factions.selected)
+        var recolored: Node3D=studio.get("model_root") as Node3D
+        _check(is_equal_approx(float(studio.get("_patrol_fx_time")),0.375) and (recolored.get_node("DanoPatrulla/Humo") as Node3D).transform.is_equal_approx(lower_pose),"Faction selection preserves ambient motion")
+    studio.call("_patrol_studio_damage",0)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Explicit repair resets ambient clock")
+    await _frames(3)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Healthy frames do not advance the damaged clock")
+    studio.call("_patrol_studio_damage",3)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"New damage starts at zero")
+    studio.call("_patrol_studio_damage",4,0.4)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Sinking resets ambient clock")
+    await _frames(3)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Sunk frames do not advance the damaged clock")
+    studio.call("_patrol_studio_damage",0)
+    factions.select(initial_faction)
+    factions.item_selected.emit(initial_faction)
+    lods.select(initial_lod)
+    lods.item_selected.emit(initial_lod)
 
 func _patrol_button(panel: Control, label: String) -> Button:
     if panel!=null:
@@ -214,14 +258,18 @@ func _run() -> void:
         quit(1)
         return
     _check(buildings.is_item_disabled(5) and str(buildings.get_item_metadata(5)) == "retired",
-        "Cancelled power plant is not selectable; stable building indices retained")
+        "Cancelled power plant is not selectable; stable indices retained")
+    var available_count: int = 0
     for index in range(buildings.item_count):
         _check(not buildings.get_item_text(index).to_lower().contains("central eléctrica"),
             "Cancelled power plant absent from official picker")
+        if not buildings.is_item_disabled(index):
+            available_count += 1
+    _check(available_count == 10, "Exactly six approved fixed buildings and four camps")
     _check(not ResourceLoader.exists("res://scripts/ui/PowerPlant3DV2.gd"),
-        "Cancelled art is not assembled into published studio")
+        "Cancelled art is absent from native studio")
     _check(buildings.item_count == 11,
-        "EXACTLY seven original buildings + four temporary camps")
+        "Six approved buildings, one disabled separator and four temporary camps")
     for index in range(7):
         _check(not str(buildings.get_item_metadata(index)).begins_with(
             "camp:"), "Existing building at original index unchanged")
@@ -229,6 +277,9 @@ func _run() -> void:
     category.item_selected.emit(1)
     await _frames(4)
     _check(category.selected == 1, "Existing EDIFICIOS mode still selected")
+    studio.call("_change_selected_building",5)
+    await _frames(3)
+    _check(buildings.selected==0, "Programmatic selection of retired slot falls back to HQ")
     var visited: Dictionary = {}
     for i in range(4):
         var which: int = 7 + i
@@ -608,7 +659,7 @@ func _run() -> void:
     var patrol_factions: OptionButton = studio.get("patrol_faction") as OptionButton
     var patrol_lods: OptionButton = studio.get("patrol_lod") as OptionButton
     var patrol_damage: OptionButton = studio.get("patrol_damage") as OptionButton
-    _check(patrol!=null and patrol.get_meta("patrol_art_revision","")=="1.20","M01 V1.20 native factory")
+    _check(patrol!=null and patrol.get_meta("patrol_art_revision","")=="1.21","M01 V1.21 native factory")
     _check(patrol_controls!=null and patrol_controls.visible and patrol_controls.get_parent()==quick_panel,"Patrol native controls in common panel")
     _check(patrol_factions!=null and patrol_factions.item_count==9 and patrol_lods!=null and patrol_lods.item_count==3 and patrol_damage!=null and patrol_damage.item_count==5,"All M01 factions, LODs and damage states")
     _check(not generic_animation.visible and not generic_faction.visible and not destroyer_controls.visible,"No duplicate controls in patrol")
@@ -655,10 +706,13 @@ func _run() -> void:
             var patrol_image: Image = original_viewport.get_texture().get_image()
             _check(patrol_image!=null and not patrol_image.is_empty(),"Patrol real shared viewport image")
             if patrol_image!=null and not patrol_image.is_empty():
-                _check(patrol_image.save_png(patrol_dir+"/patrol_v120_D%d.png"%stage)==OK,"Patrol shared capture")
+                _check(patrol_image.save_png(patrol_dir+"/patrol_v121_D%d.png"%stage)==OK,"Patrol shared capture")
         # Fully and partially sunk states survive inspection LOD/faction changes.
         # Keep the two historical screenshots above unchanged.
         if patrol_lods!=null and patrol_factions!=null:
+            await _check_patrol_ambient_rebuild(studio,patrol_factions,patrol_lods)
+            patrol=studio.get("model_root") as Node3D
+            studio.call("_patrol_studio_damage",3)
             var initial_faction: int=patrol_factions.selected
             for progress in [0.37,1.0]:
                 var surface_camera: Transform3D=original_camera.global_transform

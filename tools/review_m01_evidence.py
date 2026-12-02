@@ -23,12 +23,13 @@ ACCESS = {f'patrol_v113_{v}_lod{lod}.png' for v in ('port', 'starboard') for lod
 EQUIPMENT = {f'patrol_v114_{v}_lod{lod}.png' for v in ('mast', 'bow', 'stern', 'access') for lod in (8, 13)}
 FINISH = {f'patrol_v115_{v}_lod{lod}.png' for v in ('lights', 'damage') for lod in (8, 13)}
 PLUME = {f'patrol_v116_{side}_D{stage}.png' for side in ('port', 'starboard') for stage in (2, 3)}
-LOD13_TRIANGLE_OFFSETS = {'1.12': 512, '1.13': 544, '1.14': 704, '1.15': 768, '1.16': 768, '1.17': 768, '1.18': 768, '1.19': 768, '1.20': 768}
+LOD13_TRIANGLE_OFFSETS = {'1.12': 512, '1.13': 544, '1.14': 704, '1.15': 768, '1.16': 768, '1.17': 768, '1.18': 768, '1.19': 768, '1.20': 768, '1.21': 768}
 VIEWS = {'1.7': HISTORICAL, '1.8': HISTORICAL | ROOF, '1.9': HISTORICAL | ROOF | DAMAGE, '1.10': HISTORICAL | ROOF | DAMAGE | SURFACES, '1.11': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL, '1.12': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE, '1.13': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS, '1.14': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT, '1.15': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT | FINISH, '1.16': HISTORICAL | ROOF | DAMAGE | SURFACES | FULL | HARDWARE | ACCESS | EQUIPMENT | FINISH | PLUME}
 VIEWS['1.17'] = VIEWS['1.16'].copy()
 VIEWS['1.18'] = VIEWS['1.17'].copy()
 VIEWS['1.19'] = VIEWS['1.18'].copy()
 VIEWS['1.20'] = VIEWS['1.19'].copy()
+VIEWS['1.21'] = VIEWS['1.20'].copy()
 WORKLOAD = ('workload.json', 'workload_lod6.json')
 FIELDS = {'faction', 'lod', 'damage', 'allocated_meshes', 'visible_meshes', 'visible_triangles'}
 
@@ -38,7 +39,7 @@ def need(condition, message):
         raise ValueError(message)
 
 
-def png_size(data):
+def _png_scanlines(data):
     # Strictly validate the actual Godot/Chromium evidence format: 8-bit
     # RGB or RGBA, non-interlaced. A recomputed manifest cannot hide corruption.
     need(len(data) >= 33 and data[:8] == b'\x89PNG\r\n\x1a\n' and data[8:16] == b'\x00\x00\x00\rIHDR', 'invalid PNG header')
@@ -75,6 +76,11 @@ def png_size(data):
         raise ValueError('invalid PNG compressed data') from error
     need(len(raw) == expected and decoder.eof and not decoder.unconsumed_tail and not decoder.unused_data, 'invalid PNG scanline length or stream')
     need(all(raw[y * stride] <= 4 for y in range(height)), 'invalid PNG scanline filter')
+    return width, height, (4 if color == 6 else 3), raw
+
+
+def png_size(data):
+    width, height, _, _ = _png_scanlines(data)
     return width, height
 
 
@@ -124,7 +130,7 @@ def archive(path, revision, expected_sha=None):
 
 def inspection_mesh_offset(revision, lod, damage):
     # V1.18 replaces six inspection smoke meshes with two continuous meshes.
-    if revision in ('1.18', '1.19', '1.20') and lod == 13:
+    if revision in ('1.18', '1.19', '1.20', '1.21') and lod == 13:
         return -4, -4 if damage >= 2 else 0
     return 0, 0
 
@@ -187,7 +193,7 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
             need(isinstance(value, str) and len(value) == length and all(c in '0123456789abcdef' for c in value), 'invalid expected WebGL source hash')
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'WebGL archive SHA-256 mismatch')
-    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.20') else (0,)
+    stages = (0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.20', '1.21') else (0,)
     sizes = {(1280, 720), (844, 390)}
     controls = ('controls_visible', 'controls_in_quick_panel', 'water_visible', 'generic_animation_hidden', 'generic_faction_hidden')
     framing_verified = 0
@@ -219,15 +225,15 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
                 need(row['errors'] == [], 'WebGL browser errors')
                 need(info['role'] == 'patrol' and info['revision'] == revision and info['lod'] == 13 and info['stage'] == stage, 'incorrect WebGL model/state')
                 need(info['factions'] == 9 and info['damage_states'] == 5 and all(info[key] is True for key in controls), 'invalid WebGL controls')
-                if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.20'):
+                if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.20', '1.21'):
                     count = 6 if stage == 3 else 0
-                    need(info['visible_smoke'] == (2 if revision in ('1.18', '1.19', '1.20') and stage == 3 else count) and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
-                if revision == '1.20':
+                    need(info['visible_smoke'] == (2 if revision in ('1.18', '1.19', '1.20', '1.21') and stage == 3 else count) and info['visible_fire'] == count and info['unexpected_alpha'] == 0, 'invalid WebGL damage effects')
+                if revision in ('1.20', '1.21'):
                     need(type(info.get('soft_smoke')) is int and info['soft_smoke'] == 2 and type(info.get('visible_soft_smoke')) is int and info['visible_soft_smoke'] == (2 if stage == 3 else 0), 'invalid intentional smoke shader inventory')
                 if require_framing or 'framing' in info:
                     check_webgl_frame(info.get('framing'), *size)
                     framing_verified += 1
-                if revision in ('1.19', '1.20') or 'compact_panel' in info:
+                if revision in ('1.19', '1.20', '1.21') or 'compact_panel' in info:
                     check_compact_panel(info.get('compact_panel'))
                     compact_panels_verified += 1
                 data = z.read(entries[image_name(size[0], stage)])
@@ -252,6 +258,90 @@ def browser(path, revision, expected_sha=None, *, expected_identity=None, requir
         result['identity'] = expected_identity
         result['public_origin_required'] = require_public
     return result
+
+
+def _smoke_rgb_samples(data, step=3):
+    width, height, channels, raw = _png_scanlines(data)
+    need((width, height) == (900, 650), 'smoke proof dimensions changed')
+    row_bytes = width * channels
+    previous = bytearray(row_bytes)
+    pixels = []
+    for y in range(height):
+        start = y * (row_bytes + 1)
+        filter_type = raw[start]
+        row = bytearray(raw[start + 1:start + 1 + row_bytes])
+        if filter_type:
+            for i in range(row_bytes):
+                left = row[i - channels] if i >= channels else 0
+                above = previous[i]
+                corner = previous[i - channels] if i >= channels else 0
+                if filter_type == 1:
+                    predictor = left
+                elif filter_type == 2:
+                    predictor = above
+                elif filter_type == 3:
+                    predictor = (left + above) // 2
+                else:
+                    p = left + above - corner
+                    pa, pb, pc = abs(p - left), abs(p - above), abs(p - corner)
+                    predictor = left if pa <= pb and pa <= pc else above if pb <= pc else corner
+                row[i] = (row[i] + predictor) & 255
+        # The native proof uses an opaque viewport. RGB differences hidden
+        # behind transparent RGBA pixels are not visible framebuffer evidence.
+        if channels == 4:
+            need(all(alpha == 255 for alpha in row[3::4]), 'smoke proof framebuffer is not opaque')
+        if y % step == 0:
+            pixels.extend(tuple(row[x * channels:x * channels + 3]) for x in range(0, width, step))
+        previous = row
+    return pixels
+
+
+def smoke_proof(path, revision, expected_sha=None, *, expected_source=None):
+    """Independently remeasure the actual four native smoke framebuffers."""
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    need(expected_sha is None or digest == expected_sha.lower().removeprefix('sha256:'), 'smoke proof archive SHA-256 mismatch')
+    names = ('phase0.png', 'phase025.png', 'hidden.png', 'opaque.png')
+    with zipfile.ZipFile(path) as z:
+        entries = {}
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            name = PurePosixPath(info.filename).name
+            need(name not in entries, 'duplicate smoke proof basename')
+            entries[name] = info
+        need(set(entries) == set(names) | {'smoke-proof.json'}, 'missing or unexpected smoke proof entries')
+        report = json.loads(z.read(entries['smoke-proof.json']))
+        need(isinstance(report, dict) and set(report) == {'schema','source_commit','revision','size','stride','hashes','counts'}, 'invalid smoke proof report')
+        need(type(report['schema']) is int and report['schema'] == 1 and report['revision'] == revision and report['size'] == [900,650] and type(report['stride']) is int and report['stride'] == 3, 'invalid smoke proof schema')
+        source = report['source_commit']
+        need(isinstance(source,str) and (source == '' or (len(source) == 40 and all(c in '0123456789abcdef' for c in source))), 'invalid smoke proof source')
+        need(expected_source is None or source == expected_source, 'smoke proof source mismatch')
+        manifest = report['hashes']
+        need(isinstance(manifest,dict) and set(manifest) == set(names), 'smoke proof manifest mismatch')
+        samples = []
+        for name in names:
+            data = z.read(entries[name])
+            need(hashlib.sha256(data).hexdigest() == manifest[name], 'smoke proof PNG hash mismatch: '+name)
+            samples.append(_smoke_rgb_samples(data))
+    counts = {'animated':0,'affected':0,'partial':0}
+    for soft, moved, bg, opaque in zip(*samples):
+        if sum(abs(a-b) for a,b in zip(soft,moved)) > 0.025*255:
+            counts['animated'] += 1
+        blended = tuple(a-b for a,b in zip(soft,bg))
+        if sum(map(abs,blended)) > 0.06*255:
+            counts['affected'] += 1
+        full = tuple(a-b for a,b in zip(opaque,bg))
+        full2 = sum(v*v for v in full)
+        blend2 = sum(v*v for v in blended)
+        if full2 > (0.08*255)**2 and blend2 > (0.02*255)**2 and 10000*blend2 < 7225*full2 and sum(a*b for a,b in zip(blended,full)) > 0:
+            counts['partial'] += 1
+    need(counts['animated'] > 20 and counts['affected'] > 30 and counts['partial'] > 30, 'smoke proof lacks real pixel changes or partial blending')
+    declared = report['counts']
+    need(isinstance(declared,dict) and set(declared) == set(counts) and all(type(v) is int and 0 <= v <= len(samples[0]) for v in declared.values()), 'invalid smoke proof counts')
+    # Native Color arithmetic uses float32; permit a tiny boundary rounding
+    # tolerance only for pixels lying exactly on the blend ratio threshold.
+    need(all(abs(declared[k]-v) <= (2 if k == 'partial' else 0) for k,v in counts.items()), 'smoke proof pixel counts mismatch')
+    return {'sha256':digest,'revision':revision,'source_commit':source,'screenshots':4,'sampled_pixels':len(samples[0]),'counts':counts}
 
 
 def studio(path, revision, expected_sha=None):
@@ -325,6 +415,9 @@ def main(argv=None):
     parser.add_argument('--live', type=Path)
     parser.add_argument('--live-sha256')
     parser.add_argument('--require-live-ambient', action='store_true')
+    parser.add_argument('--smoke-proof', type=Path)
+    parser.add_argument('--smoke-proof-sha256')
+    parser.add_argument('--smoke-proof-source')
     args = parser.parse_args(argv)
     if (args.webgl_sha256 or args.webgl_identity or args.require_public_webgl or args.require_webgl_framing) and not args.webgl:
         parser.error('WebGL options need --webgl')
@@ -334,6 +427,8 @@ def main(argv=None):
         parser.error('--studio-sha256 needs --studio')
     if (args.live_sha256 or args.require_live_ambient) and not args.live:
         parser.error('--live-sha256/--require-live-ambient needs --live')
+    if (args.smoke_proof_sha256 or args.smoke_proof_source) and not args.smoke_proof:
+        parser.error('Smoke proof options need --smoke-proof')
     try:
         old = archive(args.before, args.before_revision, args.before_sha256)
         new = archive(args.after, args.after_revision, args.after_sha256)
@@ -347,6 +442,8 @@ def main(argv=None):
             result['studio'] = studio(args.studio, args.after_revision, args.studio_sha256)
         if args.live:
             result['live'] = live(args.live, args.live_sha256, args.require_live_ambient)
+        if args.smoke_proof:
+            result['smoke_proof'] = smoke_proof(args.smoke_proof,args.after_revision,args.smoke_proof_sha256,expected_source=args.smoke_proof_source)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except (OSError, ValueError, TypeError, KeyError, AttributeError, zipfile.BadZipFile) as error:

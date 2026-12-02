@@ -61,7 +61,10 @@ func _run() -> void:
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
     camera.size=10.4
     view.add_child(camera)
-    for biome in Biomes.CHOICES:
+    # Historical G11 gallery has a fixed 4-biome frame/filename contract.
+    # V21 separately renders all six biomes in every climate; functional G11
+    # tests continue exercising the full current Biomes.CHOICES catalogue.
+    for biome in [Biomes.TEMPERATE,Biomes.WINTER,Biomes.CANYON,Biomes.COASTAL]:
         var scene:=Context.build_scene(0,biome)
         _check(scene!=null,"production terrain with 9 units built")
         if scene==null:

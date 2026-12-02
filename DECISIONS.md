@@ -153,7 +153,6 @@ Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absor
 
 **Estado artístico:** Taller de Blindados 3D V1 en rama `art/armored-workshop-v1-20261119`, con una, dos o tres bahías y estados de daño D0–D4; sin cambios en producción, reparación, recursos, unidades, equilibrio ni capturas. La Central Eléctrica sigue siendo un modelo 3D experimental sin una mecánica energética aprobada.
 
-
 ## 2026-12-02 — Cierre definitivo de edificios (decisión explícita del usuario)
 - **Central eléctrica CANCELADA**. No se incorpora a partidas, producción, economía, campaña ni catálogo oficial. Conservar el historial artístico en su rama; no descargar ni exportar el modelo en el Estudio unificado. El índice histórico queda como separador deshabilitado para no romper los selectores de Taller y cuatro campamentos.
 - **Todos los demás edificios previamente definidos están aprobados como versiones definitivas**: HQ, ciudades, cuartel de infantería, taller de blindados, base aérea, base naval, centro de drones y cuatro campamentos (suministros, reconocimiento, defensivo, médico). No reiniciar esculturas ni añadir variantes por iniciativa del agente; conservar los LOD tácticos existentes y la geometría aprobada.
@@ -161,3 +160,5 @@ Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absor
 - Pendiente técnico, NO reapertura artística: activar los cuatro campamentos en el motor con sus constructores y efectos ya acordados en docs/INFANTRY_APPROVED_SIX_CAMPS.md y docs/CAMPAMENTOS_3D_V1.md. Actualmente el arte existe, no equivale a construcción/ocupación/servicio persistente. No inventar costes o duración no aprobados. Integrar y probar niebla, guardados, IA, ocupación y presentación táctica.
 - `artillery_depot` sigue siendo un productor heredado del motor con representación genérica; conciliar su correspondencia con el catálogo de edificios aprobado antes de crear otro modelo o eliminar funcionalidad. No introducir un nuevo edificio permanente sin decisión explícita.
 - La aprobación artística del usuario no equivale a QA Android física ni autoriza publicar la versión comercial. Prioridad: cierre de integración, no más iteraciones artísticas de edificios.
+
+- Validación V21: clima/biomas ya integrado en main `9fb9515`; preservarlo en todas las modificaciones del visor. El retiro de central eléctrica necesita QA del visor exacto y publicación verificada; las pruebas físicas quedan para QA final.

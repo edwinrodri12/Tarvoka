@@ -99,13 +99,13 @@ class NativeEvidenceTest(unittest.TestCase):
     def browser_zip(self, revision='1.10', mutate=None, identical=False):
         target = Path(self.tmp.name) / 'browser.zip'
         with zipfile.ZipFile(target, 'w') as z:
-            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.20') else (0,)):
+            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.20', '1.21') else (0,)):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
-                    info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=(2 if revision in ('1.18', '1.19', '1.20') else 6) if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
-                    if revision in ('1.19', '1.20'):
+                    info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=(2 if revision in ('1.18', '1.19', '1.20', '1.21') else 6) if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
+                    if revision in ('1.19', '1.20', '1.21'):
                         info['compact_panel'] = dict(state_row=True, same_height=True, quick_actions=2, min_visible_ratio=1.0, min_touch_height=44)
-                    if revision == '1.20':
+                    if revision in ('1.20', '1.21'):
                         info.update(soft_smoke=2, visible_soft_smoke=2 if stage else 0)
                     rows.append(dict(width=width, height=height, info=info, errors=[]))
                     png = make_png(width, height, 0 if identical else stage)
@@ -388,6 +388,86 @@ class NativeEvidenceTest(unittest.TestCase):
                 rows[0]['info'].pop('soft_smoke')
         with self.assertRaisesRegex(ValueError, 'intentional smoke shader'):
             audit.browser(self.browser_zip('1.20', missing), '1.20')
+
+    def test_v121_animated_smoke_budget(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.20', '1.21'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['equal_resource_states'], 135)
+        self.assertEqual(result['inspection_triangle_delta'], 0)
+        self.assertEqual(audit.browser(self.browser_zip('1.21'), '1.21')['compact_panels_verified'], 4)
+
+    def smoke_zip(self, mutate=None):
+        path = Path(self.tmp.name) / 'smoke-proof.zip'
+        files = {name+'.png':make_png(900,650,value) for name,value in (('phase0',40),('phase025',50),('hidden',10),('opaque',100))}
+        count = 300*217
+        report = dict(schema=1,source_commit='a'*40,revision='1.21',size=[900,650],stride=3,hashes={name:hashlib.sha256(data).hexdigest() for name,data in files.items()},counts=dict(animated=count,affected=count,partial=count))
+        if mutate:
+            mutate(files, report)
+        files['smoke-proof.json']=json.dumps(report).encode()
+        with zipfile.ZipFile(path,'w') as z:
+            for name,data in files.items():
+                z.writestr(name,data)
+        return path
+
+    def test_smoke_proof_pixels_and_source(self):
+        result=audit.smoke_proof(self.smoke_zip(),'1.21',expected_source='a'*40)
+        self.assertEqual(result['counts'],dict(animated=65100,affected=65100,partial=65100))
+        with self.assertRaisesRegex(ValueError,'source mismatch'):
+            audit.smoke_proof(self.smoke_zip(),'1.21',expected_source='b'*40)
+        with self.assertRaisesRegex(ValueError,'pixel counts mismatch'):
+            audit.smoke_proof(self.smoke_zip(lambda files,report:report['counts'].update(partial=500)),'1.21')
+        def hidden_equals_soft(files,report):
+            files['hidden.png']=files['phase0.png']
+            report['hashes']['hidden.png']=hashlib.sha256(files['hidden.png']).hexdigest()
+        with self.assertRaisesRegex(ValueError,'lacks real pixel'):
+            audit.smoke_proof(self.smoke_zip(hidden_equals_soft),'1.21')
+        with self.assertRaisesRegex(ValueError,'PNG hash mismatch'):
+            audit.smoke_proof(self.smoke_zip(lambda files,report:files.update({'hidden.png':make_png(900,650,11)})),'1.21')
+
+    def test_smoke_png_filters(self):
+        # Encode nonconstant rows with all five PNG filters, both RGB and RGBA.
+        # Compute expected RGB independently from the unfiltered source.
+        def paeth(a,b,c):
+            p=a+b-c
+            return min((a,b,c),key=lambda v:abs(p-v))
+        width,height=900,650
+        for channels in (3,4):
+            rows=[bytes(255 if channels==4 and i%channels==3 else (i+17*y)%251
+                        for i in range(width*channels)) for y in range(7)]
+            for kind in range(5):
+                with self.subTest(channels=channels,filter=kind):
+                    previous=bytes(width*channels)
+                    raw=bytearray()
+                    for row in rows:
+                        raw.append(kind)
+                        for i,value in enumerate(row):
+                            left=row[i-channels] if i>=channels else 0
+                            up=previous[i]
+                            corner=previous[i-channels] if i>=channels else 0
+                            predictor=(0,left,up,(left+up)//2,paeth(left,up,corner))[kind]
+                            raw.append((value-predictor)&255)
+                        previous=row
+                    # Sample filtered rows 0, 3 and 6, including dependency on
+                    # preceding rows; remaining rows use filter 0.
+                    raw.extend((b'\x00'+rows[-1])*(height-len(rows)))
+                    data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,2 if channels==3 else 6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+                    pixels=audit._smoke_rgb_samples(data)
+                    expected=[tuple(rows[min(y,len(rows)-1)][x*channels:x*channels+3])
+                              for y in range(0,height,3) for x in range(0,width,3)]
+                    self.assertEqual(pixels,expected)
+
+    def test_smoke_proof_rejects_nonopaque_rgba(self):
+        # Even one invisible pixel, outside the stride-3 sampling grid, must
+        # not be accepted as an opaque native framebuffer.
+        width,height=900,650
+        good=bytes((40,50,60,255))*width
+        bad=bytearray(good)
+        bad[7]=0
+        raw=(b'\x00'+good)+(b'\x00'+bad)+(b'\x00'+good)*(height-2)
+        data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+        self.assertEqual(audit.png_size(data),(width,height))
+        with self.assertRaisesRegex(ValueError,'framebuffer is not opaque'):
+            audit._smoke_rgb_samples(data)
 
     def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'

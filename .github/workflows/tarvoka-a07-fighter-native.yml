@@ -11,10 +11,12 @@ on:
       - "tests/test_a07_fighter_shared_studio.gd"
       - "tests/test_a07_live_battle_actions.gd"
       - "tests/test_studio_full_animation_inventory.gd"
+      - "tools/review_a07_evidence.py"
+      - "tools/test_review_a07_evidence.py"
       - ".github/workflows/tarvoka-a07-fighter-native.yml"
-  # Dedicated candidate validation without interrupting PR #820.
+  # Revalidate the actual merged tree, not only the candidate PR.
   push:
-    branches: ["art/a07-v33-live-actions", "art/a07-v36-action-clock"]
+    branches: [main, "art/a07-v33-live-actions", "art/a07-v36-action-clock"]
     paths:
       - ".github/workflows/tarvoka-a07-fighter-native.yml"
       - "scripts/ui/UnitModels3D.gd"
@@ -24,6 +26,10 @@ on:
       - "tests/test_a07_live_battle_actions.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
       - "tests/test_a07_fighter_shared_studio.gd"
+      - "tests/test_studio_full_animation_inventory.gd"
+      - "scenes/UnitArtStudioWeb.tscn"
+      - "tools/review_a07_evidence.py"
+      - "tools/test_review_a07_evidence.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
@@ -73,7 +79,7 @@ jobs:
           timeout 200s xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_fighter_native_v1.gd 2>&1 | tee /tmp/fighter-render.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter-render.log; then exit 1; fi
           grep -F 'PASS A07 fighter V3 native geometry and reversible damage' /tmp/fighter-render.log
-          test "$(find build/qa/a07-v3 -name 'a07-*.png' -size +2k | wc -l)" -eq 81
+          test "$(find build/qa/a07-v3 -name 'a07-*.png' -size +2k | wc -l)" -eq 88
       - name: Confirm real move and attack in production battle view
         if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
         run: |
@@ -96,11 +102,32 @@ jobs:
           grep -F 'PASS A07 shared Studio V3' /tmp/fighter-studio.log
           test -s build/qa/a07-v3/a07-shared-studio.png
           test -s build/qa/a07-v3/a07-studio-adaptive-mobile.png
+      - name: Independently audit actual renders and test evidence verifier
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -m unittest discover -s tools -p test_review_a07_evidence.py
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          images = sorted(Path("build/qa/a07-v3").glob("a07-*.png"))
+          logs = [Path("/tmp") / name for name in ("import.log", "fighter-render.log", "fighter-battle.log", "fighter-studio.log")]
+          with ZipFile("/tmp/a07-evidence.zip", "w", compression=ZIP_DEFLATED) as archive:
+              for path in images + logs:
+                  archive.write(path, path.name)
+          PY
+          /usr/bin/python3 tools/review_a07_evidence.py /tmp/a07-evidence.zip --revision 27 --output /tmp/a07-evidence-audit.json
+      - name: Archive independent audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a07-v327-evidence-audit
+          path: /tmp/a07-evidence-audit.json
+          if-no-files-found: warn
       - name: Archive real Godot renders and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: a07-v323-native-review
+          name: a07-v327-native-review
           path: |
             build/qa/a07-v3/
             /tmp/import.log

@@ -1003,9 +1003,12 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.23"
+const FIGHTER_CANDIDATE_REVISION: String="3.27"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
+static var _fighter_smoke_sculpt: ArrayMesh
+static var _fighter_flash_meshes: Dictionary={}
+static var _fighter_flame_meshes: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
         faces: Array,tint: Color) -> MeshInstance3D:
@@ -1101,6 +1104,31 @@ static func _fighter_skin_panel(root: Node3D,label: String,side: float,
     return _fighter_solid(root,label,points,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
 
+# A three-ring profile replaces the vertical leading wall with two sloping
+# facets. The original mid-edge and hinge silhouette are unchanged; existing
+# upper and lower panels remain within their original planar support surfaces.
+static func _fighter_profiled_wing(root: Node3D,label: String,s: float,plan: Array,tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    for layer in range(3):
+        for k in range(4):
+            var p: Vector2=plan[k]
+            if layer!=1 and k<2:
+                var inset: float=(0.10 if k==0 else 0.22) if layer==0 else (0.045 if k==0 else 0.12)
+                p=p.lerp(plan[3-k],inset)
+            points.append(Vector3(s*p.x,lerpf(_fighter_wing_bottom(p.x),_fighter_wing_top(p.x),float(layer)*0.5),p.y))
+    var quads: Array=[[0,1,2,3],[8,11,10,9]]
+    for layer in range(2):
+        for k in range(4):
+            var n: int=(k+1)%4
+            quads.append([layer*4+k,layer*4+n,(layer+1)*4+n,(layer+1)*4+k])
+    # Triangulate before orienting mirrored faces so both wings retain
+    # precisely the same diagonal across each nonplanar bevel.
+    var triangles: Array=[]
+    for q in quads:
+        triangles.append([q[0],q[1],q[2]])
+        triangles.append([q[0],q[2],q[3]])
+    return _fighter_solid(root,label,points,triangles,tint)
+
 static func _fighter_control_surface(root: Node3D, side: int, tint: Color, art_level: int) -> void:
     var s: float=float(side)
     # Interpolate the leading and trailing planform edges at a shared z.
@@ -1110,8 +1138,11 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color, art_l
     var main_plan: Array=[Vector2(0.28,-0.79),Vector2(1.92,0.55),
         Vector2(outer_x,hinge_z),Vector2(inner_x,hinge_z)]
     var faces: Array=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]
-    var wing:=_fighter_solid(root,"FighterV1_Ala%s"%side,
-        _fighter_wing_points(s,main_plan),faces,tint)
+    var wing: MeshInstance3D
+    if art_level>=8:
+        wing=_fighter_profiled_wing(root,"FighterV1_Ala%s"%side,s,main_plan,tint)
+    else:
+        wing=_fighter_solid(root,"FighterV1_Ala%s"%side,_fighter_wing_points(s,main_plan),faces,tint)
     _fighter_pbr(wing,0.24,0.72)
     (wing.material_override as StandardMaterial3D).metallic_specular=0.27
     wing.set_meta("fighter_enamel_v314",true)
@@ -1810,6 +1841,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_flap_finish_revision","3.21")
     model.set_meta("fighter_exhaust_finish_revision","3.22")
     model.set_meta("fighter_canopy_finish_revision","3.23")
+    model.set_meta("fighter_wing_profile_revision","3.24")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1877,10 +1909,114 @@ static func _fighter_flame_volume(root: Node3D, sides: int) -> MeshInstance3D:
     last.reverse()
     faces.append(last)
     var mesh:=_fighter_cached_hull(root,"FighterDamageFlame",points,faces,Color("#cf5d22"))
+    if sides>=10:
+        # Preserve the sealed sculpt and its normals; add a warm-to-dark
+        # pigment gradient in a separate immutable mesh shared by both tongues.
+        if not _fighter_flame_meshes.has(sides):
+            var arrays: Array=mesh.mesh.surface_get_arrays(0)
+            var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var colors:=PackedColorArray()
+            for p in vertices:
+                var t: float=clampf(p.z+0.5,0.0,1.0)
+                var pigment: Color=Color("#fff2b0").lerp(Color("#ffad48"),smoothstep(0.0,0.48,t))
+                pigment=pigment.lerp(Color("#bc3618"),smoothstep(0.48,1.0,t))
+                colors.append(pigment)
+            arrays[Mesh.ARRAY_COLOR]=colors
+            var graded:=ArrayMesh.new()
+            graded.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+            _fighter_flame_meshes[sides]=graded
+        mesh.mesh=_fighter_flame_meshes[sides] as ArrayMesh
+        var mat:=mesh.material_override as StandardMaterial3D
+        mat.albedo_color=Color.WHITE
+        mat.vertex_color_use_as_albedo=true
     mesh.position=Vector3(0.64,1.04,0.50)
     mesh.rotation_degrees=Vector3(-90,0,-8)
     mesh.scale=Vector3(0.44,0.40,0.62)
     mesh.set_meta("fighter_fx_rest",mesh.transform)
+    return mesh
+
+# Irregular, smooth shaded closed smoke volume. One immutable indexed mesh
+# serves all detailed puffs and aircraft. Local pigment grades toward the
+# crown, reducing the hard visual transition between individual lobes.
+static func _fighter_organic_smoke_mesh() -> ArrayMesh:
+    if _fighter_smoke_sculpt!=null:
+        return _fighter_smoke_sculpt
+    const SIDES: int=10
+    var rings: Array[Vector4]=[Vector4(-0.455,0.14,0.13,-0.035),
+        Vector4(-0.34,0.34,0.31,-0.055),Vector4(-0.19,0.47,0.43,-0.025),
+        Vector4(-0.025,0.51,0.46,0.035),Vector4(0.14,0.46,0.42,0.07),
+        Vector4(0.30,0.35,0.32,0.09),Vector4(0.43,0.19,0.18,0.10)]
+    var points:=PackedVector3Array([Vector3(-0.04,0,-0.5)])
+    for i in range(rings.size()):
+        var section: Vector4=rings[i]
+        for j in range(SIDES):
+            var angle: float=TAU*float(j)/float(SIDES)
+            var ripple: float=1.0+0.10*sin(3.0*angle+0.73*float(i))+0.055*cos(5.0*angle-0.61*float(i))
+            points.append(Vector3(section.w+cos(angle)*section.y*ripple,
+                0.045*sin(float(i)*0.8)+sin(angle)*section.z*ripple,section.x))
+    points.append(Vector3(0.10,0.045*sin(6.0*0.8),0.5))
+    var indices:=PackedInt32Array()
+    for j in range(SIDES):
+        var k: int=(j+1)%SIDES
+        indices.append_array(PackedInt32Array([0,1+j,1+k]))
+        for i in range(rings.size()-1):
+            var a: int=1+i*SIDES+j
+            var b: int=1+i*SIDES+k
+            indices.append_array(PackedInt32Array([a,b+SIDES,b,a,a+SIDES,b+SIDES]))
+        var q: int=1+(rings.size()-1)*SIDES
+        indices.append_array(PackedInt32Array([points.size()-1,q+k,q+j]))
+    var normals:=PackedVector3Array()
+    normals.resize(points.size())
+    for i in range(0,indices.size(),3):
+        var a: int=indices[i]
+        var b: int=indices[i+1]
+        var c: int=indices[i+2]
+        var outward: Vector3=-(points[b]-points[a]).cross(points[c]-points[a])
+        for k in [a,b,c]:
+            normals[k]=normals[k]+outward
+    var pigment:=PackedColorArray()
+    for i in range(points.size()):
+        normals[i]=normals[i].normalized()
+        var p: Vector3=points[i]
+        var shade: float=clampf(lerpf(0.62,1.0,p.z+0.5)+0.045*sin(8.0*p.x+11.0*p.y+7.0*p.z),0.60,1.0)
+        pigment.append(Color(shade,shade,shade,1.0))
+    var arrays: Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX]=points
+    arrays[Mesh.ARRAY_INDEX]=indices
+    arrays[Mesh.ARRAY_NORMAL]=normals
+    arrays[Mesh.ARRAY_COLOR]=pigment
+    _fighter_smoke_sculpt=ArrayMesh.new()
+    _fighter_smoke_sculpt.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return _fighter_smoke_sculpt
+
+# Closed directional bursts: the bullet reads as a compact sharp spark,
+# while the explosive hit has a broader irregular crown. Both are opaque,
+# shared immutable meshes and never generated in the animation loop.
+static func _fighter_burst_mesh(heavy: bool) -> ArrayMesh:
+    if _fighter_flash_meshes.has(heavy):
+        return _fighter_flash_meshes[heavy] as ArrayMesh
+    var spokes: int=9 if heavy else 6
+    var sides: int=spokes*2
+    var points:=PackedVector3Array([Vector3(0,0.32 if heavy else 0.26,0),
+        Vector3(0,-0.23 if heavy else -0.18,0)])
+    for j in range(sides):
+        var angle: float=TAU*float(j)/float(sides)
+        var radius: float=(0.48+0.035*sin(float(j)*1.7)) if j%2==0 else (0.27 if heavy else 0.14)
+        points.append(Vector3(cos(angle)*radius,0,sin(angle)*radius))
+    var indices:=PackedInt32Array()
+    for j in range(sides):
+        var a: int=2+j
+        var b: int=2+(j+1)%sides
+        indices.append_array(PackedInt32Array([0,a,b,1,b,a]))
+    # Above ordering is mathematical inward (Godot clockwise).
+    var surface:=SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for index in indices:
+        surface.add_vertex(points[index])
+    surface.generate_normals()
+    var mesh:=surface.commit()
+    _fighter_flash_meshes[heavy]=mesh
     return mesh
 
 static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
@@ -1900,13 +2036,21 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     # V3.1 D3 was entirely occluded in the actual render. Keep smoke above
     # the wing-root damage rather than inside the twin fins.
     # Rounded, overlapping puffs originate at the scorched wing root.
-    # One compact 76-triangle mesh is reused; no per-frame allocation.
+    # LOD6 retains the 76-triangle mesh; detailed LODs share the sculpt.
     var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.71,1.08,0.74),
         Vector3(0.57,0.52,0.60),[
         [-0.50,0.12,0.0,0.13],[-0.30,0.39,0.02,0.38],
         [0.0,0.50,-0.02,0.46],[0.30,0.38,0.04,0.38],
         [0.50,0.11,0.03,0.12]],8,Color("#3b4044"))
     _fighter_pbr(smoke,0.0,0.95)
+    if art_level>=8:
+        smoke.mesh=_fighter_organic_smoke_mesh()
+        var smoke_mat:=smoke.material_override as StandardMaterial3D
+        smoke_mat.albedo_color=Color("#596066")
+        smoke_mat.vertex_color_use_as_albedo=true
+        smoke.position=Vector3(0.71,1.10,0.74)
+        smoke.scale=Vector3(0.58,0.54,0.70)
+        smoke.set_meta("fighter_organic_smoke_revision","3.25")
     smoke.set_meta("fighter_fx_rest",smoke.transform)
     smoke.visible = false
     # At LOD8/13, split the previous single smoke blob into two overlapping
@@ -1915,24 +2059,26 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         var lobe:=MeshInstance3D.new()
         lobe.name="FighterSmokeLobe"
         lobe.mesh=smoke.mesh
-        lobe.material_override=_material(Color("#50565b"),0.0)
+        lobe.material_override=_material(Color("#5d646a"),0.0)
         _fighter_pbr(lobe,0.0,0.96)
+        (lobe.material_override as StandardMaterial3D).vertex_color_use_as_albedo=true
         root.add_child(lobe)
-        lobe.position=Vector3(0.81,1.31,0.88)
+        lobe.position=Vector3(0.78,1.32,0.88)
         lobe.rotation_degrees=Vector3(-70,0,-14)
-        lobe.scale=Vector3(0.54,0.50,0.48)
+        lobe.scale=Vector3(0.64,0.58,0.62)
         lobe.set_meta("fighter_fx_rest",lobe.transform)
         lobe.visible=false
         if hero:
             var crown:=MeshInstance3D.new()
             crown.name="FighterSmokeCrown"
             crown.mesh=smoke.mesh
-            crown.material_override=_material(Color("#666c70"),0.0)
+            crown.material_override=_material(Color("#626970"),0.0)
             _fighter_pbr(crown,0.0,0.97)
+            (crown.material_override as StandardMaterial3D).vertex_color_use_as_albedo=true
             root.add_child(crown)
-            crown.position=Vector3(0.92,1.54,1.02)
-            crown.rotation_degrees=Vector3(-53,0,18)
-            crown.scale=Vector3(0.44,0.42,0.41)
+            crown.position=Vector3(0.90,1.54,1.03)
+            crown.rotation_degrees=Vector3(-60,0,18)
+            crown.scale=Vector3(0.57,0.52,0.55)
             crown.set_meta("fighter_fx_rest",crown.transform)
             crown.visible=false
     var flame:=_fighter_flame_volume(root,fx_sides)
@@ -1951,6 +2097,7 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         core.material_override=_material(Color("#ffc16b"),0.0)
         var core_mat:=core.material_override as StandardMaterial3D
         core_mat.roughness=0.88
+        core_mat.vertex_color_use_as_albedo=true
         core_mat.emission_enabled=true
         core_mat.emission=Color("#ffac44")
         core_mat.emission_energy_multiplier=0.9
@@ -1965,6 +2112,10 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     var flash_mat: StandardMaterial3D = impact.material_override as StandardMaterial3D
     flash_mat.emission_enabled = true
     flash_mat.emission = Color("#f4c56a")
+    if art_level>=8:
+        impact.mesh=_fighter_burst_mesh(false)
+        impact.set_meta("fighter_bullet_mesh",impact.mesh)
+        impact.set_meta("fighter_blast_mesh",_fighter_burst_mesh(true))
     impact.visible = false
     var attack_flash:=_sphere(root,"FighterAttackFlash",Vector3(0.0,0.72,-2.47),
         Vector3(0.15,0.15,0.22),Color("#f2d28a"))
@@ -1983,6 +2134,11 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         Vector3(0.72,0.73,0.40),Vector3(0.34,0.77,1.04)]
     var wreck := _fighter_solid(root,"FighterWreckWing",stump,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#41474c"))
+    if art_level>=8:
+        # A star-shaped footprint with alternating torn tips and notches.
+        # The cap fan center is inside every edge; explicit triangles avoid
+        # diagonal ambiguity on the uneven upper fracture surface.
+        wreck.mesh=_fighter_fracture_mesh(root,wreck.mesh)
     wreck.visible = false
     var debris := _fighter_solid(root,"FighterWreckDebris",[
         Vector3(-0.22,-0.035,-0.12),Vector3(0.22,-0.035,0.01),
@@ -1992,6 +2148,32 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],Color("#454b51"))
     debris.position=Vector3(1.02,0.69,0.56)
     debris.visible = false
+
+static func _fighter_fracture_mesh(root: Node3D, fallback: Mesh) -> Mesh:
+    var outline: Array[Vector2]=[Vector2(0.28,-0.79),Vector2(0.70,-0.38),
+        Vector2(0.84,-0.24),Vector2(0.65,-0.10),Vector2(0.91,0.04),
+        Vector2(0.68,0.18),Vector2(0.79,0.38),Vector2(0.55,0.60),Vector2(0.34,1.04)]
+    var heights: Array[float]=[0.80,0.75,0.82,0.71,0.81,0.70,0.79,0.73,0.77]
+    var points: Array=[]
+    var faces: Array=[]
+    var n: int=outline.size()
+    for p in outline:
+        points.append(Vector3(p.x,0.65,p.y))
+    for i in range(n):
+        points.append(Vector3(outline[i].x,heights[i],outline[i].y))
+    points.append(Vector3(0.40,0.65,-0.10))
+    points.append(Vector3(0.40,0.76,-0.10))
+    for i in range(n):
+        var j: int=(i+1)%n
+        faces.append([2*n,j,i])
+        faces.append([2*n+1,n+i,n+j])
+        faces.append([i,j,n+j])
+        faces.append([i,n+j,n+i])
+    var temporary:=_fighter_cached_hull(root,"FighterFractureSculpt",points,faces,Color("#41474c"))
+    var result: Mesh=temporary.mesh
+    root.remove_child(temporary)
+    temporary.free()
+    return result if result!=null else fallback
 
 static func fighter_damage_stage(model: Node3D) -> int:
     return int(model.get_meta("fighter_damage_stage",0)) if is_instance_valid(model) else 0
@@ -2005,6 +2187,21 @@ static func _fighter_visible(rig: Node3D, part: String, enabled: bool) -> void:
     var node := rig.get_node_or_null(part) as Node3D
     if node != null:
         node.visible = enabled
+
+# Preserve immutable intact-wing transforms; the detailed wreck plume
+# originates on the remaining torn wing rather than the missing outer skin.
+static func _fighter_fx_stage_rest(model: Node3D, fx: Node3D) -> Transform3D:
+    var rest: Transform3D=fx.get_meta("fighter_fx_rest",fx.transform)
+    if fighter_damage_stage(model)==4:
+        # The low-detail plume has a shorter flat base than the detailed
+        # sculpt; place both on the remaining wing, with per-layer clearance.
+        var y_offset: float=-0.05
+        if fx.name=="FighterDamageFlame":
+            y_offset=-0.025
+        elif fx.name=="FighterDamageSmoke" and int(model.get_meta("fighter_art_lod",0))<8:
+            y_offset=-0.065
+        rest.origin+=Vector3(-0.17,y_offset,-0.44)
+    return rest
 
 static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     var rig := _fighter_rig(model)
@@ -2042,7 +2239,7 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     for name_ in ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown","FighterDamageFlame","FighterFlameTongue"]:
         var fx:=rig.get_node_or_null(name_) as Node3D
         if fx!=null:
-            fx.transform=fx.get_meta("fighter_fx_rest",fx.transform)
+            fx.transform=_fighter_fx_stage_rest(model,fx)
     _fighter_visible(rig,"FighterV1_Ala1",stage<4)
     _fighter_visible(rig,"FighterFlap1",stage<4)
     _fighter_visible(rig,"FighterHinge1",stage<4)
@@ -2100,7 +2297,6 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
                 elif kind in ["aim","attack"]:
                     angle=9.0*wave*float(side)
             flap.basis=Basis(axis,deg_to_rad(angle))
-    _fighter_visible(rig,"FighterImpactFlash",false)
     _fighter_visible(rig,"FighterAttackFlash",false)
     var debris:=rig.get_node_or_null("FighterWreckDebris") as Node3D
     if debris!=null:
@@ -2108,8 +2304,25 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
         debris.rotation_degrees=Vector3.ZERO
     var impact:=rig.get_node_or_null("FighterImpactFlash") as MeshInstance3D
     if impact!=null:
-        impact.scale=Vector3.ONE*0.28
-        impact.position=Vector3(0.0,0.98,0.18)
+        # Resolve the final pose once. During sustained heavy impacts the
+        # previous implementation rebound bullet then blast meshes and
+        # colors every frame, even when the final appearance was unchanged.
+        var hit_pose: bool=fighter_damage_stage(model)<4 and kind in ["hit","hit_bullet","hit_explosive","damage","damaged"]
+        var heavy_flash: bool=hit_pose and kind=="hit_explosive"
+        impact.position=Vector3(0.24,0.85,0.95) if heavy_flash else Vector3(0.0,0.98,0.18)
+        impact.scale=Vector3.ONE*((0.36+0.24*wave) if heavy_flash else 0.28)
+        impact.visible=hit_pose and t>0.04 and t<(0.55 if heavy_flash else 0.38)
+        if impact.has_meta("fighter_bullet_mesh"):
+            var sculpted_blast: bool=heavy_flash and impact.has_meta("fighter_blast_mesh")
+            var desired_mesh: Mesh=impact.get_meta("fighter_blast_mesh" if sculpted_blast else "fighter_bullet_mesh") as Mesh
+            var desired_color: Color=Color("#f4a64e") if sculpted_blast else Color("#f4c56a")
+            if impact.mesh!=desired_mesh:
+                impact.mesh=desired_mesh
+            var flash_mat:=impact.material_override as StandardMaterial3D
+            if not flash_mat.albedo_color.is_equal_approx(desired_color):
+                flash_mat.albedo_color=desired_color
+            if not flash_mat.emission.is_equal_approx(desired_color):
+                flash_mat.emission=desired_color
     if fighter_damage_stage(model)==4:
         var fall: float = t if kind in ["destroy","sink"] else 1.0
         rig.rotation_degrees = Vector3(13.0*fall,0.0,24.0*fall)
@@ -2131,10 +2344,7 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
             var heavy: bool=kind=="hit_explosive"
             rig.rotation_degrees.z = (16.0 if heavy else 10.0)*wave
             rig.position.x = (0.07 if heavy else 0.035)*sin(TAU*t)
-            if impact!=null:
-                impact.position=Vector3(0.24,0.85,0.95) if heavy else Vector3(0.0,0.98,0.18)
-                impact.scale=Vector3.ONE*((0.36+0.24*wave) if heavy else 0.28)
-            _fighter_visible(rig,"FighterImpactFlash",t>0.04 and t<(0.55 if heavy else 0.38))
+
     return true
 
 static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
@@ -2144,28 +2354,28 @@ static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
     var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
     var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
     if smoke!=null and smoke.visible:
-        smoke.transform=smoke.get_meta("fighter_fx_rest",smoke.transform)
+        smoke.transform=_fighter_fx_stage_rest(model,smoke)
         var puff: float = 1.0+0.12*sin(seconds*3.4)
         smoke.scale*=puff
         smoke.rotation_degrees.z+=5.0*sin(seconds*1.8)
     if fire!=null and fire.visible:
-        fire.transform=fire.get_meta("fighter_fx_rest",fire.transform)
+        fire.transform=_fighter_fx_stage_rest(model,fire)
         fire.scale*=1.0+0.12*sin(seconds*9.0)
         fire.rotation_degrees.z+=7.0*sin(seconds*7.0)
     var lobe:=rig.get_node_or_null("FighterSmokeLobe") as Node3D
     if lobe!=null and lobe.visible:
-        lobe.transform=lobe.get_meta("fighter_fx_rest",lobe.transform)
+        lobe.transform=_fighter_fx_stage_rest(model,lobe)
         lobe.position+=Vector3(0.04*sin(seconds*2.4),0.035*sin(seconds*3.1),0.035*cos(seconds*2.0))
         lobe.scale*=1.0+0.10*sin(seconds*2.7+1.1)
     var crown:=rig.get_node_or_null("FighterSmokeCrown") as Node3D
     if crown!=null and crown.visible:
-        crown.transform=crown.get_meta("fighter_fx_rest",crown.transform)
+        crown.transform=_fighter_fx_stage_rest(model,crown)
         crown.position+=Vector3(0.04*sin(seconds*1.9+0.8),0.035*sin(seconds*2.5+0.4),0.04*sin(seconds*2.1))
         crown.scale*=1.0+0.10*sin(seconds*2.2+1.4)
         crown.rotation_degrees.z+=6.0*sin(seconds*1.7)
     var core:=rig.get_node_or_null("FighterFlameTongue") as Node3D
     if core!=null and core.visible:
-        core.transform=core.get_meta("fighter_fx_rest",core.transform)
+        core.transform=_fighter_fx_stage_rest(model,core)
         core.scale*=1.0+0.14*sin(seconds*11.0+0.9)
         core.rotation_degrees.z+=9.0*sin(seconds*8.0)
     return true
@@ -4050,7 +4260,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
         _patrol_equipment_sculpt(root)
-    root.set_meta("patrol_art_revision","1.20")
+    root.set_meta("patrol_art_revision","1.21")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -4142,22 +4352,25 @@ void fragment() {
     vec3 p = smoke_position;
     float h = clamp(p.y + 0.5, 0.0, 1.0);
     float facing = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-    float edge = smoothstep(0.015, 0.78, facing);
+    float edge = smoothstep(0.015, 0.62, facing);
     float eddy = sin(12.0*p.x + 9.0*p.y + 7.0*p.z + phase)
                 * cos(11.0*p.z - 6.0*p.y - phase);
     float fine = sin(23.0*p.x - 17.0*p.y + 19.0*p.z + phase);
     float turbulence = clamp(0.83 + 0.13*eddy + 0.04*fine, 0.60, 1.0);
     float envelope = smoothstep(0.0, 0.16, h)
-                   * (1.0 - 0.44*smoothstep(0.58, 1.0, h));
+                   * (1.0 - 0.30*smoothstep(0.58, 1.0, h));
     float light = 0.5 + 0.5*dot(normalize(smoke_normal), normalize(vec3(-0.4,0.8,-0.3)));
     float shade = clamp(0.32 + 0.37*soot + 0.12*light + 0.05*eddy, 0.0, 1.0);
-    ALBEDO = mix(vec3(0.085,0.090,0.100), vec3(0.37,0.39,0.42), shade);
+    // Preserve a dark source and a readable dispersed ash crown over dark sea.
+    float ash = smoothstep(0.25, 0.85, h);
+    vec3 cap = mix(vec3(0.33,0.35,0.38),vec3(0.49,0.51,0.53),ash);
+    ALBEDO = mix(vec3(0.055,0.060,0.070),cap,shade);
     ALPHA = clamp(density * edge * turbulence * envelope, 0.0, 0.88);
 }
 """
     var mat:=ShaderMaterial.new()
     mat.shader=_patrol_soft_smoke_shader
-    mat.set_shader_parameter("density",0.70 if upper else 0.92)
+    mat.set_shader_parameter("density",0.82 if upper else 0.96)
     mat.set_shader_parameter("phase",1.7 if upper else 0.3)
     return mat
 
@@ -4170,6 +4383,18 @@ static func is_patrol_soft_smoke(part: MeshInstance3D) -> bool:
     var mat: ShaderMaterial=part.material_override as ShaderMaterial
     return mat!=null and mat.shader!=null and mat.shader==_patrol_soft_smoke_shader and part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+# V1.21: advect the smoke pigment with the existing normalized FX clock.
+# Per-mesh material instances retain independent phases; the shader is shared.
+static func _patrol_smoke_phase(group: Node3D, cycle: float) -> void:
+    if group.get_child_count()!=1 or not is_finite(cycle):
+        return
+    var cloud: MeshInstance3D=group.get_child(0) as MeshInstance3D
+    if not is_patrol_soft_smoke(cloud):
+        return
+    var mat: ShaderMaterial=cloud.material_override as ShaderMaterial
+    var origin: float=1.7 if str(group.name)=="HumoSuperior" else 0.3
+    mat.set_shader_parameter("phase",origin+TAU*fposmod(cycle,1.0))
+
 static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: float, detail: int) -> void:
     var group := Node3D.new()
     group.name = label
@@ -4177,8 +4402,11 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
     parent.add_child(group)
     if detail>=13:
         var upper: bool=label=="HumoSuperior"
-        var offset:=Vector3(0.055,0.15,0.10) if upper else Vector3(-0.015,0.12,0.015)
-        var dimensions:=Vector3(0.40,0.56,0.38) if upper else Vector3(0.36,0.78,0.35)
+        # Root the inspection smoke in the actual aft combustion rather
+        # than the cabin's rear wall. Both groups retain their tactical
+        # origins; only the LOD13 child offsets and lower height change.
+        var offset:=Vector3(0.055,0.09,0.28) if upper else Vector3(-0.015,0.03,0.225)
+        var dimensions:=Vector3(0.40,0.56,0.38) if upper else Vector3(0.36,0.90,0.35)
         var cloud:=MeshInstance3D.new()
         cloud.name="HumoNube_0"
         cloud.position=offset
@@ -4224,6 +4452,9 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
     (effects.get_node("Humo") as Node3D).visible = d >= 2
     (effects.get_node("Fuego") as Node3D).visible = d >= 3
     (effects.get_node("HumoSuperior") as Node3D).visible = d >= 2
+    if int(root.get_meta("patrol_lod",0))>=13:
+        _patrol_smoke_phase(effects.get_node("Humo") as Node3D,0.0)
+        _patrol_smoke_phase(effects.get_node("HumoSuperior") as Node3D,0.0)
     (effects.get_node("FuegoSecundario") as Node3D).visible = d >= 3
     (effects.get_node("MarcaPasillo") as Node3D).visible = d >= 1
     (effects.get_node("Fragmento") as Node3D).visible = d >= 3
@@ -4243,7 +4474,7 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
     return true
 
 static func animate_patrol_damage(root: Node3D, phase: float) -> bool:
-    if root == null or not root.has_meta("patrol_art_revision"):
+    if root == null or not root.has_meta("patrol_art_revision") or not is_finite(phase):
         return false
     var stage: int = int(root.get_meta("patrol_damage",0))
     if stage < 2 or stage >= 4:
@@ -4258,6 +4489,8 @@ static func animate_patrol_damage(root: Node3D, phase: float) -> bool:
             if str(effect.name).begins_with("Humo"):
                 effect.position += Vector3(0.035*wave,0.05*wave,0.02*cos(phase*TAU))
                 effect.scale *= 1.0+0.08*wave
+                if int(root.get_meta("patrol_lod",0))>=13:
+                    _patrol_smoke_phase(effect,phase)
             else:
                 effect.scale *= Vector3(1.0,1.0+0.16*wave,1.0)
             i += 1

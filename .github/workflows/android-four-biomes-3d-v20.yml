@@ -1,10 +1,31 @@
 name: TARVOKA Android V20 four biomes playable 3D
 
 on:
+  # Direct branch pushes offer a second validation route when PR events
+  # are not scheduled. Main also gets a post-integration weather check.
+  push:
+    branches: [main, feat/weather-biomes-v21-20261202]
+    paths:
+      - "scripts/ui/BattleTerrain3D.gd"
+      - "scripts/ui/Battle3DMapView.gd"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "scripts/ui/WinterBattleBiome.gd"
+      - "scripts/ui/TerrainSurfaceFinish3D.gd"
+      - "scripts/core/Weather.gd"
+      - "tests/test_weather_3d_v21.gd"
+      - "tests/test_live_battle_four_biomes_v20.gd"
+      - "tests/test_g11_live_battle_context_v25.gd"
+      - "tests/test_g11_battle_actions_v29_capture.gd"
+      - "tests/test_civilian_city_battle_v5.gd"
+      - ".github/workflows/android-four-biomes-3d-v20.yml"
   pull_request:
     paths:
       - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/Battle3DMapView.gd"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "scripts/core/Weather.gd"
+      - "scripts/ui/TerrainSurfaceFinish3D.gd"
+      - "tests/test_weather_3d_v21.gd"
       - "scripts/ui/Battle3DOrders.gd"
       - "scripts/ui/BattleTerrainPicker3D.gd"
       - "scripts/ui/TerrainVisualMapBridge3D.gd"
@@ -21,9 +42,17 @@ permissions:
 jobs:
   playable-four-biomes:
     runs-on: ubuntu-22.04
-    timeout-minutes: 11
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Record and verify the exact tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee /tmp/v21-source-sha.txt
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            test "$(cat /tmp/v21-source-sha.txt)" = "$GITHUB_SHA"
+          fi
       - name: Download Godot 4.3 and import real Android game
         shell: bash
         run: |
@@ -60,6 +89,35 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v20-gpu.log; then exit 1; fi
           grep -q 'PASS TARVOKA_3D_FOUR_BIOMES_V20:' /tmp/v20-gpu.log
           test -s artifacts/tarvoka_biomes_v20_delta_in_battle.png
+          timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
+            /tmp/Godot_v4.3-stable_linux.x86_64 --path . \
+            --rendering-driver opengl3 --audio-driver Dummy \
+            --script res://tests/test_weather_3d_v21.gd 2>&1 | tee /tmp/v21-weather.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-weather.log; then exit 1; fi
+          grep -q 'PASS TARVOKA_WEATHER_3D_V21:' /tmp/v21-weather.log
+          test -s artifacts/tarvoka_biomes_v21_desert_snow.png
+          test -s artifacts/tarvoka_biomes_v21_urban_snow.png
+      - name: Exact-head closure checks for the three historical regressions
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/g11-v29-quick-review
+          export G11_V29_CAPTURE_DIR=/tmp/g11-v29-quick-review
+          export LIBGL_ALWAYS_SOFTWARE=1
+          for test in test_g11_live_battle_context_v25 test_g11_battle_actions_v29_capture test_civilian_city_battle_v5; do
+            timeout --signal=TERM --kill-after=5s 240s xvfb-run -a -s "-screen 0 1280x800x24" \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --path . \
+              --rendering-method gl_compatibility --audio-driver Dummy \
+              --script "res://tests/${test}.gd" 2>&1 | tee "/tmp/v21-${test}.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' "/tmp/v21-${test}.log"; then exit 1; fi
+          done
+          grep -F 'PASS G11 V25:' /tmp/v21-test_g11_live_battle_context_v25.log
+          grep -F 'PASS G11 V29 CAPTURE:' /tmp/v21-test_g11_battle_actions_v29_capture.log
+          grep -F 'PASS TARVOKA CITY V5 LIVE BATTLE' /tmp/v21-test_civilian_city_battle_v5.log
+          test "$(find /tmp/g11-v29-quick-review -name '*.png' | wc -l)" -eq 12
+          test -s artifacts/tarvoka_city_v5_live_battle.png
+          test -s artifacts/tarvoka_city_v5_live_closeup.png
       - name: Archive true 3D battle frame and test logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -69,5 +127,11 @@ jobs:
             artifacts/tarvoka_biomes_v20_*.png
             /tmp/v20-import.log
             /tmp/v20-gpu.log
+            /tmp/v21-source-sha.txt
+            /tmp/v21-weather.log
+            /tmp/v21-test_*.log
+            /tmp/g11-v29-quick-review/*.png
+            artifacts/tarvoka_city_v5_live_*.png
+            artifacts/tarvoka_biomes_v21_*.png
           if-no-files-found: warn
           retention-days: 30
