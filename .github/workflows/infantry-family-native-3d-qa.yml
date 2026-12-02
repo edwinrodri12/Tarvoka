@@ -154,7 +154,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/infantry-native.log; then exit 1; fi
           grep -Fq 'PASS INFANTRY V1 NATIVE 3D:' /tmp/infantry-native.log
           test "$(find build/qa/infantry-v1 -name '*.png' | wc -l)" -eq 17
-      - name: Verify 6 approved core designs + archived art, 8 facciones and 321 native renders including V93 clearance and occlusion controls
+      - name: Verify 6 approved core designs + archived art, 8 facciones and 324 native renders including V93 clearance controls and V94 pack
         shell: bash
         run: |
           set -euo pipefail
@@ -164,7 +164,7 @@ jobs:
             --script res://tests/test_infantry_family_v2.gd 2>&1 | tee /tmp/infantry-v2-native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/infantry-v2-native.log; then exit 1; fi
           grep -Fq 'PASS INFANTRY V2 NATIVE 3D:' /tmp/infantry-v2-native.log
-          test "$(find build/qa/infantry-v2 -name '*.png' | wc -l)" -eq 321
+          test "$(find build/qa/infantry-v2 -name '*.png' | wc -l)" -eq 324
           for phase in 15 50 85; do
             test -s "build/qa/infantry-v2/v87_medic_service_${phase}.png"
             test -s "build/qa/infantry-v2/v88_medic_attention_${phase}.png"
@@ -182,6 +182,9 @@ jobs:
             test -s "build/qa/infantry-v2/v92_medic_ear_${side}.png"
             test -s "build/qa/infantry-v2/v93_medic_clear_ear_${side}.png"
             test -s "build/qa/infantry-v2/v93_medic_legacy_occlusion_${side}.png"
+          done
+          for side in -1 0 1; do
+            test -s "build/qa/infantry-v2/v94_logistic_pack_${side}.png"
           done
           test -s build/qa/infantry-v2/family-performance.json
       - name: Verify current Guardia LOD8 in actual 3D battle, fog, shared budget and performance receipt
