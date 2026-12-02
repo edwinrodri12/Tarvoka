@@ -431,7 +431,7 @@ func _fighter_entry_evidence() -> Dictionary:
         exhaust_finish[str(side)]={"color":liner_mat.albedo_color.to_html(false),
             "triangles":int(vertices.size()/3.0),"area":xy_area,"front":bounds.position.z,"rear":bounds.end.z,
             "emission_enabled":liner_mat.emission_enabled,"energy":liner_mat.emission_energy_multiplier}
-    for label in ["FaccionFighterProa","FaccionFighterLomo","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterV35_WingAccess-1","FighterV35_WingAccess1","FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1","FighterWingSeam-1","FighterWingSeam1","FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1","FighterAftSpineSeal","FighterAftSpineLid","FighterFlapInner-1","FighterFlapInner1","FighterFlapOuter-1","FighterFlapOuter1"]:
+    for label in ["FaccionFighterProa","FaccionFighterLomo","FighterCanopySill-1","FighterCanopySill1","FighterNozzlePetals-1","FighterNozzlePetals1","FighterV35_WingAccess-1","FighterV35_WingAccess1","FighterWingAccessLid-1","FighterWingAccessLid1","FighterWingAccessLatch-1","FighterWingAccessLatch1","FighterWingSeam-1","FighterWingSeam1","FighterRadome","FighterFinLeading-1","FighterFinLeading1","FighterFinTrailing-1","FighterFinTrailing1","FighterAftSpineSeal","FighterAftSpineLid","FighterFlapInner-1","FighterFlapInner1","FighterFlapOuter-1","FighterFlapOuter1","FighterWindshield","FighterCanopyFairing"]:
         var piece:=model_root.find_child(label,true,false) as MeshInstance3D
         if piece==null or not piece.is_visible_in_tree() or not piece.mesh is ArrayMesh:
             continue

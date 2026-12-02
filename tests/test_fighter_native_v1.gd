@@ -334,6 +334,7 @@ func _run() -> void:
             check(model.get_meta("fighter_aft_spine_revision","")=="3.20","V3.20 aft service spine selected")
             check(model.get_meta("fighter_flap_finish_revision","")=="3.21","V3.21 segmented moving control surfaces selected")
             check(model.get_meta("fighter_exhaust_finish_revision","")=="3.22","V3.22 recessed throttle lining selected")
+            check(model.get_meta("fighter_canopy_finish_revision","")=="3.23","V3.23 two-tone fitted canopy finish selected")
             for spec in [["FighterAftSpineSeal",0.12,0.90,1.027,0.985],["FighterAftSpineLid",0.22,0.78,1.065,1.019]]:
                 var aft:=rig.get_node_or_null(str(spec[0])) as MeshInstance3D
                 check((aft!=null)==(lod>=8),"aft service spine follows detailed LOD")
@@ -385,6 +386,60 @@ func _run() -> void:
             check(hull!=null and glazing!=null and band!=null and band.mesh is ArrayMesh,
                 "sealed conformal canopy frame")
             check((rig.get_node_or_null("FighterCanopyFrameRear")!=null)==(lod==13),"extra hero canopy frame only")
+            for label in ["FighterWindshield","FighterCanopyFairing"]:
+                var optical:=rig.get_node_or_null(label) as MeshInstance3D
+                check((optical!=null)==(lod>=8),"canopy finish follows detailed LOD")
+                if optical!=null:
+                    var optical_sides: int=16 if lod==13 else 10
+                    var is_fairing: bool=label=="FighterCanopyFairing"
+                    var actual: PackedVector3Array=optical.mesh.get_faces()
+                    var expected_triangles: int=6*optical_sides-4 if is_fairing else 4*optical_sides+4
+                    check(optical.mesh is ArrayMesh and actual.size()==expected_triangles*3,
+                        "closed fitted canopy volume")
+                    var optical_mat:=optical.material_override as StandardMaterial3D
+                    check(optical_mat!=null and optical_mat.albedo_color.is_equal_approx(Color("#78858e" if is_fairing else "#42677b")) and
+                        is_equal_approx(optical_mat.roughness,0.71 if is_fairing else 0.36) and not optical_mat.emission_enabled,
+                        "separate optical or satin fairing material")
+                    var expected: Array[Vector3]=[]
+                    if is_fairing:
+                        # Test both the authored closed volume and its actual
+                        # clearance above the polygonal fuselage crown.
+                        for section in [Vector4(-0.216,0.20,0.953,0.101),Vector4(-0.075,0.22,0.948,0.110),Vector4(0.12,0.145,0.920,0.075)]:
+                            var crown: float=-INF
+                            var floor_y: float=INF
+                            for j in range(optical_sides):
+                                var theta: float=TAU*float(j)/float(optical_sides)
+                                expected.append(Vector3(cos(theta)*section.y,section.z+sin(theta)*section.w,section.x))
+                            for vertex in actual:
+                                if absf(vertex.z-section.x)<0.001:
+                                    crown=maxf(crown,vertex.y)
+                                    floor_y=minf(floor_y,vertex.y)
+                            var hull_t: float=(section.x+0.68)/0.83
+                            var hull_crown: float=lerpf(0.75,0.71,hull_t)+lerpf(0.29,0.27,hull_t)
+                            check(crown>hull_crown+0.006 and floor_y<hull_crown-0.08,
+                                "fairing crown exposed and base embedded at every station")
+                    else:
+                        var front:=Vector4(-1.34,0.075,0.93,0.035)
+                        var rear:=Vector4(-1.03,0.21,0.98,0.15)
+                        for scale_ in [1.025,0.985]:
+                            for t in [0.04,0.82]:
+                                for j in range(int(optical_sides/2.0)+1):
+                                    var theta: float=TAU*float(j)/float(optical_sides)
+                                    expected.append(Vector3(cos(theta)*lerpf(front.y,rear.y,t)*float(scale_),
+                                        lerpf(front.z,rear.z,t)+sin(theta)*lerpf(front.w,rear.w,t)*float(scale_),lerpf(front.x,rear.x,t)))
+                    var max_fit: float=0.0
+                    for vertex in actual:
+                        var nearest: float=INF
+                        for point in expected:
+                            nearest=minf(nearest,vertex.distance_to(point))
+                        max_fit=maxf(max_fit,nearest)
+                    for point in expected:
+                        var nearest: float=INF
+                        for vertex in actual:
+                            nearest=minf(nearest,point.distance_to(vertex))
+                        max_fit=maxf(max_fit,nearest)
+                    print("A07 canopy fit lod%d %s max position error: %.8f"%[lod,label,max_fit])
+                    check(max_fit<0.001,"canopy vertices match authored geometry")
             var belly:=rig.get_node_or_null("FighterBellyAccess") as MeshInstance3D
             check(belly!=null and belly.mesh is ArrayMesh,"sealed underside detail")
             if belly!=null and belly.material_override is StandardMaterial3D:
@@ -909,6 +964,17 @@ func _run() -> void:
                     camera.position=Vector3(2.7,2.2,-3.75)
                     camera.look_at(Vector3(0,1.02,-0.75),Vector3.UP)
                     var textured: Image=await _render(vp,"a07-view-optical-coating")
+                    for label in ["FighterWindshield","FighterCanopyFairing"]:
+                        var pane:=rig.get_node_or_null(label) as MeshInstance3D
+                        if pane==null:
+                            check(false,"missing optical comparison mesh "+label)
+                            continue
+                        pane.hide()
+                        var bare_pane: Image=await _render(vp,"a07-optical-no-"+label)
+                        pane.show()
+                        var pane_pixels: int=_changed_pixels(textured,bare_pane)
+                        print("A07 canopy visual delta %s: %d"%[label,pane_pixels])
+                        check(pane_pixels>20,"actual fitted canopy finish visible "+label)
                     var hull_finish:=hull.material_override as StandardMaterial3D
                     var saved_texture: Texture2D=hull_finish.albedo_texture
                     hull_finish.albedo_texture=null
@@ -1120,7 +1186,8 @@ func _run() -> void:
                             "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
                             "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
                             "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
-                            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
+                            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1",
+                            "FighterWindshield","FighterCanopyFairing","FighterCanopyFrameFront","FighterCanopyFrameRear"]:
                         var panel:=rig.get_node_or_null(label) as MeshInstance3D
                         if panel!=null:
                             var panel_base: Color=panel.get_meta("fighter_base_albedo",Color.BLACK)
@@ -1182,7 +1249,8 @@ func _run() -> void:
                             "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
                             "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
                             "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
-                            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
+                            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1",
+                            "FighterWindshield","FighterCanopyFairing","FighterCanopyFrameFront","FighterCanopyFrameRear"]:
                     var panel:=rig.get_node_or_null(label) as MeshInstance3D
                     if panel!=null:
                         check((panel.material_override as StandardMaterial3D).albedo_color.is_equal_approx(panel.get_meta("fighter_base_albedo",Color.BLACK)),
@@ -1218,7 +1286,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==79,"24 faction renders, 18 inspection views, 27 surface controls, 7 damage views and 3 actions")
+        check(captures==81,"24 faction renders, 18 inspection views, 29 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:
