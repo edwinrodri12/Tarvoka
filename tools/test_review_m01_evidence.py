@@ -35,7 +35,7 @@ class NativeEvidenceTest(unittest.TestCase):
         files = {n: png for n in audit.VIEWS[revision]}
         files['evidence.json'] = json.dumps({n: hashlib.sha256(v).hexdigest() for n, v in files.items()}).encode()
         for name, lods in zip(audit.WORKLOAD, ((8, 13), (6,))):
-            files[name] = json.dumps([{'faction': f, 'lod': lod, 'damage': d, 'allocated_meshes': lod * 10, 'visible_meshes': lod * 5, 'visible_triangles': lod * 100 + d + (audit.LOD13_TRIANGLE_OFFSETS.get(revision, 0) if lod == 13 else 0)} for f in range(-1, 8) for lod in lods for d in range(5)]).encode()
+            files[name] = json.dumps([{'faction': f, 'lod': lod, 'damage': d, 'allocated_meshes': lod * 10 + audit.inspection_mesh_offset(revision, lod, d)[0], 'visible_meshes': lod * 5 + audit.inspection_mesh_offset(revision, lod, d)[1], 'visible_triangles': lod * 100 + d + (audit.LOD13_TRIANGLE_OFFSETS.get(revision, 0) if lod == 13 else 0)} for f in range(-1, 8) for lod in lods for d in range(5)]).encode()
         if mutate:
             mutate(files)
         with zipfile.ZipFile(target, 'w') as z:
@@ -99,10 +99,12 @@ class NativeEvidenceTest(unittest.TestCase):
     def browser_zip(self, revision='1.10', mutate=None, identical=False):
         target = Path(self.tmp.name) / 'browser.zip'
         with zipfile.ZipFile(target, 'w') as z:
-            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17') else (0,)):
+            for stage in ((0, 3) if revision in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19') else (0,)):
                 rows = []
                 for width, height in ((1280, 720), (844, 390)):
-                    info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=6 if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
+                    info = dict(role='patrol', revision=revision, lod=13, stage=stage, factions=9, damage_states=5, controls_visible=True, controls_in_quick_panel=True, water_visible=True, generic_animation_hidden=True, generic_faction_hidden=True, visible_smoke=(2 if revision in ('1.18', '1.19') else 6) if stage else 0, visible_fire=6 if stage else 0, unexpected_alpha=0)
+                    if revision == '1.19':
+                        info['compact_panel'] = dict(state_row=True, same_height=True, quick_actions=2, min_visible_ratio=1.0, min_touch_height=44)
                     rows.append(dict(width=width, height=height, info=info, errors=[]))
                     png = make_png(width, height, 0 if identical else stage)
                     z.writestr(f'patrol-{width}' + ('-D3' if stage else '') + '.png', png)
@@ -316,6 +318,58 @@ class NativeEvidenceTest(unittest.TestCase):
         self.assertEqual(result['matched_views'], 56)
         self.assertEqual(result['added_views'], [])
         self.assertEqual(audit.browser(self.browser_zip('1.17'), '1.17')['screenshots'], 4)
+
+    def test_v118_continuous_plume_budget(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.17', '1.18'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['equal_resource_states'], 90)
+        self.assertEqual(result['validated_resource_states'], 135)
+        self.assertEqual(result['inspection_triangle_delta'], 0)
+        self.assertEqual(result['added_views'], [])
+        self.assertEqual(audit.browser(self.browser_zip('1.18'), '1.18')['screenshots'], 4)
+        def stale_smoke(stage, rows):
+            if stage == 3:
+                rows[0]['info']['visible_smoke'] = 6
+        with self.assertRaisesRegex(ValueError, 'damage effects'):
+            audit.browser(self.browser_zip('1.18', stale_smoke), '1.18')
+        def wrong_mesh(files):
+            rows = json.loads(files['workload.json'])
+            next(r for r in rows if r['lod'] == 13 and r['damage'] == 2)['visible_meshes'] += 1
+            files['workload.json'] = json.dumps(rows).encode()
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            audit.compare(old, audit.archive(self.make('1.18', wrong_mesh), '1.18'))
+
+    def test_v119_billowing_smoke_budget(self):
+        old, new = (audit.archive(self.make(v), v) for v in ('1.18', '1.19'))
+        result = audit.compare(old, new)
+        self.assertEqual(result['equal_resource_states'], 135)
+        self.assertEqual(result['inspection_triangle_delta'], 0)
+        self.assertEqual(audit.browser(self.browser_zip('1.19'), '1.19')['compact_panels_verified'], 4)
+
+    def test_compact_panel_required_and_invalid(self):
+        self.assertEqual(audit.browser(self.browser_zip('1.18'), '1.18')['compact_panels_verified'], 0)
+        for key, value, message in (
+            ('state_row', False, 'state row'),
+            ('same_height', 1, 'state row'),
+            ('quick_actions', 1, 'quick actions'),
+            ('min_visible_ratio', 0.5, 'clipped'),
+            ('min_visible_ratio', 1.1, 'clipped'),
+            ('min_visible_ratio', float('nan'), 'nonfinite'),
+            ('min_touch_height', 43, 'undersized'),
+            ('min_touch_height', True, 'nonfinite'),
+            ('min_touch_height', float('inf'), 'nonfinite'),
+        ):
+            def broken(stage, rows):
+                if stage == 3:
+                    rows[1]['info']['compact_panel'][key] = value
+            with self.subTest(key=key, value=value):
+                with self.assertRaisesRegex(ValueError, message):
+                    audit.browser(self.browser_zip('1.19', broken), '1.19')
+        def missing(stage, rows):
+            if stage == 3:
+                rows[1]['info'].pop('compact_panel')
+        with self.assertRaisesRegex(ValueError, 'compact panel record'):
+            audit.browser(self.browser_zip('1.19', missing), '1.19')
 
     def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'

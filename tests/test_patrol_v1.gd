@@ -377,7 +377,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.17","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.19","Correct revision")
             check_patrol_lenses(model,lod)
             check_patrol_equipment(model,lod)
             check_patrol_hard_surface(model,lod)
@@ -535,7 +535,7 @@ func _run() -> void:
             var cloud_bounds: Array[AABB] = []
             for group_name in ["Humo","HumoSuperior"]:
                 var group: Node3D = fx.get_node(group_name) as Node3D
-                check(group.get_child_count()==(3 if lod>=13 else 2),"Smoke mesh inventory")
+                check(group.get_child_count()==(1 if lod>=13 else 2),"Smoke mesh inventory")
                 var merged := AABB()
                 var previous := AABB()
                 for j in range(group.get_child_count()):
@@ -544,13 +544,16 @@ func _run() -> void:
                     var cloud_mat: StandardMaterial3D=cloud.material_override as StandardMaterial3D
                     check(cloud.get_meta("patrol_smoke_finish_v19",false) and is_equal_approx(cloud_mat.roughness,1.0),"Matte smoke V1.9")
                     if lod>=13:
-                        check(cloud.mesh is ArrayMesh and cloud.get_meta("patrol_cloud_v114",false) and cloud.mesh.get_faces().size()==int(cloud.get_meta("patrol_cloud_source_faces",0)),"Organic smoke preserves topology")
+                        check(cloud.mesh is ArrayMesh and cloud.get_meta("patrol_plume_v119",false) and cloud.mesh.get_faces().size()==504*3 and closed(cloud.mesh),"Continuous indexed plume is closed with exact face budget")
+                        check(bounds_cloud.size.x>=0.35 and bounds_cloud.size.z>=0.40,"Billowing lateral smoke envelope")
+                        if group_name=="HumoSuperior":
+                            check(bounds_cloud.size.y<bounds_cloud.size.x*1.5,"Expanded upper crown, not a narrow spindle")
+                        else:
+                            check(bounds_cloud.size.y>bounds_cloud.size.x*1.6,"Lower plume retains upward rise")
                         check_deformed_normals(cloud.mesh,"smoke")
                         check(cloud.get_meta("patrol_cloud_pigment_v115",false) and cloud_mat.vertex_color_use_as_albedo and cloud_mat.specular_mode==BaseMaterial3D.SPECULAR_DISABLED,"Matte stratified ash pigment")
                         check_opaque_pigment(cloud.mesh,"smoke")
-                        check(cloud.get_meta("patrol_plume_v117",false) and cloud_mat.albedo_color==Color("#62686F"),"Continuous mottled plume pigment")
-                        if j>0:
-                            check(cloud.position.z>(group.get_child(j-1) as Node3D).position.z,"Plume leans aft through each billow")
+                        check(cloud_mat.albedo_color==Color("#62686F"),"Continuous mottled plume pigment")
                         var cloud_arrays: Array=cloud.mesh.surface_get_arrays(0)
                         # Report missing arrays cleanly instead of throwing a
                         # secondary conversion error that strands SceneTree QA.
@@ -559,6 +562,18 @@ func _run() -> void:
                             continue
                         var cloud_vertices: PackedVector3Array=cloud_arrays[Mesh.ARRAY_VERTEX]
                         var cloud_colors: PackedColorArray=cloud_arrays[Mesh.ARRAY_COLOR]
+                        check(cloud_vertices.size()==254,"One indexed plume with explicit welded poles")
+                        if cloud_vertices.size()==254:
+                            var source_ring:=AABB(cloud_vertices[29],Vector3.ZERO)
+                            var crown_ring:=AABB(cloud_vertices[141],Vector3.ZERO)
+                            for k in range(1,14):
+                                source_ring=source_ring.expand(cloud_vertices[29+k])
+                                crown_ring=crown_ring.expand(cloud_vertices[141+k])
+                            check(crown_ring.size.x>source_ring.size.x*1.8 and crown_ring.size.z>source_ring.size.z*2.0,"Crown expands irregularly above the narrow source")
+                        var plume_faces: PackedVector3Array=cloud.mesh.get_faces()
+                        for face in range(0,plume_faces.size(),3):
+                            var face_normal: Vector3=(plume_faces[face+1]-plume_faces[face]).cross(plume_faces[face+2]-plume_faces[face])
+                            check(face_normal.length_squared()>0.000000001,"Nondegenerate plume triangle")
                         if cloud_vertices.size()!=cloud_colors.size():
                             check(false,"Plume vertex/pigment size mismatch")
                             continue
@@ -573,9 +588,6 @@ func _run() -> void:
                         merged=bounds_cloud
                     else:
                         check(previous.intersects(bounds_cloud),"Connected smoke lobes")
-                        if lod>=13:
-                            var overlap: AABB=previous.intersection(bounds_cloud)
-                            check(overlap.size.x>0.10 and overlap.size.y>0.10 and overlap.size.z>0.10,"Strongly overlapping plume lobes")
                         merged=merged.merge(bounds_cloud)
                     previous=bounds_cloud
                 cloud_bounds.append(merged)
@@ -1035,5 +1047,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.17: 27 variants, 56 PNGs")
+        print("PASS M01 PATROL V1.19: 27 variants, 56 PNGs")
         quit(0)

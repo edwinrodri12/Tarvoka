@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.22"
+const FIGHTER_CANDIDATE_REVISION: String="3.23"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1298,7 +1298,7 @@ static func _fighter_apply_microfinish(root: Node3D) -> void:
         var label: String=str(part.name)
         if not (label=="FighterV1_Fuselaje" or label=="FighterBellyAccess" or
                 label.begins_with("FighterV3_Nacela") or label.begins_with("FighterNacelle") or label.begins_with("FighterShoulder") or label.begins_with("FighterV1_Deriva") or
-                label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or label.begins_with("FighterNozzlePetals") or label.begins_with("FighterCanopySill") or
+                label.begins_with("FighterV1_Ala") or label.begins_with("FighterV1_Tobera") or label.begins_with("FighterNozzlePetals") or label.begins_with("FighterCanopySill") or label=="FighterCanopyFairing" or
                 label.begins_with("FighterV1_PanelServicio") or label.begins_with("FighterV35_Wing") or
                 label.begins_with("FighterV35_LowerAccess") or label.begins_with("FighterWingAccess") or label.begins_with("FighterWingSeam") or label.begins_with("FighterFinLeading") or label.begins_with("FighterFinTrailing") or label.begins_with("FighterAftSpine") or label.begins_with("FighterFlapInner") or label.begins_with("FighterFlapOuter") or label=="FighterV3_FlapSkin" or
                 label.begins_with("FighterHinge") or bool(part.get_meta("fighter_enamel_v314",false))):
@@ -1638,6 +1638,20 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     var band:=_fighter_canopy_band(root,"FighterCanopyFrameFront",
         front_a.lerp(front_b,0.86),front_b,sides,edge)
     _fighter_pbr(band,0.58,0.45)
+    if art_level>=8:
+        # Distinct optical windshield and solid aft transition fairing.
+        # The latter must emerge from the fuselage, not follow buried glass.
+        # Its lower section is embedded, and the tapered end blends into the spine.
+        var screen:=_fighter_curved_skin(root,"FighterWindshield",
+            [front_a.lerp(front_b,0.04),front_a.lerp(front_b,0.82)],
+            sides,0,int(sides/2.0),1.025,0.985,Color("#42677b"))
+        _fighter_pbr(screen,0.12,0.36)
+        (screen.material_override as StandardMaterial3D).metallic_specular=0.48
+        var fairing:=_fighter_loft(root,"FighterCanopyFairing",[
+            [-0.216,0.20,0.953,0.101],[-0.075,0.22,0.948,0.110],
+            [0.12,0.145,0.920,0.075]],sides,Color("#78858e"))
+        _fighter_pbr(fairing,0.31,0.71)
+        (fairing.material_override as StandardMaterial3D).metallic_specular=0.29
     if hero:
         var rear_a:=Vector4(-0.62,0.23,1.00,0.19)
         var rear_b:=Vector4(-0.22,0.18,0.94,0.10)
@@ -1795,6 +1809,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_aft_spine_revision","3.20")
     model.set_meta("fighter_flap_finish_revision","3.21")
     model.set_meta("fighter_exhaust_finish_revision","3.22")
+    model.set_meta("fighter_canopy_finish_revision","3.23")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)
@@ -1812,7 +1827,8 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
             "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
             "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
             "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
-            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
+            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1",
+            "FighterWindshield","FighterCanopyFairing","FighterCanopyFrameFront","FighterCanopyFrameRear"]:
         var part:=root.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.material_override is StandardMaterial3D:
             part.set_meta("fighter_base_albedo",(part.material_override as StandardMaterial3D).albedo_color)
@@ -2009,7 +2025,8 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
             "FighterFlap-1/FighterFlapInner-1","FighterFlap1/FighterFlapInner1",
             "FighterFlap-1/FighterFlapOuter-1","FighterFlap1/FighterFlapOuter1",
             "FighterFlap-1/FighterV3_FlapSkin","FighterFlap1/FighterV3_FlapSkin",
-            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1"]:
+            "FighterHinge-1","FighterHinge1","FighterExhaustLiner-1","FighterExhaustLiner1",
+            "FighterWindshield","FighterCanopyFairing","FighterCanopyFrameFront","FighterCanopyFrameRear"]:
         var part:=rig.get_node_or_null(part_name) as MeshInstance3D
         if part!=null and part.has_meta("fighter_base_albedo") and part.material_override is StandardMaterial3D:
             var base_color: Color=part.get_meta("fighter_base_albedo")
@@ -3788,37 +3805,74 @@ static func _patrol_equipment_sculpt(root: Node3D) -> void:
             blade.rotation_degrees.z=float(side)*12.0
             blade.set_meta("patrol_blade_v114",true)
 
-# A bounded radial deformation produces organic lobes instead of stacked
-# perfect spheres. It is an invertible map with corrected smooth normals.
-static func _patrol_cloud_sculpt(source: SphereMesh, phase: float,origin: Vector3,extent: Vector3) -> ArrayMesh:
-    var arrays: Array=source.surface_get_arrays(0)
-    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
-    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-    var a:=Vector3(5.0,4.0,3.0)
-    var b:=Vector3(3.0,-6.0,4.0)
+# V1.19: irregular expanding smoke with a broader crown and narrow source.
+# Explicit indexed poles and 18 rings: 254 vertices, 504 nondegenerate
+# triangles, one surface per plume. Preserve the total inspection budget.
+static func _patrol_plume_mesh(upper: bool, origin: Vector3, extent: Vector3) -> ArrayMesh:
+    const SIDES: int=14
+    const RINGS: int=18
+    var source:=PackedVector3Array([Vector3(0,-0.5,0)])
+    for k in range(1,RINGS+1):
+        var latitude: float=PI*float(k)/float(RINGS+1)
+        for j in range(SIDES):
+            var angle: float=TAU*float(j)/float(SIDES)
+            source.append(Vector3(0.5*sin(latitude)*cos(angle),-0.5*cos(latitude),0.5*sin(latitude)*sin(angle)))
+    source.append(Vector3(0,0.5,0))
+    var indices:=PackedInt32Array()
+    for j in range(SIDES):
+        indices.append_array(PackedInt32Array([0,1+(j+1)%SIDES,1+j]))
+    for k in range(RINGS-1):
+        for j in range(SIDES):
+            var a: int=1+k*SIDES+j
+            var b: int=1+k*SIDES+(j+1)%SIDES
+            var c: int=a+SIDES
+            var d: int=b+SIDES
+            indices.append_array(PackedInt32Array([a,b,c,b,d,c]))
+    for j in range(SIDES):
+        indices.append_array(PackedInt32Array([1+(RINGS-1)*SIDES+j,1+(RINGS-1)*SIDES+(j+1)%SIDES,source.size()-1]))
+    var vertices:=PackedVector3Array()
+    var normals:=PackedVector3Array()
     var colors:=PackedColorArray()
-    colors.resize(vertices.size())
-    for i in range(vertices.size()):
-        var p: Vector3=vertices[i]
-        var n: Vector3=normals[i]
-        var u: float=a.dot(p)+phase
-        var v: float=b.dot(p)-phase*0.7
-        # Positive radial Jacobian throughout the source sphere; preserve
-        # closed topology with a slightly stronger billowing silhouette.
-        var f: float=1.0+0.12*sin(u)+0.07*cos(v)
-        var gradient: Vector3=a*(0.12*cos(u))-b*(0.07*sin(v))
-        vertices[i]=p*f
-        normals[i]=(n/f-gradient*(p.dot(n)/(f*(f+gradient.dot(p))))).normalized()
-        # Continuous height pigment across ALL six lobes, rather than
-        # restarting the darkest color at every intersection.
-        var sample: Vector3=origin+vertices[i]*extent
+    var phase: float=1.7 if upper else 0.3
+    var axis_a:=Vector3(5,4,3)
+    var axis_b:=Vector3(3,-6,4)
+    var axis_c:=Vector3(7,2,-6)
+    for p in source:
+        var u: float=axis_a.dot(p)+phase
+        var v: float=axis_b.dot(p)-phase*0.7
+        var w: float=axis_c.dot(p)+phase*0.8
+        var f: float=1.0+0.09*sin(u)+0.05*cos(v)+0.025*sin(w)
+        var gradient: Vector3=0.09*cos(u)*axis_a-0.05*sin(v)*axis_b+0.025*cos(w)*axis_c
+        var q: Vector3=p*f
+        var n: Vector3=p.normalized()
+        var n1: Vector3=n/f-gradient*(p.dot(n)/(f*(f+gradient.dot(p))))
+        var t: float=q.y+0.5
+        var ax: float=TAU*1.4
+        var az: float=TAU*1.35
+        var sx: float=0.72+0.62*t+0.18*sin(ax*t+phase)
+        var sz: float=0.74+0.59*t+0.16*cos(az*t+phase)
+        var dx: float=0.12*(sin(TAU*t+phase)-sin(phase))+0.25*t*t
+        var dz: float=0.50*t*t+0.12*sin(TAU*t)
+        var sxp: float=0.62+0.18*ax*cos(ax*t+phase)
+        var szp: float=0.59-0.16*az*sin(az*t+phase)
+        var dxp: float=0.12*TAU*cos(TAU*t+phase)+0.50*t
+        var dzp: float=t+0.12*TAU*cos(TAU*t)
+        var point:=Vector3(q.x*sx+dx,q.y,q.z*sz+dz)
+        var nx: float=n1.x/sx
+        var nz: float=n1.z/sz
+        var ny: float=n1.y-nx*(q.x*sxp+dxp)-nz*(q.z*szp+dzp)
+        vertices.append(point)
+        normals.append(Vector3(nx,ny,nz).normalized())
+        var sample: Vector3=origin+point*extent
         var mottling: float=0.035*sin(14.0*sample.x+9.0*sample.y+7.0*sample.z)*cos(11.0*sample.z-5.0*sample.y)
         var shade: float=clampf(lerpf(0.53,1.0,clampf((sample.y-0.82)/0.85,0.0,1.0))+mottling,0.48,1.0)
-        colors[i]=Color(shade,shade,shade,1.0)
+        colors.append(Color(shade,shade,shade,1.0))
+    var arrays: Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX]=vertices
     arrays[Mesh.ARRAY_NORMAL]=normals
     arrays[Mesh.ARRAY_COLOR]=colors
-    arrays[Mesh.ARRAY_TANGENT]=null
+    arrays[Mesh.ARRAY_INDEX]=indices
     var result:=ArrayMesh.new()
     result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     return result
@@ -3996,7 +4050,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
         _patrol_equipment_sculpt(root)
-    root.set_meta("patrol_art_revision","1.17")
+    root.set_meta("patrol_art_revision","1.19")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -4071,37 +4125,25 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
     group.name = label
     group.position = pos
     parent.add_child(group)
-    for i in range(3 if detail >= 13 else 2):
-        var f: float = float(i)
-        var cloud: MeshInstance3D = _sphere(group,"HumoNube_%d" % i,Vector3(f*0.035-0.035,f*0.033,f*0.018),Vector3(extent*(1.05+0.08*f),extent*1.32,extent*(0.96+0.04*f)),Color("#505961").lerp(Color("#727C83"),f/3.0))
-        if detail>=13:
-            var source: SphereMesh=cloud.mesh as SphereMesh
-            cloud.set_meta("patrol_cloud_source_faces",source.get_faces().size())
-            # V1.17: elongated lower spine and overlapping aft billows.
-            # Smaller final cap avoids a dominant spherical smoke crown.
-            var upper: bool=label=="HumoSuperior"
-            # Godot 4.3 produces an untyped Array for a ternary array
-            # literal. Construct each branch explicitly as PackedVector3Array.
-            var offsets: PackedVector3Array
-            if upper:
-                offsets=PackedVector3Array([Vector3(-0.15,-0.35,0.12),Vector3(0.13,-0.08,0.40),Vector3(0.32,0.18,0.60)])
-            else:
-                offsets=PackedVector3Array([Vector3(-0.08,-0.40,-0.08),Vector3(-0.12,-0.05,0.14),Vector3(0.10,0.23,0.34)])
-            var proportions: PackedVector3Array
-            if upper:
-                proportions=PackedVector3Array([Vector3(1.24,1.42,1.20),Vector3(1.15,1.36,1.28),Vector3(0.93,1.12,1.13)])
-            else:
-                proportions=PackedVector3Array([Vector3(0.78,1.65,0.86),Vector3(1.04,1.48,1.10),Vector3(1.12,1.40,1.18)])
-            cloud.position=offsets[i]*extent
-            cloud.scale=proportions[i]*extent
-            cloud.mesh=_patrol_cloud_sculpt(source,f*1.9+(0.7 if upper else 0.0),pos+cloud.position,cloud.scale)
-            var ash: StandardMaterial3D=cloud.material_override as StandardMaterial3D
-            ash.albedo_color=Color("#62686F")
-            cloud.set_meta("patrol_plume_v116",true)
-            cloud.set_meta("patrol_plume_v117",true)
-            cloud.set_meta("patrol_cloud_v114",true)
-            cloud.set_meta("patrol_cloud_pigment_v115",true)
+    if detail>=13:
+        var upper: bool=label=="HumoSuperior"
+        var offset:=Vector3(0.055,0.15,0.10) if upper else Vector3(-0.015,0.12,0.015)
+        var dimensions:=Vector3(0.40,0.56,0.38) if upper else Vector3(0.36,0.78,0.35)
+        var cloud:=MeshInstance3D.new()
+        cloud.name="HumoNube_0"
+        cloud.position=offset
+        cloud.scale=dimensions
+        cloud.mesh=_patrol_plume_mesh(upper,pos+offset,dimensions)
+        cloud.material_override=_material(Color("#62686F"))
+        cloud.set_meta("patrol_plume_v119",true)
+        cloud.set_meta("patrol_cloud_pigment_v115",true)
         cloud.set_meta("patrol_smoke_finish_v19",true)
+        group.add_child(cloud)
+    else:
+        for i in range(2):
+            var f: float=float(i)
+            var cloud: MeshInstance3D=_sphere(group,"HumoNube_%d" % i,Vector3(f*0.035-0.035,f*0.033,f*0.018),Vector3(extent*(1.05+0.08*f),extent*1.32,extent*(0.96+0.04*f)),Color("#505961").lerp(Color("#727C83"),f/3.0))
+            cloud.set_meta("patrol_smoke_finish_v19",true)
     group.hide()
 
 static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> bool:

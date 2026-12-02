@@ -98,7 +98,12 @@ func _run() -> void:
             float(liner.get("rear",0.0))<1.926 and not bool(liner.get("emission_enabled",true)),
             "actual metallic annulus and neutral throttle state")
     var bodywork: Dictionary=evidence.get("bodywork",{})
-    check(bodywork.size()==25,"actual fitted bodywork including segmented moving flaps")
+    check(bodywork.size()==27,"actual fitted bodywork including two-tone canopy")
+    for spec in [["FighterWindshield",0.060,"42677b",0.36,68],["FighterCanopyFairing",0.12,"78858e",0.71,92]]:
+        var pane: Dictionary=bodywork.get(str(spec[0]),{})
+        check(int(pane.get("triangles",0))==int(spec[4]) and float(pane.get("area",0.0))>float(spec[1]) and
+            pane.get("color","")==str(spec[2]) and is_equal_approx(float(pane.get("roughness",0.0)),float(spec[3])),
+            "actual separate fitted canopy surface finish")
     for side in [-1,1]:
         for spec in [["FighterFlapInner",0.09,"75828a"],["FighterFlapOuter",0.045,"68777f"]]:
             var flap_detail: Dictionary=bodywork.get("%s%s"%[spec[0],side],{})
