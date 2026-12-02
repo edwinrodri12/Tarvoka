@@ -433,7 +433,7 @@ class NativeEvidenceTest(unittest.TestCase):
         width,height=900,650
         for channels in (3,4):
             rows=[bytes(255 if channels==4 and i%channels==3 else (i+17*y)%251
-                        for i in range(width*channels)) for y in range(3)]
+                        for i in range(width*channels)) for y in range(7)]
             for kind in range(5):
                 with self.subTest(channels=channels,filter=kind):
                     previous=bytes(width*channels)
@@ -447,12 +447,13 @@ class NativeEvidenceTest(unittest.TestCase):
                             predictor=(0,left,up,(left+up)//2,paeth(left,up,corner))[kind]
                             raw.append((value-predictor)&255)
                         previous=row
-                    # Remaining rows use filter 0; keep row 0 and row 3 distinct.
-                    raw.extend((b'\x00'+rows[2])*(height-3))
+                    # Sample filtered rows 0, 3 and 6, including dependency on
+                    # preceding rows; remaining rows use filter 0.
+                    raw.extend((b'\x00'+rows[-1])*(height-len(rows)))
                     data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,2 if channels==3 else 6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
                     pixels=audit._smoke_rgb_samples(data)
-                    expected=[tuple(rows[0][x*channels:x*channels+3]) for x in range(0,width,3)]
-                    expected += [tuple(rows[2][x*channels:x*channels+3]) for x in range(0,width,3)]*216
+                    expected=[tuple(rows[min(y,len(rows)-1)][x*channels:x*channels+3])
+                              for y in range(0,height,3) for x in range(0,width,3)]
                     self.assertEqual(pixels,expected)
 
     def test_smoke_proof_rejects_nonopaque_rgba(self):
