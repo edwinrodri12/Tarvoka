@@ -1003,10 +1003,11 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.25"
+const FIGHTER_CANDIDATE_REVISION: String="3.26"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 static var _fighter_smoke_sculpt: ArrayMesh
+static var _fighter_flash_meshes: Dictionary={}
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
         faces: Array,tint: Color) -> MeshInstance3D:
@@ -1968,6 +1969,35 @@ static func _fighter_organic_smoke_mesh() -> ArrayMesh:
     _fighter_smoke_sculpt.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     return _fighter_smoke_sculpt
 
+# Closed directional bursts: the bullet reads as a compact sharp spark,
+# while the explosive hit has a broader irregular crown. Both are opaque,
+# shared immutable meshes and never generated in the animation loop.
+static func _fighter_burst_mesh(heavy: bool) -> ArrayMesh:
+    if _fighter_flash_meshes.has(heavy):
+        return _fighter_flash_meshes[heavy] as ArrayMesh
+    var spokes: int=9 if heavy else 6
+    var sides: int=spokes*2
+    var points:=PackedVector3Array([Vector3(0,0.32 if heavy else 0.26,0),
+        Vector3(0,-0.23 if heavy else -0.18,0)])
+    for j in range(sides):
+        var angle: float=TAU*float(j)/float(sides)
+        var radius: float=(0.48+0.035*sin(float(j)*1.7)) if j%2==0 else (0.27 if heavy else 0.14)
+        points.append(Vector3(cos(angle)*radius,0,sin(angle)*radius))
+    var indices:=PackedInt32Array()
+    for j in range(sides):
+        var a: int=2+j
+        var b: int=2+(j+1)%sides
+        indices.append_array(PackedInt32Array([0,a,b,1,b,a]))
+    # Above ordering is mathematical inward (Godot clockwise).
+    var surface:=SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for index in indices:
+        surface.add_vertex(points[index])
+    surface.generate_normals()
+    var mesh:=surface.commit()
+    _fighter_flash_meshes[heavy]=mesh
+    return mesh
+
 static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     var hero: bool=art_level>=13
     var fx_sides: int=12 if hero else (10 if art_level>=8 else 8)
@@ -1985,7 +2015,7 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     # V3.1 D3 was entirely occluded in the actual render. Keep smoke above
     # the wing-root damage rather than inside the twin fins.
     # Rounded, overlapping puffs originate at the scorched wing root.
-    # One compact 76-triangle mesh is reused; no per-frame allocation.
+    # LOD6 retains the 76-triangle mesh; detailed LODs share the sculpt.
     var smoke := _fighter_effect_volume(root,"FighterDamageSmoke",Vector3(0.71,1.08,0.74),
         Vector3(0.57,0.52,0.60),[
         [-0.50,0.12,0.0,0.13],[-0.30,0.39,0.02,0.38],
@@ -2060,6 +2090,10 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     var flash_mat: StandardMaterial3D = impact.material_override as StandardMaterial3D
     flash_mat.emission_enabled = true
     flash_mat.emission = Color("#f4c56a")
+    if art_level>=8:
+        impact.mesh=_fighter_burst_mesh(false)
+        impact.set_meta("fighter_bullet_mesh",impact.mesh)
+        impact.set_meta("fighter_blast_mesh",_fighter_burst_mesh(true))
     impact.visible = false
     var attack_flash:=_sphere(root,"FighterAttackFlash",Vector3(0.0,0.72,-2.47),
         Vector3(0.15,0.15,0.22),Color("#f2d28a"))
@@ -2205,6 +2239,11 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
     if impact!=null:
         impact.scale=Vector3.ONE*0.28
         impact.position=Vector3(0.0,0.98,0.18)
+        if impact.has_meta("fighter_bullet_mesh"):
+            impact.mesh=impact.get_meta("fighter_bullet_mesh") as Mesh
+            var flash_mat:=impact.material_override as StandardMaterial3D
+            flash_mat.albedo_color=Color("#f4c56a")
+            flash_mat.emission=Color("#f4c56a")
     if fighter_damage_stage(model)==4:
         var fall: float = t if kind in ["destroy","sink"] else 1.0
         rig.rotation_degrees = Vector3(13.0*fall,0.0,24.0*fall)
@@ -2229,6 +2268,11 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
             if impact!=null:
                 impact.position=Vector3(0.24,0.85,0.95) if heavy else Vector3(0.0,0.98,0.18)
                 impact.scale=Vector3.ONE*((0.36+0.24*wave) if heavy else 0.28)
+                if heavy and impact.has_meta("fighter_blast_mesh"):
+                    impact.mesh=impact.get_meta("fighter_blast_mesh") as Mesh
+                    var blast_mat:=impact.material_override as StandardMaterial3D
+                    blast_mat.albedo_color=Color("#f4a64e")
+                    blast_mat.emission=Color("#f4a64e")
             _fighter_visible(rig,"FighterImpactFlash",t>0.04 and t<(0.55 if heavy else 0.38))
     return true
 

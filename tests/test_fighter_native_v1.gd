@@ -271,6 +271,7 @@ func _run() -> void:
     var paint_colors: Dictionary={}
     var flat_wing_meshes: Dictionary={}
     var legacy_smoke_mesh: Mesh=null
+    var legacy_impact_mesh: Mesh=null
     for faction in range(8):
         var counts: Array[int] = []
         for lod in [6,8,13]:
@@ -816,8 +817,23 @@ func _run() -> void:
                 _visible(rig,"FighterImpactFlash"),"actual impact flash")
             var flash:=rig.get_node("FighterImpactFlash") as MeshInstance3D
             var light_scale: Vector3=flash.scale
+            var bullet_mesh: Mesh=flash.mesh
+            if faction==0 and lod==6:
+                legacy_impact_mesh=bullet_mesh
+            if lod>=8:
+                check(bullet_mesh is ArrayMesh and bullet_mesh.get_faces().size()==72 and _closed_clockwise(bullet_mesh),
+                    "closed six-spoke bullet impact")
+            else:
+                check(bullet_mesh is SphereMesh,"compact legacy impact at LOD6")
             check(Models.pose_model("fighter",model,"hit_explosive",0.2) and
                 flash.visible and flash.scale.length()>light_scale.length(),"separate explosive response")
+            if lod>=8:
+                check(flash.mesh is ArrayMesh and flash.mesh!=bullet_mesh and flash.mesh.get_faces().size()==108 and _closed_clockwise(flash.mesh),
+                    "closed nine-spoke explosive impact")
+            else:
+                check(flash.mesh==bullet_mesh,"LOD6 retains compact impact mesh")
+            check(Models.pose_model("fighter",model,"hit_bullet",0.2) and flash.mesh==bullet_mesh,
+                "bullet mesh restored after explosive impact")
             check(Models.pose_model("fighter",model,"attack",0.2) and
                 _visible(rig,"FighterAttackFlash") and not flash.visible,"attack flash distinct from impact")
             Models.restore_model_pose("fighter",model)
@@ -1133,7 +1149,19 @@ func _run() -> void:
                     Models.pose_model("fighter",model,"attack",0.2)
                     await _render(vp,"a07-action-attack")
                     Models.pose_model("fighter",model,"hit_explosive",0.2)
-                    await _render(vp,"a07-action-impact")
+                    var explosive_shot: Image=await _render(vp,"a07-action-impact")
+                    if legacy_impact_mesh!=null:
+                        var actual_blast: Mesh=flash.mesh
+                        flash.mesh=legacy_impact_mesh
+                        var legacy_shot: Image=await _render(vp,"a07-action-impact-legacy")
+                        flash.mesh=actual_blast
+                        var blast_delta: int=_changed_pixels(explosive_shot,legacy_shot)
+                        print("A07 sculpted blast visual delta: ",blast_delta)
+                        check(blast_delta>20,"sculpted blast visibly differs from legacy sphere")
+                    else:
+                        check(false,"missing legacy impact reference")
+                    Models.pose_model("fighter",model,"hit_bullet",0.2)
+                    await _render(vp,"a07-action-bullet")
                     Models.restore_model_pose("fighter",model)
             var smoke:=rig.get_node("FighterDamageSmoke") as MeshInstance3D
             var flame:=rig.get_node("FighterDamageFlame") as MeshInstance3D
@@ -1381,7 +1409,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==84,"24 faction renders, 19 inspection views, 30 surface controls, 8 damage views and 3 actions")
+        check(captures==86,"24 faction renders, 19 inspection views, 30 surface controls, 8 damage views and 5 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

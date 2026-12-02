@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from PIL import Image, ImageChops
 
-REVISIONS = {17: 77, 18: 78, 19: 80, 20: 81, 21: 82, 22: 85, 23: 87, 24: 89, 25: 90}
+REVISIONS = {17: 77, 18: 78, 19: 80, 20: 81, 21: 82, 22: 85, 23: 87, 24: 89, 25: 90, 26: 92}
 LOG_MARKERS = {
     'fighter-render.log': 'PASS A07 fighter V3 native geometry and reversible damage',
     'fighter-battle.log': 'PASS A07 real confirmed battle orders',
@@ -57,6 +57,8 @@ def frames(revision):
         names |= {'wing-profile', 'wing-profile-flat'}
     if revision >= 25:
         names.add('damage-d2-legacy-smoke')
+    if revision >= 26:
+        names |= {'action-impact-legacy', 'action-bullet'}
     require(len(names) == REVISIONS[revision], 'internal revision inventory mismatch')
     return {f'a07-{s}.png' for s in names}
 
@@ -89,6 +91,8 @@ def controls(revision):
         pairs.append(('wing-profile', 'wing-profile-flat'))
     if revision >= 25:
         pairs.append(('damage-d2', 'damage-d2-legacy-smoke'))
+    if revision >= 26:
+        pairs.append(('action-impact', 'action-impact-legacy'))
     return [(f'a07-{a}.png', f'a07-{b}.png') for a, b in pairs]
 
 
@@ -181,7 +185,7 @@ def audit(path, revision, expected_sha=None, threshold=12, baseline=None):
     for a, b in controls(revision):
         info = delta(images[a], images[b], threshold)
         require(info['pixels'] > 0, f'no visible change at selected threshold: {b}')
-        if b in ('a07-optical-no-FighterWindshield.png', 'a07-optical-no-FighterCanopyFairing.png', 'a07-wing-profile-flat.png', 'a07-damage-d2-legacy-smoke.png'):
+        if b in ('a07-optical-no-FighterWindshield.png', 'a07-optical-no-FighterCanopyFairing.png', 'a07-wing-profile-flat.png', 'a07-damage-d2-legacy-smoke.png', 'a07-action-impact-legacy.png'):
             sampled = native_sampled_delta(images[a], images[b])
             info.update(native_sampled_pixels=sampled, native_minimum_exclusive=20, native_visibility_pass=sampled > 20)
             if sampled <= 20:
