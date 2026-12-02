@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Hints = preload("res://scripts/core/TacticalHints.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 func _initialize() -> void:
@@ -137,6 +138,18 @@ func _run() -> void:
     assert(hud.order_title.text.contains("MOVER"))
     assert(hud.end_turn_button.disabled)
     assert(main.board.state == baseline)
+    # Reject a malformed attempted replacement without invalidating a
+    # real pending order, live board link, camera, or scene.
+    var pending_scene_id: int = view._scene.get_instance_id()
+    var pending_quote: Dictionary = view._order_quote.duplicate(true)
+    var pending_command: Dictionary = main.board.pending_order.duplicate(true)
+    assert(not view.open_from_state({"terrain":[]},str(chosen["id"]),1))
+    assert(view.visible and view._immersive_mode and view._live_board == main.board)
+    assert(view._scene.get_instance_id() == pending_scene_id)
+    assert(view._order_quote == pending_quote)
+    assert(main.board.pending_order == pending_command)
+    assert(view._look_at.is_equal_approx(before_preview_camera))
+    assert(main.board.state == baseline)
     # On-map X cancels only the preview, preserves unit selection and turn.
     hud.order_cancel.pressed.emit()
     assert(view._cursor.material_override.albedo_color ==
@@ -146,6 +159,8 @@ func _run() -> void:
     assert(not hud.order_panel.visible)
     assert(main.board.state == baseline)
 
+    view._toggle_ranges()
+    assert(not view._ranges_visible and view._ranges_node == null)
     assert(view.tap_battle_cell(landing)) # New preview.
     assert(view._look_at.is_equal_approx(before_preview_camera))
     assert(main.board.state == baseline)
@@ -157,6 +172,7 @@ func _run() -> void:
         if unit is Dictionary and str(unit.get("id","")) == str(chosen["id"]):
             after_pos = unit["pos"]
     assert(after_pos == landing)
+    assert(not view._ranges_visible and view._ranges_node == null)
     assert(not view._order_quote.get("valid",false))
     # Real command center from 3D, with proper exit and no duplicate layers.
     hud.menu_button.pressed.emit()
@@ -164,6 +180,215 @@ func _run() -> void:
     assert(main.command_menu.visible)
     assert(main.board.state["units"] != baseline["units"])
     main.command_menu.hide()
+
+    # Battery mode must be reversible both during play and across reopening.
+    var budget_state: Dictionary = main.board.state.duplicate(true)
+    main.board.set_battery_saver(true)
+    main._open_battle_3d()
+    assert(view.visible and not view._climate._sun.shadow_enabled)
+    var budget_scene_id: int = view._scene.get_instance_id()
+    main.board.set_battery_saver(false)
+    view._process(0.0)
+    assert(view._climate._sun.shadow_enabled)
+    assert(view._scene.get_instance_id() == budget_scene_id)
+    assert(main.board.state == budget_state)
+    main.board.set_battery_saver(true)
+    view._process(0.0)
+    assert(not view._climate._sun.shadow_enabled)
+    view.close_view()
+    main.board.set_battery_saver(false)
+    main._open_battle_3d()
+    assert(view._climate._sun.shadow_enabled)
+    assert(main.board.state == budget_state)
+    view.close_view()
+
+    # Real detailed enemy phases must advance a live 3D battlefield without
+    # requiring an extra player tap. Drive the native process explicitly so
+    # timing is deterministic even on a slow headless runner.
+    var observed_actions := 0
+    var hidden_actions := 0
+    main.board.set_process(false)
+    main.board.ai_enabled = true
+    main.board.set_ai_detailed(true)
+    for fog_mode in [false,true]:
+        main.board.new_game(0,false,fog_mode)
+        main._open_battle_3d()
+        assert(view.visible)
+        assert(view._ranges_visible)
+        view._toggle_ranges()
+        view._end_turn_3d()
+        assert(main.board._ai_running)
+        assert(not view._ranges_visible and view._ranges_node == null)
+        # Keep a finger held across asynchronous scene rebuilds. Its
+        # eventual release must remain a camera gesture, not a new order.
+        var held_point: Vector2 = view.holder.size*0.5
+        var down := InputEventScreenTouch.new()
+        down.index = 17
+        down.position = held_point
+        down.pressed = true
+        view._on_viewport_input(down)
+        assert(view._touch_points.has(17))
+        var phase_focus: Vector3 = view._look_at
+        var phase_zoom: float = view._camera_size
+        var phase_yaw: float = view._yaw
+        var before_tap: Dictionary = main.board.state.duplicate(true)
+        assert(not view.tap_battle_cell(Vector2i(1,2)))
+        assert(main.board.state == before_tap)
+        for step in range(40):
+            if not main.board._ai_running:
+                break
+            var old_scene_id: int = view._scene.get_instance_id()
+            var before_step: Dictionary = main.board.state.duplicate(true)
+            main.board._process(1.0)
+            var after_step: Dictionary = main.board.state.duplicate(true)
+            var running: bool = main.board._ai_running
+            var observable: bool = main.board._ai_last_action_observable
+            main._process(0.0)
+            assert(main.board.state == after_step)
+            if running and after_step != before_step:
+                if observable:
+                    observed_actions += 1
+                    assert(view._state_snapshot == after_step)
+                    assert(view._scene.get_instance_id() != old_scene_id)
+                    assert(view._touch_points.has(17))
+                    assert(view._touch_suppressed)
+                    assert(not view._ranges_visible and view._ranges_node == null)
+                    # Continue panning after the rebuild, using the same
+                    # finger. No camera snap, stale selection or order.
+                    if observed_actions == 1:
+                        var drag := InputEventScreenDrag.new()
+                        drag.index = 17
+                        drag.relative = Vector2(24,12)
+                        drag.position = held_point+drag.relative
+                        view._on_viewport_input(drag)
+                        assert(not view._look_at.is_equal_approx(phase_focus))
+                        assert(main.board.state == after_step)
+                        phase_focus = view._look_at
+                        held_point = drag.position
+                else:
+                    hidden_actions += 1
+                    assert(view._scene.get_instance_id() == old_scene_id)
+            if not running:
+                break
+        assert(not main.board._ai_running)
+        if int(main.board.state.get("winner",-1)) == -1:
+            assert(view.visible and view._state_snapshot == main.board.state)
+            assert(view._look_at.is_equal_approx(phase_focus))
+            assert(is_equal_approx(view._camera_size,phase_zoom))
+            assert(is_equal_approx(view._yaw,phase_yaw))
+            assert(not view.immersive_hud.end_turn_button.disabled)
+            assert(view._touch_points.has(17))
+            assert(view._touch_suppressed)
+            var final_state: Dictionary = main.board.state.duplicate(true)
+            var selected_before_release: String = main.board.selected_id
+            var pending_before_release: Dictionary = main.board.pending_order.duplicate(true)
+            var release := InputEventScreenTouch.new()
+            release.index = 17
+            release.position = held_point
+            release.pressed = false
+            view._on_viewport_input(release)
+            assert(view._touch_points.is_empty())
+            assert(main.board.state == final_state)
+            assert(main.board.selected_id == selected_before_release)
+            assert(main.board.pending_order == pending_before_release)
+        else:
+            assert(not view.visible)
+        view.close_view()
+    assert(observed_actions > 0)
+    assert(hidden_actions > 0)
+    # Switching presentation mode mid-phase synchronously completes the
+    # same enemy turn. Main must refresh without a tap or extra end turn.
+    main.board.new_game(0,false,true)
+    main._open_battle_3d()
+    view._end_turn_3d()
+    assert(main.board._ai_running)
+    var fast_focus: Vector3 = view._look_at
+    # No Main process between open/end-turn and fast completion. The final
+    # summary can equal the last match; the new view must invalidate its key.
+    main.board.set_ai_detailed(false)
+    assert(not main.board._ai_running)
+    var fast_final: Dictionary = main.board.state.duplicate(true)
+    main._process(0.0)
+    assert(main.board.state == fast_final)
+    if int(fast_final.get("winner",-1)) == -1:
+        assert(view.visible and view._state_snapshot == fast_final)
+        assert(view._look_at.is_equal_approx(fast_focus))
+        assert(not view.immersive_hud.end_turn_button.disabled)
+        view.close_view()
+    else:
+        assert(not view.visible)
+    print("PASS live 3D detailed AI: visible refresh, hidden-action suppression, final sync and camera preservation")
+
+    # A pending 2D order cannot be silently adopted or discarded when
+    # changing renderer. The player resolves it in the original view.
+    main.board.ai_enabled = false
+    main.board.new_game(0,false,true)
+    var transition_state: Dictionary = main.board.state.duplicate(true)
+    var transition_unit: String = ""
+    var transition_cell := Vector2i(-1,-1)
+    for item in transition_state["units"]:
+        if int(item.get("faction",-1)) != 0:
+            continue
+        var legal: Dictionary = Hints.for_unit(transition_state,str(item["id"])).get("moves",{})
+        if not legal.is_empty():
+            transition_unit = str(item["id"])
+            transition_cell = legal.keys()[0]
+            break
+    assert(not transition_unit.is_empty())
+    main.board.selected_id = transition_unit
+    main.board._request_order(transition_cell,{})
+    var original_order: Dictionary = main.board.pending_order.duplicate(true)
+    assert(not original_order.is_empty())
+    main._open_battle_3d()
+    assert(not view.visible)
+    assert(not view.open_from_board(main.board))
+    assert(main.board.pending_order == original_order)
+    assert(main.board.state == transition_state)
+    assert(main.board.selected_id == transition_unit)
+    # Explicit cancellation is still available in the originating UI.
+    main.board.pending_order.clear()
+    main._open_battle_3d()
+    assert(view.visible and main.board.state == transition_state)
+    view.close_view()
+
+    # Detached callers must never obtain an opposing unit's exact position
+    # through the selection cursor or range hint, even if given its ID.
+    main.board.new_game(0,false,true)
+    var fog_state: Dictionary = main.board.state.duplicate(true)
+    # Both faction identities are checked independently of whose turn it is.
+    for viewer in [0,1]:
+        assert(view._friendly_selection(fog_state,"",viewer) == "")
+        assert(view._friendly_selection(fog_state,"unknown-id",viewer) == "")
+        for item in fog_state["units"]:
+            var expected_id: String = str(item["id"]) if int(item["faction"]) == viewer and int(item["hp"]) > 0 else ""
+            assert(view._friendly_selection(fog_state,str(item["id"]),viewer) == expected_id)
+    var hidden_enemy: Dictionary = {}
+    for item in fog_state["units"]:
+        if int(item.get("faction",-1)) == 1 and not Visibility.is_unit_visible(fog_state,0,str(item.get("id",""))):
+            hidden_enemy = item
+            break
+    assert(not hidden_enemy.is_empty())
+    assert(view.open_from_state(fog_state,str(hidden_enemy["id"]),0))
+    assert(view._selected_cell != hidden_enemy["pos"])
+    assert(view._selected_hint_unit_id != str(hidden_enemy["id"]))
+    assert(not view._immersive_mode and view.visible)
+    var safe_scene_id: int = view._scene.get_instance_id()
+    var safe_cell: Vector2i = view._selected_cell
+    var safe_focus: Vector3 = view._look_at
+    var safe_hint: String = view._selected_hint_unit_id
+    assert(not view.open_from_state({"terrain":[]},str(hidden_enemy["id"]),1))
+    assert(not view.open_from_state({"terrain":"malformed"},str(hidden_enemy["id"]),1))
+    assert(view.visible and view._scene.get_instance_id() == safe_scene_id)
+    assert(view._viewing_side == 0 and view._selected_cell == safe_cell)
+    assert(view._selected_hint_unit_id == safe_hint)
+    assert(view._look_at.is_equal_approx(safe_focus))
+    assert(view._state_snapshot == fog_state)
+    assert(main.board.state == fog_state)
+    assert(view.open_from_state(fog_state,"",0))
+    assert(view._scene.get_instance_id() != safe_scene_id)
+    assert(is_instance_valid(view._cursor) and is_instance_valid(view._ranges_node))
+    view.close_view()
+    print("PASS 3D opening safety: hidden selection rejected and malformed terrain leaves existing preview intact")
 
     view.queue_free()
     main.board.autosave_enabled = false
