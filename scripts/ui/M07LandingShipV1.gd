@@ -90,10 +90,20 @@ static func _hull_ring(z: float, w: float, low: float, high: float) -> PackedVec
 static func _hull_face(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, outward: Vector3) -> void:
     # Continuous lower-hull finish, including bow/stern caps. Vertex color
     # avoids another overlapping hull mesh and additional material surface.
-    var order: Array[Vector3]=[a,c,b] if (b-a).cross(c-a).dot(outward)>0.0 else [a,b,c]
-    for v in order:
-        tool.set_color(HULL_LOWER.lerp(STEEL,smoothstep(0.015,0.28,v.y)))
-        tool.add_vertex(v)
+    # Avoid a ternary array literal: Godot 4.3 returns an untyped Array
+    # here at runtime, even when all three elements are Vector3.
+    if (b-a).cross(c-a).dot(outward)>0.0:
+        _hull_vertex(tool,a)
+        _hull_vertex(tool,c)
+        _hull_vertex(tool,b)
+    else:
+        _hull_vertex(tool,a)
+        _hull_vertex(tool,b)
+        _hull_vertex(tool,c)
+
+static func _hull_vertex(tool: SurfaceTool,v: Vector3) -> void:
+    tool.set_color(HULL_LOWER.lerp(STEEL,smoothstep(0.015,0.28,v.y)))
+    tool.add_vertex(v)
 
 static func _hull(parent: Node3D, material: Material) -> MeshInstance3D:
     # Closed beveled cross sections: broad bow, shallow bilge, tapered stern.
