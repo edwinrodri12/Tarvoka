@@ -136,28 +136,9 @@ static func _service_quote(kind:String,unit:Dictionary,knowledge:Dictionary,cred
 # Reserve the actual sequential bill, using camp order just like end_turn.
 # This never spends credits or changes the real battle snapshot.
 static func service_reservation(knowledge:Dictionary,side:int) -> Dictionary:
-    var result:Dictionary={"cost":0,"occupants":{}}
-    if side not in [0,1] or not knowledge.has(Camps.RULES_FIELD):
-        return result
-    var credits:Array=knowledge.get("economy",{}).get("credits",[])
-    if credits.size()!=2:
-        return result
-    var remaining:int=int(credits[side])
-    for camp in knowledge.get("camps",[]):
-        if int(camp.get("owner",-1))!=side:
-            continue
-        for unit in knowledge.get("units",[]):
-            if int(unit.get("faction",-1))!=side or unit.get("pos")!=camp.get("pos"):
-                continue
-            var service:Dictionary=_service_quote(str(camp["kind"]),unit,knowledge,remaining)
-            if not service.get("valid",false):
-                continue
-            var cost:int=int(service["cost"])
-            remaining-=cost
-            result["cost"]+=cost
-            result["occupants"][str(unit["id"])]=true
-            break
-    return result
+    if not knowledge.has(Camps.RULES_FIELD):
+        return {"cost":0,"occupants":{},"quotes":{}}
+    return Services.plan_services(knowledge,side,knowledge[Camps.RULES_FIELD]["medical"])
 
 # Only one-turn, safe, visible service destinations. No speculative paths
 # to hidden cells, no teleportation or change to normal movement budgets.
