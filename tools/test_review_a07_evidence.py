@@ -168,6 +168,36 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result['weak_visual_controls'], [name])
         self.assertEqual(result['controls'][name]['native_sampled_pixels'], 4)
 
+    def test_v325_organic_smoke_control(self):
+        entries = self.entries.copy()
+        for i, name in enumerate(sorted(frames(25) - frames(20))):
+            entries[name] = make_png((960, 680), (255, 30 + i * 25, 200))
+        entries['fighter-render.log'] += ''.join(
+            f'A07 canopy fit lod{lod} {name} max position error: 0.00005\n'
+            for _ in range(8) for lod in (8, 13)
+            for name in ('FighterWindshield', 'FighterCanopyFairing')).encode()
+        entries['fighter-render.log'] += ''.join(
+            f'A07 wing profile fit lod{lod} side{side} max position error: 0.00007\n'
+            for _ in range(8) for lod in (6, 8, 13) for side in (-1, 1)).encode()
+        self.write(entries)
+        result = audit(self.archive, 25)
+        self.assertEqual(result['images'], 90)
+        self.assertEqual(len(result['controls']), 33)
+        self.assertTrue(result['native_logs_report_pass'])
+        self.assertTrue(result['image_audit_pass'])
+        name = 'a07-damage-d2-legacy-smoke.png'
+        with Image.open(io.BytesIO(entries['a07-damage-d2.png'])) as base:
+            image = base.copy()
+        ImageDraw.Draw(image).rectangle((0, 0, 3, 3), fill=(255, 255, 255))
+        buf = io.BytesIO()
+        image.save(buf, format='PNG')
+        entries[name] = buf.getvalue()
+        self.write(entries)
+        result = audit(self.archive, 25)
+        self.assertFalse(result['image_audit_pass'])
+        self.assertEqual(result['weak_visual_controls'], [name])
+        self.assertEqual(result['controls'][name]['native_sampled_pixels'], 4)
+
     def test_missing_or_duplicate(self):
         for mutation in ('missing', 'duplicate'):
             with self.subTest(mutation=mutation):
