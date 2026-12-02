@@ -11,6 +11,7 @@ const LandingControls = preload("res://scripts/ui/M07StudioControlsV1.gd")
 const M07_STUDIO_ROLE := "m07_landing"
 var m07_controls: LandingControls
 var _m07_index: int=-1
+var _m07_frame_points: PackedVector3Array=PackedVector3Array()
 const CampStyle = preload("res://scripts/ui/VisualStyle.gd")
 const ReconOptics = preload("res://scripts/ui/CampReconFinishV2.gd")
 const ReconStation = preload("res://scripts/ui/CampReconSculptV3.gd")
@@ -563,7 +564,7 @@ func _patrol_viewport_resized() -> void:
 
 func _rotate(degrees: float) -> void:
     super._rotate(degrees)
-    if _role=="patrol":
+    if _role in ["patrol",M07_STUDIO_ROLE]:
         _update_camera()
 
 func _patrol_camera_fit() -> void:
@@ -1304,6 +1305,7 @@ func _m07_create_controls() -> void:
     role_picker.set_item_metadata(_m07_index,M07_STUDIO_ROLE)
     m07_controls=LandingControls.new()
     studio_quick_panel.add_child(m07_controls)
+    studio_quick_panel.move_child(m07_controls,studio_animation_panel.get_index()+1)
     m07_controls.rebuild_requested.connect(_m07_rebuild)
     m07_controls.hide()
 
@@ -1341,6 +1343,7 @@ func _m07_rebuild(faction: int, detail: int) -> void:
     model_root=next
     preview.add_child(model_root)
     model_root.rotation_degrees.y=_yaw
+    _m07_capture_frame_points()
     m07_controls.attach_model(model_root)
     _update_camera()
     _update_details()
@@ -1351,6 +1354,7 @@ func _m07_leave() -> void:
         return
     m07_controls.detach_model()
     m07_controls.hide()
+    _m07_frame_points=PackedVector3Array()
 
 func _m07_sync() -> void:
     if m07_controls==null:
@@ -1367,6 +1371,49 @@ func _m07_sync() -> void:
         if is_instance_valid(_destroyer_water):
             _destroyer_water.show()
 
+# Capture a stable inspection envelope from the new, not-yet-attached
+# candidate. Never refit to the falling hull during D4 or to a brief flash.
+func _m07_add_frame_points(points: PackedVector3Array) -> PackedVector3Array:
+    var inverse: Transform3D=model_root.global_transform.affine_inverse()
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var transform: Transform3D=inverse*part.global_transform
+        var bounds: AABB=part.get_aabb()
+        for corner in range(8):
+            var point: Vector3=transform*bounds.get_endpoint(corner)
+            if point.is_finite():
+                points.append(point)
+    return points
+
+func _m07_capture_frame_points() -> void:
+    var points:=PackedVector3Array()
+    LandingArt.set_damage(model_root,0)
+    for phase in [0.0,0.5,1.0]:
+        LandingArt.pose(model_root,"deploy",phase)
+        points=_m07_add_frame_points(points)
+    LandingArt.pose(model_root,"move",0.25)
+    points=_m07_add_frame_points(points)
+    LandingArt.set_damage(model_root,3)
+    for phase in [0.0,0.25,0.5,0.75]:
+        LandingArt.animate_damage(model_root,phase)
+        points=_m07_add_frame_points(points)
+    LandingArt.set_damage(model_root,0)
+    _m07_frame_points=points
+
+func _m07_project_frame() -> Rect2:
+    if _m07_frame_points.is_empty() or not is_instance_valid(model_root):
+        return Rect2()
+    var projection: Transform3D=camera.global_transform.affine_inverse()*model_root.global_transform
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    for corner in _m07_frame_points:
+        var p: Vector3=projection*corner
+        lo=lo.min(Vector2(p.x,p.y))
+        hi=hi.max(Vector2(p.x,p.y))
+    return Rect2(lo,hi-lo)
+
 func _m07_fit_camera() -> void:
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
     camera.position=Vector3(5.0,3.8,-6.2)
@@ -1374,8 +1421,14 @@ func _m07_fit_camera() -> void:
     var aspect: float=1.0
     if is_instance_valid(preview) and preview.size.y>0:
         aspect=maxf(0.1,float(preview.size.x)/float(preview.size.y))
-    var height: float=maxf(4.25,4.5/aspect)/clampf(_zoom,0.65,2.8)
-    camera.size=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
+    var height: float=maxf(4.25,4.5/aspect)
+    var bounds: Rect2=_m07_project_frame()
+    if bounds.has_area():
+        var center: Vector2=bounds.get_center()
+        camera.global_position+=camera.global_transform.basis*Vector3(center.x,center.y,0.0)
+        height=maxf(bounds.size.y/0.76,bounds.size.x/(0.84*aspect))
+    var frame: float=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
+    camera.size=maxf(0.5,frame)/clampf(_zoom,0.65,2.8)
 
 func _m07_select_from_url() -> void:
     if not OS.has_feature("web") or m07_controls==null:
@@ -1445,6 +1498,37 @@ func _m07_entry_evidence() -> Dictionary:
         "visible_smoke":(model_root.get_node("Buque/Dano/Humo") as Node3D).is_visible_in_tree(),
         "visible_fire":(model_root.get_node("Buque/Dano/Fuego") as Node3D).is_visible_in_tree(),
         "visible_meshes":visible_meshes,"triangles":triangles,"unexpected_alpha":unexpected_alpha,
+        "frame_points":_m07_frame_points.size(),"compact_panel":_m07_compact_panel_evidence(),
         "viewport_width":preview.size.x,"viewport_height":preview.size.y,
         "width_ratio":extent.x,"height_ratio":extent.y,"center_x":center.x,"center_y":center.y
     }
+
+
+func _m07_compact_panel_evidence() -> Dictionary:
+    if not is_instance_valid(m07_controls):
+        return {}
+    var scroll: ScrollContainer
+    var ancestor: Node=m07_controls.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            scroll=ancestor as ScrollContainer
+            break
+        ancestor=ancestor.get_parent()
+    var count: int=0
+    var ratio: float=1.0
+    var touch: float=INF
+    if scroll!=null:
+        var clip: Rect2=scroll.get_global_rect()
+        for item in m07_controls.find_children("*","Button",true,false):
+            var button:=item as Button
+            if button.text not in ["NAVEGAR","DETENER"]:
+                continue
+            var bounds: Rect2=button.get_global_rect()
+            if not button.is_visible_in_tree() or not bounds.has_area():
+                continue
+            count+=1
+            ratio=minf(ratio,bounds.intersection(clip).get_area()/bounds.get_area())
+            touch=minf(touch,bounds.size.y)
+    return {"state_row":m07_controls.lod_picker.get_parent()==m07_controls.damage_picker.get_parent(),
+        "quick_actions":count,"min_visible_ratio":ratio if count>0 else 0.0,
+        "min_touch_height":touch if count>0 else 0.0}
