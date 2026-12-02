@@ -317,6 +317,38 @@ func _run() -> void:
         assert(not view.visible)
     print("PASS live 3D detailed AI: visible refresh, hidden-action suppression, final sync and camera preservation")
 
+    # A pending 2D order cannot be silently adopted or discarded when
+    # changing renderer. The player resolves it in the original view.
+    main.board.ai_enabled = false
+    main.board.new_game(0,false,true)
+    var transition_state: Dictionary = main.board.state.duplicate(true)
+    var transition_unit: String = ""
+    var transition_cell := Vector2i(-1,-1)
+    for item in transition_state["units"]:
+        if int(item.get("faction",-1)) != 0:
+            continue
+        var legal: Dictionary = Hints.for_unit(transition_state,str(item["id"])).get("moves",{})
+        if not legal.is_empty():
+            transition_unit = str(item["id"])
+            transition_cell = legal.keys()[0]
+            break
+    assert(not transition_unit.is_empty())
+    main.board.selected_id = transition_unit
+    main.board._request_order(transition_cell,{})
+    var original_order: Dictionary = main.board.pending_order.duplicate(true)
+    assert(not original_order.is_empty())
+    main._open_battle_3d()
+    assert(not view.visible)
+    assert(not view.open_from_board(main.board))
+    assert(main.board.pending_order == original_order)
+    assert(main.board.state == transition_state)
+    assert(main.board.selected_id == transition_unit)
+    # Explicit cancellation is still available in the originating UI.
+    main.board.pending_order.clear()
+    main._open_battle_3d()
+    assert(view.visible and main.board.state == transition_state)
+    view.close_view()
+
     # Detached callers must never obtain an opposing unit's exact position
     # through the selection cursor or range hint, even if given its ID.
     main.board.new_game(0,false,true)
