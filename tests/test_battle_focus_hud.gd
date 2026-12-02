@@ -7,7 +7,50 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 func _initialize() -> void:
     call_deferred("_run")
 
+# Exercise real Control rectangles after Container sorting, not just offsets.
+# A short landscape window used to overlap the camera rail with the unit card.
+func _check_short_landscape_hud() -> void:
+    var hud = preload("res://scripts/ui/ImmersiveBattleHud.gd").new()
+    root.add_child(hud)
+    hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+    hud.show()
+    hud.unit_panel.show()
+    hud.unit_name.text = "Unidad de prueba"
+    hud.unit_stats.text = "PV 10  ·  ATQ 5  ·  DEF 2"
+    hud.order_panel.show()
+    hud.order_title.text = "TOCA OTRA VEZ PARA MOVER"
+    hud.order_detail.text = "Casilla (10,10) · Coste 3"
+    hud.supply_button.show()
+    for dimensions in [Vector2(882,411), Vector2(780,360), Vector2(640,300),
+            Vector2(560,280), Vector2(1280,720), Vector2(640,300)]:
+        hud.size = dimensions
+        hud.reflow_for_size(dimensions)
+        await process_frame
+        await process_frame
+        var radar_rect: Rect2 = hud.radar_panel.get_global_rect()
+        var camera_rect: Rect2 = hud.camera_buttons.get_global_rect()
+        var card_rect: Rect2 = hud.unit_panel.get_global_rect()
+        assert(not radar_rect.intersects(camera_rect), "Radar/camera overlap at %s" % dimensions)
+        assert(not camera_rect.intersects(card_rect), "Camera/card overlap at %s" % dimensions)
+        if dimensions.y < 530.0:
+            assert(card_rect.position.y - camera_rect.end.y >= 8.0,
+                "Camera/card separation lost at %s" % dimensions)
+            assert(not hud.camera_buttons.vertical)
+            # The themed 56px camera row needs more space than the old
+            # nominal 45px estimate. The extreme 280px viewport still
+            # retains at least 40px of minimap without shrinking controls.
+            assert(radar_rect.size.y >= 40.0)
+        else:
+            assert(hud.camera_buttons.vertical)
+        for button in hud.camera_buttons.get_children():
+            assert(button.size.x >= 44.0 and button.size.y >= 44.0)
+        assert(not hud.end_turn_button.get_global_rect().intersects(card_rect))
+        assert(not hud.supply_button.get_global_rect().intersects(card_rect))
+    hud.queue_free()
+    await process_frame
+
 func _run() -> void:
+    await _check_short_landscape_hud()
     var board := Board.new()
     board.ai_enabled = false
     board.size = Vector2(900,580)
