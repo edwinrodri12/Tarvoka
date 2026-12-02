@@ -415,6 +415,25 @@ func _fighter_entry_evidence() -> Dictionary:
     var bodywork: Dictionary={}
     var exhaust_finish: Dictionary={}
     var wing_profile: Dictionary={}
+    var smoke_profile: Dictionary={}
+    for label in ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown"]:
+        var puff:=model_root.find_child(label,true,false) as MeshInstance3D
+        if puff==null or not puff.mesh is ArrayMesh:
+            continue
+        var mat:=puff.get_active_material(0) as StandardMaterial3D
+        var arrays: Array=puff.mesh.surface_get_arrays(0)
+        var colors: PackedColorArray=PackedColorArray()
+        if arrays[Mesh.ARRAY_COLOR]!=null:
+            colors=arrays[Mesh.ARRAY_COLOR]
+        var low: float=1.0
+        var high: float=0.0
+        for shade in colors:
+            low=minf(low,shade.r)
+            high=maxf(high,shade.r)
+        smoke_profile[label]={"triangles":int(puff.mesh.get_faces().size()/3.0),
+            "visible":puff.is_visible_in_tree(),"pigment_vertices":colors.size(),
+            "pigment_range":high-low if not colors.is_empty() else 0.0,
+            "graded":mat!=null and mat.vertex_color_use_as_albedo}
     for side in [-1,1]:
         var wing:=model_root.find_child("FighterV1_Ala%s"%side,true,false) as MeshInstance3D
         if wing==null or not wing.is_visible_in_tree() or not wing.mesh is ArrayMesh:
@@ -507,7 +526,7 @@ func _fighter_entry_evidence() -> Dictionary:
         "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "wing_enamel_areas":enamel_areas,"wing_enamel_colors":enamel_colors,"faction":_faction,
         "structural_livery_colors":structural_colors,
-        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,"bodywork":bodywork,"exhaust_finish":exhaust_finish,"wing_profile":wing_profile,
+        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,"bodywork":bodywork,"exhaust_finish":exhaust_finish,"wing_profile":wing_profile,"smoke_profile":smoke_profile,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),

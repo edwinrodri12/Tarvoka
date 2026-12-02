@@ -270,6 +270,7 @@ func _run() -> void:
         camera.current=true
     var paint_colors: Dictionary={}
     var flat_wing_meshes: Dictionary={}
+    var legacy_smoke_mesh: Mesh=null
     for faction in range(8):
         var counts: Array[int] = []
         for lod in [6,8,13]:
@@ -1138,7 +1139,28 @@ func _run() -> void:
             var flame:=rig.get_node("FighterDamageFlame") as MeshInstance3D
             check(smoke.mesh is ArrayMesh and flame.mesh is ArrayMesh,
                 "closed sculpted smoke and flame, no sphere placeholders")
-            check(int(smoke.mesh.get_faces().size()/3.0)==76,"rounded smoke reuses compact 76-triangle volume")
+            check(int(smoke.mesh.get_faces().size()/3.0)==(140 if lod>=8 else 76),
+                "closed smoke volume follows detailed LOD")
+            if lod==6 and faction==0:
+                legacy_smoke_mesh=smoke.mesh
+            if lod>=8:
+                var arrays: Array=smoke.mesh.surface_get_arrays(0)
+                var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+                var pigment: PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+                var indices: PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+                check(vertices.size()==72 and normals.size()==72 and pigment.size()==72 and indices.size()==420,
+                    "indexed smooth organic smoke geometry")
+                check(_closed_clockwise(smoke.mesh),"organic smoke remains a closed exterior")
+                var min_shade: float=1.0
+                var max_shade: float=0.0
+                for i in range(vertices.size()):
+                    check(absf(normals[i].length()-1.0)<0.002 and normals[i].is_finite(),"unit finite smooth normals")
+                    min_shade=minf(min_shade,pigment[i].r)
+                    max_shade=maxf(max_shade,pigment[i].r)
+                    check(absf(pigment[i].a-1.0)<0.001,"opaque smoke pigment")
+                check(max_shade-min_shade>0.25 and (smoke.material_override as StandardMaterial3D).vertex_color_use_as_albedo,
+                    "real graded vertex pigment enabled")
             var smoke_rest: Transform3D=smoke.transform
             check(smoke_rest.origin.y-smoke.scale.z*0.5<0.81,"first puff anchored to wing-root scorch")
             var flame_rest: Transform3D=flame.transform
@@ -1282,6 +1304,22 @@ func _run() -> void:
                         var crown_pixels: int=_changed_pixels(current_damage,without_crown)
                         print("A07 visible crown sampled pixels: ",crown_pixels)
                         check(crown_pixels>20,"third puff contributes actual native pixels")
+                        if legacy_smoke_mesh!=null:
+                            var saved: Array[Mesh]=[]
+                            var puffs: Array[MeshInstance3D]=[smoke,lobe,crown]
+                            for puff in puffs:
+                                saved.append(puff.mesh)
+                                puff.mesh=legacy_smoke_mesh
+                                (puff.material_override as StandardMaterial3D).vertex_color_use_as_albedo=false
+                            var flat_smoke: Image=await _render(vp,"a07-damage-d2-legacy-smoke")
+                            for i in range(puffs.size()):
+                                puffs[i].mesh=saved[i]
+                                (puffs[i].material_override as StandardMaterial3D).vertex_color_use_as_albedo=true
+                            var smoke_pixels: int=_changed_pixels(current_damage,flat_smoke)
+                            print("A07 organic smoke visual delta: %d"%smoke_pixels)
+                            check(smoke_pixels>20,"actual smoke geometry and pigment differ at identical pose")
+                        else:
+                            check(false,"missing actual legacy smoke reference")
                     previous_damage=current_damage
             check(Models.pose_model("fighter",model,"destroy",0.3) and rig.position.y<0.0,"crash pose")
             if debris!=null:
@@ -1343,7 +1381,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==83,"24 faction renders, 19 inspection views, 30 surface controls, 7 damage views and 3 actions")
+        check(captures==84,"24 faction renders, 19 inspection views, 30 surface controls, 8 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

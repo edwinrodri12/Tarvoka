@@ -1003,9 +1003,10 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.24"
+const FIGHTER_CANDIDATE_REVISION: String="3.25"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
+static var _fighter_smoke_sculpt: ArrayMesh
 
 static func _fighter_cached_hull(root: Node3D,label: String,points: Array,
         faces: Array,tint: Color) -> MeshInstance3D:
@@ -1912,6 +1913,61 @@ static func _fighter_flame_volume(root: Node3D, sides: int) -> MeshInstance3D:
     mesh.set_meta("fighter_fx_rest",mesh.transform)
     return mesh
 
+# Irregular, smooth shaded closed smoke volume. One immutable indexed mesh
+# serves all detailed puffs and aircraft. Local pigment grades toward the
+# crown, reducing the hard visual transition between individual lobes.
+static func _fighter_organic_smoke_mesh() -> ArrayMesh:
+    if _fighter_smoke_sculpt!=null:
+        return _fighter_smoke_sculpt
+    const SIDES: int=10
+    var rings: Array[Vector4]=[Vector4(-0.455,0.14,0.13,-0.035),
+        Vector4(-0.34,0.34,0.31,-0.055),Vector4(-0.19,0.47,0.43,-0.025),
+        Vector4(-0.025,0.51,0.46,0.035),Vector4(0.14,0.46,0.42,0.07),
+        Vector4(0.30,0.35,0.32,0.09),Vector4(0.43,0.19,0.18,0.10)]
+    var points:=PackedVector3Array([Vector3(-0.04,0,-0.5)])
+    for i in range(rings.size()):
+        var section: Vector4=rings[i]
+        for j in range(SIDES):
+            var angle: float=TAU*float(j)/float(SIDES)
+            var ripple: float=1.0+0.10*sin(3.0*angle+0.73*float(i))+0.055*cos(5.0*angle-0.61*float(i))
+            points.append(Vector3(section.w+cos(angle)*section.y*ripple,
+                0.045*sin(float(i)*0.8)+sin(angle)*section.z*ripple,section.x))
+    points.append(Vector3(0.10,0.045*sin(6.0*0.8),0.5))
+    var indices:=PackedInt32Array()
+    for j in range(SIDES):
+        var k: int=(j+1)%SIDES
+        indices.append_array(PackedInt32Array([0,1+j,1+k]))
+        for i in range(rings.size()-1):
+            var a: int=1+i*SIDES+j
+            var b: int=1+i*SIDES+k
+            indices.append_array(PackedInt32Array([a,b+SIDES,b,a,a+SIDES,b+SIDES]))
+        var q: int=1+(rings.size()-1)*SIDES
+        indices.append_array(PackedInt32Array([points.size()-1,q+k,q+j]))
+    var normals:=PackedVector3Array()
+    normals.resize(points.size())
+    for i in range(0,indices.size(),3):
+        var a: int=indices[i]
+        var b: int=indices[i+1]
+        var c: int=indices[i+2]
+        var outward: Vector3=-(points[b]-points[a]).cross(points[c]-points[a])
+        for k in [a,b,c]:
+            normals[k]=normals[k]+outward
+    var pigment:=PackedColorArray()
+    for i in range(points.size()):
+        normals[i]=normals[i].normalized()
+        var p: Vector3=points[i]
+        var shade: float=clampf(lerpf(0.62,1.0,p.z+0.5)+0.045*sin(8.0*p.x+11.0*p.y+7.0*p.z),0.60,1.0)
+        pigment.append(Color(shade,shade,shade,1.0))
+    var arrays: Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX]=points
+    arrays[Mesh.ARRAY_INDEX]=indices
+    arrays[Mesh.ARRAY_NORMAL]=normals
+    arrays[Mesh.ARRAY_COLOR]=pigment
+    _fighter_smoke_sculpt=ArrayMesh.new()
+    _fighter_smoke_sculpt.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return _fighter_smoke_sculpt
+
 static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
     var hero: bool=art_level>=13
     var fx_sides: int=12 if hero else (10 if art_level>=8 else 8)
@@ -1936,6 +1992,14 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         [0.0,0.50,-0.02,0.46],[0.30,0.38,0.04,0.38],
         [0.50,0.11,0.03,0.12]],8,Color("#3b4044"))
     _fighter_pbr(smoke,0.0,0.95)
+    if art_level>=8:
+        smoke.mesh=_fighter_organic_smoke_mesh()
+        var smoke_mat:=smoke.material_override as StandardMaterial3D
+        smoke_mat.albedo_color=Color("#596066")
+        smoke_mat.vertex_color_use_as_albedo=true
+        smoke.position=Vector3(0.71,1.10,0.74)
+        smoke.scale=Vector3(0.58,0.54,0.70)
+        smoke.set_meta("fighter_organic_smoke_revision","3.25")
     smoke.set_meta("fighter_fx_rest",smoke.transform)
     smoke.visible = false
     # At LOD8/13, split the previous single smoke blob into two overlapping
@@ -1944,24 +2008,26 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         var lobe:=MeshInstance3D.new()
         lobe.name="FighterSmokeLobe"
         lobe.mesh=smoke.mesh
-        lobe.material_override=_material(Color("#50565b"),0.0)
+        lobe.material_override=_material(Color("#5d646a"),0.0)
         _fighter_pbr(lobe,0.0,0.96)
+        (lobe.material_override as StandardMaterial3D).vertex_color_use_as_albedo=true
         root.add_child(lobe)
-        lobe.position=Vector3(0.81,1.31,0.88)
+        lobe.position=Vector3(0.78,1.32,0.88)
         lobe.rotation_degrees=Vector3(-70,0,-14)
-        lobe.scale=Vector3(0.54,0.50,0.48)
+        lobe.scale=Vector3(0.64,0.58,0.62)
         lobe.set_meta("fighter_fx_rest",lobe.transform)
         lobe.visible=false
         if hero:
             var crown:=MeshInstance3D.new()
             crown.name="FighterSmokeCrown"
             crown.mesh=smoke.mesh
-            crown.material_override=_material(Color("#666c70"),0.0)
+            crown.material_override=_material(Color("#626970"),0.0)
             _fighter_pbr(crown,0.0,0.97)
+            (crown.material_override as StandardMaterial3D).vertex_color_use_as_albedo=true
             root.add_child(crown)
-            crown.position=Vector3(0.92,1.54,1.02)
-            crown.rotation_degrees=Vector3(-53,0,18)
-            crown.scale=Vector3(0.44,0.42,0.41)
+            crown.position=Vector3(0.90,1.54,1.03)
+            crown.rotation_degrees=Vector3(-60,0,18)
+            crown.scale=Vector3(0.57,0.52,0.55)
             crown.set_meta("fighter_fx_rest",crown.transform)
             crown.visible=false
     var flame:=_fighter_flame_volume(root,fx_sides)

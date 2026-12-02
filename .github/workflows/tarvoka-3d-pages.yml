@@ -3475,6 +3475,14 @@ jobs:
                       throw Error("Missing actual beveled wing profile: "+JSON.stringify(info));
                   }
                 }
+                if(major>3||(major===3&&minor>=25)){
+                  const smoke=info.smoke_profile||{};
+                  for(const label of ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown"]){
+                    const p=smoke[label];
+                    if(!p||p.triangles!==140||p.pigment_vertices!==72||!(p.pigment_range>0.25)||!p.graded||p.visible)
+                      throw Error("Missing actual organic smoke geometry or incorrect idle state: "+JSON.stringify(info));
+                  }
+                }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
