@@ -603,7 +603,7 @@ func _run() -> void:
                         check(Art.is_patrol_soft_smoke(cloud),"Only explicit shader smoke is transparent")
                         var soft: ShaderMaterial=cloud.material_override as ShaderMaterial
                         if soft!=null and soft.shader!=null:
-                            check(is_equal_approx(float(soft.get_shader_parameter("density")),0.70 if group_name=="HumoSuperior" else 0.92),"Distinct smoke densities")
+                            check(is_equal_approx(float(soft.get_shader_parameter("density")),0.82 if group_name=="HumoSuperior" else 0.96),"Distinct smoke densities")
                             check(soft.shader.code.contains("ALPHA = clamp") and soft.shader.code.contains("depth_draw_never"),"Soft alpha and no depth write")
                         check(cloud.get_meta("patrol_cloud_pigment_v115",false),"Stratified ash pigment")
                         check_opaque_pigment(cloud.mesh,"smoke")
@@ -1009,8 +1009,9 @@ func _run() -> void:
             if child is Node3D:
                 clock_poses[child]=child.transform
         Art.animate_patrol_damage(model,0.25)
-        for child in clock_poses:
-            child.transform=clock_poses[child]
+        for key in clock_poses:
+            var effect: Node3D=key as Node3D
+            effect.transform=clock_poses[key]
         await process_frame
         await process_frame
         await RenderingServer.frame_post_draw

@@ -4142,22 +4142,25 @@ void fragment() {
     vec3 p = smoke_position;
     float h = clamp(p.y + 0.5, 0.0, 1.0);
     float facing = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-    float edge = smoothstep(0.015, 0.78, facing);
+    float edge = smoothstep(0.015, 0.62, facing);
     float eddy = sin(12.0*p.x + 9.0*p.y + 7.0*p.z + phase)
                 * cos(11.0*p.z - 6.0*p.y - phase);
     float fine = sin(23.0*p.x - 17.0*p.y + 19.0*p.z + phase);
     float turbulence = clamp(0.83 + 0.13*eddy + 0.04*fine, 0.60, 1.0);
     float envelope = smoothstep(0.0, 0.16, h)
-                   * (1.0 - 0.44*smoothstep(0.58, 1.0, h));
+                   * (1.0 - 0.30*smoothstep(0.58, 1.0, h));
     float light = 0.5 + 0.5*dot(normalize(smoke_normal), normalize(vec3(-0.4,0.8,-0.3)));
     float shade = clamp(0.32 + 0.37*soot + 0.12*light + 0.05*eddy, 0.0, 1.0);
-    ALBEDO = mix(vec3(0.085,0.090,0.100), vec3(0.37,0.39,0.42), shade);
+    // Preserve a dark source and a readable dispersed ash crown over dark sea.
+    float ash = smoothstep(0.25, 0.85, h);
+    vec3 cap = mix(vec3(0.33,0.35,0.38),vec3(0.49,0.51,0.53),ash);
+    ALBEDO = mix(vec3(0.055,0.060,0.070),cap,shade);
     ALPHA = clamp(density * edge * turbulence * envelope, 0.0, 0.88);
 }
 """
     var mat:=ShaderMaterial.new()
     mat.shader=_patrol_soft_smoke_shader
-    mat.set_shader_parameter("density",0.70 if upper else 0.92)
+    mat.set_shader_parameter("density",0.82 if upper else 0.96)
     mat.set_shader_parameter("phase",1.7 if upper else 0.3)
     return mat
 
