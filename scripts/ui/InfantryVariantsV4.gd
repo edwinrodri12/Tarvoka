@@ -1590,8 +1590,11 @@ static func _refine_logistic_pack_v94(model: Node3D,role: String,hero: bool)->bo
             xs=PackedFloat32Array([x-0.020,x,x+0.020])
             ys=PackedFloat32Array([-0.225,-0.17,-0.13,-0.07,0.02,0.11,0.18,0.225])
         var mesh: ArrayMesh=_logistic_pack_grid_v94(pack,part,xs,ys)
-        # 4x3 grid: 44 triangles; each 3x8 grid: 92 triangles.
-        if mesh==null or mesh.get_faces().size()!=(132 if index==0 else 276):
+        # A closed double-sided grid with perimeter walls has 4*(nx*ny-1)
+        # triangles, or 12*(nx*ny-1) triangle vertices. Derive from the
+        # actual coordinates, not a manually transcribed grid dimension.
+        var expected_vertices: int=12*(xs.size()*ys.size()-1)
+        if mesh==null or mesh.get_faces().size()!=expected_vertices:
             return false
         parts.append(part)
         meshes.append(mesh)

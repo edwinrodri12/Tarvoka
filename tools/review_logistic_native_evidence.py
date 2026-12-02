@@ -20,7 +20,7 @@ FIELDS = ('visible_triangles', 'visible_meshes', 'visible_surfaces',
           'active_material_resources', 'active_albedo_normal_textures',
           'decoded_texture_bytes')
 KEYS = {f'{r}:{f}:{lod}' for r in ROLES for f in range(8) for lod in (8, 13)}
-DELTA = (192, 0, 0, 0, 0, 0)
+DELTA = (204, 0, 0, 0, 0, 0)
 
 
 def need(ok, reason):

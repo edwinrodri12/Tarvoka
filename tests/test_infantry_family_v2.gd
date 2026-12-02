@@ -530,7 +530,7 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
         if part.mesh==null:
             continue
         var vertices: PackedVector3Array=part.mesh.get_faces()
-        check(vertices.size()==(132 if index==0 else 276),"V94 exact tessellation budget")
+        check(vertices.size()==(168 if index==0 else 276),"V94 exact tessellation budget")
         var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
         check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V94 opaque rear material")
         if index==0:

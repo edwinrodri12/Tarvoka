@@ -24,6 +24,13 @@ class EvidenceTest(unittest.TestCase):
     def test_valid(self):
         self.assertEqual(self.check()['equal_resource_values'], 952)
 
+    def test_exact_grid_budget(self):
+        # Independent combinatorial count: two triangulated faces + perimeter.
+        def count(nx, ny):
+            return 4*(nx-1)*(ny-1) + 4*(nx+ny-2)
+        self.assertEqual((count(5,3), count(3,8)), (56,92))
+        self.assertEqual(audit.DELTA, (count(5,3)+2*count(3,8)-36, 0, 0, 0, 0, 0))
+
     def test_reused_macro(self):
         self.new[0][next(iter(audit.PHASES))] = self.old[0]['other_0.png']
         with self.assertRaisesRegex(ValueError, 'reused'):
@@ -56,7 +63,7 @@ class EvidenceTest(unittest.TestCase):
 
     def test_wrong_triangle_delta(self):
         key = 'infantry_logistic:0:13'
-        self.new[1][key] = (1204, 50, 50, 30, 5, 1234)
+        self.new[1][key] = (1192, 50, 50, 30, 5, 1234)
         with self.assertRaisesRegex(ValueError, 'resource regression'):
             self.check()
 
