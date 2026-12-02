@@ -131,6 +131,39 @@ static func viewport_corners(canvas_size: Vector2, state: Dictionary,
     result.append(result[0])
     return result
 
+# Classic view uses the same fitted tile size and centered origin as
+# TouchBoard._cell_size / _board_origin. Clip to the map, so the outline
+# describes the actually visible playable cells rather than empty margins.
+static func classic_viewport_corners(canvas_size: Vector2, state: Dictionary,
+        board_size: Vector2, zoom: float, pan: Vector2) -> PackedVector2Array:
+    var dims: Vector2i = dimensions(state)
+    var bounds: Rect2 = local_bounds(canvas_size,dims)
+    var result := PackedVector2Array()
+    if dims.x <= 0 or dims.y <= 0 or bounds.size.x <= 0.0 or zoom <= 0.0:
+        return result
+    var tile: float = minf(board_size.x / float(dims.x),board_size.y / float(dims.y))*zoom
+    if tile <= 0.0:
+        return result
+    var origin: Vector2 = (board_size-Vector2(dims)*tile)*0.5+pan
+    var first: Vector2 = ((-origin)/tile).clamp(Vector2.ZERO,Vector2(dims))
+    var last: Vector2 = ((board_size-origin)/tile).clamp(Vector2.ZERO,Vector2(dims))
+    if last.x <= first.x or last.y <= first.y:
+        return result
+    var scale: Vector2 = bounds.size/Vector2(dims)
+    for corner in [first,Vector2(last.x,first.y),last,Vector2(first.x,last.y),first]:
+        result.append(bounds.position+Vector2(corner)*scale)
+    return result
+
+func current_viewport_corners() -> PackedVector2Array:
+    if board == null:
+        return PackedVector2Array()
+    var state: Dictionary = board.get("state")
+    if bool(board.get("iso_enabled")):
+        return viewport_corners(size,state,board.size,
+            float(board.get("iso_zoom")),board.get("iso_pan"))
+    return classic_viewport_corners(size,state,board.size,
+        float(board.get("view_zoom")),board.get("view_pan"))
+
 static func _rasterize_terrain(data: Dictionary) -> Texture2D:
     var dims: Vector2i = data.get("size",Vector2i.ZERO)
     if dims.x <= 0 or dims.y <= 0:
@@ -205,21 +238,20 @@ func _draw() -> void:
         bool(board.get("battery_saver")))
     ThreatPainter.draw_minimap(self,board.call("threat_preview"),bounds,dims)
     ComparisonPainter.draw_minimap(self,board.call("comparison_cells"),bounds,dims)
-    var view: PackedVector2Array = viewport_corners(size,state,board.size,
-        float(board.get("iso_zoom")),board.get("iso_pan"))
+    var view: PackedVector2Array = current_viewport_corners()
     if view.size() == 5:
         draw_polyline(view,Color("#F9EBB9"),1.8,true)
     draw_rect(bounds,Color("#C4D5DC"),false,1.0)
 
 func _focus(point: Vector2) -> void:
-    if board == null or not bool(board.get("iso_enabled")):
+    if board == null:
         return
     var state: Dictionary = board.get("state")
     var target: Vector2i = point_to_cell(point,size,dimensions(state))
     if target.x < 0:
         return
-    board.call("focus_iso_cell",target)
-    queue_redraw()
+    if bool(board.call("focus_view_cell",target)):
+        queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch and not event.pressed:
