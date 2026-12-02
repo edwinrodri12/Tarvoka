@@ -60,6 +60,17 @@ def workload(report, revision):
     return budgets
 
 
+def geometry_cache(report, budgets):
+    cache = report.get('geometry_cache')
+    need(isinstance(cache, dict) and set(cache) == {'unique_resources', 'mesh_instances'}
+         and all(type(v) is int for v in cache.values()), 'invalid geometry cache inventory')
+    expected = 9 * sum(row['allocated_meshes'] for row in budgets.values())
+    unique, instances = cache['unique_resources'], cache['mesh_instances']
+    need(instances == expected, 'cache mesh instance total differs from workload')
+    need(0 < unique and unique * 3 < instances, 'insufficient geometry resource reuse')
+    return cache
+
+
 def audit(root, revision, checkout, head, art, controls):
     root, art, controls = Path(root), Path(art), Path(controls)
     need(bool(re.fullmatch(r'\d+\.\d+', revision)), 'invalid revision')
@@ -88,12 +99,14 @@ def audit(root, revision, checkout, head, art, controls):
          'D2 and D3 visually identical')
     sunk = samples['m07_sunk.png']
     need(sum(p == sunk[0] for p in sunk) / len(sunk) >= 0.995, 'sunk viewport still contains geometry')
-    budgets = workload(json.loads((root/'workload.json').read_text(encoding='utf-8')), revision)
+    measured = json.loads((root/'workload.json').read_text(encoding='utf-8'))
+    budgets = workload(measured, revision)
+    cache = geometry_cache(measured, budgets)
     return {'schema': 1, 'revision': revision, 'source_commit': checkout, 'candidate_head': head,
             'art_sha256': sha(art_bytes), 'controls_sha256': sha(controls_bytes),
             'workload_sha256': sha((root/'workload.json').read_bytes()), 'states': 135,
             'dimensions': [900, 650], 'stride': 2, 'sampled_pixels': len(reference),
-            'png_sha256': hashes, 'changed_pixels': comparisons, 'budgets': budgets}
+            'png_sha256': hashes, 'changed_pixels': comparisons, 'budgets': budgets, 'geometry_cache': cache}
 
 
 def main():
@@ -119,7 +132,7 @@ def main():
     print('PASS M07 independent native proof:', json.dumps({
         'revision': report['revision'], 'states': report['states'],
         'frames': len(report['png_sha256']), 'budgets': report['budgets'],
-        'changed_pixels': report['changed_pixels']}, sort_keys=True))
+        'changed_pixels': report['changed_pixels'], 'geometry_cache': report['geometry_cache']}, sort_keys=True))
 
 
 if __name__ == '__main__':
