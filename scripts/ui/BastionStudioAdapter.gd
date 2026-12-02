@@ -6,6 +6,7 @@ class_name TarvokaBastionStudioAdapter
 const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
+const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const EngineerFinishV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const EngineerFinishV9 = preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
 const EngineerMechanicsV11 = preload("res://scripts/ui/InfantryEngineerMechanicsV11.gd")
@@ -349,7 +350,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","MÉDICO · V88 EN REVISIÓN"],
+        ["infantry_medic","MÉDICO · V91 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -620,6 +621,58 @@ func _medic_service_motion()->Dictionary:
     var service_active: bool=service_stance and service_rig.visible and service_right.get_parent()==service_rig
     return {"service_stance":service_stance,"service_active":service_active,"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused}
 
+# A real receipt for the new face: check geometry, support, seating and
+# material on each actual part; metadata alone cannot promote the edition.
+func _medic_face_report_v91()->Dictionary:
+    var count: int=0
+    var triangles: int=0
+    var optics: int=0
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    for label in MedicFaceReview.MEDIC_FACE_PARTS_V91:
+        var part: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        if part==null or not part.mesh is ArrayMesh or part.get_parent()!=head or not part.is_visible_in_tree():
+            continue
+        var expected_support: String="V2_ProteccionBarbilla"
+        if label.begins_with("V91_MedicEye_"):
+            expected_support="V2_VisorOpacoPBR"
+        elif label.begins_with("V91_MedicVent_"):
+            expected_support="V91_MedicRespirator"
+        elif label=="V91_MedicForeheadCross":
+            expected_support="V2_CascoEsferoideCerrado"
+        var support: MeshInstance3D=model_root.find_child(expected_support,true,false) as MeshInstance3D
+        var vertices: PackedVector3Array=part.mesh.get_faces()
+        if support==null or support.mesh==null or support.get_parent()!=head or not support.is_visible_in_tree() or str(part.get_meta("tarvoka_v91_support",""))!=expected_support or vertices.size()!=(144 if label=="V91_MedicForeheadCross" else 288):
+            continue
+        var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999 or not part.has_meta(MedicFaceReview.STAGE_MATS):
+            continue
+        var relative: Transform3D=support.transform.affine_inverse()*part.transform
+        var samples: Dictionary={}
+        var fit: bool=true
+        var inward: bool=false
+        var outward: bool=false
+        var limit: float=float(part.get_meta("tarvoka_v91_depth_limit",0.0))+0.0003
+        for vertex in vertices:
+            var p: Vector3=relative*vertex
+            var xy:=Vector2(p.x,p.y)
+            if not samples.has(xy):
+                samples[xy]=MedicFaceReview.boot_front_surface_v32(support.mesh,p.x,p.y)
+            var delta: float=float(samples[xy])-p.z
+            if not is_finite(delta) or absf(delta)>limit:
+                fit=false
+                break
+            inward=inward or delta< -0.0008
+            outward=outward or delta>0.0008
+        if not fit or not inward or not outward:
+            continue
+        count+=1
+        triangles+=vertices.size()/3
+        if label.begins_with("V91_MedicEye_") or label.begins_with("V91_MedicVent_"):
+            var stage: int=InfantryV1.damage_stage(model_root)
+            if mat.emission_enabled==(stage<4) and mat.emission_energy_multiplier<=0.5:
+                optics+=1
+    return {"parts":count,"triangles":triangles,"optics":optics}
+
 func _medic_preview_report()->Dictionary:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return {}
@@ -766,6 +819,10 @@ func _medic_preview_report()->Dictionary:
     var service_lowered: bool=bool(motion["service_lowered"])
     var service_attention: bool=bool(motion["service_attention"])
     var service_focused: bool=bool(motion["service_focused"])
+    var face: Dictionary=_medic_face_report_v91()
+    var face_parts: int=int(face["parts"])
+    var face_triangles: int=int(face["triangles"])
+    var face_optics: int=int(face["optics"])
     var revision: String="unverified"
     if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:
         revision="V74"
@@ -797,11 +854,13 @@ func _medic_preview_report()->Dictionary:
             revision="V87"
         if revision=="V87" and service_attention:
             revision="V88"
+        if revision=="V88" and collar!=null and collar.mesh!=null and bool(collar.get_meta("tarvoka_medic_collar_seated_v89",false)) and absf(collar.mesh.get_aabb().position.y+0.16)<0.0001 and bool(model_root.get_meta(MedicFaceReview.MEDIC_WAIST_PIVOT_V90,false)) and int(model_root.get_meta(MedicFaceReview.MEDIC_FACE_V91,0))==8 and face_parts==8 and face_triangles==720 and face_optics==4:
+            revision="V91"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
-    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0 and strap_identifiers==0 and front_plates==0 and not service_stance and not service_lowered and not service_attention and not service_focused:
+    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0 and strap_identifiers==0 and front_plates==0 and not service_stance and not service_lowered and not service_attention and not service_focused and face_parts==0:
         revision="V2-LOD8"
-    return {"role":_role,"revision":revision,
+    return {"role":_role,"revision":revision,"face_parts":face_parts,"face_triangles":face_triangles,"face_optics":face_optics,
         "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"strap_identifiers":strap_identifiers,"front_plates":front_plates,"service_stance":service_stance,"service_active":bool(motion["service_active"]),"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused,"framing":_medic_framing_evidence(),
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
