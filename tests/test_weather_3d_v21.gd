@@ -79,8 +79,61 @@ func _run() -> void:
             var image: Image = view.preview.get_texture().get_image()
             assert(image!=null and not image.is_empty())
             assert(image.save_png("res://artifacts/tarvoka_biomes_v21_%s_snow.png" % biome)==OK)
+        # Complete the authoritative snow -> clear -> rain cycle, including
+        # the zero-precipitation state; a dynamic battle keeps its buffers.
+        for expected in [Weather.CLEAR,Weather.RAIN]:
+            for turn in range(Weather.CYCLE_INTERVAL):
+                var next_turn: Dictionary=Session.end_turn(board.state)
+                assert(next_turn["valid"])
+                board.state=next_turn["state"]
+            assert(Weather.from_state(board.state)==expected)
+            var cycle_state: Dictionary=board.state.duplicate(true)
+            view._refresh_from_board()
+            fx=view._climate
+            fx.advance(Climate.FADE_SECONDS,false)
+            assert(fx.mode==expected)
+            assert(fx.rain==(1.0 if expected==Weather.RAIN else 0.0))
+            assert(fx.snow==0.0)
+            assert(fx._surface.visible==(expected==Weather.RAIN))
+            assert(fx._rain.multimesh.visible_instance_count==(fx._rain.multimesh.instance_count if expected==Weather.RAIN else 0))
+            assert(fx._snow.multimesh.visible_instance_count==0)
+            assert(board.state==cycle_state)
         view.close_view()
         await process_frame
+    # Real large map: fixed clear does not allocate weather geometry;
+    # switching to a new rainy game must not inherit old transition state.
+    var large_view: Control=main.battle_3d_view
+    board.new_game(1,true,false,false,true,false,false,0,0,
+        Vector2i(40,30),{},Weather.CLEAR,false,Biomes.DESERT)
+    var clear_state: Dictionary=board.state.duplicate(true)
+    main._open_battle_3d()
+    var clear_fx: Climate=large_view._climate
+    assert(large_view._cells.size()==1200)
+    assert(clear_fx.mode==Weather.CLEAR and clear_fx._origins.is_empty())
+    assert(clear_fx._rain==null and clear_fx._snow==null and clear_fx._surface==null)
+    clear_fx.advance(2.0,true)
+    assert(not clear_fx._sun.shadow_enabled)
+    assert(board.state==clear_state)
+    large_view.close_view()
+    await process_frame
+    board.new_game(1,true,false,false,true,false,false,0,0,
+        Vector2i(40,30),{},Weather.RAIN,false,Biomes.URBAN)
+    var rainy_state: Dictionary=board.state.duplicate(true)
+    main._open_battle_3d()
+    var large_fx: Climate=large_view._climate
+    assert(large_fx.mode==Weather.RAIN and large_fx.rain==1.0)
+    assert(large_fx._origins.size()==1200)
+    assert(large_fx._rain.multimesh.instance_count==Climate.MAX_PARTICLES)
+    assert(large_fx._snow.multimesh.instance_count==Climate.MAX_PARTICLES)
+    large_fx.advance(0.2,false)
+    assert(large_fx._rain.multimesh.visible_instance_count==Climate.MAX_PARTICLES)
+    assert(large_fx._snow.multimesh.visible_instance_count==0)
+    large_fx.advance(0.2,true)
+    assert(large_fx._rain.multimesh.visible_instance_count==0)
+    assert(large_fx._surface.visible)
+    assert(board.state==rainy_state)
+    large_view.close_view()
+    await process_frame
     main.queue_free()
     print("PASS TARVOKA_WEATHER_3D_V21: precipitation, surface, fog, transition, battery, saved biomes")
     quit(0)
