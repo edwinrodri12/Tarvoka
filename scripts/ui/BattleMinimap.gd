@@ -147,7 +147,9 @@ static func classic_viewport_corners(canvas_size: Vector2, state: Dictionary,
     var origin: Vector2 = (board_size-Vector2(dims)*tile)*0.5+pan
     var first: Vector2 = ((-origin)/tile).clamp(Vector2.ZERO,Vector2(dims))
     var last: Vector2 = ((board_size-origin)/tile).clamp(Vector2.ZERO,Vector2(dims))
-    if last.x <= first.x or last.y <= first.y:
+    # Floating-point division can leave a microscopic sliver when the
+    # viewport only touches a map edge; never draw a degenerate outline.
+    if last.x-first.x <= 0.00001 or last.y-first.y <= 0.00001:
         return result
     var scale: Vector2 = bounds.size/Vector2(dims)
     for corner in [first,Vector2(last.x,first.y),last,Vector2(first.x,last.y),first]:
