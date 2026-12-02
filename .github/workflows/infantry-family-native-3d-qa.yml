@@ -9,6 +9,9 @@ on:
       - 'tests/test_infantry_family_v2.gd'
       - 'tools/review_logistic_native_evidence.py'
       - 'tools/test_review_logistic_native_evidence.py'
+      - 'tools/logistic_v95_isolation.py'
+      - 'tools/test_logistic_v95_isolation.py'
+      - 'tests/test_logistic_v95_native_signatures.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'tests/test_guardia_v15_live_battle.gd'
       - 'scripts/ui/GuardiaBattleActionsV16.gd'
@@ -50,6 +53,9 @@ on:
       - 'tests/test_infantry_family_v2.gd'
       - 'tools/review_logistic_native_evidence.py'
       - 'tools/test_review_logistic_native_evidence.py'
+      - 'tools/logistic_v95_isolation.py'
+      - 'tools/test_logistic_v95_isolation.py'
+      - 'tests/test_logistic_v95_native_signatures.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'tests/test_guardia_v15_live_battle.gd'
       - 'scripts/ui/GuardiaBattleActionsV16.gd'
@@ -66,7 +72,7 @@ permissions:
 jobs:
   infantry-native-qa:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.3 and headless renderer
@@ -224,6 +230,27 @@ jobs:
           python3 -m venv /tmp/v95-audit-venv
           /tmp/v95-audit-venv/bin/python -m pip install --disable-pip-version-check --no-input Pillow==12.3.0
           /tmp/v95-audit-venv/bin/python -m unittest discover -s tools -p test_review_logistic_native_evidence.py
+          /tmp/v95-audit-venv/bin/python -m unittest discover -s tools -p test_logistic_v95_isolation.py
+          # Same native script / binary, exact historical baseline vs candidate.
+          # Do this AFTER screenshots so allocating render resources here
+          # cannot alter the original pixel capture sequence.
+          git fetch --no-tags --depth=1 origin 3ce9c0c06c903c00e19b11e46bf574e30077f37b
+          git worktree add --detach /tmp/v95-signature-baseline 3ce9c0c06c903c00e19b11e46bf574e30077f37b
+          cp tests/test_logistic_v95_native_signatures.gd /tmp/v95-signature-baseline/tests/
+          if test ! -f /tmp/v95-signature-baseline/scripts/ui/CombinedArtStudioWeb.gd; then
+            rm -f /tmp/v95-signature-baseline/scripts/ui/BastionStudioAdapter.gd
+          fi
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path /tmp/v95-signature-baseline --import --quit 2>&1 | tee /tmp/v95-baseline-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/v95-baseline-import.log; then exit 1; fi
+          mkdir -p build/qa/infantry-logs
+          for edition in baseline candidate; do
+            root="$PWD"
+            if test "$edition" = baseline; then root=/tmp/v95-signature-baseline; fi
+            timeout --signal=TERM --kill-after=5s 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 TARVOKA_SIGNATURE_OUTPUT="$PWD/build/qa/infantry-logs/v95-${edition}-signatures.json" "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path "$root" --script res://tests/test_logistic_v95_native_signatures.gd 2>&1 | tee "build/qa/infantry-logs/v95-${edition}-signature.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "build/qa/infantry-logs/v95-${edition}-signature.log"; then exit 1; fi
+            grep -Fq 'PASS V95 NATIVE SIGNATURES:' "build/qa/infantry-logs/v95-${edition}-signature.log"
+          done
           # Exact successful native run 46951572253 (commit 3ce9c0c).
           curl --fail --location --retry 3 --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
@@ -232,7 +259,7 @@ jobs:
           printf '%s  %s\n' '17d44f37cda063938d7301066c3bc89f13d718b77ca6f09184faeb1de88fc2d2' /tmp/logistic-v94-reference.zip | sha256sum --check --strict
           (cd build/qa && python3 -m zipfile -c /tmp/logistic-v95-candidate.zip infantry-v1 infantry-v2)
           mkdir -p build/qa/infantry-logs
-          /tmp/v95-audit-venv/bin/python tools/review_logistic_native_evidence.py /tmp/logistic-v94-reference.zip /tmp/logistic-v95-candidate.zip --revision V95 | tee build/qa/infantry-logs/logistic-v95-native-comparison.json
+          /tmp/v95-audit-venv/bin/python tools/review_logistic_native_evidence.py /tmp/logistic-v94-reference.zip /tmp/logistic-v95-candidate.zip --revision V95 --native-signatures build/qa/infantry-logs/v95-baseline-signatures.json build/qa/infantry-logs/v95-candidate-signatures.json | tee build/qa/infantry-logs/logistic-v95-native-comparison.json
       - name: Verify current Guardia LOD8 in actual 3D battle, fog, shared budget and performance receipt
         shell: bash
         run: |

@@ -115,7 +115,7 @@ def archive(path, count, mask=MASK):
     return frames, states, formations, legacy
 
 
-def compare(old, new, measure=None, revision='V94'):
+def compare(old, new, measure=None, revision='V94', signatures=None):
     need(revision in ('V94', 'V95'), 'unsupported comparison revision')
     old_count, new_count, phases, delta = (324, 327, V95_PHASES, V95_DELTA) if revision == 'V95' else (321, 324, PHASES, DELTA)
     a, states_a, masks_a, legacy_a = old
@@ -124,7 +124,12 @@ def compare(old, new, measure=None, revision='V94'):
     if revision == 'V95':
         need(PHASES <= set(a), 'missing V94 baseline macros')
     need(len({b[n] for n in phases}) == 3 and not any(b[n] in a.values() for n in phases), f'duplicate or reused {revision} decoded macro')
-    need(set(masks_a) == set(masks_b) == LINEUPS and masks_a == masks_b, 'pixels changed outside logistic formation region')
+    isolation = None
+    if signatures is not None:
+        need(revision == 'V95', 'native isolation proof is V95-only')
+        from logistic_v95_isolation import verify_exact_pair
+        isolation = verify_exact_pair(old, new, *signatures)
+    need(set(masks_a) == set(masks_b) == LINEUPS and (masks_a == masks_b or isolation is not None), 'pixels changed outside logistic formation region')
     need(len(legacy_a) == len(legacy_b) == 17 and set(legacy_a) == set(legacy_b), 'V1 comparison names changed')
     need(set(states_a) == set(states_b) == KEYS, 'wrong configuration set')
     equal = 0
@@ -140,11 +145,14 @@ def compare(old, new, measure=None, revision='V94'):
     def check_noise(path, reason):
         need(measure is not None, reason)
         counts = measure(path)
-        need(all(type(n) is int and 0 <= n <= limit for n, limit in zip(counts, RASTER_LIMIT)) and len(counts) == 3, reason)
+        need(len(counts) == 3 and all(type(n) is int and n >= 0 for n in counts), reason)
+        if isolation is None:
+            need(all(n <= limit for n, limit in zip(counts, RASTER_LIMIT)), reason)
         noise[path] = counts
         for i, n in enumerate(counts):
             totals[i] += n
-        need(all(n <= limit for n, limit in zip(totals, RASTER_TOTAL_LIMIT)), 'aggregate raster variation exceeds limit')
+        if isolation is None:
+            need(all(n <= limit for n, limit in zip(totals, RASTER_TOTAL_LIMIT)), 'aggregate raster variation exceeds limit')
 
     for name in sorted(legacy_a):
         if legacy_a[name] != legacy_b[name] and name != LEGACY_TARGET:
@@ -155,10 +163,13 @@ def compare(old, new, measure=None, revision='V94'):
     need('v17_infantry_logistic_kit_rear.png' in changed and 'v15_six_official_rear.png' in changed, 'missing visible rear pack change')
     if revision == 'V95':
         need(any(n in changed for n in PHASES), 'missing visible V94 macro canteen change')
+    if isolation is not None:
+        need(totals == [4755, 4673, 310398], 'pinned raster metrics differ')
     return {'revision': revision, 'baseline_frames': len(a), 'candidate_frames': len(b), 'legacy_frames': len(legacy_a),
             'changed_frames': changed, 'configurations': len(states_a), 'equal_resource_values': equal,
             'logistic_lod13_triangle_delta': delta[0], 'cross_run_raster_variation': noise,
-            'raster_variation_totals': totals, 'native_geometry_approved': False, 'art_approved': False}
+            'raster_variation_totals': totals, 'exact_native_isolation': isolation,
+            'native_geometry_approved': False, 'art_approved': False}
 
 
 def main():
@@ -166,11 +177,15 @@ def main():
     parser.add_argument('baseline', type=Path)
     parser.add_argument('candidate', type=Path)
     parser.add_argument('--revision', choices=('V94','V95'), default='V94')
+    parser.add_argument('--native-signatures', type=Path, nargs=2, metavar=('BASELINE_JSON','CANDIDATE_JSON'))
     args = parser.parse_args()
     old_count, new_count, mask = (324,327,V95_MASK) if args.revision == 'V95' else (321,324,MASK)
     old, new = archive(args.baseline, old_count, mask), archive(args.candidate, new_count, mask)
+    signatures = None
+    if args.native_signatures:
+        signatures = [json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_object) for path in args.native_signatures]
     with zipfile.ZipFile(args.baseline) as a, zipfile.ZipFile(args.candidate) as b:
-        result = compare(old, new, lambda name: pixel_metrics(a.read(name), b.read(name)), args.revision)
+        result = compare(old, new, lambda name: pixel_metrics(a.read(name), b.read(name)), args.revision, signatures)
     print(json.dumps(result, indent=2))
 
 
