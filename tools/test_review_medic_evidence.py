@@ -173,6 +173,39 @@ class MedicEvidenceTest(unittest.TestCase):
                     with self.subTest(revision=revision, field=field, view=view, value=value), self.assertRaisesRegex(ValueError, field):
                         audit.evidence(self.make(lambda f: receipt_for(f, revision, field, value, view)), revision, SOURCE, ART)
 
+    def test_pointer_motion_receipt(self):
+        from copy import deepcopy
+        idle = dict(role='infantry_medic', revision='V88', lod=13, faction=0, damage=0,
+                    service_active=False, service_lowered=False, service_focused=False,
+                    service_stance=True, service_attention=True, review_only=True, native_viewport=True,
+                    visible_meshes=144, transparent_meshes=[], service_button_rect=[.77,.62,.98,.66])
+        focused = dict(idle, service_active=True, service_lowered=True, service_focused=True)
+        row = dict(medic=idle, motion_proof=dict(input='native_pointer_click',
+                   button_rect=idle['service_button_rect'], focused=focused, restored=dict(idle)))
+        self.assertTrue(audit.motion_receipt(row, 'desktop'))
+        self.assertFalse(audit.motion_receipt(dict(medic=idle, motion_proof=None), 'landscape-mobile'))
+        for path, value, message in (
+                (('motion_proof',), None, 'missing pointer'),
+                (('motion_proof','input'), 'script_call', 'missing pointer'),
+                (('motion_proof','button_rect'), [.77,.62,.98,1.1], 'rectangle'),
+                (('motion_proof','button_rect'), [.77,.62,.98,.67], 'rectangle'),
+                (('motion_proof','focused','service_focused'), 1, 'motion state'),
+                (('motion_proof','focused','service_active'), False, 'motion state'),
+                (('motion_proof','restored','service_lowered'), True, 'motion state'),
+                (('motion_proof','restored','faction'), 1, 'identity'),
+                (('motion_proof','focused','damage'), False, 'identity'),
+                (('motion_proof','focused','transparent_meshes'), ['bad'], 'mesh state'),
+                (('medic','service_active'), True, 'non-idle')):
+            with self.subTest(path=path, value=value), self.assertRaisesRegex(ValueError, message):
+                bad = deepcopy(row)
+                parent = bad
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] = value
+                audit.motion_receipt(bad, 'desktop')
+        with self.assertRaisesRegex(ValueError, 'unexpected mobile'):
+            audit.motion_receipt(row, 'landscape-mobile')
+
     def test_v82_requires_one_dorsal_badge(self):
         self.manifest['medic_preview_revision'] = 'V82'
         def v82(files, count=1, target=None):

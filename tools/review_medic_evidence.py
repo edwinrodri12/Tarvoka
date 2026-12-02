@@ -167,6 +167,34 @@ def pages_archive(path, manifest):
     return found['index.pck']
 
 
+def motion_receipt(row, name):
+    """Validate the actual pointer-driven focused and restored state receipts."""
+    idle = row['medic']
+    need(idle.get('service_active') is False, f'non-idle entry: {name}')
+    if name != 'desktop':
+        need('motion_proof' in row and row['motion_proof'] is None, f'unexpected mobile motion proof: {name}')
+        return False
+    motion = row.get('motion_proof')
+    need(isinstance(motion, dict) and motion.get('input') == 'native_pointer_click', f'missing pointer motion proof: {name}')
+    rect = motion.get('button_rect')
+    need(isinstance(rect, list) and len(rect) == 4 and all(number(v, 0, 1) for v in rect) and rect[2] > rect[0] and rect[3] > rect[1] and rect == idle.get('service_button_rect'),
+         f'invalid service button rectangle: {name}')
+    for k, limit in (('faction', 7), ('damage', 4)):
+        need(type(idle.get(k)) is int and 0 <= idle[k] <= limit, f'invalid motion identity: {name}/{k}')
+    for state, expected in (('focused', True), ('restored', False)):
+        frame = motion.get(state)
+        need(isinstance(frame, dict), f'missing motion state: {name}/{state}')
+        for key in ('role', 'revision', 'lod', 'faction', 'damage'):
+            need(type(frame.get(key)) is type(idle[key]) and frame[key] == idle[key], f'changed motion identity: {name}/{state}/{key}')
+        for key in ('service_active', 'service_lowered', 'service_focused'):
+            need(frame.get(key) is expected, f'invalid motion state: {name}/{state}/{key}')
+        for key in ('service_stance', 'service_attention', 'review_only', 'native_viewport'):
+            need(frame.get(key) is True, f'invalid motion capability: {name}/{state}/{key}')
+        need(frame.get('transparent_meshes') == [] and number(frame.get('visible_meshes'), 100, 1000),
+             f'invalid motion mesh state: {name}/{state}')
+    return True
+
+
 def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes=None, bundle=None):
     need(revision in ('V74', 'V75', 'V76', 'V77', 'V78', 'V79', 'V80', 'V81', 'V82', 'V83', 'V84', 'V85', 'V86', 'V87', 'V88'), 'unsupported medical revision')
     need(all(re.fullmatch('[a-f0-9]{40}', x) for x in (source_commit, art_commit)), 'expected full commit SHAs')
@@ -189,6 +217,8 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             need(manifest.get(key) == expected, f'snapshot hash mismatch: {key}')
         if bundle is not None:
             need(file_digest(bundle) == manifest['bundle_sha256'], 'bundle SHA-256 mismatch')
+        motion_contract = manifest.get('medic_motion_proof')
+        need(motion_contract is None or (motion_contract == 'desktop-pointer-v1' and int(revision[1:]) >= 88), 'invalid medical motion proof contract')
         views = {}
         for name, size in VIEWS.items():
             row = parse(z.read(f'medic-{name}.json'))
@@ -240,6 +270,10 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             bg, fg = pixel_fractions(image, rect)
             need(bg >= .35 and fg >= .008 and abs(bg-p['background_ratio']) <= .03 and abs(fg-p['foreground_ratio']) <= .03, f'PNG pixels contradict receipt: {name}')
             views[name] = {'png_sha256': digest(image), 'margins': margins, 'visible_meshes': m['visible_meshes'], 'decoded_background': bg, 'decoded_foreground': fg}
+            if motion_contract is not None:
+                views[name]['pointer_motion_checked'] = motion_receipt(row, name)
+            else:
+                need(row.get('motion_proof') is None, f'unversioned motion proof: {name}')
         return {'manifest': manifest, 'views': views, 'snapshot_checked': hashes is not None, 'bundle_checked': bundle is not None}
 
 

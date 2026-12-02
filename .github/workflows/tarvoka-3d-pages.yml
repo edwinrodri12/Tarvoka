@@ -2899,6 +2899,7 @@ jobs:
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
               'medic_preview_revision': 'V88',
+              'medic_motion_proof': 'desktop-pointer-v1',
               'medic_art_source_commit': 'a803c4ef4571e38546cc8b2c967d62fbf1f6543d',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
@@ -3115,6 +3116,7 @@ jobs:
                 // not injected into the game. Mobile still proves real rendered entry;
                 // its scrollable animation list is exercised by the native control QA.
                 let motion_proof=null;
+                if(manifest.medic_motion_proof!=='desktop-pointer-v1')throw Error('Missing tested medical motion proof contract');
                 if(name==='desktop'){
                   const rect=medic.service_button_rect;
                   if(!Array.isArray(rect)||rect.length!==4||!rect.every(v=>Number.isFinite(v)&&v>=0&&v<=1)||rect[2]<=rect[0]||rect[3]<=rect[1]||medic.service_active!==false)
