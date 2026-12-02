@@ -66,6 +66,23 @@ func _fracture_top_at(mesh: Mesh, point: Vector3) -> float:
             highest=maxf(highest,vertices[i].y+u*(vertices[i+1].y-vertices[i].y)+v*(vertices[i+2].y-vertices[i].y))
     return highest
 
+# Flat-base effects at every LOD must intersect the actual surviving
+# wing without extending below it. At least one cap vertex contacts the
+# wing; other vertices can be above the uneven fracture surface.
+func _fracture_base_contact(effect: MeshInstance3D, fracture: Mesh) -> bool:
+    if effect==null or effect.mesh==null:
+        return false
+    var contact: bool=false
+    for vertex in effect.mesh.get_faces():
+        if vertex.z > -0.49:
+            continue
+        var point: Vector3=effect.transform*vertex
+        if point.y<0.649:
+            return false
+        var surface: float=_fracture_top_at(fracture,point)
+        contact=contact or (is_finite(surface) and point.y<=surface+0.001)
+    return contact
+
 func _visible(rig: Node3D, name_: String) -> bool:
     var part := rig.get_node_or_null(name_) as Node3D
     return part!=null and part.visible
@@ -1307,33 +1324,23 @@ func _run() -> void:
                 check(_visible(rig,"FaccionFighterVentral1")== (lod>=8 and stage<4) and
                     _visible(rig,"FaccionFighterVentral-1")== (lod>=8),
                     "ventral marking follows its own wing through destruction")
-                if stage==4 and lod>=8:
-                    check(smoke.position.is_equal_approx(smoke_rest.origin+Vector3(-0.17,-0.05,-0.44)),
-                        "D4 relocates the intact-wing effect to remaining fracture")
+
+                if stage==4:
+                    var smoke_offset_y: float=-0.065 if lod==6 else -0.05
+                    check(smoke.position.is_equal_approx(smoke_rest.origin+Vector3(-0.17,smoke_offset_y,-0.44)),
+                        "D4 relocates intact-wing smoke at every LOD")
                     check(flame.position.is_equal_approx(flame_rest.origin+Vector3(-0.17,-0.025,-0.44)),
                         "D4 outer flame uses independent vertical clearance")
                     if faction==0:
                         for sample in range(121):
                             Models.animate_fighter_damage(model,float(sample)*0.5)
-                            var pole: Vector3=smoke.transform*Vector3(-0.04,0,-0.5)
-                            var top: float=_fracture_top_at(wreck_wing.mesh,pole)
-                            check(is_finite(top) and pole.y<=top+0.001 and pole.y>=0.649,
-                                "animated D4 smoke pole remains inside actual fracture")
-                            for layer in [flame,tongue]:
-                                var fire_layer:=layer as MeshInstance3D
-                                if fire_layer==null:
-                                    check(false,"missing detailed D4 flame layer")
-                                    continue
-                                var contact: bool=false
-                                var above_bottom: bool=true
-                                for vertex in fire_layer.mesh.get_faces():
-                                    if vertex.z > -0.49:
-                                        continue
-                                    var base: Vector3=fire_layer.transform*vertex
-                                    var surface: float=_fracture_top_at(wreck_wing.mesh,base)
-                                    above_bottom=above_bottom and base.y>=0.649
-                                    contact=contact or (is_finite(surface) and base.y>=0.649 and base.y<=surface+0.001)
-                                check(above_bottom and contact,"animated D4 flame base stays above underside and contacts fracture")
+                            check(_fracture_base_contact(smoke,wreck_wing.mesh),
+                                "animated D4 smoke contacts actual fracture at every LOD")
+                            check(_fracture_base_contact(flame,wreck_wing.mesh),
+                                "animated D4 outer flame contacts fracture above underside at every LOD")
+                            if lod>=8:
+                                check(_fracture_base_contact(tongue,wreck_wing.mesh),
+                                    "animated D4 inner flame contacts actual fracture above underside")
                 else:
                     check(smoke.transform.is_equal_approx(smoke_rest),"nonwreck stages preserve intact effect anchor")
                 check(Models.animate_fighter_damage(model,0.3),"damage animation")

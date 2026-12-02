@@ -2192,10 +2192,14 @@ static func _fighter_visible(rig: Node3D, part: String, enabled: bool) -> void:
 # originates on the remaining torn wing rather than the missing outer skin.
 static func _fighter_fx_stage_rest(model: Node3D, fx: Node3D) -> Transform3D:
     var rest: Transform3D=fx.get_meta("fighter_fx_rest",fx.transform)
-    if fighter_damage_stage(model)==4 and int(model.get_meta("fighter_art_lod",0))>=8:
-        # The wider outer flame needs a slightly higher base: its pulse
-        # otherwise extends below the surviving wing's lower face.
-        var y_offset: float=-0.025 if fx.name=="FighterDamageFlame" else -0.05
+    if fighter_damage_stage(model)==4:
+        # The low-detail plume has a shorter flat base than the detailed
+        # sculpt; place both on the remaining wing, with per-layer clearance.
+        var y_offset: float=-0.05
+        if fx.name=="FighterDamageFlame":
+            y_offset=-0.025
+        elif fx.name=="FighterDamageSmoke" and int(model.get_meta("fighter_art_lod",0))<8:
+            y_offset=-0.065
         rest.origin+=Vector3(-0.17,y_offset,-0.44)
     return rest
 
