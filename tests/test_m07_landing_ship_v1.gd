@@ -5,6 +5,9 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Studio = preload("res://scripts/ui/M07StudioControlsV1.gd")
 var failures: int=0
 var workload: Array[Dictionary]=[]
+var geometry_by_lod: Dictionary={}
+var geometry_resources: Dictionary={}
+var geometry_instances: int=0
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -197,11 +200,20 @@ func check_variant(faction: int, lod: int) -> int:
     check(Art.set_damage(model,4,1.0) and not hull.visible,"Complete sinking")
     check(Art.set_damage(model,0) and hull.visible and hull.position==Vector3.ZERO and hull.rotation==Vector3.ZERO and not fire.visible and not smoke.visible and not debris.visible,"Repair resets sinking")
     var triangles: int=0
+    var variant_resources: Array[int]=[]
     for item in model.find_children("*","MeshInstance3D",true,false):
         var part := item as MeshInstance3D
         var surface := part.material_override as StandardMaterial3D
         check(surface!=null and surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque material")
-        triangles+=part.mesh.get_faces().size()/3
+        triangles+=int(part.mesh.get_faces().size()/3)
+        var mesh_id: int=part.mesh.get_instance_id()
+        variant_resources.append(mesh_id)
+        geometry_resources[mesh_id]=true
+        geometry_instances+=1
+    if faction==-1:
+        geometry_by_lod[lod]=variant_resources
+    else:
+        check(geometry_by_lod[lod]==variant_resources,"Every faction reuses identical LOD geometry resources")
     _record_workload(model,faction,lod,triangles)
     model.free()
     return triangles
@@ -332,18 +344,42 @@ func check_studio_controls() -> void:
     second.free()
     panel.free()
 
+func check_mesh_cache_isolation() -> void:
+    var first: Node3D=Art.build(0,13)
+    var second: Node3D=Art.build(1,13)
+    var first_parts: Array[Node]=first.find_children("*","MeshInstance3D",true,false)
+    var second_parts: Array[Node]=second.find_children("*","MeshInstance3D",true,false)
+    check(first_parts.size()==second_parts.size(),"Cache preserves model inventory")
+    for i in range(mini(first_parts.size(),second_parts.size())):
+        var a:=first_parts[i] as MeshInstance3D
+        var b:=second_parts[i] as MeshInstance3D
+        check(a.name==b.name and a.mesh==b.mesh and a!=b,"Only mesh resources shared between instances")
+        check(a.material_override!=b.material_override,"Instance material overrides stay independent")
+    var a_paint:=first.get_node("Buque/BandaFaccion_1") as MeshInstance3D
+    var b_paint:=second.get_node("Buque/BandaFaccion_1") as MeshInstance3D
+    var color: Color=(b_paint.material_override as StandardMaterial3D).albedo_color
+    (a_paint.material_override as StandardMaterial3D).albedo_color=Color.MAGENTA
+    check((b_paint.material_override as StandardMaterial3D).albedo_color==color,"Changing one faction material cannot change another")
+    Art.set_damage(first,4,1.0)
+    check((second.get_node("Buque") as Node3D).visible,"Shared geometry cannot propagate sinking")
+    first.free()
+    second.free()
+
 func _run() -> void:
     var invalid_faction: Node3D=Art.build(999,6)
     var fallback:=invalid_faction.get_node("Buque/BandaFaccion_1") as MeshInstance3D
     check((fallback.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL),"Invalid faction uses neutral safely")
     invalid_faction.free()
     check_instance_isolation()
+    check_mesh_cache_isolation()
     check_studio_controls()
     for faction in range(-1,8):
         var low: int=check_variant(faction,6)
         var medium: int=check_variant(faction,8)
         var inspection: int=check_variant(faction,13)
         check(low<medium and medium<inspection and inspection<4500,"Ordered bounded triangle budgets")
+    check(geometry_resources.size()>0 and geometry_resources.size()*3<geometry_instances,"Meaningful geometry resource reuse across 27 variants")
+    print("M07 GEOMETRY CACHE: ",geometry_resources.size()," unique resources for ",geometry_instances," mesh instances")
     var view := SubViewport.new()
     view.size=Vector2i(900,650)
     view.own_world_3d=true
@@ -375,7 +411,8 @@ func _run() -> void:
     var budget_file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(budget_file!=null,"Write workload evidence")
     if budget_file!=null:
-        budget_file.store_string(JSON.stringify({"schema":1,"revision":str(model.get_meta("m07_art_revision")),"states":workload}, "  "))
+        budget_file.store_string(JSON.stringify({"schema":1,"revision":str(model.get_meta("m07_art_revision")),"states":workload,
+            "geometry_cache":{"unique_resources":geometry_resources.size(),"mesh_instances":geometry_instances}}, "  "))
         budget_file.close()
     for angle in range(4):
         var yaw: float=PI*0.25+TAU*float(angle)/4.0
