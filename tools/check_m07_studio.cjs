@@ -19,6 +19,10 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
     throw Error('M07 bundle identity differs');
   const localArtSha=sha(fs.readFileSync('scripts/ui/M07LandingShipV1.gd'));
   const localControlsSha=sha(fs.readFileSync('scripts/ui/M07StudioControlsV1.gd'));
+  const identity=['source_commit','bundle_sha256','m07','m07_entry','m07_status','m07_source_sha256','m07_controls_sha256'];
+  if(!/^V[0-9]+\.[0-9]+$/.test(manifest.m07)||manifest.m07_entry!=='?unidad=m07'||manifest.m07_status!=='EN REVISION'||
+    localArtSha!==manifest.m07_source_sha256||localControlsSha!==manifest.m07_controls_sha256)
+    throw Error('M07 manifest revision/source mismatch');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
     args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const reports=[];
@@ -33,7 +37,7 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
       const served=await page.request.get(manifestURL.href,{headers:{'Cache-Control':'no-cache'},timeout:45000});
       if(!served.ok())throw Error('M07 served manifest HTTP '+served.status());
       const actual=await served.json();
-      for(const key of ['source_commit','bundle_sha256'])
+      for(const key of identity)
         if(actual[key]!==manifest[key])throw Error('M07 served identity differs: '+key);
       const hashes=[];
       for(const stage of [0,3]){
@@ -44,7 +48,7 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(stage=>window.__tarvokaM07Entry?.stage===stage,stage,{timeout:180000});
         const info=await page.evaluate(()=>window.__tarvokaM07Entry);
-        if(info.role!=='m07_landing'||info.revision!=='1.4'||info.lod!==13||
+        if(info.role!=='m07_landing'||'V'+info.revision!==manifest.m07||info.lod!==13||
           info.stage!==stage||!info.same_selector||!info.same_viewport||
           info.factions!==9||info.damage_states!==5||info.lod_states!==3||
           !info.controls_visible||!info.controls_in_quick_panel||
@@ -66,6 +70,17 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
           throw Error('M07 actual frame clipped: '+JSON.stringify(info));
         if(new URL(page.url()).href!==url.href)throw Error('M07 navigation differs');
         if(!(await page.content()).includes(manifest.source_commit.slice(0,12)))throw Error('M07 served HTML source differs');
+        const menu=page.locator('#tarvoka-a02-compact-nav');
+        const summary=menu.locator('summary');
+        if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
+          throw Error('M07 compact menu missing');
+        await summary.click();
+        const entryLink=menu.locator('#tarvoka-engineer-build a[href="?unidad=m07"]');
+        if(!(await entryLink.isVisible())||(await entryLink.innerText())!=='M07 Desembarco '+manifest.m07)
+          throw Error('M07 versioned navigation link missing');
+        await summary.click();
+        if(await menu.getAttribute('open')!==null||await entryLink.isVisible())
+          throw Error('M07 compact menu did not close');
         await page.waitForTimeout(1000);
         const shot=await page.screenshot({path:path.join(out,'m07-'+width+'-D'+stage+'.png')});
         const png=PNG.sync.read(shot);
