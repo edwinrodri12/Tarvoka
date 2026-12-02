@@ -179,6 +179,15 @@ func _run() -> void:
         assert(view.visible)
         view._end_turn_3d()
         assert(main.board._ai_running)
+        # Keep a finger held across asynchronous scene rebuilds. Its
+        # eventual release must remain a camera gesture, not a new order.
+        var held_point: Vector2 = view.holder.size*0.5
+        var down := InputEventScreenTouch.new()
+        down.index = 17
+        down.position = held_point
+        down.pressed = true
+        view._on_viewport_input(down)
+        assert(view._touch_points.has(17))
         var phase_focus: Vector3 = view._look_at
         var phase_zoom: float = view._camera_size
         var phase_yaw: float = view._yaw
@@ -201,6 +210,8 @@ func _run() -> void:
                     observed_actions += 1
                     assert(view._state_snapshot == after_step)
                     assert(view._scene.get_instance_id() != old_scene_id)
+                    assert(view._touch_points.has(17))
+                    assert(view._touch_suppressed)
                 else:
                     hidden_actions += 1
                     assert(view._scene.get_instance_id() == old_scene_id)
@@ -213,6 +224,20 @@ func _run() -> void:
             assert(is_equal_approx(view._camera_size,phase_zoom))
             assert(is_equal_approx(view._yaw,phase_yaw))
             assert(not view.immersive_hud.end_turn_button.disabled)
+            assert(view._touch_points.has(17))
+            assert(view._touch_suppressed)
+            var final_state: Dictionary = main.board.state.duplicate(true)
+            var selected_before_release: String = main.board.selected_id
+            var pending_before_release: Dictionary = main.board.pending_order.duplicate(true)
+            var release := InputEventScreenTouch.new()
+            release.index = 17
+            release.position = held_point
+            release.pressed = false
+            view._on_viewport_input(release)
+            assert(view._touch_points.is_empty())
+            assert(main.board.state == final_state)
+            assert(main.board.selected_id == selected_before_release)
+            assert(main.board.pending_order == pending_before_release)
         else:
             assert(not view.visible)
         view.close_view()
