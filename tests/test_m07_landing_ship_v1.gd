@@ -115,6 +115,7 @@ func check_variant(faction: int, lod: int) -> int:
     var allocated: int=model.find_children("*","MeshInstance3D",true,false).size()
     check(Art.pose_impact(model,"bullet",0.1,-1) and impacts.visible and spark.visible and not core.visible and not burst.visible,"Bullet impact visual")
     check(impacts.position.x<0.0,"Port impact")
+    check(Art.pose_impact(model,"bullet",0.35,-1) and not impacts.visible,"Short impact fully deactivated")
     check(Art.pose_impact(model,"explosive",0.15,1) and impacts.visible and core.visible and burst.visible,"Explosive impact visual")
     check(impacts.position.x>0.0,"Starboard impact")
     check(not Art.pose_impact(model,"unknown",0.1) and not Art.pose_impact(model,"bullet",NAN),"Invalid impacts rejected")
@@ -142,7 +143,31 @@ func check_variant(faction: int, lod: int) -> int:
     model.free()
     return triangles
 
+# Independent instances must not share animation state or visibility.
+func check_instance_isolation() -> void:
+    var first: Node3D=Art.build(0,13)
+    var second: Node3D=Art.build(1,13)
+    Art.set_damage(first,3)
+    Art.animate_damage(first,0.25)
+    Art.pose_impact(first,"explosive",0.15)
+    check(int(second.get_meta("m07_damage"))==0 and not (second.get_node("Buque/Dano/Humo") as Node3D).visible and not (second.get_node("Buque/Impactos") as Node3D).visible,"Instance FX isolation")
+    first.free()
+    second.free()
+
+func changed_pixels(before: Image, after: Image) -> int:
+    if before==null or after==null or before.is_empty() or after.is_empty() or before.get_size()!=after.get_size():
+        return 0
+    var changed: int=0
+    for y in range(0,before.get_height(),2):
+        for x in range(0,before.get_width(),2):
+            var a: Color=before.get_pixel(x,y)
+            var b: Color=after.get_pixel(x,y)
+            if absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)>0.05:
+                changed+=1
+    return changed
+
 func _run() -> void:
+    check_instance_isolation()
     for faction in range(-1,8):
         var low: int=check_variant(faction,6)
         var medium: int=check_variant(faction,8)
@@ -211,6 +236,10 @@ func _run() -> void:
         if image!=null and not image.is_empty():
             check(image.save_png(folder+"/m07_damage_%d.png"%stage)==OK,"Saved damage")
     Art.set_damage(model,0)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var clean: Image=view.get_texture().get_image()
     for kind in ["bullet","explosive"]:
         Art.pose_impact(model,kind,0.15,1)
         await process_frame
@@ -219,6 +248,7 @@ func _run() -> void:
         var image: Image=view.get_texture().get_image()
         check(image!=null and not image.is_empty(),"Rendered impact")
         if image!=null and not image.is_empty():
+            check(changed_pixels(clean,image)>8,"Actual framebuffer changes for "+kind)
             check(image.save_png(folder+"/m07_impact_%s.png"%kind)==OK,"Saved impact")
     view.queue_free()
     if failures==0:
