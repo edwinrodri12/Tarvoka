@@ -11,6 +11,7 @@ const Domains=preload("res://scripts/core/Domains.gd")
 const Turns=preload("res://scripts/core/Turns.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
 const Actions=preload("res://scripts/core/BattleActions.gd")
+const Weather=preload("res://scripts/core/Weather.gd")
 
 # Decisions read only the already filtered observation. The authoritative
 # state is used for final validation of a chosen visible order, not scoring.
@@ -51,6 +52,10 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
             hit["action"]="attack_camp"
             hit["unit_id"]=chosen["id"]
             return hit
+    # Existing service infrastructure is preferable to building more.
+    var service_order:Dictionary=_move_to_service(state,knowledge,friends,enemies,side)
+    if service_order.get("valid",false):
+        return service_order
     # Construct only when a concrete observed benefit exists, not merely
     # because credits are available. Keep existing specialist action cost.
     for unit in friends:
@@ -115,12 +120,99 @@ static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:
                 var at:Vector2i=ally["pos"]
                 if absi(at.x-pos.x)+absi(at.y-pos.y)>1:
                     continue
-                var role:String=str(ally.get("role",""))
-                if kind=="suministros" and ally.has("ammo") and Logistics.valid_unit(ally):
-                    var supply:Dictionary=Logistics._calculate_quote(ally,remaining,"camp","",1000,1000)
-                    if supply.get("valid",false):
-                        return true
-                if kind=="medico" and role in Services.INFANTRY:
-                    if int(ally["hp"])<Services._maximum_hp(ally):
-                        return true
+                if _service_available(kind,ally,knowledge,remaining):
+                    return true
     return false
+
+
+# Shared eligibility for construction and occupation. Only observed allied
+# units and own credits enter this predicate.
+static func _service_available(kind:String,unit:Dictionary,knowledge:Dictionary,credits:int) -> bool:
+    if int(unit.get("hp",0))<=0 or Domains.domain(unit)!=Domains.GROUND:
+        return false
+    if kind=="suministros":
+        if not bool(knowledge.get("economy",{}).get("modern",false)) or not unit.has("ammo") or not Logistics.valid_unit(unit):
+            return false
+        return bool(Logistics._calculate_quote(unit,credits,"camp","",1000,1000).get("valid",false))
+    if kind=="medico":
+        var policy:Dictionary=knowledge[Camps.RULES_FIELD]["medical"]
+        return str(unit.get("role","")) in Services.INFANTRY and credits>=int(policy["medical_cost"]) and int(unit["hp"])<Services._maximum_hp(unit)
+    return false
+
+# Only one-turn, safe, visible service destinations. No speculative paths
+# to hidden cells, no teleportation or change to normal movement budgets.
+static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Array,side:int) -> Dictionary:
+    var idle:Dictionary={"valid":false}
+    var credits:Array=knowledge.get("economy",{}).get("credits",[])
+    if credits.size()!=2 or knowledge.get("camps",[]).is_empty():
+        return idle
+    var fog:bool=Visibility.enabled(state)
+    var visible:Dictionary=Visibility.visible_cells(state,side) if fog else {}
+    var best:Dictionary={}
+    var best_cost:int=1000000
+    for unit in friends:
+        if not Turns.can_move(unit,side) or Domains.domain(unit)!=Domains.GROUND or str(unit.get("role","")) in Actions.ONE_WAY_ROLES:
+            continue
+        var blocked:Array[Vector2i]=[]
+        var transit:Array[Vector2i]=[]
+        for other in knowledge.get("units",[]):
+            if int(other.get("hp",0))<=0 or other.get("id")==unit.get("id") or Domains.layer(other)!=Domains.layer(unit):
+                continue
+            if int(other.get("faction",-1))==side:
+                transit.append(other["pos"])
+            else:
+                blocked.append(other["pos"])
+        var reachable:Dictionary=Rules.reachable(unit["pos"],Logistics.movement_budget(unit),knowledge["terrain"],blocked,Domains.GROUND,Logistics.road_fast(unit),transit,Weather.from_state(knowledge),Weather.traction(unit))
+        for camp in knowledge["camps"]:
+            if int(camp.get("owner",-1))!=side:
+                continue
+            var cell:Vector2i=camp["pos"]
+            if cell==unit["pos"] or not reachable.has(cell) or cell in blocked or cell in transit or (fog and not visible.has(cell)):
+                continue
+            var candidate:Dictionary=unit.duplicate()
+            candidate["pos"]=cell
+            var cost:int=int(reachable[cell])
+            if candidate.has("fuel"):
+                candidate["fuel"]=maxi(0,int(candidate["fuel"])-cost)
+            if not _service_available(str(camp["kind"]),candidate,knowledge,int(credits[side])):
+                continue
+            # Do not turn a healthy fully supplied unit into a customer just
+            # by spending fuel on a needless trip.
+            if not _service_available(str(camp["kind"]),unit,knowledge,int(credits[side])):
+                continue
+            var threatened:bool=false
+            for enemy in enemies:
+                if int(enemy.get("attack",0))>0 and Turns.in_attack_range(enemy,candidate):
+                    threatened=true
+                    break
+            if threatened or cost>=best_cost:
+                continue
+            best_cost=cost
+            best={"unit_id":str(unit["id"]),"destination":cell}
+    if best.is_empty():
+        return idle
+    var moved:Dictionary=Session.move(state,best["unit_id"],best["destination"])
+    if not moved.get("valid",false):
+        return idle
+    moved["action"]="move"
+    moved["reason"]="camp_service"
+    moved["unit_id"]=best["unit_id"]
+    moved["destination"]=best["destination"]
+    return moved
+
+# Planner-only reservation: a unit already on a useful service camp stays
+# until end_turn unless higher-priority combat/survival/logistics moves it.
+# Never writes to the authoritative state.
+static func hold_service_occupants(knowledge:Dictionary,friends:Array,side:int) -> void:
+    if not knowledge.has(Camps.RULES_FIELD):
+        return
+    var credits:Array=knowledge.get("economy",{}).get("credits",[])
+    if credits.size()!=2:
+        return
+    for unit in friends:
+        if not Turns.can_move(unit,side):
+            continue
+        for camp in knowledge.get("camps",[]):
+            if int(camp.get("owner",-1))==side and camp.get("pos")==unit.get("pos") and _service_available(str(camp["kind"]),unit,knowledge,int(credits[side])):
+                unit["moved"]=true
+                break
