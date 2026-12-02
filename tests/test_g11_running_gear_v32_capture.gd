@@ -87,7 +87,10 @@ func _run()->void:
         view.remove_child(hero)
         hero.queue_free()
         await process_frame
-    for biome in Biomes.CHOICES:
+    # Historical G11 gallery has a fixed 4-biome frame/filename contract.
+    # V21 separately renders all six biomes in every climate; functional G11
+    # tests continue exercising the full current Biomes.CHOICES catalogue.
+    for biome in [Biomes.TEMPERATE,Biomes.WINTER,Biomes.CANYON,Biomes.COASTAL]:
         var battle:=Context.build_scene(0,biome)
         _check(battle!=null,"authentic native battle in biome "+biome)
         if battle==null:

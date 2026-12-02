@@ -2,7 +2,7 @@ name: Publish TARVOKA native 3D art studio
 
 on:
   push:
-    branches: [main, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
+    branches: [main, feat/weather-biomes-v21-20261202, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
     paths:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
@@ -10,6 +10,10 @@ on:
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
+      - "scripts/publishing/WeatherBiomeStudioAdapter.gd.txt"
+      - "scripts/publishing/TestWeatherBiomeStudio.gd.txt"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "scripts/ui/WinterBattleBiome.gd"
       - "scripts/ui/CampSupplySculptV4.gd"
       - "scripts/ui/CampReconSculptV3.gd"
       - "scripts/ui/CampDefenseSculptV3.gd"
@@ -245,6 +249,10 @@ on:
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
+      - "scripts/publishing/WeatherBiomeStudioAdapter.gd.txt"
+      - "scripts/publishing/TestWeatherBiomeStudio.gd.txt"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "scripts/ui/WinterBattleBiome.gd"
       - "scripts/ui/CampSupplySculptV4.gd"
       - "scripts/ui/CampReconSculptV3.gd"
       - "scripts/ui/CampDefenseSculptV3.gd"
@@ -310,7 +318,7 @@ concurrency:
   # deployment, and the city preview's workflow_run follows native success.
   # Preserve the dedicated city V16 publish slot and ignored-check isolation.
   group: >-
-    ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
+    ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202') && 'tarvoka-weather-v21-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
   cancel-in-progress: false
 
 jobs:
@@ -337,7 +345,7 @@ jobs:
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
           path: hq-android-v15
           persist-credentials: false
       - name: Include V15 source PNGs in the HQ 3D showroom before import
@@ -732,6 +740,9 @@ jobs:
           # Preserve provenance BEFORE removing the temporary main checkout.
           cmp scripts/ui/InfantryEngineerOuterArmorV17.gd hq-android-v15/scripts/ui/InfantryEngineerOuterArmorV17.gd
           git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-studio-source-sha
+          if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" ]]; then
+            test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
+          fi
           sha256sum scripts/ui/InfantryEngineerOuterArmorV17.gd > /tmp/tarvoka-engineer-source.sha256
           # Preserve the exact candidate auditor outside the legacy export tree.
           test -s hq-android-v15/tools/audit_destroyer_evidence.py
@@ -740,6 +751,17 @@ jobs:
           # Preserve exact M01 proof sources alongside the other QA helper.
           cp hq-android-v15/tools/check_m01_studio.cjs /tmp/tarvoka-check-m01.cjs
           cp hq-android-v15/tools/review_m01_evidence.py /tmp/tarvoka-review-m01.py
+          # V21 inspection uses the same actual terrain already copied above.
+          if [ -s hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt ]; then
+            cp hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt scripts/ui/WeatherBiomeStudioAdapter.gd
+            cp hq-android-v15/scripts/ui/BattleWeather3D.gd scripts/ui/BattleWeather3D.gd
+            # Pinned legacy Studio does not have the weather rules resource.
+            # Import its exact source from the same tested V21 snapshot.
+            test -s hq-android-v15/scripts/core/Weather.gd
+            cp hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
+            cmp -s hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
+            cp hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
+          fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -1118,6 +1140,16 @@ jobs:
             scripts/ui/CampUnifiedStudioAdapterV1.gd
           grep -F 'func _change_selected_building' \
             scripts/ui/CampUnifiedStudioAdapterV1.gd
+      - name: Add V21 biome inspection to the SAME unified studio viewport
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s scripts/ui/WeatherBiomeStudioAdapter.gd ]; then
+            grep -F 'extends "res://scripts/ui/CampUnifiedStudioAdapterV1.gd"' scripts/ui/WeatherBiomeStudioAdapter.gd
+            sed -i 's|res://scripts/ui/CampUnifiedStudioAdapterV1.gd|res://scripts/ui/WeatherBiomeStudioAdapter.gd|' scenes/UnitArtStudioWeb.tscn
+            test -s scripts/ui/BattleWeather3D.gd
+            test -s tests/test_weather_biome_studio.gd
+          fi
       - name: Download Godot 4.3 and Web export templates
         shell: bash
         run: |
@@ -1593,6 +1625,15 @@ jobs:
             exit 1
           fi
           test -d .godot/imported
+          # Test V21 after the editor import, before other shared Studio QA.
+          if [ -s tests/test_weather_biome_studio.gd ]; then
+            timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-driver opengl3 --audio-driver Dummy \
+              --script res://tests/test_weather_biome_studio.gd 2>&1 | tee /tmp/v21-studio.log
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-studio.log; then exit 1; fi
+            grep -q 'PASS TARVOKA_V21_SHARED_STUDIO:' /tmp/v21-studio.log
+            test "$(find build/qa/weather-biomes-v21 -name '*.png' -size +2k | wc -l)" -eq 18
+          fi
           # Verify real selectable camp meshes in the existing seven-building
           # studio BEFORE expensive G15/G16/tank art checks and Web export.
           mkdir -p build/qa/camps-shared-studio
@@ -2825,6 +2866,16 @@ jobs:
             /tmp/hq-v24-shared-pages-smoke.log
           retention-days: 14
           if-no-files-found: warn
+      - name: Archive six real V21 biomes in all three climates
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-v21-six-biomes-three-climates-native-studio
+          path: |
+            build/qa/weather-biomes-v21/*.png
+            /tmp/v21-studio.log
+          retention-days: 14
+          if-no-files-found: warn
       - name: Publish four camp screenshots from the exact shared Web Studio
         if: always()
         uses: actions/upload-artifact@v4
@@ -2855,6 +2906,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tarvoka-mismo-estudio-3d-cuatro-campamentos
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Archive the weather branch Web preview without deploying
+        if: github.ref == 'refs/heads/feat/weather-biomes-v21-20261202'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-v21-unified-web-preview
           path: build/web/
           if-no-files-found: error
           retention-days: 14
