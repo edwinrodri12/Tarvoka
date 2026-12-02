@@ -129,6 +129,39 @@ func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary,
     layout.free()
     await process_frame
 
+# Test the real container's resize contract without creating a battle or
+# rendering a 3D scene. The stretched child is sized only by its parent.
+func _check_3d_viewport_size_owner() -> void:
+    var layout = BattleLayout3D.new()
+    var holder := SubViewportContainer.new()
+    holder.stretch = true
+    holder.stretch_shrink = 2
+    root.add_child(holder)
+    var preview := SubViewport.new()
+    preview.size = Vector2i(320,180)
+    preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
+    holder.add_child(preview)
+    layout.holder = holder
+    layout.preview = preview
+    for dimensions in [Vector2(1280,720),Vector2(1600,900),Vector2(560,280)]:
+        holder.size = dimensions
+        layout._sync_viewport_size()
+        await process_frame
+        await process_frame
+        var expected: int = maxi(2,ceili(maxf(dimensions.x/640.0,dimensions.y/400.0)))
+        assert(holder.stretch_shrink == expected)
+        assert(preview.size.x > 0 and preview.size.y > 0)
+        assert(preview.size.x <= 1280 and preview.size.y <= 800)
+    # A detached/manual viewport owns its pixel dimensions instead.
+    holder.stretch = false
+    preview.size = Vector2i(321,123)
+    layout._sync_viewport_size()
+    await process_frame
+    assert(preview.size == Vector2i(321,123))
+    holder.free()
+    layout.free()
+    print("PASS 3D viewport resize ownership and manual size preservation")
+
 func _run() -> void:
     var terrain: Array = Scenarios.terrain(3)
     var modern: Dictionary = Session.start(Roles.modern_armies(),terrain,0,false,false,true,true)
@@ -192,6 +225,7 @@ func _run() -> void:
     assert(not full_unit.is_empty() and not full_site.is_empty())
     await _check_short_inspection_cards(full_unit,full_site,false)
     await _check_short_inspection_cards(full_unit,full_site,true)
+    await _check_3d_viewport_size_owner()
     assert(visible == visible_before and modern == saved)
 
     var distant: Dictionary = Session.start([
