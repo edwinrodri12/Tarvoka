@@ -1855,6 +1855,39 @@ func _run() -> void:
                                 check(not v91_face_contact(v91_part,v91_support),"V91 rejects floating optic")
                                 v91_part.position=v91_pos
                         check(v91_triangles==(720 if v91_expected else 0),"V91 exact bounded face geometry budget")
+                        check(int(model.get_meta(Finish.MEDIC_FACE_V92,0))==(2 if v91_expected else 0),"V92 ear rings isolated to detailed medic")
+                        var v92_shell: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                        var v92_mask: MeshInstance3D=model.find_child("V2_ProteccionBarbilla",true,false) as MeshInstance3D
+                        check(v92_mask!=null and bool(v92_mask.get_meta("tarvoka_medic_jaw_v92",false))==v91_expected,"V92 jaw isolation")
+                        if v91_expected:
+                            check(v92_shell!=null and v92_shell.mesh.get_faces().size()==1344 and closed_solid(v92_shell.mesh),"V92 32-sector closed medical helmet")
+                            check(v92_mask!=null and is_equal_approx(v92_mask.mesh.get_aabb().end.y,0.222) and closed_solid(v92_mask.mesh),"V92 integrated upper jaw remains closed")
+                        for v92_side in [-1,1]:
+                            var v92_ring: MeshInstance3D=model.find_child("V92_MedicEarRing_%d"%v92_side,true,false) as MeshInstance3D
+                            check((v92_ring!=null)==v91_expected,"V92 two real lateral rings")
+                            if v92_ring==null:
+                                continue
+                            var v92_ear: MeshInstance3D=model.find_child("V2_OrejeraMoldeada_%d"%v92_side,true,false) as MeshInstance3D
+                            check(v92_ear!=null and v92_ring.get_parent()==v92_ear.get_parent() and closed_solid(v92_ring.mesh) and v92_ring.mesh.get_faces().size()==576,"V92 closed annular shell with fixed 192 triangles")
+                            if v92_ear==null:
+                                continue
+                            var v92_cache: Dictionary={}
+                            var v92_fit: bool=true
+                            var v92_inner: bool=false
+                            var v92_outer: bool=false
+                            var v92_relative: Transform3D=v92_ear.transform.affine_inverse()*v92_ring.transform
+                            for v92_vertex in v92_ring.mesh.get_faces():
+                                var v92_local: Vector3=v92_relative*v92_vertex
+                                var v92_key:=Vector2(v92_local.y,v92_local.z)
+                                if not v92_cache.has(v92_key):
+                                    v92_cache[v92_key]=Finish.side_surface_v34(v92_ear.mesh,v92_side,v92_local.y,v92_local.z)
+                                var v92_delta: float=float(v92_side)*(v92_local.x-float(v92_cache[v92_key]))
+                                v92_fit=v92_fit and is_finite(v92_delta) and v92_delta>=-0.0033 and v92_delta<=0.0073
+                                v92_inner=v92_inner or v92_delta< -0.001
+                                v92_outer=v92_outer or v92_delta>0.001
+                            check(v92_fit and v92_inner and v92_outer,"V92 entire ear ring fitted to real module")
+                            var v92_mat: StandardMaterial3D=v92_ring.material_override as StandardMaterial3D
+                            check(v92_mat!=null and v92_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v92_mat.emission_enabled and v92_ring.has_meta(Finish.STAGE_MATS),"V92 opaque staged ear ring")
                         var v72_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta("tarvoka_medic_armor_v72",0))==(3 if v72_expected else 0),"V72 sculpt only detailed medical role")
                         var v72_chest: MeshInstance3D=model.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
@@ -2856,6 +2889,11 @@ func _run() -> void:
                                     camera.position=v71_center+hero.global_transform.basis*Vector3(float(v91_side)*1.8,0.02,-2.4)
                                     camera.look_at(v71_center,Vector3.UP)
                                     await save_frame(view,"v91_medic_face_%d"%v91_side)
+                                camera.size=0.78
+                                for v92_side in [-1,1]:
+                                    camera.position=v71_center+hero.global_transform.basis*Vector3(float(v92_side)*2.8,0.02,-0.20)
+                                    camera.look_at(v71_center,Vector3.UP)
+                                    await save_frame(view,"v92_medic_ear_%d"%v92_side)
                             if v69_torso!=null:
                                 var v72_center: Vector3=v69_torso.global_position+Vector3(0,0.05,0)
                                 camera.size=1.48
@@ -2971,7 +3009,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==315,"315 real 3D comparison / tactical frames (312 baseline + 3 V91 face macros)")
+    check(rendered==317,"317 real 3D comparison / tactical frames (315 baseline + 2 V92 ear macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2993,5 +3031,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 315 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 317 true PNG")
         quit(0)
