@@ -15,6 +15,14 @@ const HULL_LOWER := Color("#34434e")
 const SIDE_Z := [-1.36,-1.05,-0.65,0.66,0.765]
 const SIDE_X := [0.70,0.80,0.85,0.85,0.82]
 
+# Meshes contain only immutable geometry. Node transforms, visibility and
+# material overrides remain per instance; no faction or damage in cache keys.
+static var _boxes: Dictionary={}
+static var _cylinders: Dictionary={}
+static var _solids: Dictionary={}
+static var _plumes: Dictionary={}
+static var _hull_mesh: ArrayMesh
+
 static func _mat(color: Color, roughness: float, metallic: float=0.15) -> StandardMaterial3D:
     var mat := StandardMaterial3D.new()
     mat.albedo_color = color
@@ -32,17 +40,24 @@ static func _mesh(parent: Node3D, label: String, shape: Mesh, material: Material
     return node
 
 static func _box(parent: Node3D, label: String, pos: Vector3, size: Vector3, material: Material) -> MeshInstance3D:
-    var shape := BoxMesh.new()
-    shape.size = size
+    var shape: BoxMesh=_boxes.get(size) as BoxMesh
+    if shape==null:
+        shape=BoxMesh.new()
+        shape.size=size
+        _boxes[size]=shape
     return _mesh(parent,label,shape,material,pos)
 
 static func _cylinder(parent: Node3D, label: String, pos: Vector3, radius: float, length: float, sides: int, material: Material) -> MeshInstance3D:
-    var shape := CylinderMesh.new()
-    shape.top_radius = radius
-    shape.bottom_radius = radius
-    shape.height = length
-    shape.radial_segments = sides
-    shape.rings = 0
+    var key:=Vector3(radius,length,float(sides))
+    var shape: CylinderMesh=_cylinders.get(key) as CylinderMesh
+    if shape==null:
+        shape=CylinderMesh.new()
+        shape.top_radius=radius
+        shape.bottom_radius=radius
+        shape.height=length
+        shape.radial_segments=sides
+        shape.rings=0
+        _cylinders[key]=shape
     return _mesh(parent,label,shape,material,pos)
 
 static func _group(parent: Node3D, label: String, pos: Vector3=Vector3.ZERO) -> Node3D:
@@ -80,6 +95,8 @@ static func _hull_face(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ou
 
 static func _hull(parent: Node3D, material: Material) -> MeshInstance3D:
     # Closed beveled cross sections: broad bow, shallow bilge, tapered stern.
+    if _hull_mesh!=null:
+        return _mesh(parent,"CascoBiselado",_hull_mesh,material,Vector3.ZERO)
     var rings: Array[PackedVector3Array] = [
         _hull_ring(-1.56,0.61,0.12,0.46),
         _hull_ring(-1.26,0.83,-0.03,0.46),
@@ -107,7 +124,8 @@ static func _hull(parent: Node3D, material: Material) -> MeshInstance3D:
         for j in range(1,7):
             _hull_face(tool,ring[0],ring[j],ring[j+1],outward)
     tool.generate_normals()
-    return _mesh(parent,"CascoBiselado",tool.commit(),material,Vector3.ZERO)
+    _hull_mesh=tool.commit()
+    return _mesh(parent,"CascoBiselado",_hull_mesh,material,Vector3.ZERO)
 
 static func side_outer(z: float) -> float:
     if z<=SIDE_Z[0]:
@@ -123,6 +141,9 @@ static func _side_band(parent: Node3D, label: String, side: int, y: float, heigh
         thickness: float, offset: float, material: Material,
         z_start: float=-1.36,z_end: float=0.765) -> MeshInstance3D:
     var origin:=Vector3(float(side)*0.76,y,0.0)
+    var key: String="band:%d:%.9f:%.9f:%.9f:%.9f:%.9f"%[side,height,thickness,offset,z_start,z_end]
+    if _solids.has(key):
+        return _mesh(parent,label,_solids[key] as Mesh,material,origin)
     var stations: Array[float]=[z_start]
     for station in SIDE_Z:
         var z: float=float(station)
@@ -150,10 +171,15 @@ static func _side_band(parent: Node3D, label: String, side: int, y: float, heigh
         _face(tool,rings[i][0],rings[i][1],rings[i][2],cap)
         _face(tool,rings[i][0],rings[i][2],rings[i][3],cap)
     tool.generate_normals()
-    return _mesh(parent,label,tool.commit(),material,origin)
+    var mesh: ArrayMesh=tool.commit()
+    _solids[key]=mesh
+    return _mesh(parent,label,mesh,material,origin)
 
 # Solid chamfered superstructure with planar glazing attachment surfaces.
 static func _chamfered(parent: Node3D, label: String, pos: Vector3, size: Vector3, cut: float, material: Material) -> MeshInstance3D:
+    var key: String="chamfer:%.9f:%.9f:%.9f:%.9f"%[size.x,size.y,size.z,cut]
+    if _solids.has(key):
+        return _mesh(parent,label,_solids[key] as Mesh,material,pos)
     var x: float=size.x*0.5
     var z: float=size.z*0.5
     var y: float=size.y*0.5
@@ -178,7 +204,9 @@ static func _chamfered(parent: Node3D, label: String, pos: Vector3, size: Vector
         _face(tool,lo[0],lo[i],lo[i+1],Vector3.DOWN)
         _face(tool,hi[0],hi[i],hi[i+1],Vector3.UP)
     tool.generate_normals()
-    return _mesh(parent,label,tool.commit(),material,pos)
+    var mesh: ArrayMesh=tool.commit()
+    _solids[key]=mesh
+    return _mesh(parent,label,mesh,material,pos)
 
 static var _deck_finish: ImageTexture
 
@@ -343,6 +371,8 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
 # Contiguous irregular plume rather than disconnected primitive smoke balls.
 # Small closed rings, smooth normals, no transparent material or extra texture.
 static func _plume_mesh(sides: int) -> ArrayMesh:
+    if _plumes.has(sides):
+        return _plumes[sides] as ArrayMesh
     var heights: Array[float]=[0.0,0.10,0.24,0.40,0.58,0.78,0.94,1.05]
     var widths: Array[float]=[0.045,0.085,0.125,0.165,0.19,0.23,0.17,0.055]
     var rings: Array[PackedVector3Array]=[]
@@ -374,7 +404,9 @@ static func _plume_mesh(sides: int) -> ArrayMesh:
             _face(tool,centers[i],rings[i][j],rings[i][(j+1)%sides],Vector3.DOWN if i==0 else Vector3.UP)
     tool.generate_normals()
     tool.index()
-    return tool.commit()
+    var mesh: ArrayMesh=tool.commit()
+    _plumes[sides]=mesh
+    return mesh
 
 static func _build_damage(hull: Node3D, detail: int) -> void:
     # Preallocated visual groups. No new mesh/material allocation per animation.
