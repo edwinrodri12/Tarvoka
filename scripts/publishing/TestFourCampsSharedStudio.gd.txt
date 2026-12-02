@@ -4,6 +4,7 @@ extends SceneTree
 # No duplicate scene or fake mocked asset. Uses all original seven entries,
 # the four appended camps, official faction picker, camera and live SubViewport.
 const CAMP = preload("res://scripts/ui/CampModels3DV1.gd")
+const PATROL_ART = preload("res://scripts/ui/UnitModels3D.gd")
 const EXPECTED := [
     "suministros", "reconocimiento", "defensivo", "medico"
 ]
@@ -111,8 +112,7 @@ func _check_patrol_ambient_rebuild(studio: Control, factions: OptionButton, lods
         studio.call("_patrol_studio_damage",stage)
         studio.set("_patrol_fx_time",0.375)
         var original: Node3D=studio.get("model_root") as Node3D
-        var art=load("res://scripts/ui/UnitModels3D.gd")
-        art.animate_patrol_damage(original,0.375)
+        PATROL_ART.animate_patrol_damage(original,0.375)
         var lower_pose: Transform3D=(original.get_node("DanoPatrulla/Humo") as Node3D).transform
         var upper_pose: Transform3D=(original.get_node("DanoPatrulla/HumoSuperior") as Node3D).transform
         for lod in [0,1,2]:
@@ -132,10 +132,14 @@ func _check_patrol_ambient_rebuild(studio: Control, factions: OptionButton, lods
         _check(is_equal_approx(float(studio.get("_patrol_fx_time")),0.375) and (recolored.get_node("DanoPatrulla/Humo") as Node3D).transform.is_equal_approx(lower_pose),"Faction selection preserves ambient motion")
     studio.call("_patrol_studio_damage",0)
     _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Explicit repair resets ambient clock")
+    await _frames(3)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Healthy frames do not advance the damaged clock")
     studio.call("_patrol_studio_damage",3)
     _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"New damage starts at zero")
     studio.call("_patrol_studio_damage",4,0.4)
     _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Sinking resets ambient clock")
+    await _frames(3)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Sunk frames do not advance the damaged clock")
     studio.call("_patrol_studio_damage",0)
     factions.select(initial_faction)
     factions.item_selected.emit(initial_faction)
@@ -692,7 +696,7 @@ func _run() -> void:
         # Fully and partially sunk states survive inspection LOD/faction changes.
         # Keep the two historical screenshots above unchanged.
         if patrol_lods!=null and patrol_factions!=null:
-            _check_patrol_ambient_rebuild(studio,patrol_factions,patrol_lods)
+            await _check_patrol_ambient_rebuild(studio,patrol_factions,patrol_lods)
             patrol=studio.get("model_root") as Node3D
             studio.call("_patrol_studio_damage",3)
             var initial_faction: int=patrol_factions.selected
