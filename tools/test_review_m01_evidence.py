@@ -396,6 +396,59 @@ class NativeEvidenceTest(unittest.TestCase):
         self.assertEqual(result['inspection_triangle_delta'], 0)
         self.assertEqual(audit.browser(self.browser_zip('1.21'), '1.21')['compact_panels_verified'], 4)
 
+    def smoke_zip(self, mutate=None):
+        path = Path(self.tmp.name) / 'smoke-proof.zip'
+        files = {name+'.png':make_png(900,650,value) for name,value in (('phase0',40),('phase025',50),('hidden',10),('opaque',100))}
+        count = 300*217
+        report = dict(schema=1,source_commit='a'*40,revision='1.21',size=[900,650],stride=3,hashes={name:hashlib.sha256(data).hexdigest() for name,data in files.items()},counts=dict(animated=count,affected=count,partial=count))
+        if mutate:
+            mutate(files, report)
+        files['smoke-proof.json']=json.dumps(report).encode()
+        with zipfile.ZipFile(path,'w') as z:
+            for name,data in files.items():
+                z.writestr(name,data)
+        return path
+
+    def test_smoke_proof_pixels_and_source(self):
+        result=audit.smoke_proof(self.smoke_zip(),'1.21',expected_source='a'*40)
+        self.assertEqual(result['counts'],dict(animated=65100,affected=65100,partial=65100))
+        with self.assertRaisesRegex(ValueError,'source mismatch'):
+            audit.smoke_proof(self.smoke_zip(),'1.21',expected_source='b'*40)
+        with self.assertRaisesRegex(ValueError,'pixel counts mismatch'):
+            audit.smoke_proof(self.smoke_zip(lambda files,report:report['counts'].update(partial=500)),'1.21')
+        def hidden_equals_soft(files,report):
+            files['hidden.png']=files['phase0.png']
+            report['hashes']['hidden.png']=hashlib.sha256(files['hidden.png']).hexdigest()
+        with self.assertRaisesRegex(ValueError,'lacks real pixel'):
+            audit.smoke_proof(self.smoke_zip(hidden_equals_soft),'1.21')
+        with self.assertRaisesRegex(ValueError,'PNG hash mismatch'):
+            audit.smoke_proof(self.smoke_zip(lambda files,report:files.update({'hidden.png':make_png(900,650,11)})),'1.21')
+
+    def test_smoke_png_filters(self):
+        # Explicitly encode two nonconstant RGB scanlines for every PNG filter.
+        def paeth(a,b,c):
+            p=a+b-c
+            return min((a,b,c),key=lambda v:abs(p-v))
+        width,height=900,650
+        row=bytes(i%251 for i in range(width*3))
+        for kind in range(5):
+            previous=bytes(len(row))
+            raw=bytearray()
+            for y in range(2):
+                raw.append(kind)
+                for i,value in enumerate(row):
+                    left=row[i-3] if i>=3 else 0
+                    up=previous[i]
+                    corner=previous[i-3] if i>=3 else 0
+                    predictor=(0,left,up,(left+up)//2,paeth(left,up,corner))[kind]
+                    raw.append((value-predictor)&255)
+                previous=row
+            raw.extend(raw[width*3+1:]*(height-2))
+            data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+            pixels=audit._smoke_rgb_samples(data)
+            expected=[tuple(row[x*3:x*3+3]) for x in range(0,width,3)]*217
+            self.assertEqual(pixels,expected)
+
     def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'
         files = {name + '.png': make_png(900, 650, 0 if identical else i)

@@ -325,3 +325,8 @@ Siguiente paso: comprobar CI de #861 y del candidato V1.12, resolver defectos re
 - V1.20 integrated at 7d03a063; V1.21 opened as #1023 at 4f3f8058, exact prior candidate blobs preserved alongside A07. This viewer-only branch is separate while #1023 runs.
 - The existing Studio rebuild reset the D2/D3 normalized clock on any faction/LOD switch. Preserve ambient phase only when the same damaged stage survives a rebuild, immediately apply it to the replacement model before final framing; explicit damage changes, repair and sinking still reset. Advance the clock only for D2/D3, with finite positive delta. D4 sink cache and all tactical code unchanged.
 - Shared Studio regression emits actual LOD/faction signals synchronously in D2/D3 and verifies both smoke group transforms, inspection ShaderMaterial phase, and explicit repair/sink reset. No new revision of model geometry, no new public proof yet. Requires native and WebGL validation after #1023.
+
+### 2026-12-02 — staged auditable smoke framebuffer proof
+
+- V1.21 #1023 remains queued. Follow-up retains exact four existing GPU comparison buffers in a separate smoke-proof artifact (phase zero, phase quarter with fixed geometry, hidden, forced opaque). Manifest records actual checkout commit, revision, dimensions, hashes and sampled counts; original 56 image archive remains unchanged.
+- Extend existing standard-library auditor with PNG filter reconstruction and independent per-pixel animation/alpha measures; source/hash/size/count checks and negative fixtures. CI independently checks the proof against the actual checkout SHA. This only changes evidence capture and QA, not game or model. Local/manual data must not be represented as Godot evidence. Follow-up remains isolated until #1023 completes.
