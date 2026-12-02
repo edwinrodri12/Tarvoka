@@ -1648,7 +1648,7 @@ func _process(_delta: float) -> void:
     # A battle-state snapshot hash updates the tactical summary only on change.
     var summary_key: int = hash([board.state, board.ai_enabled, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
-        board.view_zoom,board.view_pan,board.size,board.map_dimensions()])
+        board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
     if minimap_key != _minimap_view_key:
         _minimap_view_key = minimap_key
         if battle_minimap != null and board.iso_enabled:
@@ -2606,6 +2606,16 @@ func _apply_minimap_visibility() -> void:
     if minimap_shell != null:
         minimap_shell.visible = enabled
     command_menu.minimap_enabled = _minimap_preference
+    # The compact radar is a different control from the sidebar minimap.
+    # Keep the same persisted setting across both camera modes and live 3D.
+    if immersive_battle_hud != null:
+        immersive_battle_hud.radar_panel.visible = _minimap_preference
+        if _minimap_preference:
+            immersive_battle_hud.radar.queue_redraw()
+    if is_instance_valid(battle_3d_view) and battle_3d_view.immersive_hud != null:
+        battle_3d_view.immersive_hud.radar_panel.visible = _minimap_preference
+        if _minimap_preference:
+            battle_3d_view.immersive_hud.radar.queue_redraw()
     _minimap_view_key = -1
     if enabled:
         battle_minimap.queue_redraw()
@@ -2655,6 +2665,9 @@ func _open_battle_3d() -> void:
     if not battle_3d_view.open_from_board(board):
         board.message = "No se pudo abrir el terreno 3D de esta partida."
         board.queue_redraw()
+    else:
+        # The live view is created lazily; apply settings even on first open.
+        _apply_minimap_visibility()
 
 func _toggle_isometric_view() -> void:
     board.set_isometric(not board.iso_enabled)

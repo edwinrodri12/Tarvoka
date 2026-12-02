@@ -80,6 +80,33 @@ func _run() -> void:
     var expanded_point: Vector2 = expanded_bounds.position+Vector2(21.5,15.5)*(
         expanded_bounds.size/Vector2(24,18))
     assert(Minimap.point_to_cell(expanded_point,map.size,Vector2i(24,18))==Vector2i(21,15))
+    # 3D camera footprints are convex ground projections in tile-edge space.
+    # Clip rotated outlines, reject outside/zero-area contact and close the
+    # polygon without changing the authoritative visibility snapshot.
+    var quad := PackedVector2Array([Vector2(-3,4),Vector2(5,-3),
+        Vector2(13,4),Vector2(5,11)])
+    var projected: PackedVector2Array = Minimap.projected_viewport_corners(
+        map.size,Vector2i(10,8),quad)
+    assert(projected.size() >= 5 and projected[0] == projected[-1])
+    for point in projected:
+        assert(point.x >= bounds.position.x-0.001 and point.x <= bounds.end.x+0.001)
+        assert(point.y >= bounds.position.y-0.001 and point.y <= bounds.end.y+0.001)
+    var outside := PackedVector2Array([Vector2(-5,0),Vector2(-1,0),
+        Vector2(-1,4),Vector2(-5,4)])
+    assert(Minimap.projected_viewport_corners(map.size,Vector2i(10,8),outside).is_empty())
+    var touching := PackedVector2Array([Vector2(-5,0),Vector2(0,0),
+        Vector2(0,4),Vector2(-5,4)])
+    assert(Minimap.projected_viewport_corners(map.size,Vector2i(10,8),touching).is_empty())
+    var interior := PackedVector2Array([Vector2(2,2),Vector2(4,2),
+        Vector2(4,4),Vector2(2,4)])
+    var inner: PackedVector2Array = Minimap.projected_viewport_corners(
+        map.size,Vector2i(10,8),interior)
+    assert(inner.size() == 5)
+    var inner_bounds := Rect2(inner[0],Vector2.ZERO)
+    for point in inner:
+        inner_bounds = inner_bounds.expand(point)
+    assert(inner_bounds.position.distance_to(bounds.position+Vector2(2,2)*bounds.size/Vector2(10,8)) < 0.01)
+    assert(inner_bounds.size.distance_to(Vector2(2,2)*bounds.size/Vector2(10,8)) < 0.01)
     var hidden_data: Dictionary = Minimap.safe_snapshot(board.state)
     assert(hidden_data["tiles"].size() == 80)
     assert(hidden_data["size"] == Vector2i(10,8))
@@ -261,6 +288,15 @@ func _run() -> void:
     var rebuilds: int = compact_radar.cache_rebuild_count
     var reuses: int = compact_radar.cache_reuse_count
     camera.change_view_zoom(1)
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count == rebuilds)
+    assert(compact_radar.cache_reuse_count > reuses)
+    assert(camera.state == screen_before)
+    # Battery saver changes optional alert markers, not terrain or battle.
+    reuses = compact_radar.cache_reuse_count
+    camera.set_battery_saver(not camera.battery_saver)
     screen._process(0.0)
     await process_frame
     await process_frame

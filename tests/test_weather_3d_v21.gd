@@ -27,6 +27,7 @@ func _run() -> void:
         main._open_battle_3d()
         var view: Control = main.battle_3d_view
         assert(view!=null and view.visible and view._live_board==board)
+        assert(view.immersive_hud.radar._projected_viewport.size()==4)
         var fx = view._climate
         assert(fx.mode==Weather.RAIN and fx.rain==1.0)
         var public_count: int = 0
@@ -55,11 +56,17 @@ func _run() -> void:
         var after_turns: Dictionary = board.state.duplicate(true)
         view._refresh_from_board()
         fx = view._climate
+        assert(view.immersive_hud.radar._projected_viewport.size()==4)
         assert(fx.mode==Weather.SNOW and fx.rain==1.0 and fx.snow==0.0)
         fx.advance(0.6,false)
         assert(is_equal_approx(fx.rain,0.5) and is_equal_approx(fx.snow,0.5))
         fx.advance(0.6,false)
         assert(fx.rain==0.0 and fx.snow==1.0)
+        assert(fx._snow.multimesh.visible_instance_count>0)
+        assert(fx._sun.shadow_enabled)
+        fx.advance(0.0,true)
+        assert(fx._snow.multimesh.visible_instance_count==0)
+        fx.advance(0.0,false)
         assert(fx._snow.multimesh.visible_instance_count>0)
         assert(fx._surface_mat.albedo_color.a>=0.5)
         assert(board.state==after_turns)

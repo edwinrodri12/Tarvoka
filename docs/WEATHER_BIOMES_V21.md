@@ -20,3 +20,7 @@ El Estudio publicado principal incorpora una nueva categoría BIOMAS Y CLIMA 3D 
 ## Auditoría estática final de esta ejecución
 - Prueba Web situada después de import Godot, no antes. Se preserva visibilidad previa de controles aunque pertenezcan a varias listas; sustitución de malla sin punteros a nodos eliminados. La capa húmeda/nieve queda sobre asfalto y marcas viales.
 - Prueba ampliada de orígenes visibles en los tamaños/biomas ya cubiertos por V20, existencia de geometría desierto/urbano, opacidad de cobertura y movimiento efectivo de partículas. No se ha ejecutado localmente: el entorno no contiene Godot y Git directo no resuelve github.com. Consultar los checks exactos del PR #1033 y corregir cualquier fallo antes de integrar. Revisar capturas de Web y Android; la prueba física queda para la fase final del juego.
+
+
+## Integración concurrente — radar 3D
+Se reconcilió con main `7bbb52f1` sin perder la huella proyectada del radar, sus preferencias, la actualización M01 V1.21 ni el catálogo de clima. Se amplía la prueba V21 para verificar la huella del radar antes/después de reconstruir el terreno y la recuperación de partículas/sombras al salir del ahorro. No equivale a ejecución Godot; CI pendiente del nuevo commit.
