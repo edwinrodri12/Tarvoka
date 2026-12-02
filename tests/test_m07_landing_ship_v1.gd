@@ -41,6 +41,16 @@ func check_closed(part: MeshInstance3D, expected_triangles: int, min_volume: flo
 func check_hull(model: Node3D) -> void:
     var part := model.get_node("Buque/CascoBiselado") as MeshInstance3D
     check_closed(part,92,1.0)
+    var colors: PackedColorArray=part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+    var hull_mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+    check(colors.size()==part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size(),"Hull color per vertex")
+    check(hull_mat.vertex_color_use_as_albedo,"Hull lower finish enabled")
+    var dark_seen: bool=false
+    var steel_seen: bool=false
+    for color in colors:
+        dark_seen=dark_seen or color.is_equal_approx(Art.HULL_LOWER)
+        steel_seen=steel_seen or color.is_equal_approx(Art.STEEL)
+    check(dark_seen and steel_seen,"Hull lower and upper color zones")
     check(part.get_aabb().size.z>3.0 and part.get_aabb().size.x>1.8,"Broad transport footprint")
     for label in ["BloquePopa","Puente","TechoPuente"]:
         check_closed(model.get_node("Buque/"+label) as MeshInstance3D,28,0.01)
@@ -56,9 +66,38 @@ func check_hull(model: Node3D) -> void:
         var shoulder := model.get_node("Buque/HombroProa_%d"%side) as MeshInstance3D
         check(wall.position.y+wall.get_aabb().position.y<0.46,"Sidewall grounded on hull")
         check(shoulder.position.y+shoulder.get_aabb().position.y<0.46,"Bow shoulder grounded")
-        if model.has_node("Buque/Registro_%d_0"%side):
-            var hatch := model.get_node("Buque/Registro_%d_0"%side) as MeshInstance3D
-            check(absf(hatch.position.x)-hatch.get_aabb().size.x*0.5<=absf(wall.position.x)+wall.get_aabb().size.x*0.5,"Hatch embedded in wall")
+        check_closed(wall,36,0.10)
+        var band:=model.get_node("Buque/BandaFaccion_%d"%side) as MeshInstance3D
+        check_closed(band,36,0.003)
+        _check_side_contact(wall,side,0.0,0.18)
+        _check_side_contact(band,side,0.010,0.018)
+        var aft:=model.get_node("Buque/CristalPopa_%d"%side) as MeshInstance3D
+        check(aft.position.z+aft.get_aabb().position.z<=bridge.position.z+limits.end.z,"Aft glazing contacts bridge")
+        check(absf(aft.position.x-bridge.position.x)+aft.get_aabb().size.x*0.5<=limits.size.x*0.5-0.045,"Aft glazing inside flat face")
+        if model.has_node("Buque/RemateBorda_%d"%side):
+            var cap:=model.get_node("Buque/RemateBorda_%d"%side) as MeshInstance3D
+            check_closed(cap,36,0.006)
+            _check_side_contact(cap,side,-0.010,0.16)
+            check(cap.position.y+cap.get_aabb().position.y<wall.position.y+wall.get_aabb().end.y,"Top trim embedded")
+        for n in range(5):
+            if not model.has_node("Buque/Registro_%d_%d"%[side,n]):
+                continue
+            var hatch:=model.get_node("Buque/Registro_%d_%d"%[side,n]) as MeshInstance3D
+            var z_min: float=hatch.get_aabb().position.z
+            var z_max: float=hatch.get_aabb().end.z
+            var sections: int=1
+            for station in Art.SIDE_Z:
+                if float(station)>z_min+0.00001 and float(station)<z_max-0.00001:
+                    sections+=1
+            check_closed(hatch,sections*8+4,0.0002)
+            _check_side_contact(hatch,side,0.004,0.018)
+
+func _check_side_contact(part: MeshInstance3D, side: int, offset: float, thickness: float) -> void:
+    for local in part.mesh.get_faces():
+        var vertex: Vector3=part.transform*local
+        var outer: float=Art.side_outer(vertex.z)+offset
+        var signed_x: float=vertex.x*float(side)
+        check(is_equal_approx(signed_x,outer) or is_equal_approx(signed_x,outer-thickness),"Profile follows exact outer/inner surface: "+str(part.name))
 
 func check_variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
@@ -67,6 +106,11 @@ func check_variant(faction: int, lod: int) -> int:
     var mat := paint.material_override as StandardMaterial3D
     check(mat.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Art.STEEL),"Faction paint")
     var ramp := model.get_node("Buque/Rampa") as Node3D
+    var badge:=ramp.get_node("IdentidadProa") as MeshInstance3D
+    var badge_mat:=badge.material_override as StandardMaterial3D
+    check(badge_mat.albedo_color.is_equal_approx(mat.albedo_color),"Bow identity matches side faction")
+    var plate_for_badge:=ramp.get_node("Plataforma") as MeshInstance3D
+    check(badge.position.y+badge.get_aabb().end.y>plate_for_badge.position.y+plate_for_badge.get_aabb().position.y,"Bow identity grounded on underside")
     check(is_equal_approx(ramp.rotation.x,PI*0.5),"Closed ramp")
     check(Art.pose(model,"deploy",0.5),"Ramp midpoint")
     check(is_equal_approx(ramp.rotation.x,PI*0.25),"Midpoint rotation")
@@ -75,13 +119,16 @@ func check_variant(faction: int, lod: int) -> int:
     check(not Art.pose(model,"deploy",NAN) and is_zero_approx(ramp.rotation.x),"Invalid phase unchanged")
     check(Art.pose(model,"recover",1.0) and is_equal_approx(ramp.rotation.x,PI*0.5),"Recover ramp")
     check(Art.pose(model,"move",0.25),"Move pose")
-    check((model.get_node("Estela") as Node3D).visible,"Visible wake during motion")
+    var wake:=model.get_node("Estela") as Node3D
+    check(wake.visible and wake.scale.z>1.0,"Visible flowing wake during motion")
+    var wake_shape:=wake.get_node("Espuma_1") as MeshInstance3D
+    check(wake_shape.mesh.get_faces().size()==24,"Curved wake geometry")
     var support := model.get_node("Buque/Propulsor_1") as Node3D
     var prop := support.get_node("Rotor") as Node3D
     check(support.rotation==Vector3.ZERO,"Fixed propulsion support")
     check(is_equal_approx(prop.rotation.z,PI*0.5),"Propulsion pose")
     Art.pose(model,"idle",0.0)
-    check(not (model.get_node("Estela") as Node3D).visible and is_zero_approx(prop.rotation.z),"Idle reset")
+    check(not wake.visible and wake.scale==Vector3.ONE and is_zero_approx(prop.rotation.z),"Idle reset")
     var deck := model.get_node("Buque/CubiertaCarga") as MeshInstance3D
     var plate := ramp.get_node("Plataforma") as MeshInstance3D
     var deck_mat := deck.material_override as StandardMaterial3D
@@ -183,8 +230,11 @@ func check_studio_controls() -> void:
     check(panel.attach_model(first),"Attach initial model")
     panel.select_damage(3)
     panel.play_action("deploy")
+    panel.hide()
     panel._process(0.5)
+    panel.show()
     var deployed: float=float(first.get_meta("m07_ramp_phase"))
+    check(deployed>0.0 and deployed<1.0,"Animation continues during camera tab")
     var smoke_scale: Vector3=(first.get_node("Buque/Dano/Humo") as Node3D).scale
     panel.stop()
     check(panel.attach_model(second),"Attach replacement model")
@@ -194,6 +244,18 @@ func check_studio_controls() -> void:
     check(is_equal_approx(float(second.get_meta("m07_ramp_phase")),deployed),"Reverse ramp without jump")
     panel._process(2.0)
     check(is_zero_approx(float(second.get_meta("m07_ramp_phase"))),"Recover completes")
+    panel.play_action("deploy")
+    panel._process(2.0)
+    panel.play_action("move")
+    check(is_equal_approx(float(second.get_meta("m07_ramp_phase")),1.0) and not (second.get_node("Estela") as Node3D).visible,"Navigation first closes deployed ramp")
+    panel._process(2.0)
+    check(is_zero_approx(float(second.get_meta("m07_ramp_phase"))),"Navigation gate closed")
+    panel._process(0.25)
+    check((second.get_node("Estela") as Node3D).visible,"Navigation follows closed gate")
+    panel.play_impact("bullet")
+    panel._process(0.05)
+    panel.stop()
+    check(not (second.get_node("Estela") as Node3D).visible and not (second.get_node("Buque/Impactos") as Node3D).visible,"Stop clears wake and transient impact")
     panel.play_impact("explosive")
     panel._process(0.15)
     check((second.get_node("Buque/Impactos") as Node3D).visible,"Studio impact")
@@ -297,5 +359,5 @@ func _run() -> void:
             check(image.save_png(folder+"/m07_impact_%s.png"%kind)==OK,"Saved impact")
     view.queue_free()
     if failures==0:
-        print("PASS M07 V1.3: 27 variants and twelve rendered views")
+        print("PASS M07 V1.4: 27 variants and twelve rendered views")
     quit(0 if failures==0 else 1)
