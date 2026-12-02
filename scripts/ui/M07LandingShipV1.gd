@@ -146,7 +146,7 @@ static func _deck_surface() -> ImageTexture:
 static func build(faction: int=-1, detail: int=8) -> Node3D:
     var root := Node3D.new()
     root.name = "Modelo3D_M07"
-    root.set_meta("m07_art_revision","1.2")
+    root.set_meta("m07_art_revision","1.3")
     root.set_meta("m07_lod",detail)
     var hull := _group(root,"Buque")
     var paint: Color = Style.faction_color(faction) if faction>=0 else STEEL
@@ -228,6 +228,7 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         var foam := _box(wake,"Espuma_%d"%side,Vector3(float(side)*0.40,0.075,1.83),Vector3(0.18,0.022,0.48),_mat(Color("#b0d0d4"),0.94))
         foam.rotation.y=float(side)*0.18
     _build_damage(hull,detail)
+    _build_impacts(hull,detail)
     set_damage(root,0)
     pose(root,"idle",0.0)
     return root
@@ -252,6 +253,42 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
     return true
 
 
+# Contiguous irregular plume rather than disconnected primitive smoke balls.
+# Small closed rings, smooth normals, no transparent material or extra texture.
+static func _plume_mesh(sides: int) -> ArrayMesh:
+    var heights: Array[float]=[0.0,0.10,0.24,0.40,0.58,0.78,0.94,1.05]
+    var widths: Array[float]=[0.045,0.085,0.125,0.165,0.19,0.23,0.17,0.055]
+    var rings: Array[PackedVector3Array]=[]
+    var centers: Array[Vector3]=[]
+    for i in range(heights.size()):
+        var center:=Vector3(0.08*heights[i],heights[i],0.12*heights[i]*heights[i])
+        centers.append(center)
+        var ring:=PackedVector3Array()
+        for j in range(sides):
+            var a: float=TAU*float(j)/float(sides)
+            var radius: float=widths[i]*(1.0+0.12*sin(3.0*a+0.83*i)+0.06*cos(2.0*a-0.61*i))
+            ring.append(center+Vector3(cos(a)*radius,0.0,sin(a)*radius))
+        rings.append(ring)
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_smooth_group(0)
+    for i in range(rings.size()-1):
+        for j in range(sides):
+            var k: int=(j+1)%sides
+            var a: Vector3=rings[i][j]
+            var b: Vector3=rings[i][k]
+            var c: Vector3=rings[i+1][k]
+            var d: Vector3=rings[i+1][j]
+            var outward: Vector3=(a+b+c+d-centers[i]*2.0-centers[i+1]*2.0)*0.25
+            _face(tool,a,b,c,outward)
+            _face(tool,a,c,d,outward)
+    for i in [0,rings.size()-1]:
+        for j in range(sides):
+            _face(tool,centers[i],rings[i][j],rings[i][(j+1)%sides],Vector3.DOWN if i==0 else Vector3.UP)
+    tool.generate_normals()
+    tool.index()
+    return tool.commit()
+
 static func _build_damage(hull: Node3D, detail: int) -> void:
     # Preallocated visual groups. No new mesh/material allocation per animation.
     var fx := _group(hull,"Dano")
@@ -273,14 +310,8 @@ static func _build_damage(hull: Node3D, detail: int) -> void:
         cone.rings=0
         var flame := _mesh(fire,"Llama_%d"%i,cone,ember,Vector3(0.075*i,0.10,0.035*i))
         flame.rotation.z=0.10*float(i-1)
-    var plume := _group(fx,"Humo",Vector3(-0.42,1.12,0.94))
-    for i in range(2 if detail<13 else 3):
-        var cloud := SphereMesh.new()
-        cloud.radial_segments=8
-        cloud.rings=3
-        cloud.radius=0.12+0.04*i
-        cloud.height=cloud.radius*2.4
-        _mesh(plume,"Nube_%d"%i,cloud,smoke,Vector3(0.035*i,0.15+0.25*i,0.04*i))
+    var plume := _group(fx,"Humo",Vector3(-0.44,1.06,0.93))
+    _mesh(plume,"NubeContinua",_plume_mesh(8 if detail<13 else 12),smoke,Vector3.ZERO)
     var wreck := _group(fx,"Restos")
     _box(wreck,"PanelCaido",Vector3(0.27,0.56,0.22),Vector3(0.32,0.055,0.24),scar).rotation.y=0.35
 
@@ -294,6 +325,7 @@ static func set_damage(root: Node3D, stage: int, sink_phase: float=0.0) -> bool:
     hull.position=Vector3.ZERO
     hull.rotation=Vector3.ZERO
     hull.visible=true
+    _reset_impact(hull)
     for side in [-1,1]:
         (fx.get_node("Marca_%d"%side) as Node3D).visible=stage>=1
     (fx.get_node("Fuego") as Node3D).visible=stage in [2,3]
@@ -331,4 +363,74 @@ static func animate_damage(root: Node3D, phase: float) -> bool:
     (fx.get_node("Fuego") as Node3D).scale=Vector3(1.0,severity*(1.0+0.13*sin(t)),1.0)
     (fx.get_node("Humo") as Node3D).scale=Vector3(1.0,severity*(1.0+0.10*cos(t)),1.0)
     (fx.get_node("Humo") as Node3D).rotation.z=0.06*sin(t)
+    return true
+
+
+static func _build_impacts(hull: Node3D, detail: int) -> void:
+    # Stylized hit previews only: no gameplay event or weapon logic.
+    var effects:=_group(hull,"Impactos")
+    var hot:=_mat(Color("#ffbd58"),0.8,0.0)
+    hot.emission_enabled=true
+    hot.emission=Color("#ff9b36")
+    hot.emission_energy_multiplier=1.2
+    var ash:=_mat(Color("#62676b"),0.96,0.0)
+    var flash:=_group(effects,"Destello")
+    for i in range(4 if detail<13 else 6):
+        var a: float=TAU*float(i)/float(4 if detail<13 else 6)
+        var ray:=_box(flash,"Chispa_%d"%i,Vector3(cos(a)*0.09,sin(a)*0.09,0),Vector3(0.13,0.026,0.026),hot)
+        ray.rotation.z=a
+    var burst:=_group(effects,"Explosion")
+    for i in range(3 if detail<13 else 5):
+        var a: float=TAU*float(i)/float(3 if detail<13 else 5)
+        var p:=SphereMesh.new()
+        p.radius=0.12
+        p.height=0.24
+        p.radial_segments=6
+        p.rings=2
+        _mesh(burst,"Volumen_%d"%i,p,ash,Vector3(cos(a)*0.12,sin(a)*0.12,0.06))
+    var core:=SphereMesh.new()
+    core.radius=0.15
+    core.height=0.30
+    core.radial_segments=8
+    core.rings=3
+    _mesh(effects,"Nucleo",core,hot,Vector3.ZERO)
+    _reset_impact(hull)
+
+static func _reset_impact(hull: Node3D) -> void:
+    var fx:=hull.get_node("Impactos") as Node3D
+    fx.hide()
+    fx.position=Vector3.ZERO
+    fx.rotation=Vector3.ZERO
+    for child in fx.get_children():
+        var n:=child as Node3D
+        n.hide()
+        n.scale=Vector3.ONE
+
+static func pose_impact(root: Node3D, kind: String, phase: float, side: int=1) -> bool:
+    if root==null or not root.has_meta("m07_art_revision") or not is_finite(phase):
+        return false
+    if kind not in ["bullet","explosive"] or side not in [-1,1] or int(root.get_meta("m07_damage",0))==4:
+        return false
+    var hull:=root.get_node("Buque") as Node3D
+    _reset_impact(hull)
+    var t: float=clampf(phase,0.0,1.0)
+    if t>=1.0:
+        return true
+    var fx:=hull.get_node("Impactos") as Node3D
+    fx.position=Vector3(float(side)*0.85,0.64,0.10)
+    fx.rotation.y=float(side)*PI*0.5
+    fx.show()
+    var flash:=fx.get_node("Destello") as Node3D
+    var core:=fx.get_node("Nucleo") as Node3D
+    var burst:=fx.get_node("Explosion") as Node3D
+    if kind=="bullet":
+        flash.visible=t<0.35
+        flash.scale=Vector3.ONE*(0.6+2.0*t)
+    else:
+        core.visible=t<0.45
+        core.scale=Vector3.ONE*(0.65+1.8*t)
+        burst.visible=t>0.05
+        burst.scale=Vector3.ONE*(0.5+2.0*t)
+        flash.visible=t<0.20
+        flash.scale=Vector3.ONE*(1.0+t)
     return true
