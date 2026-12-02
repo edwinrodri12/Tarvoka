@@ -267,6 +267,15 @@ func _run() -> void:
     assert(compact_radar.cache_rebuild_count == rebuilds)
     assert(compact_radar.cache_reuse_count > reuses)
     assert(camera.state == screen_before)
+    # Battery saver changes optional alert markers, not terrain or battle.
+    reuses = compact_radar.cache_reuse_count
+    camera.set_battery_saver(not camera.battery_saver)
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count == rebuilds)
+    assert(compact_radar.cache_reuse_count > reuses)
+    assert(camera.state == screen_before)
     camera.state["units"][0]["hp"] -= 1
     screen._process(0.0)
     await process_frame
