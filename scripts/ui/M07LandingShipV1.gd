@@ -101,7 +101,7 @@ static func _hull(parent: Node3D, material: Material) -> MeshInstance3D:
 static func build(faction: int=-1, detail: int=8) -> Node3D:
     var root := Node3D.new()
     root.name = "Modelo3D_M07"
-    root.set_meta("m07_art_revision","1.0")
+    root.set_meta("m07_art_revision","1.1")
     root.set_meta("m07_lod",detail)
     var hull := _group(root,"Buque")
     var paint: Color = Style.faction_color(faction) if faction>=0 else STEEL
@@ -113,12 +113,12 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     var ramp_mat := _mat(RAMP,0.83)
     var accent := _mat(ACCENT,0.75)
     _hull(hull,steel)
-    _box(hull,"CubiertaCarga",Vector3(0,0.48,-0.32),Vector3(1.24,0.055,2.12),deck)
+    _box(hull,"CubiertaCarga",Vector3(0,0.48,-0.40),Vector3(1.08,0.055,2.32),deck)
     for side in [-1,1]:
         var sign: float = float(side)
         _box(hull,"Borda_%d"%side,Vector3(sign*0.76,0.62,-0.30),Vector3(0.18,0.31,2.13),steel)
         _box(hull,"BandaFaccion_%d"%side,Vector3(sign*0.856,0.64,-0.30),Vector3(0.018,0.10,1.84),painted)
-        _box(hull,"Pasillo_%d"%side,Vector3(sign*0.64,0.51,-0.28),Vector3(0.13,0.045,2.00),dark)
+        _box(hull,"Pasillo_%d"%side,Vector3(sign*0.61,0.51,-0.22),Vector3(0.14,0.045,1.80),dark)
         _box(hull,"GuiaCarga_%d"%side,Vector3(sign*0.51,0.518,-0.29),Vector3(0.025,0.018,1.91),accent)
         _box(hull,"HombroProa_%d"%side,Vector3(sign*0.62,0.62,-1.40),Vector3(0.18,0.31,0.30),steel)
     # Bridge and service deck leave the forward hold clearly unobstructed.
@@ -135,13 +135,17 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     _box(radar,"Antena",Vector3.ZERO,Vector3(0.37,0.07,0.10),steel)
     _box(radar,"Panel",Vector3(0,0,-0.057),Vector3(0.32,0.052,0.014),dark)
     # Real hinge at the deck edge; plate rotates as one rigid mesh group.
-    var gate := _group(hull,"Rampa",Vector3(0,0.465,-1.56))
-    _box(gate,"Plataforma",Vector3(0,0,-0.34),Vector3(1.16,0.085,0.68),ramp_mat)
+    var gate := _group(hull,"Rampa",Vector3(0,0.505,-1.56))
+    _box(gate,"Plataforma",Vector3(0,0,-0.34),Vector3(1.08,0.085,0.68),ramp_mat)
     for side in [-1,1]:
-        _box(gate,"Refuerzo_%d"%side,Vector3(float(side)*0.52,0.055,-0.34),Vector3(0.07,0.055,0.66),steel)
+        _box(gate,"Refuerzo_%d"%side,Vector3(float(side)*0.49,0.055,-0.34),Vector3(0.07,0.055,0.66),steel)
+    # Fixed hinge barrels straddle the plate; they never rotate with it.
+    for side in [-1,1]:
+        var hinge := _cylinder(hull,"Bisagra_%d"%side,Vector3(float(side)*0.545,0.505,-1.56),0.055,0.13,8,dark)
+        hinge.rotation.z=PI*0.5
     if detail>=8:
         for n in range(5):
-            _box(gate,"Travesano_%d"%n,Vector3(0,0.05,-0.10-0.12*n),Vector3(0.95,0.025,0.035),dark)
+            _box(gate,"Travesano_%d"%n,Vector3(0,0.05,-0.10-0.12*n),Vector3(0.86,0.025,0.035),dark)
         for side in [-1,1]:
             for n in range(3 if detail<13 else 5):
                 var z: float = -1.08+1.60*float(n)/float(2 if detail<13 else 4)
@@ -150,15 +154,21 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
             _box(hull,"Ventilacion_%d"%n,Vector3(-0.48,0.99,0.82+0.28*n),Vector3(0.19,0.10,0.20),steel)
     for side in [-1,1]:
         var hub := _group(hull,"Propulsor_%d"%side,Vector3(float(side)*0.37,0.06,1.62))
-        var axle := _cylinder(hub,"Eje",Vector3.ZERO,0.065,0.16,8,dark)
+        var housing := _cylinder(hub,"Soporte",Vector3(0,0,-0.085),0.10,0.14,8,dark)
+        housing.rotation.x=PI*0.5
+        var rotor := _group(hub,"Rotor",Vector3(0,0,0.035))
+        var axle := _cylinder(rotor,"Eje",Vector3.ZERO,0.065,0.16,8,dark)
         axle.rotation.x=PI*0.5
         for n in range(3):
-            var blade := _box(hub,"Pala_%d"%n,Vector3.ZERO,Vector3(0.08,0.31,0.038),steel)
-            blade.rotation.z=TAU*float(n)/3.0
+            var angle: float=TAU*float(n)/3.0
+            var blade := _box(rotor,"Pala_%d"%n,Vector3(-sin(angle)*0.105,cos(angle)*0.105,0),Vector3(0.075,0.18,0.038),steel)
+            blade.rotation.z=angle
     var wake := _group(root,"Estela")
     for side in [-1,1]:
         var foam := _box(wake,"Espuma_%d"%side,Vector3(float(side)*0.40,0.075,1.83),Vector3(0.18,0.022,0.48),_mat(Color("#b0d0d4"),0.94))
         foam.rotation.y=float(side)*0.18
+    _build_damage(hull,detail)
+    set_damage(root,0)
     pose(root,"idle",0.0)
     return root
 
@@ -167,6 +177,8 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
         return false
     if action not in ["idle","move","deploy","recover"]:
         return false
+    if int(root.get_meta("m07_damage",0))==4:
+        return false
     var t: float=clampf(phase,0.0,1.0)
     var hull := root.get_node("Buque") as Node3D
     var ramp := hull.get_node("Rampa") as Node3D
@@ -174,7 +186,85 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
     ramp.rotation.x=lerpf(PI*0.5,0.0,smoothstep(0.0,1.0,deployment))
     (hull.get_node("Radar") as Node3D).rotation.y=TAU*t
     for side in [-1,1]:
-        (hull.get_node("Propulsor_%d"%side) as Node3D).rotation.z=float(side)*TAU*t if action=="move" else 0.0
+        (hull.get_node("Propulsor_%d/Rotor"%side) as Node3D).rotation.z=float(side)*TAU*t if action=="move" else 0.0
     (root.get_node("Estela") as Node3D).visible=action=="move" and t>0.0 and t<1.0
     root.set_meta("m07_ramp_phase",deployment)
+    return true
+
+
+static func _build_damage(hull: Node3D, detail: int) -> void:
+    # Preallocated visual groups. No new mesh/material allocation per animation.
+    var fx := _group(hull,"Dano")
+    var scar := _mat(Color("#22282a"),0.96,0.0)
+    var ember := _mat(Color("#d56b2c"),0.82,0.0)
+    ember.emission_enabled=true
+    ember.emission=Color("#f49a3f")
+    ember.emission_energy_multiplier=0.75
+    var smoke := _mat(Color("#59616a"),0.99,0.0)
+    for side in [-1,1]:
+        _box(fx,"Marca_%d"%side,Vector3(float(side)*0.86,0.64,0.12),Vector3(0.022,0.17,0.27),scar)
+    var fire := _group(fx,"Fuego",Vector3(-0.48,0.94,0.91))
+    for i in range(2 if detail<8 else 3):
+        var cone := CylinderMesh.new()
+        cone.top_radius=0.012
+        cone.bottom_radius=0.08
+        cone.height=0.25
+        cone.radial_segments=6
+        cone.rings=0
+        var flame := _mesh(fire,"Llama_%d"%i,cone,ember,Vector3(0.075*i,0.10,0.035*i))
+        flame.rotation.z=0.10*float(i-1)
+    var plume := _group(fx,"Humo",Vector3(-0.42,1.12,0.94))
+    for i in range(2 if detail<13 else 3):
+        var cloud := SphereMesh.new()
+        cloud.radial_segments=8
+        cloud.rings=3
+        cloud.radius=0.12+0.04*i
+        cloud.height=cloud.radius*2.4
+        _mesh(plume,"Nube_%d"%i,cloud,smoke,Vector3(0.035*i,0.15+0.25*i,0.04*i))
+    var wreck := _group(fx,"Restos")
+    _box(wreck,"PanelCaido",Vector3(0.27,0.56,0.22),Vector3(0.32,0.055,0.24),scar).rotation.y=0.35
+
+static func set_damage(root: Node3D, stage: int, sink_phase: float=0.0) -> bool:
+    if root==null or not root.has_meta("m07_art_revision") or stage<0 or stage>4 or not is_finite(sink_phase):
+        return false
+    var hull := root.get_node("Buque") as Node3D
+    var fx := hull.get_node("Dano") as Node3D
+    root.set_meta("m07_damage",stage)
+    root.set_meta("m07_sink_phase",clampf(sink_phase,0.0,1.0) if stage==4 else 0.0)
+    hull.position=Vector3.ZERO
+    hull.rotation=Vector3.ZERO
+    hull.visible=true
+    for side in [-1,1]:
+        (fx.get_node("Marca_%d"%side) as Node3D).visible=stage>=1
+    (fx.get_node("Fuego") as Node3D).visible=stage in [2,3]
+    (fx.get_node("Humo") as Node3D).visible=stage in [2,3]
+    (fx.get_node("Restos") as Node3D).visible=stage>=3
+    (fx.get_node("Fuego") as Node3D).scale=Vector3.ONE
+    (fx.get_node("Humo") as Node3D).scale=Vector3.ONE
+    (fx.get_node("Humo") as Node3D).rotation=Vector3.ZERO
+    if stage==4:
+        var t: float=clampf(sink_phase,0.0,1.0)
+        (root.get_node("Estela") as Node3D).hide()
+        (hull.get_node("Rampa") as Node3D).rotation.x=PI*0.5
+        root.set_meta("m07_ramp_phase",0.0)
+        hull.position.y=-2.2*smoothstep(0.0,1.0,t)
+        hull.rotation.z=0.32*t
+        hull.rotation.x=-0.18*t
+        hull.visible=t<1.0
+    else:
+        pose(root,"idle",0.0)
+    return true
+
+static func animate_damage(root: Node3D, phase: float) -> bool:
+    if root==null or not root.has_meta("m07_art_revision") or not is_finite(phase):
+        return false
+    var stage: int=int(root.get_meta("m07_damage",0))
+    if stage not in [2,3]:
+        return false
+    var t: float=fposmod(phase,1.0)*TAU
+    var fx := root.get_node("Buque/Dano") as Node3D
+    var severity: float=1.0 if stage==2 else 1.25
+    (fx.get_node("Fuego") as Node3D).scale=Vector3(1.0,severity*(1.0+0.13*sin(t)),1.0)
+    (fx.get_node("Humo") as Node3D).scale=Vector3(1.0,severity*(1.0+0.10*cos(t)),1.0)
+    (fx.get_node("Humo") as Node3D).rotation.z=0.06*sin(t)
     return true
