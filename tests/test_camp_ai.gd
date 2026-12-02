@@ -7,6 +7,8 @@ const Observe=preload("res://scripts/core/AIObservation.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
+const Services=preload("res://scripts/core/CampServices.gd")
+const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 
 func _rules()->Dictionary:
     return {"construction":{"defensivo":{"cost":80,"hp":7},
@@ -148,5 +150,57 @@ func _initialize()->void:
     blocked["units"][1]["pos"]=Vector2i(3,2)
     view=Observe.for_faction(blocked,0)
     assert(not Planner.step(blocked,view,[view["units"][0]],[view["units"][1]])["valid"])
+    # Two occupied camps cannot both reserve the same credits. Match the
+    # real end-turn ordering, including already-acted occupants.
+    var budget:Dictionary=Session.start([
+        Roles.make_unit("supply",0,Vector2i(3,2),"tank"),
+        Roles.make_unit("wounded",0,Vector2i(6,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"tank")
+    ],_map(),0,false,false,true,true)
+    _own_sites(budget)
+    budget=Session.configure_camps(budget,_rules())["state"]
+    budget["camps"]=[
+        {"kind":"suministros","owner":0,"pos":Vector2i(3,2),"hp":6,"max_hp":6,"vision":0},
+        {"kind":"medico","owner":0,"pos":Vector2i(6,2),"hp":5,"max_hp":5,"vision":0}]
+    budget["units"][0]["ammo"]-=2
+    budget["units"][1]["hp"]-=2
+    budget["units"][0]["acted"]=true
+    budget["economy"]["credits"][0]=40
+    assert(Camps.valid(budget))
+    var before_budget:Dictionary=budget.duplicate(true)
+    view=Observe.for_faction(budget,0)
+    var reserved:Dictionary=Planner.service_reservation(view,0)
+    assert(reserved["cost"]==24 and reserved["occupants"].has("supply"))
+    assert(not reserved["occupants"].has("wounded"))
+    assert(budget==before_budget)
+    var completed:Dictionary=Services.apply_end_turn(budget,_rules()["medical"])
+    assert(completed["economy"]["credits"][0]==16 and completed["units"][1]["hp"]==budget["units"][1]["hp"])
+    budget["economy"]["credits"][0]=64
+    view=Observe.for_faction(budget,0)
+    reserved=Planner.service_reservation(view,0)
+    assert(reserved["cost"]==64 and reserved["occupants"].size()==2)
+    completed=Services.apply_end_turn(budget,_rules()["medical"])
+    assert(completed["economy"]["credits"][0]==0)
+    assert(completed["units"][1]["hp"]==budget["units"][1]["hp"]+2)
+    # A legacy recruitment with exactly its cost must be refused when
+    # the medical bill would otherwise be lost.
+    var recruit:Dictionary=Session.start([
+        Roles.make_unit("guard",0,Vector2i(3,2),"line"),
+        Roles.make_unit("enemy",1,Vector2i(8,6),"line")
+    ],_map(),0,false,false,true,false)
+    _own_sites(recruit)
+    recruit=Session.configure_camps(recruit,_rules())["state"]
+    recruit["camps"]=[{"kind":"medico","owner":0,"pos":Vector2i(3,2),"hp":5,"max_hp":5,"vision":0}]
+    recruit["units"][0]["hp"]-=2
+    recruit["units"][0]["acted"]=true
+    var cheapest:int=1000000
+    for role in ["line","scout","piercer","bulwark","artillery"]:
+        cheapest=mini(cheapest,Economy.cost(role))
+    recruit["economy"]["credits"][0]=cheapest
+    assert(not AI.step(recruit)["valid"])
+    recruit["economy"]["credits"][0]=cheapest+40
+    var purchased:Dictionary=AI.step(recruit)
+    assert(purchased["valid"] and purchased["action"]=="produce")
+    assert(purchased["state"]["economy"]["credits"][0]>=40)
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)
