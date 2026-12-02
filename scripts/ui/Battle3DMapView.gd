@@ -384,7 +384,7 @@ func sync_live_battle() -> void:
             close_view()
             return
         _drop_3d_quote()
-        _refresh_from_board()
+        _refresh_from_board(true)
         return
     _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
@@ -1024,7 +1024,7 @@ func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
     if driver!=null and int(driver.call("count"))==0:
         driver.queue_free()
 
-func _refresh_from_board() -> void:
+func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
     var board: Control = _live_board
@@ -1032,6 +1032,11 @@ func _refresh_from_board() -> void:
     var azimuth: float = _yaw
     var zoom: float = _camera_size
     var selected_cell: Vector2i = _selected_cell
+    # A scene rebuild normally resets all input. During an automatic enemy
+    # update keep only the physical camera gesture, never a pending tap.
+    var held_points: Dictionary = _touch_points.duplicate() if preserve_camera_gesture else {}
+    var held_mouse: bool = preserve_camera_gesture and _mouse_down
+    var held_mouse_pos: Vector2 = _mouse_last
     if not open_from_board(board):
         close_view()
         return
@@ -1039,6 +1044,17 @@ func _refresh_from_board() -> void:
     _yaw = azimuth
     _camera_size = zoom
     _refresh_camera()
+    if preserve_camera_gesture:
+        _touch_points = held_points
+        _touch_suppressed = not held_points.is_empty()
+        if held_points.size() >= 2:
+            _begin_pinch()
+        elif held_points.size() == 1:
+            _touch_origin = held_points.values()[0]
+        _mouse_down = held_mouse
+        _mouse_dragged = held_mouse
+        _mouse_start = held_mouse_pos
+        _mouse_last = held_mouse_pos
     if _cells.has(selected_cell):
         inspect_cell(selected_cell,false)
     _update_order_ui()
