@@ -250,6 +250,7 @@ var g16_360_panel: VBoxContainer
 var _g16_review_tween: Tween = null
 var _g16_review_focus: String = "general"
 var _infantry_tween: Tween
+var _medic_motion_receipt_key: Vector3i=Vector3i(-1,-1,-1)
 var _engineer_v6_tween: Tween = null
 var _g11_animation: String = ""
 var _g11_turn_tween: Tween
@@ -597,6 +598,28 @@ func _engineer_web_entry_report() -> void:
     evidence["engineer_art_revision"]="V19" if compact_arms and compact_hands else ("V18" if compact_hands else str(evidence["edition"]))
     JavaScriptBridge.eval("window.__tarvokaEngineerEntry="+JSON.stringify(evidence),true)
 
+func _medic_service_motion()->Dictionary:
+    if not is_instance_valid(model_root) or _role!="infantry_medic":
+        return {"service_stance":false,"service_active":false,"service_lowered":false,"service_attention":false,"service_focused":false}
+    var service_rig: Node3D=model_root.find_child("V6_EquipoServicioRig",true,false) as Node3D
+    var service_gun: Node3D=model_root.find_child("ArmamentoRig",true,false) as Node3D
+    var service_left: Node3D=model_root.find_child("V2_PalmaGuante_-1",true,false) as Node3D
+    var service_right: Node3D=model_root.find_child("V2_PalmaGuante_1",true,false) as Node3D
+    var service_stance: bool=bool(model_root.get_meta("tarvoka_medic_service_stance_v87",false)) and service_rig!=null and service_gun!=null and service_left!=null and service_right!=null and service_rig.get_parent()==service_gun.get_parent() and service_left.get_parent()==service_gun
+    var service_lowered: bool=service_stance and service_rig.visible and service_right.get_parent()==service_rig and bool(model_root.get_meta("tarvoka_infantry_service_pose_v6",false)) and service_gun.basis.x.normalized().y< -0.63
+    var medical_torso: Node3D=model_root.find_child("TorsoRig",true,false) as Node3D
+    var medical_head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    var medical_pouch: MeshInstance3D=model_root.find_child("V6_MedicalPouch",true,false) as MeshInstance3D
+    var service_attention: bool=service_stance and bool(model_root.get_meta("tarvoka_medic_service_attention_v88",false)) and medical_torso!=null and medical_head!=null and medical_head.get_parent()==medical_torso and service_rig.get_parent()==medical_torso and medical_pouch!=null and medical_pouch.mesh!=null and medical_pouch.get_parent()==service_rig
+    var service_focused: bool=false
+    if service_attention and service_lowered and medical_pouch.is_visible_in_tree():
+        var gaze_target: Vector3=(service_rig.transform*medical_pouch.position-medical_head.position).normalized()
+        var previous_gaze: Vector3=-Basis.from_euler(Vector3(deg_to_rad(8.0),0,0)).z.normalized()
+        var actual_gaze: Vector3=-medical_head.basis.z.normalized()
+        service_focused=medical_torso.rotation_degrees.x< -5.0 and medical_head.rotation_degrees.x< -9.0 and medical_head.rotation_degrees.y< -5.0 and actual_gaze.dot(gaze_target)>previous_gaze.dot(gaze_target)+0.15
+    var service_active: bool=service_stance and service_rig.visible and service_right.get_parent()==service_rig
+    return {"service_stance":service_stance,"service_active":service_active,"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused}
+
 func _medic_preview_report()->Dictionary:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return {}
@@ -738,22 +761,11 @@ func _medic_preview_report()->Dictionary:
         var front_shell: MeshInstance3D=model_root.find_child(str(spec["shell"]),true,false) as MeshInstance3D
         if front_part!=null and front_shell!=null and front_part.get_parent()==front_shell.get_parent() and front_part.is_visible_in_tree() and front_part.mesh is ArrayMesh and front_part.mesh.get_faces().size()==int(spec["vertices"]) and bool(front_part.get_meta("tarvoka_medic_front_plates_v86",false)) and str(front_part.get_meta("tarvoka_v86_front_surface",""))==str(front_shell.name):
             front_plates+=1
-    var service_rig: Node3D=model_root.find_child("V6_EquipoServicioRig",true,false) as Node3D
-    var service_gun: Node3D=model_root.find_child("ArmamentoRig",true,false) as Node3D
-    var service_left: Node3D=model_root.find_child("V2_PalmaGuante_-1",true,false) as Node3D
-    var service_right: Node3D=model_root.find_child("V2_PalmaGuante_1",true,false) as Node3D
-    var service_stance: bool=bool(model_root.get_meta("tarvoka_medic_service_stance_v87",false)) and service_rig!=null and service_gun!=null and service_left!=null and service_right!=null and service_rig.get_parent()==service_gun.get_parent() and service_left.get_parent()==service_gun
-    var service_lowered: bool=service_stance and service_rig.visible and service_right.get_parent()==service_rig and bool(model_root.get_meta("tarvoka_infantry_service_pose_v6",false)) and service_gun.basis.x.normalized().y< -0.63
-    var medical_torso: Node3D=model_root.find_child("TorsoRig",true,false) as Node3D
-    var medical_head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
-    var medical_pouch: MeshInstance3D=model_root.find_child("V6_MedicalPouch",true,false) as MeshInstance3D
-    var service_attention: bool=service_stance and bool(model_root.get_meta("tarvoka_medic_service_attention_v88",false)) and medical_torso!=null and medical_head!=null and medical_head.get_parent()==medical_torso and service_rig.get_parent()==medical_torso and medical_pouch!=null and medical_pouch.mesh!=null and medical_pouch.get_parent()==service_rig
-    var service_focused: bool=false
-    if service_attention and service_lowered and medical_pouch.is_visible_in_tree():
-        var gaze_target: Vector3=(service_rig.transform*medical_pouch.position-medical_head.position).normalized()
-        var previous_gaze: Vector3=-Basis.from_euler(Vector3(deg_to_rad(8.0),0,0)).z.normalized()
-        var actual_gaze: Vector3=-medical_head.basis.z.normalized()
-        service_focused=medical_torso.rotation_degrees.x< -5.0 and medical_head.rotation_degrees.x< -9.0 and medical_head.rotation_degrees.y< -5.0 and actual_gaze.dot(gaze_target)>previous_gaze.dot(gaze_target)+0.15
+    var motion: Dictionary=_medic_service_motion()
+    var service_stance: bool=bool(motion["service_stance"])
+    var service_lowered: bool=bool(motion["service_lowered"])
+    var service_attention: bool=bool(motion["service_attention"])
+    var service_focused: bool=bool(motion["service_focused"])
     var revision: String="unverified"
     if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:
         revision="V74"
@@ -790,7 +802,7 @@ func _medic_preview_report()->Dictionary:
     elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0 and strap_identifiers==0 and front_plates==0 and not service_stance and not service_lowered and not service_attention and not service_focused:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"strap_identifiers":strap_identifiers,"front_plates":front_plates,"service_stance":service_stance,"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused,"framing":_medic_framing_evidence(),
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"strap_identifiers":strap_identifiers,"front_plates":front_plates,"service_stance":service_stance,"service_active":bool(motion["service_active"]),"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused,"framing":_medic_framing_evidence(),
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
@@ -2379,6 +2391,7 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         return false
     if _role=="infantry_medic":
         _medic_cancel_spin()
+        _medic_cancel_service_animation()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2468,6 +2481,30 @@ func _engineer_v6_run(opening: bool) -> void:
         if opening else
         "Ingeniero V12 · barrera plegada y asegurada en mochila")
 
+func _medic_cancel_service_animation()->void:
+    # Paused Tweens are valid but not running. Retire them too.
+    if _infantry_tween!=null and _infantry_tween.is_valid():
+        _infantry_tween.kill()
+    _infantry_tween=null
+    _medic_motion_receipt_key=Vector3i(-1,-1,-1)
+
+func _medic_pose_tick(t: float,kind: String,art: Node3D)->void:
+    if _role!="infantry_medic" or not is_instance_valid(art) or art!=model_root or category_picker==null or category_picker.selected!=0:
+        return
+    P06Models.pose_model("infantry_medic",art,kind,t,Vector2i(0,-1))
+    if OS.has_feature("web"):
+        # Only publish on physical service transitions, not every frame.
+        var motion: Dictionary=_medic_service_motion()
+        var key:=Vector3i(int(motion["service_active"]),int(motion["service_lowered"]),int(motion["service_focused"]))
+        if key!=_medic_motion_receipt_key:
+            _medic_motion_receipt_key=key
+            _medic_web_entry_report.call_deferred()
+
+func _medic_service_animation_done(art: Node3D)->void:
+    if _role=="infantry_medic" and is_instance_valid(art) and art==model_root:
+        _infantry_tween=null
+        _medic_web_entry_report.call_deferred()
+
 func _infantry_pose_tick(t: float, kind: String) -> void:
     if model_root!=null and InfantryV1.supports(_role):
         P06Models.pose_model(_role,model_root,kind,t,Vector2i(0,-1))
@@ -2477,14 +2514,19 @@ func _infantry_play(kind: String) -> void:
         return
     if _role=="infantry_medic":
         _medic_cancel_spin()
+        _medic_cancel_service_animation()
         _update_camera()
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
         _engineer_v6_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
         _infantry_tween.kill()
     _infantry_tween=create_tween()
-    _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),
-        0.0,1.0,1.15)
+    if _role=="infantry_medic":
+        var medical_art: Node3D=model_root
+        _infantry_tween.tween_method(Callable(self,"_medic_pose_tick").bind(kind,medical_art),0.0,1.0,1.15)
+        _infantry_tween.tween_callback(Callable(self,"_medic_service_animation_done").bind(medical_art))
+    else:
+        _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),0.0,1.0,1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
         "3D "+_infantry_review_edition()]
 
@@ -2884,6 +2926,7 @@ func _studio_quick_stop() -> void:
     elif InfantryV1.supports(_role):
         if _role=="infantry_medic":
             _medic_cancel_spin()
+            _medic_cancel_service_animation()
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
         if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2892,6 +2935,7 @@ func _studio_quick_stop() -> void:
             P06Models.restore_model_pose(_role,model_root)
         if _role=="infantry_medic":
             _update_camera()
+            _medic_web_entry_report.call_deferred()
     elif _role=="logistics_mobile":
         if _g16_tween!=null and _g16_tween.is_running():
             _g16_tween.kill()
@@ -5597,6 +5641,7 @@ func _stage_p06() -> int:
 func _display_role(role: String) -> void:
     if _role=="infantry_medic":
         _medic_cancel_spin()
+        _medic_cancel_service_animation()
     _fighter_preview_stop()
     _fighter_stop_spin()
     if role!="infantry_medic":
@@ -5912,6 +5957,7 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
+        _medic_cancel_service_animation()
         _infantry_helmet_focus=false
         _medic_camera_release()
     if index!=0:

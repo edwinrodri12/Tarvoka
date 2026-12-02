@@ -358,6 +358,43 @@ func _run() -> void:
                 Models.restore_model_pose(role,v2)
                 var restored_service: Dictionary=studio.call("_medic_preview_report")
                 must(not bool(restored_service.get("service_lowered",true)) and service_weapon.transform.is_equal_approx(weapon_rest) and not service_prop.visible and service_hand.get_parent()==service_weapon and torso_rest.is_equal_approx(service_torso.transform) and head_rest.is_equal_approx(service_head.transform) and not bool(restored_service.get("service_focused",true)),"V88 exact repeatable restoration")
+            # Exercise connected animation buttons and a deterministic midpoint.
+            studio.call("_studio_select_tab",0)
+            var medical_inventory: VBoxContainer=studio.get("studio_animation_inventory") as VBoxContainer
+            var medical_work: Button=null
+            var medical_stop: Button=null
+            if medical_inventory!=null:
+                for item in medical_inventory.get_children():
+                    if item is Button and item.text=="Asistencia médica (animación)":
+                        medical_work=item as Button
+                    elif item is Button and item.text=="Detener y restablecer pose":
+                        medical_stop=item as Button
+            must(medical_work!=null and medical_stop!=null and medical_work.is_visible_in_tree() and medical_stop.is_visible_in_tree(),"medical actual service/stop buttons")
+            if medical_work!=null and medical_stop!=null:
+                medical_work.pressed.emit()
+                var medical_motion: Tween=studio.get("_infantry_tween") as Tween
+                must(medical_motion!=null and medical_motion.is_running(),"actual service button starts tween")
+                if medical_motion!=null:
+                    medical_motion.pause()
+                    medical_motion.custom_step(0.575)
+                    var midway: Dictionary=studio.call("_medic_preview_report")
+                    must(bool(midway.get("service_active",false)) and bool(midway.get("service_lowered",false)) and bool(midway.get("service_focused",false)),"actual button reaches physical V88 service plateau")
+                    medical_stop.pressed.emit()
+                    var stopped: Dictionary=studio.call("_medic_preview_report")
+                    must(studio.get("_infantry_tween")==null and not medical_motion.is_running() and not bool(stopped.get("service_active",true)) and not bool(stopped.get("service_focused",true)) and service_weapon.transform.is_equal_approx(weapon_rest),"actual Stop retires paused tween and restores model")
+                    await process_frame
+                    await process_frame
+                    must(not medical_motion.is_valid() and service_weapon.transform.is_equal_approx(weapon_rest),"retired service tween cannot change restored model")
+                medical_work.pressed.emit()
+                var complete_motion: Tween=studio.get("_infantry_tween") as Tween
+                must(complete_motion!=null,"repeat starts new medical tween")
+                if complete_motion!=null:
+                    complete_motion.pause()
+                    complete_motion.custom_step(0.575)
+                    complete_motion.custom_step(0.60)
+                    var completed: Dictionary=studio.call("_medic_preview_report")
+                    must(studio.get("_infantry_tween")==null and not bool(completed.get("service_active",true)) and not bool(completed.get("service_focused",true)),"medical animation naturally returns to idle receipt")
+                studio.call("_studio_select_tab",1)
         # Switch between genuine dense 3D hero and smaller tactical LOD8
         # without changing the original Godot SubViewport or controls.
         studio.call("_infantry_review_lod",8)
@@ -692,6 +729,18 @@ func _run() -> void:
     must(studio.get("infantry_360_tween")==null and category_spin!=null and not category_spin.is_valid() and not bool(studio.get("_medic_camera_owned")),"medical turntable and camera ownership released when entering buildings")
     must(camera_panel!=null and not camera_panel.is_visible_in_tree(),
         "infantry comparison correctly hides in the buildings gallery")
+    studio.call("_studio_jump_category",0)
+    studio.call("_display_role","infantry_medic")
+    studio.call("_studio_run_animation","work")
+    var category_service: Tween=studio.get("_infantry_tween") as Tween
+    must(category_service!=null and category_service.is_running(),"medical work tween before leaving category")
+    if category_service!=null:
+        category_service.pause()
+        category_service.custom_step(0.575)
+        studio.call("_studio_jump_category",1)
+        await process_frame
+        await process_frame
+        must(studio.get("_infantry_tween")==null and not category_service.is_valid() and (studio.call("_medic_preview_report") as Dictionary).is_empty(),"medical paused service cannot survive category switch or stale receipt")
     must(studio.get("preview")==original_preview,
         "studio viewport is never replaced by another viewer")
     studio.queue_free()
