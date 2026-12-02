@@ -1,4 +1,6 @@
+import struct
 import unittest
+import zlib
 
 import review_medic_native_evidence as audit
 
@@ -90,7 +92,7 @@ class AttentionComparisonTest(unittest.TestCase):
 
     def test_reject_wrong_revision(self):
         with self.assertRaisesRegex(ValueError, 'unsupported'):
-            audit.compare((self.a, self.states), (self.b, self.states), 'V93')
+            audit.compare((self.a, self.states), (self.b, self.states), 'V94')
 
 
 class FaceComparisonTest(unittest.TestCase):
@@ -160,6 +162,108 @@ class EarComparisonTest(FaceComparisonTest):
 
     def test_exact_face_delta(self):
         self.assertEqual(self.check()['equal_resource_values'],936)
+
+
+class EarClearanceComparisonTest(EarComparisonTest):
+    def setUp(self):
+        super().setUp()
+        self.old = dict(self.new)
+        self.new = dict(self.old, **{'medic.png':'clearance-face'})
+        self.new.update({n:'new-'+n for n in audit.CLEARANCE_PHASES})
+        self.states = dict(self.after)
+        self.after = {k:tuple(v+d for v,d in zip(row,(-348,-3,-3,-3,0,0)))
+                      if k.startswith('infantry_medic:') and k.endswith(':13') else row
+                      for k,row in self.states.items()}
+
+    def check(self, other=None):
+        return audit.compare((self.old,self.states,self.lineups),
+                             (self.new,self.after,self.lineups if other is None else other), 'V93')
+
+    def test_exact_face_delta(self):
+        result = self.check()
+        self.assertEqual(result['equal_resource_values'],928)
+        self.assertEqual((result['baseline_frames'],result['candidate_frames']), (317,321))
+        self.assertEqual(set(result['added_phases']),audit.CLEARANCE_PHASES)
+        self.assertTrue(result['formation_checked'])
+
+    def test_reject_no_legacy_removal(self):
+        self.after['infantry_medic:0:13'] = self.states['infantry_medic:0:13']
+        with self.assertRaisesRegex(ValueError, 'face resource delta'):
+            self.check()
+
+    def test_reject_duplicate_clearance_control(self):
+        self.new['v93_medic_clear_ear_-1.png'] = self.new['v93_medic_legacy_occlusion_-1.png']
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            self.check()
+
+    def test_reject_missing_legacy_control(self):
+        del self.new['v93_medic_legacy_occlusion_1.png']
+        with self.assertRaisesRegex(ValueError, 'historical'):
+            self.check()
+
+
+
+def clearance_png(*, block=False, outside=False, alpha=False, level=6, side=-1, lower=True, upper=True):
+    """Produce an opaque RGB test frame or a deliberately invalid control."""
+    def chunk(kind, data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+    bpp = 4 if alpha else 3
+    base = bytes((20,35,45,255)[:bpp])*840
+    rows = []
+    for y in range(700):
+        row=bytearray(base)
+        cx = 410 if side == -1 else 429
+        if block and 312<=y<432:
+            row[(cx-55)*bpp:(cx+55)*bpp]=bytes((70,80,90,255)[:bpp])*110
+        if 317 <= y < 417 and ((y < 367 and upper) or (y >= 367 and lower and not block)):
+            for x in range(cx-50,cx+51):
+                if 38**2 <= (x-cx)**2+(y-367)**2 <= 48**2 and (not block or y < 345):
+                    row[x*bpp:(x+1)*bpp]=bytes((75,190,210,255)[:bpp])
+        if outside and y==0:
+            row[0]=21
+        if alpha and y==0:
+            row[3]=0
+        rows.append(b'\0'+row)
+    ihdr=struct.pack('>IIBBBBB',840,700,8,6 if alpha else 2,0,0,0)
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',ihdr)+chunk(b'IDAT',zlib.compress(b''.join(rows),level))+chunk(b'IEND',b'')
+
+
+class ClearanceMacroTest(unittest.TestCase):
+    def test_localized_control(self):
+        for side in (-1, 1):
+            with self.subTest(side=side):
+                hashes, count = audit.clearance_pair(clearance_png(side=side), clearance_png(block=True,side=side), side)
+                self.assertGreaterEqual(count,10000)
+                self.assertNotEqual(*hashes)
+
+    def test_recompression_does_not_make_a_valid_control(self):
+        with self.assertRaisesRegex(ValueError,'insufficient'):
+            audit.clearance_pair(clearance_png(level=0),clearance_png(level=9), -1)
+
+    def test_reject_outside_change(self):
+        with self.assertRaisesRegex(ValueError,'outside ear'):
+            audit.clearance_pair(clearance_png(),clearance_png(block=True,outside=True), -1)
+
+    def test_reject_transparency(self):
+        with self.assertRaisesRegex(ValueError,'transparent'):
+            audit.clearance_pair(clearance_png(),clearance_png(block=True,alpha=True), -1)
+
+
+    def test_reject_swapped_labels(self):
+        with self.assertRaisesRegex(ValueError,'clearance ring'):
+            audit.clearance_pair(clearance_png(block=True),clearance_png(), -1)
+
+    def test_reject_missing_lower_clear_ring(self):
+        with self.assertRaisesRegex(ValueError,'clearance ring'):
+            audit.clearance_pair(clearance_png(lower=False),clearance_png(block=True), -1)
+
+    def test_reject_missing_legacy_arc(self):
+        with self.assertRaisesRegex(ValueError,'legacy control'):
+            audit.clearance_pair(clearance_png(),clearance_png(block=True,upper=False), -1)
+
+    def test_reject_invalid_profile(self):
+        with self.assertRaisesRegex(ValueError,'invalid clearance profile'):
+            audit.clearance_pair(clearance_png(),clearance_png(block=True), 0)
 
 
 if __name__ == '__main__':

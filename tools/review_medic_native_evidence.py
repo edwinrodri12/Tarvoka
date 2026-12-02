@@ -15,13 +15,16 @@ NECK_PHASES = {f'v89_medic_neck_{v}.png' for v in ('rest', 'service_profile', 's
 WAIST_PHASES = {f'v90_medic_waist_{v}.png' for v in ('work', 'run', 'capture')}
 FACE_PHASES = {f'v91_medic_face_{side}.png' for side in (0, -1, 1)}
 EAR_PHASES = {f'v92_medic_ear_{side}.png' for side in (-1, 1)}
+CLEARANCE_PHASES = {f'v93_medic_{view}_{side}.png' for view in ('clear_ear', 'legacy_occlusion')
+                    for side in (-1, 1)}
 REVISIONS = {'V87': (300, 303, PHASES), 'V88': (303, 306, ATTENTION_PHASES),
              'V90': (306, 312, NECK_PHASES | WAIST_PHASES),
-             'V91': (312, 315, FACE_PHASES), 'V92': (315, 317, EAR_PHASES)}
+             'V91': (312, 315, FACE_PHASES), 'V92': (315, 317, EAR_PHASES),
+             'V93': (317, 321, CLEARANCE_PHASES)}
 LINEUPS = {'v15_six_official_front.png', 'v15_six_official_rear.png'}
 # Actual 840x700 formation: medic is fifth from left (x=606).
 # The upper rectangle covers head/neck only, not neighboring units or torso.
-MASKS = {'V90': (560, 250, 655, 438), 'V91': (574, 250, 640, 310), 'V92': (574, 250, 640, 310)}
+MASKS = {'V90': (560, 250, 655, 438), 'V91': (574, 250, 640, 310), 'V92': (574, 250, 640, 310), 'V93': (574, 250, 640, 310)}
 
 ROLES = ('infantry_antitank', 'infantry_commando', 'infantry_defense',
          'infantry_engineer', 'infantry_logistic', 'infantry_medic',
@@ -48,11 +51,56 @@ def outside_lineup_digest(data, rect):
     return h.hexdigest()
 
 
+# Fixed same-angle V93 native macro: inclusive observed bounds x347..492,
+# y305..453, with an eight-pixel guard band. No changes outside it are allowed.
+CLEARANCE_ROI = (339, 297, 501, 462)
+
+
+def opaque_rgb(row, bpp):
+    if bpp == 3:
+        return row
+    need(bpp == 4 and all(v == 255 for v in row[3::4]), 'transparent clearance macro')
+    rgb = bytearray(len(row)//4*3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = row[0::4], row[1::4], row[2::4]
+    return rgb
+
+
+def clearance_pair(clear, blocked, side):
+    """Require a substantial, localized change in same-angle opaque RGB macros."""
+    need(png_size(clear) == png_size(blocked) == (840, 700), 'wrong clearance macro dimensions')
+    x0, y0, x1, y1 = CLEARANCE_ROI
+    need(type(side) is int and side in (-1, 1), 'invalid clearance profile')
+    # Fixed native camera and cyan ring material, measured in both profiles.
+    cx, cy = (410 if side == -1 else 429), 367
+    cyan = [[0]*4 for _ in range(2)]
+    hashes = [hashlib.sha256(), hashlib.sha256()]
+    changed = 0
+    for y, (left, right) in enumerate(zip(png_rows(clear), png_rows(blocked), strict=True)):
+        a, b = opaque_rgb(*left), opaque_rgb(*right)
+        hashes[0].update(a)
+        hashes[1].update(b)
+        if y0 <= y < y1:
+            need(a[:x0*3] == b[:x0*3] and a[x1*3:] == b[x1*3:], 'clearance changes outside ear region')
+            changed += sum(a[i:i+3] != b[i:i+3] for i in range(x0*3, x1*3, 3))
+            for counts, row in zip(cyan, (a, b)):
+                for x in range(x0, x1):
+                    r, g, blue = row[x*3:x*3+3]
+                    if g-r >= 45 and blue-r >= 45 and g >= 130 and blue >= 150 and abs(g-blue) <= 50:
+                        counts[2*(y >= cy) + (x >= cx)] += 1
+        else:
+            need(a == b, 'clearance changes outside ear region')
+    need(changed >= 10000, 'insufficient visible clearance change')
+    need(min(cyan[0]) >= 200, 'clearance ring missing from a clear quadrant')
+    need(min(cyan[1][:2]) >= 100 and cyan[1][2:] == [0, 0],
+         'legacy control must retain upper arc and occlude lower ring')
+    return tuple(h.hexdigest() for h in hashes), changed
+
+
 def archive(path, count, revision=None):
     with zipfile.ZipFile(path) as z:
         names = [i.filename for i in z.infolist()]
         need(len(names) == len(set(names)), 'duplicate ZIP entries')
-        frames, lineups = {}, {}
+        frames, lineups, macros = {}, {}, {}
         for info in z.infolist():
             if not info.filename.startswith(PREFIX) or not info.filename.endswith('.png'):
                 continue
@@ -61,9 +109,19 @@ def archive(path, count, revision=None):
             data = z.read(info)
             need(png_size(data) == (840, 700), f'wrong native PNG dimensions: {name}')
             frames[name] = hashlib.sha256(data).hexdigest()
+            if revision == 'V93' and name in CLEARANCE_PHASES:
+                macros[name] = data
             if revision in MASKS and name in LINEUPS:
                 lineups[name] = outside_lineup_digest(data, MASKS[revision])
         need(len(frames) == count, f'expected {count} native family PNGs, found {len(frames)}')
+        if revision == 'V93' and count == REVISIONS['V93'][1]:
+            need(set(macros) == CLEARANCE_PHASES, 'missing V93 clearance macro')
+            hashes = []
+            for side in (-1, 1):
+                pair, _ = clearance_pair(macros[f'v93_medic_clear_ear_{side}.png'],
+                                         macros[f'v93_medic_legacy_occlusion_{side}.png'], side)
+                hashes.extend(pair)
+            need(len(set(hashes)) == 4, 'duplicate decoded V93 clearance macros')
         info = z.getinfo(PREFIX+'family-performance.json')
         need(0 < info.file_size <= 4*1024*1024, 'invalid resource report size')
         report = parse(z.read(info))
@@ -101,9 +159,10 @@ def compare(old, new, revision='V87'):
     equal_values = 0
     for key in KEYS:
         before, after = states_a[key], states_b[key]
-        if revision in ('V91', 'V92') and key.startswith('infantry_medic:') and key.endswith(':13'):
+        if revision in ('V91', 'V92', 'V93') and key.startswith('infantry_medic:') and key.endswith(':13'):
             delta = tuple(y-x for x,y in zip(before,after))
-            expected = (720,8,8,4,0,0) if revision=='V91' else (552,2,2,0,0,0)
+            expected = {'V91': (720,8,8,4,0,0), 'V92': (552,2,2,0,0,0),
+                        'V93': (-348,-3,-3,-3,0,0)}[revision]
             need(delta == expected, f'wrong exact {revision} face resource delta: {key}: {delta}')
         else:
             need(before == after, f'native resource regression: {key}')

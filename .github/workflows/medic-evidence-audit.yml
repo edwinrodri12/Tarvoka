@@ -1,5 +1,7 @@
 name: TARVOKA medic publication evidence audit
 on:
+  push:
+    branches: [integration/medic-v93-clearance-studio-20261202]
   pull_request:
     paths:
       - 'tools/review_medic_evidence.py'
@@ -11,10 +13,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   offline-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,3 +27,25 @@ jobs:
           python-version: '3.12'
       - name: Check evidence and snapshot contracts without Godot
         run: python -m unittest discover -s tools -p 'test_review_medic*evidence.py' -v
+      - name: Verify exact native V92 and V93 archives on the review branch
+        if: ${{ github.repository == 'edwinrodri12/Tarvoka' && (github.head_ref == 'integration/medic-v93-clearance-studio-20261202' || github.ref == 'refs/heads/integration/medic-v93-clearance-studio-20261202') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for spec in '15582927166 3231a7474bcbd2841f7ba63d89359dd7d4df42bd3a58cb4f4b72c3d0b9766ada V92' '15585996924 53bd841f9ae516d36ebb113b393dde1dfdf8d00d63ca79a558d1a0dfc1da9591 V93'; do
+            read -r id sha revision <<< "$spec"
+            curl --fail --location --retry 3 --max-time 120 \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/edwinrodri12/Tarvoka/actions/artifacts/$id/zip" -o "/tmp/medic-$revision.zip"
+            printf '%s  %s\n' "$sha" "/tmp/medic-$revision.zip" | sha256sum --check --strict
+          done
+          python tools/review_medic_native_evidence.py /tmp/medic-V92.zip /tmp/medic-V93.zip --revision V93 | tee medic-native-comparison.json
+      - name: Preserve verified native comparison
+        if: ${{ success() && (github.head_ref == 'integration/medic-v93-clearance-studio-20261202' || github.ref == 'refs/heads/integration/medic-v93-clearance-studio-20261202') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: medic-v93-native-comparison
+          path: medic-native-comparison.json
+          if-no-files-found: error
