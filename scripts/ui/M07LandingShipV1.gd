@@ -120,13 +120,19 @@ static func side_outer(z: float) -> float:
 # Watertight tapered sidewall, paint band and top cap use one common
 # profile; no straight panels floating away from the narrowed bow.
 static func _side_band(parent: Node3D, label: String, side: int, y: float, height: float,
-        thickness: float, offset: float, material: Material) -> MeshInstance3D:
+        thickness: float, offset: float, material: Material,
+        z_start: float=-1.36,z_end: float=0.765) -> MeshInstance3D:
     var origin:=Vector3(float(side)*0.76,y,0.0)
+    var stations: Array[float]=[z_start]
+    for station in SIDE_Z:
+        var z: float=float(station)
+        if z>z_start and z<z_end:
+            stations.append(z)
+    stations.append(z_end)
     var rings: Array[PackedVector3Array]=[]
-    for i in range(SIDE_Z.size()):
-        var outer: float=float(side)*(float(SIDE_X[i])+offset)-origin.x
+    for z in stations:
+        var outer: float=float(side)*(side_outer(z)+offset)-origin.x
         var inner: float=outer-float(side)*thickness
-        var z: float=SIDE_Z[i]
         rings.append(PackedVector3Array([
             Vector3(inner,-height*0.5,z),Vector3(outer,-height*0.5,z),
             Vector3(outer,height*0.5,z),Vector3(inner,height*0.5,z)]))
@@ -252,8 +258,7 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         for side in [-1,1]:
             for n in range(3 if detail<13 else 5):
                 var z: float = -1.08+1.60*float(n)/float(2 if detail<13 else 4)
-                var hatch_x: float=side_outer(z)+0.004
-                _box(hull,"Registro_%d_%d"%[side,n],Vector3(float(side)*hatch_x,0.54,z),Vector3(0.018,0.12,0.20),dark)
+                _side_band(hull,"Registro_%d_%d"%[side,n],side,0.54,0.12,0.018,0.004,dark,z-0.10,z+0.10)
         for n in range(2):
             _box(hull,"Ventilacion_%d"%n,Vector3(-0.48,0.99,0.82+0.28*n),Vector3(0.19,0.10,0.20),steel)
     if detail>=13:
@@ -280,15 +285,37 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
             var angle: float=TAU*float(n)/3.0
             var blade := _box(rotor,"Pala_%d"%n,Vector3(-sin(angle)*0.105,cos(angle)*0.105,0),Vector3(0.075,0.18,0.038),steel)
             blade.rotation.z=angle
-    var wake := _group(root,"Estela")
+    var wake := _group(root,"Estela",Vector3(0,0,1.60))
+    var foam_mat:=_mat(Color.WHITE,0.94,0.0)
+    foam_mat.vertex_color_use_as_albedo=true
     for side in [-1,1]:
-        var foam := _box(wake,"Espuma_%d"%side,Vector3(float(side)*0.40,0.075,1.83),Vector3(0.18,0.022,0.48),_mat(Color("#b0d0d4"),0.94))
-        foam.rotation.y=float(side)*0.18
+        _wake_strip(wake,side,foam_mat)
     _build_damage(hull,detail)
     _build_impacts(hull,detail)
     set_damage(root,0)
     pose(root,"idle",0.0)
     return root
+
+# Tapered curved water-surface ribbon with a restrained color gradient.
+# Two shared-material meshes, no particle system or alpha sorting.
+static func _wake_strip(parent: Node3D, side: int, material: Material) -> void:
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var centers: Array[float]=[0.37,0.40,0.46,0.55,0.65]
+    var widths: Array[float]=[0.025,0.085,0.095,0.058,0.012]
+    var lengths: Array[float]=[0.0,0.13,0.31,0.53,0.75]
+    var colors: Array[Color]=[Color("#d2e7e9"),Color("#c6dfe2"),Color("#9fbfc8"),Color("#6f929e"),Color("#527985")]
+    for i in range(lengths.size()-1):
+        var a:=Vector3(float(side)*centers[i]-widths[i],0.075,lengths[i])
+        var b:=Vector3(float(side)*centers[i]+widths[i],0.075,lengths[i])
+        var c:=Vector3(float(side)*centers[i+1]+widths[i+1],0.075,lengths[i+1])
+        var d:=Vector3(float(side)*centers[i+1]-widths[i+1],0.075,lengths[i+1])
+        # Clockwise when viewed from above.
+        for item in [[a,colors[i]],[b,colors[i]],[c,colors[i+1]],[a,colors[i]],[c,colors[i+1]],[d,colors[i+1]]]:
+            tool.set_color(item[1])
+            tool.add_vertex(item[0])
+    tool.generate_normals()
+    _mesh(parent,"Espuma_%d"%side,tool.commit(),material,Vector3.ZERO)
 
 static func pose(root: Node3D, action: String, phase: float) -> bool:
     if root==null or not root.has_meta("m07_art_revision") or not is_finite(phase):
@@ -305,7 +332,9 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
     (hull.get_node("Radar") as Node3D).rotation.y=TAU*t
     for side in [-1,1]:
         (hull.get_node("Propulsor_%d/Rotor"%side) as Node3D).rotation.z=float(side)*TAU*t if action=="move" else 0.0
-    (root.get_node("Estela") as Node3D).visible=action=="move" and t>0.0 and t<1.0
+    var wake:=root.get_node("Estela") as Node3D
+    wake.visible=action=="move" and t>0.0 and t<1.0
+    wake.scale=Vector3(1.0+0.08*sin(TAU*t),1.0,1.0+0.15*sin(TAU*t)) if action=="move" else Vector3.ONE
     root.set_meta("m07_ramp_phase",deployment)
     return true
 
