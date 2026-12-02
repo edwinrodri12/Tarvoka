@@ -1647,10 +1647,15 @@ func _process(_delta: float) -> void:
     var summary_key: int = hash([board.state, board.ai_enabled, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
         board.view_zoom,board.view_pan,board.size,board.map_dimensions()])
-    if battle_minimap != null and minimap_key != _minimap_view_key:
+    if minimap_key != _minimap_view_key:
         _minimap_view_key = minimap_key
-        if board.iso_enabled:
+        if battle_minimap != null and board.iso_enabled:
             battle_minimap.queue_redraw()
+        # The compact HUD has a separate radar in both camera modes.
+        # Reuse the existing invalidation key, avoiding a second per-frame
+        # state hash or rebuilding terrain solely because the camera moved.
+        if immersive_battle_hud != null and immersive_battle_hud.radar != null:
+            immersive_battle_hud.radar.queue_redraw()
     if summary_key != _unit_summary_cache_key:
         _unit_summary_cache_key = summary_key
         _refresh_unit_detail()
