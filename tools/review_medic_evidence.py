@@ -93,7 +93,7 @@ def png_rows(data):
         prev = row
 
 
-def pixel_fractions(data, rect):
+def pixel_fractions(data, rect, decoded_hash=None):
     """Independently decode the validated RGB(A) PNG and sample its viewport.
 
     Unlike the browser gate this does not mask the HTML menu, so the caller
@@ -102,6 +102,15 @@ def pixel_fractions(data, rect):
     x0, y0, x1, y1 = rect
     bg = fg = total = 0
     for y, (row, bpp) in enumerate(png_rows(data)):
+        if decoded_hash is not None:
+            # Canonical opaque RGB, independent of compression and filters.
+            if bpp == 3:
+                decoded_hash.update(row)
+            else:
+                need(all(v == 255 for v in row[3::4]), 'transparent browser screenshot')
+                rgb = bytearray(len(row)//4*3)
+                rgb[0::3],rgb[1::3],rgb[2::3] = row[0::4],row[1::4],row[2::4]
+                decoded_hash.update(rgb)
         if y0 <= y < y1 and (y-y0)%2 == 0:
             for x in range(x0,x1,2):
                 i=x*bpp
@@ -203,6 +212,7 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
         need((set(names) & head_required) == (head_required if head_contract else set()), 'missing or unversioned head-link evidence')
         views = {}
         camera_sizes = {}
+        decoded_views = {}
         for name, size in expected_views.items():
             row = parse(z.read(f'medic-{name}.json'))
             need(row.get('name') == name and row.get('source_commit') == source_commit, f'stale receipt: {name}')
@@ -267,7 +277,12 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             need(margins[0]+margins[2] < 1 and number(p.get('height_ratio'), .30, 1) and abs(p['height_ratio']+margins[1]+margins[3]-1) <= 2/(y1-y0), f'inconsistent pixel margins: {name}')
             bg_floor = .10 if head else .35
             need(number(p.get('background_ratio'), bg_floor, 1) and number(p.get('foreground_ratio'), .008, 1) and p['background_ratio']+p['foreground_ratio'] <= 1.000001, f'invalid foreground receipt: {name}')
-            bg, fg = pixel_fractions(image, rect)
+            decoded_hash = hashlib.sha256() if head_contract else None
+            bg, fg = pixel_fractions(image, rect, decoded_hash)
+            if decoded_hash is not None:
+                decoded_views[name] = decoded_hash.hexdigest()
+                if head:
+                    need(decoded_views[name] != decoded_views[name.removesuffix('-head')], f'head link reused body pixels: {name}')
             need(bg >= bg_floor and fg >= .008 and abs(bg-p['background_ratio']) <= .03 and abs(fg-p['foreground_ratio']) <= .03, f'PNG pixels contradict receipt: {name}')
             if head:
                 width,height=x1-x0,y1-y0
@@ -283,6 +298,8 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             else:
                 need('head_roi' not in p and 'head_foreground_ratio' not in p, f'unexpected head proof: {name}')
             views[name] = {'png_sha256': digest(image), 'margins': margins, 'visible_meshes': m['visible_meshes'], 'decoded_background': bg, 'decoded_foreground': fg}
+            if head_contract:
+                views[name]['decoded_rgb_sha256'] = decoded_views[name]
         return {'manifest': manifest, 'views': views, 'snapshot_checked': hashes is not None, 'bundle_checked': bundle is not None}
 
 

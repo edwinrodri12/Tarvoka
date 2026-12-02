@@ -169,3 +169,8 @@ Main 0188cc1e (2 dic.) integra HUD móvil dd866050 y M01 V1.21. Candidatura de p
 ## Vista facial frontal real (V92)
 
 El enlace de casco ya no usa el ángulo elevado/diagonal de presentación corporal. Cámara casco en +Z con elevación .10 a distancia 6.3; modelo gira a 180° (forward local -Z), mantiene giro y controles anteriores, cámara cuerpo sin cambios. Recibo front_alignment = dot de forward real de CabezaRig con +Z de cámara normalizados; link inicial exige >=.995 y tamaño <65% cuerpo. QA nativa contrasta frontal, posterior (<=-.995), perfiles 90/270 (abs<=.02), misma instancia, desktop y móvil. Auditor offline rechaza orientación falsa/ausente. Pendiente Godot/WebGL. Diagnóstico de 44 archivos V90→V91: 42 individuales de Comando y Guardia (facciones 1–7), dos formaciones. Orden de native QA = Comando inmediatamente después del médico, Guardia al inicio de siguiente facción. Patrón compatible con efecto de orden de recursos, sin confirmación causal; #1034 pendiente. No alterar otros modelos ni relajar gate.
+
+
+## Evidencia de acercamiento independiente de la compresión PNG
+
+Seguimiento aislado de #1039 b49d4454: auditor exige SHA256 de píxeles RGB canónicos distinto en casco y cuerpo de cada resolución, no sólo hash del PNG. RGB y RGBA opaco se normalizan a iguales bytes, rechaza alpha no opaco. Reutiliza decodificador en único recorrido. Fixtures de magnificación con recorte inferior; regresión reutiliza cuerpo recomprimido nivel 0. Contratos históricos sin medic_head_link intactos. No mover #1039 durante CI; validar follow-up antes de integrar. Pages ramas artísticas #1027/#1032 fallaron 35 pruebas heredadas V86/V87; #1039 prueba snapshot V92 correcto. Sin aprobación ni publicación.

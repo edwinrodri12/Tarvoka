@@ -21,10 +21,11 @@ def chunk(kind, data):
 
 
 @lru_cache(maxsize=10)
-def image(width, height, blank=False):
+def image(width, height, blank=False, head=False):
     bg, fg = bytes((20, 35, 45)), bytes((200, 200, 200))
-    n = width // 10
-    rows = [b'\0' + (bg * width if blank or not height//10 <= y < height*9//10 else bg*(width//2-n) + fg*(2*n) + bg*(width-width//2-n)) for y in range(height)]
+    n = width // (5 if head else 10)
+    end = height if head else height*9//10
+    rows = [b'\0' + (bg * width if blank or not height//10 <= y < end else bg*(width//2-n) + fg*(2*n) + bg*(width-width//2-n)) for y in range(height)]
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
 
 
@@ -88,7 +89,11 @@ class MedicEvidenceTest(unittest.TestCase):
                 rows.append(bytes([kind])+encoded)
                 prev = row
             data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w,h,8,6 if bpp==4 else 2,0,0,0)) + chunk(b'IDAT',zlib.compress(b''.join(rows))) + chunk(b'IEND',b'')
-            self.assertEqual(audit.pixel_fractions(data,(0,0,w,h)),(.5,.5))
+            import hashlib
+            decoded=hashlib.sha256()
+            self.assertEqual(audit.pixel_fractions(data,(0,0,w,h),decoded),(.5,.5))
+            reference=(bytes((20,35,45))*(w//2)+bytes((180,190,200))*(w-w//2))*h
+            self.assertEqual(decoded.hexdigest(),hashlib.sha256(reference).hexdigest())
 
     def test_pre_and_public(self):
         pre = self.check(self.make())
@@ -209,13 +214,17 @@ class MedicEvidenceTest(unittest.TestCase):
                 row['name']=view+'-head'
                 row['medic']['framing'].update(focus='helmet',camera_size=1.4,front_alignment=.9998)
                 w,h=audit.VIEWS[view]
-                # Fixture uses the exact same independently decoded PNG.
-                # Its central upper ROI intersects the known foreground.
+                # Distinct fixture represents magnification and body crop.
                 import math
                 roi=[math.ceil(w*(.5-.32*.5)), math.ceil(h*(.5-.78*.5)), math.floor(w*(.5+.32*.5)), math.floor(h*.5)]
-                row['pixel_proof'].update(head_roi=roi,head_foreground_ratio=audit.pixel_fractions(files[f'medic-{view}.png'],roi)[1])
+                head_image=image(w,h,head=True)
+                bg,fg=audit.pixel_fractions(head_image,(0,0,w,h))
+                n=w//5
+                row['pixel_proof'].update(head_roi=roi,head_foreground_ratio=audit.pixel_fractions(head_image,roi)[1],
+                    background_ratio=bg,foreground_ratio=fg,margins=[(w//2-n)/w,(h//10)/h,(w-w//2-n)/w,0],
+                    height_ratio=(h-h//10)/h)
                 files[f'medic-{view}-head.json']=json.dumps(row)
-                files[f'medic-{view}-head.png']=files[f'medic-{view}.png']
+                files[f'medic-{view}-head.png']=head_image
         pre=audit.evidence(self.make(proof),'V92',SOURCE,ART)
         self.assertEqual(set(pre['views']),set(audit.VIEWS)|set(audit.HEAD_VIEWS))
         post=audit.evidence(self.make(proof,public=True),'V92',SOURCE,ART,manifest=pre['manifest'])
@@ -241,10 +250,29 @@ class MedicEvidenceTest(unittest.TestCase):
             proof(files)
             name='medic-desktop-head.json'
             row=json.loads(files[name])
-            row['pixel_proof']['head_foreground_ratio']=.99
+            row['pixel_proof']['head_foreground_ratio']=.12
             files[name]=json.dumps(row)
         with self.assertRaisesRegex(ValueError,'head pixels contradict'):
             audit.evidence(self.make(invalid_fg),'V92',SOURCE,ART)
+        def reused_pixels(files):
+            proof(files)
+            data=files['medic-desktop.png']
+            pos=8
+            compressed=[]
+            header=None
+            while pos<len(data):
+                n=struct.unpack_from('>I',data,pos)[0]
+                kind=data[pos+4:pos+8]
+                if kind==b'IHDR':
+                    header=data[pos+8:pos+8+n]
+                elif kind==b'IDAT':
+                    compressed.append(data[pos+8:pos+8+n])
+                pos+=n+12
+            changed=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'IDAT',zlib.compress(zlib.decompress(b''.join(compressed)),0))+chunk(b'IEND',b'')
+            self.assertNotEqual(changed,data)
+            files['medic-desktop-head.png']=changed
+        with self.assertRaisesRegex(ValueError,'reused body pixels'):
+            audit.evidence(self.make(reused_pixels),'V92',SOURCE,ART)
         def missing(files):
             proof(files)
             del files['medic-desktop-head.png']
