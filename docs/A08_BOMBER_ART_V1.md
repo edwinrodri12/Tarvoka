@@ -16,3 +16,6 @@ Se añade bomber al final de ROLES, sin desplazar índices. Fábrica compartida,
 
 ## V1.2 — acciones de batalla
 Se corrige el encastre ventral de la bodega para que las compuertas estén fuera del fuselaje y se fija la pose D4 al terminar. Driver A08 independiente en mapa 3D: vuelo/ataque solo después de confirmar, impactos de supervivientes a partir de HP real, sin mostrar unidades ocultas, reloj residual para contraimpacto y humo a 8 Hz. El derribo de A08 en partida aún requiere efecto temporal D4 aislado, no confundir con el D4 disponible en Studio. QA nativo y dispositivo pendientes.
+
+## V1.3 — destrucción y continuidad
+Derribo confirmado en partida: conserva únicamente la malla pública previa, elimina identidad seleccionable, caída temporizada con D4 cerrado, libera tras 2 s y conserva el reloj si el mapa se reconstruye; vuelve a comprobar visibilidad. Prueba de orden real, identidad de instancia, descenso, continuidad y liberación añadida. Auditoría matemática V1.2 de blob 89db0ced36ee8bc094c5ed0405239884098172a6: 57 lofts, cero aristas incorrectas o facetas degeneradas; 2.002 fases de puertas sin inversión; 988/1308/1676 triángulos (estimados, no FPS). Sin cambios geométricos en V1.3. El entorno local carece de Godot y DNS externo; CI sigue siendo la puerta para aprobación e integración principal.

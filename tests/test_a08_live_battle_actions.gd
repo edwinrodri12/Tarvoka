@@ -92,6 +92,39 @@ func _run() -> void:
         actions.call("advance",0.7)
         actions.set_process(false)
         check(absf(door.rotation.z)<0.001 and not bool(actions.call("active")),"attack closes and stops")
+    # Real confirmed defeat: actual old public aircraft, never a duplicate.
+    board.state=fixture()
+    var fighter: Dictionary=Roles.make_unit("A07-K",0,Vector2i(6,6),"fighter")
+    var enemy: Dictionary=Roles.make_unit("A08-E",1,Vector2i(7,6),"bomber")
+    enemy["hp"]=1
+    board.state["units"].append(fighter)
+    board.state["units"].append(enemy)
+    before=board.state.duplicate(true)
+    check(prepare(view,board,"A07-K",Vector2i(7,6),"attack"),"confirmed defeat quote")
+    var old_enemy:=aircraft(view,"A08-E")
+    var old_id: int=old_enemy.get_instance_id() if old_enemy!=null else 0
+    expected=Session.attack(before,"A07-K","A08-E")
+    view.call("_confirm_3d_order")
+    var battle := view.get("_scene") as Node3D
+    var wrecks := battle.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+    check(board.state==expected.get("state",{}) and aircraft(view,"A08-E")==null,"only engine confirms defeat")
+    check(wrecks!=null and wrecks.count()==1,"one transient wreck")
+    if wrecks!=null and wrecks.count()==1:
+        wrecks.set_process(false)
+        var wreck := wrecks.get_child(0) as Node3D
+        check(wreck.get_instance_id()==old_id and not wreck.has_meta("cell") and not wreck.visible and Art.stage(wreck)==4,"same old public mesh without unit identity")
+        var old_altitude: float=wreck.position.y
+        wrecks.advance(0.70)
+        check(wreck.visible and wreck.position.y<old_altitude,"native wreck descends")
+        var carry: Array[Dictionary]=wrecks.take_for_refresh()
+        check(carry.size()==1 and float(carry[0]["elapsed"])>=0.7,"preserved elapsed on refresh")
+        var replacement:=Terrain.BomberWrecks.new()
+        battle.add_child(replacement)
+        check(replacement.adopt(carry[0],0.23),"readopt same bounded FX")
+        replacement.set_process(false)
+        replacement.advance(2.0)
+        await process_frame
+        check(not is_instance_valid(wreck),"expired mesh freed")
     board.state=fixture()
     check(prepare(view,board,"A08-M",dest,"move"),"stale setup")
     board.state["a08_nonce"]=1

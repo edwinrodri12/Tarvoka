@@ -179,6 +179,83 @@ class BomberActions extends Node:
                     Art.ambient(actor,_clock)
             _refresh()
 
+# A defeated, previously public A08 is retained only as a short-lived FX.
+# This root owns its meshes; it has no selectable unit or tactical state.
+class BomberWrecks extends Node3D:
+    const Art=preload("res://scripts/ui/A08BomberV1.gd")
+    const DELAY: float=0.22
+    const FALL: float=1.2
+    const LIFE: float=2.0
+    var _entries: Array[Dictionary]=[]
+
+    func count() -> int:
+        return _entries.size()
+
+    func adopt(record: Dictionary,ground_y: float) -> bool:
+        var actor:=record.get("model") as Node3D
+        if not Art.has_model(actor) or actor.get_parent()!=null or not is_finite(ground_y):
+            return false
+        var origin: Vector3=record.get("origin",Vector3.ZERO)
+        var elapsed: float=float(record.get("elapsed",0.0))
+        if not origin.is_finite() or not is_finite(elapsed) or elapsed<0.0 or elapsed>=LIFE:
+            return false
+        actor.name="A08_Wreck_%d"%actor.get_instance_id()
+        for key in ["cell","faction","selected","visual_layer","tarvoka_a08_live_action","tarvoka_a08_live_hit"]:
+            actor.remove_meta(key)
+        actor.set_meta("tarvoka_a08_crash_visual_only",true)
+        add_child(actor)
+        record["ground_y"]=ground_y
+        record["elapsed"]=elapsed
+        _entries.append(record)
+        _apply(record)
+        set_process(true)
+        return true
+
+    func _apply(record: Dictionary) -> void:
+        var actor: Node3D=record["model"]
+        var elapsed: float=record["elapsed"]
+        var origin: Vector3=record["origin"]
+        var t: float=clampf((elapsed-DELAY)/FALL,0.0,1.0)
+        var target:=Vector3(origin.x,float(record["ground_y"]),origin.z)
+        actor.visible=elapsed>=DELAY
+        actor.position=origin.lerp(target,t*t)
+        Art.pose(actor,"destroy",t,4)
+        if t>=1.0:
+            Art.ambient(actor,elapsed)
+
+    func advance(delta: float) -> void:
+        if not is_finite(delta) or delta<0.0:
+            return
+        for i in range(_entries.size()-1,-1,-1):
+            var record: Dictionary=_entries[i]
+            var actor: Node3D=record["model"]
+            if not is_instance_valid(actor):
+                _entries.remove_at(i)
+                continue
+            record["elapsed"]=float(record["elapsed"])+delta
+            if float(record["elapsed"])>=LIFE:
+                actor.queue_free()
+                _entries.remove_at(i)
+            else:
+                _apply(record)
+        if _entries.is_empty():
+            set_process(false)
+            queue_free()
+
+    func take_for_refresh() -> Array[Dictionary]:
+        var carried: Array[Dictionary]=[]
+        for record in _entries:
+            var actor: Node3D=record["model"]
+            if is_instance_valid(actor) and actor.get_parent()==self and not actor.is_queued_for_deletion():
+                remove_child(actor)
+                carried.append(record)
+        _entries.clear()
+        set_process(false)
+        return carried
+
+    func _process(delta: float) -> void:
+        advance(delta)
+
 class FighterActions extends Node:
     const Art=preload("res://scripts/ui/UnitModels3D.gd")
     const MOVE_TIME: float=0.85
