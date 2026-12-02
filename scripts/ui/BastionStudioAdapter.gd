@@ -419,6 +419,64 @@ func _fighter_entry_evidence() -> Dictionary:
     var shoulder_access: Dictionary={}
     var bodywork: Dictionary={}
     var exhaust_finish: Dictionary={}
+    var wing_profile: Dictionary={}
+    var smoke_profile: Dictionary={}
+    var fire_profile: Dictionary={}
+    var fracture_profile: Dictionary={}
+    for label in ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown"]:
+        var puff:=model_root.find_child(label,true,false) as MeshInstance3D
+        if puff==null or not puff.mesh is ArrayMesh:
+            continue
+        var mat:=puff.get_active_material(0) as StandardMaterial3D
+        var arrays: Array=puff.mesh.surface_get_arrays(0)
+        var colors: PackedColorArray=PackedColorArray()
+        if arrays[Mesh.ARRAY_COLOR]!=null:
+            colors=arrays[Mesh.ARRAY_COLOR]
+        var low: float=1.0
+        var high: float=0.0
+        for shade in colors:
+            low=minf(low,shade.r)
+            high=maxf(high,shade.r)
+        smoke_profile[label]={"triangles":int(puff.mesh.get_faces().size()/3.0),
+            "visible":puff.is_visible_in_tree(),"pigment_vertices":colors.size(),
+            "pigment_range":high-low if not colors.is_empty() else 0.0,
+            "graded":mat!=null and mat.vertex_color_use_as_albedo}
+    for label in ["FighterDamageFlame","FighterFlameTongue"]:
+        var fire:=model_root.find_child(label,true,false) as MeshInstance3D
+        if fire==null or not fire.mesh is ArrayMesh:
+            continue
+        var mat:=fire.get_active_material(0) as StandardMaterial3D
+        var arrays: Array=fire.mesh.surface_get_arrays(0)
+        var colors:=PackedColorArray()
+        if arrays[Mesh.ARRAY_COLOR]!=null:
+            colors=arrays[Mesh.ARRAY_COLOR]
+        var low: float=1.0
+        var high: float=0.0
+        for pigment in colors:
+            low=minf(low,pigment.g)
+            high=maxf(high,pigment.g)
+        fire_profile[label]={"triangles":int(fire.mesh.get_faces().size()/3.0),
+            "visible":fire.is_visible_in_tree(),"pigment_vertices":colors.size(),
+            "pigment_range":high-low if not colors.is_empty() else 0.0,
+            "graded":mat!=null and mat.vertex_color_use_as_albedo}
+    var fracture:=model_root.find_child("FighterWreckWing",true,false) as MeshInstance3D
+    if fracture!=null and fracture.mesh is ArrayMesh:
+        fracture_profile={"triangles":int(fracture.mesh.get_faces().size()/3.0),
+            "visible":fracture.is_visible_in_tree()}
+    for side in [-1,1]:
+        var wing:=model_root.find_child("FighterV1_Ala%s"%side,true,false) as MeshInstance3D
+        if wing==null or not wing.is_visible_in_tree() or not wing.mesh is ArrayMesh:
+            continue
+        var vertices: PackedVector3Array=wing.mesh.get_faces()
+        var leading:=Vector3(0,0,INF)
+        var tip:=Vector3.ZERO
+        for vertex in vertices:
+            if vertex.z<leading.z:
+                leading=vertex
+            if absf(vertex.x)>absf(tip.x):
+                tip=vertex
+        wing_profile[str(side)]={"triangles":int(vertices.size()/3.0),"front":leading.z,
+            "root_lip_y":leading.y,"outer":absf(tip.x),"tip_lip_y":tip.y}
     for side in [-1,1]:
         var liner:=model_root.find_child("FighterExhaustLiner%s"%side,true,false) as MeshInstance3D
         if liner==null or not liner.is_visible_in_tree() or not liner.mesh is ArrayMesh:
@@ -497,7 +555,7 @@ func _fighter_entry_evidence() -> Dictionary:
         "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "wing_enamel_areas":enamel_areas,"wing_enamel_colors":enamel_colors,"faction":_faction,
         "structural_livery_colors":structural_colors,
-        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,"bodywork":bodywork,"exhaust_finish":exhaust_finish,
+        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,"bodywork":bodywork,"exhaust_finish":exhaust_finish,"wing_profile":wing_profile,"smoke_profile":smoke_profile,"fire_profile":fire_profile,"fracture_profile":fracture_profile,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),
