@@ -6,6 +6,7 @@ on:
       - 'scripts/core/**'
       - 'tests/test_camp_tactics_core.gd'
       - 'tests/test_camp_services.gd'
+      - 'tests/test_camp_combat.gd'
       - 'tests/test_camp_battle_3d.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
@@ -14,6 +15,7 @@ on:
       - 'scripts/core/**'
       - 'tests/test_camp_tactics_core.gd'
       - 'tests/test_camp_services.gd'
+      - 'tests/test_camp_combat.gd'
       - 'tests/test_camp_battle_3d.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
@@ -23,7 +25,7 @@ permissions:
 jobs:
   tactical-camps:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Download Godot 4.3
@@ -43,7 +45,7 @@ jobs:
       - name: Native deterministic camp rules and legacy checks
         run: |
           set -euo pipefail
-          for test in camp_tactics_core camp_services battle_session save_codec logistics rules; do
+          for test in camp_tactics_core camp_services camp_combat battle_session save_codec logistics rules; do
             timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
             grep -F 'PASS ' "/tmp/tarvoka-${test}.log"

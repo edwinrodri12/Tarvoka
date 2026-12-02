@@ -13,6 +13,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const CampServices = preload("res://scripts/core/CampServices.gd")
+const CampCombat = preload("res://scripts/core/CampCombat.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
 static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false) -> Dictionary:
@@ -83,6 +84,12 @@ static func deploy_camp(state: Dictionary, builder_id: String, kind: String, pro
         if Visibility.enabled(action["state"]):
             action["state"] = Visibility.update_exploration(action["state"])
     return action
+
+# Explicit structure target: never confuse a camp with the unit occupying it.
+static func attack_camp(state: Dictionary, attacker_id: String, cell: Vector2i) -> Dictionary:
+    if not _active(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    return CampCombat.attack(state,attacker_id,cell)
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
     if not _active(state) or not Opening.can_order(state):

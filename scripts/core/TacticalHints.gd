@@ -11,6 +11,7 @@ const BattleActions = preload("res://scripts/core/BattleActions.gd")
 const TerrainTactics = preload("res://scripts/core/TerrainTactics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
+const CampCombat = preload("res://scripts/core/CampCombat.gd")
 
 # UI-only advisory information. All calculations use the same movement and
 # combat rules as actual actions; this module never mutates the battle state.
@@ -76,6 +77,7 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     var attacks: Dictionary = {}
     if not Logistics.can_fire(unit):
         return {"moves": moves, "attacks": attacks}
+    var observed: Dictionary=Visibility.observed_state(state,faction)
     for enemy in units:
         if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
             continue
@@ -84,7 +86,7 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
             continue
         if not Turns.in_attack_range(unit, enemy):
             continue
-        var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),Visibility.observed_state(state,faction)["units"],Visibility.observed_state(state,faction).get("camps",[]))
+        var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),observed["units"],observed.get("camps",[]))
         if result.get("valid", false):
             attacks[enemy_pos] = {
                 "id": str(enemy["id"]), "damage": int(result["damage"]),
@@ -95,6 +97,22 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
                 "defeated": bool(result["defeated"])
             }
     return {"moves": moves, "attacks": attacks}
+
+# Separate structure selector, preserving the legacy moves/attacks schema.
+# Only actual legal visible hostile camp targets appear. No hidden targets,
+# no substitution of an occupied camp for the ordinary unit target.
+static func camp_targets(state:Dictionary,unit_id:String) -> Dictionary:
+    var targets: Dictionary={}
+    if not state.get("camps",[]) is Array:
+        return targets
+    for camp in state.get("camps",[]):
+        if not camp is Dictionary or not camp.get("pos") is Vector2i:
+            continue
+        var cell: Vector2i=camp["pos"]
+        var quote: Dictionary=CampCombat.quote(state,unit_id,cell)
+        if quote.get("valid",false):
+            targets[cell]=quote
+    return targets
 
 # Display-only union of the weapon footprint from every available legal
 # movement endpoint plus the current cell. Attack remains a SEPARATE action:

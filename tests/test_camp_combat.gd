@@ -1,0 +1,78 @@
+extends SceneTree
+const Session=preload("res://scripts/core/BattleSession.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Camps=preload("res://scripts/core/CampTactics.gd")
+const Combat=preload("res://scripts/core/CampCombat.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
+
+func _camp(kind:String,pos:Vector2i,owner:int,hp:int,vision:int=0) -> Dictionary:
+    return {"kind":kind,"pos":pos,"owner":owner,"hp":hp,"max_hp":hp,"vision":vision}
+
+func _initialize() -> void:
+    var map: Array=[]
+    for y in range(8):
+        var row: Array=[]
+        row.resize(10)
+        row.fill("plain")
+        map.append(row)
+    var state: Dictionary=Session.start([
+        Roles.make_unit("guard",0,Vector2i(3,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(4,2),"engineer"),
+        Roles.make_unit("other",1,Vector2i(8,7),"line")
+    ],map,0,true,false,true,true)
+    var target:=Vector2i(4,2)
+    var distant:=Vector2i(7,6)
+    state["camps"]=[_camp("defensivo",target,1,7),
+        _camp("reconocimiento",distant,1,2,2),
+        _camp("medico",Vector2i(3,3),0,5)]
+    assert(Camps.valid(state))
+    state=Visibility.update_exploration(state)
+    var original: Dictionary=state.duplicate(true)
+    assert(not Session.attack_camp(state,"guard",Vector2i(3,3))["valid"])
+    assert(not Session.attack_camp(state,"guard",distant)["valid"])
+    assert(not Session.attack_camp(state,"foe",Vector2i(3,3))["valid"])
+    assert(not Session.attack_camp(state,"missing",target)["valid"])
+    var targets: Dictionary=Hints.camp_targets(state,"guard")
+    assert(targets.size()==1 and targets.has(target))
+    var quote: Dictionary=Combat.quote(state,"guard",target)
+    assert(quote["valid"] and quote["damage"]==5 and quote["remaining_hp"]==2)
+    var shot: Dictionary=Session.attack_camp(state,"guard",target)
+    assert(shot["valid"] and not shot["destroyed"])
+    var next: Dictionary=shot["state"]
+    assert(next["units"][0]["ammo"]==state["units"][0]["ammo"]-1)
+    assert(next["units"][0]["acted"])
+    assert(next["units"][1]==state["units"][1])
+    assert(next["camps"][0]["hp"]==2)
+    assert(next["economy"]==state["economy"] and state==original)
+    assert(not Session.attack_camp(next,"guard",target)["valid"])
+    assert(Codec.decode(Codec.encode(next))==next)
+    # New friendly turn permits one more shot; no structural counterattack.
+    next=Session.end_turn(next)["state"]
+    next=Session.end_turn(next)["state"]
+    var dead: Dictionary=Session.attack_camp(next,"guard",target)
+    assert(dead["valid"] and dead["destroyed"] and dead["counter_damage"]==0)
+    assert(dead["state"]["camps"].size()==2 and Camps.valid(dead["state"]))
+    assert(Camps.defensive_cover(dead["state"]["units"][0],dead["state"]["units"][1],dead["state"]["camps"])==0)
+    assert(dead["state"]["units"][1]["hp"]==state["units"][1]["hp"])
+    assert(Codec.decode(Codec.encode(dead["state"]))==dead["state"])
+    var empty_ammo: Dictionary=state.duplicate(true)
+    empty_ammo["units"][0]["ammo"]=0
+    assert(Hints.camp_targets(empty_ammo,"guard").is_empty())
+    # Destruction of a recon camp removes current vision, but not legitimately
+    # explored cells. The attack itself does not create a new unit or income.
+    var recon: Dictionary=Session.start([
+        Roles.make_unit("guard",0,Vector2i(4,5),"line"),
+        Roles.make_unit("other",1,Vector2i(9,7),"line")
+    ],map,0,true,false,true,true)
+    recon["camps"]=[_camp("reconocimiento",Vector2i(5,5),1,2,2)]
+    recon=Visibility.update_exploration(recon)
+    var seen:=Vector2i(3,5)
+    assert(Visibility.visible_cells(recon,1).has(seen))
+    var recon_hit: Dictionary=Session.attack_camp(recon,"guard",Vector2i(5,5))
+    assert(recon_hit["valid"] and recon_hit["destroyed"])
+    assert(not Visibility.visible_cells(recon_hit["state"],1).has(seen))
+    assert(Visibility.explored_cells(recon_hit["state"],1).has(seen))
+    print("PASS camp combat: legal structural target, ammo, damage, destruction, fog and save")
+    quit(0)
