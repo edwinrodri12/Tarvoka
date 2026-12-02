@@ -41,3 +41,15 @@ La primera maqueta tenía un chaleco rectangular, un macromódulo de mochila osc
 ### Nota de QA anterior
 
 El runner V1 había pasado la auditoría de 96 instancias y 13 PNG, **pero el workflow de Pages de la V1 falló debido a un test que todavía esperaba que G01/G03 no tuvieran animaciones**. La V2 corrige esa expectativa en `tests/test_studio_full_animation_inventory.gd`; el resultado de la nueva compilación debe verificarse en CI. No se debe afirmar que el visor web está publicado hasta lograr éxito y revisar la URL real.
+
+## Candidatura Studio del logístico V94.4 (2026-12-02)
+
+Rama independiente de #1042, base d67505b6715ab833c71cbab9f64cd5dedca937ef. El rig InfantryFamilyV1 es idéntico al de arte (blob 2923cc874ba4ede2feebc7452fb779926bbfd11c). El snapshot Sculpt V93 coincide con el arte normalizando class_name y preload; Kit V93 coincide exactamente salvo la extensión V94.4. Se traslada el código exacto del commit artístico 3021fb060c166e868dc83d08c1e2671ba9e0d091 con nombres de snapshot y comprobación de visibilidad. Se activa exclusivamente para build_studio_infantry(logistic, faction, 13), usa pose y restauración del snapshot y conserva escala 0.83. LOD8 y build() sin cambios; no se modifica catálogo táctico. El mismo visor muestra V94.4 sólo si las tres piezas físicas existen y están visibles. QA del Studio verifica contacto independiente, facción 0/5, transición V1/LOD8, y control negativo de visibilidad. Pendiente Godot, WebGL y revisión visual; no publicar antes de validar. La candidatura #1042 del médico permanece intacta.
+
+### Verificación de recibo y ciclos de daño en Studio
+
+La ruta de revisión sella una vez las capas físicas de cada pieza y registra IDs de recursos y transforms locales, sin recalcular la proyección al cambiar cámara. La edición sólo certifica V94.4 si coinciden los recursos y anclajes y son visibles/opacos. Se añaden controles negativos de desplazamiento +0.05 y sustitución del recurso con mismo recuento, más restauración. QA valida persistencia D3 caminando, caída D4 y restauración de materiales originales, además de aislamiento de build() en LOD8 y LOD13. El cuerpo normal de build() se comparó byte por byte con #1042: idéntico. CI de #1051 aún no disponible; ninguna de estas pruebas nuevas se ha ejecutado en Godot.
+
+### Studio V94.5 — lectura directa de buffers de render
+
+Sincronizado con arte 3ce9c0c06c903c00e19b11e46bf574e30077f37b. Godot 4.3 get_faces() cuantiza por TriangleMesh a 0.0001; se confirma por código oficial y diagnóstico nativo 46948840048 (sólo 24 fallos de contacto, material aprobado). La construcción y el recibo Studio leen ahora los buffers crudos; QA independiente también. Se preservan margen 4e-5, capas, recursos, anclajes, negativos y daño. La edición indica V94.5 sólo con recibo físico válido; la comprobación rápida usa longitud de superficie y el mismo ID de recurso. Simulación local: 20 de 126 contactos únicos fallan con redondeo, error máximo 4.97406e-5; buffer crudo 7.36e-9. Aún pendiente ejecución nativa exacta. No cambia build() ni LOD8 ni mecánicas.

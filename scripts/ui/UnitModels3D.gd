@@ -23,6 +23,7 @@ const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
 const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
 const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v74"
+const LOGISTIC_STUDIO_PREVIEW := "tarvoka_logistic_studio_preview_v94"
 const InfantryEngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const InfantryEngineerV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const InfantryEngineerV7 = preload("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
@@ -5358,20 +5359,29 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             BastionDamage.prepare(model)
     return model
 
-# Review the native, validated medical V74 mesh in the same shared Studio.
-# Never selected by build(), and never by the tactical map or gameplay.
+# Isolated V93/V94 art snapshots in the same shared Studio, never build().
+# The existing logistic LOD8 remains exactly the tactical model.
 static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
-    if role!="infantry_medic":
+    if role not in ["infantry_medic","infantry_logistic"]:
         return build(role,faction,true,lod)
     if lod not in [8,13]:
         return null
+    if role=="infantry_logistic" and lod==8:
+        return build(role,faction,true,lod)
     var model:=Node3D.new()
-    model.name="Modelo3D_infantry_medic"
+    model.name="Modelo3D_"+role
     var paint: Color=faction_paint_color(faction)
     if not InfantryFamily.build(model,role,paint,lod>=13) or not MedicStudioSculpt.apply(model,paint,lod>=13) or not MedicStudioKit.apply(model,role,paint,lod>=13):
         model.free()
         return null
-    model.set_meta(MEDIC_STUDIO_PREVIEW,true)
+    if role=="infantry_medic":
+        model.set_meta(MEDIC_STUDIO_PREVIEW,true)
+    else:
+        if not MedicStudioKit.seal_logistic_pack_v94(model) or not MedicStudioKit.logistic_pack_visible_v94(model):
+            model.free()
+            return null
+        model.scale=Vector3.ONE*0.83
+        model.set_meta(LOGISTIC_STUDIO_PREVIEW,true)
     return model
 
 # Single entrypoint for battle/studio visual poses. No gameplay state is changed.
@@ -5382,6 +5392,8 @@ static func pose_model(role: String, model: Node3D, kind: String,
         if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
             var base_kind: String="move" if kind=="run" else kind
             return InfantryFamily.pose(model,base_kind,progress,target_heading) and MedicStudioSculpt.pose(model,kind,progress)
+        if role=="infantry_logistic" and bool(model.get_meta(LOGISTIC_STUDIO_PREVIEW,false)):
+            return InfantryFamily.pose(model,"move" if kind=="run" else kind,progress,target_heading) and MedicStudioSculpt.pose(model,kind,progress)
         var posed: bool=InfantryFamily.pose(model,kind,progress,target_heading)
         if posed and InfantryFinishV2.has_model(model):
             InfantryFinishV2.pose(model,kind,progress)
@@ -5461,6 +5473,9 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
     if InfantryFamily.supports(role) and InfantryFamily.has_model(model):
         InfantryFamily.restore(model)
         if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
+            MedicStudioSculpt.restore(model)
+            return
+        if role=="infantry_logistic" and bool(model.get_meta(LOGISTIC_STUDIO_PREVIEW,false)):
             MedicStudioSculpt.restore(model)
             return
         if InfantryFinishV2.has_model(model):
