@@ -1,4 +1,4 @@
-"""Audit V93 -> V94.1 native evidence; requires Pillow, not Godot."""
+"""Audit V93 -> V94 or V94.5 -> V95 native evidence; requires Pillow, not Godot."""
 import argparse
 import hashlib
 import io
@@ -21,6 +21,10 @@ FIELDS = ('visible_triangles', 'visible_meshes', 'visible_surfaces',
           'decoded_texture_bytes')
 KEYS = {f'{r}:{f}:{lod}' for r in ROLES for f in range(8) for lod in (8, 13)}
 DELTA = (204, 0, 0, 0, 0, 0)
+V95_PHASES = {f'v95_logistic_canteens_{side}.png' for side in (-1, 0, 1)}
+V95_DELTA = (864, 0, 0, 0, 0, 0)
+# Lower torso only; measured against the actual V94 formation PNG.
+V95_MASK = (438, 330, 527, 385)
 # Cross-run renderer noise only. Formation masks and resources remain exact.
 RASTER_LIMIT = (256, 40, 6400)  # changed pixels, pixels >8, sum of max RGB deltas
 RASTER_TOTAL_LIMIT = (7000, 700, 60000)
@@ -53,7 +57,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def image_receipt(data, size, lineup=False):
+def image_receipt(data, size, lineup=False, mask=MASK):
     with Image.open(io.BytesIO(data)) as image:
         need(image.format == 'PNG' and image.size == size and image.mode in ('RGB', 'RGBA'), 'invalid native PNG format')
         image.verify()
@@ -64,14 +68,14 @@ def image_receipt(data, size, lineup=False):
         decoded = digest(rgb.tobytes())
         outside = None
         if lineup:
-            x0, y0, x1, y1 = MASK
+            x0, y0, x1, y1 = mask
             w, h = size
             outside = digest(b''.join(rgb.crop(rect).tobytes() for rect in (
                 (0, 0, w, y0), (0, y0, x0, y1), (x1, y0, w, y1), (0, y1, w, h))))
         return decoded, outside
 
 
-def archive(path, count):
+def archive(path, count, mask=MASK):
     frames, formations, legacy = {}, {}, {}
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
@@ -86,7 +90,7 @@ def archive(path, count):
             need('/' not in name and 0 < info.file_size <= 16*1024**2, 'invalid native PNG entry')
             data = z.read(info)
             if prefix == PREFIX:
-                decoded, outside = image_receipt(data, (840, 700), name in LINEUPS)
+                decoded, outside = image_receipt(data, (840, 700), name in LINEUPS, mask)
                 frames[name] = decoded
                 if outside is not None:
                     formations[name] = outside
@@ -111,17 +115,21 @@ def archive(path, count):
     return frames, states, formations, legacy
 
 
-def compare(old, new, measure=None):
+def compare(old, new, measure=None, revision='V94'):
+    need(revision in ('V94', 'V95'), 'unsupported comparison revision')
+    old_count, new_count, phases, delta = (324, 327, V95_PHASES, V95_DELTA) if revision == 'V95' else (321, 324, PHASES, DELTA)
     a, states_a, masks_a, legacy_a = old
     b, states_b, masks_b, legacy_b = new
-    need(len(a) == 321 and len(b) == 324 and set(a) <= set(b) and set(b)-set(a) == PHASES, 'missing historical or V94 macro names')
-    need(len({b[n] for n in PHASES}) == 3 and not any(b[n] in a.values() for n in PHASES), 'duplicate or reused V94 decoded macro')
+    need(len(a) == old_count and len(b) == new_count and set(a) <= set(b) and set(b)-set(a) == phases, f'missing historical or {revision} macro names')
+    if revision == 'V95':
+        need(PHASES <= set(a), 'missing V94 baseline macros')
+    need(len({b[n] for n in phases}) == 3 and not any(b[n] in a.values() for n in phases), f'duplicate or reused {revision} decoded macro')
     need(set(masks_a) == set(masks_b) == LINEUPS and masks_a == masks_b, 'pixels changed outside logistic formation region')
     need(len(legacy_a) == len(legacy_b) == 17 and set(legacy_a) == set(legacy_b), 'V1 comparison names changed')
     need(set(states_a) == set(states_b) == KEYS, 'wrong configuration set')
     equal = 0
     for key in sorted(KEYS):
-        expected = DELTA if key.startswith('infantry_logistic:') and key.endswith(':13') else (0,)*6
+        expected = delta if key.startswith('infantry_logistic:') and key.endswith(':13') else (0,)*6
         before, after = states_a[key], states_b[key]
         need(tuple(y-x for x,y in zip(before, after)) == expected, f'resource regression: {key}')
         equal += sum(x == y for x, y in zip(before, after))
@@ -142,12 +150,14 @@ def compare(old, new, measure=None):
         if legacy_a[name] != legacy_b[name] and name != LEGACY_TARGET:
             check_noise('infantry-v1/'+name, f'V1 comparison changed: {name}')
     for name in changed:
-        if name not in LINEUPS and not ('infantry_logistic' in name and not name.startswith('v3_tactical_')):
+        if name not in LINEUPS and not ('infantry_logistic' in name and not name.startswith('v3_tactical_')) and not (revision == 'V95' and name in PHASES):
             check_noise(PREFIX+name, f'non-target pixels changed: {name}')
     need('v17_infantry_logistic_kit_rear.png' in changed and 'v15_six_official_rear.png' in changed, 'missing visible rear pack change')
-    return {'baseline_frames': len(a), 'candidate_frames': len(b), 'legacy_frames': len(legacy_a),
+    if revision == 'V95':
+        need(any(n in changed for n in PHASES), 'missing visible V94 macro canteen change')
+    return {'revision': revision, 'baseline_frames': len(a), 'candidate_frames': len(b), 'legacy_frames': len(legacy_a),
             'changed_frames': changed, 'configurations': len(states_a), 'equal_resource_values': equal,
-            'logistic_lod13_triangle_delta': DELTA[0], 'cross_run_raster_variation': noise,
+            'logistic_lod13_triangle_delta': delta[0], 'cross_run_raster_variation': noise,
             'raster_variation_totals': totals, 'native_geometry_approved': False, 'art_approved': False}
 
 
@@ -155,10 +165,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
     parser.add_argument('candidate', type=Path)
+    parser.add_argument('--revision', choices=('V94','V95'), default='V94')
     args = parser.parse_args()
-    old, new = archive(args.baseline, 321), archive(args.candidate, 324)
+    old_count, new_count, mask = (324,327,V95_MASK) if args.revision == 'V95' else (321,324,MASK)
+    old, new = archive(args.baseline, old_count, mask), archive(args.candidate, new_count, mask)
     with zipfile.ZipFile(args.baseline) as a, zipfile.ZipFile(args.candidate) as b:
-        result = compare(old, new, lambda name: pixel_metrics(a.read(name), b.read(name)))
+        result = compare(old, new, lambda name: pixel_metrics(a.read(name), b.read(name)), args.revision)
     print(json.dumps(result, indent=2))
 
 

@@ -107,6 +107,80 @@ class EvidenceTest(unittest.TestCase):
             self.check()
 
 
+class CanteenEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        frames = {f'other_{i}.png': str(i) for i in range(317)}
+        frames.update({n: n for n in audit.LINEUPS | audit.PHASES | {'v17_infantry_logistic_kit_rear.png', 'v3_tactical_infantry_logistic_f0.png'}})
+        states = {k: (1000, 50, 50, 30, 5, 1234) for k in audit.KEYS}
+        self.old = (frames, states, {n: n for n in audit.LINEUPS}, {str(i): str(i) for i in range(17)})
+        self.new = copy.deepcopy(self.old)
+        self.new[0].update({n: 'new'+n for n in audit.V95_PHASES | {'v17_infantry_logistic_kit_rear.png', 'v15_six_official_rear.png', 'v94_logistic_pack_0.png'}})
+        for k, v in states.items():
+            if k.startswith('infantry_logistic:') and k.endswith(':13'):
+                self.new[1][k] = tuple(x+y for x, y in zip(v, audit.V95_DELTA))
+
+    def check(self):
+        return audit.compare(self.old, self.new, revision='V95')
+
+    def test_exact_budget(self):
+        self.assertEqual(audit.V95_DELTA, (2*(2*16*18-2*12*(4+2)),0,0,0,0,0))
+        self.assertEqual(self.check()['equal_resource_values'], 952)
+        self.assertEqual(self.check()['logistic_lod13_triangle_delta'], 864)
+        self.assertFalse(self.check()['art_approved'])
+
+    def test_reused_macro(self):
+        self.new[0][next(iter(audit.V95_PHASES))] = self.old[0]['other_0.png']
+        with self.assertRaisesRegex(ValueError, 'reused'):
+            self.check()
+
+    def test_no_actual_change_in_v94_macros(self):
+        self.new[0]['v94_logistic_pack_0.png'] = self.old[0]['v94_logistic_pack_0.png']
+        with self.assertRaisesRegex(ValueError, 'V94 macro canteen'):
+            self.check()
+
+    def test_wrong_triangle_delta(self):
+        self.new[1]['infantry_logistic:0:13'] = (1204,50,50,30,5,1234)
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            self.check()
+
+    def test_new_material(self):
+        self.new[1]['infantry_logistic:0:13'] = (1864,50,50,31,5,1234)
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            self.check()
+
+    def test_new_texture(self):
+        self.new[1]['infantry_logistic:0:13'] = (1864,50,50,30,6,1234)
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            self.check()
+
+    def test_tactical_model(self):
+        self.new[1]['infantry_logistic:0:8'] = (1864,50,50,30,5,1234)
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            self.check()
+
+    def test_tactical_frame(self):
+        self.new[0]['v3_tactical_infantry_logistic_f0.png'] = 'different'
+        with self.assertRaisesRegex(ValueError, 'non-target'):
+            self.check()
+
+    def test_formation_mask(self):
+        self.new[2]['v15_six_official_rear.png'] = 'different'
+        with self.assertRaisesRegex(ValueError, 'outside'):
+            self.check()
+
+    def test_lower_mask_scope(self):
+        im = Image.new('RGB', (840,700), (32,46,56))
+        def receipt():
+            out = io.BytesIO()
+            im.save(out, format='PNG')
+            return audit.image_receipt(out.getvalue(), (840,700), True, audit.V95_MASK)
+        original = receipt()
+        im.putpixel((462,371), (1,2,3))
+        self.assertEqual(original[1],receipt()[1])
+        im.putpixel((482,285), (1,2,3))
+        self.assertNotEqual(original[1],receipt()[1])
+
+
 class PixelTest(unittest.TestCase):
     def receipt(self, image, level=6):
         buffer = io.BytesIO()
