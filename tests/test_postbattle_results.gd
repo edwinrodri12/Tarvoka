@@ -70,6 +70,37 @@ func _run() -> void:
     assert(not panel.visible)
     panel.queue_free()
 
+    # Actual layout at Android dimensions, independent of project window
+    # stretch settings. The fixed action row must fit without body scrolling.
+    var result_viewport := SubViewport.new()
+    result_viewport.size = Vector2i(1280,720)
+    root.add_child(result_viewport)
+    var layout_panel = ResultsPanel.new()
+    result_viewport.add_child(layout_panel)
+    for dims in [Vector2i(1280,720),Vector2i(882,411),Vector2i(780,360),
+            Vector2i(640,300),Vector2i(560,280),Vector2i(1280,720),Vector2i(560,280)]:
+        result_viewport.size = dims
+        layout_panel.open_for(game,0)
+        await process_frame
+        await process_frame
+        await process_frame
+        var area := Rect2(Vector2.ZERO,Vector2(dims))
+        assert(area.encloses(layout_panel.get_rect()),
+            "Results panel outside %s: %s" % [dims,layout_panel.get_rect()])
+        assert(layout_panel.stats_scroll.size.y >= 44.0)
+        assert(layout_panel.identity_scroll.size.y >= 44.0)
+        for button in layout_panel.action_buttons.get_children():
+            assert(button.size.y >= 49.0 and button.size.x >= 44.0)
+            assert(area.encloses(button.get_global_rect()),
+                "Terminal action outside %s: %s" % [dims,button.get_global_rect()])
+        if dims.y < 450:
+            assert(layout_panel.identity_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO)
+        else:
+            assert(layout_panel.identity_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED)
+        assert(game == copy)
+        print("PASS terminal action layout at ",dims)
+    result_viewport.queue_free()
+
     var main: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
     await process_frame
