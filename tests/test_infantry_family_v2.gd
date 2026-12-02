@@ -530,6 +530,23 @@ func logistic_shell_z_v94(faces: PackedVector3Array,x: float,y: float)->float:
             top=maxf(top,a.z+u*(b.z-a.z)+v*(c.z-a.z))
     return top
 
+# Count both physical layers, not merely proximity to either permitted offset.
+func logistic_contact_layers_v94(part: MeshInstance3D,pack: MeshInstance3D,faces: PackedVector3Array)->Vector3i:
+    var counts:=Vector3i.ZERO
+    var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
+    for vertex in part.mesh.get_faces():
+        var p: Vector3=into_pack*vertex
+        var z: float=logistic_shell_z_v94(faces,p.x,p.y)
+        if is_finite(z) and absf(p.z-z-0.012)<=0.00004:
+            counts.x+=1
+        elif is_finite(z) and absf(p.z-z+0.006)<=0.00004:
+            counts.y+=1
+        else:
+            if counts.z==0:
+                print("V94 contact diagnostic %s vertex=%s shell_z=%s offset=%s"%[part.name,p,z,p.z-z])
+            counts.z+=1
+    return counts
+
 func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)->void:
     var expected: bool=role=="infantry_logistic" and hero
     check(int(model.get_meta(Specialist.LOGISTIC_PACK_V94,0))==(3 if expected else 0),"V94 only affects detailed logistic specialist")
@@ -560,20 +577,21 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
             check(mat!=null and mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and not part.has_meta(Finish.STAGE_MATS),"V94 original exact faction color is not weathered")
         else:
             check(part.has_meta(Finish.STAGE_MATS),"V94 original cloth damage palette retained")
-        var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
-        var correct: bool=true
-        for v in vertices:
-            var p: Vector3=into_pack*v
-            var z: float=logistic_shell_z_v94(faces,p.x,p.y)
-            if not is_finite(z) or minf(absf(p.z-z-0.012),absf(p.z-z+0.006))>0.00004:
-                correct=false
-                push_warning("V94 contact diagnostic F%d %s vertex=%s shell_z=%s offset=%s"%[faction,part.name,p,z,p.z-z])
-                break
-        check(correct,"V94 every rear marker vertex follows actual backpack shell")
+        var layer_vertices: int=84 if index==0 else 138
+        var layers: Vector3i=logistic_contact_layers_v94(part,pack,faces)
+        check(layers==Vector3i(layer_vertices,layer_vertices,0),"V94 both physical rear marker layers follow actual backpack shell F%d %s: %s"%[faction,part.name,layers])
         if faction==0 and index==0:
             var calibration:=PackedVector3Array([Vector3(0,0,0.1),Vector3(1,0,0.2),Vector3(0,1,0.3),Vector3(1,0,0.2),Vector3(1,1,0.4),Vector3(0,1,0.3)])
             check(absf(logistic_shell_z_v94(calibration,0.5,0.5)-0.25)<0.000001,"V94 independent shared-edge calibration")
             check(not is_finite(logistic_shell_z_v94(calibration,1.01,0.5)),"V94 independent out-of-surface calibration")
+            check(absf(Specialist._logistic_shell_plane_v94(calibration,0.5,0.5)-0.25)<0.000001,"V94 production shared-edge calibration")
+            check(not is_finite(Specialist._logistic_shell_plane_v94(calibration,1.01,0.5)),"V94 production rejects projection outside surface")
+            # A translated real mesh must fail even with unchanged metadata.
+            var old_position: Vector3=part.position
+            part.position.z+=0.05
+            check(logistic_contact_layers_v94(part,pack,faces).z==vertices.size(),"V94 detached plate cannot certify physical contact")
+            part.position=old_position
+            check(logistic_contact_layers_v94(part,pack,faces)==layers,"V94 restoration recovers real contact")
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.5,0.6]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects unsupported shell projection")
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.0,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects duplicate grid coordinates")
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.1,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects reversed grid coordinates")

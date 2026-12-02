@@ -1522,6 +1522,42 @@ static func _logistic_quad_v94(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector
     for vertex in [a,b,c,a,c,d]:
         tool.add_vertex(vertex)
 
+# V94.4: vertical projection in mesh-local XY. Explicit edge inclusion
+# avoids relying on engine ray/triangle boundary precision. Max Z is the
+# real rear shell; no clamping to an imaginary box or silent fallback.
+static func _logistic_shell_plane_v94(faces: PackedVector3Array,x: float,y: float)->float:
+    if not is_finite(x) or not is_finite(y) or faces.size()%3!=0:
+        return -INF
+    var rear: float=-INF
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        var ux: float=b.x-a.x
+        var uy: float=b.y-a.y
+        var uz: float=b.z-a.z
+        var vx: float=c.x-a.x
+        var vy: float=c.y-a.y
+        var vz: float=c.z-a.z
+        var nz: float=ux*vy-uy*vx
+        if absf(nz)<0.0000000001:
+            continue
+        var px: float=x-a.x
+        var py: float=y-a.y
+        var direction: float=signf(nz)
+        var eps: float=absf(nz)*0.00001
+        var edge_ab: float=ux*py-uy*px
+        var edge_bc: float=(c.x-b.x)*(y-b.y)-(c.y-b.y)*(x-b.x)
+        var edge_ca: float=(a.x-c.x)*(y-c.y)-(a.y-c.y)*(x-c.x)
+        if direction*edge_ab < -eps or direction*edge_bc < -eps or direction*edge_ca < -eps:
+            continue
+        var nx: float=uy*vz-uz*vy
+        var ny: float=uz*vx-ux*vz
+        var hit: float=a.z-(nx*px+ny*py)/nz
+        if is_finite(hit):
+            rear=maxf(rear,hit)
+    return rear
+
 static func _logistic_pack_grid_v94(pack: MeshInstance3D,target: MeshInstance3D,
         xs: PackedFloat32Array,ys: PackedFloat32Array)->ArrayMesh:
     var nx: int=xs.size()
@@ -1532,12 +1568,17 @@ static func _logistic_pack_grid_v94(pack: MeshInstance3D,target: MeshInstance3D,
         for i in range(axis.size()):
             if not is_finite(axis[i]) or (i>0 and axis[i]<=axis[i-1]):
                 return null
+    if pack.get_parent()!=target.get_parent() or absf(target.transform.basis.determinant())<0.000001:
+        return null
+    var shell_faces: PackedVector3Array=pack.mesh.get_faces()
+    if shell_faces.is_empty():
+        return null
     var into_target: Transform3D=target.transform.affine_inverse()*pack.transform
     var outer:=PackedVector3Array()
     var inner:=PackedVector3Array()
     for y in ys:
         for x in xs:
-            var rear: float=Sculpt.kit_rear_surface(pack.mesh,x,y)
+            var rear: float=_logistic_shell_plane_v94(shell_faces,x,y)
             if not is_finite(rear):
                 return null
             outer.append(into_target*Vector3(x,y,rear+0.012))
