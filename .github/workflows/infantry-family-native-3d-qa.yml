@@ -7,6 +7,8 @@ on:
       - 'scripts/ui/InfantrySculptFinishV2.gd'
       - 'scripts/ui/InfantryVariantsV4.gd'
       - 'tests/test_infantry_family_v2.gd'
+      - 'tools/review_logistic_native_evidence.py'
+      - 'tools/test_review_logistic_native_evidence.py'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'tests/test_guardia_v15_live_battle.gd'
       - 'scripts/ui/GuardiaBattleActionsV16.gd'
@@ -46,6 +48,8 @@ on:
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'tests/test_infantry_family_v1.gd'
       - 'tests/test_infantry_family_v2.gd'
+      - 'tools/review_logistic_native_evidence.py'
+      - 'tools/test_review_logistic_native_evidence.py'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'tests/test_guardia_v15_live_battle.gd'
       - 'scripts/ui/GuardiaBattleActionsV16.gd'
@@ -57,6 +61,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   infantry-native-qa:
@@ -187,6 +192,27 @@ jobs:
             test -s "build/qa/infantry-v2/v94_logistic_pack_${side}.png"
           done
           test -s build/qa/infantry-v2/family-performance.json
+      - name: Compare V94 native geometry and pixels with the exact V93 reference
+        if: ${{ github.repository == 'edwinrodri12/Tarvoka' && (github.head_ref == 'art/logistic-v94-conformal-pack-20261202' || github.ref == 'refs/heads/art/logistic-v94-conformal-pack-20261202') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Branch-only acceptance gate: do not make main depend on an expiring artifact.
+          python3 -m venv /tmp/v94-audit-venv
+          /tmp/v94-audit-venv/bin/python -m pip install --disable-pip-version-check --no-input Pillow==12.3.0
+          /tmp/v94-audit-venv/bin/python -m unittest discover -s tools -p test_review_logistic_native_evidence.py
+          curl --fail --location --retry 3 --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            'https://api.github.com/repos/edwinrodri12/Tarvoka/actions/artifacts/15585996924/zip' \
+            -o /tmp/logistic-v93-reference.zip
+          printf '%s  %s\n' '53bd841f9ae516d36ebb113b393dde1dfdf8d00d63ca79a558d1a0dfc1da9591' '/tmp/logistic-v93-reference.zip' | sha256sum --check --strict
+          (cd build/qa && python3 -m zipfile -c /tmp/logistic-v94-candidate.zip infantry-v1 infantry-v2)
+          mkdir -p build/qa/infantry-logs
+          /tmp/v94-audit-venv/bin/python tools/review_logistic_native_evidence.py \
+            /tmp/logistic-v93-reference.zip /tmp/logistic-v94-candidate.zip \
+            | tee build/qa/infantry-logs/logistic-v94-native-comparison.json
       - name: Verify current Guardia LOD8 in actual 3D battle, fog, shared budget and performance receipt
         shell: bash
         run: |
