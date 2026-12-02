@@ -44,6 +44,9 @@ func check_closed(part: MeshInstance3D, expected_triangles: int, min_volume: flo
 
 func check_hull(model: Node3D) -> void:
     var part := model.get_node("Buque/CascoBiselado") as MeshInstance3D
+    check(part!=null and part.mesh!=null and part.mesh.get_surface_count()==1,"Hull surface exists before reading attributes")
+    if part==null or part.mesh==null or part.mesh.get_surface_count()!=1:
+        return
     check_closed(part,92,1.0)
     var colors: PackedColorArray=part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
     var hull_mat: StandardMaterial3D=part.material_override as StandardMaterial3D
@@ -204,6 +207,7 @@ func check_variant(faction: int, lod: int) -> int:
     for item in model.find_children("*","MeshInstance3D",true,false):
         var part := item as MeshInstance3D
         var surface := part.material_override as StandardMaterial3D
+        check(part.mesh!=null and part.mesh.get_surface_count()>0 and not part.mesh.get_faces().is_empty(),"Every allocated mesh has actual geometry: "+str(part.name))
         check(surface!=null and surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque material")
         triangles+=int(part.mesh.get_faces().size()/3)
         var mesh_id: int=part.mesh.get_instance_id()
@@ -367,6 +371,8 @@ func check_mesh_cache_isolation() -> void:
 
 func _run() -> void:
     var invalid_faction: Node3D=Art.build(999,6)
+    var initial_hull:=invalid_faction.get_node("Buque/CascoBiselado") as MeshInstance3D
+    check(initial_hull!=null and initial_hull.mesh!=null and initial_hull.mesh.get_surface_count()==1 and initial_hull.mesh.get_faces().size()==276,"First cold-cache hull has all 92 faces")
     var fallback:=invalid_faction.get_node("Buque/BandaFaccion_1") as MeshInstance3D
     check((fallback.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL),"Invalid faction uses neutral safely")
     invalid_faction.free()
@@ -426,8 +432,11 @@ func _run() -> void:
         check(image!=null and not image.is_empty(),"Rendered inspection view")
         if image!=null and not image.is_empty():
             check(image.save_png(folder+"/m07_view_%d.png"%angle)==OK,"Saved view")
+    # Failed CI frames proved D3 plume crossed the top edge at size 4.1.
+    # Keep the same camera for all comparison states, including partial sink.
     camera.position=Vector3(3.7,3.2,-5.0)
-    camera.look_at(Vector3(0,0.5,-0.2))
+    camera.size=4.8
+    camera.look_at(Vector3(0,0.80,-0.2))
     Art.set_damage(model,0)
     await process_frame
     await process_frame
