@@ -524,7 +524,10 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _climate = Climate.new()
     _climate.name = "ClimaTactico3D"
     _scene.add_child(_climate)
-    var climate_data: Dictionary = Terrain.weather_geometry(_cells) if weather_mode!=WeatherRules.CLEAR or state.has("weather_cycle") or initial.length_squared()>0.0 else {"origins": [] as Array[Vector3],"surface":null}
+    var no_origins: Array[Vector3] = []
+    var climate_data: Dictionary = {"origins":no_origins,"surface":null}
+    if weather_mode!=WeatherRules.CLEAR or state.has("weather_cycle") or initial.length_squared()>0.0:
+        climate_data = Terrain.weather_geometry(_cells)
     _climate.configure(climate_data["origins"],climate_data["surface"],
         atmosphere,sunlight,background,weather_mode,initial)
     # Open on the *whole* tactical environment, not zoomed into the first

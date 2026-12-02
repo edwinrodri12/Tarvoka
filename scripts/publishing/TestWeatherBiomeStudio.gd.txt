@@ -1,0 +1,42 @@
+extends SceneTree
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _run() -> void:
+    root.content_scale_size=Vector2i(1280,720)
+    var studio: Control=load("res://scenes/UnitArtStudioWeb.tscn").instantiate()
+    root.add_child(studio)
+    for i in range(8):
+        await process_frame
+    var viewport: SubViewport=studio.preview
+    var original_count: int=studio.building_picker.item_count
+    assert(studio.category_picker.item_count==3)
+    studio.category_picker.select(2)
+    studio.category_picker.item_selected.emit(2)
+    assert(studio._biome_active and studio._biome_choice.item_count==6)
+    for index in range(6):
+        studio._biome_choice.select(index)
+        studio._biome_choice.item_selected.emit(index)
+        assert(studio.preview==viewport and studio.model_root.get_meta("visual_biome")!=null)
+        studio._climate_choice.select(1)
+        studio._climate_choice.item_selected.emit(1)
+        studio._biome_fx.advance(1.2,false)
+        assert(studio._biome_fx.rain==1.0)
+        studio._climate_choice.select(2)
+        studio._climate_choice.item_selected.emit(2)
+        studio._biome_fx.advance(1.2,false)
+        assert(studio._biome_fx.snow==1.0)
+        for i in range(3):
+            await process_frame
+    studio.category_picker.select(1)
+    studio.category_picker.item_selected.emit(1)
+    assert(not studio._biome_active and studio.preview==viewport)
+    assert(studio.building_picker.item_count==original_count)
+    assert(studio.model_root!=null)
+    studio.category_picker.select(0)
+    studio.category_picker.item_selected.emit(0)
+    assert(studio.model_root!=null and studio.preview==viewport)
+    studio.queue_free()
+    print("PASS TARVOKA_V21_SHARED_STUDIO: six biomes, weather, original viewport and catalogue")
+    quit(0)

@@ -10,6 +10,10 @@ on:
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
+      - "scripts/publishing/WeatherBiomeStudioAdapter.gd.txt"
+      - "scripts/publishing/TestWeatherBiomeStudio.gd.txt"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "scripts/ui/WinterBattleBiome.gd"
       - "scripts/ui/CampSupplySculptV4.gd"
       - "scripts/ui/CampReconSculptV3.gd"
       - "scripts/ui/CampDefenseSculptV3.gd"
@@ -245,6 +249,10 @@ on:
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
+      - "scripts/publishing/WeatherBiomeStudioAdapter.gd.txt"
+      - "scripts/publishing/TestWeatherBiomeStudio.gd.txt"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "scripts/ui/WinterBattleBiome.gd"
       - "scripts/ui/CampSupplySculptV4.gd"
       - "scripts/ui/CampReconSculptV3.gd"
       - "scripts/ui/CampDefenseSculptV3.gd"
@@ -740,6 +748,12 @@ jobs:
           # Preserve exact M01 proof sources alongside the other QA helper.
           cp hq-android-v15/tools/check_m01_studio.cjs /tmp/tarvoka-check-m01.cjs
           cp hq-android-v15/tools/review_m01_evidence.py /tmp/tarvoka-review-m01.py
+          # V21 inspection uses the same actual terrain already copied above.
+          if [ -s hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt ]; then
+            cp hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt scripts/ui/WeatherBiomeStudioAdapter.gd
+            cp hq-android-v15/scripts/ui/BattleWeather3D.gd scripts/ui/BattleWeather3D.gd
+            cp hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
+          fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -1118,6 +1132,16 @@ jobs:
             scripts/ui/CampUnifiedStudioAdapterV1.gd
           grep -F 'func _change_selected_building' \
             scripts/ui/CampUnifiedStudioAdapterV1.gd
+      - name: Add V21 biome inspection to the SAME unified studio viewport
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s scripts/ui/WeatherBiomeStudioAdapter.gd ]; then
+            grep -F 'extends "res://scripts/ui/CampUnifiedStudioAdapterV1.gd"' scripts/ui/WeatherBiomeStudioAdapter.gd
+            sed -i 's|res://scripts/ui/CampUnifiedStudioAdapterV1.gd|res://scripts/ui/WeatherBiomeStudioAdapter.gd|' scenes/UnitArtStudioWeb.tscn
+            test -s scripts/ui/BattleWeather3D.gd
+            test -s tests/test_weather_biome_studio.gd
+          fi
       - name: Download Godot 4.3 and Web export templates
         shell: bash
         run: |
@@ -1578,6 +1602,17 @@ jobs:
           assert source.count(key)==1
           PY
           grep -F 'limits/spatial_indexer/threaded_cull_minimum_instances=1000000' project.godot
+      - name: Native QA for the six biomes in the unified Studio
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s tests/test_weather_biome_studio.gd ]; then
+            timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-driver opengl3 --audio-driver Dummy \
+              --script res://tests/test_weather_biome_studio.gd 2>&1 | tee /tmp/v21-studio.log
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-studio.log; then exit 1; fi
+            grep -q 'PASS TARVOKA_V21_SHARED_STUDIO:' /tmp/v21-studio.log
+          fi
       - name: Export native Godot 3D browser studio
         shell: bash
         env:

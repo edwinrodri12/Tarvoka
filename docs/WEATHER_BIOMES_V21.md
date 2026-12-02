@@ -13,3 +13,6 @@ Validación prevista: ampliar test V20 conservando su marcador de CI, test V19, 
 - Arena con ondas periódicas y pavimento con juntas mediante dos texturas procedurales de 64×64; pintura de carril horneada en las mallas de carretera existentes, sin draw calls por marcas; variantes 2D/minimapa compatibles.
 - QA V21 cambia el clima con cuatro turnos autoritativos de BattleSession y reabre la vista real desde Main. Comprueba persistencia de pesos antes de interpolar y que no se modifica la partida por el efecto.
 - Pendiente: publicación del Estudio histórico /batalla/ fijado a rama V19; requiere un puente seguro para mostrar el mismo render actual, no otro visor ni sustituir los modelos aprobados. No confundir el código V21 en rama con publicación web efectiva.
+
+## Tercer bloque: un único visor
+El Estudio publicado principal incorpora una nueva categoría BIOMAS Y CLIMA 3D mediante un adaptador aditivo sobre el catálogo de campamentos, usando exactamente BattleTerrain3D y BattleWeather3D del snapshot de publicación. Conserva el mismo SubViewport y cámara, vuelve a las categorías de unidades y edificios y no añade órdenes ni recursos al estado de partida. Se mantiene /batalla/ V19 como ruta histórica. Prueba real de cambio entre categorías y los seis biomas incorporada a Pages. Estado: código en rama, pendiente CI y publicación verificadas.
