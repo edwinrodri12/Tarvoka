@@ -793,7 +793,8 @@ func _destroyer_studio_select_from_url() -> void:
                 "water_visible":is_instance_valid(_destroyer_water) and _destroyer_water.visible,
                 "generic_animation_hidden":not studio_animation_panel.visible,
                 "generic_faction_hidden":not faction_picker.visible,
-                "framing":_patrol_framing_evidence()
+                "framing":_patrol_framing_evidence(),
+                "compact_panel":_patrol_compact_panel_evidence()
             }
             JavaScriptBridge.eval("window.__tarvokaPatrolEntry = "+JSON.stringify(info),true)
     elif key == "destroyer" and destroyer_controls != null:
@@ -1054,7 +1055,7 @@ func _patrol_studio_create() -> void:
     var idx: int = NavalArt.ROLES.find("patrol")
     if role_picker == null or idx < 0 or idx >= role_picker.item_count:
         return
-    role_picker.set_item_text(idx,"M01 · Patrullero V1.17")
+    role_picker.set_item_text(idx,"M01 · Patrullero V1.19")
     patrol_controls = VBoxContainer.new()
     patrol_controls.name = "PatrulleroControlesNativos"
     if studio_quick_panel != null:
@@ -1062,7 +1063,9 @@ func _patrol_studio_create() -> void:
         studio_quick_panel.move_child(patrol_controls,studio_animation_panel.get_index()+1)
     else:
         role_picker.get_parent().add_child(patrol_controls)
-    _title(patrol_controls,"M01 · PATRULLERO",14)
+    # The shared overview already identifies M01. Keep one full-width
+    # faction selector, then a paired LOD/damage row to expose actions on
+    # a short landscape phone without reducing touch-target height.
     patrol_faction = OptionButton.new()
     patrol_faction.add_item("Neutral")
     for faction in CampStyle.FACTIONS:
@@ -1070,19 +1073,28 @@ func _patrol_studio_create() -> void:
     patrol_faction.select(1)
     patrol_faction.item_selected.connect(func(_i: int): _patrol_studio_rebuild())
     patrol_controls.add_child(patrol_faction)
+    var state_row:=HBoxContainer.new()
+    state_row.name="PatrulleroEstadoCompacto"
+    state_row.add_theme_constant_override("separation",6)
+    patrol_controls.add_child(state_row)
     patrol_lod = OptionButton.new()
     patrol_lod.add_item("LOD6 · Ligero")
     patrol_lod.add_item("LOD8 · Táctico")
     patrol_lod.add_item("LOD13 · Inspección")
     patrol_lod.select(2)
     patrol_lod.item_selected.connect(func(_i: int): _patrol_studio_rebuild())
-    patrol_controls.add_child(patrol_lod)
+    patrol_lod.fit_to_longest_item=false
+    patrol_lod.size_flags_stretch_ratio=2.0
+    patrol_lod.tooltip_text="Nivel de detalle del modelo"
+    state_row.add_child(patrol_lod)
     patrol_damage = OptionButton.new()
     for i in range(5):
         patrol_damage.add_item("D%d" % i)
     patrol_damage.select(0)
     patrol_damage.item_selected.connect(_patrol_studio_damage)
-    patrol_controls.add_child(patrol_damage)
+    patrol_damage.fit_to_longest_item=false
+    patrol_damage.tooltip_text="Estado visual de daño D0–D4"
+    state_row.add_child(patrol_damage)
     _add_paired(patrol_controls,"NAVEGAR",func(): _patrol_studio_play("move"),
         "DETENER",_patrol_studio_stop)
     _add_paired(patrol_controls,"DISPARO",func(): _patrol_studio_play("attack"),
@@ -1100,6 +1112,39 @@ func _patrol_studio_create() -> void:
         button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _patrol_studio_sync()
 
+# Measure real control rectangles against the existing scroll viewport.
+# is_visible_in_tree alone cannot detect actions below the fold.
+func _patrol_compact_panel_evidence() -> Dictionary:
+    if not is_instance_valid(patrol_controls) or not is_instance_valid(patrol_lod) or not is_instance_valid(patrol_damage):
+        return {}
+    var scroll: ScrollContainer
+    var ancestor: Node=patrol_controls.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            scroll=ancestor as ScrollContainer
+            break
+        ancestor=ancestor.get_parent()
+    var count: int=0
+    var minimum: float=1.0
+    var minimum_height: float=INF
+    if scroll!=null:
+        var clip: Rect2=scroll.get_global_rect()
+        for item in patrol_controls.find_children("*","Button",true,false):
+            var button: Button=item as Button
+            if button.text not in ["NAVEGAR","DETENER"]:
+                continue
+            var bounds: Rect2=button.get_global_rect()
+            var area: float=bounds.get_area()
+            if not button.is_visible_in_tree() or area<=0.0:
+                continue
+            count+=1
+            minimum=minf(minimum,bounds.intersection(clip).get_area()/area)
+            minimum_height=minf(minimum_height,bounds.size.y)
+    return {"state_row":patrol_lod.get_parent()==patrol_damage.get_parent(),
+        "same_height":is_equal_approx(patrol_lod.get_global_rect().position.y,patrol_damage.get_global_rect().position.y),
+        "quick_actions":count,"min_visible_ratio":minimum if count>0 else 0.0,
+        "min_touch_height":minimum_height if count>0 else 0.0}
+
 func _patrol_studio_sync() -> void:
     if patrol_controls != null:
         var active: bool = _role=="patrol" and category_picker!=null and category_picker.selected==0
@@ -1108,7 +1153,7 @@ func _patrol_studio_sync() -> void:
             if studio_animation_panel != null:
                 studio_animation_panel.hide()
             if studio_overview_label != null:
-                studio_overview_label.text = "M01 · Patrullero V1.17"
+                studio_overview_label.text = "M01 · Patrullero V1.19"
             if faction_picker != null:
                 if not _destroyer_generic_faction_hidden:
                     _destroyer_generic_faction_previous = faction_picker.visible
