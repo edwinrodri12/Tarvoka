@@ -507,6 +507,44 @@ func save_frame(view: SubViewport, name: String) -> void:
         check(png.save_png(OUT+"/"+name+".png")==OK,"save genuine PNG "+name)
         rendered+=1
 
+func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)->void:
+    var expected: bool=role=="infantry_logistic" and hero
+    check(int(model.get_meta(Specialist.LOGISTIC_PACK_V94,0))==(3 if expected else 0),"V94 only affects detailed logistic specialist")
+    if role!="infantry_logistic":
+        return
+    var pack: MeshInstance3D=model.find_child("V4_BolsaSuministros",true,false) as MeshInstance3D
+    check(pack!=null and pack.mesh is ArrayMesh,"V94 actual supply pack surface")
+    if pack==null or pack.mesh==null:
+        return
+    var faces: PackedVector3Array=pack.mesh.get_faces()
+    for index in range(Specialist.LOGISTIC_PACK_NAMES_V94.size()):
+        var part: MeshInstance3D=model.find_child(Specialist.LOGISTIC_PACK_NAMES_V94[index],true,false) as MeshInstance3D
+        check(part!=null,"V94 existing rear marker")
+        if part==null:
+            continue
+        check(part.get_parent()==pack.get_parent() and part.visible,"V94 rear marker retains visible torso anchor")
+        if not expected:
+            check(part.mesh is BoxMesh and not part.has_meta(Specialist.LOGISTIC_PACK_V94),"V94 mobile primitive unchanged")
+            continue
+        check(part.mesh is ArrayMesh and part.has_meta(Specialist.LOGISTIC_PACK_V94) and closed_solid(part.mesh),"V94 conformal closed rear marker")
+        if part.mesh==null:
+            continue
+        var vertices: PackedVector3Array=part.mesh.get_faces()
+        check(vertices.size()==(168 if index==0 else 276),"V94 exact tessellation budget")
+        var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+        check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and part.has_meta(Finish.STAGE_MATS),"V94 opaque staged rear material")
+        var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
+        var correct: bool=true
+        for v in vertices:
+            var p: Vector3=into_pack*v
+            var z: float=sleeve_outer_v79(faces,Vector2(p.x,p.y),1)
+            if not is_finite(z) or minf(absf(p.z-z-0.012),absf(p.z-z+0.006))>0.00004:
+                correct=false
+                break
+        check(correct,"V94 every rear marker vertex follows actual backpack shell")
+        if faction==0 and index==0:
+            check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.5,0.6]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects unsupported shell projection")
+
 func _run() -> void:
     check_v19_surfaces()
     check(DirAccess.make_dir_recursive_absolute(
@@ -566,6 +604,8 @@ func _run() -> void:
             var mobile_receipt: Dictionary=family_receipt(mobile,role,faction,8,mobile_build_us)
             family_receipts[receipt_key(role,faction,13)]=hero_receipt
             family_receipts[receipt_key(role,faction,8)]=mobile_receipt
+            check_logistic_pack_v94(hero,role,faction,true)
+            check_logistic_pack_v94(mobile,role,faction,false)
             if role=="infantry_engineer":
                 check(int(hero_receipt["visible_triangles"])==96584-int(hero.get_meta("tarvoka_v19_hidden_forearm_triangles",0)) and int(hero_receipt["small_hardware_lod_count"])==0,
                     "G05 hero triangles change only by hidden duplicate forearms")
@@ -2732,6 +2772,23 @@ func _run() -> void:
                         await save_frame(view,"v14_%s_material_rear"%role)
                         hero.rotation_degrees.y=180
                         await save_frame(view,"v14_%s_material_front"%role)
+                        if role=="infantry_logistic":
+                            var v94_camera: Transform3D=camera.transform
+                            var v94_size: float=camera.size
+                            var v94_rotation: Vector3=hero.rotation_degrees
+                            var v94_pack: Node3D=hero.find_child("V4_BolsaSuministros",true,false) as Node3D
+                            check(v94_pack!=null,"V94 rear pack macro target")
+                            if v94_pack!=null:
+                                hero.rotation_degrees.y=0
+                                var v94_center: Vector3=v94_pack.global_position
+                                camera.size=0.92
+                                for v94_side in [-1,0,1]:
+                                    camera.position=v94_center+hero.global_transform.basis*Vector3(float(v94_side)*1.35,0.10,2.6)
+                                    camera.look_at(v94_center,Vector3.UP)
+                                    await save_frame(view,"v94_logistic_pack_%d"%v94_side)
+                            camera.transform=v94_camera
+                            camera.size=v94_size
+                            hero.rotation_degrees=v94_rotation
                         if role=="infantry_medic":
                             # V44: real close inspection from the front at rest
                             # and during normal aim/service poses, not proxies.
@@ -3086,7 +3143,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==321,"321 real 3D comparison / tactical frames (317 baseline + 4 V93 clearance/control macros)")
+    check(rendered==324,"324 real 3D comparison / tactical frames (321 V93 baseline + 3 V94 supply pack macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -3108,5 +3165,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 321 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 324 true PNG")
         quit(0)
