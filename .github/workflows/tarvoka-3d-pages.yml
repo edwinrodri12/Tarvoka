@@ -3111,7 +3111,31 @@ jobs:
                 const canvas=await page.locator('#canvas').boundingBox();
                 const menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
                 const pixel_proof=verifyRenderedMedic(image,canvas,framing.holder_normalized,menu);
-                fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,pixel_proof,source_commit:manifest.source_commit},null,2));
+                // Desktop action: the rect is read from the connected native button,
+                // not injected into the game. Mobile still proves real rendered entry;
+                // its scrollable animation list is exercised by the native control QA.
+                let motion_proof=null;
+                if(name==='desktop'){
+                  const rect=medic.service_button_rect;
+                  if(!Array.isArray(rect)||rect.length!==4||!rect.every(v=>Number.isFinite(v)&&v>=0&&v<=1)||rect[2]<=rect[0]||rect[3]<=rect[1]||medic.service_active!==false)
+                    throw Error('Missing fully visible connected medical service button '+JSON.stringify(rect));
+                  const point={x:canvas.x+canvas.width*(rect[0]+rect[2])/2,y:canvas.y+canvas.height*(rect[1]+rect[3])/2};
+                  await page.mouse.click(point.x,point.y);
+                  const focusedHandle=await page.waitForFunction(()=>{
+                    const m=window.__tarvokaMedicEntry;
+                    return m?.role==='infantry_medic'&&m?.service_active===true&&m?.service_lowered===true&&m?.service_focused===true?m:false;
+                  },null,{timeout:15000});
+                  const focused=await focusedHandle.jsonValue();
+                  const idleHandle=await page.waitForFunction(()=>{
+                    const m=window.__tarvokaMedicEntry;
+                    return m?.role==='infantry_medic'&&m?.service_active===false&&m?.service_lowered===false&&m?.service_focused===false?m:false;
+                  },null,{timeout:15000});
+                  const restored=await idleHandle.jsonValue();
+                  if(focused.revision!==medic.revision||restored.revision!==medic.revision||focused.lod!==medic.lod||restored.lod!==medic.lod||focused.faction!==medic.faction||restored.faction!==medic.faction||focused.damage!==medic.damage||restored.damage!==medic.damage)
+                    throw Error('Medical playback changed model identity');
+                  motion_proof={input:'native_pointer_click',button_rect:rect,focused,restored};
+                }
+                fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,pixel_proof,motion_proof,source_commit:manifest.source_commit},null,2));
                 if(errors.length)throw Error(errors.join('\n'));
                 console.log('PASS ACTUAL MEDIC WEBGL',name,medic.revision,medic.visible_meshes);
                 await page.close();

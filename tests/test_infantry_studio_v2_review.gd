@@ -370,6 +370,9 @@ func _run() -> void:
                     elif item is Button and item.text=="Detener y restablecer pose":
                         medical_stop=item as Button
             must(medical_work!=null and medical_stop!=null and medical_work.is_visible_in_tree() and medical_stop.is_visible_in_tree(),"medical actual service/stop buttons")
+            var service_button_rect: Array=studio.call("_medic_service_button_rect")
+            if service_button_rect.size()==4:
+                must(float(service_button_rect[0])>=0.0 and float(service_button_rect[1])>=0.0 and float(service_button_rect[2])<=1.0 and float(service_button_rect[3])<=1.0 and float(service_button_rect[2])>float(service_button_rect[0]) and float(service_button_rect[3])>float(service_button_rect[1]),"medical reported button rectangle is real visible root area")
             if medical_work!=null and medical_stop!=null:
                 medical_work.pressed.emit()
                 var medical_motion: Tween=studio.get("_infantry_tween") as Tween

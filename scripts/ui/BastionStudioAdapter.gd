@@ -620,6 +620,37 @@ func _medic_service_motion()->Dictionary:
     var service_active: bool=service_stance and service_rig.visible and service_right.get_parent()==service_rig
     return {"service_stance":service_stance,"service_active":service_active,"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused}
 
+func _medic_service_button_rect()->Array[float]:
+    # Evidence for a real browser pointer click. This is a read-only
+    # description of the connected native Control, never an action bridge.
+    var result: Array[float]=[]
+    if _role!="infantry_medic" or not is_instance_valid(studio_animation_inventory) or not studio_animation_inventory.is_visible_in_tree():
+        return result
+    var root_rect: Rect2=get_viewport().get_visible_rect()
+    if not root_rect.has_area():
+        return result
+    for node in studio_animation_inventory.get_children():
+        var button: Button=node as Button
+        if button==null or button.text!="Asistencia médica (animación)" or button.disabled or not button.is_visible_in_tree():
+            continue
+        var tr: Transform2D=button.get_global_transform_with_canvas()
+        var rect:=Rect2(tr*Vector2.ZERO,tr*button.size-tr*Vector2.ZERO)
+        var visible_rect: Rect2=rect.intersection(root_rect)
+        var ancestor: Node=button.get_parent()
+        while ancestor!=null:
+            var clip_control: Control=ancestor as Control
+            if clip_control!=null and clip_control.clip_contents:
+                var ct: Transform2D=clip_control.get_global_transform_with_canvas()
+                var clip_rect:=Rect2(ct*Vector2.ZERO,ct*clip_control.size-ct*Vector2.ZERO)
+                visible_rect=visible_rect.intersection(clip_rect)
+            ancestor=ancestor.get_parent()
+        if not rect.has_area() or visible_rect.get_area()<rect.get_area()*0.95:
+            return result
+        var first: Vector2=(visible_rect.position-root_rect.position)/root_rect.size
+        var last: Vector2=(visible_rect.end-root_rect.position)/root_rect.size
+        return [first.x,first.y,last.x,last.y]
+    return result
+
 func _medic_preview_report()->Dictionary:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return {}
@@ -802,7 +833,7 @@ func _medic_preview_report()->Dictionary:
     elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0 and strap_identifiers==0 and front_plates==0 and not service_stance and not service_lowered and not service_attention and not service_focused:
         revision="V2-LOD8"
     return {"role":_role,"revision":revision,
-        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"strap_identifiers":strap_identifiers,"front_plates":front_plates,"service_stance":service_stance,"service_active":bool(motion["service_active"]),"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused,"framing":_medic_framing_evidence(),
+        "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"strap_identifiers":strap_identifiers,"front_plates":front_plates,"service_stance":service_stance,"service_active":bool(motion["service_active"]),"service_button_rect":_medic_service_button_rect(),"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused,"framing":_medic_framing_evidence(),
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
