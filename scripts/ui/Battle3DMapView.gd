@@ -18,6 +18,8 @@ const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
+const WeatherRules = preload("res://scripts/core/Weather.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
@@ -32,6 +34,7 @@ var camera: Camera3D
 var inspection: Label
 var stats_label: Label
 var _scene: Node3D
+var _climate: Climate
 var _cursor: MeshInstance3D
 var _cells: Dictionary = {}
 var _dims := Vector2i.ZERO
@@ -437,6 +440,8 @@ func _process(_delta: float) -> void:
     # after resizing. Guard ACTUAL GPU texture dimensions, not just UI sizes.
     if not visible or preview == null or holder == null:
         return
+    if is_instance_valid(_climate):
+        _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
     if preview.size.x > 1280 or preview.size.y > 800:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
@@ -496,6 +501,11 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0) -> bool:
+    var weather_mode: String = WeatherRules.from_state(state)
+    var initial := Vector2(1.0 if weather_mode==WeatherRules.RAIN else 0.0,
+        1.0 if weather_mode==WeatherRules.SNOW else 0.0)
+    if is_instance_valid(_climate) and _live_board != null:
+        initial = _climate.weights()
     _viewing_side = viewer if viewer in [0,1] else 0
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
@@ -517,6 +527,10 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
             background = Color("#8d8377")
         Biomes.COASTAL:
             background = Color("#4d7d89")
+        Biomes.DESERT:
+            background = Color("#aa967a")
+        Biomes.URBAN:
+            background = Color("#687782")
     for child in preview.get_children():
         if child is WorldEnvironment and child.environment != null:
             child.environment.background_color = background
@@ -529,6 +543,22 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     city_perf_probe.attach_battle(_scene)
     _cells = model.get_meta("public_cells")
     _dims = model.get_meta("board_size")
+    var atmosphere: Environment
+    var sunlight: DirectionalLight3D
+    for child in preview.get_children():
+        if child is WorldEnvironment:
+            atmosphere = child.environment
+        elif child is DirectionalLight3D:
+            sunlight = child
+    _climate = Climate.new()
+    _climate.name = "ClimaTactico3D"
+    _scene.add_child(_climate)
+    var no_origins: Array[Vector3] = []
+    var climate_data: Dictionary = {"origins":no_origins,"surface":null}
+    if weather_mode!=WeatherRules.CLEAR or state.has("weather_cycle") or initial.length_squared()>0.0:
+        climate_data = Terrain.weather_geometry(_cells,visual_biome)
+    _climate.configure(climate_data["origins"],climate_data["surface"],
+        atmosphere,sunlight,background,weather_mode,initial)
     # Open on the *whole* tactical environment, not zoomed into the first
     # soldier in a corner. The user can still focus the selected unit later.
     _look_at = Terrain.world_at(Vector2i(_dims.x/2,_dims.y/2))
@@ -579,10 +609,8 @@ func open_from_board(board: Control) -> bool:
     radar_frame.tooltip_text = (
         "Radar táctico 3D con niebla protegida; arrastra en el mapa para mover cámara.")
     _sync_3d_radar_footprint()
-    if bool(board.get("battery_saver")):
-        for child in preview.get_children():
-            if child is DirectionalLight3D:
-                child.shadow_enabled = false
+    if is_instance_valid(_climate):
+        _climate.advance(0.0,bool(board.get("battery_saver")))
     _update_order_ui()
     return true
 
@@ -1272,6 +1300,7 @@ func close_view() -> void:
     if _scene != null:
         _scene.queue_free()
         _scene = null
+    _climate = null
     _cursor = null
     _ranges_node = null
     _cells = {}

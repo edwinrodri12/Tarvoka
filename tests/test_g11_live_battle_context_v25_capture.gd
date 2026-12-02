@@ -64,7 +64,10 @@ func _run() -> void:
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
     view.add_child(camera)
 
-    for biome in Biomes.CHOICES:
+    # Historical G11 gallery has a fixed 4-biome frame/filename contract.
+    # V21 separately renders all six biomes in every climate; functional G11
+    # tests continue exercising the full current Biomes.CHOICES catalogue.
+    for biome in [Biomes.TEMPERATE,Biomes.WINTER,Biomes.CANYON,Biomes.COASTAL]:
         for side in [0,1]:
             var context: Node3D=Context.build_scene(side,biome)
             _check(context!=null,

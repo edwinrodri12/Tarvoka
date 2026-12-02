@@ -1,0 +1,210 @@
+extends "res://scripts/ui/CampUnifiedStudioAdapterV1.gd"
+
+# Same approved public Studio, same SubViewport, camera and artwork factory.
+# Read-only inspection: no campaign, economy, orders or saved battle mutation.
+const V21Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const V21Climate = preload("res://scripts/ui/BattleWeather3D.gd")
+const V21Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
+const V21Weather = preload("res://scripts/core/Weather.gd")
+const V21Scenarios = preload("res://scripts/core/Scenarios.gd")
+const V21Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const BIOME_CATEGORY := 2
+var _biome_panel: VBoxContainer
+var _biome_choice: OptionButton
+var _climate_choice: OptionButton
+var _biome_saver: CheckButton
+var _biome_fx: V21Climate
+var _biome_active := false
+var _biome_saved_visibility: Dictionary = {}
+var _biome_saved_env: Environment
+var _biome_saved_key: Dictionary = {}
+var _biome_saved_fill := true
+var _biome_saved_camera: Transform3D
+var _biome_saved_camera_size: float
+var _biome_saved_yaw: float
+var _biome_saved_zoom: float
+
+func _ready() -> void:
+    super._ready()
+    if category_picker == null or category_picker.item_count != BIOME_CATEGORY:
+        push_error("V21: original unit/building catalogue not available")
+        return
+    category_picker.add_item("BIOMAS Y CLIMA 3D")
+    _biome_panel = VBoxContainer.new()
+    _biome_panel.name = "BiomasYClimaV21"
+    _biome_panel.hide()
+    category_picker.get_parent().add_child(_biome_panel)
+    category_picker.get_parent().move_child(_biome_panel,category_picker.get_index()+1)
+    _title(_biome_panel,"TERRENO REAL DE BATALLA",14)
+    _biome_choice = OptionButton.new()
+    for i in range(V21Biomes.CHOICES.size()):
+        _biome_choice.add_item(V21Biomes.label_for(V21Biomes.CHOICES[i]),i)
+    _biome_choice.custom_minimum_size.y=44
+    _biome_panel.add_child(_biome_choice)
+    _biome_choice.item_selected.connect(_v21_biome_changed)
+    _climate_choice = OptionButton.new()
+    for i in range(V21Weather.TYPES.size()):
+        _climate_choice.add_item(V21Weather.label(V21Weather.TYPES[i]),i)
+    _climate_choice.custom_minimum_size.y=44
+    _biome_panel.add_child(_climate_choice)
+    _climate_choice.item_selected.connect(_v21_weather_changed)
+    _biome_saver = CheckButton.new()
+    _biome_saver.text="Ahorro de batería"
+    _biome_saver.custom_minimum_size.y=44
+    _biome_panel.add_child(_biome_saver)
+    _button(_biome_panel,"Girar terreno 45°",func(): _rotate(45.0))
+    _button(_biome_panel,"Acercar",func(): _change_zoom(1))
+    _button(_biome_panel,"Alejar",func(): _change_zoom(-1))
+    _button(_biome_panel,"Restablecer cámara",_reset_camera)
+
+func _switch_category(index: int) -> void:
+    if index != BIOME_CATEGORY:
+        if _biome_active:
+            _v21_leave()
+        super._switch_category(index)
+        return
+    if _biome_panel == null or _biome_active:
+        return
+    # First let the established adapter chain restore all prior role controls,
+    # effects and lights, including camps and naval inspection.
+    super._switch_category(0)
+    _biome_active=true
+    _biome_saved_camera=camera.transform
+    _biome_saved_camera_size=camera.size
+    _biome_saved_yaw=_yaw
+    _biome_saved_zoom=_zoom
+    for widget in _unit_only_controls:
+        if is_instance_valid(widget):
+            _biome_saved_visibility[widget]=widget.visible
+            widget.hide()
+    for widget in [faction_picker,faction_view_grid,faction_view_label,building_controls]:
+        if is_instance_valid(widget):
+            if not _biome_saved_visibility.has(widget):
+                _biome_saved_visibility[widget]=widget.visible
+            widget.hide()
+    if hq_ground != null:
+        hq_ground.hide()
+    if hq_environment != null and hq_environment.environment != null:
+        _biome_saved_env=hq_environment.environment
+        hq_environment.environment=_biome_saved_env.duplicate() as Environment
+    if hq_key_light != null:
+        _biome_saved_key={"color":hq_key_light.light_color,"energy":hq_key_light.light_energy,"shadow":hq_key_light.shadow_enabled}
+    if hq_fill_light != null:
+        _biome_saved_fill=hq_fill_light.visible
+        hq_fill_light.hide()
+    category_picker.select(BIOME_CATEGORY)
+    _biome_panel.show()
+    _yaw=0.0
+    _zoom=1.0
+    _v21_rebuild()
+
+func _v21_leave() -> void:
+    _biome_active=false
+    _biome_fx=null
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+        model_root=null
+    if hq_environment != null and _biome_saved_env != null:
+        hq_environment.environment=_biome_saved_env
+    if hq_key_light != null and not _biome_saved_key.is_empty():
+        hq_key_light.light_color=_biome_saved_key["color"]
+        hq_key_light.light_energy=_biome_saved_key["energy"]
+        hq_key_light.shadow_enabled=_biome_saved_key["shadow"]
+    if hq_fill_light != null:
+        hq_fill_light.visible=_biome_saved_fill
+    for widget in _biome_saved_visibility:
+        if is_instance_valid(widget):
+            widget.visible=bool(_biome_saved_visibility[widget])
+    _biome_saved_visibility.clear()
+    _biome_panel.hide()
+    camera.transform=_biome_saved_camera
+    camera.size=_biome_saved_camera_size
+    _yaw=_biome_saved_yaw
+    _zoom=_biome_saved_zoom
+    _role="tank"
+
+func _v21_biome_changed(_index: int) -> void:
+    if _biome_active:
+        _v21_rebuild()
+
+func _v21_weather_changed(index: int) -> void:
+    if _biome_active and is_instance_valid(_biome_fx):
+        _biome_fx.mode=V21Weather.TYPES[index]
+        _update_details()
+
+func _v21_rebuild() -> void:
+    _stop_animation()
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+        model_root=null
+    var biome: String=V21Biomes.from_index(_biome_choice.selected)
+    var mode: String=V21Weather.TYPES[_climate_choice.selected]
+    var state: Dictionary={"terrain":V21Scenarios.terrain(2),"units":[],"faction":0,"winner":-1}
+    # The read-only preview uses the same legacy income city/factory layout
+    # as the actual game, not decorative fake producers or a new battle rule.
+    state["economy"]=V21Economy.create(state["terrain"])
+    state[V21Biomes.FIELD]=biome
+    var actual: Node3D=V21Terrain.build(state,"",0)
+    if actual==null:
+        push_error("V21: actual battle terrain could not be built")
+        return
+    model_root=Node3D.new()
+    model_root.name="BiomaV21_InspeccionReal"
+    model_root.set_meta("visual_biome",biome)
+    preview.add_child(model_root)
+    model_root.add_child(actual)
+    var dims: Vector2i=actual.get_meta("board_size")
+    actual.position=-V21Terrain.world_at(Vector2i(dims.x/2,dims.y/2))
+    model_root.rotation_degrees.y=_yaw
+    _role="biome_v21"
+    var data: Dictionary=V21Terrain.weather_geometry(actual.get_meta("public_cells"),biome)
+    _biome_fx=V21Climate.new()
+    actual.add_child(_biome_fx)
+    var background: Color=Color("#394d5b")
+    match biome:
+        V21Biomes.WINTER: background=Color("#9fb6c2")
+        V21Biomes.CANYON: background=Color("#8d8377")
+        V21Biomes.COASTAL: background=Color("#4d7d89")
+        V21Biomes.DESERT: background=Color("#aa967a")
+        V21Biomes.URBAN: background=Color("#687782")
+    var env: Environment=hq_environment.environment if hq_environment!=null else null
+    _biome_fx.configure(data["origins"],data["surface"],env,hq_key_light,background,mode,
+        Vector2(1.0 if mode==V21Weather.RAIN else 0.0,1.0 if mode==V21Weather.SNOW else 0.0))
+    _update_camera()
+    _update_details()
+
+func _process(delta: float) -> void:
+    if _biome_active:
+        if is_instance_valid(_biome_fx):
+            _biome_fx.advance(delta,_biome_saver.button_pressed)
+        return
+    super._process(delta)
+
+func _update_camera() -> void:
+    if _biome_active:
+        camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+        camera.position=Vector3(24,30,24)
+        camera.look_at(Vector3.ZERO,Vector3.UP)
+        var aspect: float=float(maxi(preview.size.x,1))/float(maxi(preview.size.y,1))
+        camera.size=maxf(27.0,32.0/maxf(aspect,0.2))/clampf(_zoom,0.65,2.8)
+        return
+    super._update_camera()
+
+func _reset_camera() -> void:
+    if _biome_active:
+        _yaw=0.0
+        _zoom=1.0
+        if is_instance_valid(model_root):
+            model_root.rotation_degrees.y=0.0
+        _update_camera()
+        return
+    super._reset_camera()
+
+func _update_details() -> void:
+    if _biome_active:
+        detail_label.text="Bioma real V21 · "+V21Biomes.label_for(V21Biomes.from_index(_biome_choice.selected))
+        status_label.text=V21Weather.label(V21Weather.TYPES[_climate_choice.selected])+" · inspección sin órdenes"
+        return
+    super._update_details()

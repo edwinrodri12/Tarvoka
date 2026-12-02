@@ -11,8 +11,10 @@ const WINTER := "winter"
 const CANYON := "canyon"
 const COASTAL := "coastal"
 # Preserve historic index 1 = winter. New schemes are appended.
-const CHOICES := [TEMPERATE, WINTER, CANYON, COASTAL]
-const LABELS := ["Valle boscoso", "Nevado V19", "Canon rocoso", "Delta costero"]
+const DESERT := "desert"
+const URBAN := "urban"
+const CHOICES := [TEMPERATE, WINTER, CANYON, COASTAL, DESERT, URBAN]
+const LABELS := ["Valle boscoso", "Nevado V19", "Canon rocoso", "Delta costero", "Desierto", "Urbano"]
 
 static func from_index(index: int) -> String:
     return str(CHOICES[clampi(index,0,CHOICES.size()-1)])
@@ -47,7 +49,21 @@ static func tile_color(kind: String,x: int,y: int,
     # faction/team information is used. Existing grass/rocks stay unchanged
     # in temperate games, including every historical save.
     var grain: float = float(posmod(x*37+y*59,11))/10.0
-    if biome == CANYON:
+    if biome == DESERT:
+        match kind:
+            "plain": return Color("#d6b67e").lerp(Color("#efd4a0"),0.32*grain)
+            "forest": return Color("#b7a16b").lerp(Color("#b6ad76"),grain*0.3)
+            "mountain": return Color("#ad8e64").lerp(Color("#d4b180"),grain*0.3)
+            "road": return Color("#8f826d")
+            "water": return Color("#397d91").lerp(Color("#519aab"),grain*0.12)
+    elif biome == URBAN:
+        match kind:
+            "plain": return Color("#9b9e9a").lerp(Color("#b7b9b0"),grain*0.24)
+            "forest": return Color("#69806b").lerp(Color("#8c9977"),grain*0.24)
+            "mountain": return Color("#777d82").lerp(Color("#a8a9a5"),grain*0.24)
+            "road": return Color("#41494d")
+            "water": return Color("#426779").lerp(Color("#69949e"),grain*0.16)
+    elif biome == CANYON:
         match kind:
             "plain": return Color("#bfa27b").lerp(Color("#d2ba94"),0.16*grain)
             "forest": return Color("#98896c").lerp(Color("#acaa7f"),0.24*grain)
@@ -152,8 +168,8 @@ static func draw_biome_iso(canvas: CanvasItem,kind: String,
         draw_iso(canvas,kind,center,half_width,seed)
         return
     var s: float = half_width*0.56
-    var rock: Color = Color("#957864") if biome==CANYON else Color("#778d86")
-    var foliage: Color = Color("#8e8a59") if biome==CANYON else Color("#346f63")
+    var rock: Color = tile_color("mountain",seed,0,biome) if biome in [DESERT,URBAN] else (Color("#957864") if biome==CANYON else Color("#778d86"))
+    var foliage: Color = Color("#85854d") if biome==DESERT else Color("#587353") if biome==URBAN else Color("#8e8a59") if biome==CANYON else Color("#346f63")
     match kind:
         "mountain":
             _poly(canvas,center,s,[[-1.00,0.62],[-0.31,-0.96],[0.13,0.56]],
@@ -182,8 +198,15 @@ static func draw_biome_iso(canvas: CanvasItem,kind: String,
                 _line(canvas,center,s,Vector2(-0.85,y),
                     Vector2(0.22,y+0.05),Color("#8bb9c2"),0.045)
         _:
-            _line(canvas,center,s,Vector2(-0.49,0.17),Vector2(0.53,0.10),
-                rock.lightened(0.29),0.041)
+            if biome==DESERT:
+                for offset in [-0.32,0.0,0.32]:
+                    _line(canvas,center,s,Vector2(-0.7,offset+0.12),Vector2(0.60,offset-0.08),rock.lightened(0.30),0.043)
+            elif biome==URBAN:
+                _line(canvas,center,s,Vector2(-0.7,-0.3),Vector2(0.7,0.3),rock.darkened(0.12),0.055)
+                _line(canvas,center,s,Vector2(-0.7,0.3),Vector2(0.7,-0.3),rock.darkened(0.12),0.055)
+            else:
+                _line(canvas,center,s,Vector2(-0.49,0.17),Vector2(0.53,0.10),
+                    rock.lightened(0.29),0.041)
 
 static func draw_biome_classic(canvas: CanvasItem,kind: String,
         corner: Vector2,tile: float,biome: String) -> void:
@@ -192,8 +215,8 @@ static func draw_biome_classic(canvas: CanvasItem,kind: String,
         return
     var c: Vector2 = corner+Vector2.ONE*tile*0.5
     var s: float = tile*0.30
-    var rock: Color = Color("#a1876b") if biome==CANYON else Color("#708b80")
-    var foliage: Color = Color("#95925d") if biome==CANYON else Color("#36735f")
+    var rock: Color = tile_color("mountain",0,0,biome) if biome in [DESERT,URBAN] else (Color("#a1876b") if biome==CANYON else Color("#708b80"))
+    var foliage: Color = Color("#85854d") if biome==DESERT else Color("#587353") if biome==URBAN else Color("#95925d") if biome==CANYON else Color("#36735f")
     match kind:
         "mountain":
             _poly(canvas,c,s,[[-1.32,0.93],[-0.20,-1.05],[0.76,0.93]],rock)
@@ -212,8 +235,15 @@ static func draw_biome_classic(canvas: CanvasItem,kind: String,
             _line(canvas,c,s,Vector2(-1.05,-0.34),Vector2(0.91,-0.34),
                 Color("#8cb8c4"),0.07)
         _:
-            _line(canvas,c,s,Vector2(-0.91,-0.08),Vector2(0.54,0.0),
-                rock.lightened(0.28),0.038)
+            if biome==DESERT:
+                for offset in [-0.52,0.0,0.52]:
+                    _line(canvas,c,s,Vector2(-0.91,offset),Vector2(0.85,offset+0.09),rock.lightened(0.28),0.045)
+            elif biome==URBAN:
+                _line(canvas,c,s,Vector2(-1.15,0),Vector2(1.15,0),rock.darkened(0.12),0.055)
+                _line(canvas,c,s,Vector2(0,-1.15),Vector2(0,1.15),rock.darkened(0.12),0.055)
+            else:
+                _line(canvas,c,s,Vector2(-0.91,-0.08),Vector2(0.54,0.0),
+                    rock.lightened(0.28),0.038)
 
 static func draw_classic(canvas: CanvasItem,kind: String,
         corner: Vector2,tile: float) -> void:

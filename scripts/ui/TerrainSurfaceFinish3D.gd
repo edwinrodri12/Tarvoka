@@ -15,7 +15,7 @@ static func texture(style: String) -> Texture2D:
     if _cached.has(style):
         return _cached[style]
     var img: Image = Image.create(TILE_SIZE,TILE_SIZE,false,Image.FORMAT_RGBA8)
-    var salt: int = 11 if style=="soil" else 29 if style=="rock" else 47
+    var salt: int = 11 if style=="soil" else 29 if style=="rock" else 61 if style=="sand" else 73 if style=="pavement" else 47
     for y in range(TILE_SIZE):
         for x in range(TILE_SIZE):
             # Two repeatable scales and an occasional fine grain, with a very
@@ -26,6 +26,12 @@ static func texture(style: String) -> Texture2D:
             if style=="rock":
                 var strata: float = _hash(x/7,y/3,salt+19)
                 level = 0.83+strata*0.12+grain*0.04
+            elif style=="sand":
+                var ripple: float = 0.5+0.5*sin(float(x)*TAU/16.0+sin(float(y)*TAU/64.0)*1.3)
+                level = 0.82+0.11*ripple+grain*0.055
+            elif style=="pavement":
+                var seam: bool = x%16==0 or y%16==0
+                level = 0.76 if seam else 0.90+grain*0.055
             elif style=="water":
                 var wave: float = 0.5+0.5*sin(float(x+y*2)*0.38)
                 level = 0.90+wave*0.055+grain*0.035
@@ -41,4 +47,4 @@ static func apply(material: StandardMaterial3D,
     material.albedo_color = Color.WHITE
     material.albedo_texture = texture(style)
     material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-    material.roughness = 0.94 if style=="soil" else 0.88 if style=="rock" else 0.31
+    material.roughness = 0.94 if style in ["soil","sand"] else 0.88 if style=="rock" else 0.80 if style=="pavement" else 0.31
