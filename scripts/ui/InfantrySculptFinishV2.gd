@@ -2530,12 +2530,34 @@ static func apply(model: Node3D, faction_paint: Color, hero: bool) -> bool:
     if hero and role=="infantry_medic":
         model.set_meta(MEDIC_SERVICE_STANCE_V87,true)
         model.set_meta(MEDIC_SERVICE_ATTENTION_V88,true)
+        model.set_meta(MEDIC_WAIST_PIVOT_V90,true)
     return pose(model,"idle",0.0)
 
 const SERVICE_RIG := "V6_EquipoServicioRig"
 const SERVICE_FLAG := "tarvoka_infantry_service_pose_v6"
 const MEDIC_SERVICE_STANCE_V87 := "tarvoka_medic_service_stance_v87"
 const MEDIC_SERVICE_ATTENTION_V88 := "tarvoka_medic_service_attention_v88"
+const MEDIC_WAIST_PIVOT_V90 := "tarvoka_medic_waist_pivot_v90"
+
+# Keep the real lower torso cap centered inside the pelvis. All equipment,
+# head and hand chains remain children of the original torso; no reparenting.
+static func _seat_medic_waist_v90(model: Node3D,kind: String)->bool:
+    if not bool(model.get_meta(MEDIC_WAIST_PIVOT_V90,false)):
+        return true
+    var torso: Node3D=_find(model,"TorsoRig")
+    var hips: Node3D=_find(model,"CaderaRig")
+    var core: MeshInstance3D=_find(model,"PetoBase") as MeshInstance3D
+    var waist: MeshInstance3D=_find(model,"CinturaEquipo") as MeshInstance3D
+    if torso==null or hips==null or core==null or core.mesh==null or waist==null or waist.mesh==null or torso.get_parent()!=hips.get_parent() or core.get_parent()!=torso or waist.get_parent()!=hips:
+        return false
+    if kind=="idle":
+        torso.rotation_degrees=Vector3.ZERO
+    var bounds: AABB=core.mesh.get_aabb()
+    var lower_center: Vector3=core.transform*Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)
+    # Solve the original pivot translation from the current rotation every
+    # sample, rather than accumulating offsets. Local grip IK stays exact.
+    torso.position=hips.position-torso.basis*lower_center
+    return true
 
 # Detailed medic only: move the existing left-hand grip outward/down
 # as a continuous visual transition, keeping the rifle in that hand.
@@ -2805,6 +2827,8 @@ static func pose(model: Node3D, requested_kind: String, t: float) -> bool:
                     medical_torso.rotation_degrees.x=-8.0*pulse
                     head.rotation_degrees.x=-14.0*pulse
                     head.rotation_degrees.y=-9.0*pulse
+    if not _seat_medic_waist_v90(model,kind):
+        return false
     var flash: Node3D=_find(model,"V2_DestelloDisparo3D")
     if flash!=null:
         flash.visible=kind=="attack" and phase>0.13 and phase<0.53

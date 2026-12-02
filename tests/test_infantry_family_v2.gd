@@ -216,6 +216,29 @@ func v89_seated_neck(model: Node3D) -> bool:
             return false
     return true
 
+func v90_seated_waist(model: Node3D)->bool:
+    var torso: Node3D=model.find_child("TorsoRig",true,false) as Node3D
+    var hips: Node3D=model.find_child("CaderaRig",true,false) as Node3D
+    var core: MeshInstance3D=model.find_child("PetoBase",true,false) as MeshInstance3D
+    var waist: MeshInstance3D=model.find_child("CinturaEquipo",true,false) as MeshInstance3D
+    if torso==null or hips==null or core==null or waist==null or core.mesh==null or waist.mesh==null or torso.get_parent()!=hips.get_parent() or core.get_parent()!=torso or waist.get_parent()!=hips:
+        return false
+    var cap_y: float=core.mesh.get_aabb().position.y
+    var local_center: Vector3=Vector3(0,cap_y,0)
+    var to_waist: Transform3D=(hips.transform*waist.transform).affine_inverse()*torso.transform*core.transform
+    if (to_waist*local_center).length()>0.0001:
+        return false
+    var unique: Dictionary={}
+    for v in core.mesh.get_faces():
+        if absf(v.y-cap_y)<0.0001:
+            unique[v]=true
+    if unique.size()!=17:
+        return false
+    for point: Vector3 in unique:
+        if not v58_inside_convex_mesh(waist.mesh,to_waist*point) or not v58_inside_convex_mesh(waist.mesh,to_waist*((point+local_center)*0.5)):
+            return false
+    return true
+
 func v49_digit_root_inside(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
     if palm==null or digit==null or digit.mesh==null or digit.get_parent()!=palm.get_parent():
         return false
@@ -1326,6 +1349,7 @@ func _run() -> void:
                         check(toe!=null and not toe.visible,"old detached toe hidden")
                     check(bool(model.get_meta(Finish.MEDIC_SERVICE_STANCE_V87,false))==(role=="infantry_medic" and detailed),"V87 service stance restricted to detailed medic")
                     check(bool(model.get_meta(Finish.MEDIC_SERVICE_ATTENTION_V88,false))==(role=="infantry_medic" and detailed),"V88 focused medical posture restricted to detailed medic")
+                    check(bool(model.get_meta(Finish.MEDIC_WAIST_PIVOT_V90,false))==(role=="infantry_medic" and detailed),"V90 pelvis pivot restricted to detailed medic")
                     check(bool(model.get_meta(Finish.FAMILY_GRIPS_V5,false)),
                         "V5 physical hand contacts installed")
                     check(bool(model.get_meta(Finish.GLOVE_ROOT_V53,false))==detailed,"V53 only the detailed five-family models")
@@ -1395,6 +1419,7 @@ func _run() -> void:
                                         check(absf(v88_head.rotation_degrees.x-v88_pitch*v88_pulse)<0.002 and absf(v88_head.rotation_degrees.y-(-9.0 if v88_focus else 0.0)*v88_pulse)<0.002,"V88 head attends to kit, isolated by role/LOD")
                                         if v88_focus:
                                             check(v89_seated_neck(model),"V89 entire lower neck cap stays embedded through service phase "+str(v50_phase))
+                                            check(v90_seated_waist(model),"V90 entire lower torso cap stays inside waist through service phase "+str(v50_phase))
                                         if v88_focus and v50_active and v50_service!=null:
                                             var v88_pouch: Node3D=model.find_child("V6_MedicalPouch",true,false) as Node3D
                                             check(v88_pouch!=null and v88_pouch.get_parent()==v50_service,"V88 actual held medical pouch target")
@@ -1428,6 +1453,17 @@ func _run() -> void:
                             for v89_action in ["move","run","aim","attack"]:
                                 for v89_phase in [0.15,0.5,0.85]:
                                     check(Models.pose_model(role,model,v89_action,v89_phase) and v89_seated_neck(model),"V89 sealed neck through "+v89_action)
+                            Models.restore_model_pose(role,model)
+                            check(v90_seated_waist(model),"V90 actual torso seat in rest")
+                            var v90_torso: Node3D=model.find_child("TorsoRig",true,false) as Node3D
+                            if v90_torso!=null:
+                                var v90_original: Vector3=v90_torso.position
+                                v90_torso.position.z+=0.35
+                                check(not v90_seated_waist(model),"V90 rejects displaced torso despite marker")
+                                v90_torso.position=v90_original
+                            for v90_action in ["move","run","aim","attack","capture","hit_bullet","hit_explosive"]:
+                                for v90_phase in [0.15,0.5,0.85]:
+                                    check(Models.pose_model(role,model,v90_action,v90_phase) and v90_seated_waist(model),"V90 cap anchored through "+v90_action)
                             Models.restore_model_pose(role,model)
                         check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V50 restore weapon holders")
                         for v51_index in range(v51_nodes.size()):
@@ -2751,6 +2787,16 @@ func _run() -> void:
                                     camera.look_at(v89_neck_center,Vector3.UP)
                                     await save_frame(view,"v89_medic_neck_service_rear")
                                 Models.restore_model_pose(role,hero)
+                                var v90_hips: Node3D=hero.find_child("CaderaRig",true,false) as Node3D
+                                if v90_hips!=null:
+                                    camera.size=1.12
+                                    var v90_center: Vector3=v90_hips.global_position+Vector3(0,0.12,0)
+                                    camera.position=v90_center+hero.global_transform.basis*Vector3(2.6,0.10,-0.55)
+                                    camera.look_at(v90_center,Vector3.UP)
+                                    for v90_action in ["work","run","capture"]:
+                                        check(Models.pose_model(role,hero,v90_action,0.5),"V90 waist inspection "+v90_action)
+                                        await save_frame(view,"v90_medic_waist_"+v90_action)
+                                Models.restore_model_pose(role,hero)
                                 camera.size=1.9
                                 camera.position=v69_center+hero.global_transform.basis*Vector3(1.0,0.18,2.2)
                                 camera.look_at(v69_center,Vector3.UP)
@@ -2877,7 +2923,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==309,"309 real 3D comparison / tactical frames (306 baseline + 3 V89 neck macros)")
+    check(rendered==312,"312 real 3D comparison / tactical frames (309 baseline + 3 V90 waist macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2899,5 +2945,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 309 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 312 true PNG")
         quit(0)
