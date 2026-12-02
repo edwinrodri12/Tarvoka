@@ -122,6 +122,9 @@ func check_variant(faction: int, lod: int) -> int:
     check(Art.pose(model,"move",0.25),"Move pose")
     var wake:=model.get_node("Estela") as Node3D
     check(wake.visible and wake.scale.z>1.0,"Visible flowing wake during motion")
+    for phase in [0.0,1.0]:
+        check(Art.pose(model,"move",phase) and wake.visible and wake.scale.is_equal_approx(Vector3.ONE),"Wake remains visible at loop seam")
+    Art.pose(model,"move",0.25)
     var wake_shape:=wake.get_node("Espuma_1") as MeshInstance3D
     check(wake_shape.mesh.get_faces().size()==24,"Curved wake geometry")
     var support := model.get_node("Buque/Propulsor_1") as Node3D
@@ -132,6 +135,14 @@ func check_variant(faction: int, lod: int) -> int:
     check(not wake.visible and wake.scale==Vector3.ONE and is_zero_approx(prop.rotation.z),"Idle reset")
     var deck := model.get_node("Buque/CubiertaCarga") as MeshInstance3D
     var plate := ramp.get_node("Plataforma") as MeshInstance3D
+    for side in [-1,1]:
+        var guide:=model.get_node("Buque/GuiaCarga_%d"%side) as MeshInstance3D
+        check(guide.position.y+guide.get_aabb().position.y<deck.position.y+deck.get_aabb().end.y,"Cargo guide seated on deck")
+    if lod>=8:
+        var stern:=model.get_node("Buque/BloquePopa") as MeshInstance3D
+        for i in range(2):
+            var vent:=model.get_node("Buque/Ventilacion_%d"%i) as MeshInstance3D
+            check(vent.position.y+vent.get_aabb().position.y<stern.position.y+stern.get_aabb().end.y,"Vent seated on stern superstructure")
     var deck_mat := deck.material_override as StandardMaterial3D
     var plate_mat := plate.material_override as StandardMaterial3D
     if lod>=8:
@@ -179,7 +190,9 @@ func check_variant(faction: int, lod: int) -> int:
     check(not Art.animate_damage(model,NAN) and animated.is_equal_approx(fire.scale),"Reject invalid FX phase")
     check(Art.set_damage(model,3) and debris.visible and fire.scale.y>1.0,"Critical damage")
     check(not Art.set_damage(model,5) and int(model.get_meta("m07_damage"))==3,"Reject invalid damage")
+    Art.pose(model,"move",0.25)
     check(Art.set_damage(model,4,0.5) and hull.visible and hull.position.y<0.0,"Partial sinking")
+    check(not wake.visible and wake.scale==Vector3.ONE,"Sinking clears navigation wake")
     check(not Art.pose(model,"move",0.5) and not Art.animate_damage(model,0.5) and not Art.pose_impact(model,"bullet",0.1),"Sinking disables ambient, motion and impacts")
     check(Art.set_damage(model,4,1.0) and not hull.visible,"Complete sinking")
     check(Art.set_damage(model,0) and hull.visible and hull.position==Vector3.ZERO and hull.rotation==Vector3.ZERO and not fire.visible and not smoke.visible and not debris.visible,"Repair resets sinking")
@@ -313,6 +326,10 @@ func check_studio_controls() -> void:
     panel.free()
 
 func _run() -> void:
+    var invalid_faction: Node3D=Art.build(999,6)
+    var fallback:=invalid_faction.get_node("Buque/BandaFaccion_1") as MeshInstance3D
+    check((fallback.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL),"Invalid faction uses neutral safely")
+    invalid_faction.free()
     check_instance_isolation()
     check_studio_controls()
     for faction in range(-1,8):
