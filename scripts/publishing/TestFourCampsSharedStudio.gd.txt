@@ -907,6 +907,17 @@ func _run() -> void:
             _check(not bool(studio.get("_biome_active")) and restored!=null and restored.has_meta("m07_art_revision"),"M07 restores native model from biome")
             _check(landing_panel.get("_model")==restored and landing_panel.visible,"M07 controls attach only to restored model")
             _check(destroyer_water!=null and destroyer_water.visible,"M07 restores inspection water")
+        # Camera ownership is local to M07, including repeated exit.
+        _check(bool(studio.get("_m07_camera_owned")),"M07 owns camera during inspection")
+        var baseline: Transform3D=studio.get("_m07_saved_camera")
+        var baseline_size: float=float(studio.get("_m07_saved_size"))
+        var baseline_projection: int=int(studio.get("_m07_saved_projection"))
+        studio.call("_m07_leave")
+        _check(not bool(studio.get("_m07_camera_owned")),"M07 releases camera ownership")
+        _check(original_camera.global_transform.is_equal_approx(baseline) and is_equal_approx(original_camera.size,baseline_size) and original_camera.projection==baseline_projection,"M07 restores exact prior camera")
+        _check(destroyer_water==null or not destroyer_water.visible,"M07 immediately retires inspection water")
+        studio.call("_m07_leave")
+        _check(original_camera.global_transform.is_equal_approx(baseline),"M07 repeated camera release is idempotent")
         # Exercise the V93 medic adapter as integrated by another agent.
         # A paused tween is a lifecycle fixture, not a rendered service action.
         studio.call("_display_role","infantry_medic")
