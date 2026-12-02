@@ -2327,7 +2327,7 @@ func _infantry_review_edition() -> String:
     if _role=="infantry_medic" and is_instance_valid(model_root):
         return str(_medic_preview_report().get("revision","unverified"))
     if _role=="infantry_logistic" and is_instance_valid(model_root) and bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)):
-        return "V94.4" if LogisticPackReview.logistic_pack_visible_v94(model_root) else "unverified"
+        return "V94.5" if LogisticPackReview.logistic_pack_visible_v94(model_root) else "unverified"
     if _role=="infantry_engineer" and model_root!=null:
         if EngineerDorsalV12.is_visible(model_root):
             if EngineerOuterV17.has_model(model_root) and bool(

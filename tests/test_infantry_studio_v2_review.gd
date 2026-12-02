@@ -53,11 +53,24 @@ func logistic_shell_z_v94(faces: PackedVector3Array,x: float,y: float)->float:
             top=maxf(top,a.z+u*(b.z-a.z)+v*(c.z-a.z))
     return top
 
+# Independently read the actual rendering vertex buffer, not the snapped
+# TriangleMesh returned by get_faces(). Both authored surfaces are unindexed.
+func logistic_raw_vertices_v94(mesh: Mesh)->PackedVector3Array:
+    if mesh==null or not mesh is ArrayMesh or mesh.get_surface_count()!=1:
+        return PackedVector3Array()
+    if mesh.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:
+        return PackedVector3Array()
+    var arrays: Array=mesh.surface_get_arrays(0)
+    var indices: Variant=arrays[Mesh.ARRAY_INDEX]
+    if indices!=null and not indices.is_empty():
+        return PackedVector3Array()
+    return arrays[Mesh.ARRAY_VERTEX]
+
 # Count both physical layers, not merely proximity to either permitted offset.
 func logistic_contact_layers_v94(part: MeshInstance3D,pack: MeshInstance3D,faces: PackedVector3Array)->Vector3i:
     var counts:=Vector3i.ZERO
     var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
-    for vertex in part.mesh.get_faces():
+    for vertex in logistic_raw_vertices_v94(part.mesh):
         var p: Vector3=into_pack*vertex
         var z: float=logistic_shell_z_v94(faces,p.x,p.y)
         if is_finite(z) and absf(p.z-z-0.012)<=0.00004:
@@ -71,21 +84,22 @@ func logistic_contact_layers_v94(part: MeshInstance3D,pack: MeshInstance3D,faces
     return counts
 
 func check_studio_logistic_v94(model: Node3D,faction: int)->void:
-    must(model!=null and bool(model.get_meta(Models.LOGISTIC_STUDIO_PREVIEW,false)) and LogisticArt.logistic_pack_visible_v94(model),"V94.4 actual Studio logistic kit")
+    must(model!=null and bool(model.get_meta(Models.LOGISTIC_STUDIO_PREVIEW,false)) and LogisticArt.logistic_pack_visible_v94(model),"V94.5 actual Studio logistic kit")
     if model==null or not LogisticArt.logistic_pack_visible_v94(model):
         return
     var pack: MeshInstance3D=model.find_child("V4_BolsaSuministros",true,false) as MeshInstance3D
-    var faces: PackedVector3Array=pack.mesh.get_faces()
+    var faces: PackedVector3Array=logistic_raw_vertices_v94(pack.mesh)
+    must(not faces.is_empty(),"Studio V94.5 actual render buffer")
     for index in range(LogisticArt.LOGISTIC_PACK_NAMES_V94.size()):
         var part: MeshInstance3D=model.find_child(LogisticArt.LOGISTIC_PACK_NAMES_V94[index],true,false) as MeshInstance3D
         var expected: int=84 if index==0 else 138
-        must(logistic_contact_layers_v94(part,pack,faces)==Vector3i(expected,expected,0),"Studio V94.4 exact physical layers F%d %s"%[faction,part.name])
+        must(logistic_contact_layers_v94(part,pack,faces)==Vector3i(expected,expected,0),"Studio V94.5 exact physical layers F%d %s"%[faction,part.name])
         if index==0:
             var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
-            must(mat!=null and mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),"Studio V94.4 exact faction paint")
+            must(mat!=null and mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),"Studio V94.5 exact faction paint")
     for lod in [8,13]:
         var tactical: Node3D=Models.build("infantry_logistic",faction,true,lod)
-        must(tactical!=null and not tactical.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not tactical.has_meta(LogisticArt.LOGISTIC_PACK_V94),"V94.4 never changes combat build LOD%d"%lod)
+        must(tactical!=null and not tactical.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not tactical.has_meta(LogisticArt.LOGISTIC_PACK_V94),"V94.5 never changes combat build LOD%d"%lod)
         if tactical!=null:
             tactical.free()
     var strap: MeshInstance3D=model.find_child("V9_CargaCincha_1",true,false) as MeshInstance3D
@@ -94,13 +108,13 @@ func check_studio_logistic_v94(model: Node3D,faction: int)->void:
         var clean: Material=strap.material_override
         var clean_badge: Material=plate.material_override
         var anchor: Transform3D=strap.transform
-        must(LogisticRig.set_damage(model,3) and Models.pose_model("infantry_logistic",model,"move",0.25),"V94.4 persistent damage while walking")
-        must(LogisticRig.damage_stage(model)==3 and strap.material_override!=clean and plate.material_override==clean_badge and strap.transform.is_equal_approx(anchor) and LogisticArt.logistic_pack_visible_v94(model),"V94.4 damaged strap retains anchor and exact faction badge")
-        must(LogisticRig.set_damage(model,4) and Models.pose_model("infantry_logistic",model,"attack",0.5),"V94.4 destroyed preview handles later attack")
+        must(LogisticRig.set_damage(model,3) and Models.pose_model("infantry_logistic",model,"move",0.25),"V94.5 persistent damage while walking")
+        must(LogisticRig.damage_stage(model)==3 and strap.material_override!=clean and plate.material_override==clean_badge and strap.transform.is_equal_approx(anchor) and LogisticArt.logistic_pack_visible_v94(model),"V94.5 damaged strap retains anchor and exact faction badge")
+        must(LogisticRig.set_damage(model,4) and Models.pose_model("infantry_logistic",model,"attack",0.5),"V94.5 destroyed preview handles later attack")
         var body: Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
-        must(body!=null and absf(body.rotation_degrees.z)>50.0 and LogisticRig.damage_stage(model)==4,"V94.4 destroyed body remains collapsed")
+        must(body!=null and absf(body.rotation_degrees.z)>50.0 and LogisticRig.damage_stage(model)==4,"V94.5 destroyed body remains collapsed")
         Models.restore_model_pose("infantry_logistic",model)
-        must(LogisticRig.damage_stage(model)==0 and strap.material_override==clean and plate.material_override==clean_badge and LogisticArt.logistic_pack_visible_v94(model),"V94.4 restores exact clean materials and physical pack")
+        must(LogisticRig.damage_stage(model)==0 and strap.material_override==clean and plate.material_override==clean_badge and LogisticArt.logistic_pack_visible_v94(model),"V94.5 restores exact clean materials and physical pack")
 
 func _run() -> void:
     root.size=Vector2i(1280,720)
@@ -187,13 +201,13 @@ func _run() -> void:
             role+" V2 comparison remains in same 3D viewport")
         if role=="infantry_logistic":
             check_studio_logistic_v94(v2,0)
-            must(studio.call("_infantry_review_edition")=="V94.4","same Studio identifies actual logistics version")
+            must(studio.call("_infantry_review_edition")=="V94.5","same Studio identifies actual logistics version")
             var plate: MeshInstance3D=v2.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
             if plate!=null:
                 plate.visible=false
                 must(studio.call("_infantry_review_edition")=="unverified","hidden logistics badge cannot certify version")
                 plate.visible=true
-                must(studio.call("_infantry_review_edition")=="V94.4","restored logistics badge recovers version")
+                must(studio.call("_infantry_review_edition")=="V94.5","restored logistics badge recovers version")
                 var original_transform: Transform3D=plate.transform
                 plate.position.z+=0.05
                 must(studio.call("_infantry_review_edition")=="unverified","detached logistics badge cannot certify version")
@@ -202,7 +216,7 @@ func _run() -> void:
                 plate.mesh=original_mesh.duplicate() as Mesh
                 must(studio.call("_infantry_review_edition")=="unverified","substituted mesh cannot reuse verified receipt")
                 plate.mesh=original_mesh
-                must(studio.call("_infantry_review_edition")=="V94.4","restored exact mesh and anchor recover version")
+                must(studio.call("_infantry_review_edition")=="V94.5","restored exact mesh and anchor recover version")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
             must(str(medical.get("revision",""))=="V93" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
