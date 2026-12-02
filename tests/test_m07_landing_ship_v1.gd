@@ -15,10 +15,9 @@ func check(value: bool, label: String) -> void:
 func _key(v: Vector3) -> String:
     return "%d,%d,%d"%[roundi(v.x*100000.0),roundi(v.y*100000.0),roundi(v.z*100000.0)]
 
-func check_hull(model: Node3D) -> void:
-    var part := model.get_node("Buque/CascoBiselado") as MeshInstance3D
+func check_closed(part: MeshInstance3D, expected_triangles: int, min_volume: float) -> void:
     var faces: PackedVector3Array=part.mesh.get_faces()
-    check(faces.size()==92*3,"Expected hull triangles")
+    check(faces.size()==expected_triangles*3,"Expected triangles: "+str(part.name))
     var edges: Dictionary={}
     var volume: float=0.0
     for i in range(0,faces.size(),3):
@@ -35,9 +34,30 @@ func check_hull(model: Node3D) -> void:
             var counts: Vector2i=edges.get(key,Vector2i.ZERO)
             edges[key]=counts+Vector2i(1,orientation)
     for counts in edges.values():
-        check(counts==Vector2i(2,0),"Closed consistently oriented hull")
-    check(volume < -1.0,"Outward clockwise hull volume")
+        check(counts==Vector2i(2,0),"Closed consistently oriented "+str(part.name))
+    check(volume < -min_volume,"Outward clockwise volume: "+str(part.name))
+
+func check_hull(model: Node3D) -> void:
+    var part := model.get_node("Buque/CascoBiselado") as MeshInstance3D
+    check_closed(part,92,1.0)
     check(part.get_aabb().size.z>3.0 and part.get_aabb().size.x>1.8,"Broad transport footprint")
+    for label in ["BloquePopa","Puente","TechoPuente"]:
+        check_closed(model.get_node("Buque/"+label) as MeshInstance3D,28,0.01)
+    var bridge := model.get_node("Buque/Puente") as MeshInstance3D
+    var limits: AABB=bridge.get_aabb()
+    for n in range(3):
+        var pane := model.get_node("Buque/CristalFrontal_%d"%n) as MeshInstance3D
+        var bounds: AABB=pane.get_aabb()
+        check(absf(pane.position.x-bridge.position.x)+bounds.size.x*0.5<=limits.size.x*0.5-0.045,"Glass fits unchamfered front")
+        check(pane.position.z+bounds.end.z>=bridge.position.z+limits.position.z,"Front glazing contacts bridge")
+    for side in [-1,1]:
+        var wall := model.get_node("Buque/Borda_%d"%side) as MeshInstance3D
+        var shoulder := model.get_node("Buque/HombroProa_%d"%side) as MeshInstance3D
+        check(wall.position.y+wall.get_aabb().position.y<0.46,"Sidewall grounded on hull")
+        check(shoulder.position.y+shoulder.get_aabb().position.y<0.46,"Bow shoulder grounded")
+        if model.has_node("Buque/Registro_%d_0"%side):
+            var hatch := model.get_node("Buque/Registro_%d_0"%side) as MeshInstance3D
+            check(absf(hatch.position.x)-hatch.get_aabb().size.x*0.5<=absf(wall.position.x)+wall.get_aabb().size.x*0.5,"Hatch embedded in wall")
 
 func check_variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
@@ -63,6 +83,14 @@ func check_variant(faction: int, lod: int) -> int:
     check(not (model.get_node("Estela") as Node3D).visible and is_zero_approx(prop.rotation.z),"Idle reset")
     var deck := model.get_node("Buque/CubiertaCarga") as MeshInstance3D
     var plate := ramp.get_node("Plataforma") as MeshInstance3D
+    var deck_mat := deck.material_override as StandardMaterial3D
+    var plate_mat := plate.material_override as StandardMaterial3D
+    if lod>=8:
+        check(deck_mat.albedo_texture!=null and deck_mat.albedo_texture==plate_mat.albedo_texture,"Shared anti-slip texture")
+        check(deck_mat.albedo_texture.get_width()==64 and deck_mat.albedo_texture.get_height()==64,"Compact texture")
+        check(deck_mat.uv1_triplanar and plate_mat.uv1_triplanar,"Projected finish")
+    else:
+        check(deck_mat.albedo_texture==null and plate_mat.albedo_texture==null,"Tactical untextured finish")
     Art.pose(model,"deploy",1.0)
     var deck_bounds: AABB=deck.get_aabb()
     var plate_bounds: AABB=plate.get_aabb()
@@ -165,5 +193,5 @@ func _run() -> void:
             check(image.save_png(folder+"/m07_damage_%d.png"%stage)==OK,"Saved damage")
     view.queue_free()
     if failures==0:
-        print("PASS M07 V1.1: 27 variants and ten rendered views")
+        print("PASS M07 V1.2: 27 variants and ten rendered views")
     quit(0 if failures==0 else 1)
