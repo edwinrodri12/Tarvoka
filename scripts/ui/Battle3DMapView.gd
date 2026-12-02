@@ -99,6 +99,7 @@ func _ready() -> void:
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     holder.add_child(preview)
     holder.resized.connect(_sync_viewport_size)
+    preview.size_changed.connect(_sync_3d_radar_footprint,CONNECT_DEFERRED)
     var env := WorldEnvironment.new()
     var atmosphere := Environment.new()
     atmosphere.background_mode = Environment.BG_COLOR
@@ -446,6 +447,34 @@ func _refresh_camera() -> void:
     var direction := Vector3(sin(_yaw),0,cos(_yaw))
     camera.position = _look_at+direction*_camera_size*0.64+Vector3.UP*_camera_size*0.83
     camera.look_at(_look_at,Vector3.UP)
+    _sync_3d_radar_footprint()
+
+# Project the actual viewport corners onto the public reference ground
+# plane. The radar is informational; this does not query hidden terrain,
+# recenter the 2D board, or alter an order. Cell centers are integer x/z
+# in the 3D terrain; add half a cell to express tile-edge coordinates.
+func _sync_3d_radar_footprint() -> void:
+    if not _immersive_mode or immersive_hud == null or camera == null or preview == null:
+        return
+    var radar_view: Control = immersive_hud.get("radar") as Control
+    if radar_view == null or not camera.is_inside_tree():
+        return
+    var grid := PackedVector2Array()
+    var extent := Vector2(preview.size)
+    if extent.x > 0.0 and extent.y > 0.0:
+        for corner in [Vector2.ZERO,Vector2(extent.x,0),extent,Vector2(0,extent.y)]:
+            var origin: Vector3 = camera.project_ray_origin(corner)
+            var ray: Vector3 = camera.project_ray_normal(corner)
+            if absf(ray.y) <= 0.000001:
+                grid.clear()
+                break
+            var depth: float = (0.16-origin.y)/ray.y
+            if depth < 0.0:
+                grid.clear()
+                break
+            var ground: Vector3 = origin+ray*depth
+            grid.append(Vector2(ground.x,ground.z)/Terrain.CELL+Vector2(0.5,0.5))
+    radar_view.call("set_projected_viewport",grid)
 
 func _zoom_in() -> void:
     _zoom_anchored(1.0/1.28,holder.size*0.5)
@@ -548,7 +577,8 @@ func open_from_board(board: Control) -> bool:
     radar_frame.mouse_filter = Control.MOUSE_FILTER_STOP
     radar_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
     radar_frame.tooltip_text = (
-        "Radar táctico con niebla protegida; arrastra en el mapa para mover cámara.")
+        "Radar táctico 3D con niebla protegida; arrastra en el mapa para mover cámara.")
+    _sync_3d_radar_footprint()
     if bool(board.get("battery_saver")):
         for child in preview.get_children():
             if child is DirectionalLight3D:
