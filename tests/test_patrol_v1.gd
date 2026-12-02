@@ -377,7 +377,7 @@ func _run() -> void:
             check(model != null,"Factory")
             if model == null:
                 continue
-            check(model.get_meta("patrol_art_revision","") == "1.19","Correct revision")
+            check(model.get_meta("patrol_art_revision","") == "1.20","Correct revision")
             check_patrol_lenses(model,lod)
             check_patrol_equipment(model,lod)
             check_patrol_hard_surface(model,lod)
@@ -542,7 +542,7 @@ func _run() -> void:
                     var cloud: MeshInstance3D=group.get_child(j) as MeshInstance3D
                     var bounds_cloud: AABB=group.transform*cloud.transform*cloud.get_aabb()
                     var cloud_mat: StandardMaterial3D=cloud.material_override as StandardMaterial3D
-                    check(cloud.get_meta("patrol_smoke_finish_v19",false) and is_equal_approx(cloud_mat.roughness,1.0),"Matte smoke V1.9")
+                    check(cloud.get_meta("patrol_smoke_finish_v19",false),"Smoke finish metadata")
                     if lod>=13:
                         check(cloud.mesh is ArrayMesh and cloud.get_meta("patrol_plume_v119",false) and cloud.mesh.get_faces().size()==504*3 and closed(cloud.mesh),"Continuous indexed plume is closed with exact face budget")
                         check(bounds_cloud.size.x>=0.35 and bounds_cloud.size.z>=0.40,"Billowing lateral smoke envelope")
@@ -551,9 +551,13 @@ func _run() -> void:
                         else:
                             check(bounds_cloud.size.y>bounds_cloud.size.x*1.6,"Lower plume retains upward rise")
                         check_deformed_normals(cloud.mesh,"smoke")
-                        check(cloud.get_meta("patrol_cloud_pigment_v115",false) and cloud_mat.vertex_color_use_as_albedo and cloud_mat.specular_mode==BaseMaterial3D.SPECULAR_DISABLED,"Matte stratified ash pigment")
+                        check(Art.is_patrol_soft_smoke(cloud),"Only explicit shader smoke is transparent")
+                        var soft: ShaderMaterial=cloud.material_override as ShaderMaterial
+                        if soft!=null and soft.shader!=null:
+                            check(is_equal_approx(float(soft.get_shader_parameter("density")),0.70 if group_name=="HumoSuperior" else 0.92),"Distinct smoke densities")
+                            check(soft.shader.code.contains("ALPHA = clamp") and soft.shader.code.contains("depth_draw_never"),"Soft alpha and no depth write")
+                        check(cloud.get_meta("patrol_cloud_pigment_v115",false),"Stratified ash pigment")
                         check_opaque_pigment(cloud.mesh,"smoke")
-                        check(cloud_mat.albedo_color==Color("#62686F"),"Continuous mottled plume pigment")
                         var cloud_arrays: Array=cloud.mesh.surface_get_arrays(0)
                         # Report missing arrays cleanly instead of throwing a
                         # secondary conversion error that strands SceneTree QA.
@@ -583,7 +587,7 @@ func _run() -> void:
                             var shade: float=clampf(lerpf(0.53,1.0,clampf((sample.y-0.82)/0.85,0.0,1.0))+mottling,0.48,1.0)
                             check(absf(cloud_colors[vertex_index].r-shade)<0.006,"Pigment continuous across lobe intersections")
                     else:
-                        check(cloud.mesh is SphereMesh and not cloud_mat.vertex_color_use_as_albedo,"Original tactical smoke")
+                        check(cloud.mesh is SphereMesh and cloud_mat!=null and not cloud_mat.vertex_color_use_as_albedo and is_equal_approx(cloud_mat.roughness,1.0),"Original opaque tactical smoke")
                     if j==0:
                         merged=bounds_cloud
                     else:
@@ -611,9 +615,15 @@ func _run() -> void:
                     else:
                         var tapered: CylinderMesh=tongue.mesh as CylinderMesh
                         check(tapered!=null and tapered.top_radius<tapered.bottom_radius,"Tactical tapered flame")
+            var soft_count: int=0
             for part in model.find_children("*","MeshInstance3D",true,false):
-                var mat: StandardMaterial3D = (part as MeshInstance3D).material_override as StandardMaterial3D
-                check(mat != null and mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque material")
+                var mesh_part: MeshInstance3D=part as MeshInstance3D
+                if Art.is_patrol_soft_smoke(mesh_part):
+                    soft_count+=1
+                    continue
+                var mat: StandardMaterial3D=mesh_part.material_override as StandardMaterial3D
+                check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque non-smoke material")
+            check(soft_count==(2 if lod>=13 else 0),"Exact intentional inspection-only shader inventory")
             var origin: Vector3 = model.position
             for stage in range(5):
                 check(Art.set_patrol_damage(model,stage,0.7),"Damage")
@@ -936,6 +946,30 @@ func _run() -> void:
                 check(plume_image!=null and not plume_image.is_empty(),"Real full plume frame")
                 if plume_image!=null and not plume_image.is_empty():
                     check(plume_image.save_png(output+"/patrol_v116_%s_D%d.png"%[plume_side,plume_stage])==OK,"Saved full plume frame")
+        # Isolate the actual GPU contribution of smoke with the same camera,
+        # hull, fire and lighting. Metadata alone cannot prove shader output.
+        Art.set_patrol_damage(model,3)
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var with_smoke: Image=view.get_texture().get_image()
+        var lower_smoke: Node3D=model.get_node("DanoPatrulla/Humo") as Node3D
+        var upper_smoke: Node3D=model.get_node("DanoPatrulla/HumoSuperior") as Node3D
+        lower_smoke.hide()
+        upper_smoke.hide()
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var without_smoke: Image=view.get_texture().get_image()
+        var affected: int=0
+        if with_smoke!=null and without_smoke!=null and with_smoke.get_size()==without_smoke.get_size():
+            for y in range(0,with_smoke.get_height(),3):
+                for x in range(0,with_smoke.get_width(),3):
+                    var before: Color=without_smoke.get_pixel(x,y)
+                    var after: Color=with_smoke.get_pixel(x,y)
+                    if absf(before.r-after.r)+absf(before.g-after.g)+absf(before.b-after.b)>0.06:
+                        affected+=1
+        check(affected>30,"Real soft smoke shader changes actual native framebuffer")
         Art.set_patrol_damage(model,0)
         Art.set_patrol_damage(hardware_tactical,0)
         hardware_tactical.queue_free()
@@ -1047,5 +1081,5 @@ func _run() -> void:
     if issues > 0:
         quit(1)
     else:
-        print("PASS M01 PATROL V1.19: 27 variants, 56 PNGs")
+        print("PASS M01 PATROL V1.20: 27 variants, 56 PNGs")
         quit(0)
