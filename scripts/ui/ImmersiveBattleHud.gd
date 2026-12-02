@@ -9,6 +9,8 @@ signal expand_requested
 signal objectives_requested
 signal battle_3d_requested
 signal cancel_order_requested
+signal camp_action_requested
+signal camp_confirm_requested
 signal end_turn_requested
 signal zoom_requested(step: int)
 signal center_requested
@@ -50,6 +52,8 @@ var order_detail: Label
 var order_cancel: Button
 var end_turn_button: Button
 var supply_button: Button
+var camp_action_button: Button
+var camp_confirm_button: Button
 var compact_phone := false
 var last_viewer := 0
 
@@ -228,6 +232,13 @@ func _build() -> void:
     unit_name.clip_text = true
     unit_stats = _label(unit_words,"",12,Chrome.GOLD)
     unit_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    camp_action_button=Button.new()
+    camp_action_button.name="OrdenCampamentoContextual"
+    camp_action_button.custom_minimum_size=Vector2(82,44)
+    camp_action_button.add_theme_font_size_override("font_size",11)
+    camp_action_button.pressed.connect(func(): camp_action_requested.emit())
+    unit_row.add_child(camp_action_button)
+    camp_action_button.hide()
 
     order_panel = PanelContainer.new()
     order_panel.name = "AvisoContextualTocarDosVeces"
@@ -253,6 +264,15 @@ func _build() -> void:
     order_cancel.pressed.connect(func(): cancel_order_requested.emit())
     Chrome.emphasize(order_cancel,"secondary")
     order_row.add_child(order_cancel)
+    camp_confirm_button=Button.new()
+    camp_confirm_button.name="ConfirmarOrdenCampamento"
+    camp_confirm_button.text="OK"
+    camp_confirm_button.tooltip_text="Confirmar orden de campamento"
+    camp_confirm_button.custom_minimum_size=Vector2(44,44)
+    camp_confirm_button.pressed.connect(func(): camp_confirm_requested.emit())
+    Chrome.emphasize(camp_confirm_button,"primary")
+    order_row.add_child(camp_confirm_button)
+    camp_confirm_button.hide()
 
     end_turn_button = Button.new()
     end_turn_button.name = "FinalizarTurnoSobreMapa"
@@ -352,7 +372,9 @@ func refresh_from_board() -> void:
         unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text
     var order: Dictionary = board.pending_order
     var kind: String = str(order.get("kind",""))
-    order_panel.visible = kind in ["move","attack"]
+    var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]
+    camp_confirm_button.visible=is_camp_order
+    order_panel.visible = kind in ["move","attack","deploy_camp","attack_camp"]
     if order_panel.visible:
         var cell: Vector2i = order.get("cell",Vector2i(-1,-1))
         order_title.text = (
@@ -372,6 +394,14 @@ func refresh_from_board() -> void:
                         int(forecast.get("counter_damage",0))]
             elif kind == "move" and hints.get("moves",{}).has(cell):
                 order_detail.text += " · Coste %d" % int(hints["moves"][cell])
+            elif is_camp_order:
+                var camp: Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
+                order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
+                if not camp.is_empty():
+                    var detail: Dictionary=camp["details"]
+                    order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else "%s · %d PV" % [camp["target_id"],int(detail["damage"])]
+                else:
+                    order_detail.text="Orden ya no disponible"
     var winner: int = int(state.get("winner",-1))
     end_turn_button.disabled = (
         winner != -1 or not order.is_empty() or

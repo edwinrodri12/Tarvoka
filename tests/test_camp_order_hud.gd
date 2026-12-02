@@ -1,0 +1,76 @@
+extends SceneTree
+const Session=preload("res://scripts/core/BattleSession.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _run() -> void:
+    var main:Control=load("res://scenes/Main.tscn").instantiate()
+    root.add_child(main)
+    await process_frame
+    var board:Control=main.board
+    board.autosave_enabled=false
+    board.ai_enabled=false
+    board.require_order_confirmation=true
+    board.new_game(0,false,false,false,false,true,true,0,0,Vector2i(10,8))
+    var map:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        row.resize(10)
+        row.fill("plain")
+        map.append(row)
+    var state:Dictionary=Session.start([
+        Roles.make_unit("eng",0,Vector2i(3,2),"engineer"),
+        Roles.make_unit("guard",0,Vector2i(4,3),"line"),
+        Roles.make_unit("enemy",1,Vector2i(4,2),"engineer"),
+        Roles.make_unit("other",1,Vector2i(8,6),"tank")
+    ],map,0,false,false,true,true)
+    board.state=state
+    main._open_battle_3d()
+    var view:Control=main.battle_3d_view
+    var hud:Control=view.immersive_hud
+    assert(view.tap_battle_cell(Vector2i(3,2)))
+    assert(not hud.camp_action_button.visible)
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    board.state=Session.configure_camps(state,rules)["state"]
+    board.state["camps"]=[{"kind":"defensivo","owner":1,"pos":Vector2i(4,2),"hp":7,"max_hp":7,"vision":0}]
+    view._refresh_from_board()
+    assert(view.tap_battle_cell(Vector2i(3,2)))
+    var before:Dictionary=board.state.duplicate(true)
+    assert(hud.camp_action_button.visible)
+    hud.camp_action_button.pressed.emit()
+    assert(board.pending_order["kind"]=="deploy_camp")
+    assert(hud.order_panel.visible and hud.camp_confirm_button.visible)
+    assert(board.state==before)
+    hud.order_cancel.pressed.emit()
+    assert(board.pending_order.is_empty() and board.state==before)
+    hud.camp_action_button.pressed.emit()
+    assert(board.state==before)
+    hud.camp_confirm_button.pressed.emit()
+    assert(board.pending_order.is_empty() and board.state["camps"].size()==2)
+    assert(board.state["economy"]["credits"][0]==before["economy"]["credits"][0]-80)
+    assert(view._scene.get_node_or_null("CampamentoTactico_defensivo_3_2")!=null)
+    # An occupied enemy tile first retains the original unit-attack intent.
+    assert(view.tap_battle_cell(Vector2i(4,3)))
+    assert(view.tap_battle_cell(Vector2i(4,2)))
+    assert(board.pending_order["kind"]=="attack")
+    assert(hud.camp_action_button.visible)
+    var prior:Dictionary=board.state.duplicate(true)
+    hud.camp_action_button.pressed.emit()
+    assert(board.pending_order["kind"]=="attack_camp")
+    assert(board.state==prior)
+    hud.camp_confirm_button.pressed.emit()
+    assert(board.state["camps"][0]["hp"]==2)
+    assert(board.state["units"][2]["hp"]==prior["units"][2]["hp"])
+    assert(board.pending_order.is_empty() and not hud.camp_confirm_button.visible)
+    assert(Codec.decode(Codec.encode(board.state))==board.state)
+    view.close_view()
+    main.queue_free()
+    await process_frame
+    print("PASS camp order HUD: opt-in real 3D, explicit confirmation, cancellation, separate structural target and save")
+    quit(0)

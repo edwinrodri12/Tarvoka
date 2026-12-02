@@ -20,6 +20,7 @@ const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
 const WeatherRules = preload("res://scripts/core/Weather.gd")
+const CampHints = preload("res://scripts/core/TacticalHints.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
@@ -219,6 +220,8 @@ func _ready() -> void:
     immersive_hud.connect("menu_requested",Callable(self,"_open_3d_command_center"))
     immersive_hud.connect("objectives_requested",Callable(self,"_open_3d_objectives"))
     immersive_hud.connect("cancel_order_requested",Callable(self,"_cancel_3d_order"))
+    immersive_hud.connect("camp_action_requested",Callable(self,"_request_camp_3d"))
+    immersive_hud.connect("camp_confirm_requested",Callable(self,"_confirm_3d_order"))
     immersive_hud.connect("end_turn_requested",Callable(self,"_end_turn_3d"))
     immersive_hud.connect("resupply_requested",Callable(self,"_resupply_3d"))
     immersive_hud.connect("unit_details_requested",Callable(self,"_open_3d_unit_detail"))
@@ -635,6 +638,15 @@ func _update_order_ui() -> void:
     _move_here_button.hide()
     _choose_unit_button.hide()
     _sync_immersive_hud()
+    var camp_button: Button=immersive_hud.get("camp_action_button") as Button
+    if camp_button!=null:
+        camp_button.hide()
+        if active and _selected_cell.x>=0 and str(_order_quote.get("order",{}).get("kind","")) not in ["deploy_camp","attack_camp"]:
+            var camp_intent: Dictionary=CampHints.camp_intent(_current_state(),str(_live_board.get("selected_id")),_selected_cell)
+            if not camp_intent.is_empty():
+                camp_button.text="CONSTRUIR" if camp_intent["kind"]=="deploy_camp" else "ATQ. CAMP."
+                camp_button.tooltip_text="Construir campamento "+str(camp_intent["target_id"]) if camp_intent["kind"]=="deploy_camp" else "Atacar la estructura, no a su ocupante"
+                camp_button.show()
     if not active:
         _order_note.text = "Solo inspección: no es tu turno o la partida ha terminado."
         return
@@ -644,7 +656,7 @@ func _update_order_ui() -> void:
     if pending:
         _order_note.text = str(_order_quote.get("message","Orden pendiente de confirmación."))
         var kind: String = str(_order_quote.get("order",{}).get("kind",""))
-        _confirm_order_button.text = "CONFIRMAR ATAQUE" if kind=="attack" else "CONFIRMAR MOVIMIENTO"
+        _confirm_order_button.text = "CONFIRMAR CAMPAMENTO" if kind in ["deploy_camp","attack_camp"] else ("CONFIRMAR ATAQUE" if kind=="attack" else "CONFIRMAR MOVIMIENTO")
         return
     _order_note.text = "Selecciona aliada → destino azul o enemigo rojo. Solo CONFIRMAR ejecuta."
     if _selected_cell.x >= 0:
@@ -665,8 +677,10 @@ func _tint_prepared_cursor() -> void:
     var color: Color = Color("#E9C96B")
     if kind == "move":
         color = Color("#5BD8FF")
-    elif kind == "attack":
+    elif kind in ["attack","attack_camp"]:
         color = Color("#F76A60")
+    elif kind=="deploy_camp":
+        color=Color("#83D5A0")
     var material := StandardMaterial3D.new()
     material.albedo_color = color
     material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -693,6 +707,13 @@ func _preview_3d_intent(intent: Dictionary) -> bool:
     _tint_prepared_cursor()
     _update_order_ui()
     return not _order_quote.is_empty()
+
+func _request_camp_3d() -> void:
+    if not Orders.can_control(_live_board) or _selected_cell.x<0:
+        return
+    var intent: Dictionary=CampHints.camp_intent(_current_state(),str(_live_board.get("selected_id")),_selected_cell)
+    if not intent.is_empty():
+        _preview_3d_intent(intent)
 
 func _choose_unit_here() -> void:
     if not Orders.can_control(_live_board) or _selected_cell.x < 0:

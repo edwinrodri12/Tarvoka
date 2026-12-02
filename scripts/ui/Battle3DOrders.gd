@@ -111,7 +111,9 @@ static func request_preview(board: Control, intent: Dictionary) -> Dictionary:
     var cell: Variant = intent.get("cell",null)
     if not cell is Vector2i or str(board.get("selected_id")) != unit_id:
         return {}
-    var safe: Dictionary = legal_intent(state,unit_id,cell)
+    var requested_kind: String=str(intent.get("kind",""))
+    var structure_order: bool=requested_kind in ["deploy_camp","attack_camp"]
+    var safe: Dictionary=Hints.camp_intent(state,unit_id,cell) if structure_order else legal_intent(state,unit_id,cell)
     if safe.is_empty() or safe.get("kind") != intent.get("kind") or \
             safe.get("target_id") != intent.get("target_id"):
         return {}
@@ -129,7 +131,11 @@ static func request_preview(board: Control, intent: Dictionary) -> Dictionary:
                 break
         if target.is_empty():
             return {}
-    board.call("_request_order",cell,target)
+    if structure_order:
+        if not bool(board.call("prepare_camp_order",cell)):
+            return {}
+    else:
+        board.call("_request_order",cell,target)
     var expected: Dictionary = {
         "kind":safe["kind"],"unit_id":unit_id,"cell":cell,
         "target_id":safe["target_id"]}

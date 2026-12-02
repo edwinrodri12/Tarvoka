@@ -930,6 +930,23 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
         return
     _commit_order(order)
 
+# A camp order can only be prepared through an explicit command. Unlike
+# normal touch movement/attack, a repeated preview never executes it.
+func prepare_camp_order(cell:Vector2i) -> bool:
+    if campaign_locked or _ai_running or not require_order_confirmation or (ai_enabled and int(state.get("faction",-1))!=0):
+        return false
+    var intent: Dictionary=TacticalHints.camp_intent(state,selected_id,cell)
+    if intent.is_empty():
+        return false
+    pending_order={"kind":intent["kind"],"unit_id":selected_id,"cell":cell,"target_id":intent["target_id"]}
+    var details: Dictionary=intent["details"]
+    if intent["kind"]=="deploy_camp":
+        message="Construir campamento %s: -%d créditos. Confirma la orden." % [intent["target_id"],int(details["cost"])]
+    else:
+        message="Atacar campamento %s: -%d PV estructurales. Confirma la orden." % [intent["target_id"],int(details["damage"])]
+    queue_redraw()
+    return true
+
 func _commit_order(order: Dictionary) -> bool:
     if campaign_locked or _ai_running:
         return false
@@ -959,6 +976,12 @@ func _commit_order(order: Dictionary) -> bool:
             message = "Destino ya no disponible."
             return false
         result = Session.move(state, unit_id, cell)
+    elif kind in ["deploy_camp","attack_camp"]:
+        var intent: Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
+        if intent.is_empty() or intent.get("kind")!=kind or intent.get("target_id")!=enemy_id:
+            message="Campamento u orden ya no disponible."
+            return false
+        result=Session.deploy_camp(state,unit_id,enemy_id) if kind=="deploy_camp" else Session.attack_camp(state,unit_id,cell)
     else:
         message = "Orden no valida."
         return false
@@ -982,12 +1005,21 @@ func _commit_order(order: Dictionary) -> bool:
         # Keep the mover selected if an enemy is now within its attack range.
         # Fog observations were refreshed by Session.move, so the list is fair.
         var follow_up: Dictionary = TacticalHints.for_unit(state, unit_id)
-        if not follow_up["attacks"].is_empty():
+        var camp_follow: bool=state.has("camp_rules") and (
+            not TacticalHints.camp_intent(state,unit_id,cell).is_empty() or
+            not TacticalHints.camp_targets(state,unit_id).is_empty())
+        if not follow_up["attacks"].is_empty() or camp_follow:
             selected_id = unit_id
-            message = "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
+            message = "Movimiento completado. Selecciona una orden de campamento o un objetivo rojo." if camp_follow else "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
         else:
             selected_id = ""
             message = "Movimiento completado. Sin objetivos visibles en alcance."
+    elif kind=="deploy_camp":
+        selected_id=""
+        message="Campamento %s desplegado." % str(result["camp_kind"])
+    elif kind=="attack_camp":
+        selected_id=""
+        message="Campamento %s: -%d PV%s." % [str(result["camp_kind"]),int(result["damage"])," · destruido" if result["destroyed"] else ""]
     else:
         selected_id = ""
         var outgoing: int = int(result.get("damage",0))

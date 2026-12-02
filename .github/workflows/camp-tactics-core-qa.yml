@@ -8,6 +8,11 @@ on:
       - 'tests/test_camp_services.gd'
       - 'tests/test_camp_combat.gd'
       - 'tests/test_camp_rules.gd'
+      - 'tests/test_camp_order_hud.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
       - 'tests/test_camp_battle_3d.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
@@ -18,6 +23,11 @@ on:
       - 'tests/test_camp_services.gd'
       - 'tests/test_camp_combat.gd'
       - 'tests/test_camp_rules.gd'
+      - 'tests/test_camp_order_hud.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
       - 'tests/test_camp_battle_3d.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
@@ -62,6 +72,16 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/tarvoka-camp-battle-3d.log; then exit 1; fi
           grep -F 'PASS native tactical camps:' /tmp/tarvoka-camp-battle-3d.log
           test -s artifacts/tarvoka_native_camps_v1.png
+      - name: Real 3D HUD opt-in camp commands and standard HUD regression
+        run: |
+          set -euo pipefail
+          for test in camp_order_hud immersive_battle_3d_hud; do
+            timeout 150s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
+              --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
+            grep -F 'PASS ' "/tmp/tarvoka-${test}.log"
+          done
       - name: Validate exact native evidence set
         run: |
           set -euo pipefail

@@ -12,6 +12,7 @@ const TerrainTactics = preload("res://scripts/core/TerrainTactics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const CampCombat = preload("res://scripts/core/CampCombat.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
 
 # UI-only advisory information. All calculations use the same movement and
 # combat rules as actual actions; this module never mutates the battle state.
@@ -97,6 +98,34 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
                 "defeated": bool(result["defeated"])
             }
     return {"moves": moves, "attacks": attacks}
+
+# Explicit scenario-only camp order. A regular tap retains the existing
+# unit/movement target; callers must choose this separate intent.
+static func camp_intent(state:Dictionary,unit_id:String,cell:Vector2i) -> Dictionary:
+    if not state.has(Camps.RULES_FIELD) or not Camps.valid(state) or not Opening.can_order(state) or int(state.get("winner",-1))!=-1:
+        return {}
+    var side: int=int(state.get("faction",-1))
+    if side not in [0,1]:
+        return {}
+    for unit in state.get("units",[]):
+        if not unit is Dictionary or str(unit.get("id",""))!=unit_id:
+            continue
+        if not Turns.can_act(unit,side):
+            return {}
+        if unit.get("pos")==cell:
+            var kind: String=Camps.kind_for(str(unit.get("role","")))
+            if kind.is_empty():
+                return {}
+            var trial: Dictionary=Camps.deploy(state,unit_id,kind)
+            if not trial.get("valid",false):
+                return {}
+            return {"kind":"deploy_camp","unit_id":unit_id,"cell":cell,"target_id":kind,
+                "details":{"cost":int(state[Camps.RULES_FIELD]["construction"][kind]["cost"])}}
+        var quote: Dictionary=CampCombat.quote(state,unit_id,cell)
+        if quote.get("valid",false):
+            return {"kind":"attack_camp","unit_id":unit_id,"cell":cell,"target_id":str(quote["camp_kind"]),"details":quote}
+        return {}
+    return {}
 
 # Separate structure selector, preserving the legacy moves/attacks schema.
 # Only actual legal visible hostile camp targets appear. No hidden targets,
