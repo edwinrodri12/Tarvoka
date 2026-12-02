@@ -141,7 +141,7 @@ static func _service_quote(kind:String,unit:Dictionary,knowledge:Dictionary,cred
 # Reserve the actual sequential bill, using camp order just like end_turn.
 # This never spends credits or changes the real battle snapshot.
 static func service_reservation(knowledge:Dictionary,side:int) -> Dictionary:
-    if not knowledge.has(Camps.RULES_FIELD):
+    if not Camps.valid_rules(knowledge.get(Camps.RULES_FIELD)):
         return {"cost":0,"occupants":{},"quotes":{}}
     return Services.plan_services(knowledge,side,knowledge[Camps.RULES_FIELD]["medical"])
 
