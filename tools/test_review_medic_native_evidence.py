@@ -90,7 +90,57 @@ class AttentionComparisonTest(unittest.TestCase):
 
     def test_reject_wrong_revision(self):
         with self.assertRaisesRegex(ValueError, 'unsupported'):
-            audit.compare((self.a, self.states), (self.b, self.states), 'V89')
+            audit.compare((self.a, self.states), (self.b, self.states), 'V92')
+
+
+class FaceComparisonTest(unittest.TestCase):
+    def setUp(self):
+        self.old = {f'other_{i}.png':str(i) for i in range(309)}
+        self.old.update({n:'old-'+n for n in audit.LINEUPS})
+        self.old['medic.png'] = 'old-medic'
+        self.new = dict(self.old, **{'medic.png':'new-medic'})
+        self.new.update({n:'new-'+n for n in audit.FACE_PHASES})
+        self.states = {k:(100, 5, 5, 2, 14, 1234) for k in audit.KEYS}
+        self.after = {k:tuple(v+d for v,d in zip(row,(720,8,8,4,0,0)))
+                      if k.startswith('infantry_medic:') and k.endswith(':13') else row
+                      for k,row in self.states.items()}
+        self.lineups = {n:'outside-'+n for n in audit.LINEUPS}
+
+    def check(self, other=None):
+        return audit.compare((self.old,self.states,self.lineups),
+                             (self.new,self.after,self.lineups if other is None else other), 'V91')
+
+    def test_exact_face_delta(self):
+        self.new['v15_six_official_front.png'] = 'new-face-in-formation'
+        result = self.check()
+        self.assertEqual(result['equal_resource_values'], 928)
+        self.assertTrue(result['formation_checked'])
+
+    def test_wrong_medical_geometry_budget(self):
+        k='infantry_medic:0:13'
+        self.after[k]=(821,13,13,6,14,1234)
+        with self.assertRaisesRegex(ValueError, 'face resource delta'):
+            self.check()
+
+    def test_tactical_resource_change(self):
+        self.after['infantry_medic:0:8']=(101,5,5,2,14,1234)
+        with self.assertRaisesRegex(ValueError, 'resource regression'):
+            self.check()
+
+    def test_wrong_outside_formation(self):
+        other=dict(self.lineups)
+        other['v15_six_official_front.png']='other-unit-changed'
+        with self.assertRaisesRegex(ValueError, 'outside fixed'):
+            self.check(other)
+
+    def test_missing_formation(self):
+        with self.assertRaisesRegex(ValueError, 'masked lineup'):
+            self.check({})
+
+    def test_other_unit_frame(self):
+        self.new['other_0.png']='bad'
+        with self.assertRaisesRegex(ValueError, 'non-medical'):
+            self.check()
 
 
 if __name__ == '__main__':

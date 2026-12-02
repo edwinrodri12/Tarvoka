@@ -1,17 +1,27 @@
-"""Compare successive native medical pose revisions (V86→V87 or V87→V88)."""
+"""Compare native medical revisions, localized changes and exact resource budgets."""
 import argparse
 import hashlib
 import json
 import zipfile
 from pathlib import Path
 
-from review_medic_evidence import need, parse
+from review_medic_evidence import need, parse, png_rows
 from review_m01_evidence import png_size
 
 PREFIX = 'infantry-v2/'
 PHASES = {f'v87_medic_service_{p}.png' for p in (15, 50, 85)}
 ATTENTION_PHASES = {f'v88_medic_attention_{p}.png' for p in (15, 50, 85)}
-REVISIONS = {'V87': (300, 303, PHASES), 'V88': (303, 306, ATTENTION_PHASES)}
+NECK_PHASES = {f'v89_medic_neck_{v}.png' for v in ('rest', 'service_profile', 'service_rear')}
+WAIST_PHASES = {f'v90_medic_waist_{v}.png' for v in ('work', 'run', 'capture')}
+FACE_PHASES = {f'v91_medic_face_{side}.png' for side in (0, -1, 1)}
+REVISIONS = {'V87': (300, 303, PHASES), 'V88': (303, 306, ATTENTION_PHASES),
+             'V90': (306, 312, NECK_PHASES | WAIST_PHASES),
+             'V91': (312, 315, FACE_PHASES)}
+LINEUPS = {'v15_six_official_front.png', 'v15_six_official_rear.png'}
+# Actual 840x700 formation: medic is fifth from left (x=606).
+# The upper rectangle covers head/neck only, not neighboring units or torso.
+MASKS = {'V90': (560, 250, 655, 438), 'V91': (574, 250, 640, 310)}
+
 ROLES = ('infantry_antitank', 'infantry_commando', 'infantry_defense',
          'infantry_engineer', 'infantry_logistic', 'infantry_medic',
          'infantry_sniper', 'infantry_urban', 'line', 'scout')
@@ -21,11 +31,27 @@ FIELDS = ('visible_triangles', 'visible_meshes', 'visible_surfaces',
 KEYS = {f'{r}:{f}:{lod}' for r in ROLES for f in range(8) for lod in (8, 13)}
 
 
-def archive(path, count):
+def outside_lineup_digest(data, rect):
+    """Hash every decoded pixel outside a fixed medical-only rectangle."""
+    x0, y0, x1, y1 = rect
+    need(png_size(data) == (840, 700) and 0 <= x0 < x1 <= 840 and 0 <= y0 < y1 <= 700,
+         'invalid lineup dimensions or mask')
+    h = hashlib.sha256()
+    for y, (row, bpp) in enumerate(png_rows(data)):
+        h.update(bytes([bpp]))
+        if y0 <= y < y1:
+            h.update(row[:x0*bpp])
+            h.update(row[x1*bpp:])
+        else:
+            h.update(row)
+    return h.hexdigest()
+
+
+def archive(path, count, revision=None):
     with zipfile.ZipFile(path) as z:
         names = [i.filename for i in z.infolist()]
         need(len(names) == len(set(names)), 'duplicate ZIP entries')
-        frames = {}
+        frames, lineups = {}, {}
         for info in z.infolist():
             if not info.filename.startswith(PREFIX) or not info.filename.endswith('.png'):
                 continue
@@ -34,6 +60,8 @@ def archive(path, count):
             data = z.read(info)
             need(png_size(data) == (840, 700), f'wrong native PNG dimensions: {name}')
             frames[name] = hashlib.sha256(data).hexdigest()
+            if revision in MASKS and name in LINEUPS:
+                lineups[name] = outside_lineup_digest(data, MASKS[revision])
         need(len(frames) == count, f'expected {count} native family PNGs, found {len(frames)}')
         info = z.getinfo(PREFIX+'family-performance.json')
         need(0 < info.file_size <= 4*1024*1024, 'invalid resource report size')
@@ -51,28 +79,46 @@ def archive(path, count):
             need(all(type(row.get(k)) is int and row[k] >= 0 for k in FIELDS), f'invalid resource values: {key}')
             need(all(row[k] > 0 for k in FIELDS[:4]), f'empty model resources: {key}')
             states[key] = tuple(row[k] for k in FIELDS)
-        return frames, states
+        if revision in MASKS:
+            need(set(lineups) == LINEUPS, 'missing medical formation evidence')
+        return frames, states, lineups
 
 
 def compare(old, new, revision='V87'):
     need(revision in REVISIONS, 'unsupported native revision')
     old_count, new_count, phases = REVISIONS[revision]
-    a, states_a = old
-    b, states_b = new
+    a, states_a = old[:2]
+    b, states_b = new[:2]
     need(len(a) == old_count and len(b) == new_count and set(b)-set(a) == phases and set(a) <= set(b),
          f'historical frames missing or {revision} phase set incorrect')
-    need(len({b[n] for n in phases}) == 3 and not any(b[n] in a.values() for n in phases),
+    need(len({b[n] for n in phases}) == len(phases) and not any(b[n] in a.values() for n in phases),
          f'duplicate {revision} phase or reused historical frame')
     if revision == 'V88':
         need(PHASES <= set(a) and all(a[n] != b[n] for n in PHASES),
              'V88 must update each original V87 service phase')
     need(set(states_a) == set(states_b) == KEYS, 'wrong configuration set')
-    need(states_a == states_b, 'native resource regression')
+    equal_values = 0
+    for key in KEYS:
+        before, after = states_a[key], states_b[key]
+        if revision == 'V91' and key.startswith('infantry_medic:') and key.endswith(':13'):
+            delta = tuple(y-x for x,y in zip(before,after))
+            need(delta == (720, 8, 8, 4, 0, 0), f'wrong exact V91 face resource delta: {key}: {delta}')
+        else:
+            need(before == after, f'native resource regression: {key}')
+        equal_values += sum(x==y for x,y in zip(before,after))
     changed = sorted(n for n in a if a[n] != b[n])
-    need(changed and all('medic' in n for n in changed), 'unchanged medical pose or non-medical PNG changed')
+    medical = [n for n in changed if 'medic' in n]
+    formation = [n for n in changed if n in LINEUPS]
+    allowed = set(medical) | (set(formation) if revision in MASKS else set())
+    need(medical and set(changed) == allowed, 'unchanged medical pose or non-medical PNG changed')
+    if revision in MASKS:
+        need(len(old)==3 and len(new)==3 and set(old[2])==set(new[2])==LINEUPS,
+             'missing masked lineup receipts')
+        need(old[2] == new[2], 'non-medical pixels changed outside fixed medical formation rectangle')
     return {'baseline_frames':len(a), 'candidate_frames':len(b), 'retained_names':len(a),
-            'added_phases':sorted(phases), 'changed_medical_pngs':changed,
-            'configurations':len(states_a), 'equal_resource_values':len(states_a)*len(FIELDS),
+            'added_phases':sorted(phases), 'changed_medical_pngs':medical,
+            'changed_formation_pngs':formation, 'formation_checked':revision in MASKS,
+            'configurations':len(states_a), 'equal_resource_values':equal_values,
             'timing_compared':False, 'art_approved':False}
 
 
@@ -83,7 +129,7 @@ def main():
     ap.add_argument('--revision', choices=REVISIONS, default='V87')
     a = ap.parse_args()
     old_count, new_count, _ = REVISIONS[a.revision]
-    print(json.dumps(compare(archive(a.baseline, old_count), archive(a.candidate, new_count), a.revision), indent=2, allow_nan=False))
+    print(json.dumps(compare(archive(a.baseline, old_count, a.revision), archive(a.candidate, new_count, a.revision), a.revision), indent=2, allow_nan=False))
 
 
 if __name__ == '__main__':

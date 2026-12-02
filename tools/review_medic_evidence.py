@@ -54,12 +54,8 @@ def number(value, low, high):
     return type(value) in (int, float) and math.isfinite(value) and low <= value <= high
 
 
-def pixel_fractions(data, rect):
-    """Independently decode the validated RGB(A) PNG and sample its viewport.
-
-    Unlike the browser gate this does not mask the HTML menu, so the caller
-    compares fractions with a tolerance rather than reusing exact margins.
-    """
+def png_rows(data):
+    """Yield exact validated RGB(A) scanlines with PNG filters undone."""
     width, height = png_size(data)
     bpp = 4 if data[25] == 6 else 3
     chunks, pos = [], 8
@@ -71,8 +67,6 @@ def pixel_fractions(data, rect):
     raw = zlib.decompress(b''.join(chunks))  # already bounded and validated by png_size
     stride = width*bpp
     prev = bytearray(stride)
-    x0, y0, x1, y1 = rect
-    bg = fg = total = 0
     for y in range(height):
         start = y*(stride+1)
         kind = raw[start]
@@ -94,6 +88,19 @@ def pixel_fractions(data, rect):
                     pa,pb,pc = abs(p-a),abs(p-b),abs(p-c)
                     v = a if pa <= pb and pa <= pc else b if pb <= pc else c
                 row[i] = (row[i]+v)&255
+        yield row, bpp
+        prev = row
+
+
+def pixel_fractions(data, rect):
+    """Independently decode the validated RGB(A) PNG and sample its viewport.
+
+    Unlike the browser gate this does not mask the HTML menu, so the caller
+    compares fractions with a tolerance rather than reusing exact margins.
+    """
+    x0, y0, x1, y1 = rect
+    bg = fg = total = 0
+    for y, (row, bpp) in enumerate(png_rows(data)):
         if y0 <= y < y1 and (y-y0)%2 == 0:
             for x in range(x0,x1,2):
                 i=x*bpp
@@ -101,7 +108,6 @@ def pixel_fractions(data, rect):
                 bg += delta<=12
                 fg += delta>40
                 total += 1
-        prev = row
     return bg/total, fg/total
 
 
