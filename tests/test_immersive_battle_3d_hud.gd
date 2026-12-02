@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Hints = preload("res://scripts/core/TacticalHints.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 func _initialize() -> void:
@@ -303,6 +304,38 @@ func _run() -> void:
     else:
         assert(not view.visible)
     print("PASS live 3D detailed AI: visible refresh, hidden-action suppression, final sync and camera preservation")
+
+    # Detached callers must never obtain an opposing unit's exact position
+    # through the selection cursor or range hint, even if given its ID.
+    main.board.new_game(0,false,true)
+    var fog_state: Dictionary = main.board.state.duplicate(true)
+    var hidden_enemy: Dictionary = {}
+    for item in fog_state["units"]:
+        if int(item.get("faction",-1)) == 1 and not Visibility.is_unit_visible(fog_state,0,str(item.get("id",""))):
+            hidden_enemy = item
+            break
+    assert(not hidden_enemy.is_empty())
+    assert(view.open_from_state(fog_state,str(hidden_enemy["id"]),0))
+    assert(view._selected_cell != hidden_enemy["pos"])
+    assert(view._selected_hint_unit_id != str(hidden_enemy["id"]))
+    assert(not view._immersive_mode and view.visible)
+    var safe_scene_id: int = view._scene.get_instance_id()
+    var safe_cell: Vector2i = view._selected_cell
+    var safe_focus: Vector3 = view._look_at
+    var safe_hint: String = view._selected_hint_unit_id
+    assert(not view.open_from_state({"terrain":[]},str(hidden_enemy["id"]),1))
+    assert(not view.open_from_state({"terrain":"malformed"},str(hidden_enemy["id"]),1))
+    assert(view.visible and view._scene.get_instance_id() == safe_scene_id)
+    assert(view._viewing_side == 0 and view._selected_cell == safe_cell)
+    assert(view._selected_hint_unit_id == safe_hint)
+    assert(view._look_at.is_equal_approx(safe_focus))
+    assert(view._state_snapshot == fog_state)
+    assert(main.board.state == fog_state)
+    assert(view.open_from_state(fog_state,"",0))
+    assert(view._scene.get_instance_id() != safe_scene_id)
+    assert(is_instance_valid(view._cursor) and is_instance_valid(view._ranges_node))
+    view.close_view()
+    print("PASS 3D opening safety: hidden selection rejected and malformed terrain leaves existing preview intact")
 
     view.queue_free()
     main.board.autosave_enabled = false
