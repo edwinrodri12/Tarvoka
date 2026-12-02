@@ -101,7 +101,26 @@ func check_variant(faction: int, lod: int) -> int:
     var fire := fx.get_node("Fuego") as Node3D
     var smoke := fx.get_node("Humo") as Node3D
     var debris := fx.get_node("Restos") as Node3D
-    check(Art.set_damage(model,0) and not fire.visible and not smoke.visible and not debris.visible,"Healthy visual reset")
+    var plume := smoke.get_node("NubeContinua") as MeshInstance3D
+    check_closed(plume,192 if lod>=13 else 128,0.01)
+    check(smoke.get_child_count()==1,"One continuous smoke volume")
+    var flame := fire.get_node("Llama_0") as MeshInstance3D
+    var plume_origin: Vector3=smoke.position
+    var flame_origin: Vector3=fire.position+flame.position
+    check(plume_origin.y>=flame_origin.y-0.12 and plume_origin.y<=flame_origin.y+0.12,"Plume base meets flame elevation")
+    var impacts := hull.get_node("Impactos") as Node3D
+    var spark := impacts.get_node("Destello") as Node3D
+    var burst := impacts.get_node("Explosion") as Node3D
+    var core := impacts.get_node("Nucleo") as Node3D
+    var allocated: int=model.find_children("*","MeshInstance3D",true,false).size()
+    check(Art.pose_impact(model,"bullet",0.1,-1) and impacts.visible and spark.visible and not core.visible and not burst.visible,"Bullet impact visual")
+    check(impacts.position.x<0.0,"Port impact")
+    check(Art.pose_impact(model,"explosive",0.15,1) and impacts.visible and core.visible and burst.visible,"Explosive impact visual")
+    check(impacts.position.x>0.0,"Starboard impact")
+    check(not Art.pose_impact(model,"unknown",0.1) and not Art.pose_impact(model,"bullet",NAN),"Invalid impacts rejected")
+    check(Art.pose_impact(model,"explosive",1.0) and not impacts.visible,"Impact completes")
+    check(Art.pose_impact(model,"bullet",0.1) and model.find_children("*","MeshInstance3D",true,false).size()==allocated,"Impact reuses allocation")
+    check(Art.set_damage(model,0) and not fire.visible and not smoke.visible and not debris.visible and not impacts.visible,"Healthy visual reset")
     check(Art.set_damage(model,1) and not fire.visible and (fx.get_node("Marca_1") as Node3D).visible,"Light damage")
     check(Art.set_damage(model,2) and fire.visible and smoke.visible and not debris.visible,"Medium damage")
     check(Art.animate_damage(model,0.25),"Ambient damage")
@@ -111,7 +130,7 @@ func check_variant(faction: int, lod: int) -> int:
     check(Art.set_damage(model,3) and debris.visible and fire.scale.y>1.0,"Critical damage")
     check(not Art.set_damage(model,5) and int(model.get_meta("m07_damage"))==3,"Reject invalid damage")
     check(Art.set_damage(model,4,0.5) and hull.visible and hull.position.y<0.0,"Partial sinking")
-    check(not Art.pose(model,"move",0.5) and not Art.animate_damage(model,0.5),"Sinking disables ambient and motion")
+    check(not Art.pose(model,"move",0.5) and not Art.animate_damage(model,0.5) and not Art.pose_impact(model,"bullet",0.1),"Sinking disables ambient, motion and impacts")
     check(Art.set_damage(model,4,1.0) and not hull.visible,"Complete sinking")
     check(Art.set_damage(model,0) and hull.visible and hull.position==Vector3.ZERO and hull.rotation==Vector3.ZERO and not fire.visible and not smoke.visible and not debris.visible,"Repair resets sinking")
     var triangles: int=0
@@ -191,7 +210,17 @@ func _run() -> void:
         check(image!=null and not image.is_empty(),"Rendered damage")
         if image!=null and not image.is_empty():
             check(image.save_png(folder+"/m07_damage_%d.png"%stage)==OK,"Saved damage")
+    Art.set_damage(model,0)
+    for kind in ["bullet","explosive"]:
+        Art.pose_impact(model,kind,0.15,1)
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var image: Image=view.get_texture().get_image()
+        check(image!=null and not image.is_empty(),"Rendered impact")
+        if image!=null and not image.is_empty():
+            check(image.save_png(folder+"/m07_impact_%s.png"%kind)==OK,"Saved impact")
     view.queue_free()
     if failures==0:
-        print("PASS M07 V1.2: 27 variants and ten rendered views")
+        print("PASS M07 V1.3: 27 variants and twelve rendered views")
     quit(0 if failures==0 else 1)
