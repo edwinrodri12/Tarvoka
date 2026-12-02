@@ -1059,6 +1059,9 @@ jobs:
           grep -F 'building_picker.add_item("Centro de Drones' scripts/ui/PowerPlantStudioAdapterV1.gd
           test -s scripts/ui/DroneCenterBattle3D.gd
           test -s scripts/ui/DroneCenterModel3D.gd
+          # Assert the only remaining legacy plant-named script is a shim.
+          test "$(find scripts/ui -maxdepth 1 -name 'PowerPlant*.gd' | wc -l)" -eq 1
+          grep -F 'DRONE_BUILDING_INDEX: int=5' scripts/ui/PowerPlantStudioAdapterV1.gd
       # Preserve the approved workshop index after the existing drone center.
       # No new permanent supply building: logistics stays with deployable
       # support units and temporary resupply camps.
