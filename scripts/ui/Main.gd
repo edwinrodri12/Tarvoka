@@ -1496,25 +1496,49 @@ func _install_building_info_panel() -> void:
     building_info_panel.z_index = 16
     building_info_panel.production_requested.connect(_open_site_production)
     building_info_panel.close_requested.connect(_close_building_info)
+    battle_hud_overlay.resized.connect(_layout_building_info)
+    building_info_panel.minimum_size_changed.connect(_layout_building_info)
     building_info_panel.hide()
     _layout_building_info()
 
-func _layout_building_info() -> void:
-    if building_info_panel == null or board_holder == null:
+# Size against the actual overlay after the container has allocated its
+# margins, not the previous viewport or an artificial minimum board height.
+# On very short screens the card temporarily uses the lower command area,
+# but its close and production controls remain reachable inside the board.
+func _fit_inspection_card(panel: Control, width_fraction: float,
+        min_width: float, max_width: float, max_height: float,
+        preferred_top: float, preferred_bottom: float, align_bottom: bool) -> void:
+    if panel == null or battle_hud_overlay == null:
         return
-    # Keep the top turn ribbon and bottom command rail readable, even at
-    # Android's 882x411 landscape resolution. A small card does not replace
-    # or cover the whole tactical board.
-    var board_width: float = maxf(300.0, board_holder.size.x)
-    var board_height: float = maxf(250.0, board_holder.size.y)
-    var width: float = clampf(board_width * 0.43, 288.0, 404.0)
-    var bottom: float = 74.0 if battle_hud_compact else 82.0
-    var height: float = clampf(board_height - bottom - 70.0,178.0,378.0)
-    building_info_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-    building_info_panel.offset_left = -width - 8.0
-    building_info_panel.offset_right = -8.0
-    building_info_panel.offset_top = -bottom - height
-    building_info_panel.offset_bottom = -bottom
+    var extent: Vector2 = battle_hud_overlay.size
+    if extent.x <= 16.0 or extent.y <= 16.0:
+        return
+    var native_min: Vector2 = panel.get_combined_minimum_size()
+    var desired_height: float = maxf(200.0,native_min.y)
+    var top: float = preferred_top
+    var bottom: float = preferred_bottom
+    if extent.y-top-bottom < desired_height:
+        top = 64.0
+        bottom = 8.0
+    if extent.y-top-bottom < desired_height:
+        top = 8.0
+    var width: float = minf(extent.x-16.0,maxf(native_min.x,
+        clampf(extent.x*width_fraction,min_width,max_width)))
+    var height: float = minf(max_height,maxf(1.0,extent.y-top-bottom))
+    if align_bottom:
+        panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+        panel.offset_top = -bottom-height
+        panel.offset_bottom = -bottom
+    else:
+        panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+        panel.offset_top = top
+        panel.offset_bottom = top+height
+    panel.offset_left = -width-8.0
+    panel.offset_right = -8.0
+
+func _layout_building_info() -> void:
+    _fit_inspection_card(building_info_panel,0.43,288.0,404.0,378.0,
+        70.0,74.0 if battle_hud_compact else 82.0,true)
 
 func _close_building_info() -> void:
     if building_info_panel == null:
@@ -1531,19 +1555,14 @@ func _install_unit_detail_panel() -> void:
     battle_hud_overlay.add_child(unit_detail_panel)
     unit_detail_panel.z_index = 20
     unit_detail_panel.close_requested.connect(_close_unit_detail)
+    battle_hud_overlay.resized.connect(_layout_unit_detail)
+    unit_detail_panel.minimum_size_changed.connect(_layout_unit_detail)
     unit_detail_panel.hide()
     _layout_unit_detail()
 
 func _layout_unit_detail() -> void:
-    if unit_detail_panel == null or board_holder == null:
-        return
-    var width: float = clampf(board_holder.size.x*0.46,300.0,420.0)
-    var height: float = clampf(board_holder.size.y-188.0,177.0,420.0)
-    unit_detail_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    unit_detail_panel.offset_left = -width-10.0
-    unit_detail_panel.offset_right = -10.0
-    unit_detail_panel.offset_top = 114.0
-    unit_detail_panel.offset_bottom = 114.0+height
+    _fit_inspection_card(unit_detail_panel,0.46,300.0,420.0,420.0,
+        114.0,74.0,false)
 
 func _open_unit_detail(unit_id: String) -> void:
     if board == null or not board.pending_order.is_empty():
