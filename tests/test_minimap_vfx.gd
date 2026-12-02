@@ -149,6 +149,12 @@ func _run() -> void:
         Vector2(100000,100000)).is_empty())
     assert(Minimap.classic_viewport_corners(map.size,{},board.size,1.0,Vector2.ZERO).is_empty())
     assert(Minimap.classic_viewport_corners(map.size,board.state,board.size,0.0,Vector2.ZERO).is_empty())
+    # A viewport exactly touching the map border has no visible area,
+    # even with fractional fitted tile dimensions.
+    assert(Minimap.classic_viewport_corners(map.size,expanded_state,
+        Vector2(560,280),1.0,Vector2(-140,-280)).is_empty())
+    assert(Minimap.classic_viewport_corners(map.size,expanded_state,
+        Vector2(560,280),1.0,Vector2(0,280)).is_empty())
     assert(board.state == original)
     assert(board.selected_id.is_empty() and board.pending_order.is_empty())
 
