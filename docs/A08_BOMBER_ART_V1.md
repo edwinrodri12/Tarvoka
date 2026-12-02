@@ -1,0 +1,9 @@
+# A08 — Bombardero táctico V1.0, candidato nativo
+
+Fecha: 2026-12-02. Unidad siguiente tras cierre explícito A07 V3.27. Familia aprobada del catálogo, role bomber de ModernArsenal; no modificar sus reglas.
+
+Modelo 3D original: fuselaje ancho de perfil bajo, ala larga de hombro escalonado, dos nacelas, cabina opaca, derivas inclinadas, superficies móviles y bodega articulada visual. Ocho facciones y neutro, tres LOD (6,8,13), pose de vuelo, ataque visual, impacto, cinco estados D0-D4 con humo/fuego y restauración. No es un avión real ni una implementación de nuevas armas o mecánicas.
+
+Archivos: scripts/ui/A08BomberV1.gd, tests/test_a08_bomber_v1.gd, .github/workflows/a08-native-qa.yml. La prueba programada exige 27 variantes, mallas cerradas y orientadas, materiales opacos, orden de presupuesto, poses reversibles, 16 renders reales de seis ángulos, daños y ocho facciones. CI pendiente al registrar; no declarar aprobado ni integrado.
+
+Siguiente: revisar CI y las imágenes; corregir geometría/contactos, materiales y acabado comparado con Bastion/A07. Luego integrar en UnitModels3D y visor común con controles nativos; pruebas WebGL y Android, y enlace de publicación comprobado. Integración real de movimientos, daño y órdenes visuales sin tocar reglas ni campaña. Medir rendimiento físico después del cierre de arte.

@@ -1,0 +1,211 @@
+extends RefCounted
+class_name TarvokaA08BomberV1
+
+# Original fictional tactical bomber, native Godot geometry. -Z nose.
+# Artistic game-space proportions only. No combat or inventory logic.
+const Style = preload("res://scripts/ui/VisualStyle.gd")
+const STEEL := Color("#74828e")
+const DARK := Color("#26343f")
+const GLASS := Color("#315f75")
+const TRIM := Color("#a0adb4")
+
+static func _mat(color: Color, roughness: float, metal: float=0.15) -> StandardMaterial3D:
+    var m := StandardMaterial3D.new()
+    m.albedo_color=color
+    m.roughness=roughness
+    m.metallic=metal
+    return m
+
+static func _group(parent: Node3D, label: String, pos: Vector3=Vector3.ZERO) -> Node3D:
+    var n := Node3D.new()
+    n.name=label
+    n.position=pos
+    parent.add_child(n)
+    return n
+
+static func _mesh(parent: Node3D, label: String, mesh: Mesh, material: Material, pos: Vector3=Vector3.ZERO) -> MeshInstance3D:
+    var n := MeshInstance3D.new()
+    n.name=label
+    n.mesh=mesh
+    n.material_override=material
+    n.position=pos
+    parent.add_child(n)
+    return n
+
+static func _box(parent: Node3D, label: String, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+    var m := BoxMesh.new()
+    m.size=size
+    return _mesh(parent,label,m,mat,pos)
+
+static func _ring(z: float, width: float, height: float, sides: int, cy: float=0.0) -> PackedVector3Array:
+    var points := PackedVector3Array()
+    for i in range(sides):
+        var a: float=TAU*float(i)/float(sides)
+        points.append(Vector3(width*cos(a),cy+height*sin(a),z))
+    return points
+
+static func _wing_ring(x: float, front: float, rear: float, half_height: float, y: float=0.0) -> PackedVector3Array:
+    var chord: float=rear-front
+    return PackedVector3Array([
+        Vector3(x,y,front),Vector3(x,y+half_height,front+chord*0.29),
+        Vector3(x,y+half_height*0.65,front+chord*0.77),Vector3(x,y,rear),
+        Vector3(x,y-half_height*0.58,front+chord*0.77),Vector3(x,y-half_height,front+chord*0.29)])
+
+static func _center(ring: PackedVector3Array) -> Vector3:
+    var result := Vector3.ZERO
+    for p in ring:
+        result+=p
+    return result/float(ring.size())
+
+static func _face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, outside: Vector3) -> void:
+    # Godot front faces use clockwise winding.
+    st.add_vertex(a)
+    if (b-a).cross(c-a).dot(outside)>0.0:
+        st.add_vertex(c)
+        st.add_vertex(b)
+    else:
+        st.add_vertex(b)
+        st.add_vertex(c)
+
+static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array], mat: Material) -> MeshInstance3D:
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(-1)
+    var sides: int=rings[0].size()
+    for i in range(rings.size()-1):
+        var mid: Vector3=(_center(rings[i])+_center(rings[i+1]))*0.5
+        for j in range(sides):
+            var k: int=(j+1)%sides
+            var a: Vector3=rings[i][j]
+            var b: Vector3=rings[i][k]
+            var c: Vector3=rings[i+1][k]
+            var d: Vector3=rings[i+1][j]
+            var outward: Vector3=(a+b+c+d)*0.25-mid
+            _face(st,a,b,c,outward)
+            _face(st,a,c,d,outward)
+    for end in [0,rings.size()-1]:
+        var ring: PackedVector3Array=rings[end]
+        var center: Vector3=_center(ring)
+        var neighbor: int=1 if end==0 else rings.size()-2
+        var outward: Vector3=center-_center(rings[neighbor])
+        for j in range(sides):
+            _face(st,center,ring[j],ring[(j+1)%sides],outward)
+    st.generate_normals()
+    return _mesh(parent,label,st.commit(),mat)
+
+static func build(faction: int=-1, detail: int=8) -> Node3D:
+    var lod: int=6 if detail<=6 else (13 if detail>=13 else 8)
+    var sides: int=8 if lod==6 else (16 if lod==13 else 12)
+    var root := Node3D.new()
+    root.name="Modelo3D_A08"
+    root.set_meta("a08_revision","1.0")
+    root.set_meta("a08_lod",lod)
+    root.set_meta("a08_damage",0)
+    var body := _group(root,"Airframe")
+    var paint: Color=Style.faction_color(faction) if faction>=0 and faction<8 else STEEL
+    var skin := _mat(STEEL,0.66,0.27)
+    var enamel := _mat(paint,0.52,0.24)
+    var dark := _mat(DARK,0.82,0.13)
+    var trim := _mat(TRIM,0.58,0.38)
+    var glass := _mat(GLASS,0.30,0.36)
+    var soot := _mat(Color("#41484c"),0.95)
+    var fire := _mat(Color("#ee762b"),0.72)
+    fire.emission_enabled=true
+    fire.emission=Color("#d44e19")
+    fire.emission_energy_multiplier=0.65
+    var hull: Array[PackedVector3Array]=[
+        _ring(-1.75,0.10,0.08,sides),_ring(-1.32,0.34,0.20,sides),
+        _ring(-0.66,0.48,0.27,sides),_ring(0.34,0.56,0.28,sides),
+        _ring(1.13,0.40,0.20,sides),_ring(1.50,0.18,0.11,sides)]
+    _loft(body,"Fuselage",hull,skin)
+    var canopy: Array[PackedVector3Array]=[
+        _ring(-1.43,0.095,0.025,sides,0.15),_ring(-1.10,0.22,0.10,sides,0.20),
+        _ring(-0.72,0.22,0.105,sides,0.255),_ring(-0.47,0.095,0.04,sides,0.25)]
+    _loft(body,"OpaqueCanopy",canopy,glass)
+    for side in [-1,1]:
+        var s: float=float(side)
+        var wing := _group(body,"Wing_%d"%side,Vector3(s*0.27,0,0))
+        var wing_rings: Array[PackedVector3Array]=[
+            _wing_ring(0,-0.96,1.16,0.15),
+            _wing_ring(s*0.60,-0.44,1.18,0.10),
+            _wing_ring(s*1.47,0.04,0.97,0.058),
+            _wing_ring(s*1.84,0.40,0.72,0.026)]
+        _loft(wing,"WingShell",wing_rings,enamel)
+        var fin := _group(body,"Fin_%d"%side,Vector3(s*0.43,0.12,0.84))
+        var fin_rings: Array[PackedVector3Array]=[
+            _ring(-0.12,0.075,0.18,8,0.10),_ring(0.26,0.061,0.31,8,0.22),
+            _ring(0.55,0.034,0.17,8,0.18)]
+        _loft(fin,"FinShell",fin_rings,enamel)
+        fin.rotation.z=-s*0.22
+        var engine := _group(body,"Nacelle_%d"%side,Vector3(s*0.61,-0.10,0.18))
+        var nacelle: Array[PackedVector3Array]=[
+            _ring(-0.59,0.13,0.11,sides),_ring(-0.36,0.22,0.17,sides),
+            _ring(0.55,0.23,0.17,sides),_ring(0.86,0.15,0.12,sides)]
+        _loft(engine,"EngineShell",nacelle,skin)
+        var exhaust: Array[PackedVector3Array]=[_ring(0.82,0.135,0.105,sides),_ring(0.89,0.12,0.09,sides)]
+        _loft(engine,"RecessedExhaust",exhaust,dark)
+        var panel: Array[PackedVector3Array]=[
+            _wing_ring(s*0.20,-0.36,0.69,0.012,0.124),
+            _wing_ring(s*0.48,-0.13,0.63,0.011,0.105)]
+        _loft(wing,"ServicePanel",panel,skin)
+        var control := _group(wing,"Control",Vector3(s*0.65,0,0.92))
+        var control_rings: Array[PackedVector3Array]=[
+            _wing_ring(0,-0.015,0.25,0.04),
+            _wing_ring(s*0.77,-0.015,0.10,0.025)]
+        _loft(control,"ControlShell",control_rings,trim)
+        if lod>=8:
+            _box(engine,"ServiceRail",Vector3(0.058,0.034,0.49),Vector3(0,0.162,0.16),trim)
+            _box(fin,"FinStripe",Vector3(0.09,0.035,0.16),Vector3(0,0.36,0.26),trim)
+        if lod>=13:
+            for j in range(3):
+                _box(engine,"ServiceInset%d"%j,Vector3(0.12,0.018,0.028),Vector3(0,0.16,0.04+float(j)*0.10),dark)
+            _box(body,"CanopyFrame_%d"%side,Vector3(0.035,0.045,0.37),Vector3(s*0.14,0.29,-0.83),trim)
+    var bay := _group(body,"Bay",Vector3(0,-0.21,0.12))
+    _box(bay,"Recess",Vector3(0.65,0.045,0.75),Vector3.ZERO,dark)
+    for side in [-1,1]:
+        var s: float=float(side)
+        var door := _group(bay,"Door_%d"%side,Vector3(s*0.30,-0.03,0))
+        _box(door,"DoorShell",Vector3(0.30,0.055,0.78),Vector3(-s*0.15,0,0),enamel)
+    var effects := _group(root,"Effects")
+    var smoke := _group(effects,"Smoke",Vector3(0.64,0.12,0.68))
+    for j in range(2 if lod==6 else (4 if lod==8 else 6)):
+        var puff: Array[PackedVector3Array]=[
+            _ring(-0.11,0.11,0.10,8),_ring(0.0,0.15,0.14,8),_ring(0.12,0.07,0.08,8)]
+        var part := _loft(smoke,"Puff%d"%j,puff,soot)
+        part.position=Vector3(float(j)*0.055,float(j)*0.085,float(j)*0.11)
+    var flame: Array[PackedVector3Array]=[
+        _ring(-0.10,0.10,0.09,8),_ring(0.03,0.13,0.10,8),_ring(0.25,0.025,0.025,8)]
+    _loft(effects,"Fire",flame,fire).position=Vector3(0.64,-0.02,0.72)
+    var flash: Array[PackedVector3Array]=[
+        _ring(-0.08,0.07,0.07,8),_ring(0,0.16,0.12,8),_ring(0.18,0.03,0.03,8)]
+    _loft(effects,"Impact",flash,fire).position=Vector3(-0.48,0.14,0.23)
+    pose(root,"idle",0.0,0)
+    return root
+
+static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> bool:
+    if root==null or not root.has_meta("a08_revision") or not is_finite(phase):
+        return false
+    if action not in ["idle","move","attack","impact","destroy"] or damage<0 or damage>4:
+        return false
+    var t: float=clampf(phase,0.0,1.0)
+    var body := root.get_node("Airframe") as Node3D
+    var effects := root.get_node("Effects") as Node3D
+    var destroyed: bool=damage==4 or action=="destroy"
+    root.set_meta("a08_damage",damage)
+    body.position=Vector3(0,-0.24 if destroyed else (0.12*sin(t*PI) if action=="move" else 0.0),0)
+    body.rotation=Vector3(0.10*t if destroyed else 0.0,0,0.35 if destroyed else (0.12*sin(t*TAU) if action=="move" else 0.0))
+    for side in [-1,1]:
+        var s: float=float(side)
+        var wing := body.get_node("Wing_%d"%side) as Node3D
+        wing.rotation=Vector3(0,0,-s*0.28 if destroyed and side==1 else 0.0)
+        var control := wing.get_node("Control") as Node3D
+        control.rotation.x=0.20*sin(t*TAU) if action=="move" and not destroyed else 0.0
+        var door := body.get_node("Bay/Door_%d"%side) as Node3D
+        door.rotation.z=-s*0.98*sin(t*PI) if action=="attack" and not destroyed else 0.0
+    effects.transform=body.transform
+    var smoke := effects.get_node("Smoke") as Node3D
+    smoke.visible=damage>=2 or destroyed
+    smoke.scale=Vector3.ONE*(1.0+0.18*sin(t*TAU) if smoke.visible else 1.0)
+    (effects.get_node("Fire") as Node3D).visible=damage>=3 or destroyed
+    (effects.get_node("Impact") as Node3D).visible=action=="impact" and t>0.0 and t<0.65
+    return true

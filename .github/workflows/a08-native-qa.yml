@@ -1,0 +1,70 @@
+name: TARVOKA A08 tactical bomber native QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'tests/test_a08_bomber_v1.gd'
+      - '.github/workflows/a08-native-qa.yml'
+  push:
+    branches: [main, 'art/a08-bomber-v1-20261202']
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'tests/test_a08_bomber_v1.gd'
+      - '.github/workflows/a08-native-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bomber:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import resources
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-import.log; then exit 1; fi
+      - name: Native geometry, pose and framebuffer tests
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_bomber_v1.gd 2>&1 | tee /tmp/a08.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08.log; then exit 1; fi
+          grep -F 'PASS A08 V1:' /tmp/a08.log
+          /usr/bin/python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          from PIL import Image
+          root = Path('build/qa/a08-v1')
+          files = sorted(root.glob('*.png'))
+          assert len(files) == 16
+          hashes = {}
+          for path in files:
+              with Image.open(path) as im:
+                  assert im.size == (900,650)
+                  rgb = im.convert('RGB')
+                  bg = rgb.getpixel((0,0))
+                  count = sum(max(abs(a-b) for a,b in zip(px,bg)) > 12 for px in rgb.getdata())
+                  assert count > 1200, path
+              hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+          assert len(set(hashes.values())) == 16
+          (root/'evidence.json').write_text(json.dumps(hashes,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-v1-native
+          path: |
+            build/qa/a08-v1/
+            /tmp/a08.log
+            /tmp/a08-import.log
+          if-no-files-found: warn

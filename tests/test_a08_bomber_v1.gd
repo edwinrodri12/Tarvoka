@@ -1,0 +1,133 @@
+extends SceneTree
+
+const Art = preload("res://scripts/ui/A08BomberV1.gd")
+const Style = preload("res://scripts/ui/VisualStyle.gd")
+var failures: int=0
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool, message: String) -> void:
+    if not ok:
+        failures+=1
+        push_error("A08: "+message)
+
+func _key(v: Vector3) -> String:
+    return "%d,%d,%d"%[roundi(v.x*100000.0),roundi(v.y*100000.0),roundi(v.z*100000.0)]
+
+func closed(part: MeshInstance3D) -> void:
+    var faces: PackedVector3Array=part.mesh.get_faces()
+    var edges: Dictionary={}
+    var volume: float=0.0
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        check((b-a).cross(c-a).length()>0.000001,"degenerate "+str(part.name))
+        volume+=a.dot(b.cross(c))/6.0
+        for pair in [[a,b],[b,c],[c,a]]:
+            var u: String=_key(pair[0])
+            var v: String=_key(pair[1])
+            var key: String=u+"|"+v if u<v else v+"|"+u
+            var count: Vector2i=edges.get(key,Vector2i.ZERO)
+            edges[key]=count+Vector2i(1,1 if u<v else -1)
+    for count in edges.values():
+        check(count==Vector2i(2,0),"open or inconsistent "+str(part.name))
+    check(volume < -0.000001,"outward volume "+str(part.name))
+
+func variant(faction: int, lod: int) -> int:
+    var model: Node3D=Art.build(faction,lod)
+    var shell := model.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
+    var paint := shell.material_override as StandardMaterial3D
+    check(paint.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Art.STEEL),"official paint")
+    var triangles: int=0
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var mesh := item as MeshInstance3D
+        var mat := mesh.material_override as StandardMaterial3D
+        check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque material")
+        if mesh.mesh is ArrayMesh:
+            closed(mesh)
+        triangles+=int(mesh.mesh.get_faces().size()/3.0)
+    var body := model.get_node("Airframe") as Node3D
+    var smoke := model.get_node("Effects/Smoke") as Node3D
+    var fire := model.get_node("Effects/Fire") as Node3D
+    var flash := model.get_node("Effects/Impact") as Node3D
+    var door := body.get_node("Bay/Door_1") as Node3D
+    var control := body.get_node("Wing_1/Control") as Node3D
+    for stage in range(5):
+        check(Art.pose(model,"idle",0.0,stage),"damage stage")
+        check(smoke.visible==(stage>=2) and fire.visible==(stage>=3),"damage effect threshold")
+    check(Art.pose(model,"attack",0.5,0) and absf(door.rotation.z)>0.8,"open bay")
+    check(Art.pose(model,"attack",1.0,0) and absf(door.rotation.z)<0.0001,"close bay")
+    check(Art.pose(model,"move",0.25,0) and absf(control.rotation.x)>0.1,"flight control")
+    check(Art.pose(model,"impact",0.3,1) and flash.visible,"impact visible")
+    check(not Art.pose(model,"idle",NAN,0) and flash.visible,"reject nonfinite phase without mutation")
+    check(not Art.pose(model,"idle",0.0,5) and flash.visible,"reject invalid stage without mutation")
+    check(Art.pose(model,"destroy",1.0,4) and body.position.y<0 and smoke.visible,"destruction")
+    check(Art.pose(model,"idle",0.0,0) and body.position.is_zero_approx() and body.rotation.is_zero_approx(),"restore body")
+    check(not smoke.visible and not fire.visible and not flash.visible and absf(door.rotation.z)<0.0001,"restore effects")
+    model.free()
+    return triangles
+
+func _run() -> void:
+    for faction in range(-1,8):
+        var low: int=variant(faction,6)
+        var medium: int=variant(faction,8)
+        var high: int=variant(faction,13)
+        check(low<medium and medium<high and high<4500,"LOD budget order")
+    var view := SubViewport.new()
+    view.size=Vector2i(900,650)
+    view.own_world_3d=true
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(view)
+    var world := WorldEnvironment.new()
+    var env := Environment.new()
+    env.background_mode=Environment.BG_COLOR
+    env.background_color=Color("#253743")
+    env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color=Color("#d6e5ef")
+    env.ambient_light_energy=0.76
+    world.environment=env
+    view.add_child(world)
+    var light := DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-52,-35,0)
+    light.light_energy=1.2
+    view.add_child(light)
+    var camera := Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=5.5
+    view.add_child(camera)
+    camera.current=true
+    var folder: String=ProjectSettings.globalize_path("res://build/qa/a08-v1")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"capture directory")
+    var model: Node3D=Art.build(0,13)
+    view.add_child(model)
+    for i in range(6):
+        var yaw: float=PI*0.25+TAU*float(i%4)/4.0
+        camera.position=Vector3(sin(yaw)*6.0,-3.8 if i==4 else (6.3 if i==5 else 3.4),cos(yaw)*6.0)
+        camera.look_at(Vector3.ZERO)
+        await capture(view,folder+"/a08_view_%d.png"%i)
+    for stage in [2,4]:
+        Art.pose(model,"idle",0.35,stage)
+        await capture(view,folder+"/a08_damage_%d.png"%stage)
+    model.free()
+    camera.position=Vector3(4,4,-6)
+    camera.look_at(Vector3.ZERO)
+    for faction in range(8):
+        model=Art.build(faction,8)
+        view.add_child(model)
+        await capture(view,folder+"/a08_faction_%d.png"%faction)
+        model.free()
+    view.queue_free()
+    if failures==0:
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 16 native renders")
+    quit(0 if failures==0 else 1)
+
+func capture(view: SubViewport, path: String) -> void:
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var img: Image=view.get_texture().get_image()
+    check(img!=null and not img.is_empty(),"real framebuffer")
+    if img!=null and not img.is_empty():
+        check(img.save_png(path)==OK,"save framebuffer")
