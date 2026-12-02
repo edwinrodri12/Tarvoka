@@ -15,13 +15,16 @@ NECK_PHASES = {f'v89_medic_neck_{v}.png' for v in ('rest', 'service_profile', 's
 WAIST_PHASES = {f'v90_medic_waist_{v}.png' for v in ('work', 'run', 'capture')}
 FACE_PHASES = {f'v91_medic_face_{side}.png' for side in (0, -1, 1)}
 EAR_PHASES = {f'v92_medic_ear_{side}.png' for side in (-1, 1)}
+CLEARANCE_PHASES = {f'v93_medic_{view}_{side}.png' for view in ('clear_ear', 'legacy_occlusion')
+                    for side in (-1, 1)}
 REVISIONS = {'V87': (300, 303, PHASES), 'V88': (303, 306, ATTENTION_PHASES),
              'V90': (306, 312, NECK_PHASES | WAIST_PHASES),
-             'V91': (312, 315, FACE_PHASES), 'V92': (315, 317, EAR_PHASES)}
+             'V91': (312, 315, FACE_PHASES), 'V92': (315, 317, EAR_PHASES),
+             'V93': (317, 321, CLEARANCE_PHASES)}
 LINEUPS = {'v15_six_official_front.png', 'v15_six_official_rear.png'}
 # Actual 840x700 formation: medic is fifth from left (x=606).
 # The upper rectangle covers head/neck only, not neighboring units or torso.
-MASKS = {'V90': (560, 250, 655, 438), 'V91': (574, 250, 640, 310), 'V92': (574, 250, 640, 310)}
+MASKS = {'V90': (560, 250, 655, 438), 'V91': (574, 250, 640, 310), 'V92': (574, 250, 640, 310), 'V93': (574, 250, 640, 310)}
 
 ROLES = ('infantry_antitank', 'infantry_commando', 'infantry_defense',
          'infantry_engineer', 'infantry_logistic', 'infantry_medic',
@@ -101,9 +104,10 @@ def compare(old, new, revision='V87'):
     equal_values = 0
     for key in KEYS:
         before, after = states_a[key], states_b[key]
-        if revision in ('V91', 'V92') and key.startswith('infantry_medic:') and key.endswith(':13'):
+        if revision in ('V91', 'V92', 'V93') and key.startswith('infantry_medic:') and key.endswith(':13'):
             delta = tuple(y-x for x,y in zip(before,after))
-            expected = (720,8,8,4,0,0) if revision=='V91' else (552,2,2,0,0,0)
+            expected = {'V91': (720,8,8,4,0,0), 'V92': (552,2,2,0,0,0),
+                        'V93': (-348,-3,-3,-3,0,0)}[revision]
             need(delta == expected, f'wrong exact {revision} face resource delta: {key}: {delta}')
         else:
             need(before == after, f'native resource regression: {key}')
