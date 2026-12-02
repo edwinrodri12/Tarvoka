@@ -869,8 +869,23 @@ func _run() -> void:
                     "closed nine-spoke explosive impact")
             else:
                 check(flash.mesh==bullet_mesh,"LOD6 retains compact impact mesh")
-            check(Models.pose_model("fighter",model,"hit_bullet",0.2) and flash.mesh==bullet_mesh,
-                "bullet mesh restored after explosive impact")
+            var blast_mesh: Mesh=flash.mesh
+            var impact_mat:=flash.material_override as StandardMaterial3D
+            var expected_blast_color: Color=Color("#f4a64e") if lod>=8 else Color("#f4c56a")
+            for frame in range(61):
+                var phase: float=float(frame)/60.0
+                Models.pose_model("fighter",model,"hit_explosive",phase)
+                check(flash.mesh==blast_mesh and flash.material_override==impact_mat and
+                    flash.visible==(phase>0.04 and phase<0.55) and
+                    flash.position.is_equal_approx(Vector3(0.24,0.85,0.95)) and
+                    flash.scale.is_equal_approx(Vector3.ONE*(0.36+0.24*sin(PI*phase))) and
+                    impact_mat.albedo_color.is_equal_approx(expected_blast_color) and
+                    impact_mat.emission.is_equal_approx(expected_blast_color),
+                    "heavy impact retains exact resource, color, pose and visibility across frames")
+            check(Models.pose_model("fighter",model,"hit_bullet",0.2) and flash.mesh==bullet_mesh and
+                impact_mat.albedo_color.is_equal_approx(Color("#f4c56a")) and
+                impact_mat.emission.is_equal_approx(Color("#f4c56a")) and flash.visible,
+                "bullet mesh and pigment restored after explosive impact")
             check(Models.pose_model("fighter",model,"attack",0.2) and
                 _visible(rig,"FighterAttackFlash") and not flash.visible,"attack flash distinct from impact")
             Models.restore_model_pose("fighter",model)
