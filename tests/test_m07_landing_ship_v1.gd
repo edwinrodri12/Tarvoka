@@ -55,10 +55,37 @@ func check_variant(faction: int, lod: int) -> int:
     check(Art.pose(model,"recover",1.0) and is_equal_approx(ramp.rotation.x,PI*0.5),"Recover ramp")
     check(Art.pose(model,"move",0.25),"Move pose")
     check((model.get_node("Estela") as Node3D).visible,"Visible wake during motion")
-    var prop := model.get_node("Buque/Propulsor_1") as Node3D
+    var support := model.get_node("Buque/Propulsor_1") as Node3D
+    var prop := support.get_node("Rotor") as Node3D
+    check(support.rotation==Vector3.ZERO,"Fixed propulsion support")
     check(is_equal_approx(prop.rotation.z,PI*0.5),"Propulsion pose")
     Art.pose(model,"idle",0.0)
     check(not (model.get_node("Estela") as Node3D).visible and is_zero_approx(prop.rotation.z),"Idle reset")
+    var deck := model.get_node("Buque/CubiertaCarga") as MeshInstance3D
+    var plate := ramp.get_node("Plataforma") as MeshInstance3D
+    Art.pose(model,"deploy",1.0)
+    var deck_bounds: AABB=deck.get_aabb()
+    var plate_bounds: AABB=plate.get_aabb()
+    check(is_equal_approx(deck.position.y+deck_bounds.end.y,ramp.position.y+plate.position.y+plate_bounds.end.y),"Ramp tread flush with deck")
+    check(is_equal_approx(deck.position.z+deck_bounds.position.z,ramp.position.z+plate.position.z+plate_bounds.end.z),"Ramp meets deck with no gap")
+    var hull := model.get_node("Buque") as Node3D
+    var fx := hull.get_node("Dano") as Node3D
+    var fire := fx.get_node("Fuego") as Node3D
+    var smoke := fx.get_node("Humo") as Node3D
+    var debris := fx.get_node("Restos") as Node3D
+    check(Art.set_damage(model,0) and not fire.visible and not smoke.visible and not debris.visible,"Healthy visual reset")
+    check(Art.set_damage(model,1) and not fire.visible and (fx.get_node("Marca_1") as Node3D).visible,"Light damage")
+    check(Art.set_damage(model,2) and fire.visible and smoke.visible and not debris.visible,"Medium damage")
+    check(Art.animate_damage(model,0.25),"Ambient damage")
+    var animated: Vector3=fire.scale
+    check(Art.animate_damage(model,1.25) and animated.is_equal_approx(fire.scale),"Periodic damage loop")
+    check(not Art.animate_damage(model,NAN) and animated.is_equal_approx(fire.scale),"Reject invalid FX phase")
+    check(Art.set_damage(model,3) and debris.visible and fire.scale.y>1.0,"Critical damage")
+    check(not Art.set_damage(model,5) and int(model.get_meta("m07_damage"))==3,"Reject invalid damage")
+    check(Art.set_damage(model,4,0.5) and hull.visible and hull.position.y<0.0,"Partial sinking")
+    check(not Art.pose(model,"move",0.5) and not Art.animate_damage(model,0.5),"Sinking disables ambient and motion")
+    check(Art.set_damage(model,4,1.0) and not hull.visible,"Complete sinking")
+    check(Art.set_damage(model,0) and hull.visible and hull.position==Vector3.ZERO and hull.rotation==Vector3.ZERO and not fire.visible and not smoke.visible and not debris.visible,"Repair resets sinking")
     var triangles: int=0
     for item in model.find_children("*","MeshInstance3D",true,false):
         var part := item as MeshInstance3D
@@ -73,7 +100,7 @@ func _run() -> void:
         var low: int=check_variant(faction,6)
         var medium: int=check_variant(faction,8)
         var inspection: int=check_variant(faction,13)
-        check(low<medium and medium<inspection and inspection<3000,"Ordered bounded triangle budgets")
+        check(low<medium and medium<inspection and inspection<4500,"Ordered bounded triangle budgets")
     var view := SubViewport.new()
     view.size=Vector2i(900,650)
     view.own_world_3d=true
@@ -125,7 +152,18 @@ func _run() -> void:
         check(image!=null and not image.is_empty(),"Rendered ramp")
         if image!=null and not image.is_empty():
             check(image.save_png(folder+"/m07_ramp_%d.png"%roundi(phase*100.0))==OK,"Saved ramp")
+    for stage in [1,2,3,4]:
+        Art.set_damage(model,stage,0.5 if stage==4 else 0.0)
+        if stage in [2,3]:
+            Art.animate_damage(model,0.25)
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var image: Image=view.get_texture().get_image()
+        check(image!=null and not image.is_empty(),"Rendered damage")
+        if image!=null and not image.is_empty():
+            check(image.save_png(folder+"/m07_damage_%d.png"%stage)==OK,"Saved damage")
     view.queue_free()
     if failures==0:
-        print("PASS M07 V1.0: 27 variants and six rendered views")
+        print("PASS M07 V1.1: 27 variants and ten rendered views")
     quit(0 if failures==0 else 1)
