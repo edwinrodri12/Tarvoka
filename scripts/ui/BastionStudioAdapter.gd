@@ -380,6 +380,8 @@ func _ready() -> void:
         var medical_view: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
         _studio_apply_medical_entry_view(str(medical_view))
     _refresh_unified_studio_navigation()
+    if OS.has_feature("web") and launch_role=="infantry_logistic":
+        _logistic_entry_rear()
     if OS.has_feature("web") and launch_role=="infantry_engineer":
         _engineer_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
@@ -998,6 +1000,63 @@ func _medic_preview_report()->Dictionary:
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
+# Read-only evidence from the live native viewport. No second viewer or
+# metadata-only screenshot certification. A non-logistic role clears it.
+func _logistic_preview_report()->Dictionary:
+    if _role!="infantry_logistic" or not is_instance_valid(model_root) or not is_instance_valid(preview) or not is_instance_valid(camera) or (category_picker!=null and category_picker.selected!=0):
+        return {}
+    var lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
+    var fitted: bool=LogisticPackReview.logistic_pack_visible_v94(model_root)
+    var count: int=0
+    var triangles: int=0
+    var transparent: Array[String]=[]
+    var visible: int=0
+    var pack: MeshInstance3D=model_root.find_child("V4_BolsaSuministros",true,false) as MeshInstance3D
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        visible+=1
+        for surface in range(part.mesh.get_surface_count()):
+            var mat: StandardMaterial3D=part.get_active_material(surface) as StandardMaterial3D
+            if mat!=null and (mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999):
+                transparent.append(str(part.name))
+        if fitted and str(part.name) in LogisticPackReview.LOGISTIC_PACK_NAMES_V94:
+            count+=1
+            triangles+=int(part.mesh.surface_get_array_len(0)/3)
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var root_rect: Rect2=get_viewport().get_visible_rect()
+        if root_rect.size.x>0 and root_rect.size.y>0:
+            var xf: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(xf*Vector2.ZERO-root_rect.position)/root_rect.size
+            var last: Vector2=(xf*model_holder.size-root_rect.position)/root_rect.size
+            holder=[first.x,first.y,last.x,last.y]
+    var rear: float=0.0
+    var box: Array[float]=[]
+    if is_instance_valid(pack) and preview.size.x>0 and preview.size.y>0:
+        rear=pack.global_transform.basis.z.normalized().dot(camera.global_transform.basis.z.normalized())
+        var low:=Vector2(INF,INF)
+        var high:=Vector2(-INF,-INF)
+        for i in range(8):
+            var p: Vector2=camera.unproject_position(pack.global_transform*pack.get_aabb().get_endpoint(i))/Vector2(preview.size)
+            low=low.min(p)
+            high=high.max(p)
+        box=[low.x,low.y,high.x,high.y]
+    return {"role":_role,"revision":_infantry_review_edition(),"lod":lod,"faction":_faction,
+        "review_only":bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)),
+        "native_viewport":model_root.get_parent()==preview,"physical_pack":fitted,
+        "pack_parts":count,"pack_triangles":triangles,"visible_meshes":visible,"transparent_meshes":transparent,
+        "rear_alignment":rear,"pack_rect":box,"holder_normalized":holder,
+        "viewport_width":preview.size.x,"viewport_height":preview.size.y}
+
+func _logistic_entry_rear()->bool:
+    if _role!="infantry_logistic" or not is_instance_valid(model_root) or not is_instance_valid(camera):
+        return false
+    var eye: Vector3=camera.global_position-model_root.global_position
+    _infantry_review_look(rad_to_deg(atan2(eye.x,eye.z)),"espalda")
+    return true
+
 func _medic_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
@@ -1006,12 +1065,15 @@ func _medic_web_entry_report()->void:
     # A stale medical receipt must never survive selecting a different model,
     # a building, the historical V1, or the tactical LOD8.
     JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
+    JavaScriptBridge.eval("window.__tarvokaLogisticEntry="+JSON.stringify(_logistic_preview_report()),true)
 
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
     match value.strip_edges().to_lower():
         "g16", "logistics_mobile", "logistica", "logistica_6x6":
             return "logistics_mobile"
+        "logistico", "infantry_logistic":
+            return "infantry_logistic"
         "a01", "uav_recon", "dron_recon":
             return "uav_recon"
         "a02", "fpv":
@@ -2483,6 +2545,8 @@ func _infantry_review_look(yaw: float, perspective: String) -> void:
     _update_camera()
     status_label.text="Infantería %s · ángulo %s · mismo visor 3D" % [
         _infantry_review_edition(),perspective]
+    if _role=="infantry_logistic":
+        _medic_web_entry_report.call_deferred()
 
 func _infantry_review_spin_tick(angle: float) -> void:
     if model_root==null or not InfantryV1.supports(_role):
@@ -2636,7 +2700,7 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     infantry_review_lod=lod
     _update_camera()
     _update_details()
-    if _role=="infantry_medic":
+    if _role in ["infantry_medic","infantry_logistic"]:
         _refresh_unified_studio_navigation()
         _medic_web_entry_report.call_deferred()
     return true
@@ -5687,6 +5751,8 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="infantry_logistic" and OS.has_feature("web"):
+        _medic_web_entry_report.call_deferred()
     if _role=="fighter":
         _fighter_camera_update()
     if _role=="fpv" and is_instance_valid(model_root) and camera!=null:

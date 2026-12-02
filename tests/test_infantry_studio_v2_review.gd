@@ -143,6 +143,7 @@ func _run() -> void:
     for key in ["ingeniero","g05","infantry_engineer"," INGENIERO "]:
         must(str(studio.call("_studio_role_from_link_key",key))=="infantry_engineer",
             "public Engineer review URL selects G05: "+key)
+    must(str(studio.call("_studio_role_from_link_key","logistico"))=="infantry_logistic" and str(studio.call("_studio_role_from_link_key","infantry_logistic"))=="infantry_logistic","logistic deep link is the foot specialist, not G16")
     must(str(studio.call("_studio_role_from_link_key","g16"))=="logistics_mobile" and
         str(studio.call("_studio_role_from_link_key","a01"))=="uav_recon" and
         str(studio.call("_studio_role_from_link_key","unknown"))=="apc",
@@ -201,6 +202,10 @@ func _run() -> void:
             role+" V2 comparison remains in same 3D viewport")
         if role=="infantry_logistic":
             check_studio_logistic_v94(v2,0)
+            must(bool(studio.call("_logistic_entry_rear")),"logistic entry selects actual rear view")
+            var logistic: Dictionary=studio.call("_logistic_preview_report")
+            must(logistic.get("revision","")=="V94.5" and logistic.get("pack_parts",0)==3 and logistic.get("pack_triangles",0)==240 and bool(logistic.get("native_viewport",false)) and bool(logistic.get("physical_pack",false)) and float(logistic.get("rear_alignment",0.0))>0.65,"logistic native evidence for the real fitted pack")
+            must((logistic.get("transparent_meshes",[]) as Array).is_empty(),"logistic visible model opaque")
             must(studio.call("_infantry_review_edition")=="V94.5","same Studio identifies actual logistics version")
             var plate: MeshInstance3D=v2.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
             if plate!=null:
@@ -590,6 +595,8 @@ func _run() -> void:
             role+" tactical distance preview actually moves camera out")
         if role=="infantry_logistic":
             must(low!=null and not low.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not low.has_meta(LogisticArt.LOGISTIC_PACK_V94) and studio.call("_infantry_review_edition")=="V2","logistic LOD8 remains tactical and is labeled accurately")
+            var low_logistic: Dictionary=studio.call("_logistic_preview_report")
+            must(not bool(low_logistic.get("physical_pack",true)) and low_logistic.get("pack_parts",-1)==0 and low_logistic.get("lod",0)==8,"logistic receipt cannot falsely certify LOD8")
         if role=="infantry_medic":
             var low_receipt: Dictionary=studio.call("_medic_preview_report")
             must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0 and int(low_receipt.get("load_harness",-1))==0 and int(low_receipt.get("case_protection",-1))==0 and int(low_receipt.get("shoulder_plates",-1))==0 and int(low_receipt.get("shoulder_rims",-1))==0 and int(low_receipt.get("sleeve_clearance",-1))==0 and int(low_receipt.get("tucked_sleeves",-1))==0 and int(low_receipt.get("continuous_seams",-1))==0 and int(low_receipt.get("dorsal_badge",-1))==0 and int(low_receipt.get("pack_closure",-1))==0 and int(low_receipt.get("waist_bevel",-1))==0 and int(low_receipt.get("strap_identifiers",-1))==0 and int(low_receipt.get("front_plates",-1))==0 and not bool(low_receipt.get("service_stance",true)) and not bool(low_receipt.get("service_lowered",true)) and not bool(low_receipt.get("service_attention",true)) and not bool(low_receipt.get("service_focused",true)) and int(low_receipt.get("face_parts",-1))==0 and int(low_receipt.get("ear_rings",-1))==0 and int(low_receipt.get("legacy_clearance",-1))==0 and not bool(low_receipt.get("jaw_integrated",true)) and not bool(low_receipt.get("smooth_helmet",true)),"medical tactical comparison does not falsely claim V86 detail")
@@ -905,6 +912,7 @@ func _run() -> void:
             (studio.get("model_root") as Node3D).rotation_degrees.y,0.0),
             role+" rear view")
     studio.call("_display_role","infantry_medic")
+    must((studio.call("_logistic_preview_report") as Dictionary).is_empty(),"other role clears logistic receipt")
     studio.call("_infantry_review_spin")
     var category_spin: Tween=studio.get("infantry_360_tween") as Tween
     studio.call("_studio_jump_category",1)

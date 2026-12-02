@@ -2,7 +2,7 @@ name: Publish TARVOKA native 3D art studio
 
 on:
   push:
-    branches: [main, feat/weather-biomes-v21-20261202, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
+    branches: [main, fix/approved-buildings-retire-power-20261202, feat/weather-biomes-v21-20261202, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
     paths:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
@@ -10,6 +10,7 @@ on:
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
+      - "scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt"
       - "scripts/publishing/WeatherBiomeStudioAdapter.gd.txt"
       - "scripts/publishing/TestWeatherBiomeStudio.gd.txt"
       - "scripts/ui/BattleWeather3D.gd"
@@ -249,6 +250,7 @@ on:
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
+      - "scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt"
       - "scripts/publishing/WeatherBiomeStudioAdapter.gd.txt"
       - "scripts/publishing/TestWeatherBiomeStudio.gd.txt"
       - "scripts/ui/BattleWeather3D.gd"
@@ -318,7 +320,7 @@ concurrency:
   # deployment, and the city preview's workflow_run follows native success.
   # Preserve the dedicated city V16 publish slot and ignored-check isolation.
   group: >-
-    ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202') && 'tarvoka-weather-v21-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
+    ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202') && 'tarvoka-approved-buildings-preview' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202') && 'tarvoka-weather-v21-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
   cancel-in-progress: false
 
 jobs:
@@ -345,7 +347,7 @@ jobs:
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202' || github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
           path: hq-android-v15
           persist-credentials: false
       - name: Include V15 source PNGs in the HQ 3D showroom before import
@@ -740,7 +742,7 @@ jobs:
           # Preserve provenance BEFORE removing the temporary main checkout.
           cmp scripts/ui/InfantryEngineerOuterArmorV17.gd hq-android-v15/scripts/ui/InfantryEngineerOuterArmorV17.gd
           git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-studio-source-sha
-          if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" ]]; then
+          if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
           fi
           sha256sum scripts/ui/InfantryEngineerOuterArmorV17.gd > /tmp/tarvoka-engineer-source.sha256
@@ -1031,37 +1033,36 @@ jobs:
           print("Default unified G09 selection uses approved V31/V32 model")
           PY
           rm -rf city-v43-unified-source
-      - name: Retrieve Central Electrica V1 from the dedicated building art branch
+      - name: Read the cancellation policy from the exact workflow revision
         uses: actions/checkout@v4
         with:
-          ref: feat/power-plant-native-3d-v1-20261118
-          path: power-v1-source
+          ref: ${{ github.workflow_sha }}
+          path: retired-slot-source
+          sparse-checkout: scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt
+          sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Add Central Electrica to EDIFICIOS without replacing prior models
+      - name: Exclude cancelled power plant and integrate approved drone center at stable index
         shell: bash
         run: |
           set -euo pipefail
-          for name in PowerPlant3DV1 PowerPlant3DV2 PowerPlantStudioAdapterV1 PowerPlantDesignStudioV1; do
-            test -s "power-v1-source/scripts/ui/$name.gd"
-            cp "power-v1-source/scripts/ui/$name.gd" "scripts/ui/$name.gd"
-          done
-          # V2 is an additive geometry pass selected by both existing studio
-          # interfaces. The V1 native base is preserved for comparison.
-          grep -F 'PowerPlant3DV2.gd' scripts/ui/PowerPlantStudioAdapterV1.gd
-          grep -F 'PowerPlant3DV2.gd' scripts/ui/PowerPlantDesignStudioV1.gd
-          test -s power-v1-source/tests/test_power_plant_v2_native.gd
-          cp power-v1-source/tests/test_power_plant_v2_native.gd tests/
-          test -s power-v1-source/scenes/PowerPlantDesignStudioV1.tscn
-          cp power-v1-source/scenes/PowerPlantDesignStudioV1.tscn scenes/
+          # Policy follows the workflow revision, even for a historical art PR.
+          test -s retired-slot-source/scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt
+          cp retired-slot-source/scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt scripts/ui/PowerPlantStudioAdapterV1.gd
+          rm -rf retired-slot-source
           grep -F 'extends "res://scripts/ui/CivilianCityStudioAdapter.gd"' scripts/ui/PowerPlantStudioAdapterV1.gd
-          grep -F 'building_picker.add_item("Central eléctrica' scripts/ui/PowerPlantStudioAdapterV1.gd
           grep -F 'res://scripts/ui/CivilianCityStudioAdapter.gd' scenes/UnitArtStudioWeb.tscn
           sed -i 's|res://scripts/ui/CivilianCityStudioAdapter.gd|res://scripts/ui/PowerPlantStudioAdapterV1.gd|' scenes/UnitArtStudioWeb.tscn
-          grep -F 'res://scripts/ui/PowerPlantStudioAdapterV1.gd' scenes/UnitArtStudioWeb.tscn
-          # The native power-plant model uses the same approved VisualStyle.
-          test -s scripts/ui/VisualStyle.gd
-          rm -rf power-v1-source
-      # Append new fixed armored workshop as entry #7 after power-plant V2.
+          test ! -e scripts/ui/PowerPlant3DV1.gd
+          test ! -e scripts/ui/PowerPlant3DV2.gd
+          test ! -e scripts/ui/PowerPlantDesignStudioV1.gd
+          test ! -e scenes/PowerPlantDesignStudioV1.tscn
+          grep -F 'building_picker.add_item("Centro de Drones' scripts/ui/PowerPlantStudioAdapterV1.gd
+          test -s scripts/ui/DroneCenterBattle3D.gd
+          test -s scripts/ui/DroneCenterModel3D.gd
+          # Assert the only remaining legacy plant-named script is a shim.
+          test "$(find scripts/ui -maxdepth 1 -name 'PowerPlant*.gd' | wc -l)" -eq 1
+          grep -F 'DRONE_BUILDING_INDEX: int=5' scripts/ui/PowerPlantStudioAdapterV1.gd
+      # Preserve the approved workshop index after the existing drone center.
       # No new permanent supply building: logistics stays with deployable
       # support units and temporary resupply camps.
       - name: Check out native V2 armored workshop art
@@ -1107,7 +1108,7 @@ jobs:
           sed -i 's|res://scripts/ui/PowerPlantStudioAdapterV1.gd|res://scripts/ui/ArmoredWorkshopStudioAdapterV1.gd|' scenes/UnitArtStudioWeb.tscn
           grep -F 'res://scripts/ui/ArmoredWorkshopStudioAdapterV1.gd' scenes/UnitArtStudioWeb.tscn
           # Last adapter in the SAME Godot Studio scene preserves every
-          # existing seven-building option, unit, terrain and animation.
+          # existing approved building option, unit, terrain and animation.
           test -s scripts/ui/HeadquartersV24SharedStudioAdapter.gd
           grep -F 'extends "res://scripts/ui/ArmoredWorkshopStudioAdapterV1.gd"' \
             scripts/ui/HeadquartersV24SharedStudioAdapter.gd
@@ -1117,7 +1118,7 @@ jobs:
             scenes/UnitArtStudioWeb.tscn
           # Preserve all existing 6 buildings, do not modify supply rules.
           test -s scripts/ui/CivilianCity3DV1.gd
-          test -s scripts/ui/PowerPlant3DV2.gd
+          test ! -e scripts/ui/PowerPlant3DV2.gd
           test -s scripts/ui/InfantryBarracks3DV1.gd
           rm -rf workshop-v1-source
       - name: Append four specialist camps to the SAME native 3D Studio scene
@@ -1651,6 +1652,13 @@ jobs:
           grep -F 'PASS FOUR CAMPS SHARED STUDIO: 4 models in original scene, 7 PNGs' \
             /tmp/four-camps-same-studio.log
           test "$(find build/qa/camps-shared-studio -name '*.png' | wc -l)" -eq 7
+          if grep -Fq 'DRONE_BUILDING_INDEX' scripts/ui/PowerPlantStudioAdapterV1.gd; then
+            # Legacy branches may have the earlier camp test fixture. Require
+            # new proof when the exact active source contains its new test.
+            if grep -Fq 'drone_center_n3_d0_close.png' tests/test_four_camps_shared_studio.gd; then
+              test "$(find build/qa/drone-center-shared-studio -name '*.png' -size +2k | wc -l)" -eq 2
+            fi
+          fi
           # G15 360 opaque-wall gate runs INSIDE the exact assembled public
           # Godot Studio checkout, not only standalone model CI. A high-chroma
           # interior marker must be hidden by 11 opaque native armor walls
@@ -2885,6 +2893,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Archive actual approved drone center in unified studio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-drone-center-shared-studio
+          path: build/qa/drone-center-shared-studio/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Save destroyer screenshot from the same native shared Studio
         if: always()
         uses: actions/upload-artifact@v4
@@ -2958,6 +2975,9 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
+              'logistic_preview_revision': 'V94.5',
+              'logistic_entry': '?unidad=logistico',
+              'logistic_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'medic_preview_revision': 'V93',
               'medic_head_link': 1,
               'medic_art_source_commit': '310bed947d0b20b91951818fde4dd42991e74c9d',
@@ -2999,6 +3019,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
+              + ' · <a style="color:inherit" href="?unidad=logistico" aria-label="Revisar logístico a pie en el mismo visor">Logístico V94.5</a>'
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
               + ' · <a style="color:inherit" href="?unidad=medico&amp;vista=casco" aria-label="Acercamiento de la cabeza del médico">Casco médico</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
@@ -3009,7 +3030,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','m01'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','logistico','infantry_logistic','m01'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -3222,6 +3243,25 @@ jobs:
         with:
           name: tarvoka-medic-shared-studio-browser
           path: build/qa/medic-browser/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify actual logistic model in desktop and landscape mobile WebGL
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/logistic-browser
+          cp build/web/studio-version.json build/qa/logistic-browser/studio-version.json
+          cp tools/check_logistic_webgl.cjs build/qa/logistic-browser/
+          python3 -m http.server 8129 --directory build/web >/tmp/logistic-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node build/qa/logistic-browser/check_logistic_webgl.cjs
+      - name: Archive exact logistic browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-logistic-shared-studio-browser
+          path: build/qa/logistic-browser/
           if-no-files-found: error
           retention-days: 14
       - name: Archive real G05 WebGL evidence
@@ -3798,6 +3838,29 @@ jobs:
         with:
           name: tarvoka-medic-public-studio-confirmation
           path: /tmp/medic-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact logistic WebGL proof used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-logistic-shared-studio-browser
+          path: /tmp/logistic-tested
+      - name: Confirm logistic opens in actual public Studio
+        shell: bash
+        env:
+          LOGISTIC_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          LOGISTIC_MANIFEST: /tmp/logistic-tested/studio-version.json
+          LOGISTIC_EVIDENCE_DIR: /tmp/logistic-public-evidence
+        run: |
+          set -euo pipefail
+          node /tmp/logistic-tested/check_logistic_webgl.cjs
+      - name: Archive actual public logistic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-logistic-public-studio-confirmation
+          path: /tmp/logistic-public-evidence/
           if-no-files-found: error
           retention-days: 14
 
