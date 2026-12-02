@@ -1299,7 +1299,7 @@ func _patrol_studio_play(kind: String) -> void:
 # M07 is a Studio-only entry until transport gameplay is separately validated.
 # Do not extend the tactical factory role list or replace the original viewport.
 func _m07_create_controls() -> void:
-    if role_picker==null or studio_quick_panel==null or m07_controls!=null:
+    if role_picker==null or studio_quick_panel==null or studio_animation_panel==null or m07_controls!=null:
         return
     _m07_index=role_picker.item_count
     role_picker.add_item("M07 · Buque de desembarco · V1.4 EN REVISIÓN")
@@ -1317,8 +1317,13 @@ func _on_role(index: int) -> void:
     super._on_role(index)
 
 func _m07_open() -> void:
-    if m07_controls==null or preview==null or category_picker.selected!=0:
+    if m07_controls==null or preview==null or category_picker==null or category_picker.selected!=0:
         return
+    # A programmatic deselection or restored UI must never index LEVELS[-1].
+    if m07_controls.faction_picker.selected<0 or m07_controls.faction_picker.selected>=m07_controls.faction_picker.item_count:
+        m07_controls.faction_picker.select(0)
+    if m07_controls.lod_picker.selected<0 or m07_controls.lod_picker.selected>=LandingControls.LEVELS.size():
+        m07_controls.lod_picker.select(2)
     if _role!=M07_STUDIO_ROLE:
         # Reuse the existing role transition to stop prior specialised rigs
         # and release any owned camera/floor state. Replace its temporary model
