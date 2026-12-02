@@ -29,6 +29,7 @@ const CityPerfProbe = preload("res://scripts/ui/City3DPerfProbeV7.gd")
 var holder: SubViewportContainer
 var preview: SubViewport
 var camera: Camera3D
+var _sun: DirectionalLight3D
 var inspection: Label
 var stats_label: Label
 var _scene: Node3D
@@ -109,11 +110,11 @@ func _ready() -> void:
     atmosphere.ambient_light_energy = 0.41
     env.environment = atmosphere
     preview.add_child(env)
-    var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-56,-36,0)
-    sun.light_energy = 1.06
-    sun.shadow_enabled = true
-    preview.add_child(sun)
+    _sun = DirectionalLight3D.new()
+    _sun.rotation_degrees = Vector3(-56,-36,0)
+    _sun.light_energy = 1.06
+    _sun.shadow_enabled = true
+    preview.add_child(_sun)
     camera = Camera3D.new()
     camera.name = "CamaraBatalla3D"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -452,11 +453,24 @@ func _sync_viewport_size() -> void:
     # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
 
+# Reapply both sides of the preference, including a reopened view and
+# standalone preview. A one-way disable used to leave shadows off forever.
+func _sync_3d_display_budget() -> void:
+    if not is_instance_valid(_sun):
+        return
+    var shadows: bool = not is_instance_valid(_live_board) or not bool(_live_board.get("battery_saver"))
+    if _sun.shadow_enabled == shadows:
+        return
+    _sun.shadow_enabled = shadows
+    if _immersive_mode and immersive_hud != null and immersive_hud.radar != null:
+        immersive_hud.radar.queue_redraw()
+
 func _process(_delta: float) -> void:
     # SubViewportContainer may apply a new OS display-scale factor one frame
     # after resizing. Guard ACTUAL GPU texture dimensions, not just UI sizes.
     if not visible or preview == null or holder == null:
         return
+    _sync_3d_display_budget()
     if preview.size.x > 1280 or preview.size.y > 800:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
@@ -520,6 +534,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
     _live_board = null
+    _sync_3d_display_budget()
     _order_quote.clear()
     if _scene != null:
         _scene.free()
@@ -599,10 +614,7 @@ func open_from_board(board: Control) -> bool:
     radar_frame.tooltip_text = (
         "Radar táctico 3D con niebla protegida; arrastra en el mapa para mover cámara.")
     _sync_3d_radar_footprint()
-    if bool(board.get("battery_saver")):
-        for child in preview.get_children():
-            if child is DirectionalLight3D:
-                child.shadow_enabled = false
+    _sync_3d_display_budget()
     _update_order_ui()
     return true
 
