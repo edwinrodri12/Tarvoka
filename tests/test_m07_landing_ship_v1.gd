@@ -4,6 +4,7 @@ const Art = preload("res://scripts/ui/M07LandingShipV1.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Studio = preload("res://scripts/ui/M07StudioControlsV1.gd")
 var failures: int=0
+var workload: Array[Dictionary]=[]
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -188,8 +189,47 @@ func check_variant(faction: int, lod: int) -> int:
         var surface := part.material_override as StandardMaterial3D
         check(surface!=null and surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque material")
         triangles+=part.mesh.get_faces().size()/3
+    _record_workload(model,faction,lod,triangles)
     model.free()
     return triangles
+
+func _local_visible(part: Node3D, model: Node3D) -> bool:
+    var ancestor: Node=part
+    while ancestor!=null:
+        if ancestor is Node3D and not (ancestor as Node3D).visible:
+            return false
+        if ancestor==model:
+            return true
+        ancestor=ancestor.get_parent()
+    return false
+
+func _record_workload(model: Node3D,faction: int,lod: int,total: int) -> void:
+    var parts: Array[Node]=model.find_children("*","MeshInstance3D",true,false)
+    var counts: Dictionary={}
+    for item in parts:
+        var part:=item as MeshInstance3D
+        counts[part]=int(part.mesh.get_faces().size()/3)
+    var previous: int=0
+    for stage in range(5):
+        Art.set_damage(model,stage,0.5 if stage==4 else 0.0)
+        var visible_meshes: int=0
+        var visible_triangles: int=0
+        for item in parts:
+            var part:=item as MeshInstance3D
+            if _local_visible(part,model):
+                visible_meshes+=1
+                visible_triangles+=int(counts[part])
+        check(visible_triangles>0 and visible_triangles<=total,"Visible budget within allocation")
+        if stage in [1,2,3]:
+            check(visible_triangles>previous,"Damage adds visible geometry")
+        workload.append({"faction":faction,"lod":lod,"damage":stage,
+            "allocated_meshes":parts.size(),"allocated_triangles":total,
+            "visible_meshes":visible_meshes,"visible_triangles":visible_triangles})
+        previous=visible_triangles
+    Art.set_damage(model,4,1.0)
+    for item in parts:
+        check(not _local_visible(item as MeshInstance3D,model),"Complete sinking hides every mesh")
+    Art.set_damage(model,0)
 
 # Independent instances must not share animation state or visibility.
 func check_instance_isolation() -> void:
@@ -308,6 +348,11 @@ func _run() -> void:
     view.add_child(model)
     var folder: String=ProjectSettings.globalize_path("res://build/qa/m07-v1")
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"Capture directory")
+    var budget_file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
+    check(budget_file!=null,"Write workload evidence")
+    if budget_file!=null:
+        budget_file.store_string(JSON.stringify({"schema":1,"revision":str(model.get_meta("m07_art_revision")),"states":workload}, "  "))
+        budget_file.close()
     for angle in range(4):
         var yaw: float=PI*0.25+TAU*float(angle)/4.0
         camera.position=Vector3(sin(yaw)*5.0,3.2,cos(yaw)*5.0)
@@ -322,6 +367,22 @@ func _run() -> void:
             check(image.save_png(folder+"/m07_view_%d.png"%angle)==OK,"Saved view")
     camera.position=Vector3(3.7,3.2,-5.0)
     camera.look_at(Vector3(0,0.5,-0.2))
+    Art.set_damage(model,0)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var clean: Image=view.get_texture().get_image()
+    check(clean!=null and not clean.is_empty(),"Rendered reference")
+    if clean!=null and not clean.is_empty():
+        check(clean.save_png(folder+"/m07_clean.png")==OK,"Saved reference")
+    Art.pose(model,"move",0.25)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var moving: Image=view.get_texture().get_image()
+    check(changed_pixels(clean,moving)>8,"Actual navigation framebuffer changes")
+    if moving!=null and not moving.is_empty():
+        check(moving.save_png(folder+"/m07_move.png")==OK,"Saved navigation")
     for phase in [0.5,1.0]:
         Art.pose(model,"deploy",phase)
         await process_frame
@@ -330,6 +391,7 @@ func _run() -> void:
         var image: Image=view.get_texture().get_image()
         check(image!=null and not image.is_empty(),"Rendered ramp")
         if image!=null and not image.is_empty():
+            check(changed_pixels(clean,image)>8,"Actual ramp framebuffer changes")
             check(image.save_png(folder+"/m07_ramp_%d.png"%roundi(phase*100.0))==OK,"Saved ramp")
     for stage in [1,2,3,4]:
         Art.set_damage(model,stage,0.5 if stage==4 else 0.0)
@@ -341,12 +403,24 @@ func _run() -> void:
         var image: Image=view.get_texture().get_image()
         check(image!=null and not image.is_empty(),"Rendered damage")
         if image!=null and not image.is_empty():
+            check(changed_pixels(clean,image)>8,"Actual damage framebuffer changes")
             check(image.save_png(folder+"/m07_damage_%d.png"%stage)==OK,"Saved damage")
+    Art.set_damage(model,4,1.0)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var sunk: Image=view.get_texture().get_image()
+    check(changed_pixels(clean,sunk)>100,"Actual complete sinking framebuffer changes")
+    if sunk!=null and not sunk.is_empty():
+        check(sunk.save_png(folder+"/m07_sunk.png")==OK,"Saved complete sinking")
     Art.set_damage(model,0)
     await process_frame
     await process_frame
     await RenderingServer.frame_post_draw
-    var clean: Image=view.get_texture().get_image()
+    var repaired: Image=view.get_texture().get_image()
+    check(repaired!=null and not repaired.is_empty() and changed_pixels(clean,repaired)<=8,"Repair restores actual reference pixels")
+    if repaired!=null and not repaired.is_empty():
+        check(repaired.save_png(folder+"/m07_repaired.png")==OK,"Saved repair")
     for kind in ["bullet","explosive"]:
         Art.pose_impact(model,kind,0.15,1)
         await process_frame
@@ -359,5 +433,5 @@ func _run() -> void:
             check(image.save_png(folder+"/m07_impact_%s.png"%kind)==OK,"Saved impact")
     view.queue_free()
     if failures==0:
-        print("PASS M07 V1.4: 27 variants and twelve rendered views")
+        print("PASS M07 V1.4: 27 variants, 135 budget states and sixteen rendered views")
     quit(0 if failures==0 else 1)
