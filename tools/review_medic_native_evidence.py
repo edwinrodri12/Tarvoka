@@ -65,10 +65,14 @@ def opaque_rgb(row, bpp):
     return rgb
 
 
-def clearance_pair(clear, blocked):
+def clearance_pair(clear, blocked, side):
     """Require a substantial, localized change in same-angle opaque RGB macros."""
     need(png_size(clear) == png_size(blocked) == (840, 700), 'wrong clearance macro dimensions')
     x0, y0, x1, y1 = CLEARANCE_ROI
+    need(type(side) is int and side in (-1, 1), 'invalid clearance profile')
+    # Fixed native camera and cyan ring material, measured in both profiles.
+    cx, cy = (410 if side == -1 else 429), 367
+    cyan = [[0]*4 for _ in range(2)]
     hashes = [hashlib.sha256(), hashlib.sha256()]
     changed = 0
     for y, (left, right) in enumerate(zip(png_rows(clear), png_rows(blocked), strict=True)):
@@ -78,9 +82,17 @@ def clearance_pair(clear, blocked):
         if y0 <= y < y1:
             need(a[:x0*3] == b[:x0*3] and a[x1*3:] == b[x1*3:], 'clearance changes outside ear region')
             changed += sum(a[i:i+3] != b[i:i+3] for i in range(x0*3, x1*3, 3))
+            for counts, row in zip(cyan, (a, b)):
+                for x in range(x0, x1):
+                    r, g, blue = row[x*3:x*3+3]
+                    if g-r >= 45 and blue-r >= 45 and g >= 130 and blue >= 150 and abs(g-blue) <= 50:
+                        counts[2*(y >= cy) + (x >= cx)] += 1
         else:
             need(a == b, 'clearance changes outside ear region')
     need(changed >= 10000, 'insufficient visible clearance change')
+    need(min(cyan[0]) >= 200, 'clearance ring missing from a clear quadrant')
+    need(min(cyan[1][:2]) >= 100 and cyan[1][2:] == [0, 0],
+         'legacy control must retain upper arc and occlude lower ring')
     return tuple(h.hexdigest() for h in hashes), changed
 
 
@@ -107,7 +119,7 @@ def archive(path, count, revision=None):
             hashes = []
             for side in (-1, 1):
                 pair, _ = clearance_pair(macros[f'v93_medic_clear_ear_{side}.png'],
-                                         macros[f'v93_medic_legacy_occlusion_{side}.png'])
+                                         macros[f'v93_medic_legacy_occlusion_{side}.png'], side)
                 hashes.extend(pair)
             need(len(set(hashes)) == 4, 'duplicate decoded V93 clearance macros')
         info = z.getinfo(PREFIX+'family-performance.json')
