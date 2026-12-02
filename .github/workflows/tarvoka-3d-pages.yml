@@ -1649,6 +1649,13 @@ jobs:
           grep -F 'PASS FOUR CAMPS SHARED STUDIO: 4 models in original scene, 7 PNGs' \
             /tmp/four-camps-same-studio.log
           test "$(find build/qa/camps-shared-studio -name '*.png' | wc -l)" -eq 7
+          if grep -Fq 'DRONE_BUILDING_INDEX' scripts/ui/PowerPlantStudioAdapterV1.gd; then
+            # Legacy branches may have the earlier camp test fixture. Require
+            # new proof when the exact active source contains its new test.
+            if grep -Fq 'drone_center_n3_d0_close.png' tests/test_four_camps_shared_studio.gd; then
+              test "$(find build/qa/drone-center-shared-studio -name '*.png' -size +2k | wc -l)" -eq 2
+            fi
+          fi
           # G15 360 opaque-wall gate runs INSIDE the exact assembled public
           # Godot Studio checkout, not only standalone model CI. A high-chroma
           # interior marker must be hidden by 11 opaque native armor walls
@@ -2880,6 +2887,15 @@ jobs:
         with:
           name: tarvoka-campamentos-en-visor-unificado-godot
           path: build/qa/camps-shared-studio/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Archive actual approved drone center in unified studio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-drone-center-shared-studio
+          path: build/qa/drone-center-shared-studio/*.png
           if-no-files-found: warn
           retention-days: 14
 
