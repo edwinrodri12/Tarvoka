@@ -431,6 +431,7 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
     for role in ["line","scout","piercer","bulwark","artillery"]:
         priorities.append(role)
     # Identical rejected purchases cannot become legal until state changes.
+    var reserved:int=int(CampPlanner.service_reservation(knowledge,faction)["cost"])
     var unique_priorities: Array[String] = []
     for role in priorities:
         if not unique_priorities.has(role):
@@ -440,6 +441,8 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
             continue
         var factory: Vector2i = site["pos"]
         for role in unique_priorities:
+            if reserved>0 and int(knowledge["economy"]["credits"][faction])-Economy.cost(role)<reserved:
+                continue
             # Legality and actual funds are independently rechecked in the
             # authoritative state. No enemy treasury or hidden site owner read.
             if Economy.can_purchase(state, factory, role):
@@ -464,6 +467,7 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
         observed_air = observed_air or Domains.domain(enemy) == Domains.AIR
         observed_armor = observed_armor or str(enemy.get("role","")) in ["tank","bulwark","ifv"]
     var strategy: Dictionary = SupplyStrategy.assess(knowledge, faction)
+    var reserved:int=int(CampPlanner.service_reservation(knowledge,faction)["cost"])
     var priorities := {
         "factory":["scout","assault","engineer","line","logistics"],
         "armor_plant":["piercer","tank","bulwark","ifv","apc"],
@@ -496,6 +500,8 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
             if not candidates.has(role):
                 candidates.append(role)
         for role in candidates:
+            if reserved>0 and int(knowledge["economy"]["credits"][faction])-Economy.cost(role)<reserved:
+                continue
             if not SupplyStrategy.can_spend_on_recruitment(state, faction, role, Economy.cost(role), strategy):
                 continue
             if not Economy.can_purchase(state, site["pos"], role):
