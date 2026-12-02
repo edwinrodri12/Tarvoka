@@ -21,6 +21,7 @@ on:
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
+      - "tools/check_m07_studio.cjs"
       - "scripts/ui/G15*.gd"
       - "scripts/ui/G16*.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
@@ -182,6 +183,7 @@ on:
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
+      - "tools/check_m07_studio.cjs"
       - "tests/test_g11_final_lock_g13_v1.gd"
       - "tests/test_g13_native_v1_capture.gd"
       - "tests/test_g13_studio_web_v1.gd"
@@ -243,6 +245,7 @@ on:
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
+      - "tools/check_m07_studio.cjs"
       - "tests/test_a07_fighter_shared_studio.gd"
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
@@ -727,6 +730,8 @@ jobs:
               cp "hq-android-v15/scripts/ui/$m07_part" "scripts/ui/$m07_part"
               cmp -s "hq-android-v15/scripts/ui/$m07_part" "scripts/ui/$m07_part"
             done
+            test -s hq-android-v15/tools/check_m07_studio.cjs
+            cp hq-android-v15/tools/check_m07_studio.cjs /tmp/tarvoka-check-m07.cjs
             echo 'PASS M07 shared Studio dependencies match source'
           fi
           test -s hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt
@@ -3329,6 +3334,33 @@ jobs:
           name: tarvoka-m01-webgl-replay
           path: build/qa/m01-replay/
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify M07 in the actual shared WebGL Studio
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          if ! test -s /tmp/tarvoka-check-m07.cjs; then
+            echo 'M07 not present in historical source snapshot'
+            exit 0
+          fi
+          mkdir -p build/qa/m07-browser
+          cp /tmp/tarvoka-check-m07.cjs build/qa/m07-browser/check-m07.cjs
+          node --check build/qa/m07-browser/check-m07.cjs
+          python3 -m http.server 8127 --directory build/web > /tmp/m07-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node build/qa/m07-browser/check-m07.cjs
+          cp build/web/studio-version.json build/qa/m07-browser/studio-version.json
+      - name: Archive M07 candidate native WebGL evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m07-v13-webgl
+          path: build/qa/m07-browser/
+          if-no-files-found: ignore
           retention-days: 14
 
       - name: Verify A07 is the actual native fighter in unified WebGL
