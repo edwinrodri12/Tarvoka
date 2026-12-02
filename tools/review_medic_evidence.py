@@ -174,7 +174,7 @@ def pages_archive(path, manifest):
 
 
 def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes=None, bundle=None):
-    need(revision in ('V74', 'V75', 'V76', 'V77', 'V78', 'V79', 'V80', 'V81', 'V82', 'V83', 'V84', 'V85', 'V86', 'V87', 'V88', 'V91'), 'unsupported medical revision')
+    need(revision in ('V74', 'V75', 'V76', 'V77', 'V78', 'V79', 'V80', 'V81', 'V82', 'V83', 'V84', 'V85', 'V86', 'V87', 'V88', 'V91', 'V92'), 'unsupported medical revision')
     need(all(re.fullmatch('[a-f0-9]{40}', x) for x in (source_commit, art_commit)), 'expected full commit SHAs')
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
@@ -229,9 +229,13 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             if int(revision[1:]) >= 88:
                 need(m.get('service_attention') is True, f'geometry mismatch: {name}/service_attention')
                 need(m.get('service_focused') is False, f'geometry mismatch: {name}/service_focused')
-            if revision == 'V91':
+            if revision in ('V91', 'V92'):
                 for key, value in (('face_parts', 8), ('face_triangles', 720), ('face_optics', 4)):
                     need(type(m.get(key)) is int and m[key] == value, f'geometry mismatch: {name}/{key}')
+            if revision == 'V92':
+                need(type(m.get('ear_rings')) is int and m['ear_rings'] == 2, f'geometry mismatch: {name}/ear_rings')
+                for key in ('jaw_integrated', 'smooth_helmet'):
+                    need(m.get(key) is True, f'geometry mismatch: {name}/{key}')
             f, p = m['framing'], row['pixel_proof']
             need(f.get('focus') == 'general' and f.get('zoom') == 1, f'wrong focus: {name}')
             need(number(f.get('width_ratio'), 0, .83) and number(f.get('height_ratio'), 0, .79) and max(f['width_ratio'], f['height_ratio']) >= .74, f'bad framing: {name}')

@@ -350,7 +350,7 @@ func _ready() -> void:
         ["infantry_engineer","★ CAMPAMENTO DEFENSIVO · Ingeniero"],
         ["infantry_sniper","★ CAMPAMENTO RECONOCIMIENTO · Francotirador"],
         ["infantry_logistic","★ CAMPAMENTO SUMINISTROS · Logístico a pie"],
-        ["infantry_medic","MÉDICO · V91 EN REVISIÓN"],
+        ["infantry_medic","MÉDICO · V92 EN REVISIÓN"],
         ["infantry_commando","★ UNIDAD ESPECIAL · Comando FS-24"]
     ]:
         var index:int=P06Models.ROLES.find(str(entry[0]))
@@ -673,6 +673,42 @@ func _medic_face_report_v91()->Dictionary:
                 optics+=1
     return {"parts":count,"triangles":triangles,"optics":optics}
 
+func _medic_ear_report_v92()->int:
+    var count: int=0
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    for side in [-1,1]:
+        var ring: MeshInstance3D=model_root.find_child("V92_MedicEarRing_%d"%side,true,false) as MeshInstance3D
+        var ear: MeshInstance3D=model_root.find_child("V2_OrejeraMoldeada_%d"%side,true,false) as MeshInstance3D
+        if ring==null or ear==null or ring.get_parent()!=head or ear.get_parent()!=head or not ring.is_visible_in_tree() or not ear.is_visible_in_tree() or not ring.mesh is ArrayMesh or ear.mesh==null:
+            continue
+        if str(ring.get_meta("tarvoka_v92_ear_support",""))!=str(ear.name) or int(ring.get_meta("tarvoka_v92_side",0))!=side:
+            continue
+        var vertices: PackedVector3Array=ring.mesh.get_faces()
+        if vertices.size()!=576:
+            continue
+        var mat: StandardMaterial3D=ring.material_override as StandardMaterial3D
+        if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999 or not ring.has_meta(MedicFaceReview.STAGE_MATS) or mat.emission_enabled!=(InfantryV1.damage_stage(model_root)<4):
+            continue
+        var relative: Transform3D=ear.transform.affine_inverse()*ring.transform
+        var samples: Dictionary={}
+        var fit: bool=true
+        var inner: bool=false
+        var outer: bool=false
+        for vertex in vertices:
+            var p: Vector3=relative*vertex
+            var yz:=Vector2(p.y,p.z)
+            if not samples.has(yz):
+                samples[yz]=MedicFaceReview.side_surface_v34(ear.mesh,side,p.y,p.z)
+            var delta: float=float(side)*(p.x-float(samples[yz]))
+            if not is_finite(delta) or delta< -0.0033 or delta>0.0073:
+                fit=false
+                break
+            inner=inner or delta< -0.001
+            outer=outer or delta>0.001
+        if fit and inner and outer:
+            count+=1
+    return count
+
 func _medic_preview_report()->Dictionary:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return {}
@@ -823,6 +859,10 @@ func _medic_preview_report()->Dictionary:
     var face_parts: int=int(face["parts"])
     var face_triangles: int=int(face["triangles"])
     var face_optics: int=int(face["optics"])
+    var ear_rings: int=_medic_ear_report_v92()
+    var jaw: MeshInstance3D=model_root.find_child("V2_ProteccionBarbilla",true,false) as MeshInstance3D
+    var jaw_integrated: bool=jaw!=null and jaw.mesh is ArrayMesh and jaw.is_visible_in_tree() and bool(jaw.get_meta("tarvoka_medic_jaw_v92",false)) and is_equal_approx(jaw.mesh.get_aabb().end.y,0.222)
+    var smooth_helmet: bool=shell!=null and shell.mesh is ArrayMesh and shell.is_visible_in_tree() and shell.mesh.get_faces().size()==1344
     var revision: String="unverified"
     if valid and fitted and sculpted_armor==3 and lower_armor==6 and knee_caps==2:
         revision="V74"
@@ -856,11 +896,13 @@ func _medic_preview_report()->Dictionary:
             revision="V88"
         if revision=="V88" and collar!=null and collar.mesh!=null and bool(collar.get_meta("tarvoka_medic_collar_seated_v89",false)) and absf(collar.mesh.get_aabb().position.y+0.16)<0.0001 and bool(model_root.get_meta(MedicFaceReview.MEDIC_WAIST_PIVOT_V90,false)) and int(model_root.get_meta(MedicFaceReview.MEDIC_FACE_V91,0))==8 and face_parts==8 and face_triangles==720 and face_optics==4:
             revision="V91"
+        if revision=="V91" and jaw_integrated and smooth_helmet and ear_rings==2 and int(model_root.get_meta(MedicFaceReview.MEDIC_FACE_V92,0))==2:
+            revision="V92"
     elif actual_lod in [8,13] and not actual_finish and not isolated and InfantryV1.has_model(model_root):
         revision="V1"
-    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0 and strap_identifiers==0 and front_plates==0 and not service_stance and not service_lowered and not service_attention and not service_focused and face_parts==0:
+    elif isolated and actual_finish and actual_lod==8 and pieces==0 and guards==0 and hardware==0 and harness==0 and case_protection==0 and shoulder_plates==0 and shoulder_rims==0 and sleeve_clearance==0 and tucked_sleeves==0 and continuous_seams==0 and dorsal_badge==0 and pack_closure==0 and waist_bevel==0 and strap_identifiers==0 and front_plates==0 and not service_stance and not service_lowered and not service_attention and not service_focused and face_parts==0 and ear_rings==0 and not jaw_integrated and not smooth_helmet:
         revision="V2-LOD8"
-    return {"role":_role,"revision":revision,"face_parts":face_parts,"face_triangles":face_triangles,"face_optics":face_optics,
+    return {"role":_role,"revision":revision,"face_parts":face_parts,"face_triangles":face_triangles,"face_optics":face_optics,"ear_rings":ear_rings,"jaw_integrated":jaw_integrated,"smooth_helmet":smooth_helmet,
         "forearm_parts":guards,"case_hardware":hardware,"protected_collar":protected,"panoramic_lens":panoramic,"fitted_optics":fitted,"sculpted_armor":sculpted_armor,"lower_armor":lower_armor,"knee_caps":knee_caps,"load_harness":harness,"case_protection":case_protection,"shoulder_plates":shoulder_plates,"shoulder_rims":shoulder_rims,"sleeve_clearance":sleeve_clearance,"tucked_sleeves":tucked_sleeves,"continuous_seams":continuous_seams,"dorsal_badge":dorsal_badge,"pack_closure":pack_closure,"waist_bevel":waist_bevel,"strap_identifiers":strap_identifiers,"front_plates":front_plates,"service_stance":service_stance,"service_active":bool(motion["service_active"]),"service_lowered":service_lowered,"service_attention":service_attention,"service_focused":service_focused,"framing":_medic_framing_evidence(),
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}

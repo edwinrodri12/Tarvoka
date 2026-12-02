@@ -109,20 +109,22 @@ class MedicEvidenceTest(unittest.TestCase):
                 medic = receipt['medic']
                 medic.update(revision=revision, tucked_sleeves=2, continuous_seams=2,
                              dorsal_badge=1, pack_closure=1)
-                if revision in ('V84', 'V85', 'V86', 'V87', 'V88', 'V91'):
+                if revision in ('V84', 'V85', 'V86', 'V87', 'V88', 'V91', 'V92'):
                     medic['waist_bevel'] = 2
-                if revision in ('V85', 'V86', 'V87', 'V88', 'V91'):
+                if revision in ('V85', 'V86', 'V87', 'V88', 'V91', 'V92'):
                     medic['strap_identifiers'] = 2
-                if revision in ('V86', 'V87', 'V88', 'V91'):
+                if revision in ('V86', 'V87', 'V88', 'V91', 'V92'):
                     medic['front_plates'] = 3
-                if revision in ('V87', 'V88', 'V91'):
+                if revision in ('V87', 'V88', 'V91', 'V92'):
                     medic['service_stance'] = True
                     medic['service_lowered'] = False
-                if revision in ('V88', 'V91'):
+                if revision in ('V88', 'V91', 'V92'):
                     medic['service_attention'] = True
                     medic['service_focused'] = False
-                if revision == 'V91':
+                if revision in ('V91', 'V92'):
                     medic.update(face_parts=8, face_triangles=720, face_optics=4)
+                if revision == 'V92':
+                    medic.update(ear_rings=2,jaw_integrated=True,smooth_helmet=True)
                 if field and view == target:
                     if count is None:
                         medic.pop(field, None)
@@ -139,11 +141,11 @@ class MedicEvidenceTest(unittest.TestCase):
                                   manifest=pre['manifest'])
             self.assertEqual(pre['views'], post['views'])
             fields = [('pack_closure', 1)]
-            if revision in ('V84', 'V85', 'V86', 'V87', 'V88', 'V91'):
+            if revision in ('V84', 'V85', 'V86', 'V87', 'V88', 'V91', 'V92'):
                 fields.append(('waist_bevel', 2))
-            if revision in ('V85', 'V86', 'V87', 'V88', 'V91'):
+            if revision in ('V85', 'V86', 'V87', 'V88', 'V91', 'V92'):
                 fields.append(('strap_identifiers', 2))
-            if revision in ('V86', 'V87', 'V88', 'V91'):
+            if revision in ('V86', 'V87', 'V88', 'V91', 'V92'):
                 fields.append(('front_plates', 3))
                 fields.extend([('dorsal_badge', 1), ('continuous_seams', 2), ('tucked_sleeves', 2)])
             for field, expected in fields:
@@ -180,6 +182,14 @@ class MedicEvidenceTest(unittest.TestCase):
         audit.evidence(self.make(lambda f: receipt_for(f, revision)), revision, SOURCE, ART)
         for field, expected in (('face_parts',8),('face_triangles',720),('face_optics',4)):
             for value in (None, 0, expected+1, float(expected), str(expected), True):
+                with self.subTest(field=field,value=value), self.assertRaisesRegex(ValueError,field):
+                    audit.evidence(self.make(lambda f: receipt_for(f,revision,field,value,'desktop')),revision,SOURCE,ART)
+
+        revision = 'V92'
+        self.manifest['medic_preview_revision'] = revision
+        audit.evidence(self.make(lambda f: receipt_for(f, revision)), revision, SOURCE, ART)
+        for field, values in (('ear_rings',(None,0,1,3,True,'2',2.0)),('jaw_integrated',(None,False,1,'true')),('smooth_helmet',(None,False,1,'true'))):
+            for value in values:
                 with self.subTest(field=field,value=value), self.assertRaisesRegex(ValueError,field):
                     audit.evidence(self.make(lambda f: receipt_for(f,revision,field,value,'desktop')),revision,SOURCE,ART)
 

@@ -606,14 +606,15 @@ static func _refine_helmet_front_v46(model: Node3D,hero: bool)->bool:
     if shell==null or shell.mesh==null:
         return false
     var bounds: AABB=shell.mesh.get_aabb()
-    # All five roles retain a narrow exact-color identifier above the visor.
+    var medic: bool=str(model.get_meta("tarvoka_infantry_role",""))=="infantry_medic"
+    # Keep exact faction paint; medical brow identifier becomes a recessed thin stripe.
     if not _fit_helmet_front_v46(badge,shell,bounds.position.y+bounds.size.y*0.73,
-            bounds.size.x*0.215,0.025,0.008,0.001):
+            bounds.size.x*(0.125 if medic else 0.215),0.009 if medic else 0.025,0.005 if medic else 0.008,0.001):
         return false
     # Protective brow overlaps the real shell at the original brow height.
     # It remains clear of the visor's center and retains its rubber material.
-    if not _fit_helmet_front_v46(brow,shell,0.354,
-            bounds.size.x*0.36,0.031,0.022,0.009):
+    if not _fit_helmet_front_v46(brow,shell,0.337 if medic else 0.354,
+            bounds.size.x*0.36,0.019 if medic else 0.031,0.013 if medic else 0.022,0.006 if medic else 0.009):
         return false
     # V71: the medical visor used to protrude as a separate rounded
     # capsule below the brow. Form an integrated opaque optic assembly
@@ -640,6 +641,8 @@ static func _refine_helmet_front_v46(model: Node3D,hero: bool)->bool:
 const MEDIC_FACE_V91 := "tarvoka_medic_face_v91"
 const MEDIC_FACE_PARTS_V91 := ["V91_MedicEye_-1","V91_MedicEye_1","V91_MedicCheek_-1","V91_MedicCheek_1",
     "V91_MedicRespirator","V91_MedicVent_0","V91_MedicVent_1","V91_MedicForeheadCross"]
+const MEDIC_FACE_V92 := "tarvoka_medic_face_v92"
+const MEDIC_EAR_RINGS_V92 := ["V92_MedicEarRing_-1","V92_MedicEarRing_1"]
 
 # A shallow closed relief, projected onto the actual visible front surface.
 # The source is a sealed organic mesh; both layers straddle its support.
@@ -703,6 +706,53 @@ static func _medic_cross_v91(shell: MeshInstance3D,material: StandardMaterial3D)
     part.set_meta("tarvoka_v91_depth_limit",0.009)
     return true
 
+# A sealed annular relief on the actual outer ear module. It has an
+# unobstructed central opening, continuous inner/outer walls, and no
+# separate intersecting primitives. Mirrored winding stays outward.
+static func _medic_ear_ring_v92(ear: MeshInstance3D,side: int,material: StandardMaterial3D)->bool:
+    if ear==null or ear.mesh==null:
+        return false
+    var bounds: AABB=ear.mesh.get_aabb()
+    var center: Vector3=bounds.get_center()
+    var loops: Array[PackedVector3Array]=[]
+    for layer in range(4):
+        var ring:=PackedVector3Array()
+        var inner: bool=layer%2==1
+        var depth: float=0.007 if layer<2 else -0.003
+        for segment in range(24):
+            var angle: float=TAU*float(segment)/24.0
+            var ratio: float=0.33 if inner else 0.43
+            var y: float=center.y+cos(angle)*bounds.size.y*ratio
+            var z: float=center.z+sin(angle)*bounds.size.z*ratio
+            var x: float=side_surface_v34(ear.mesh,side,y,z)
+            if not is_finite(x):
+                return false
+            ring.append(ear.transform*Vector3(x+float(side)*depth,y,z))
+        loops.append(ring)
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(24):
+        var j: int=(i+1)%24
+        var o: Vector3=loops[0][i]
+        var oj: Vector3=loops[0][j]
+        var q: Vector3=loops[1][i]
+        var qj: Vector3=loops[1][j]
+        var b: Vector3=loops[2][i]
+        var bj: Vector3=loops[2][j]
+        var c: Vector3=loops[3][i]
+        var cj: Vector3=loops[3][j]
+        var faces: Array[Vector3]=[o,q,oj,oj,q,qj,b,bj,c,bj,cj,c,
+            o,oj,b,oj,bj,b,qj,q,c,qj,c,cj]
+        for k in range(0,faces.size(),3):
+            tool.add_vertex(faces[k])
+            tool.add_vertex(faces[k+1] if side>0 else faces[k+2])
+            tool.add_vertex(faces[k+2] if side>0 else faces[k+1])
+    tool.generate_normals()
+    var part: MeshInstance3D=_mesh(ear.get_parent(),"V92_MedicEarRing_%d"%side,tool.commit(),material)
+    part.set_meta("tarvoka_v92_ear_support",str(ear.name))
+    part.set_meta("tarvoka_v92_side",side)
+    return true
+
 # Translate the approved face study into actual closed 3D hardware.
 # Only the high-detail medical model receives it; all other art/LOD8 stays.
 static func _refine_medic_face_v91(model: Node3D,paint: Color,hero: bool)->bool:
@@ -721,10 +771,10 @@ static func _refine_medic_face_v91(model: Node3D,paint: Color,hero: bool)->bool:
     var respirator: StandardMaterial3D=_coat(Color("#26363b"),0.02,0.76)
     for side in [-1,1]:
         if _medic_face_fit_v91(lens,"V91_MedicEye_%d"%side,Vector2(float(side)*0.109,0.273),
-                Vector2(0.066,0.013),0.006,0.002,float(side)*0.13,cyan)==null:
+                Vector2(0.071,0.012),0.006,0.002,float(side)*0.18,cyan)==null:
             return false
-        if _medic_face_fit_v91(mask,"V91_MedicCheek_%d"%side,Vector2(float(side)*0.127,0.118),
-                Vector2(0.048,0.041),0.013,0.005,float(side)*0.20,cheek)==null:
+        if _medic_face_fit_v91(mask,"V91_MedicCheek_%d"%side,Vector2(float(side)*0.125,0.130),
+                Vector2(0.052,0.034),0.009,0.003,float(side)*0.38,cheek)==null:
             return false
     var vent_base: MeshInstance3D=_medic_face_fit_v91(mask,"V91_MedicRespirator",Vector2(0,0.112),
         Vector2(0.074,0.053),0.018,0.007,0.0,respirator)
@@ -737,6 +787,11 @@ static func _refine_medic_face_v91(model: Node3D,paint: Color,hero: bool)->bool:
     if not _medic_cross_v91(shell,_coat(paint,0.03,0.60)):
         return false
     model.set_meta(MEDIC_FACE_V91,MEDIC_FACE_PARTS_V91.size())
+    for side in [-1,1]:
+        var ear: MeshInstance3D=_find(model,"V2_OrejeraMoldeada_%d"%side) as MeshInstance3D
+        if not _medic_ear_ring_v92(ear,side,cyan):
+            return false
+    model.set_meta(MEDIC_FACE_V92,MEDIC_EAR_RINGS_V92.size())
     return true
 
 const NAPE_V47 := "tarvoka_infantry_nape_fit_v47"
@@ -1297,7 +1352,9 @@ static func _refine_head_and_armor(model: Node3D, hero: bool) -> bool:
             Vector3(0.267,0.505,0.265),Vector3(0.185,0.585,0.185),
             Vector3(0.073,0.635,0.075)]:
         profile.append(Vector3(ring.x*width,ring.y*height,ring.z*depth))
-    if not _resculpt(model,"V2_CascoEsferoideCerrado",profile,Vector3(0,0,0.016),sides):
+    # V92: a smoother medical crown with the same longitudinal profile.
+    var helmet_sides: int=32 if hero and role=="infantry_medic" else sides
+    if not _resculpt(model,"V2_CascoEsferoideCerrado",profile,Vector3(0,0,0.016),helmet_sides):
         return false
     var helmet: MeshInstance3D=_find(model,"V2_CascoEsferoideCerrado") as MeshInstance3D
     helmet.material_override=_coat(shade,0.10,0.57)
@@ -1377,6 +1434,13 @@ static func _refine_face_and_profile(model: Node3D,hero: bool) -> bool:
             Vector3(0,0,-0.168),sides,PackedFloat32Array([0.04,0.012,0.0,0.0,0.018]),0.76):
         return false
     var mask: MeshInstance3D=_find(model,"V2_ProteccionBarbilla") as MeshInstance3D
+    # V92: raise the upper jaw behind the visor and taper the chin.
+    # This is the existing sealed five-ring mask, not another floating shell.
+    if hero and role=="infantry_medic":
+        mask.mesh=_organic_mesh([Vector3(0.104,0.031,0.056),Vector3(0.153,0.066,0.086),
+            Vector3(0.196,0.118,0.106),Vector3(0.193,0.174,0.088),
+            Vector3(0.175,0.222,0.066)],sides,PackedFloat32Array([0.038,0.012,0,0,0.009]),0.76)
+        mask.set_meta("tarvoka_medic_jaw_v92",true)
     mask.material_override=_coat(mask_color,0.02,0.84)
     for side in [-1,1]:
         _hide(model,"V2_Mejilla_%d"%side)
@@ -1889,7 +1953,7 @@ static func _family_texture(kind: String,role: String) -> ImageTexture:
     return tex
 
 static func _finish_kind(label: String) -> String:
-    if label.begins_with("V91_MedicEye_") or label.begins_with("V91_MedicVent_"):
+    if label.begins_with("V91_MedicEye_") or label.begins_with("V91_MedicVent_") or label.begins_with("V92_MedicEarRing_"):
         return "optic"
     if label.begins_with("V91_MedicCheek_") or label=="V91_MedicForeheadCross":
         return "armor"
@@ -2084,7 +2148,7 @@ static func _finish_family_materials(model: Node3D,hero: bool) -> bool:
                     weathered.metallic_specular=clean.metallic_specular*(1.0-0.075*float(stage))
                     weathered.metallic=clean.metallic*(1.0-0.06*float(stage))
                     weathered.normal_scale=clean.normal_scale*(1.0+0.035*float(stage))
-                if clean.emission_enabled:
+                if role=="infantry_medic" and (str(part.name).begins_with("V91_Medic") or str(part.name).begins_with("V92_MedicEarRing_")) and clean.emission_enabled:
                     weathered.emission_energy_multiplier=clean.emission_energy_multiplier*(1.0-float(stage)*0.25)
                     weathered.emission_enabled=stage<4
                 if kind=="optic":

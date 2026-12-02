@@ -90,7 +90,7 @@ class AttentionComparisonTest(unittest.TestCase):
 
     def test_reject_wrong_revision(self):
         with self.assertRaisesRegex(ValueError, 'unsupported'):
-            audit.compare((self.a, self.states), (self.b, self.states), 'V92')
+            audit.compare((self.a, self.states), (self.b, self.states), 'V93')
 
 
 class FaceComparisonTest(unittest.TestCase):
@@ -141,6 +141,25 @@ class FaceComparisonTest(unittest.TestCase):
         self.new['other_0.png']='bad'
         with self.assertRaisesRegex(ValueError, 'non-medical'):
             self.check()
+
+
+class EarComparisonTest(FaceComparisonTest):
+    def setUp(self):
+        super().setUp()
+        self.old = dict(self.new)
+        self.new = dict(self.old, **{'medic.png':'integrated-face'})
+        self.new.update({n:'new-'+n for n in audit.EAR_PHASES})
+        self.states = dict(self.after)
+        self.after = {k:tuple(v+d for v,d in zip(row,(552,2,2,0,0,0)))
+                      if k.startswith('infantry_medic:') and k.endswith(':13') else row
+                      for k,row in self.states.items()}
+
+    def check(self, other=None):
+        return audit.compare((self.old,self.states,self.lineups),
+                             (self.new,self.after,self.lineups if other is None else other), 'V92')
+
+    def test_exact_face_delta(self):
+        self.assertEqual(self.check()['equal_resource_values'],936)
 
 
 if __name__ == '__main__':
