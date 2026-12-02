@@ -60,6 +60,7 @@ func _run() -> void:
         str(studio.call("_studio_role_from_link_key","a01"))=="uav_recon" and
         str(studio.call("_studio_role_from_link_key","unknown"))=="apc",
         "existing safe public review routes and fallback preserved")
+    must(not bool(studio.call("_studio_apply_medical_entry_view","casco")),"helmet link cannot change a non-medical model")
     var entry_role: String=str(studio.call("_studio_role_from_link_key","ingeniero"))
     studio.call("_display_role",entry_role)
     await process_frame
@@ -270,6 +271,7 @@ func _run() -> void:
                     must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V85","missing frontal marker cannot certify V86")
                     front_part.set_meta("tarvoka_medic_front_plates_v86",true)
                     must((studio.call("_medic_preview_report") as Dictionary).get("revision","")=="V92","restored frontal component recovers V86")
+            must(not bool(studio.call("_studio_apply_medical_entry_view","../../scene")),"medical view rejects arbitrary key")
             var original_window: Vector2i=root.size
             for window_size in [Vector2i(1280,720),Vector2i(844,390)]:
                 root.size=window_size
@@ -283,6 +285,12 @@ func _run() -> void:
                 var orbit_camera: Camera3D=studio.get("camera") as Camera3D
                 var start_yaw: float=float(studio.get("_yaw"))
                 var body_size: float=orbit_camera.size
+                var medical_identity: Node3D=studio.get("model_root") as Node3D
+                must(bool(studio.call("_studio_apply_medical_entry_view"," CASCO ")),"medical head link uses fixed safe view")
+                var link_frame: Dictionary=studio.call("_medic_framing_evidence")
+                must(studio.get("model_root")==medical_identity and studio.get("preview")==original_preview and link_frame.get("focus","")=="helmet" and is_equal_approx(float(studio.get("_yaw")),180.0) and orbit_camera.size<body_size*0.65 and int(studio.get("studio_active_tab"))==1,"medical head link magnifies real same-model head at "+str(window_size))
+                studio.call("_infantry_review_focus",false)
+                studio.call("_infantry_review_look",start_yaw,"general")
                 for helmet in [false,true]:
                     studio.call("_infantry_review_focus",helmet)
                     var focused: Dictionary=studio.call("_medic_framing_evidence")

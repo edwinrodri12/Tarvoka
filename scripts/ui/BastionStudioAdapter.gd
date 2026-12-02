@@ -375,6 +375,9 @@ func _ready() -> void:
     if launch_index>=0:
         role_picker.select(launch_index)
     _display_role(launch_role)
+    if OS.has_feature("web") and launch_role=="infantry_medic":
+        var medical_view: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
+        _studio_apply_medical_entry_view(str(medical_view))
     _refresh_unified_studio_navigation()
     if OS.has_feature("web") and launch_role=="infantry_engineer":
         _engineer_web_entry_report.call_deferred()
@@ -942,6 +945,20 @@ func _studio_web_entry_role() -> String:
         "new URLSearchParams(window.location.search).get('unidad') || ''",
         true)
     return _studio_role_from_link_key(str(link_key))
+
+# The optional view key is a fixed allowlist, never a path or code.
+# It reuses the active native camera and the normal inspection controls.
+func _studio_apply_medical_entry_view(value: String)->bool:
+    if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return false
+    if value.strip_edges().to_lower() not in ["casco","cara","helmet"]:
+        return false
+    _zoom=1.0
+    _studio_select_tab(1)
+    _infantry_review_focus(true)
+    _infantry_review_look(180.0,"casco frontal")
+    _medic_web_entry_report.call_deferred()
+    return true
 
 func _install_unified_studio_navigation() -> void:
     var column: VBoxContainer=role_picker.get_parent() as VBoxContainer
@@ -2213,6 +2230,8 @@ func _infantry_review_focus(closeup: bool) -> void:
         status_label.text=(
             "Infantería · acercamiento real al casco y cuello, mismo modelo 3D"
             if closeup else "Infantería · cuerpo completo sin recorte, mismo visor 3D")
+    if _role=="infantry_medic":
+        _medic_web_entry_report.call_deferred()
 
 func _infantry_review_edition() -> String:
     if not infantry_review_v2:
@@ -2809,7 +2828,7 @@ func _medic_framing_evidence() -> Dictionary:
         "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
         "holder_normalized":holder,
-        "focus":"helmet" if _infantry_helmet_focus else "general","zoom":_zoom}
+        "focus":"helmet" if _infantry_helmet_focus else "general","zoom":_zoom,"camera_size":camera.size}
 
 func _medic_camera_release() -> void:
     if _medic_camera_owned and is_instance_valid(camera):

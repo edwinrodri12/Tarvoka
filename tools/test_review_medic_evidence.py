@@ -193,6 +193,42 @@ class MedicEvidenceTest(unittest.TestCase):
                 with self.subTest(field=field,value=value), self.assertRaisesRegex(ValueError,field):
                     audit.evidence(self.make(lambda f: receipt_for(f,revision,field,value,'desktop')),revision,SOURCE,ART)
 
+    def test_head_link_contract(self):
+        self.manifest.update(medic_preview_revision='V92',medic_head_link=1)
+        def proof(files):
+            for view in audit.VIEWS:
+                name=f'medic-{view}.json'
+                row=json.loads(files[name])
+                row['headLink']=1
+                row['medic'].update(revision='V92',tucked_sleeves=2,continuous_seams=2,dorsal_badge=1,pack_closure=1,
+                    waist_bevel=2,strap_identifiers=2,front_plates=3,service_stance=True,service_lowered=False,
+                    service_attention=True,service_focused=False,face_parts=8,face_triangles=720,face_optics=4,
+                    ear_rings=2,jaw_integrated=True,smooth_helmet=True)
+                row['medic']['framing']['camera_size']=3.6
+                files[name]=json.dumps(row)
+                row['name']=view+'-head'
+                row['medic']['framing'].update(focus='helmet',camera_size=1.4)
+                files[f'medic-{view}-head.json']=json.dumps(row)
+                files[f'medic-{view}-head.png']=files[f'medic-{view}.png']
+        pre=audit.evidence(self.make(proof),'V92',SOURCE,ART)
+        self.assertEqual(set(pre['views']),set(audit.VIEWS)|set(audit.HEAD_VIEWS))
+        post=audit.evidence(self.make(proof,public=True),'V92',SOURCE,ART,manifest=pre['manifest'])
+        self.assertEqual(pre['views'],post['views'])
+        for field,value,match in (('focus','general','wrong focus'),('camera_size',3.6,'did not magnify')):
+            def invalid(files):
+                proof(files)
+                name='medic-desktop-head.json'
+                row=json.loads(files[name])
+                row['medic']['framing'][field]=value
+                files[name]=json.dumps(row)
+            with self.subTest(field=field),self.assertRaisesRegex(ValueError,match):
+                audit.evidence(self.make(invalid),'V92',SOURCE,ART)
+        def missing(files):
+            proof(files)
+            del files['medic-desktop-head.png']
+        with self.assertRaisesRegex(ValueError,'missing or unversioned'):
+            audit.evidence(self.make(missing),'V92',SOURCE,ART)
+
     def test_v82_requires_one_dorsal_badge(self):
         self.manifest['medic_preview_revision'] = 'V82'
         def v82(files, count=1, target=None):

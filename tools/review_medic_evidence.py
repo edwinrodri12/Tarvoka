@@ -14,6 +14,7 @@ from pathlib import Path
 from review_m01_evidence import png_size
 
 VIEWS = {'desktop': (1280, 720), 'landscape-mobile': (844, 390)}
+HEAD_VIEWS = {f'{name}-head': size for name,size in VIEWS.items()}
 PARTS = {'pieces': 10, 'curved_helmet_parts': 2, 'forearm_parts': 2,
          'case_hardware': 2, 'sculpted_armor': 3, 'lower_armor': 6, 'knee_caps': 2}
 EXTRA = {'load_harness': 75, 'case_protection': 76, 'shoulder_plates': 77, 'shoulder_rims': 78, 'sleeve_clearance': 79}
@@ -180,7 +181,8 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
         names = z.namelist()
         required = {f'medic-{view}.{ext}' for view in VIEWS for ext in ('json', 'png')}
         optional = {'check-medic.cjs', 'studio-version.json'}
-        need(len(names) == len(set(names)) and required <= set(names) <= required | optional, 'unexpected or missing archive entries')
+        head_required = {f'medic-{view}.{ext}' for view in HEAD_VIEWS for ext in ('json','png')}
+        need(len(names) == len(set(names)) and required <= set(names) <= required | optional | head_required, 'unexpected or missing archive entries')
         need(all(not i.is_dir() and i.file_size <= 16 * 1024 * 1024 for i in z.infolist()), 'invalid archive entry size/type')
         if 'studio-version.json' in names:
             own = parse(z.read('studio-version.json'))
@@ -195,8 +197,13 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             need(manifest.get(key) == expected, f'snapshot hash mismatch: {key}')
         if bundle is not None:
             need(file_digest(bundle) == manifest['bundle_sha256'], 'bundle SHA-256 mismatch')
+        head_contract = manifest.get('medic_head_link')
+        need(head_contract is None or (type(head_contract) is int and head_contract==1 and int(revision[1:])>=92), 'invalid medical head-link contract')
+        expected_views = dict(VIEWS, **HEAD_VIEWS) if head_contract else VIEWS
+        need((set(names) & head_required) == (head_required if head_contract else set()), 'missing or unversioned head-link evidence')
         views = {}
-        for name, size in VIEWS.items():
+        camera_sizes = {}
+        for name, size in expected_views.items():
             row = parse(z.read(f'medic-{name}.json'))
             need(row.get('name') == name and row.get('source_commit') == source_commit, f'stale receipt: {name}')
             need(row.get('errors') == [] and number(row.get('medicalLink'), 1, 100), f'browser error/missing link: {name}')
@@ -237,7 +244,14 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
                 for key in ('jaw_integrated', 'smooth_helmet'):
                     need(m.get(key) is True, f'geometry mismatch: {name}/{key}')
             f, p = m['framing'], row['pixel_proof']
-            need(f.get('focus') == 'general' and f.get('zoom') == 1, f'wrong focus: {name}')
+            head = name in HEAD_VIEWS
+            need(f.get('focus') == ('helmet' if head else 'general') and f.get('zoom') == 1, f'wrong focus: {name}')
+            if head_contract:
+                need(type(row.get('headLink')) is int and row['headLink'] >= 1, f'missing head link: {name}')
+                need(number(f.get('camera_size'), .01, 100), f'invalid native camera size: {name}')
+                camera_sizes[name] = f['camera_size']
+                if head:
+                    need(f['camera_size'] < camera_sizes[name.removesuffix('-head')]*.65, f'head link did not magnify: {name}')
             need(number(f.get('width_ratio'), 0, .83) and number(f.get('height_ratio'), 0, .79) and max(f['width_ratio'], f['height_ratio']) >= .74, f'bad framing: {name}')
             need(all(number(f.get(k), -.02, .02) for k in ('center_x_ratio', 'center_y_ratio')), f'off-center: {name}')
             image = z.read(f'medic-{name}.png')

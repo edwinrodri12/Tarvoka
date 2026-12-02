@@ -2899,6 +2899,7 @@ jobs:
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
               'medic_preview_revision': 'V92',
+              'medic_head_link': 1,
               'medic_art_source_commit': 'e08ac41aead041e895e8b5e968077e95f3dd987d',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
@@ -2939,6 +2940,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V92 en el mismo visor">Médico V92</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico&amp;vista=casco" aria-label="Acercamiento de la cabeza del médico">Casco médico</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -3084,34 +3086,44 @@ jobs:
             const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
             try {
-              for(const [name,width,height,mobile] of [['desktop',1280,720,false],['landscape-mobile',844,390,true]]){
+              const bodySizes={};
+              if(manifest.medic_head_link!==1)throw Error('Missing medical head-link contract');
+              for(const [name,width,height,mobile,head] of [['desktop',1280,720,false,false],['landscape-mobile',844,390,true,false],['desktop-head',1280,720,false,true],['landscape-mobile-head',844,390,true,true]]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
                 const errors=[];
                 page.on('pageerror',e=>errors.push(String(e)));
                 page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
                 const url=new URL(base);
                 url.searchParams.set('unidad','medico');
+                if(head)url.searchParams.set('vista','casco');
                 url.searchParams.set('rev',manifest.source_commit);
                 await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
-                await page.waitForFunction(()=>window.__tarvokaMedicEntry?.role==='infantry_medic'&&window.__tarvokaMedicEntry?.framing?.viewport_width>0,null,{timeout:180000});
+                await page.waitForFunction(f=>window.__tarvokaMedicEntry?.role==='infantry_medic'&&window.__tarvokaMedicEntry?.framing?.viewport_width>0&&window.__tarvokaMedicEntry?.framing?.focus===f,head?'helmet':'general',{timeout:180000});
                 const medic=await page.evaluate(()=>window.__tarvokaMedicEntry);
                 const medicalLink=await page.locator('a[href="?unidad=medico"]').count();
+                const headLink=await page.locator('a[href="?unidad=medico&vista=casco"]').count();
+                if(headLink<1)throw Error('Missing real head review link');
                 if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||medic.knee_caps!==2||medic.load_harness!==4||medic.case_protection!==4||medic.shoulder_plates!==4||medic.shoulder_rims!==4||medic.sleeve_clearance!==4||medic.tucked_sleeves!==2||medic.continuous_seams!==2||medic.dorsal_badge!==1||medic.pack_closure!==1||medic.waist_bevel!==2||medic.strap_identifiers!==2||medic.front_plates!==3||medic.service_stance!==true||medic.service_lowered!==false||medic.service_attention!==true||medic.service_focused!==false||medic.face_parts!==8||medic.face_triangles!==720||medic.face_optics!==4||medic.ear_rings!==2||medic.jaw_integrated!==true||medic.smooth_helmet!==true||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
                   throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({name,medic,errors,medicalLink}));
                 const framing=medic.framing||{};
                 const ratios=[framing.width_ratio,framing.height_ratio,framing.center_x_ratio,framing.center_y_ratio];
-                if(!ratios.every(Number.isFinite)||framing.focus!=='general'||framing.zoom!==1||
+                if(!ratios.every(Number.isFinite)||framing.focus!==(head?'helmet':'general')||framing.zoom!==1||
                    framing.width_ratio>0.83||framing.height_ratio>0.79||
                    Math.max(framing.width_ratio,framing.height_ratio)<0.74||
                    Math.abs(framing.center_x_ratio)>0.02||Math.abs(framing.center_y_ratio)>0.02)
-                  throw Error('Medical full-body frame clipped, tiny or off-center '+JSON.stringify({name,framing}));
+                  throw Error('Medical frame clipped, tiny or off-center '+JSON.stringify({name,framing}));
+                if(!Number.isFinite(framing.camera_size)||framing.camera_size<=0)throw Error('Invalid native camera size');
+                if(head){
+                  const body=bodySizes[name.replace(/-head$/,'')];
+                  if(!body||framing.camera_size>=body*0.65)throw Error('Head link did not magnify same model '+JSON.stringify({name,body,framing}));
+                }else bodySizes[name]=framing.camera_size;
                 const png=await page.screenshot({path:path.join(out,'medic-'+name+'.png')});
                 const image=PNG.sync.read(png);
                 if(image.width!==width||image.height!==height)throw Error('Unexpected medical screenshot dimensions');
                 const canvas=await page.locator('#canvas').boundingBox();
                 const menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
                 const pixel_proof=verifyRenderedMedic(image,canvas,framing.holder_normalized,menu);
-                fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,pixel_proof,source_commit:manifest.source_commit},null,2));
+                fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,headLink,pixel_proof,source_commit:manifest.source_commit},null,2));
                 if(errors.length)throw Error(errors.join('\n'));
                 console.log('PASS ACTUAL MEDIC WEBGL',name,medic.revision,medic.visible_meshes);
                 await page.close();
