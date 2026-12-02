@@ -123,6 +123,35 @@ func _run() -> void:
     assert(not board.focus_iso_cell(Vector2i(-2,2)))
     assert(not board.focus_iso_cell(Vector2i(12,2)))
 
+    # Classic radar navigation and outline must reflect the active camera,
+    # not the stale isometric pan/zoom. No selection, order or fog changes.
+    board.set_isometric(false)
+    board.reset_view_camera()
+    var classic_fit: PackedVector2Array = map.current_viewport_corners()
+    assert(classic_fit.size() == 5)
+    assert(classic_fit[0].distance_to(bounds.position) < 0.01)
+    assert(classic_fit[2].distance_to(bounds.end) < 0.01)
+    board.view_zoom = 2.0
+    map._focus(touch)
+    assert(board.screen_cell(board.size*0.5) == target)
+    var classic_pan: Vector2 = board.view_pan
+    var classic_zoomed: PackedVector2Array = map.current_viewport_corners()
+    assert(classic_zoomed.size() == 5)
+    assert(classic_zoomed[0].distance_to(classic_zoomed[4]) < 0.01)
+    assert(classic_zoomed[0].x > bounds.position.x)
+    assert(classic_zoomed[2].x < bounds.end.x)
+    assert(absf((classic_zoomed[2].x-classic_zoomed[0].x)-bounds.size.x/2.0) < 0.01)
+    board.iso_pan += Vector2(1000,1000)
+    assert(map.current_viewport_corners() == classic_zoomed)
+    map._focus(Vector2(-999,-999))
+    assert(board.view_pan == classic_pan)
+    assert(Minimap.classic_viewport_corners(map.size,board.state,board.size,2.0,
+        Vector2(100000,100000)).is_empty())
+    assert(Minimap.classic_viewport_corners(map.size,{},board.size,1.0,Vector2.ZERO).is_empty())
+    assert(Minimap.classic_viewport_corners(map.size,board.state,board.size,0.0,Vector2.ZERO).is_empty())
+    assert(board.state == original)
+    assert(board.selected_id.is_empty() and board.pending_order.is_empty())
+
     # Verify transient VFX never overwrite a real battle result and recognize
     # eliminations where the dead defender is removed from the units array.
     board.new_game()
@@ -191,6 +220,32 @@ func _run() -> void:
     assert(camera.state == screen_before)
     screen._toggle_isometric_view()
     assert(not mini.visible and not label.visible)
+    assert(camera.state == screen_before)
+
+    # Compact radar remains synchronized in both modes. Camera-only changes
+    # reuse the cached terrain; authoritative changes rebuild its snapshot.
+    screen._set_compact_hud(true)
+    var compact_radar = screen.immersive_battle_hud.radar
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count > 0)
+    var rebuilds: int = compact_radar.cache_rebuild_count
+    var reuses: int = compact_radar.cache_reuse_count
+    camera.change_view_zoom(1)
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count == rebuilds)
+    assert(compact_radar.cache_reuse_count > reuses)
+    assert(camera.state == screen_before)
+    camera.state["units"][0]["hp"] -= 1
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count > rebuilds)
+    camera.state = screen_before.duplicate(true)
+    screen._process(0.0)
     assert(camera.state == screen_before)
     screen.queue_free()
     map.queue_free()
