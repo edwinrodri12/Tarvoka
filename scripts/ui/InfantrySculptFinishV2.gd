@@ -513,16 +513,19 @@ static func _refine_collar_v35(model: Node3D,hero: bool)->bool:
         Vector3(0.167,0.067,0.151),Vector3(0.153,0.098,0.140),
         Vector3(0.14,0.125,0.13)],24,PackedFloat32Array(),1.0)
     if str(model.get_meta("tarvoka_infantry_role",""))=="infantry_medic":
-        # V70: a protective collar rather than an exposed textile neck.
-        # Keep longitudinal endpoints and the same nine-ring topology.
+        # V89: seat the lower textile seal inside PetoBase throughout
+        # head motion. V70's lower cap was only 8 mm below the torso top
+        # at rest, and rose above it on one side during assistance.
+        # Keep the upper seven rings, maximum width and face count.
         collar.mesh=_organic_mesh([
-            Vector3(0.168,-0.10,0.146),Vector3(0.188,-0.080,0.162),
+            Vector3(0.122,-0.16,0.110),Vector3(0.168,-0.110,0.146),
             Vector3(0.207,-0.052,0.176),Vector3(0.202,-0.027,0.172),
             Vector3(0.193,0.006,0.165),Vector3(0.194,0.040,0.166),
             Vector3(0.188,0.067,0.161),Vector3(0.170,0.098,0.148),
             Vector3(0.153,0.125,0.136)],24,PackedFloat32Array(),1.0)
         collar.material_override=_coat(Color("#354945"),0.06,0.72)
         collar.set_meta("tarvoka_v70_collar",true)
+        collar.set_meta("tarvoka_medic_collar_seated_v89",true)
     collar.set_meta("tarvoka_v35_original_bounds",before)
     model.set_meta(COLLAR_V35,str(model.get_meta("tarvoka_infantry_role","")))
     return true
