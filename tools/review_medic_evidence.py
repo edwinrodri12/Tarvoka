@@ -252,6 +252,7 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
                 camera_sizes[name] = f['camera_size']
                 if head:
                     need(f['camera_size'] < camera_sizes[name.removesuffix('-head')]*.65, f'head link did not magnify: {name}')
+                    need(number(f.get('front_alignment'), .995, 1.00001), f'head link is not face-on: {name}')
             need(number(f.get('width_ratio'), 0, .83) and number(f.get('height_ratio'), 0, .79) and max(f['width_ratio'], f['height_ratio']) >= .74, f'bad framing: {name}')
             need(all(number(f.get(k), -.02, .02) for k in ('center_x_ratio', 'center_y_ratio')), f'off-center: {name}')
             image = z.read(f'medic-{name}.png')

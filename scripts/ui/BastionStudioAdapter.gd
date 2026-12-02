@@ -2824,7 +2824,13 @@ func _medic_framing_evidence() -> Dictionary:
             var first: Vector2=(canvas_transform*Vector2.ZERO-root_rect.position)/root_rect.size
             var last: Vector2=(canvas_transform*model_holder.size-root_rect.position)/root_rect.size
             holder=[first.x,first.y,last.x,last.y]
+    var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    var front_alignment: float=0.0
+    if head!=null:
+        # The real helmet faces local -Z; the camera's +Z points toward the viewer.
+        front_alignment=(-head.global_transform.basis.z.normalized()).dot(camera.global_transform.basis.z.normalized())
     return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "front_alignment":front_alignment,
         "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
         "holder_normalized":holder,
@@ -2843,7 +2849,10 @@ func _medic_camera_fit(orbit: bool=false) -> void:
         var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
         if head!=null:
             target=head.global_position
-    camera.global_position=target+Vector3(5.3,3.0,6.3)
+    # Face-on close-up, separate from the body presentation angle.
+    # Fixed world camera retains physical yaw controls and turntable.
+    var offset:=Vector3(0,0.10,6.3) if _infantry_helmet_focus else Vector3(5.3,3.0,6.3)
+    camera.global_position=target+offset
     camera.look_at(target,Vector3.UP)
     var bounds: Rect2=_medic_projected_bounds(orbit)
     if not bounds.has_area():

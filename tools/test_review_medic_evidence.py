@@ -207,7 +207,7 @@ class MedicEvidenceTest(unittest.TestCase):
                 row['medic']['framing']['camera_size']=3.6
                 files[name]=json.dumps(row)
                 row['name']=view+'-head'
-                row['medic']['framing'].update(focus='helmet',camera_size=1.4)
+                row['medic']['framing'].update(focus='helmet',camera_size=1.4,front_alignment=.9998)
                 w,h=audit.VIEWS[view]
                 # Fixture uses the exact same independently decoded PNG.
                 # Its central upper ROI intersects the known foreground.
@@ -220,7 +220,7 @@ class MedicEvidenceTest(unittest.TestCase):
         self.assertEqual(set(pre['views']),set(audit.VIEWS)|set(audit.HEAD_VIEWS))
         post=audit.evidence(self.make(proof,public=True),'V92',SOURCE,ART,manifest=pre['manifest'])
         self.assertEqual(pre['views'],post['views'])
-        for field,value,match in (('focus','general','wrong focus'),('camera_size',3.6,'did not magnify')):
+        for field,value,match in (('focus','general','wrong focus'),('camera_size',3.6,'did not magnify'),('front_alignment',.72,'not face-on'),('front_alignment',None,'not face-on')):
             def invalid(files):
                 proof(files)
                 name='medic-desktop-head.json'

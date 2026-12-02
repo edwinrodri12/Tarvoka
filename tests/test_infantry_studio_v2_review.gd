@@ -288,7 +288,12 @@ func _run() -> void:
                 var medical_identity: Node3D=studio.get("model_root") as Node3D
                 must(bool(studio.call("_studio_apply_medical_entry_view"," CASCO ")),"medical head link uses fixed safe view")
                 var link_frame: Dictionary=studio.call("_medic_framing_evidence")
-                must(studio.get("model_root")==medical_identity and studio.get("preview")==original_preview and link_frame.get("focus","")=="helmet" and is_equal_approx(float(studio.get("_yaw")),180.0) and orbit_camera.size<body_size*0.65 and int(studio.get("studio_active_tab"))==1,"medical head link magnifies real same-model head at "+str(window_size))
+                must(studio.get("model_root")==medical_identity and studio.get("preview")==original_preview and link_frame.get("focus","")=="helmet" and is_equal_approx(float(studio.get("_yaw")),180.0) and orbit_camera.size<body_size*0.65 and int(studio.get("studio_active_tab"))==1 and float(link_frame.get("front_alignment",-1.0))>=0.995,"medical head link magnifies and faces real same-model head at "+str(window_size))
+                for inspection_yaw in [0.0,90.0,270.0]:
+                    studio.call("_infantry_review_look",inspection_yaw,"perfil")
+                    var angle_frame: Dictionary=studio.call("_medic_framing_evidence")
+                    var alignment: float=float(angle_frame.get("front_alignment",2.0))
+                    must((alignment<=-0.995 if inspection_yaw==0.0 else absf(alignment)<=0.02) and studio.get("model_root")==medical_identity,"medical true physical head angle "+str(inspection_yaw))
                 studio.call("_infantry_review_focus",false)
                 studio.call("_infantry_review_look",start_yaw,"general")
                 for helmet in [false,true]:

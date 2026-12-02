@@ -164,3 +164,8 @@ Ajuste del contrato del acercamiento: no exige márgenes inferiores/laterales de
 ## Conciliación V92 Studio con M01 V1.21 y HUD
 
 Main 0188cc1e (2 dic.) integra HUD móvil dd866050 y M01 V1.21. Candidatura de preparación b9a4edcd reconciliada sin tocar #1029: 16 archivos main respecto a 608e8d17, sólo Pages solapa; cambio exacto/reversible de dos nombres de artefactos v120→v121. Los otros 10 archivos médicos se conservan byte por byte excepto este registro. No mover main ni abrir PR hasta native V92 y comparación de aislamiento. #1029 al último control 16/26 PASS y sin fallos; #1032 native en cola. Reanudar con comprobación concurrente del nuevo main y artefactos reales.
+
+
+## Vista facial frontal real (V92)
+
+El enlace de casco ya no usa el ángulo elevado/diagonal de presentación corporal. Cámara casco en +Z con elevación .10 a distancia 6.3; modelo gira a 180° (forward local -Z), mantiene giro y controles anteriores, cámara cuerpo sin cambios. Recibo front_alignment = dot de forward real de CabezaRig con +Z de cámara normalizados; link inicial exige >=.995 y tamaño <65% cuerpo. QA nativa contrasta frontal, posterior (<=-.995), perfiles 90/270 (abs<=.02), misma instancia, desktop y móvil. Auditor offline rechaza orientación falsa/ausente. Pendiente Godot/WebGL. Diagnóstico de 44 archivos V90→V91: 42 individuales de Comando y Guardia (facciones 1–7), dos formaciones. Orden de native QA = Comando inmediatamente después del médico, Guardia al inicio de siguiente facción. Patrón compatible con efecto de orden de recursos, sin confirmación causal; #1034 pendiente. No alterar otros modelos ni relajar gate.

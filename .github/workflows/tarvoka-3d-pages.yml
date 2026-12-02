@@ -3139,6 +3139,7 @@ jobs:
                 if(head){
                   const body=bodySizes[name.replace(/-head$/,'')];
                   if(!body||framing.camera_size>=body*0.65)throw Error('Head link did not magnify same model '+JSON.stringify({name,body,framing}));
+                  if(!Number.isFinite(framing.front_alignment)||framing.front_alignment<0.995||framing.front_alignment>1.00001)throw Error('Head link is not face-on to actual geometry '+JSON.stringify({name,framing}));
                 }else bodySizes[name]=framing.camera_size;
                 const png=await page.screenshot({path:path.join(out,'medic-'+name+'.png')});
                 const image=PNG.sync.read(png);
