@@ -51,11 +51,44 @@ def outside_lineup_digest(data, rect):
     return h.hexdigest()
 
 
+# Fixed same-angle V93 native macro: inclusive observed bounds x347..492,
+# y305..453, with an eight-pixel guard band. No changes outside it are allowed.
+CLEARANCE_ROI = (339, 297, 501, 462)
+
+
+def opaque_rgb(row, bpp):
+    if bpp == 3:
+        return row
+    need(bpp == 4 and all(v == 255 for v in row[3::4]), 'transparent clearance macro')
+    rgb = bytearray(len(row)//4*3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = row[0::4], row[1::4], row[2::4]
+    return rgb
+
+
+def clearance_pair(clear, blocked):
+    """Require a substantial, localized change in same-angle opaque RGB macros."""
+    need(png_size(clear) == png_size(blocked) == (840, 700), 'wrong clearance macro dimensions')
+    x0, y0, x1, y1 = CLEARANCE_ROI
+    hashes = [hashlib.sha256(), hashlib.sha256()]
+    changed = 0
+    for y, (left, right) in enumerate(zip(png_rows(clear), png_rows(blocked), strict=True)):
+        a, b = opaque_rgb(*left), opaque_rgb(*right)
+        hashes[0].update(a)
+        hashes[1].update(b)
+        if y0 <= y < y1:
+            need(a[:x0*3] == b[:x0*3] and a[x1*3:] == b[x1*3:], 'clearance changes outside ear region')
+            changed += sum(a[i:i+3] != b[i:i+3] for i in range(x0*3, x1*3, 3))
+        else:
+            need(a == b, 'clearance changes outside ear region')
+    need(changed >= 10000, 'insufficient visible clearance change')
+    return tuple(h.hexdigest() for h in hashes), changed
+
+
 def archive(path, count, revision=None):
     with zipfile.ZipFile(path) as z:
         names = [i.filename for i in z.infolist()]
         need(len(names) == len(set(names)), 'duplicate ZIP entries')
-        frames, lineups = {}, {}
+        frames, lineups, macros = {}, {}, {}
         for info in z.infolist():
             if not info.filename.startswith(PREFIX) or not info.filename.endswith('.png'):
                 continue
@@ -64,9 +97,19 @@ def archive(path, count, revision=None):
             data = z.read(info)
             need(png_size(data) == (840, 700), f'wrong native PNG dimensions: {name}')
             frames[name] = hashlib.sha256(data).hexdigest()
+            if revision == 'V93' and name in CLEARANCE_PHASES:
+                macros[name] = data
             if revision in MASKS and name in LINEUPS:
                 lineups[name] = outside_lineup_digest(data, MASKS[revision])
         need(len(frames) == count, f'expected {count} native family PNGs, found {len(frames)}')
+        if revision == 'V93' and count == REVISIONS['V93'][1]:
+            need(set(macros) == CLEARANCE_PHASES, 'missing V93 clearance macro')
+            hashes = []
+            for side in (-1, 1):
+                pair, _ = clearance_pair(macros[f'v93_medic_clear_ear_{side}.png'],
+                                         macros[f'v93_medic_legacy_occlusion_{side}.png'])
+                hashes.extend(pair)
+            need(len(set(hashes)) == 4, 'duplicate decoded V93 clearance macros')
         info = z.getinfo(PREFIX+'family-performance.json')
         need(0 < info.file_size <= 4*1024*1024, 'invalid resource report size')
         report = parse(z.read(info))
