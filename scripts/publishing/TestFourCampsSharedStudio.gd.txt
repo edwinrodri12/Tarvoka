@@ -907,6 +907,32 @@ func _run() -> void:
             _check(not bool(studio.get("_biome_active")) and restored!=null and restored.has_meta("m07_art_revision"),"M07 restores native model from biome")
             _check(landing_panel.get("_model")==restored and landing_panel.visible,"M07 controls attach only to restored model")
             _check(destroyer_water!=null and destroyer_water.visible,"M07 restores inspection water")
+        # Exercise the V93 medic adapter as integrated by another agent.
+        # A paused tween is a lifecycle fixture, not a rendered service action.
+        studio.call("_display_role","infantry_medic")
+        await _frames(3)
+        _check(not landing_panel.visible and landing_panel.get("_model")==null,"M07 releases controls for medic")
+        _check(destroyer_water==null or not destroyer_water.visible,"M07 water stays hidden in medic")
+        _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"Medic retains shared viewport")
+        if studio.has_method("_medic_cancel_service_animation"):
+            var paused_service: Tween=studio.create_tween()
+            paused_service.tween_interval(10.0)
+            paused_service.pause()
+            studio.set("_infantry_tween",paused_service)
+            _check(paused_service.is_valid() and not paused_service.is_running(),"Medic paused service lifecycle fixture")
+            var m07_factions: OptionButton=landing_panel.get("faction_picker") as OptionButton
+            var m07_lods: OptionButton=landing_panel.get("lod_picker") as OptionButton
+            m07_factions.select(-1)
+            m07_lods.select(-1)
+            units.select(landing_index)
+            units.item_selected.emit(landing_index)
+            await _frames(3)
+            var reopened: Node3D=studio.get("model_root") as Node3D
+            _check(reopened!=null and reopened.has_meta("m07_art_revision"),"M07 reopens after medic")
+            _check(m07_factions.selected==0 and m07_lods.selected==2,"M07 restores valid neutral and inspection selectors")
+            _check(studio.get("_infantry_tween")==null and not paused_service.is_valid(),"Medic paused service retired on M07 entry")
+            _check(not bool(studio.get("_medic_camera_owned")),"Medic camera ownership released for M07")
+            _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M07 retains original viewport after medic")
         landing_panel.set_process(true)
     studio.call("_display_role","tank")
     _check(landing_panel==null or not landing_panel.visible,"M07 controls hidden for tank")
