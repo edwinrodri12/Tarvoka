@@ -16,6 +16,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
+const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -230,6 +231,10 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied)
     if urban_action.get("valid", false):
         return urban_action
+    if state.has("camp_rules"):
+        var camp_order:Dictionary=CampPlanner.step(state,knowledge,friends,enemies)
+        if camp_order.get("valid",false):
+            return camp_order
     var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
     if reinforcement.get("valid", false):
         return reinforcement

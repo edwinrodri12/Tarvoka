@@ -1449,7 +1449,7 @@ func _begin_ai_turn() -> bool:
     _ai_actions_left = (state.get("units", []) as Array).size() * 2
     if state.has("economy"):
         _ai_actions_left += state["economy"]["sites"].size()
-    _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0}
+    _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
     _ai_delay = 0.0
     _ai_last_action_observable = false
     _ai_running = true
@@ -1466,6 +1466,11 @@ static func _ai_action_observable(before: Dictionary, result: Dictionary) -> boo
     if kind == "attack":
         var defender: String = str(result.get("defender_id",""))
         return not defender.is_empty() and Visibility.is_unit_visible(before,0,defender)
+    if kind in ["deploy_camp","attack_camp"]:
+        var camp_cell:Variant=result.get("camp_pos")
+        if not camp_cell is Vector2i:
+            return false
+        return Visibility.visible_cells(before,0).has(camp_cell) or Visibility.visible_cells(after,0).has(camp_cell)
     if kind == "move" or kind == "resupply":
         var uid: String = str(result.get("unit_id",""))
         return not uid.is_empty() and (Visibility.is_unit_visible(before,0,uid) or Visibility.is_unit_visible(after,0,uid))
@@ -1514,7 +1519,11 @@ func _complete_ai_turn() -> void:
         last_enemy_turn_report += " %d refuerzos producidos." % produced
     if resupplied > 0:
         last_enemy_turn_report += " %d reabastecimientos." % resupplied
-    if movements + attacks + produced + resupplied == 0:
+    var camps_built:int=int(_ai_counts.get("deploy_camp",0))
+    var camps_attacked:int=int(_ai_counts.get("attack_camp",0))
+    if camps_built+camps_attacked>0:
+        last_enemy_turn_report+=" %d campamentos construidos, %d atacados." % [camps_built,camps_attacked]
+    if movements + attacks + produced + resupplied + camps_built + camps_attacked == 0:
         last_enemy_turn_report = "Turno enemigo: sin acciones disponibles."
     if Visibility.enabled(state):
         # Never disclose enemy production, hidden orders or even absence of orders.

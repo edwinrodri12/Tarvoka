@@ -1,0 +1,72 @@
+extends SceneTree
+const Session=preload("res://scripts/core/BattleSession.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const AI=preload("res://scripts/core/BasicAI.gd")
+const Planner=preload("res://scripts/core/CampPlanner.gd")
+const Observe=preload("res://scripts/core/AIObservation.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
+const Camps=preload("res://scripts/core/CampTactics.gd")
+
+func _rules()->Dictionary:
+    return {"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+
+func _map()->Array:
+    var terrain:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        row.resize(10)
+        row.fill("plain")
+        terrain.append(row)
+    return terrain
+
+func _own_sites(state:Dictionary)->void:
+    for site in state["economy"]["sites"]:
+        site["owner"]=0
+
+func _initialize()->void:
+    var state:Dictionary=Session.start([
+        Roles.make_unit("guard",0,Vector2i(3,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"tank")
+    ],_map(),0,true,false,true,true)
+    _own_sites(state)
+    state=Session.configure_camps(state,_rules())["state"]
+    state["camps"]=[{"kind":"reconocimiento","owner":1,"pos":Vector2i(4,2),"hp":5,"max_hp":5,"vision":2}]
+    state=Visibility.update_exploration(state)
+    var baseline:Dictionary=state.duplicate(true)
+    var act:Dictionary=AI.step(state)
+    assert(act["valid"] and act["action"]=="attack_camp" and act["destroyed"])
+    assert(act["state"]["camps"].is_empty() and state==baseline)
+    assert(act["state"]["units"][0]["acted"])
+    # No visible camp means no structure attack; hidden camp placement is
+    # indistinguishable in the AI observation.
+    var hidden:Dictionary=state.duplicate(true)
+    hidden["camps"][0]["pos"]=Vector2i(7,6)
+    hidden=Visibility.update_exploration(hidden)
+    assert(Observe.for_faction(hidden,0)["camps"].is_empty())
+    var empty:Dictionary=hidden.duplicate(true)
+    empty["camps"]=[]
+    var observed:Dictionary=Observe.for_faction(hidden,0)
+    assert(observed==Observe.for_faction(empty,0))
+    assert(not Planner.step(hidden,observed,[observed["units"][0]],[])["valid"])
+    assert(AI.step(hidden).get("action","")!="attack_camp")
+    # Engineer facing a visible longer-ranged threat can use defensive camp.
+    var defense:Dictionary=Session.start([
+        Roles.make_unit("eng",0,Vector2i(3,2),"engineer"),
+        Roles.make_unit("enemy",1,Vector2i(3,4),"artillery")
+    ],_map(),0,false,false,true,true)
+    _own_sites(defense)
+    defense=Session.configure_camps(defense,_rules())["state"]
+    var info:Dictionary=Observe.for_faction(defense,0)
+    var deployment:Dictionary=Planner.step(defense,info,[info["units"][0]],[info["units"][1]])
+    assert(deployment["valid"] and deployment["action"]=="deploy_camp")
+    assert(deployment["state"]["camps"][0]["kind"]=="defensivo")
+    assert(deployment["state"]["economy"]["credits"][0]==defense["economy"]["credits"][0]-80)
+    assert(not defense.has("camps"))
+    var no_policy:Dictionary=defense.duplicate(true)
+    no_policy.erase(Camps.RULES_FIELD)
+    assert(not Planner.step(no_policy,info,[info["units"][0]],[info["units"][1]])["valid"])
+    print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
+    quit(0)
