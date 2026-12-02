@@ -3,12 +3,14 @@ on:
   pull_request:
     paths:
       - 'scripts/ui/M07LandingShipV1.gd'
+      - 'scripts/ui/M07StudioControlsV1.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
       - '.github/workflows/m07-native-qa.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/ui/M07LandingShipV1.gd'
+      - 'scripts/ui/M07StudioControlsV1.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
       - '.github/workflows/m07-native-qa.yml'
   workflow_dispatch:
