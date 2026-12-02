@@ -10,6 +10,7 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const OUT="res://build/qa/a07-v3"
+const FLASH_OUT="res://build/qa/a07-live-flash"
 var failures: int=0
 
 func check(ok: bool,message: String) -> void:
@@ -71,6 +72,66 @@ func _capture(filename: String) -> void:
     check(shot!=null and not shot.is_empty(),"real battle viewport screenshot")
     if shot!=null and not shot.is_empty():
         check(shot.save_png(OUT+"/"+filename+".png")==OK,"archive "+filename)
+
+# Compare the actual reduced-resolution 3D viewport at an identical pose.
+# Root HUD, minimap and touch indicators are excluded from the measurement.
+func _check_live_flash(view: Control,flash: MeshInstance3D,label: String) -> void:
+    if not is_instance_valid(flash) or flash.mesh==null or not flash.is_visible_in_tree():
+        check(false,"missing visible native "+label+" flash")
+        return
+    if DisplayServer.get_name()=="headless":
+        return
+    var target:=view.get("preview") as SubViewport
+    var camera:=view.get("camera") as Camera3D
+    if target==null or camera==null:
+        check(false,"missing real 3D viewport and camera")
+        return
+    var bounds: AABB=flash.mesh.get_aabb()
+    var low:=Vector2(INF,INF)
+    var high:=Vector2(-INF,-INF)
+    for i in range(8):
+        var corner: Vector3=bounds.position+bounds.size*Vector3(float(i&1),float((i>>1)&1),float((i>>2)&1))
+        var world: Vector3=flash.to_global(corner)
+        if camera.is_position_behind(world):
+            check(false,"live flash behind real camera")
+            return
+        var pixel: Vector2=camera.unproject_position(world)
+        low=Vector2(minf(low.x,pixel.x),minf(low.y,pixel.y))
+        high=Vector2(maxf(high.x,pixel.x),maxf(high.y,pixel.y))
+    await process_frame
+    await process_frame
+    await process_frame
+    var on: Image=target.get_texture().get_image()
+    flash.hide()
+    await process_frame
+    await process_frame
+    await process_frame
+    var off: Image=target.get_texture().get_image()
+    flash.show()
+    if on==null or off==null or on.is_empty() or off.is_empty() or on.get_size()!=off.get_size():
+        check(false,"invalid same-pose flash viewport capture")
+        return
+    var x0: int=maxi(0,floori(low.x)-2)
+    var y0: int=maxi(0,floori(low.y)-2)
+    var x1: int=mini(on.get_width(),ceili(high.x)+3)
+    var y1: int=mini(on.get_height(),ceili(high.y)+3)
+    if x0>=x1 or y0>=y1:
+        check(false,"flash region outside actual viewport")
+        return
+    var changed: int=0
+    for y in range(y0,y1):
+        for x in range(x0,x1):
+            var a: Color=on.get_pixel(x,y)
+            var b: Color=off.get_pixel(x,y)
+            if maxf(absf(a.r-b.r),maxf(absf(a.g-b.g),absf(a.b-b.b)))>0.04:
+                changed+=1
+    print("A07 live %s raw viewport %dx%d flash ROI %dx%d: %d changed pixels"%[
+        label,on.get_width(),on.get_height(),x1-x0,y1-y0,changed])
+    check(changed>0,"confirmed "+label+" flash contributes actual tactical pixels")
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(FLASH_OUT))==OK,
+        "live flash proof directory")
+    check(on.save_png(FLASH_OUT+"/"+label+"-on.png")==OK,"archive visible "+label)
+    check(off.save_png(FLASH_OUT+"/"+label+"-off.png")==OK,"archive hidden "+label)
 
 # A separate native scene isolates clock edge cases without inventing
 # additional orders or changing the authoritative board fixture.
@@ -239,15 +300,17 @@ func _run() -> void:
         actions.set_process(false)
         var position_before: Vector3=model.position
         var rig:=model.get_node_or_null("FighterAirframe") as Node3D
-        var flash:=rig.get_node_or_null("FighterAttackFlash") as Node3D if rig!=null else null
+        var flash:=rig.get_node_or_null("FighterAttackFlash") as MeshInstance3D if rig!=null else null
         actions.call("advance",0.22)
         actions.set_process(false)
-        check(flash!=null and flash.visible,"actual attack flash at animation midpoint")
+        check(flash!=null and flash.visible and flash.scale.is_equal_approx(Vector3(0.30,0.30,0.44)),
+            "actual confirmed attack flash at boosted tactical scale")
+        await _check_live_flash(view,flash,"attack")
         await _capture("a07-battle-attack")
         actions.call("advance",1.0)
         check(not bool(actions.call("active")) and model.position.is_equal_approx(position_before),
             "attack ends at original cell")
-        check(flash!=null and not flash.visible,"attack flash clears")
+        check(flash!=null and not flash.visible and flash.scale.is_equal_approx(Vector3(0.15,0.15,0.22)),"attack flash clears and restores inspection scale")
     # Both participants in a real air duel survive; their visual loss is
     # taken from the engine's confirmed exchange, not a second damage roll.
     board.state=_state(true)
@@ -273,6 +336,9 @@ func _run() -> void:
         actions.set_process(false)
         check(enemy.has_meta("tarvoka_a07_live_hit"),"defender reacts during attack")
         check(not model.has_meta("tarvoka_a07_live_hit"),"counterfire waits for attacker pose")
+        var hit_flash:=enemy.find_child("FighterImpactFlash",true,false) as MeshInstance3D
+        check(hit_flash!=null and hit_flash.visible,"defender flash visible during confirmed hit window")
+        await _check_live_flash(view,hit_flash,"impact")
         await _capture("a07-battle-impact")
         actions.call("advance",0.74)
         actions.set_process(false)

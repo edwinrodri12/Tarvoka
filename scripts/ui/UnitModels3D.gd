@@ -2298,7 +2298,16 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
                 elif kind in ["aim","attack"]:
                     angle=9.0*wave*float(side)
             flap.basis=Basis(axis,deg_to_rad(angle))
-    _fighter_visible(rig,"FighterAttackFlash",false)
+    # Confirmed tactical playback uses a half-scale model in a reduced
+    # mobile viewport. Enlarge only these short flashes, never the studio
+    # model or the authoritative unit, and reset on every other pose.
+    var live_air: bool=model.get_meta("visual_layer","")=="air"
+    var attack_flash:=rig.get_node_or_null("FighterAttackFlash") as MeshInstance3D
+    if attack_flash!=null:
+        var firing: bool=fighter_damage_stage(model)<4 and kind=="attack"
+        var live_attack: bool=firing and live_air and model.get_meta("tarvoka_a07_live_action","")=="attack"
+        attack_flash.scale=Vector3(0.15,0.15,0.22)*(2.0 if live_attack else 1.0)
+        attack_flash.visible=firing and t>0.14 and t<0.28
     var debris:=rig.get_node_or_null("FighterWreckDebris") as Node3D
     if debris!=null:
         debris.position=Vector3(1.02,0.69,0.56)
@@ -2311,7 +2320,9 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
         var hit_pose: bool=fighter_damage_stage(model)<4 and kind in ["hit","hit_bullet","hit_explosive","damage","damaged"]
         var heavy_flash: bool=hit_pose and kind=="hit_explosive"
         impact.position=Vector3(0.24,0.85,0.95) if heavy_flash else Vector3(0.0,0.98,0.18)
-        impact.scale=Vector3.ONE*((0.36+0.24*wave) if heavy_flash else 0.28)
+        var live_hit: bool=hit_pose and live_air and model.get_meta("tarvoka_a07_live_hit","")==kind
+        var readability: float=(1.25 if heavy_flash else 1.6) if live_hit else 1.0
+        impact.scale=Vector3.ONE*((0.36+0.24*wave) if heavy_flash else 0.28)*readability
         impact.visible=hit_pose and t>0.04 and t<(0.55 if heavy_flash else 0.38)
         if impact.has_meta("fighter_bullet_mesh"):
             var sculpted_blast: bool=heavy_flash and impact.has_meta("fighter_blast_mesh")
@@ -2340,7 +2351,6 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
         "aim","attack":
             rig.rotation_degrees.x = -9.0*wave
             rig.position.y = 0.08*wave
-            _fighter_visible(rig,"FighterAttackFlash",kind=="attack" and t>0.14 and t<0.28)
         "hit","hit_bullet","hit_explosive","damage","damaged":
             var heavy: bool=kind=="hit_explosive"
             rig.rotation_degrees.z = (16.0 if heavy else 10.0)*wave
