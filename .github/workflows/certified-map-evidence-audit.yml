@@ -1,0 +1,85 @@
+name: TARVOKA certified league integrated evidence audit
+on:
+  pull_request:
+    paths:
+      - 'tools/audit_certified_map_league.mjs'
+      - '.github/workflows/certified-map-evidence-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Test evidence auditor contracts
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tarvoka-certified-audit
+          node tools/audit_certified_map_league.mjs --self-test | tee /tmp/tarvoka-certified-audit/self-test.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-seeded-map-certificate
+          run-id: '46600609296'
+          github-token: ${{ github.token }}
+          path: /tmp/tarvoka-certified-audit/certificate
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: certified-map-*
+          run-id: '46602214922'
+          github-token: ${{ github.token }}
+          path: /tmp/tarvoka-certified-audit/old
+      - name: Verify pinned historical league artifacts
+        run: |
+          set -euo pipefail
+          root=/tmp/tarvoka-certified-audit
+          node tools/audit_certified_map_league.mjs "$root/certificate" "$root/old/certified-map-compact" "$root/old/certified-map-medium" "$root/old/certified-map-large" | tee "$root/historical-summary.json"
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Record the exact integrated engine sources
+        run: |
+          set -euo pipefail
+          root=/tmp/tarvoka-certified-audit
+          git rev-parse HEAD > "$root/engine-commit.txt"
+          git diff --exit-code HEAD --
+          for file in scripts/core/BasicAI.gd scripts/core/Visibility.gd scripts/core/Rules.gd scripts/core/MoveActions.gd scripts/core/BattleActions.gd scripts/core/UrbanEconomy.gd scripts/core/Logistics.gd scripts/core/BattleSession.gd scripts/core/SaveCodec.gd; do
+            git ls-tree HEAD -- "$file"
+          done > "$root/engine-blobs.txt"
+          test "$(wc -l < "$root/engine-blobs.txt")" -eq 9
+      - name: Replay all 48 games on the integrated engine
+        run: |
+          set -euo pipefail
+          root=/tmp/tarvoka-certified-audit
+          for size in compact medium large; do
+            out="$root/current/certified-map-$size"
+            mkdir -p "$out"
+            git rev-parse HEAD > "$out/commit.txt"
+            TARVOKA_CERTIFIED_SIZE="$size" timeout --signal=TERM --kill-after=10s 480s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_ai_certified_map_league.gd 2>&1 | tee "$out/games.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$out/games.log"; then exit 1; fi
+            grep -F 'PASS certified map league: 16 legal normal-vs-normal games with save parity' "$out/games.log"
+            grep '^AI_CERTIFIED_MAP ' "$out/games.log" | sed 's/^AI_CERTIFIED_MAP //' > "$out/games.jsonl"
+            test "$(wc -l < "$out/games.jsonl")" -eq 16
+          done
+      - name: Require exact deterministic replay parity
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$(cat /tmp/tarvoka-certified-audit/engine-commit.txt)"
+          root=/tmp/tarvoka-certified-audit
+          node tools/audit_certified_map_league.mjs --compare-current "$(git rev-parse HEAD)" "$root/certificate" "$root/old/certified-map-compact" "$root/old/certified-map-medium" "$root/old/certified-map-large" "$root/current/certified-map-compact" "$root/current/certified-map-medium" "$root/current/certified-map-large" | tee "$root/combined-summary.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: certified-map-integrated-audit
+          path: /tmp/tarvoka-certified-audit

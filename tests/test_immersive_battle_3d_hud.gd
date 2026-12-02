@@ -16,8 +16,18 @@ func _run() -> void:
     # Deterministic live match; fog + real economy exercise the HUD.
     main.board.new_game(0,false,true,false,false,true,false,0,0,Vector2i(10,8))
     var baseline: Dictionary = main.board.state.duplicate(true)
+    # Respect a disabled minimap even on lazy creation of the 3D view.
+    main._minimap_preference = false
+    main._apply_minimap_visibility()
     main._open_battle_3d()
     var view: Control = main.battle_3d_view
+    assert(not view.immersive_hud.radar_panel.visible)
+    assert(view.immersive_hud.camera_buttons.visible)
+    main._minimap_preference = true
+    main._apply_minimap_visibility()
+    assert(view.immersive_hud.radar_panel.visible)
+    assert(main.immersive_battle_hud.radar_panel.visible)
+    assert(main.board.state == baseline)
     assert(view != null and view.visible)
     assert(view._live_board == main.board and view._immersive_mode)
     assert(view.holder.offset_top == 0 and view.holder.offset_bottom == 0)
@@ -25,6 +35,38 @@ func _run() -> void:
     var hud: Control = view.immersive_hud
     assert(hud.visible and hud.board == main.board)
     assert(hud.radar.board == main.board)
+    await process_frame
+    await process_frame
+    # The radar follows the actual 3D camera, not the unused 2D zoom/pan.
+    var old_focus: Vector3 = view._look_at
+    var old_zoom: float = view._camera_size
+    var old_yaw: float = view._yaw
+    view._camera_size = 7.0
+    view._look_at = Vector3(10.8,0.0,8.4)
+    view._yaw = 0.0
+    view._refresh_camera()
+    var first_outline: PackedVector2Array = hud.radar.current_viewport_corners()
+    assert(first_outline.size() >= 4 and first_outline[0] == first_outline[-1])
+    var original_grid: PackedVector2Array = hud.radar._projected_viewport.duplicate()
+    assert(original_grid.size() == 4)
+    var center := Vector2.ZERO
+    for point in original_grid:
+        center += point
+    center /= 4.0
+    assert(center.distance_to(Vector2(5,4)) < 0.2)
+    var previous_pan: Vector2 = main.board.view_pan
+    main.board.view_pan += Vector2(500,300)
+    assert(hud.radar.current_viewport_corners() == first_outline)
+    main.board.view_pan = previous_pan
+    view._look_at.x += 2.4
+    view._refresh_camera()
+    assert(hud.radar._projected_viewport != original_grid)
+    assert(hud.radar.current_viewport_corners() != first_outline)
+    view._look_at = old_focus
+    view._camera_size = old_zoom
+    view._yaw = old_yaw
+    view._refresh_camera()
+    assert(main.board.state == baseline)
     assert(hud.faction_crest.texture != null)
     assert(hud.menu_button.custom_minimum_size.y >= 44)
     assert(hud.end_turn_button.custom_minimum_size.y >= 44)
@@ -36,14 +78,26 @@ func _run() -> void:
     hud.reflow_for_size(Vector2(915,412))
     assert(hud.compact_phone)
     assert(not hud.camera_buttons.vertical)
-    assert(hud.camera_buttons.offset_bottom <= 199)
+    # The shared HUD now reserves the native themed button height rather
+    # than assuming a 45px row. Check the spacing invariant, not old pixels.
+    var camera_height: float = 45.0
+    for camera_button in hud.camera_buttons.get_children():
+        camera_height = maxf(camera_height,camera_button.get_combined_minimum_size().y)
+    assert(hud.camera_buttons.offset_bottom-hud.camera_buttons.offset_top >= camera_height-0.01)
+    assert(hud.camera_buttons.offset_top-hud.radar_panel.offset_bottom >= 8.0)
+    assert(412+hud.unit_panel.offset_top-hud.camera_buttons.offset_bottom >= 8.0)
     assert(hud.radar_panel.offset_bottom <= 150)
     hud.reflow_for_size(Vector2(780,360))
     assert(hud.end_turn_button.offset_bottom <= -9)
     assert(not hud.camera_buttons.vertical)
-    # Unit card begins at screen y272 on 780x360, so this 44px horizontal
-    # camera rail ending at y199 cannot steal its touches or cover the card.
-    assert(hud.camera_buttons.offset_bottom < 360+hud.unit_panel.offset_top)
+    # Camera controls must remain separated from the card at phone sizes.
+    assert(360+hud.unit_panel.offset_top-hud.camera_buttons.offset_bottom >= 8.0)
+    hud.reflow_for_size(Vector2(640,300))
+    assert(300+hud.unit_panel.offset_top-hud.camera_buttons.offset_bottom >= 8.0)
+    hud.reflow_for_size(Vector2(560,280))
+    assert(280+hud.unit_panel.offset_top-hud.camera_buttons.offset_bottom >= 8.0)
+    assert(hud.radar_panel.offset_bottom-hud.radar_panel.offset_top >= 40.0)
+    hud.reflow_for_size(Vector2(780,360))
     assert(hud.camera_buttons.get_child_count() == 3)
     for camera_button in hud.camera_buttons.get_children():
         assert(camera_button.custom_minimum_size.x >= 44)

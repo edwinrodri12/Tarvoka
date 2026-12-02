@@ -8,33 +8,34 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Observation = preload("res://scripts/core/AIObservation.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const SupplyNavigation = preload("res://scripts/core/SupplyNavigation.gd")
 const BattleActions = preload("res://scripts/core/BattleActions.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
+const Influence = preload("res://scripts/core/AIInfluence.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
 # Fog decisions use only currently visible units and previously explored terrain.
-static func step(state: Dictionary) -> Dictionary:
-    var idle := {"valid": false, "state": state.duplicate(true), "action": "none"}
+static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if not state.has("units") or not state["units"] is Array or not state.has("terrain"):
-        return idle
+        return _idle_snapshot(state)
     if int(state.get("winner", -1)) != -1 or not Opening.can_order(state):
-        return idle
+        return _idle_snapshot(state)
     var faction := int(state.get("faction", -1))
     if faction not in [0, 1]:
-        return idle
+        return _idle_snapshot(state)
     # Decide from the currently observable units; do not inspect hidden targets.
-    var knowledge: Dictionary = Visibility.observed_state(state, faction)
+    var knowledge: Dictionary = Observation.for_faction(state, faction)
     var friends: Array = []
     var enemies: Array = []
     var occupied: Array[Vector2i] = []
     for unit in knowledge["units"]:
         if not unit is Dictionary or not unit.get("pos") is Vector2i:
-            return idle
+            return _idle_snapshot(state)
         if int(unit.get("hp", 0)) <= 0:
             continue
         occupied.append(unit["pos"])
@@ -45,7 +46,7 @@ static func step(state: Dictionary) -> Dictionary:
             enemies.append(unit)
     if friends.is_empty():
         var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies)
-        return only_recruits if only_recruits.get("valid",false) else idle
+        return only_recruits if only_recruits.get("valid",false) else _idle_snapshot(state)
     # Compare equivalent unit roles and side-normalized positions, not the
     # artificial A..F vs U..Z names assigned to mirrored starting rosters.
     friends.sort_custom(func(a, b): return _unit_before(a, b))
@@ -63,7 +64,9 @@ static func step(state: Dictionary) -> Dictionary:
             # the visible enemy MAY still have ammo/reaction. Never inspect
             # its private stock or readiness to make a planning decision.
             var preview: Dictionary = BattleActions.public_preview_exchange(unit, enemy, knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
-            if not preview.get("valid", false):
+            # A legal zero-damage strike is not a useful tactical order.
+            # Keep the action and ammunition for movement, supply or a real hit.
+            if not preview.get("valid", false) or int(preview["damage"]) <= 0:
                 continue
             var damage := int(preview["damage"])
             var score := damage * 12 - int(preview["counter_damage"]) * 9
@@ -94,8 +97,11 @@ static func step(state: Dictionary) -> Dictionary:
         for enemy in enemies:
             if not Turns.in_attack_range(ally, enemy):
                 continue
-            var impact: Dictionary = Roles.resolve(ally, enemy)
-            if not impact.get("valid", false):
+            # Match the actual strike, including cover and terrain. A one-use
+            # platform cannot afford to rank targets using bare base stats.
+            var impact: Dictionary = BattleActions.public_preview_exchange(ally,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
+            # A one-use platform must never consume itself for zero damage.
+            if not impact.get("valid", false) or int(impact["damage"]) <= 0:
                 continue
             var score: int = int(impact["damage"]) * 10 + int(enemy.get("attack", 0))
             if score > expendable_score:
@@ -168,12 +174,42 @@ static func step(state: Dictionary) -> Dictionary:
             back["supply_site"] = return_plan["site"]
             return back
 
+    # A living ground occupant secures a relay only at phase end.
+    # Retain a pending capture before discretionary objective movement.
+    # Combat, retreat and essential supply orders above still take priority.
+    # This marker is local to the observed copy, not a real movement order.
+    if knowledge.get("control") is Dictionary:
+        for ally in friends:
+            if Domains.domain(ally) != Domains.GROUND or not Turns.can_move(ally,faction):
+                continue
+            for node in knowledge["control"]["nodes"]:
+                if node["pos"] == ally["pos"] and int(node.get("owner",-1)) != faction:
+                    ally["moved"] = true
+                    break
+
     # Safeguard one already-owned, empty relay when an *observed* enemy can
     # legally take that tile on its next turn. This comes after lethal attacks
     # and danger-aware retreat, before chasing further objectives.
     var defense: Dictionary = _defend_relay(state, knowledge, friends, enemies, occupied)
     if defense.get("valid", false):
         return defense
+
+    # Signal victory can be more urgent than another purchase or city.
+    # Only public scores trigger the policy; observed ownership and legal
+    # visible endpoints determine the actual move.
+    if bool(options.get("relay_urgency",false)) and _relay_urgent(knowledge):
+        var urgent: Dictionary = _urgent_relay_capture(state,knowledge,friends)
+        if urgent.get("valid",false):
+            return urgent
+        # Commit a living ground occupant until end_turn awards its relay.
+        # Higher-priority survival/combat/supply orders already ran.
+        for ally in friends:
+            if Domains.domain(ally) != Domains.GROUND:
+                continue
+            for node in knowledge["control"]["nodes"]:
+                if node["pos"] == ally["pos"]:
+                    ally["moved"] = true
+                    break
 
     # Preserve a guard/scout that is ALREADY occupying an unclaimed site:
     # it will capture at phase end. This is a planner-only 'moved' marker
@@ -204,46 +240,82 @@ static func step(state: Dictionary) -> Dictionary:
     if objective_action.get("valid", false):
         return objective_action
     if enemies.is_empty():
-        return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else idle
+        return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else _idle_snapshot(state)
 
+    var approach: Dictionary = _tactical_approach(state,knowledge,friends,enemies)
+    return approach if approach.get("valid",false) else _idle_snapshot(state)
+
+# Successful orders already return a fresh authoritative state. Only
+# the no-order response needs its own detached snapshot of the input.
+static func _idle_snapshot(state: Dictionary) -> Dictionary:
+    return {"valid": false, "state": state.duplicate(true), "action": "none"}
+
+static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array) -> Dictionary:
+    var idle := {"valid":false}
+    var faction: int = int(state["faction"])
     # Pick the destination that meaningfully reduces route cost toward a
     # firing cell within this specific unit's attack range. Reverse Dijkstra
     # accounts for water and terrain
     # costs, unlike Manhattan pursuit that runs into impassable walls.
+    # A remembered tile is usable for routing, but Session.move requires
+    # its endpoint to be in current sight. Do not score impossible orders.
+    var fog: bool = Visibility.enabled(state)
+    var visible: Dictionary = Visibility.visible_cells(state,faction) if fog else {}
     var best_score := -99999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
+    var approach_cache: Dictionary = {}
+    var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if bool(unit.get("moved", false)):
             continue
+        # Keep established support/recon movement: an unarmed observer is
+        # allowed to approach the front to reveal it. Armed units, however,
+        # should never chase an incompatible combat domain.
+        var targets: Array = []
+        if Domains.targets(unit).is_empty():
+            targets = enemies
+        else:
+            for enemy in enemies:
+                if Domains.can_attack(unit,enemy):
+                    targets.append(enemy)
+        if targets.is_empty():
+            continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
-        var route: Dictionary = _approach_costs(knowledge["terrain"], enemies, blocked, unit, Weather.from_state(knowledge))
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not fog or visible.has(cell)):
+                candidates.append(cell)
+        if candidates.is_empty():
+            continue
+        var route: Dictionary = _cached_approach_field(approach_cache,knowledge["terrain"],targets,blocked,unit,weather)
         var from_route := int(route.get(unit["pos"], 999999))
-        var from_direct := _closest_enemy_distance(unit["pos"], enemies)
-        for y in range(Rules.map_size(knowledge["terrain"]).y):
-            for x in range(Rules.map_size(knowledge["terrain"]).x):
-                var cell := Vector2i(x, y)
-                if cell == unit["pos"] or not reachable.has(cell):
+        var from_direct := _closest_enemy_distance(unit["pos"], targets)
+        # Preserve exact row-major scoring and ties, without scanning every
+        # map tile for a unit that can reach only a small local area.
+        candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
+            return left.y < right.y or (left.y == right.y and left.x < right.x))
+        for cell in candidates:
+            var travel := int(reachable[cell])
+            var score := -99999999
+            if from_route < 999999 and route.has(cell):
+                var remaining := int(route[cell])
+                if remaining >= from_route:
                     continue
-                var travel := int(reachable[cell])
-                var score := -99999999
-                if from_route < 999999 and route.has(cell):
-                    var remaining := int(route[cell])
-                    if remaining >= from_route:
-                        continue
-                    score = 100000 - remaining * 100 - travel
-                elif from_route >= 999999:
-                    # Fallback for disconnected battles. Approach the blockade,
-                    # then hold instead of oscillating endlessly behind the wall.
-                    var direct := _closest_enemy_distance(cell, enemies)
-                    if direct >= from_direct:
-                        continue
-                    score = 0 - direct * 100 - travel
-                if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
-                    best_score = score
-                    best_id = str(unit["id"])
-                    best_cell = cell
+                score = 100000 - remaining * 100 - travel
+            elif from_route >= 999999:
+                # Fallback for disconnected battles. Approach the blockade,
+                # then hold instead of oscillating endlessly behind the wall.
+                var direct := _closest_enemy_distance(cell, targets)
+                if direct >= from_direct:
+                    continue
+                score = 0 - direct * 100 - travel
+            if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
+                best_score = score
+                best_id = str(unit["id"])
+                best_cell = cell
     if not best_id.is_empty():
         var moved: Dictionary = Session.move(state, best_id, best_cell)
         if moved.get("valid", false):
@@ -352,11 +424,16 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
             priorities.append(role)
     for role in ["line","scout","piercer","bulwark","artillery"]:
         priorities.append(role)
+    # Identical rejected purchases cannot become legal until state changes.
+    var unique_priorities: Array[String] = []
+    for role in priorities:
+        if not unique_priorities.has(role):
+            unique_priorities.append(role)
     for site in knowledge["economy"]["sites"]:
         if site["kind"] != "factory" or int(site.get("owner",-1)) != faction:
             continue
         var factory: Vector2i = site["pos"]
-        for role in priorities:
+        for role in unique_priorities:
             # Legality and actual funds are independently rechecked in the
             # authoritative state. No enemy treasury or hidden site owner read.
             if Economy.can_purchase(state, factory, role):
@@ -410,7 +487,8 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
             if int(counts.get(role,0)) < 1:
                 candidates.append(role)
         for role in priorities[kind]:
-            candidates.append(role)
+            if not candidates.has(role):
+                candidates.append(role)
         for role in candidates:
             if not SupplyStrategy.can_spend_on_recruitment(state, faction, role, Economy.cost(role), strategy):
                 continue
@@ -436,6 +514,8 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     var best_id := ""
     var best_cell := Vector2i(-1,-1)
     var best_kind := ""
+    var route_cache: Dictionary = {}
+    var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if not Economy.can_capture(unit) or not Turns.can_move(unit,faction):
             continue
@@ -450,6 +530,14 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
         if already_holding:
             continue
         var reachable: Dictionary = _reachable_for(knowledge, unit)
+        # Filter once, retaining reachable insertion order for objective ties.
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not fog or visible.has(cell)):
+                candidates.append(cell)
+        if candidates.is_empty():
+            continue
         for site in knowledge["economy"]["sites"]:
             if int(site.get("owner",-1)) == faction:
                 continue
@@ -460,14 +548,11 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 continue
             if target in blockers:
                 continue
-            var route: Dictionary = _route_to_relay(knowledge["terrain"],target,blockers,Weather.from_state(knowledge),Weather.traction(unit),Logistics.road_fast(unit))
+            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blockers,weather,Weather.traction(unit),Logistics.road_fast(unit))
             var current_cost: int = int(route.get(unit["pos"],999999))
             if current_cost == 0 or current_cost >= 999999:
                 continue
-            for cell in reachable:
-                var destination: Vector2i = cell
-                if destination == unit["pos"] or (fog and not visible.has(destination)):
-                    continue
+            for destination in candidates:
                 if not route.has(destination) or int(route[destination]) >= current_cost:
                     continue
                 var score: int = 100000 - int(route[destination])*100 - int(reachable[destination])*3
@@ -496,7 +581,9 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
 # opponent's position, attributes or map terrain.
 static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i]) -> Dictionary:
     var none := {"valid": false}
-    if enemies.is_empty():
+    # A move plus the promised finishing attack needs two orders. Do not
+    # spend the last limited opening order on an impossible same-phase kill.
+    if Opening.remaining(state) == 1 or enemies.is_empty():
         return none
     var faction: int = int(state["faction"])
     var fog: bool = Visibility.enabled(state)
@@ -505,42 +592,54 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
     var best_cell := Vector2i(-1,-1)
     var best_order: Dictionary = {}
     for ally in friends:
-        if not Turns.can_move(ally, faction):
+        if not Turns.can_move(ally, faction) or not Logistics.can_fire(ally):
             continue
-        var blockers: Array[Vector2i] = _blocked_for(knowledge, ally)
-        var reachable: Dictionary = _reachable_for(knowledge, ally)
+        # Domain compatibility does not depend on the candidate position.
+        # Avoid routing units that cannot strike any observed opponent.
+        var compatible: Array = []
         for enemy in enemies:
-            if not Logistics.can_fire(ally):
-                continue
-            for y in range(Rules.map_size(knowledge["terrain"]).y):
-                for x in range(Rules.map_size(knowledge["terrain"]).x):
-                    var cell := Vector2i(x, y)
-                    if cell == ally["pos"] or not reachable.has(cell) or (fog and not visible.has(cell)):
-                        continue
-                    var attacker: Dictionary = ally.duplicate(true)
-                    attacker["pos"] = cell
-                    if not Turns.in_attack_range(attacker, enemy):
-                        continue
-                    var simulated: Dictionary = BattleActions.public_preview_exchange(attacker,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
-                    if not simulated.get("valid",false) or not simulated.get("defeated",false):
-                        continue
-                    var score: int = 100000 + int(enemy.get("attack", 0)) * 10 - int(reachable[cell])
-                    if score < best_score or (score == best_score and not _prefer_cell(cell,best_cell,faction)):
-                        continue
-                    # State transition is authoritative; no simulated
-                    # attack is applied, and no speculative discovery is
-                    # returned to the caller or used on other candidates.
-                    var proposed: Dictionary = Session.move(state, str(ally["id"]), cell)
-                    if not proposed.get("valid", false):
-                        continue
-                    if fog and not Visibility.is_unit_visible(proposed["state"], faction, str(enemy["id"])):
-                        continue
-                    best_score = score
-                    best_cell = cell
-                    best_order = proposed
-                    best_order["unit_id"] = str(ally["id"])
-                    best_order["target_id"] = str(enemy["id"])
-                    best_order["destination"] = cell
+            if Domains.can_attack(ally,enemy):
+                compatible.append(enemy)
+        if compatible.is_empty():
+            continue
+        var reachable: Dictionary = _reachable_for(knowledge, ally)
+        # Search only legal endpoints. Preserve the exact row-major order
+        # of the former full-grid scan (including equal-score tie behavior).
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != ally["pos"] and (not fog or visible.has(cell)):
+                candidates.append(cell)
+        candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
+            return left.y < right.y or (left.y == right.y and left.x < right.x))
+        # Reuse a private projection; preview and range checks are pure.
+        # Only its position changes, never the observed or real unit.
+        var attacker: Dictionary = ally.duplicate(true)
+        for enemy in compatible:
+            for cell in candidates:
+                attacker["pos"] = cell
+                if not Turns.in_attack_range(attacker, enemy):
+                    continue
+                var simulated: Dictionary = BattleActions.public_preview_exchange(attacker,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
+                if not simulated.get("valid",false) or not simulated.get("defeated",false):
+                    continue
+                var score: int = 100000 + int(enemy.get("attack", 0)) * 10 - int(reachable[cell])
+                if score < best_score or (score == best_score and not _prefer_cell(cell,best_cell,faction)):
+                    continue
+                # State transition is authoritative; no simulated
+                # attack is applied, and no speculative discovery is
+                # returned to the caller or used on other candidates.
+                var proposed: Dictionary = Session.move(state, str(ally["id"]), cell)
+                if not proposed.get("valid", false):
+                    continue
+                if fog and not Visibility.is_unit_visible(proposed["state"], faction, str(enemy["id"])):
+                    continue
+                best_score = score
+                best_cell = cell
+                best_order = proposed
+                best_order["unit_id"] = str(ally["id"])
+                best_order["target_id"] = str(enemy["id"])
+                best_order["destination"] = cell
     if best_order.is_empty():
         return none
     best_order["action"] = "move"
@@ -568,7 +667,11 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
         for enemy in enemies:
             if not Turns.in_attack_range(enemy, ally):
                 continue
-            var incoming: Dictionary = BattleActions.public_preview_exchange(enemy,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
+            # A hostile attacker is assumed armed; its actual stock is private.
+            var threat: Dictionary = enemy.duplicate(true)
+            if threat.has("ammo"):
+                threat["ammo"] = 1
+            var incoming: Dictionary = BattleActions.public_preview_exchange(threat,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
             if incoming.get("valid", false) and incoming.get("defeated", false):
                 threatened = true
                 break
@@ -593,7 +696,14 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
             hypothetical["pos"] = cell
             var in_enemy_range := false
             for enemy in enemies:
-                if Turns.in_attack_range(enemy, hypothetical):
+                if not Turns.in_attack_range(enemy, hypothetical):
+                    continue
+                # Range alone is not a threat. Check actual public damage
+                # (including terrain/flanks) without private enemy stock.
+                var threat: Dictionary = enemy.duplicate(true)
+                threat.erase("ammo")
+                var forecast: Dictionary = BattleActions.public_preview_exchange(threat,hypothetical,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
+                if forecast.get("valid",false) and int(forecast["damage"]) > 0:
                     in_enemy_range = true
                     break
             if in_enemy_range:
@@ -638,49 +748,58 @@ static func _reconnoiter(state: Dictionary, knowledge: Dictionary, friends: Arra
     # A remembered sighting is a search lead, NOT a live target or location
     # feed. Never consult the current hidden enemy position or HP.
     var sightings: Dictionary = Visibility.last_known_contacts(state, faction)
+    var dims: Vector2i = Rules.map_size(knowledge["terrain"])
+    # Coverage only depends on the current snapshot, endpoint and radius.
+    # Share it between overlapping friendly scouts within this one call.
+    var coverage: Dictionary = {}
     for unit in friends:
         if bool(unit.get("moved", false)):
             continue
-        var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
         var radius: int = clampi(int(unit.get("vision", Visibility.DEFAULT_VISION)), 1, Visibility.MAX_VISION)
-        for y in range(Rules.map_size(knowledge["terrain"]).y):
-            for x in range(Rules.map_size(knowledge["terrain"]).x):
-                var cell := Vector2i(x, y)
-                if cell == unit["pos"] or not reachable.has(cell) or not visible.has(cell):
-                    continue
-                var discovery := 0
-                var sweep := 0
-                for dy in range(maxi(0, cell.y - radius), mini(Rules.map_size(knowledge["terrain"]).y - 1, cell.y + radius) + 1):
-                    for dx in range(maxi(0, cell.x - radius), mini(Rules.map_size(knowledge["terrain"]).x - 1, cell.x + radius) + 1):
-                        var unveiled := Vector2i(dx, dy)
-                        if absi(unveiled.x - cell.x) + absi(unveiled.y - cell.y) <= radius:
-                            if not explored.has(unveiled):
-                                discovery += 1
-                            elif not visible.has(unveiled):
-                                # No enemies, discovery or remembered lead?
-                                # Sweep previously explored but currently unseen
-                                # ground, rather than idle after scouts die.
-                                sweep += 1
-                var investigation := 0
-                for enemy_id in sightings:
-                    var last_seen: Vector2i = sightings[enemy_id]
-                    var improvement: int = _distance(unit["pos"], last_seen) - _distance(cell, last_seen)
-                    investigation = maxi(investigation, improvement)
-                var score: int = discovery * 100 + investigation * 130 - int(reachable[cell])
-                var reason := "investigate" if investigation * 130 >= discovery * 100 and investigation > 0 else "scout"
-                if discovery > 0 or investigation > 0:
-                    score += 100000 # True exploration/leads outrank patrol.
-                elif sweep > 0:
-                    score = sweep * 10 - int(reachable[cell])
-                    reason = "sweep"
-                else:
-                    continue
-                if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
-                    best_score = score
-                    best_id = str(unit["id"])
-                    best_cell = cell
-                    best_reason = reason
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and visible.has(cell):
+                candidates.append(cell)
+        candidates.sort_custom(func(left: Vector2i, right: Vector2i) -> bool:
+            return left.y < right.y or (left.y == right.y and left.x < right.x))
+        for cell in candidates:
+            var key := Vector3i(cell.x,cell.y,radius)
+            if not coverage.has(key):
+                var discovered := 0
+                var swept := 0
+                for dy in range(maxi(0,cell.y-radius),mini(dims.y-1,cell.y+radius)+1):
+                    var span: int = radius-absi(dy-cell.y)
+                    for dx in range(maxi(0,cell.x-span),mini(dims.x-1,cell.x+span)+1):
+                        var unveiled := Vector2i(dx,dy)
+                        if not explored.has(unveiled):
+                            discovered += 1
+                        elif not visible.has(unveiled):
+                            swept += 1
+                coverage[key] = Vector2i(discovered,swept)
+            var counts: Vector2i = coverage[key]
+            var discovery: int = counts.x
+            var sweep: int = counts.y
+            var investigation := 0
+            for enemy_id in sightings:
+                var last_seen: Vector2i = sightings[enemy_id]
+                var improvement: int = _distance(unit["pos"], last_seen) - _distance(cell, last_seen)
+                investigation = maxi(investigation, improvement)
+            var score: int = discovery * 100 + investigation * 130 - int(reachable[cell])
+            var reason := "investigate" if investigation * 130 >= discovery * 100 and investigation > 0 else "scout"
+            if discovery > 0 or investigation > 0:
+                score += 100000 # True exploration/leads outrank patrol.
+            elif sweep > 0:
+                score = sweep * 10 - int(reachable[cell])
+                reason = "sweep"
+            else:
+                continue
+            if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
+                best_score = score
+                best_id = str(unit["id"])
+                best_cell = cell
+                best_reason = reason
     if best_id.is_empty():
         return idle
     var moved: Dictionary = Session.move(state, best_id, best_cell)
@@ -707,6 +826,10 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
     var best_score := -999999
+    # Reachability is identical for every relay in this immutable decision.
+    # Cache by unique unit ID only for this call; never across state changes.
+    var enemy_reach: Dictionary = {}
+    var friendly_reach: Dictionary = {}
     for relay in knowledge["control"]["nodes"]:
         if int(relay.get("owner", -1)) != faction:
             continue
@@ -717,8 +840,14 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
         for enemy in enemies:
             if Domains.domain(enemy) != Domains.GROUND:
                 continue
-            var blockers: Array[Vector2i] = _blocked_for(knowledge, enemy)
-            var approach: Dictionary = _reachable_for(knowledge, enemy)
+            # Assume a visible hostile platform can use its public movement
+            # allowance, not its private remaining fuel. No new action is made.
+            var enemy_id: String = str(enemy["id"])
+            if not enemy_reach.has(enemy_id):
+                var threat: Dictionary = enemy.duplicate(true)
+                threat.erase("fuel")
+                enemy_reach[enemy_id] = _reachable_for(knowledge,threat)
+            var approach: Dictionary = enemy_reach[enemy_id]
             if approach.has(cell):
                 threatened = true
                 break
@@ -735,8 +864,10 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
                     break
             if guard_needed_elsewhere:
                 continue
-            var own_blockers: Array[Vector2i] = _blocked_for(knowledge, ally)
-            var reachable: Dictionary = _reachable_for(knowledge, ally)
+            var ally_id: String = str(ally["id"])
+            if not friendly_reach.has(ally_id):
+                friendly_reach[ally_id] = _reachable_for(knowledge,ally)
+            var reachable: Dictionary = friendly_reach[ally_id]
             if not reachable.has(cell) or cell == ally["pos"]:
                 continue
             var score: int = 10000 - int(reachable[cell]) * 100 + int(ally.get("hp", 0))
@@ -758,6 +889,70 @@ static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Arr
 # Objective AI: non-omniscient weighted path to the exact relay tile.
 # The world map outside explored vision is masked in `knowledge`, and
 # enemy-held nodes outside line-of-sight carry owner=-2 (unknown).
+# Public score pressure; no forecast of hidden enemy ownership.
+static func _relay_urgent(knowledge: Dictionary) -> bool:
+    if not knowledge.get("control") is Dictionary:
+        return false
+    var control: Dictionary = knowledge["control"]
+    var scores: Array = control.get("scores",[])
+    var nodes: Array = control.get("nodes",[])
+    var target: int = int(control.get("target",0))
+    if scores.size() != 2 or nodes.is_empty() or target <= 0:
+        return false
+    return target-maxi(int(scores[0]),int(scores[1])) <= nodes.size()
+
+# One immediately reachable relay, never a predicted victory from hidden
+# data. In fair-round mode the opponent may still respond before scoring.
+static func _urgent_relay_capture(state: Dictionary, knowledge: Dictionary, friends: Array) -> Dictionary:
+    var idle := {"valid":false}
+    if not _relay_urgent(knowledge):
+        return idle
+    var side: int = int(knowledge.get("faction",-1))
+    if side not in [0,1]:
+        return idle
+    var fog: bool = Visibility.enabled(state)
+    var visible: Dictionary = Visibility.visible_cells(state,side) if fog else {}
+    var control: Dictionary = knowledge["control"]
+    var best: Dictionary = {}
+    var best_score := -999999
+    for ally in friends:
+        if not Turns.can_move(ally,side) or Domains.domain(ally) != Domains.GROUND:
+            continue
+        var holding := false
+        for node in control["nodes"]:
+            if node["pos"] == ally["pos"]:
+                holding = true
+                break
+        if holding:
+            continue
+        var reachable: Dictionary = _reachable_for(knowledge,ally)
+        for node in control["nodes"]:
+            var cell: Vector2i = node["pos"]
+            var owner: int = int(node["owner"])
+            if owner not in [-1,1-side] or (fog and not visible.has(cell)):
+                continue
+            if _ground_occupied(knowledge,cell) or not reachable.has(cell):
+                continue
+            var risk: Dictionary = Influence.assess(knowledge,ally,cell)
+            # A visible enemy-owned relay both gains our score and denies
+            # theirs. Otherwise prefer sturdy capturers and low exposure.
+            var score: int = 10000 + (2500 if owner == 1-side else 0)
+            score -= int(risk["penalty"])
+            score += int(ally.get("hp",0))*60-int(reachable[cell])*20
+            if score > best_score or (score == best_score and _prefer_cell(cell,best.get("destination",Vector2i(-1,-1)),side)):
+                best_score = score
+                best = {"unit_id":str(ally["id"]),"destination":cell}
+    if best.is_empty():
+        return idle
+    var order: Dictionary = Session.move(state,best["unit_id"],best["destination"])
+    if not order.get("valid",false):
+        return idle
+    order["action"] = "move"
+    order["reason"] = "urgent_relay"
+    order["unit_id"] = best["unit_id"]
+    order["destination"] = best["destination"]
+    return order
+
 static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i]) -> Dictionary:
     var idle := {"valid": false}
     if not knowledge.get("control") is Dictionary:
@@ -767,25 +962,32 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
     var best_score := -999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
+    var route_cache: Dictionary = {}
+    var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if bool(unit.get("moved", false)) or Domains.domain(unit) != Domains.GROUND:
             continue
         var blocked: Array[Vector2i] = _blocked_for(knowledge, unit)
         var reachable: Dictionary = _reachable_for(knowledge, unit)
+        # Filter once, retaining reachable insertion order for objective ties.
+        var candidates: Array[Vector2i] = []
+        for destination in reachable:
+            var cell: Vector2i = destination
+            if cell != unit["pos"] and (not Visibility.enabled(state) or visible.has(cell)):
+                candidates.append(cell)
+        if candidates.is_empty():
+            continue
         for relay in knowledge["control"]["nodes"]:
             if int(relay["owner"]) == faction:
                 continue
             var target: Vector2i = relay["pos"]
             if target in blocked:
                 continue # No teleporting onto an occupied relay.
-            var route: Dictionary = _route_to_relay(knowledge["terrain"], target, blocked,Weather.from_state(knowledge),Weather.traction(unit),Logistics.road_fast(unit))
+            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blocked,weather,Weather.traction(unit),Logistics.road_fast(unit))
             var current_cost: int = int(route.get(unit["pos"], 999999))
             if current_cost >= 999999 or current_cost == 0:
                 continue
-            for destination in reachable:
-                var cell: Vector2i = destination
-                if cell == unit["pos"] or (Visibility.enabled(state) and not visible.has(cell)):
-                    continue
+            for cell in candidates:
                 if not route.has(cell) or int(route[cell]) >= current_cost:
                     continue
                 var score: int = 100000 - int(route[cell]) * 110 - int(reachable[cell]) * 3
@@ -808,24 +1010,41 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
 
 # Reverse Dijkstra: forward movement pays the cost of the entered tile.
 # Bounded by board dimensions; no heuristic path through impassable unknowns.
+# Identical target/blocker/weather/chassis inputs produce the same reverse
+# distance field. Cache only within one immutable selector call; reachability
+# remains unit-specific (fuel, movement budget, allied transit). Bound retained
+# fields to avoid unbounded memory on large modern economy maps.
+static func _cached_objective_route(cache: Dictionary, terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String, traction: String, motorized: bool) -> Dictionary:
+    var key: String = str([target,blocked,weather,traction,motorized])
+    if cache.has(key):
+        return cache[key]
+    var route: Dictionary = _route_to_relay(terrain,target,blocked,weather,traction,motorized)
+    if cache.size() < 16:
+        cache[key] = route
+    return route
+
 static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String = "clear", traction: String = "foot", motorized: bool = false) -> Dictionary:
     var distances: Dictionary = {}
     if not Rules.valid_terrain(terrain) or not Rules.inside(target,terrain) or target in blocked:
         return distances
-    if Rules.entry_cost_half(str(terrain[target.y][target.x]),"ground",motorized,weather,traction) < 0:
+    var costs: Dictionary = _terrain_cost_lookup("ground",motorized,weather,traction)
+    if int(costs[terrain[target.y][target.x]]) < 0:
         return distances
+    var dims: Vector2i = Rules.map_size(terrain)
+    var bounds := Rect2i(Vector2i.ZERO,dims)
+    var blocked_set: Dictionary = _blocked_lookup(blocked)
     distances[target] = 0
     var queue: Array[Vector2i] = [target]
     var cursor := 0
     while cursor < queue.size():
         var current: Vector2i = queue[cursor]
         cursor += 1
-        var enter_cost: int = Rules.entry_cost_half(str(terrain[current.y][current.x]),"ground",motorized,weather,traction)
+        var enter_cost: int = int(costs[terrain[current.y][current.x]])
         for direction in Rules.DIRECTIONS:
             var previous: Vector2i = current + direction
-            if not Rules.inside(previous,terrain) or previous in blocked:
+            if not bounds.has_point(previous) or blocked_set.has(previous):
                 continue
-            if Rules.entry_cost_half(str(terrain[previous.y][previous.x]),"ground",motorized,weather,traction) < 0:
+            if int(costs[terrain[previous.y][previous.x]]) < 0:
                 continue
             var proposed: int = int(distances[current]) + enter_cost
             if not distances.has(previous) or proposed < int(distances[previous]):
@@ -836,6 +1055,24 @@ static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vec
     for cell in distances:
         distances[cell] = ceili(float(distances[cell]) / 2.0)
     return distances
+
+# The reverse field depends on firing geometry and public terrain, not
+# the unit's origin, fuel, HP or individual movement allowance.
+# Preserve target order and layer-specific blockers. This cache is local
+# to one tactical selector invocation, bounded to eight fields.
+static func _cached_approach_field(cache: Dictionary, terrain: Array, enemies: Array, blocked: Array[Vector2i], attacker: Dictionary, weather: String) -> Dictionary:
+    var goals: Array[Vector2i] = []
+    for enemy in enemies:
+        if Domains.can_attack(attacker,enemy):
+            goals.append(enemy["pos"])
+    var key: String = str([goals,blocked,Domains.domain(attacker),Logistics.road_fast(attacker),
+        Weather.traction(attacker),int(attacker.get("attack_min_range",1)),int(attacker.get("attack_range",1)),weather])
+    if cache.has(key):
+        return cache[key]
+    var field: Dictionary = _approach_costs(terrain,enemies,blocked,attacker,weather)
+    if cache.size() < 8:
+        cache[key] = field
+    return field
 
 static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vector2i], attacker: Dictionary, weather: String = "clear") -> Dictionary:
     var distances: Dictionary = {}
@@ -848,6 +1085,10 @@ static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vecto
     var traction: String = Weather.traction(attacker)
     if domain.is_empty():
         return distances
+    var dims: Vector2i = Rules.map_size(terrain)
+    var bounds := Rect2i(Vector2i.ZERO,dims)
+    var blocked_set: Dictionary = _blocked_lookup(blocked)
+    var costs: Dictionary = _terrain_cost_lookup(domain,road_fast,weather,traction)
     for enemy in enemies:
         if not Domains.can_attack(attacker, enemy):
             continue
@@ -860,17 +1101,22 @@ static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vecto
         else:
             # Build actual ranged firing cells instead of trying to approach
             # an enemy until adjacent (illegal for min-range 2 artillery).
-            var shooter: Dictionary = attacker.duplicate(true)
-            for y in range(Rules.map_size(terrain).y):
-                for x in range(Rules.map_size(terrain).x):
-                    var cell := Vector2i(x, y)
-                    shooter["pos"] = cell
-                    if Turns.in_attack_range(shooter, enemy):
-                        candidates.append(cell)
-        for goal in candidates:
-            if not Rules.inside(goal,terrain) or goal in blocked:
+            var low: int = int(attacker.get("attack_min_range",1))
+            var high: int = int(attacker.get("attack_range",1))
+            var center = enemy.get("pos",null)
+            if low < 1 or high < low or high > 8 or not center is Vector2i:
                 continue
-            if Rules.entry_cost_half(str(terrain[goal.y][goal.x]),domain,road_fast,weather,traction) < 0:
+            # Same Manhattan ring and row-major ordering as the original
+            # full-board scan; only inspect the bounding square of the range.
+            for y in range(maxi(0,center.y-high),mini(dims.y,center.y+high+1)):
+                for x in range(maxi(0,center.x-high),mini(dims.x,center.x+high+1)):
+                    var distance: int = absi(x-center.x)+absi(y-center.y)
+                    if distance >= low and distance <= high:
+                        candidates.append(Vector2i(x,y))
+        for goal in candidates:
+            if not bounds.has_point(goal) or blocked_set.has(goal):
+                continue
+            if int(costs[terrain[goal.y][goal.x]]) < 0:
                 continue
             if not distances.has(goal):
                 distances[goal] = 0
@@ -879,12 +1125,12 @@ static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vecto
     while cursor < queue.size():
         var current: Vector2i = queue[cursor]
         cursor += 1
-        var enter_cost: int = Rules.entry_cost_half(str(terrain[current.y][current.x]),domain,road_fast,weather,traction)
+        var enter_cost: int = int(costs[terrain[current.y][current.x]])
         for direction in Rules.DIRECTIONS:
             var previous: Vector2i = current + direction
-            if not Rules.inside(previous,terrain) or previous in blocked:
+            if not bounds.has_point(previous) or blocked_set.has(previous):
                 continue
-            if Rules.entry_cost_half(str(terrain[previous.y][previous.x]),domain,road_fast,weather,traction) < 0:
+            if int(costs[terrain[previous.y][previous.x]]) < 0:
                 continue
             var proposed: int = int(distances[current]) + enter_cost
             if not distances.has(previous) or proposed < int(distances[previous]):
@@ -895,6 +1141,20 @@ static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vecto
     for cell in distances:
         distances[cell] = ceili(float(distances[cell]) / 2.0)
     return distances
+
+# Local lookup tables are scoped to a single validated route search. No
+# shared mutable cache, stale fog or weather information can persist.
+static func _terrain_cost_lookup(domain: String, motorized: bool, weather: String, traction: String) -> Dictionary:
+    var costs: Dictionary = {}
+    for kind in Rules.TERRAIN_COST:
+        costs[kind] = Rules.entry_cost_half(kind,domain,motorized,weather,traction)
+    return costs
+
+static func _blocked_lookup(blocked: Array[Vector2i]) -> Dictionary:
+    var cells: Dictionary = {}
+    for cell in blocked:
+        cells[cell] = true
+    return cells
 
 static func _closest_enemy_distance(cell: Vector2i, enemies: Array) -> int:
     var distance := 999999

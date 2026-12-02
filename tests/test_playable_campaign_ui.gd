@@ -9,7 +9,7 @@ const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
-const CAMPAIGN_TEST := "user://tarvoka_campaign_test_ui.json"
+const CAMPAIGN_TEST := "user://tarvoka_campaign_c01_test_ui.json"
 const SKIRMISH_TEST := "user://tarvoka_battle_test_story.json"
 
 func _initialize() -> void:
@@ -44,6 +44,16 @@ func _test() -> void:
     assert(screen.progress_label.text.contains("0/2"))
     assert(screen.dialogue_label.text.contains("PACTO ESCARLATA"))
     assert(Store.load(CAMPAIGN_TEST) == screen.mission)
+    var original_c01: String = FileAccess.get_file_as_string(CAMPAIGN_TEST)
+    for invalid in ["user://tarvoka_campaign_c02_test_isolation.json",
+            "user://tarvoka_campaign_c03_test_isolation.json",
+            "user://tarvoka_campaign_c04_test_isolation.json",
+            "user://tarvoka_campaign_c01_../test.json","user://tarvoka_campaign_c01_.json",
+            "user://tarvoka_campaign_c01_dot.name.json",SKIRMISH_TEST,CAMPAIGN_TEST+".bak"]:
+        assert(not Store.save(screen.mission,invalid) and Store.load(invalid).is_empty())
+    assert(FileAccess.get_file_as_string(CAMPAIGN_TEST) == original_c01)
+    assert(FileAccess.get_file_as_string(SKIRMISH_TEST) == skirmish_before)
+    print("PASS C01 save isolation: foreign chapters and invalid namespaces rejected")
     assert(not screen.end_button.disabled)
 
     # Commit a real move using the board's existing authoritative Session.

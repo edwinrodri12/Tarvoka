@@ -9,6 +9,8 @@ on:
       - "scripts/ui/IsoRenderer.gd"
       - "scripts/ui/HeadquartersSpriteV15.gd"
       - "tests/test_hq_v15_baked_mobile.gd"
+      - "export_presets.cfg"
+      - "tools/audit_android_studio_boundary.py"
       - ".github/workflows/hq-v15-visual-test.yml"
   pull_request:
     paths:
@@ -16,6 +18,8 @@ on:
       - "scripts/ui/IsoRenderer.gd"
       - "scripts/ui/HeadquartersSpriteV15.gd"
       - "tests/test_hq_v15_baked_mobile.gd"
+      - "export_presets.cfg"
+      - "tools/audit_android_studio_boundary.py"
       - ".github/workflows/hq-v15-visual-test.yml"
   workflow_dispatch:
 
@@ -38,8 +42,8 @@ jobs:
           test -s assets/buildings/hq_v15/hq_neutral.png
           test -s tests/test_hq_v15_baked_mobile.gd
           test -s scripts/ui/HeadquartersSpriteV15.gd
-          # The game itself deliberately does NOT load or ship V13 3D source.
-          test ! -e scripts/ui/HeadquartersProductionV13.gd
+          # Authoring sources may exist in the repository for the recovered
+          # Web studio; the actual Android data export is audited below.
       - name: Install Godot 4.3 runtime and import nine baked HQ sprites
         shell: bash
         run: |
@@ -55,6 +59,15 @@ jobs:
             echo "Sprite import failed" >&2
             exit 1
           fi
+      - name: Audit actual Android project data export
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 130s \
+            /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . \
+            --export-pack Android /tmp/tarvoka-android-data.zip 2>&1 | tee /tmp/hq-v15-pack.log
+          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/hq-v15-pack.log; then exit 1; fi
+          python3 tools/audit_android_studio_boundary.py /tmp/tarvoka-android-data.zip
       - name: Check all 9 3D-sourced images and unchanged battle state
         shell: bash
         run: |

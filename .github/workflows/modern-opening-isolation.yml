@@ -1,0 +1,52 @@
+name: TARVOKA modern opening isolation
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/AIInfluence.gd'
+      - 'tests/test_modern_opening_isolation.gd'
+      - 'tests/test_core_ai_relay_urgency_league.gd'
+      - '.github/workflows/modern-opening-isolation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        fixture: [compact, medium, large]
+    env:
+      TARVOKA_MODERN_OPENING_FIXTURE: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Compare existing opening cap
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/modern-opening
+          git rev-parse HEAD > /tmp/modern-opening/commit.txt
+          for suite in test_modern_opening_isolation; do
+            log="/tmp/modern-opening/$suite.log"
+            timeout --signal=TERM --kill-after=10s 480s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep -F 'PASS ' "$log"
+          done
+          grep '^MODERN_OPENING ' /tmp/modern-opening/test_modern_opening_isolation.log | sed 's/^MODERN_OPENING //' > /tmp/modern-opening/games.jsonl
+          expected=8
+          test "$(wc -l < /tmp/modern-opening/games.jsonl)" -eq "$expected"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: modern-opening-${{ matrix.fixture }}
+          path: /tmp/modern-opening

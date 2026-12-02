@@ -17,6 +17,7 @@ const TileContextCard = preload("res://scripts/ui/TileContextCard.gd")
 const DossierData = preload("res://scripts/ui/UnitDossierData.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const DossierView = preload("res://scripts/ui/UnitDossierView.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const SiteActions = preload("res://scripts/ui/SiteActionBar.gd")
@@ -26,6 +27,7 @@ const HomeMenu = preload("res://scripts/ui/HomeMenu.gd")
 const CreditsHomeScreen = preload("res://scripts/ui/CreditsHomeScreen.gd")
 const SettingsHomeScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const StoryChapterMenu = preload("res://scripts/ui/StoryChapterMenu.gd")
+const CampaignAccess = preload("res://scripts/core/CampaignAccess.gd")
 const SavedMatchesMenu = preload("res://scripts/ui/SavedMatchesMenu.gd")
 const SkirmishSetup = preload("res://scripts/ui/SkirmishSetup.gd")
 const FactionSelection = preload("res://scripts/ui/FactionSelection.gd")
@@ -693,6 +695,8 @@ func _ready() -> void:
     biome_picker.add_item("Nevado V19 · nieve y hielo",1)
     biome_picker.add_item("Canon rocoso · montanas y tierra seca",2)
     biome_picker.add_item("Delta costero · humedal y litoral",3)
+    biome_picker.add_item("Desierto · arena y dunas",4)
+    biome_picker.add_item("Urbano · plazas y asfalto",5)
     biome_picker.select(Winter.index_for(board.state))
     panel.add_child(biome_picker)
     var biome_help := Label.new()
@@ -884,6 +888,7 @@ func _ready() -> void:
     command_menu.campaign_requested.connect(_open_campaign)
     command_menu.change_view_requested.connect(_toggle_isometric_view)
     command_menu.battery_requested.connect(_toggle_battery_saver)
+    command_menu.ai_speed_requested.connect(_toggle_ai_speed)
     command_menu.minimap_requested.connect(_toggle_minimap)
     command_menu.inspect_unit_requested.connect(_focus_command_unit)
     command_menu.purchase_requested.connect(_purchase_command_unit)
@@ -965,6 +970,7 @@ func _ready() -> void:
     # Android and the classic view on desktop, without touching a battle save.
     var display: Dictionary = DisplayPrefs.load_config(OS.has_feature("mobile"))
     board.set_battery_saver(bool(display["battery_saver"]))
+    board.set_ai_detailed(bool(display.get("ai_detailed",false)))
     board.set_isometric(bool(display["isometric"]))
     _minimap_preference = bool(display["minimap_enabled"])
     battery_saver_button.text = ("Ahorro de batería: activado" if board.battery_saver else "Ahorro de batería: desactivado")
@@ -1493,25 +1499,23 @@ func _install_building_info_panel() -> void:
     building_info_panel.z_index = 16
     building_info_panel.production_requested.connect(_open_site_production)
     building_info_panel.close_requested.connect(_close_building_info)
+    battle_hud_overlay.resized.connect(_layout_building_info)
+    building_info_panel.minimum_size_changed.connect(_layout_building_info)
     building_info_panel.hide()
     _layout_building_info()
 
-func _layout_building_info() -> void:
-    if building_info_panel == null or board_holder == null:
+# Use the actual overlay allocation after container margins and resize.
+func _fit_inspection_card(panel: Control, width_fraction: float,
+        min_width: float, max_width: float, max_height: float,
+        preferred_top: float, preferred_bottom: float, align_bottom: bool) -> void:
+    if battle_hud_overlay == null:
         return
-    # Keep the top turn ribbon and bottom command rail readable, even at
-    # Android's 882x411 landscape resolution. A small card does not replace
-    # or cover the whole tactical board.
-    var board_width: float = maxf(300.0, board_holder.size.x)
-    var board_height: float = maxf(250.0, board_holder.size.y)
-    var width: float = clampf(board_width * 0.43, 288.0, 404.0)
-    var bottom: float = 74.0 if battle_hud_compact else 82.0
-    var height: float = clampf(board_height - bottom - 70.0,178.0,378.0)
-    building_info_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-    building_info_panel.offset_left = -width - 8.0
-    building_info_panel.offset_right = -8.0
-    building_info_panel.offset_top = -bottom - height
-    building_info_panel.offset_bottom = -bottom
+    InspectionLayout.fit(panel,battle_hud_overlay.size,width_fraction,min_width,max_width,
+        max_height,preferred_top,preferred_bottom,align_bottom)
+
+func _layout_building_info() -> void:
+    _fit_inspection_card(building_info_panel,0.43,288.0,404.0,378.0,
+        70.0,74.0 if battle_hud_compact else 82.0,true)
 
 func _close_building_info() -> void:
     if building_info_panel == null:
@@ -1528,19 +1532,14 @@ func _install_unit_detail_panel() -> void:
     battle_hud_overlay.add_child(unit_detail_panel)
     unit_detail_panel.z_index = 20
     unit_detail_panel.close_requested.connect(_close_unit_detail)
+    battle_hud_overlay.resized.connect(_layout_unit_detail)
+    unit_detail_panel.minimum_size_changed.connect(_layout_unit_detail)
     unit_detail_panel.hide()
     _layout_unit_detail()
 
 func _layout_unit_detail() -> void:
-    if unit_detail_panel == null or board_holder == null:
-        return
-    var width: float = clampf(board_holder.size.x*0.46,300.0,420.0)
-    var height: float = clampf(board_holder.size.y-188.0,177.0,420.0)
-    unit_detail_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    unit_detail_panel.offset_left = -width-10.0
-    unit_detail_panel.offset_right = -10.0
-    unit_detail_panel.offset_top = 114.0
-    unit_detail_panel.offset_bottom = 114.0+height
+    _fit_inspection_card(unit_detail_panel,0.46,300.0,420.0,420.0,
+        114.0,74.0,false)
 
 func _open_unit_detail(unit_id: String) -> void:
     if board == null or not board.pending_order.is_empty():
@@ -1649,11 +1648,16 @@ func _process(_delta: float) -> void:
     # A battle-state snapshot hash updates the tactical summary only on change.
     var summary_key: int = hash([board.state, board.ai_enabled, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
-        board.view_zoom,board.view_pan,board.size,board.map_dimensions()])
-    if battle_minimap != null and minimap_key != _minimap_view_key:
+        board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
+    if minimap_key != _minimap_view_key:
         _minimap_view_key = minimap_key
-        if board.iso_enabled:
+        if battle_minimap != null and board.iso_enabled:
             battle_minimap.queue_redraw()
+        # The compact HUD has a separate radar in both camera modes.
+        # Reuse the existing invalidation key, avoiding a second per-frame
+        # state hash or rebuilding terrain solely because the camera moved.
+        if immersive_battle_hud != null and immersive_battle_hud.radar != null:
+            immersive_battle_hud.radar.queue_redraw()
     if summary_key != _unit_summary_cache_key:
         _unit_summary_cache_key = summary_key
         _refresh_unit_detail()
@@ -2110,7 +2114,7 @@ func _end_turn() -> void:
         return
     var prior: Dictionary = board.state
     board.finish_turn()
-    # Single-player AI finishes synchronously and returns to the same side:
+    # Fast single-player AI finishes synchronously and returns to the same side:
     # the observed faction need not change, but a valid end turn still deserves
     # feedback. The normal _process change detector covers local hotseat.
     if board.state != prior and int(board.state.get("faction",-1)) == int(prior.get("faction",-2)) and int(board.state.get("winner",-1)) == -1:
@@ -2399,6 +2403,8 @@ func _apply_home_setting(key: String) -> void:
             _toggle_minimap()
         "battery_saver":
             _toggle_battery_saver()
+        "ai_detailed":
+            _toggle_ai_speed()
         _:
             return
     home_settings_menu.sync_from(board,_minimap_preference)
@@ -2586,6 +2592,7 @@ func _save_display_preferences() -> void:
     if not DisplayPrefs.save_config({
         "isometric":board.iso_enabled,
         "battery_saver":board.battery_saver,
+        "ai_detailed":board.ai_detailed,
         "minimap_enabled":_minimap_preference
     }):
         board.message = "No se pudieron guardar los ajustes visuales."
@@ -2599,6 +2606,16 @@ func _apply_minimap_visibility() -> void:
     if minimap_shell != null:
         minimap_shell.visible = enabled
     command_menu.minimap_enabled = _minimap_preference
+    # The compact radar is a different control from the sidebar minimap.
+    # Keep the same persisted setting across both camera modes and live 3D.
+    if immersive_battle_hud != null:
+        immersive_battle_hud.radar_panel.visible = _minimap_preference
+        if _minimap_preference:
+            immersive_battle_hud.radar.queue_redraw()
+    if is_instance_valid(battle_3d_view) and battle_3d_view.immersive_hud != null:
+        battle_3d_view.immersive_hud.radar_panel.visible = _minimap_preference
+        if _minimap_preference:
+            battle_3d_view.immersive_hud.radar.queue_redraw()
     _minimap_view_key = -1
     if enabled:
         battle_minimap.queue_redraw()
@@ -2609,6 +2626,14 @@ func _toggle_minimap() -> void:
     _save_display_preferences()
     if command_menu != null:
         command_menu.refresh_settings_controls()
+
+func _toggle_ai_speed() -> void:
+    board.set_ai_detailed(not board.ai_detailed)
+    _save_display_preferences()
+    if command_menu != null:
+        command_menu.refresh_settings_controls()
+    if home_settings_menu != null:
+        home_settings_menu.sync_from(board,_minimap_preference)
 
 func _toggle_battery_saver() -> void:
     board.set_battery_saver(not board.battery_saver)
@@ -2640,6 +2665,9 @@ func _open_battle_3d() -> void:
     if not battle_3d_view.open_from_board(board):
         board.message = "No se pudo abrir el terreno 3D de esta partida."
         board.queue_redraw()
+    else:
+        # The live view is created lazily; apply settings even on first open.
+        _apply_minimap_visibility()
 
 func _toggle_isometric_view() -> void:
     board.set_isometric(not board.iso_enabled)
@@ -2673,6 +2701,14 @@ func _launch_story_chapter(chapter_id: int) -> void:
     # Guard against stale UI signals and future chapters without real scenes.
     if chapter_id == 1:
         _open_campaign()
+    elif chapter_id == 2 and CampaignAccess.can_start_c02():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter02.tscn")
+    elif chapter_id == 3 and CampaignAccess.can_start_c03():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter03.tscn")
+    elif chapter_id == 4 and CampaignAccess.can_start_c04():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter04.tscn")
+    elif chapter_id == 5 and CampaignAccess.can_start_c05():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter05.tscn")
 
 func _open_campaign() -> void:
     # Main keeps the existing skirmish autosave unchanged. Campaign resumes

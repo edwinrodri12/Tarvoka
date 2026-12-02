@@ -97,6 +97,7 @@ func _build() -> void:
     turn_label = _label(top_content,"TURNO",15,Chrome.TEXT)
     turn_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     turn_label.clip_text = true
+    turn_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     game_label = _label(top_content,"TARVOKA",23,Chrome.GOLD)
     game_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     game_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -175,6 +176,24 @@ func _build() -> void:
     center.custom_minimum_size = Vector2(44,44)
     center.pressed.connect(func(): center_requested.emit())
     camera_buttons.add_child(center)
+    # These are three icon-only controls. Keep their chrome and touch area
+    # consistent in standalone, 2D and 3D HUDs instead of inheriting a
+    # potentially taller button theme from the owning screen.
+    for button in camera_buttons.get_children():
+        button.add_theme_font_size_override("font_size",16)
+        button.add_theme_color_override("font_color",Chrome.TEXT)
+        button.add_theme_color_override("font_hover_color",Color.WHITE)
+        button.add_theme_color_override("font_pressed_color",Chrome.GOLD)
+        button.add_theme_stylebox_override("normal",
+            Chrome.box_style(Chrome.SURFACE_RAISED,Chrome.EDGE,7,4))
+        button.add_theme_stylebox_override("hover",
+            Chrome.box_style(Chrome.BLUE_HOVER,Chrome.EDGE_BRIGHT,7,4))
+        button.add_theme_stylebox_override("pressed",
+            Chrome.box_style(Color("#163B56"),Chrome.BLUE,7,4))
+        button.add_theme_stylebox_override("disabled",
+            Chrome.box_style(Color("#111D28"),Color("#253949"),7,4))
+        var focus_style: StyleBoxFlat = Chrome.box_style(Color.TRANSPARENT,Chrome.GOLD,7,4)
+        button.add_theme_stylebox_override("focus",focus_style)
 
     idle_label = _label(self,"Selecciona una unidad para actuar",13,Chrome.GOLD)
     _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
@@ -238,6 +257,7 @@ func _build() -> void:
     end_turn_button = Button.new()
     end_turn_button.name = "FinalizarTurnoSobreMapa"
     end_turn_button.text = "FIN DE TURNO »"
+    end_turn_button.tooltip_text = "Finalizar tu turno"
     end_turn_button.custom_minimum_size = Vector2(176,52)
     end_turn_button.pressed.connect(func(): end_turn_requested.emit())
     Chrome.emphasize(end_turn_button,"primary")
@@ -296,6 +316,7 @@ func refresh_from_board() -> void:
     var reading: Dictionary = TurnReadout.snapshot(
         state,str(board.selected_id),board.pending_order,bool(board.ai_enabled))
     turn_label.text = str(reading.get("title","TURNO"))
+    turn_label.tooltip_text = str(reading.get("title","TURNO")) + " · " + str(reading.get("detail",""))
     var economy: Dictionary = state.get("economy",{})
     var credits: Array = economy.get("credits",[])
     credits_label.text = (
@@ -312,6 +333,15 @@ func refresh_from_board() -> void:
     var has_unit: bool = not selected.is_empty()
     unit_panel.visible = has_unit
     idle_label.visible = not has_unit
+    match str(reading.get("state","")):
+        "enemy":
+            idle_label.text = "Turno rival · espera"
+        "finished":
+            idle_label.text = "Batalla finalizada"
+        "opening_finished":
+            idle_label.text = "Apertura completada"
+        _:
+            idle_label.text = "Selecciona una unidad para actuar"
     if has_unit:
         var role: String = str(selected.get("role","line"))
         unit_name.text = Roles.label(role)
@@ -346,6 +376,14 @@ func refresh_from_board() -> void:
     end_turn_button.disabled = (
         winner != -1 or not order.is_empty() or
         (bool(board.ai_enabled) and side != 0))
+    if winner != -1:
+        end_turn_button.tooltip_text = "La batalla ha finalizado"
+    elif not order.is_empty():
+        end_turn_button.tooltip_text = "Confirma o cancela la orden pendiente"
+    elif bool(board.ai_enabled) and side != 0:
+        end_turn_button.tooltip_text = "Espera a que termine el turno rival"
+    else:
+        end_turn_button.tooltip_text = "Finalizar tu turno"
     supply_button.visible = has_unit and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
 
@@ -356,24 +394,44 @@ func reflow_for_size(viewport: Vector2) -> void:
     game_label.visible = not compact_phone
     weather_label.add_theme_font_size_override("font_size",11 if compact_phone else 14)
     turn_label.add_theme_font_size_override("font_size",12 if compact_phone else 15)
-    turn_label.custom_minimum_size.x = 0
+    # A clipped label has no intrinsic width. The old compact row hid the
+    # only expanding sibling (game_label), collapsing the turn title.
+    turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact_phone else Control.SIZE_FILL
+    turn_label.custom_minimum_size.x = 0.0 if compact_phone else 180.0
+    turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+    idle_label.clip_text = true
+    idle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     faction_crest.custom_minimum_size = (
         Vector2(28,28) if compact_phone else Vector2(37,37))
     credits_label.add_theme_font_size_override(
         "font_size",11 if compact_phone else 14)
     radar.custom_minimum_size = Vector2.ZERO
     if compact_phone:
-        _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,145)
-        # Three 44px camera controls fit in one horizontal row beneath the
-        # minimap. The old vertical rail ended at y304 and overlapped the unit
-        # dossier starting at y272 on 780×360 Android.
+        # Use the actual themed button minimum, not just the nominal 44px
+        # touch target (Godot 4.3 measured a 56px row in native QA).
         camera_buttons.vertical = false
-        _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,154,155,199)
-        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-88,273,-9)
+        var camera_height: float = 45.0
+        for child in camera_buttons.get_children():
+            if child is Control:
+                camera_height = maxf(camera_height,child.get_combined_minimum_size().y)
+        # The bottom card starts at viewport.y - 102. Reserve two 9px gaps
+        # and the complete camera row before allocating minimap space.
+        var radar_bottom: float = clampf(viewport.y - 120.0 - camera_height, 97.0, 145.0)
+        _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,radar_bottom)
+        _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,radar_bottom+9.0,155,radar_bottom+9.0+camera_height)
+        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0,viewport.x - 198.0),-9)
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-38,240,-9)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-155,66,155,118)
-        _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-183,-67,-9,-9)
-        _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-319,-63,-192,-17)
+        if viewport.x < 650.0:
+            # Keep the order notice to the right of the minimap, not over it.
+            _corner(order_panel,Control.PRESET_TOP_RIGHT,-320,66,-9,118)
+        _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-193,-67,-9,-9)
+        if viewport.x < 650.0:
+            # On exceptionally narrow horizontal windows the supply button
+            # would collide with the unit card. Stack it above End Turn.
+            _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-183,-146,-9,-86)
+        else:
+            _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-358,-70,-205,-10)
         unit_icon.custom_minimum_size = Vector2(52,52)
         unit_name.add_theme_font_size_override("font_size",13)
         unit_stats.add_theme_font_size_override("font_size",11)
@@ -384,9 +442,10 @@ func reflow_for_size(viewport: Vector2) -> void:
         camera_buttons.vertical = true
         _corner(camera_buttons,Control.PRESET_TOP_LEFT,10,186,55,333)
         _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,10,-103,332,-12)
+        _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-190,70,190,127)
         _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-205,-74,-11,-12)
-        _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-348,-70,-215,-18)
+        _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-378,-78,-217,-12)
         unit_icon.custom_minimum_size = Vector2(65,65)
         unit_name.add_theme_font_size_override("font_size",15)
         unit_stats.add_theme_font_size_override("font_size",12)

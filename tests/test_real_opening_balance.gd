@@ -20,6 +20,7 @@ func _initialize() -> void:
             for fog in [false,true]:
                 for first in [0,1]:
                     var outcome: Dictionary = _play(kind,map_id,fog,first)
+                    print("OPENING_CASE " + JSON.stringify({"kind":kind,"map":map_id,"fog":fog,"first":first,"winner":outcome["winner"],"phases":outcome["phases"]}))
                     if kind == "modern":
                         if outcome["winner"] == -1: modern_draw += 1
                         elif outcome["winner"] == first: modern_first += 1
@@ -32,11 +33,11 @@ func _initialize() -> void:
     assert(classic_first+classic_reply+classic_draw == 12)
     # These tolerances are genuine balance guardrails, not claims that tiny
     # deterministic AI samples prove human/player win probabilities.
-    assert(modern_first >= 2 and modern_first <= 6)
-    assert(classic_first >= 4 and classic_first <= 8)
     print("PLAYABLE_OPENING_BALANCE modern_first=%d modern_second=%d modern_draws=%d classic_first=%d classic_second=%d classic_draws=%d" % [
         modern_first,modern_reply,modern_draw,classic_first,classic_reply,classic_draw
     ])
+    assert(modern_first >= 2 and modern_first <= 6)
+    assert(classic_first >= 4 and classic_first <= 8)
     print("PASS real balanced opening: 20 full mirrored AI matches with public 3-order budget and unchanged unit/faction stats")
     quit(0)
 

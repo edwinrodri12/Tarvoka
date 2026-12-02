@@ -7,20 +7,41 @@ extends "res://scripts/ui/HeadquartersV24SharedStudioAdapter.gd"
 # because the upstream HQ/Workshop viewer scripts live in pinned source branches.
 const CampArt = preload("res://scripts/ui/CampModels3DV1.gd")
 const CampStyle = preload("res://scripts/ui/VisualStyle.gd")
+const ReconOptics = preload("res://scripts/ui/CampReconFinishV2.gd")
+const ReconStation = preload("res://scripts/ui/CampReconSculptV3.gd")
+const SupplyV43 = preload("res://scripts/ui/CampSupplySculptV4.gd")
+const DefenseMotion = preload("res://scripts/ui/CampDefenseSculptV3.gd")
 const CampRoster = preload("res://scripts/ui/InfantryCampRosterV1.gd")
+const MedicalSculpt = preload("res://scripts/ui/CampMedicalSculptV3.gd")
 const FIRST_CAMP_INDEX: int = 7
 const CAMP_KEYS := ["suministros", "reconocimiento", "defensivo", "medico"]
 const CAMP_LABELS := [
-    "Campamento de Suministros · V3",
-    "Campamento de Reconocimiento · V2",
-    "Campamento Defensivo · V2",
-    "Campamento Médico · V2"
+    "Campamento de Suministros · V4.5",
+    "Campamento de Reconocimiento · V3.5",
+    "Campamento Defensivo · V3.5",
+    "Campamento Médico · V3.5"
 ]
 var camp_controls: VBoxContainer
 var camp_faction_picker: OptionButton
 var camp_lod_picker: OptionButton
 var camp_damage_picker: OptionButton
+var camp_finish_picker: OptionButton
+var camp_recon_finish: OptionButton
+var camp_defense_finish: OptionButton
+var camp_medical_finish: OptionButton
+var camp_medical_actions: VBoxContainer
+var _camp_medical_tween: Tween
+var camp_defense_actions: VBoxContainer
+var _camp_defense_tween: Tween
+var camp_recon_actions: VBoxContainer
+var camp_recon_operation: Button
+var _camp_recon_tween: Tween
 var camp_status: Label
+var camp_supply_actions: VBoxContainer
+var _camp_service_tween: Tween
+var camp_damage_actions: VBoxContainer
+var _camp_fx_tween: Tween
+var _camp_fx_generation: int = 0
 var camp_kind: String = "suministros"
 var _camp_saved_visibility: Dictionary = {}
 
@@ -38,6 +59,11 @@ func _ready() -> void:
             "camp:" + CAMP_KEYS[i])
     _camp_create_controls()
     camp_controls.visible = false
+    _destroyer_studio_create_controls()
+    _patrol_studio_create()
+    preview.size_changed.connect(_patrol_viewport_resized)
+    if OS.has_feature("web"):
+        call_deferred("_destroyer_studio_select_from_url")
     # Deep links open a camp INSIDE the one original Pages 3D scene:
     # ?campamento=medico (also suministros, reconocimiento, defensivo).
     if OS.has_feature("web"):
@@ -87,6 +113,55 @@ func _camp_create_controls() -> void:
     camp_lod_picker.select(1)
     camp_lod_picker.item_selected.connect(_camp_option_changed)
     camp_controls.add_child(camp_lod_picker)
+    camp_finish_picker = OptionButton.new()
+    camp_finish_picker.name = "SuministrosComparacionV3V4"
+    camp_finish_picker.add_item("Suministros V4.5 · revisión integral")
+    camp_finish_picker.add_item("Suministros V3 · comparación anterior")
+    camp_finish_picker.select(0)
+    camp_finish_picker.item_selected.connect(_camp_option_changed)
+    camp_controls.add_child(camp_finish_picker)
+    camp_recon_finish = OptionButton.new()
+    camp_recon_finish.name = "ReconocimientoComparacionV2V3"
+    camp_recon_finish.add_item("Reconocimiento V3.5 · acabado integral")
+    camp_recon_finish.add_item("Reconocimiento V2 · comparación anterior")
+    camp_recon_finish.select(0)
+    camp_recon_finish.item_selected.connect(_camp_option_changed)
+    camp_controls.add_child(camp_recon_finish)
+    camp_defense_finish = OptionButton.new()
+    camp_defense_finish.name = "DefensivoComparacionV2V3"
+    camp_defense_finish.add_item("Defensivo V3.5 · acabado integral")
+    camp_defense_finish.add_item("Defensivo V2 · comparación anterior")
+    camp_defense_finish.select(0)
+    camp_defense_finish.item_selected.connect(_camp_option_changed)
+    camp_controls.add_child(camp_defense_finish)
+    camp_medical_finish = OptionButton.new()
+    camp_medical_finish.name = "MedicoComparacionV2V3"
+    camp_medical_finish.add_item("Médico V3.5 · acabado y plegado")
+    camp_medical_finish.add_item("Médico V2 · comparación anterior")
+    camp_medical_finish.select(0)
+    camp_medical_finish.item_selected.connect(_camp_option_changed)
+    camp_controls.add_child(camp_medical_finish)
+    camp_medical_actions = VBoxContainer.new()
+    camp_medical_actions.name = "MedicoInspeccionInterior"
+    camp_controls.add_child(camp_medical_actions)
+    _add_paired(camp_medical_actions, "VER INTERIOR", func(): _camp_medical_interior(true), "CERRAR CUBIERTA", func(): _camp_medical_interior(false))
+    _add_paired(camp_medical_actions, "ANIMAR MONTAJE", func(): _camp_medical_animate(1.0), "ANIMAR RECOGIDA", func(): _camp_medical_animate(0.0))
+    _button(camp_medical_actions, "ANIMAR MONITOR", _camp_medical_monitor)
+    _button(camp_medical_actions, "DETENER ANIMACIÓN", _camp_stop_medical)
+    camp_defense_actions = VBoxContainer.new()
+    camp_defense_actions.name = "DefensivoDespliegueAnimado"
+    camp_controls.add_child(camp_defense_actions)
+    _add_paired(camp_defense_actions, "ANIMAR DESPLIEGUE", func(): _camp_defense_animate(1.0), "ANIMAR RECOGIDA", func(): _camp_defense_animate(0.0))
+    _button(camp_defense_actions, "DETENER DESPLIEGUE", _camp_stop_defense)
+    camp_recon_actions = VBoxContainer.new()
+    camp_controls.add_child(camp_recon_actions)
+    _add_paired(camp_recon_actions, "ÓPTICA −85°", func(): _camp_scan(-85.0), "ÓPTICA +85°", func(): _camp_scan(85.0))
+    _button(camp_recon_actions, "CENTRAR ÓPTICA", func(): _camp_scan(0.0))
+    camp_recon_operation = Button.new()
+    camp_recon_operation.text = "ANIMAR RECONOCIMIENTO"
+    camp_recon_operation.custom_minimum_size.y = 44
+    camp_recon_operation.pressed.connect(_camp_recon_operate)
+    camp_recon_actions.add_child(camp_recon_operation)
     _title(camp_controls, "Estado de daño", 12)
     camp_damage_picker = OptionButton.new()
     camp_damage_picker.name = "CampamentosCuatroEstadosDanio"
@@ -105,6 +180,18 @@ func _camp_create_controls() -> void:
     _add_paired(camp_controls, "ACERCAR",
         func(): _change_zoom(1), "ALEJAR",
         func(): _change_zoom(-1))
+    camp_supply_actions = VBoxContainer.new()
+    camp_supply_actions.name = "SuministrosInspeccionYServicio"
+    camp_controls.add_child(camp_supply_actions)
+    _add_paired(camp_supply_actions, "VER INTERIOR", func(): _camp_interior(true), "CERRAR TECHO", func(): _camp_interior(false))
+    _button(camp_supply_actions, "ANIMAR SERVICIO", _camp_animate_service)
+    camp_damage_actions = VBoxContainer.new()
+    camp_damage_actions.name = "SuministrosImpactosYDestruccion"
+    camp_controls.add_child(camp_damage_actions)
+    _add_paired(camp_damage_actions, "IMPACTO LIGERO", func(): _camp_play_fx("bullet"), "EXPLOSIÓN", func(): _camp_play_fx("blast"))
+    _button(camp_damage_actions, "ANIMAR DAÑO ACTUAL", func(): _camp_play_fx("idle"))
+    _button(camp_damage_actions, "DESTRUCCIÓN PROGRESIVA", _camp_destroy_sequence)
+    _button(camp_damage_actions, "DETENER EFECTOS", _camp_stop_fx)
     _button(camp_controls, "Restablecer cámara", _reset_camera)
     camp_status = _title(camp_controls, "Modelo aún no seleccionado", 11)
 
@@ -127,6 +214,11 @@ func _camp_hide_prior_controls() -> void:
         faction_picker.visible = false
 
 func _camp_restore_prior_controls() -> void:
+    _camp_stop_medical()
+    _camp_stop_defense()
+    _camp_stop_recon()
+    _camp_stop_fx()
+    _camp_stop_service()
     for item in _camp_saved_visibility.keys():
         if is_instance_valid(item):
             var control: Control = item as Control
@@ -136,6 +228,23 @@ func _camp_restore_prior_controls() -> void:
         camp_controls.visible = false
 
 func _change_selected_building(index: int) -> void:
+    _patrol_clear_surface_frame()
+    _patrol_studio_stop()
+    _patrol_restore_floor()
+    _patrol_underwater = false
+    if patrol_controls != null:
+        patrol_controls.hide()
+    _destroyer_restore_generic_faction()
+    _destroyer_studio_stop()
+    _destroyer_studio_restore_floor()
+    if is_instance_valid(_destroyer_water):
+        _destroyer_water.hide()
+    if is_instance_valid(_destroyer_inspection_light):
+        _destroyer_inspection_light.hide()
+    if is_instance_valid(_destroyer_lower_fill):
+        _destroyer_lower_fill.hide()
+    if destroyer_controls != null:
+        destroyer_controls.hide()
     if _camp_selected(index) and camp_controls != null:
         camp_kind = CAMP_KEYS[index - FIRST_CAMP_INDEX]
         _camp_hide_prior_controls()
@@ -145,6 +254,14 @@ func _change_selected_building(index: int) -> void:
     super._change_selected_building(index)
 
 func _switch_category(index: int) -> void:
+    if index != 0:
+        _patrol_clear_surface_frame()
+        _patrol_studio_stop()
+        _patrol_restore_floor()
+        _patrol_underwater = false
+        _destroyer_restore_generic_faction()
+        _destroyer_studio_stop()
+        _destroyer_studio_restore_floor()
     super._switch_category(index)
     if camp_controls == null or building_picker == null:
         return
@@ -154,6 +271,7 @@ func _switch_category(index: int) -> void:
         _camp_display()
     else:
         _camp_restore_prior_controls()
+    _destroyer_studio_sync_visibility()
 
 func _camp_option_changed(_index: int) -> void:
     if _role.begins_with("camp_"):
@@ -169,10 +287,19 @@ func _camp_display() -> void:
     var previous_kind: String = str(model_root.get_meta(
         "camp_kind", "")) if model_root != null else ""
     var same_camp: bool = previous_kind == camp_kind
+    var previous_interior: bool = same_camp and bool(model_root.get_meta("suministros_v43_interior_open", false))
+    var previous_scan: float = float(model_root.get_meta("recon_v2_visual_scan_degrees", 0.0)) if same_camp and camp_kind == "reconocimiento" else 0.0
+    var previous_medical_open: bool = same_camp and bool(model_root.get_meta("medical_v3_inspection", false))
     var previous_yaw: float = _yaw
     var previous_zoom: float = _zoom
     var previous_deploy: float = float(model_root.get_meta(
         "visual_deploy_progress", 1.0)) if same_camp else 1.0
+    var previous_defense_timeline: float = float(model_root.get_meta("defense_v33_timeline", -1.0)) if same_camp and camp_kind == "defensivo" else -1.0
+    _camp_stop_medical()
+    _camp_stop_defense()
+    _camp_stop_recon()
+    _camp_stop_fx()
+    _camp_stop_service()
     _stop_animation()
     if model_root != null:
         if model_root.get_parent() != null:
@@ -183,7 +310,17 @@ func _camp_display() -> void:
     var faction: int = camp_faction_picker.selected - 1
     var lod: int = 8 if camp_lod_picker.selected == 0 else 13
     var damage: int = camp_damage_picker.selected
-    model_root = CampArt.build(camp_kind, faction, lod, damage)
+    camp_finish_picker.visible = camp_kind == "suministros"
+    camp_recon_finish.visible = camp_kind == "reconocimiento"
+    camp_defense_finish.visible = camp_kind == "defensivo"
+    camp_medical_finish.visible = camp_kind == "medico"
+    camp_medical_actions.visible = camp_kind == "medico" and camp_medical_finish.selected == 0 and damage < 2
+    camp_defense_actions.visible = camp_kind == "defensivo" and camp_defense_finish.selected == 0 and damage < 2
+    camp_recon_actions.visible = camp_kind == "reconocimiento" and damage < 2
+    camp_recon_operation.visible = camp_recon_finish.selected == 0
+    camp_damage_actions.visible = (camp_kind == "suministros" and camp_finish_picker.selected == 0) or (camp_kind == "reconocimiento" and camp_recon_finish.selected == 0) or (camp_kind == "defensivo" and camp_defense_finish.selected == 0) or (camp_kind == "medico" and camp_medical_finish.selected == 0)
+    camp_supply_actions.visible = camp_kind == "suministros" and camp_finish_picker.selected == 0 and damage < 2
+    model_root = CampArt.build(camp_kind, faction, lod, damage, camp_finish_picker.selected == 0, camp_recon_finish.selected == 0, camp_defense_finish.selected == 0, camp_medical_finish.selected == 0)
     if model_root == null:
         push_error("CAMP STUDIO: cannot assemble actual camp " + camp_kind)
         camp_status.text = "ERROR: modelo nativo no disponible"
@@ -196,24 +333,281 @@ func _camp_display() -> void:
     model_root.rotation_degrees.y = _yaw
     if same_camp and not CampArt.pose_deploy(model_root, previous_deploy):
         push_error("CAMP STUDIO: cannot restore current deployment state")
+    if same_camp and camp_kind == "defensivo" and damage < 2 and camp_defense_finish.selected == 0 and previous_defense_timeline >= 0.0:
+        DefenseMotion.deployment_frame(model_root, previous_defense_timeline)
+    if previous_medical_open and damage < 2 and camp_kind == "medico" and camp_medical_finish.selected == 0:
+        MedicalSculpt.inspect_interior(model_root, true)
+    if previous_interior and damage < 2 and camp_kind == "suministros" and camp_finish_picker.selected == 0:
+        SupplyV43.inspect_interior(model_root, true)
+    if same_camp and damage < 2 and camp_kind == "reconocimiento":
+        ReconOptics.pose_scan(model_root, previous_scan)
     camp_controls.visible = true
     _camp_hide_prior_controls()
     _update_camera()
     _update_details()
     _refresh_unified_studio_navigation()
 
+func _camp_stop_recon() -> void:
+    if _camp_recon_tween != null and _camp_recon_tween.is_valid():
+        _camp_recon_tween.kill()
+    _camp_recon_tween = null
+    if is_instance_valid(model_root) and _role == "camp_reconocimiento":
+        ReconStation.station_pose(model_root, 0.0)
+
+func _camp_scan(angle: float) -> void:
+    _camp_stop_fx()
+    _camp_stop_recon()
+    if model_root != null and _role == "camp_reconocimiento":
+        ReconOptics.pose_scan(model_root, angle)
+
+func _camp_recon_frame(progress: float) -> void:
+    if is_instance_valid(model_root) and _role == "camp_reconocimiento":
+        if ReconStation.station_pose(model_root, progress):
+            ReconOptics.pose_scan(model_root, 85.0 * sin(progress * TAU))
+
+func _camp_recon_operate() -> void:
+    if not is_instance_valid(model_root) or _role != "camp_reconocimiento":
+        return
+    if not ReconStation.station_pose(model_root, 0.0):
+        return
+    _camp_stop_fx()
+    _camp_stop_recon()
+    _camp_recon_tween = create_tween()
+    _camp_recon_tween.tween_method(_camp_recon_frame, 0.0, 1.0, 3.2)
+
+func _camp_stop_defense() -> void:
+    if _camp_defense_tween != null and _camp_defense_tween.is_valid():
+        _camp_defense_tween.kill()
+    _camp_defense_tween = null
+
+func _camp_defense_frame(value: float) -> void:
+    if is_instance_valid(model_root) and _role == "camp_defensivo":
+        if DefenseMotion.deployment_frame(model_root, value):
+            _update_details()
+
+func _camp_defense_animate(target: float) -> void:
+    if not is_instance_valid(model_root) or _role != "camp_defensivo" or model_root.get_meta("defense_art_v3", 0) != 3 or int(model_root.get_meta("visual_damage", 0)) >= 2:
+        return
+    _camp_stop_fx()
+    _camp_stop_defense()
+    var start: float = float(model_root.get_meta("defense_v33_timeline", 1.0))
+    if absf(target - start) < 0.001:
+        return
+    _camp_defense_tween = create_tween()
+    _camp_defense_tween.tween_method(_camp_defense_frame, start, target, maxf(0.12, absf(target - start) * 3.2))
+
+func _camp_stop_medical() -> void:
+    if _camp_medical_tween != null and _camp_medical_tween.is_valid():
+        _camp_medical_tween.kill()
+    _camp_medical_tween = null
+
+func _camp_medical_frame(value: float) -> void:
+    if is_instance_valid(model_root) and _role == "camp_medico":
+        if CampArt.pose_deploy(model_root, value):
+            _update_details()
+
+func _camp_medical_animate(target: float) -> void:
+    if not is_instance_valid(model_root) or _role != "camp_medico" or model_root.get_meta("medical_art_revision", "") != "3.5" or int(model_root.get_meta("visual_damage", 0)) >= 2:
+        return
+    _camp_stop_medical()
+    MedicalSculpt.inspect_interior(model_root, false)
+    var start: float = float(model_root.get_meta("visual_deploy_progress", 1.0))
+    if absf(target - start) < 0.001:
+        return
+    _camp_medical_tween = create_tween()
+    _camp_medical_tween.tween_method(_camp_medical_frame, start, target, maxf(0.12, absf(target - start) * 3.6))
+
+func _camp_medical_monitor_frame(value: float) -> void:
+    if is_instance_valid(model_root) and _role == "camp_medico":
+        MedicalSculpt.monitor_frame(model_root, value)
+
+func _camp_medical_monitor() -> void:
+    if not is_instance_valid(model_root) or _role != "camp_medico" or not MedicalSculpt.monitor_frame(model_root, 0.0):
+        return
+    _camp_stop_medical()
+    _camp_medical_tween = create_tween()
+    _camp_medical_tween.tween_method(_camp_medical_monitor_frame, 0.0, 1.0, 2.4)
+
+func _camp_medical_interior(enabled: bool) -> void:
+    _camp_stop_medical()
+    if is_instance_valid(model_root) and _role == "camp_medico":
+        if MedicalSculpt.inspect_interior(model_root, enabled):
+            _update_details()
+
 func _camp_pose(progress: float) -> void:
     if model_root == null or not _role.begins_with("camp_"):
         return
+    _camp_stop_medical()
+    _camp_stop_defense()
+    _camp_stop_recon()
+    _camp_stop_fx()
+    _camp_stop_service()
     if not CampArt.pose_deploy(model_root, progress):
         push_error("CAMP STUDIO: physical deployment pose failed")
         return
     _update_details()
 
+func _camp_stop_service() -> void:
+    if _camp_service_tween != null and _camp_service_tween.is_valid():
+        _camp_service_tween.kill()
+    _camp_service_tween = null
+    if model_root != null and _role == "camp_suministros":
+        SupplyV43.service_pose(model_root, 0.0)
+
+func _camp_interior(enabled: bool) -> void:
+    if model_root == null or _role != "camp_suministros":
+        return
+    _camp_stop_fx()
+    _camp_stop_service()
+    if not CampArt.pose_deploy(model_root, 1.0):
+        return
+    if SupplyV43.inspect_interior(model_root, enabled):
+        _update_camera()
+        _update_details()
+
+func _camp_service_frame(progress: float) -> void:
+    if model_root != null and _role == "camp_suministros":
+        SupplyV43.service_pose(model_root, progress)
+
+func _camp_animate_service() -> void:
+    if model_root == null or _role != "camp_suministros":
+        return
+    _camp_stop_fx()
+    if not SupplyV43.service_pose(model_root, 0.0):
+        return
+    _camp_stop_service()
+    _camp_service_tween = create_tween()
+    _camp_service_tween.tween_method(_camp_service_frame, 0.0, 1.0, 1.6)
+
+func _camp_has_damage_fx() -> bool:
+    if not is_instance_valid(model_root):
+        return false
+    return (_role == "camp_suministros" and model_root.get_meta("suministros_art_v4", 0) == 4) or (_role == "camp_reconocimiento" and model_root.get_meta("recon_art_v3", 0) == 3) or (_role == "camp_defensivo" and model_root.get_meta("defense_art_v3", 0) == 3) or (_role == "camp_medico" and model_root.get_meta("medical_art_v3", 0) == 3)
+
+func _camp_stop_fx() -> void:
+    _camp_fx_generation += 1
+    if _camp_fx_tween != null and _camp_fx_tween.is_valid():
+        _camp_fx_tween.kill()
+    _camp_fx_tween = null
+    if _camp_has_damage_fx():
+        _camp_fx_frame("idle", 0.34)
+
+func _camp_fx_frame(kind: String, progress: float) -> void:
+    if model_root != null and _role == "camp_suministros":
+        SupplyV43.damage_fx_pose(model_root, kind, progress)
+    elif model_root != null and _role == "camp_reconocimiento":
+        ReconStation.damage_fx_pose(model_root, kind, progress)
+    elif model_root != null and _role == "camp_defensivo":
+        DefenseMotion.damage_fx_pose(model_root, kind, progress)
+    elif model_root != null and _role == "camp_medico":
+        MedicalSculpt.damage_fx_pose(model_root, kind, progress)
+
+func _camp_play_fx(kind: String) -> void:
+    if not _camp_has_damage_fx():
+        return
+    if kind in ["bullet", "blast"] and int(model_root.get_meta("visual_damage", 0)) == 3:
+        return
+    _camp_stop_medical()
+    _camp_stop_defense()
+    _camp_stop_recon()
+    _camp_stop_service()
+    _camp_stop_fx()
+    _camp_fx_tween = create_tween()
+    var duration: float = 2.8 if kind == "idle" else (1.25 if kind == "blast" else 0.65)
+    if kind == "idle":
+        _camp_fx_tween.set_loops()
+    _camp_fx_tween.tween_method(func(value: float): _camp_fx_frame(kind, value), 0.0, 1.0, duration)
+
+func _camp_destroy_sequence() -> void:
+    if not _camp_has_damage_fx():
+        return
+    if int(model_root.get_meta("visual_damage", 0)) >= 3:
+        return
+    _camp_stop_medical()
+    _camp_stop_defense()
+    _camp_stop_recon()
+    _camp_stop_service()
+    _camp_stop_fx()
+    var model_id: int = model_root.get_instance_id()
+    var generation: int = _camp_fx_generation
+    var kind: String = "bullet" if int(model_root.get_meta("visual_damage", 0)) == 0 else "blast"
+    _camp_fx_tween = create_tween()
+    _camp_fx_tween.tween_method(func(value: float): _camp_fx_frame(kind, value), 0.0, 1.0, 1.15)
+    _camp_fx_tween.tween_callback(func(): _camp_advance_damage.call_deferred(model_id, generation))
+
+func _camp_advance_damage(expected_model: int, generation: int) -> void:
+    if not _camp_has_damage_fx() or model_root.get_instance_id() != expected_model or generation != _camp_fx_generation:
+        return
+    var next: int = mini(3, int(model_root.get_meta("visual_damage", 0)) + 1)
+    camp_damage_picker.select(next)
+    _camp_display()
+    if next < 3:
+        _camp_destroy_sequence()
+    else:
+        _camp_play_fx("idle")
+
+# Fit the selected patrol in the original shared viewport, not the
+# surrounding UI. No changes to tactical art or to other units' cameras.
+func _patrol_viewport_resized() -> void:
+    if _role=="patrol" and is_instance_valid(model_root):
+        _update_camera()
+
+func _rotate(degrees: float) -> void:
+    super._rotate(degrees)
+    if _role=="patrol":
+        _update_camera()
+
+func _patrol_camera_fit() -> void:
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=2.7/clampf(_zoom,0.65,2.8)
+    camera.position=Vector3(4.5,-2.8,5.2) if _patrol_underwater else Vector3(4.5,3.4,5.2)
+    camera.look_at(Vector3(0,0.35,0),Vector3.UP)
+    if not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    # Cache the last visible unsunk envelope in model-local space, not
+    # camera-plane space. Explicit yaw / lower-view changes can reproject
+    # it without ever measuring the descending D4 child geometry.
+    if int(model_root.get_meta("patrol_damage",0))<4:
+        _patrol_capture_surface_points()
+    var bounds: Rect2=_patrol_project_surface_points()
+    if not bounds.has_area():
+        return
+    _patrol_surface_extent=bounds.size
+    var midpoint: Vector2=bounds.get_center()
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    camera.global_position+=camera.global_transform.basis*Vector3(midpoint.x,midpoint.y,0.0)
+    var height: float=maxf(bounds.size.y/0.73,bounds.size.x/(0.80*aspect))
+    var frame: float=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
+    camera.size=maxf(0.5,frame)/clampf(_zoom,0.65,2.8)
+
+func _patrol_framing_evidence() -> Dictionary:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or camera.size<=0:
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var bounds: Rect2=_fighter_projected_bounds()
+    return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
+        "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "zoom":_zoom,"underwater":_patrol_underwater}
+
 func _update_camera() -> void:
+    if _role == "patrol" and camera != null:
+        _patrol_camera_fit()
+        return
+    if _role == "destroyer" and camera != null and destroyer_controls != null:
+        camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+        camera.size = 3.7 / clampf(_zoom,0.65,2.8)
+        camera.position = Vector3(5.3,-2.5,6.3) if _destroyer_underwater else Vector3(5.3,4.2,6.3)
+        camera.look_at(Vector3(0,0.40,0),Vector3.UP)
+        return
     if _role.begins_with("camp_") and model_root != null and camera != null:
         var focus_y: float = 1.55 if camp_kind == "reconocimiento" else 0.95
         var base_size: float = 11.9 if camp_kind == "reconocimiento" else 9.8
+        if camp_kind == "suministros" and model_root.get_meta("suministros_v43_interior_open", false):
+            focus_y = 1.70
+            base_size = 11.0
         camera.projection = Camera3D.PROJECTION_ORTHOGONAL
         camera.size = base_size / clampf(_zoom, 0.65, 2.8)
         camera.position = Vector3(9.6, 8.1, -10.2)
@@ -244,7 +638,7 @@ func _update_details() -> void:
         if camp_status != null:
             camp_status.text = ("MODELO 3D REAL · %s · %s · LOD%d · D%d · %s"
                 % [camp_kind.capitalize(), faction_name, lod, damage,
-                    "Desplegado" if progress >= 0.99 else "Recogido"])
+                    "Desplegado" if progress >= 0.99 else ("Recogido" if progress <= 0.01 else "En transición")])
         if detail_label != null:
             detail_label.text = "Campamento temporal · constructor " + builder
         if status_label != null:
@@ -252,3 +646,626 @@ func _update_details() -> void:
                 + "de curación, defensa, visión o abastecimiento")
         return
     super._update_details()
+
+# Destroyer review in the exact same native viewport and unit catalogue.
+const NavalArt = preload("res://scripts/ui/UnitModels3D.gd")
+var destroyer_controls: VBoxContainer
+var destroyer_faction_picker: OptionButton
+var destroyer_lod_picker: OptionButton
+var destroyer_damage_picker: OptionButton
+var destroyer_status: Label
+var _destroyer_generic_faction_hidden: bool = false
+var _destroyer_generic_faction_previous: bool = true
+var _destroyer_studio_tween: Tween
+var _destroyer_fx_time: float = 0.0
+var _destroyer_water: MeshInstance3D
+var _destroyer_inspection_light: DirectionalLight3D
+var _destroyer_lower_fill: DirectionalLight3D
+var _destroyer_light_enabled: bool = false
+var _destroyer_underwater: bool = false
+var _destroyer_hidden_floor: Array[MeshInstance3D] = []
+
+func _destroyer_studio_create_controls() -> void:
+    if role_picker == null:
+        return
+    var idx: int = NavalArt.ROLES.find("destroyer")
+    if idx < 0 or idx >= role_picker.item_count:
+        return
+    role_picker.set_item_text(idx,"Destructor naval · V1.36")
+    destroyer_controls = VBoxContainer.new()
+    destroyer_controls.name = "DestructorControlesNativos"
+    # Place the actual naval controls under the shared tabs rather than
+    # below the legacy catalogue. No parallel model or viewport.
+    if studio_quick_panel != null:
+        studio_quick_panel.add_child(destroyer_controls)
+        studio_quick_panel.move_child(destroyer_controls,studio_animation_panel.get_index()+1)
+    else:
+        role_picker.get_parent().add_child(destroyer_controls)
+    destroyer_controls.add_theme_constant_override("separation",5)
+    _title(destroyer_controls,"DESTRUCTOR NAVAL · V1.36",14)
+    destroyer_status = _title(destroyer_controls,"",11)
+    destroyer_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    destroyer_faction_picker = OptionButton.new()
+    destroyer_faction_picker.add_item("Neutral")
+    for faction in CampStyle.FACTIONS:
+        destroyer_faction_picker.add_item(str(faction["name"]))
+    destroyer_faction_picker.select(1)
+    destroyer_faction_picker.item_selected.connect(_destroyer_studio_option_changed)
+    destroyer_controls.add_child(destroyer_faction_picker)
+    destroyer_lod_picker = OptionButton.new()
+    destroyer_lod_picker.add_item("LOD8 · Táctico")
+    destroyer_lod_picker.add_item("LOD13 · Inspección")
+    destroyer_lod_picker.select(1)
+    destroyer_lod_picker.item_selected.connect(_destroyer_studio_option_changed)
+    destroyer_controls.add_child(destroyer_lod_picker)
+    destroyer_damage_picker = OptionButton.new()
+    for i in range(5):
+        destroyer_damage_picker.add_item(["D0 · Intacto","D1 · Leve","D2 · Moderado","D3 · Crítico","D4 · Destruido"][i])
+    destroyer_damage_picker.select(0)
+    destroyer_damage_picker.item_selected.connect(_destroyer_studio_damage_changed)
+    destroyer_controls.add_child(destroyer_damage_picker)
+    _add_paired(destroyer_controls,"NAVEGAR",func(): _destroyer_studio_play("move"),
+        "DISPARO",func(): _destroyer_studio_play("attack"))
+    _add_paired(destroyer_controls,"RADAR",func(): _destroyer_studio_play("idle"),
+        "HUNDIMIENTO",func(): _destroyer_studio_play("sink"))
+    _add_paired(destroyer_controls,"IMPACTO LEVE",func(): _destroyer_studio_play("hit_bullet"),
+        "EXPLOSIÓN",func(): _destroyer_studio_play("hit_blast"))
+    _add_paired(destroyer_controls,"VISTA MAR",func(): _destroyer_studio_view(false),
+        "VISTA INFERIOR",func(): _destroyer_studio_view(true))
+    _add_paired(destroyer_controls,"LUZ DE DETALLE",func(): _destroyer_studio_light(true),
+        "LUZ NORMAL",func(): _destroyer_studio_light(false))
+    _add_paired(destroyer_controls,"DETENER",_destroyer_studio_stop,
+        "REPARAR",func(): _destroyer_studio_damage_changed(0))
+    for candidate in destroyer_controls.find_children("*","Button",true,false):
+        var button: Button = candidate as Button
+        button.clip_text = true
+        button.custom_minimum_size.x = 0
+        button.custom_minimum_size.y = 44
+        button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _destroyer_water = MeshInstance3D.new()
+    _destroyer_water.name = "DestructorAguaInspeccion"
+    var sea_mesh := PlaneMesh.new()
+    sea_mesh.size = Vector2(20.0,20.0)
+    _destroyer_water.mesh = sea_mesh
+    var sea_mat := StandardMaterial3D.new()
+    sea_mat.albedo_color = Color("#315D72")
+    sea_mat.roughness = 0.68
+    _destroyer_water.material_override = sea_mat
+    _destroyer_water.position.y = 0.035
+    preview.add_child(_destroyer_water)
+    _destroyer_inspection_light = DirectionalLight3D.new()
+    _destroyer_inspection_light.name = "DestructorLuzDetalle"
+    _destroyer_inspection_light.rotation_degrees = Vector3(-42.0,125.0,0.0)
+    _destroyer_inspection_light.light_color = Color("#E5EEFF")
+    _destroyer_inspection_light.light_energy = 0.40
+    _destroyer_inspection_light.shadow_enabled = true
+    preview.add_child(_destroyer_inspection_light)
+    _destroyer_lower_fill = DirectionalLight3D.new()
+    _destroyer_lower_fill.name = "DestructorLuzInferiorNeutra"
+    _destroyer_lower_fill.rotation_degrees = Vector3(90,0,0)
+    _destroyer_lower_fill.light_color = Color("#F2F5F8")
+    _destroyer_lower_fill.light_energy = 0.65
+    _destroyer_lower_fill.shadow_enabled = false
+    preview.add_child(_destroyer_lower_fill)
+    _destroyer_studio_sync_visibility()
+
+func _destroyer_studio_select_from_url() -> void:
+    if not OS.has_feature("web"):
+        return
+    var key: String = str(JavaScriptBridge.eval(
+        "(new URLSearchParams(window.location.search)).get('unidad') || ''",true))
+    if key in ["patrol","m01"] and patrol_controls != null:
+        category_picker.select(0)
+        _switch_category(0)
+        role_picker.select(NavalArt.ROLES.find("patrol"))
+        _display_role("patrol")
+        _studio_select_tab(0)
+        var patrol_damage_key: String = str(JavaScriptBridge.eval(
+            "(new URLSearchParams(window.location.search)).get('dano') || ''",true))
+        if patrol_damage_key in ["0","1","2","3","4"]:
+            _patrol_studio_damage(patrol_damage_key.to_int())
+        # Allow the original stretched SubViewport to finish layout.
+        await get_tree().process_frame
+        await get_tree().process_frame
+        if _role!="patrol":
+            return
+        _update_camera()
+        if is_instance_valid(model_root):
+            var visible_smoke: int=0
+            var visible_fire: int=0
+            var unexpected_alpha: int=0
+            var soft_smoke: int=0
+            var visible_soft_smoke: int=0
+            for candidate in model_root.find_children("*","MeshInstance3D",true,false):
+                var part: MeshInstance3D=candidate as MeshInstance3D
+                if part.is_visible_in_tree():
+                    visible_smoke+=int(str(part.name).begins_with("HumoNube_"))
+                    visible_fire+=int(str(part.name).begins_with("FuegoLengua_"))
+                var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+                if NavalArt.is_patrol_soft_smoke(part):
+                    soft_smoke+=1
+                    visible_soft_smoke+=int(part.is_visible_in_tree())
+                elif mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+                    unexpected_alpha+=1
+            var info: Dictionary = {
+                "visible_smoke":visible_smoke,"visible_fire":visible_fire,"unexpected_alpha":unexpected_alpha,
+                "soft_smoke":soft_smoke,"visible_soft_smoke":visible_soft_smoke,
+                "role":_role,"revision":str(model_root.get_meta("patrol_art_revision","")),
+                "lod":int(model_root.get_meta("patrol_lod",0)),
+                "stage":int(model_root.get_meta("patrol_damage",-1)),
+                "factions":patrol_faction.item_count,"damage_states":patrol_damage.item_count,
+                "controls_visible":patrol_controls.is_visible_in_tree(),
+                "controls_in_quick_panel":patrol_controls.get_parent()==studio_quick_panel,
+                "water_visible":is_instance_valid(_destroyer_water) and _destroyer_water.visible,
+                "generic_animation_hidden":not studio_animation_panel.visible,
+                "generic_faction_hidden":not faction_picker.visible,
+                "framing":_patrol_framing_evidence(),
+                "compact_panel":_patrol_compact_panel_evidence()
+            }
+            JavaScriptBridge.eval("window.__tarvokaPatrolEntry = "+JSON.stringify(info),true)
+    elif key == "destroyer" and destroyer_controls != null:
+        category_picker.select(0)
+        _switch_category(0)
+        role_picker.select(NavalArt.ROLES.find("destroyer"))
+        _display_role("destroyer")
+        _studio_select_tab(0)
+        # Optional inspection permalink; only five exact stage values are accepted.
+        var damage_key: String = str(JavaScriptBridge.eval(
+            "(new URLSearchParams(window.location.search)).get('dano') || ''",true))
+        if damage_key in ["0","1","2","3","4"]:
+            _destroyer_studio_damage_changed(damage_key.to_int())
+        # Publish evidence from the instantiated native model, not the URL alone.
+        if is_instance_valid(model_root) and _role == "destroyer":
+            var visible_smoke: int = 0
+            var visible_fire: int = 0
+            var translucent_smoke: int = 0
+            var unexpected_alpha: int = 0
+            var effects: Node = model_root.get_node_or_null("DanoNavalVisual")
+            for candidate in model_root.find_children("*","MeshInstance3D",true,false):
+                var piece: MeshInstance3D = candidate as MeshInstance3D
+                var is_smoke: bool = piece.get_parent()==effects and str(piece.name).begins_with("Humo_")
+                var is_fire: bool = piece.get_parent()==effects and str(piece.name).begins_with("Fuego_")
+                if piece.is_visible_in_tree():
+                    visible_smoke += int(is_smoke)
+                    visible_fire += int(is_fire)
+                var mat: StandardMaterial3D = piece.material_override as StandardMaterial3D
+                if mat != null and mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+                    if is_smoke and piece.get_meta("destroyer_soft_smoke_v136",false):
+                        translucent_smoke += 1
+                    else:
+                        unexpected_alpha += 1
+            var info: Dictionary = {
+                "role": _role,
+                "revision": str(model_root.get_meta("destroyer_art_revision", "")),
+                "stage": int(model_root.get_meta("destroyer_damage_stage", -1)),
+                "lod": 8 if destroyer_lod_picker.selected == 0 else 13,
+                "factions": destroyer_faction_picker.item_count,
+                "damage_states": destroyer_damage_picker.item_count,
+                "visible_smoke": visible_smoke,
+                "visible_fire": visible_fire,
+                "translucent_smoke": translucent_smoke,
+                "unexpected_alpha": unexpected_alpha,
+                "controls_visible": destroyer_controls.is_visible_in_tree(),
+                "naval_controls_in_quick_panel": destroyer_controls.get_parent() == studio_quick_panel,
+                "generic_animation_hidden": not studio_animation_panel.visible,
+                "generic_faction_hidden": not faction_picker.visible,
+                "water_visible": is_instance_valid(_destroyer_water) and _destroyer_water.visible
+            }
+            JavaScriptBridge.eval("window.__tarvokaDestroyerEntry = " + JSON.stringify(info), true)
+
+func _destroyer_restore_generic_faction() -> void:
+    if _destroyer_generic_faction_hidden and faction_picker != null:
+        faction_picker.visible = _destroyer_generic_faction_previous
+    _destroyer_generic_faction_hidden = false
+
+func _refresh_unified_studio_navigation() -> void:
+    super._refresh_unified_studio_navigation()
+    if destroyer_controls != null:
+        _destroyer_studio_sync_visibility()
+
+func _destroyer_studio_sync_visibility() -> void:
+    var active: bool = _role == "destroyer" and category_picker != null and category_picker.selected == 0
+    var patrol_active: bool = _role == "patrol" and category_picker != null and category_picker.selected == 0
+    if destroyer_controls != null:
+        destroyer_controls.visible = active and studio_active_tab == 0
+        if active:
+            if studio_animation_panel != null:
+                studio_animation_panel.hide()
+            if studio_overview_label != null:
+                studio_overview_label.text = "Destructor naval · V1.36"
+            if faction_picker != null:
+                if not _destroyer_generic_faction_hidden:
+                    _destroyer_generic_faction_previous = faction_picker.visible
+                    _destroyer_generic_faction_hidden = true
+                faction_picker.hide()
+        elif not patrol_active:
+            _destroyer_restore_generic_faction()
+    if is_instance_valid(_destroyer_water):
+        _destroyer_water.visible = (active and not _destroyer_underwater) or (patrol_active and not _patrol_underwater)
+    _patrol_studio_sync()
+    if is_instance_valid(_destroyer_inspection_light):
+        _destroyer_inspection_light.visible = active and _destroyer_light_enabled
+    if is_instance_valid(_destroyer_lower_fill):
+        _destroyer_lower_fill.visible = (active and _destroyer_underwater) or (patrol_active and _patrol_underwater)
+
+func _display_role(role: String) -> void:
+    _patrol_studio_stop()
+    if role != "patrol" or _role != "patrol":
+        _patrol_clear_surface_frame()
+        _patrol_restore_floor()
+        _patrol_underwater = false
+    _destroyer_studio_stop()
+    if role != "destroyer":
+        _destroyer_restore_generic_faction()
+    if role != "destroyer" or _role != "destroyer":
+        _destroyer_studio_restore_floor()
+        _destroyer_underwater = false
+        _destroyer_light_enabled = false
+    super._display_role(role)
+    if role == "destroyer" and destroyer_controls != null:
+        _destroyer_studio_rebuild()
+    elif role == "patrol" and patrol_controls != null:
+        _patrol_studio_rebuild()
+    _destroyer_studio_sync_visibility()
+
+func _destroyer_studio_rebuild() -> void:
+    if _role != "destroyer" or destroyer_controls == null or preview == null:
+        return
+    _destroyer_studio_stop()
+    if is_instance_valid(model_root):
+        if model_root.get_parent() != null:
+            model_root.get_parent().remove_child(model_root)
+        model_root.queue_free()
+    var lod: int = 8 if destroyer_lod_picker.selected == 0 else 13
+    model_root = NavalArt.build("destroyer",destroyer_faction_picker.selected-1,true,lod)
+    if model_root == null:
+        return
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y = _yaw
+    _destroyer_studio_damage_changed(destroyer_damage_picker.selected)
+    _update_camera()
+    _update_details()
+
+func _destroyer_studio_option_changed(_index: int) -> void:
+    _destroyer_studio_rebuild()
+
+func _destroyer_studio_damage_changed(stage: int) -> void:
+    if _role != "destroyer" or not is_instance_valid(model_root):
+        return
+    _destroyer_studio_stop()
+    destroyer_damage_picker.select(clampi(stage,0,4))
+    _destroyer_fx_time = 0.0
+    NavalArt.set_destroyer_damage(model_root,stage,0.45 if stage == 4 else 0.0)
+    if destroyer_status != null:
+        destroyer_status.text = "Modelo nativo V1.36 · D%d" % stage
+
+func _destroyer_studio_stop() -> void:
+    if _destroyer_studio_tween != null and _destroyer_studio_tween.is_running():
+        _destroyer_studio_tween.kill()
+    if _role == "destroyer" and is_instance_valid(model_root):
+        NavalArt.restore_model_pose("destroyer",model_root)
+
+func _destroyer_studio_frame(kind: String, phase: float) -> void:
+    if _role != "destroyer" or not is_instance_valid(model_root):
+        return
+    if kind == "sink":
+        NavalArt.set_destroyer_damage(model_root,4,phase)
+    else:
+        NavalArt.pose_model("destroyer",model_root,kind,phase)
+
+func _destroyer_studio_restore_floor() -> void:
+    for floor_mesh in _destroyer_hidden_floor:
+        if is_instance_valid(floor_mesh):
+            floor_mesh.show()
+    _destroyer_hidden_floor.clear()
+
+func _destroyer_studio_view(underwater: bool) -> void:
+    if _role != "destroyer":
+        return
+    _destroyer_studio_restore_floor()
+    _destroyer_underwater = underwater
+    if underwater and is_instance_valid(preview) and is_instance_valid(model_root):
+        for candidate in preview.find_children("*","MeshInstance3D",true,false):
+            var floor_mesh: MeshInstance3D = candidate as MeshInstance3D
+            if floor_mesh == null or floor_mesh == _destroyer_water or model_root.is_ancestor_of(floor_mesh):
+                continue
+            var label: String = str(floor_mesh.name).to_lower()
+            if floor_mesh.visible and (floor_mesh.mesh is PlaneMesh or label.contains("suelo") or label.contains("floor") or label.contains("ground")):
+                _destroyer_hidden_floor.append(floor_mesh)
+                floor_mesh.hide()
+    _destroyer_studio_sync_visibility()
+    _update_camera()
+
+func _destroyer_studio_light(enabled: bool) -> void:
+    if _role != "destroyer":
+        return
+    _destroyer_light_enabled = enabled
+    _destroyer_studio_sync_visibility()
+
+func _destroyer_studio_play(kind: String) -> void:
+    if _role != "destroyer" or not is_instance_valid(model_root):
+        return
+    _destroyer_studio_stop()
+    if kind == "sink":
+        _destroyer_studio_view(false)
+        destroyer_damage_picker.select(4)
+        _destroyer_studio_frame(kind,0.0)
+    elif int(model_root.get_meta("destroyer_damage_stage",0)) >= 3:
+        destroyer_status.text = "Reparar el modelo antes de iniciar otra animación."
+        return
+    _destroyer_studio_tween = create_tween()
+    _destroyer_studio_tween.tween_method(func(v: float): _destroyer_studio_frame(kind,v),0.0,1.0,
+        2.7 if kind == "sink" else 1.5)
+    _destroyer_studio_tween.finished.connect(func():
+        if _role == "destroyer" and is_instance_valid(model_root):
+            if kind != "sink":
+                NavalArt.restore_model_pose("destroyer",model_root)
+            else:
+                destroyer_status.text = "Modelo nativo V1.36 · D4 · Hundido")
+
+func _process(delta: float) -> void:
+    super._process(delta)
+    if _role == "destroyer" and is_instance_valid(model_root):
+        _destroyer_fx_time = fposmod(_destroyer_fx_time+delta*0.65,1.0)
+        NavalArt.animate_destroyer_damage(model_root,_destroyer_fx_time)
+    elif _role == "patrol" and is_instance_valid(model_root):
+        var stage: int=int(model_root.get_meta("patrol_damage",0))
+        if stage in [2,3] and is_finite(delta) and delta>0.0:
+            _patrol_fx_time = fposmod(_patrol_fx_time+delta*0.65,1.0)
+            NavalArt.animate_patrol_damage(model_root,_patrol_fx_time)
+
+# M01 uses the same unit selector and native viewport, not a second scene.
+var patrol_controls: VBoxContainer
+var patrol_faction: OptionButton
+var patrol_lod: OptionButton
+var patrol_damage: OptionButton
+var _patrol_tween: Tween
+var _patrol_fx_time: float = 0.0
+var _patrol_underwater: bool = false
+var _patrol_hidden_floor: Array[MeshInstance3D] = []
+var _patrol_surface_extent: Vector2 = Vector2.ZERO
+var _patrol_surface_points: PackedVector3Array = PackedVector3Array()
+
+func _patrol_clear_surface_frame() -> void:
+    _patrol_surface_extent=Vector2.ZERO
+    _patrol_surface_points=PackedVector3Array()
+
+func _patrol_capture_surface_points() -> void:
+    var points:=PackedVector3Array()
+    var inverse: Transform3D=model_root.global_transform.affine_inverse()
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part==null or part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var bounds: AABB=part.get_aabb()
+        var local: Transform3D=inverse*part.global_transform
+        for corner in range(8):
+            var point: Vector3=local*bounds.get_endpoint(corner)
+            if point.is_finite():
+                points.append(point)
+    _patrol_surface_points=points
+
+func _patrol_project_surface_points() -> Rect2:
+    if _patrol_surface_points.is_empty():
+        return Rect2()
+    var projection: Transform3D=camera.global_transform.affine_inverse()*model_root.global_transform
+    var minimum:=Vector2(INF,INF)
+    var maximum:=Vector2(-INF,-INF)
+    for corner in _patrol_surface_points:
+        var point: Vector3=projection*corner
+        minimum.x=minf(minimum.x,point.x)
+        minimum.y=minf(minimum.y,point.y)
+        maximum.x=maxf(maximum.x,point.x)
+        maximum.y=maxf(maximum.y,point.y)
+    return Rect2(minimum,maximum-minimum)
+
+func _patrol_studio_create() -> void:
+    var idx: int = NavalArt.ROLES.find("patrol")
+    if role_picker == null or idx < 0 or idx >= role_picker.item_count:
+        return
+    role_picker.set_item_text(idx,"M01 · Patrullero V1.21")
+    patrol_controls = VBoxContainer.new()
+    patrol_controls.name = "PatrulleroControlesNativos"
+    if studio_quick_panel != null:
+        studio_quick_panel.add_child(patrol_controls)
+        studio_quick_panel.move_child(patrol_controls,studio_animation_panel.get_index()+1)
+    else:
+        role_picker.get_parent().add_child(patrol_controls)
+    # The shared overview already identifies M01. Keep one full-width
+    # faction selector, then a paired LOD/damage row to expose actions on
+    # a short landscape phone without reducing touch-target height.
+    patrol_faction = OptionButton.new()
+    patrol_faction.add_item("Neutral")
+    for faction in CampStyle.FACTIONS:
+        patrol_faction.add_item(str(faction["name"]))
+    patrol_faction.select(1)
+    patrol_faction.item_selected.connect(func(_i: int): _patrol_studio_rebuild())
+    patrol_controls.add_child(patrol_faction)
+    var state_row:=HBoxContainer.new()
+    state_row.name="PatrulleroEstadoCompacto"
+    state_row.add_theme_constant_override("separation",6)
+    patrol_controls.add_child(state_row)
+    patrol_lod = OptionButton.new()
+    patrol_lod.add_item("LOD6 · Ligero")
+    patrol_lod.add_item("LOD8 · Táctico")
+    patrol_lod.add_item("LOD13 · Inspección")
+    patrol_lod.select(2)
+    patrol_lod.item_selected.connect(func(_i: int): _patrol_studio_rebuild())
+    patrol_lod.fit_to_longest_item=false
+    patrol_lod.size_flags_stretch_ratio=2.0
+    patrol_lod.tooltip_text="Nivel de detalle del modelo"
+    state_row.add_child(patrol_lod)
+    patrol_damage = OptionButton.new()
+    for i in range(5):
+        patrol_damage.add_item("D%d" % i)
+    patrol_damage.select(0)
+    patrol_damage.item_selected.connect(_patrol_studio_damage)
+    patrol_damage.fit_to_longest_item=false
+    patrol_damage.tooltip_text="Estado visual de daño D0–D4"
+    state_row.add_child(patrol_damage)
+    _add_paired(patrol_controls,"NAVEGAR",func(): _patrol_studio_play("move"),
+        "DETENER",_patrol_studio_stop)
+    _add_paired(patrol_controls,"DISPARO",func(): _patrol_studio_play("attack"),
+        "IMPACTO",func(): _patrol_studio_play("hit"))
+    _add_paired(patrol_controls,"RADAR",func(): _patrol_studio_play("idle"),
+        "REPARAR",func(): _patrol_studio_damage(0))
+    _add_paired(patrol_controls,"VISTA MAR",func(): _patrol_studio_view(false),
+        "VISTA INFERIOR",func(): _patrol_studio_view(true))
+    _add_paired(patrol_controls,"HUNDIMIENTO",func(): _patrol_studio_play("sink"),
+        "D0 INTACTO",func(): _patrol_studio_damage(0))
+    for candidate in patrol_controls.find_children("*","Button",true,false):
+        var button: Button = candidate as Button
+        button.clip_text = true
+        button.custom_minimum_size = Vector2(0,44)
+        button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _patrol_studio_sync()
+
+# Measure real control rectangles against the existing scroll viewport.
+# is_visible_in_tree alone cannot detect actions below the fold.
+func _patrol_compact_panel_evidence() -> Dictionary:
+    if not is_instance_valid(patrol_controls) or not is_instance_valid(patrol_lod) or not is_instance_valid(patrol_damage):
+        return {}
+    var scroll: ScrollContainer
+    var ancestor: Node=patrol_controls.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            scroll=ancestor as ScrollContainer
+            break
+        ancestor=ancestor.get_parent()
+    var count: int=0
+    var minimum: float=1.0
+    var minimum_height: float=INF
+    if scroll!=null:
+        var clip: Rect2=scroll.get_global_rect()
+        for item in patrol_controls.find_children("*","Button",true,false):
+            var button: Button=item as Button
+            if button.text not in ["NAVEGAR","DETENER"]:
+                continue
+            var bounds: Rect2=button.get_global_rect()
+            var area: float=bounds.get_area()
+            if not button.is_visible_in_tree() or area<=0.0:
+                continue
+            count+=1
+            minimum=minf(minimum,bounds.intersection(clip).get_area()/area)
+            minimum_height=minf(minimum_height,bounds.size.y)
+    return {"state_row":patrol_lod.get_parent()==patrol_damage.get_parent(),
+        "same_height":is_equal_approx(patrol_lod.get_global_rect().position.y,patrol_damage.get_global_rect().position.y),
+        "quick_actions":count,"min_visible_ratio":minimum if count>0 else 0.0,
+        "min_touch_height":minimum_height if count>0 else 0.0}
+
+func _patrol_studio_sync() -> void:
+    if patrol_controls != null:
+        var active: bool = _role=="patrol" and category_picker!=null and category_picker.selected==0
+        patrol_controls.visible = active and studio_active_tab==0
+        if active:
+            if studio_animation_panel != null:
+                studio_animation_panel.hide()
+            if studio_overview_label != null:
+                studio_overview_label.text = "M01 · Patrullero V1.21"
+            if faction_picker != null:
+                if not _destroyer_generic_faction_hidden:
+                    _destroyer_generic_faction_previous = faction_picker.visible
+                    _destroyer_generic_faction_hidden = true
+                faction_picker.hide()
+
+func _patrol_studio_stop() -> void:
+    if _patrol_tween != null and _patrol_tween.is_valid():
+        _patrol_tween.kill()
+    _patrol_tween = null
+    if _role == "patrol" and is_instance_valid(model_root):
+        NavalArt.pose_patrol(model_root,"idle",0.0)
+
+func _patrol_studio_rebuild() -> void:
+    if _role != "patrol" or patrol_controls == null or preview == null:
+        return
+    # Rebuilding for a different faction or LOD must not rewind a sunk
+    # model. Preserve the last applied visual phase before killing the tween.
+    var sink_phase: float=0.5
+    var ambient_phase: float=0.0
+    var keep_ambient: bool=false
+    if is_instance_valid(model_root):
+        var old_stage: int=int(model_root.get_meta("patrol_damage",0))
+        if patrol_damage.selected==4 and old_stage==4:
+            sink_phase=clampf(float(model_root.get_meta("patrol_sink_phase",0.5)),0.0,1.0)
+        elif old_stage in [2,3] and patrol_damage.selected==old_stage and is_finite(_patrol_fx_time):
+            # A cosmetic faction/LOD switch is not a new damage event.
+            ambient_phase=fposmod(_patrol_fx_time,1.0)
+            keep_ambient=true
+    _patrol_studio_stop()
+    if is_instance_valid(model_root):
+        if model_root.get_parent()!=null:
+            model_root.get_parent().remove_child(model_root)
+        model_root.queue_free()
+    var level: int = [6,8,13][patrol_lod.selected]
+    model_root = NavalArt.build("patrol",patrol_faction.selected-1,true,level)
+    if model_root==null:
+        return
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y = _yaw
+    # A direct D4 entry or returning from another role needs a surface
+    # reference from the new model before applying the preserved sink pose.
+    if patrol_damage.selected==4 and _patrol_surface_points.is_empty():
+        _update_camera()
+    _patrol_studio_damage(patrol_damage.selected,sink_phase)
+    if keep_ambient:
+        _patrol_fx_time=ambient_phase
+        NavalArt.animate_patrol_damage(model_root,_patrol_fx_time)
+    _update_camera()
+
+func _patrol_studio_damage(stage: int, sink_phase: float = 0.5) -> void:
+    if _role != "patrol" or not is_instance_valid(model_root):
+        return
+    _patrol_studio_stop()
+    patrol_damage.select(clampi(stage,0,4))
+    _patrol_fx_time = 0.0
+    NavalArt.set_patrol_damage(model_root,stage,sink_phase if stage == 4 else 0.0)
+    if stage<4:
+        _update_camera()
+
+func _patrol_restore_floor() -> void:
+    for floor_mesh in _patrol_hidden_floor:
+        if is_instance_valid(floor_mesh):
+            floor_mesh.show()
+    _patrol_hidden_floor.clear()
+
+func _patrol_studio_view(underwater: bool) -> void:
+    if _role != "patrol":
+        return
+    _patrol_restore_floor()
+    _patrol_underwater = underwater
+    if underwater and is_instance_valid(preview) and is_instance_valid(model_root):
+        for candidate in preview.find_children("*","MeshInstance3D",true,false):
+            var floor_mesh: MeshInstance3D = candidate as MeshInstance3D
+            if floor_mesh == null or floor_mesh == _destroyer_water or model_root.is_ancestor_of(floor_mesh):
+                continue
+            var label: String = str(floor_mesh.name).to_lower()
+            if floor_mesh.visible and (floor_mesh.mesh is PlaneMesh or label.contains("suelo") or label.contains("floor") or label.contains("ground")):
+                _patrol_hidden_floor.append(floor_mesh)
+                floor_mesh.hide()
+    _destroyer_studio_sync_visibility()
+    _update_camera()
+
+func _patrol_studio_play(kind: String) -> void:
+    if _role != "patrol" or not is_instance_valid(model_root):
+        return
+    _patrol_studio_stop()
+    if kind != "sink" and int(model_root.get_meta("patrol_damage",0)) >= 4:
+        return
+    if kind == "sink":
+        _patrol_studio_view(false)
+        patrol_damage.select(4)
+        # Commit the initial visual phase synchronously with the selector.
+        # An immediate stop or faction/LOD rebuild before the first tween
+        # tick must preserve D4 phase zero, not default to halfway sunk.
+        _patrol_fx_time = 0.0
+        NavalArt.set_patrol_damage(model_root,4,0.0)
+    _patrol_tween = create_tween()
+    _patrol_tween.tween_method(func(t: float):
+        if _role == "patrol" and is_instance_valid(model_root):
+            if kind == "sink":
+                NavalArt.set_patrol_damage(model_root,4,t)
+            else:
+                NavalArt.pose_patrol(model_root,kind,t),0.0,1.0,2.5 if kind == "sink" else 1.5)
+    _patrol_tween.finished.connect(func():
+        if kind != "sink" and _role == "patrol" and is_instance_valid(model_root):
+            NavalArt.pose_patrol(model_root,"idle",0.0))

@@ -3,12 +3,12 @@ class_name TarvokaDisplayPreferences
 
 const FILE_PATH := "user://tarvoka_display_preferences_v1.cfg"
 const VERSION := 1
-const FIELDS := ["isometric","battery_saver","minimap_enabled"]
+const FIELDS := ["isometric","battery_saver","minimap_enabled","ai_detailed"]
 
 # These settings are deliberately separate from SaveStore and SaveCodec;
 # changing a visual preference cannot affect AI, fog, economy or battle saves.
 static func defaults(mobile: bool = false) -> Dictionary:
-    return {"isometric":mobile,"battery_saver":false,"minimap_enabled":true}
+    return {"isometric":mobile,"battery_saver":false,"minimap_enabled":true,"ai_detailed":false}
 
 static func load_config(mobile: bool = false, path: String = FILE_PATH) -> Dictionary:
     var values: Dictionary = defaults(mobile)
@@ -30,11 +30,15 @@ static func load_config(mobile: bool = false, path: String = FILE_PATH) -> Dicti
 static func save_config(values: Dictionary, path: String = FILE_PATH) -> bool:
     if not path.begins_with("user://"):
         return false
+    var normalized: Dictionary = values.duplicate()
+    # Legacy callers and v1 files retain the original fast behavior.
+    if not normalized.has("ai_detailed"):
+        normalized["ai_detailed"] = false
     for key in FIELDS:
-        if not values.has(key) or not values[key] is bool:
+        if not normalized.has(key) or not normalized[key] is bool:
             return false
     var config := ConfigFile.new()
     config.set_value("display","version",VERSION)
     for key in FIELDS:
-        config.set_value("display",key,values[key])
+        config.set_value("display",key,normalized[key])
     return config.save(path) == OK

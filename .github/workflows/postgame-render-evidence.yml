@@ -1,0 +1,52 @@
+name: TARVOKA postgame OpenGL render evidence
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/BattleReviewVisibility.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/IsoRenderer.gd'
+      - 'tests/test_postgame_fog_render.gd'
+      - '.github/workflows/postgame-render-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+      - name: Import and render actual battlefield at fixed viewport
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/postgame-render
+          git rev-parse HEAD > /tmp/postgame-render/commit.txt
+          timeout --signal=TERM --kill-after=10s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/postgame-render/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/postgame-render/import.log; then exit 1; fi
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export TARVOKA_POSTGAME_RENDER_DIR=/tmp/postgame-render
+          timeout --signal=TERM --kill-after=10s 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/test_postgame_fog_render.gd 2>&1 | tee /tmp/postgame-render/render.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/postgame-render/render.log; then exit 1; fi
+          grep -F 'PASS postgame OpenGL render' /tmp/postgame-render/render.log
+          for view in classic iso; do
+            for state in active terminal restored; do
+              test -s "/tmp/postgame-render/${view}_${state}.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgame-render-evidence
+          path: /tmp/postgame-render

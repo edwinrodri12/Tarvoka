@@ -1,0 +1,51 @@
+name: TARVOKA campaign convoy mission C04
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/CampaignConvoyMission.gd'
+      - 'scripts/core/CampaignConvoyOrders.gd'
+      - 'scripts/core/CampaignConvoyStore.gd'
+      - 'scripts/core/CampaignCheckpointDisk.gd'
+      - 'tests/test_campaign_convoy_orders.gd'
+      - 'scripts/core/CampaignEscort.gd'
+      - 'tests/test_campaign_convoy_mission.gd'
+      - '.github/workflows/campaign-convoy-c04.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  convoy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate C04 convoy rescue, combat and mission checkpoints
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c04-convoy
+          git rev-parse HEAD > /tmp/c04-convoy/commit.txt
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_convoy_mission.gd 2>&1 | tee /tmp/c04-convoy/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c04-convoy/results.log; then exit 1; fi
+          grep -F 'PASS C04 convoy: two inspections, record, neutral protection, 10-turn escorted extraction with/without optional evidence' /tmp/c04-convoy/results.log
+          grep -F 'PASS C04 combat/checkpoint: confirmed targets only, finite ammo and counter parity, 14-turn timeout, escort loss, 14 malformed payloads' /tmp/c04-convoy/results.log
+      - name: Validate public C04 orders, alternative route and persistent recovery
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/c04-isolated-profile
+          XDG_DATA_HOME=/tmp/c04-isolated-profile timeout --signal=TERM --kill-after=5s 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_campaign_convoy_orders.gd 2>&1 | tee /tmp/c04-convoy/orders.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c04-convoy/orders.log; then exit 1; fi
+          grep -F 'PASS C04 orders: 11550 previews' /tmp/c04-convoy/orders.log
+          grep -F 'PASS C04 disk: 8-turn alternate rescue, exact resume, corrupt/oversized recovery, failed-write preservation and C03 isolation' /tmp/c04-convoy/orders.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c04-convoy-evidence
+          path: /tmp/c04-convoy

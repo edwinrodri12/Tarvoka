@@ -211,3 +211,38 @@ La V12.1 está integrada en `main` tras pasar Godot 4.3 nativo y el compilador c
 - `UnitModels3D` agrega V13 al final de la cadena existente; `BastionStudioAdapter` mantiene el mismo visor online y los cambios de facción y LOD, sin páginas ni unidades alternativas.
 
 **Puerta de calidad:** no integrar en `main` hasta que el nuevo workflow nativo y la compilación completa del visor de Godot 4.3 se completen con éxito, y las ocho imágenes se inspeccionen. Sin alteraciones de visión de niebla, movimiento, combustible, economía, ataques ni helicópteros. La medida de FPS y temperatura en Android físico sigue pendiente.
+
+
+## A01 V14 — daños físicos D1–D4, fractura real de ala y reparación (23 noviembre 2026)
+
+**Motivación:** las capturas nativas V13 muestran todavía rayones, quemaduras, planchas y fragmentos dibujados como paralelepípedos sobre el fuselaje. La geometría D4 anterior conservaba el ala derecha totalmente intacta debajo de una caja negra, de modo que no existía una rotura visible real.
+
+**Implementación:** \`A01ReconDamageFinishV14.gd\` sustituye los nueve bloques de impactos D1–D4 por mallas opacas cerradas con superficies adaptadas a los perfiles aerodinámicos exactos de V4/V11/V13; conserva humos, llamas, controles de fase D0–D4 y reparaciones V6. El D4 oculta temporalmente el ala derecha completa y los componentes de su punta y muestra una **nueva ala acortada de perfil cerrado y extremo serrado**, con núcleo expuesto y dos esquirlas tridimensionales separadas. El ala izquierda permanece intacta. Al reparar se restauran las mismas instancias de malla y todas sus superficies; no se pierden colores de facción, cámara ni LOD.
+
+**Integración y seguridad:** \`A01ReconDamageV6.set_stage\` sigue siendo la única API de daño; una pequeña sincronización de nodos se activa únicamente cuando está presente el indicador V14. No cambia HP, visión, niebla, movimiento, combustible, ataque ni la configuración del helicóptero HAT-29. \`UnitModels3D\` y el Studio online comparten la misma construcción del A01; no se abre un segundo visor.
+
+**Prueba obligatoria:** \`test_a01_recon_damage_finish_v14.gd\` valida geometría sellada 2-manifold, cero caras degeneradas, las ocho facciones, ambos LOD, 5 estados, cambio real de ala, reparación exacta, presupuestos de mallas y triángulos y ocho nuevas capturas auténticas de Godot 4.3. Workflows A01 y Pages deben pasar antes del merge. Sin medición de FPS/temperatura Android físico no se considera arte terminado.
+
+
+## A01 V15 — volúmenes orgánicos de humo y fuego
+
+El PR #691 de V14 pasó la CI nativa y la compilación del Studio, y fue incorporado a main en abf2e69f. V15 conserva la fractura real del ala y es exclusivamente visual. Seis mallas cónicas V6 se ocultan y sustituyen uno a uno por seis sólidos nativos con seis secciones irregulares, tapas selladas, normales suavizadas y gradiente por vértices. El humo oscuro se vuelve ceniza gris en la parte superior y la llama usa núcleo cálido y extremos naranja/rojo con emisión. El origen local de cada pieza se conserva durante la oscilación; el reloj mueve escala/rotación, sin crear mallas ni buscar nodos cada frame. D0/D1 no emiten, D2 suma humo, D3 suma fuego y D4 añade humo de restos y brasas. La reparación restablece todas las transformaciones. LOD8: 92 triángulos por efecto; LOD13: 140; sin incrementar el número de mallas visibles respecto a V14. Los tests V14 amplían cierre topológico, color y emisión, cache, animación y reparación. CI nativa y web deben confirmar el resultado; no implica medición de FPS en móvil físico.
+
+
+## A01 V16 — auditoría de superficies e integración estructural
+
+La revisión del usuario detectó caras aparentemente transparentes y piezas inconexas. La causa confirmada en código: los generadores V4/V8/V9/V10 y las pieles cerradas V11/V13/V14 habían elegido el producto vectorial exterior en sentido antihorario matemático, pero Godot 4.3 considera front-facing el orden horario. La prueba anterior de aristas manifold no distinguía sólidos invertidos. V16 corrige el winding en las fuentes, conserva CULL_BACK (no se ocultan defectos forzando doble cara), mantiene materiales y vértices opacos. V15 había fallado por costuras inconsistentes en humo/fuego; sus anillos ahora tienen conectividad explícita y tapas en abanico centrado, 96/144 triángulos por pieza.
+
+Se reconstruye el casco como un único loft cerrado desde morro a cola: 12 estaciones, 12/16 lados radiales, normales suaves, y se oculta el volumen de morro V10 que se superponía. La pintura del morro usa los nuevos perfiles; la dorsal sigue los vértices angulares/longitudinales reales y su espesor penetra en el casco. Las dos bandas alares también se asientan en su perfil. La antena tiene raíz enterrada. Los dos brazos de cola reemplazan las elipsoides desconectadas por lofts opacos cerrados que unen el interior del larguero alar a la bisagra del estabilizador; se ocultan antiguos bloques y cables V2 redundantes.
+
+QA: todas las mallas visibles de cada facción, LOD y daño deben ser cerradas, no degeneradas, con volumen orientado exterior negativo (convención horaria), material opaco y alpha por vértice 1. Se verifican casco continuo, anclajes de cola y reparación. La misma CI nativa y Studio deben pasar antes de integrar. Esto es una corrección estructural, no la aprobación artística final: todavía se requiere inspeccionar capturas y mejorar el detalle de superficie.
+
+## A01 V30 — auditoría de presupuesto y preparación de revisión artística
+
+V29 (cde0a6e0) obtuvo 8/8 workflows verdes, incluyendo QA nativa, Android y Studio. Evidencia de la ejecución 45567681477: LOD8 D0 45 mallas, 2824 triángulos, 32 materiales; LOD8 D4 51/3228/39. LOD13 D0 54/5600/34; D4 60/5972/41. Escena de 12 UAV LOD8 destruidos: 612 mallas y 38736 triángulos. Son conteos de geometría visible del runner Godot, no FPS, RAM ni batería medidos en Android. El modelo LOD8 D0 utiliza aproximadamente 49.6% menos triángulos que LOD13.
+
+V30 protege ese presupuesto con límites de regresión más estrictos (LOD8 60 mallas/4000 triángulos/48 materiales; LOD13 70/7000/50), reducción mínima de 40% en triángulos D0 y reporte JSON de las 80 combinaciones. Se conserva la geometría V29 sin sacrificar detalle. La etiqueta V30 EN DESARROLLO identifica la revisión; siguen pendientes la CI de esta edición, la publicación y la aprobación visual del usuario en dispositivo real.
+
+## A01 V30 FINAL — aprobación artística definitiva
+
+El propietario ha aprobado expresamente el cierre artístico de A01 y su integración definitiva en TARVOKA el 25 de noviembre de 2026. Se congela la geometría V30 validada y se actualizan únicamente etiquetas de estado, documentación y aserciones de publicación. El constructor existente UnitModels3D.build("uav_recon", ...) conserva las ocho facciones, LOD8/13, sensor EO/IR, propulsión, daño acumulativo D0–D4 y reparación. No se cambian estadísticas, reglas de combate ni otras unidades. La aprobación artística no equivale a una medición de rendimiento en dispositivo Android físico; verificación de CI y despliegue de la revisión FINAL pendientes hasta que los procesos respectivos concluyan.

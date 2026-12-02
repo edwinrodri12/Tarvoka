@@ -115,7 +115,8 @@ func _run() -> void:
     assert(City.build(1,8,0)==null)
     assert(City.build(1,0,0,3)==null)
 
-    # All four pre-placed cities become REAL approved V4 mesh models.
+    # Two capitals use the approved HQ V24; two ordinary cities use V4.
+    # Both remain income cities, not a new gameplay building type.
     var board: Node3D=Terrain.build(state,"",0)
     assert(board!=null)
     for cell in [Vector2i(2,1),Vector2i(7,1),
@@ -124,9 +125,14 @@ func _run() -> void:
         assert(model!=null)
         assert(model.get_meta("kind")=="city")
         assert(model.get_meta("battle_cell")==cell)
-        assert(int(model.get_meta("approved_art_version",-1))==4)
         assert(bool(model.get_meta("game_visual_only",false)))
         assert(bool(model.get_meta("city_economy_untouched",false)))
+        if cell.y==1:
+            assert(model.get_meta("site_kind")=="visual_headquarters")
+            assert(model.get_meta("gameplay_site_kind")=="city")
+            assert(bool(model.get_meta("hq_native_geometry",false)))
+            continue
+        assert(int(model.get_meta("approved_art_version",-1))==4)
         assert(model.has_node(V4.STAGE_NAME))
         assert(int(model.get_meta("actual_3d_meshes",0))>15)
         assert(model.scale.is_equal_approx(Vector3.ONE*City.CELL_MODEL_SCALE))
@@ -203,12 +209,12 @@ func _run() -> void:
     # An explicitly annotated metropolis remains decorative. The city
     # is not a factory even if it has an elaborate civic center.
     var tiered: Dictionary=untouched.duplicate(true)
-    Economy.site_at(tiered["economy"],Vector2i(2,1))["visual_level"]=3
+    Economy.site_at(tiered["economy"],Vector2i(3,4))["visual_level"]=3
     var tiered_before: Dictionary=tiered.duplicate(true)
     var stage: Node3D=Terrain.build(tiered,"",0)
-    assert(int(_site(stage,Vector2i(2,1)).get_meta("visual_tier",0))==3)
+    assert(int(_site(stage,Vector2i(3,4)).get_meta("visual_tier",0))==3)
     assert(tiered==tiered_before)
-    assert(not Session.purchase(tiered,Vector2i(2,1),"scout")["valid"])
+    assert(not Session.purchase(tiered,Vector2i(3,4),"scout")["valid"])
     stage.free()
     # V6 adaptive native LOD: preserve the SAME city root, cell, owner
     # and save state while rebuilding only the mesh stages on camera zoom.
@@ -221,8 +227,10 @@ func _run() -> void:
     assert(runtime!=null)
     var dynamic_driver=runtime.get_node_or_null("CiudadesCivilesV6_LOD_Camara")
     assert(dynamic_driver!=null)
-    assert(int(runtime.get_meta("render_stats")["city_lod_models"])==4)
-    assert(dynamic_driver.cities.size()==4)
+    assert(int(runtime.get_meta("render_stats")["city_lod_models"])==2)
+    assert(dynamic_driver.cities.size()==2)
+    assert(_site(runtime,Vector2i(2,1)).get_meta("hq_native_geometry",false))
+    assert(_site(runtime,Vector2i(7,1)).get_meta("hq_native_geometry",false))
     var target_cell:=Vector2i(3,4)
     var same_root: Node3D=_site(runtime,target_cell)
     var before_pos: Vector3=same_root.position

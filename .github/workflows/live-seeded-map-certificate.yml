@@ -1,0 +1,39 @@
+name: TARVOKA live seeded map certificate
+on:
+  pull_request:
+    paths:
+      - 'tests/test_live_seeded_map_certificate.gd'
+      - '.github/workflows/live-seeded-map-certificate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certificate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Certify actual live economy and movement layouts
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/live-map-certificate
+          git rev-parse HEAD > /tmp/live-map-certificate/commit.txt
+          timeout --signal=TERM --kill-after=5s 360s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_live_seeded_map_certificate.gd 2>&1 | tee /tmp/live-map-certificate/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/live-map-certificate/results.log; then exit 1; fi
+          grep -F 'PASS live map graph contract:' /tmp/live-map-certificate/results.log
+          grep -F 'PASS live map certificate: 36 actual seeded layouts, 324 weather/chassis route pairs' /tmp/live-map-certificate/results.log
+          grep '^LIVE_MAP_CERTIFICATE ' /tmp/live-map-certificate/results.log | sed 's/^LIVE_MAP_CERTIFICATE //' > /tmp/live-map-certificate/maps.jsonl
+          test "$(wc -l < /tmp/live-map-certificate/maps.jsonl)" -eq 36
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-seeded-map-certificate
+          path: /tmp/live-map-certificate

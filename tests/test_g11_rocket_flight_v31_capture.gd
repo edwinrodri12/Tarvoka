@@ -61,7 +61,8 @@ func _run()->void:
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
     camera.size=7.25
     view.add_child(camera)
-    for biome in Biomes.CHOICES:
+    # Stable historical V31 12-frame gallery; V21 covers all six separately.
+    for biome in [Biomes.TEMPERATE,Biomes.WINTER,Biomes.CANYON,Biomes.COASTAL]:
         var scene:=Context.build_scene(0,biome)
         _check(scene!=null,"create authentic mixed-unit biomes")
         if scene==null:

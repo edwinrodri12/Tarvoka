@@ -55,9 +55,10 @@ static func _tail_top(side:float,x:float,u:float,hero:bool)->Vector3:
     return profile[1].lerp(profile[2],u)
 
 static func _triangle(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3)->void:
+    # Godot considers clockwise triangles front-facing.
     t.add_vertex(a)
-    t.add_vertex(b)
     t.add_vertex(c)
+    t.add_vertex(b)
 
 static func _tail_skin(body:Node3D,tag:String,side:float,hero:bool,
         enamel:Material)->MeshInstance3D:
@@ -155,7 +156,7 @@ static func apply(root:Node3D,color:Color,hero:bool)->bool:
         return false
     retired.append(old_pod)
     var paint:=_mat(color,0.24,0.42)
-    var composite:=_mat(Color("#c3cfd2"),0.29,0.46)
+    var composite:=_mat(Color("#8899a5"),0.12,0.72)
     var graphite:=_mat(Color("#303e47"),0.28,0.60)
     for side in [-1,1]:
         var s:float=float(side)

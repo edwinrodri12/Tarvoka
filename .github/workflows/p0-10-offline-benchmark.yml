@@ -1,0 +1,190 @@
+name: TARVOKA P0-10 offline AI benchmark
+on:
+  pull_request:
+    paths:
+      - 'tests/benchmark_p010_offline.gd'
+      - 'tests/test_p010_route_parity.gd'
+      - 'tests/test_p010_approach_parity.gd'
+      - 'tests/test_p010_finishing_parity.gd'
+      - 'tests/test_p010_recon_parity.gd'
+      - 'tests/test_p010_supply_route_parity.gd'
+      - 'tests/test_p010_supply_quote_parity.gd'
+      - 'tests/test_p010_relay_defense_parity.gd'
+      - 'tests/test_p010_visibility_parity.gd'
+      - 'tests/test_p010_production_parity.gd'
+      - 'tests/test_p010_finishing_scratch_parity.gd'
+      - 'tests/test_p010_objective_route_cache.gd'
+      - 'tests/test_p010_objective_frontier.gd'
+      - 'tests/test_p010_shared_approach_fields.gd'
+      - 'tests/test_p010_reachable_lookup.gd'
+      - 'tests/test_p010_combat_copies.gd'
+      - 'tests/test_p010_purchase_snapshot.gd'
+      - 'tests/test_p010_logistics_snapshots.gd'
+      - 'tests/test_p010_move_snapshots.gd'
+      - 'tests/fixtures/ReferenceLogisticsQuotes.gd'
+      - 'tests/fixtures/ReferenceMoveSnapshots.gd'
+      - 'tests/fixtures/ReferenceCombatCopies.gd'
+      - 'tests/fixtures/P010ReferenceVisibility.gd'
+      - 'scripts/core/**'
+      - '.github/workflows/p0-10-offline-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Run deterministic offline benchmark
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/p010
+          git rev-parse HEAD > /tmp/p010/commit.txt
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/benchmark_p010_offline.gd 2>&1 | tee /tmp/p010/benchmark.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/benchmark.log; then exit 1; fi
+          grep '^P010_METRIC ' /tmp/p010/benchmark.log | sed 's/^P010_METRIC //' > /tmp/p010/metrics.jsonl
+          test "$(wc -l < /tmp/p010/metrics.jsonl)" -eq 18
+          grep -F 'PASS P0-10' /tmp/p010/benchmark.log
+      - name: Compare route costs and tie order against frozen implementation
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_route_parity.gd 2>&1 | tee /tmp/p010/parity.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/parity.log; then exit 1; fi
+          grep -F 'PASS P0-10 route parity: 153' /tmp/p010/parity.log
+      - name: Compare tactical approach endpoints against frozen full-grid search
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_approach_parity.gd 2>&1 | tee /tmp/p010/approach.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/approach.log; then exit 1; fi
+          grep -F 'PASS P0-10 tactical approach parity: 144' /tmp/p010/approach.log
+      - name: Compare finishing-hit setup against frozen full-grid search
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_finishing_parity.gd 2>&1 | tee /tmp/p010/finishing.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/finishing.log; then exit 1; fi
+          grep -F 'PASS P0-10 finishing setup parity: 144' /tmp/p010/finishing.log
+      - name: Compare recon endpoints and local coverage against frozen search
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_recon_parity.gd 2>&1 | tee /tmp/p010/recon.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/recon.log; then exit 1; fi
+          grep -F 'PASS P0-10 recon parity: 144' /tmp/p010/recon.log
+      - name: Compare reverse supply routes against frozen weighted search
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_supply_route_parity.gd 2>&1 | tee /tmp/p010/supply-route.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/supply-route.log; then exit 1; fi
+          grep -F 'PASS P0-10 supply route parity: 180' /tmp/p010/supply-route.log
+      - name: Compare supply quote prefilter against frozen strategy
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_supply_quote_parity.gd 2>&1 | tee /tmp/p010/supply-quote.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/supply-quote.log; then exit 1; fi
+          grep -F 'PASS P0-10 supply quote parity: 144' /tmp/p010/supply-quote.log
+      - name: Compare relay defense against uncached reference
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_relay_defense_parity.gd 2>&1 | tee /tmp/p010/relay-defense.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/relay-defense.log; then exit 1; fi
+          grep -F 'PASS P0-10 relay defense parity: 144' /tmp/p010/relay-defense.log
+      - name: Compare fog, exploration and contacts against frozen implementation
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_visibility_parity.gd 2>&1 | tee /tmp/p010/visibility.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/visibility.log; then exit 1; fi
+          grep -F 'PASS P0-10 visibility parity: 54' /tmp/p010/visibility.log
+      - name: Enforce integrated production, finishing, routing and movement contracts
+        run: |
+          set -euo pipefail
+          for spec in \
+            'test_p010_production_parity|PASS P0-10 production parity: 144 exact comparisons' \
+            'test_p010_finishing_scratch_parity|PASS finishing scratch parity: 216 exact comparisons' \
+            'test_p010_objective_route_cache|PASS objective route parity: 288 comparisons' \
+            'test_p010_objective_frontier|PASS objective frontier parity: 648 comparisons' \
+            'test_p010_shared_approach_fields|PASS shared approach field parity: 216 exact comparisons' \
+            'test_p010_reachable_lookup|PASS reachable lookup parity: 1080 exact ordered maps'; do
+            suite="${spec%%|*}"
+            marker="${spec#*|}"
+            log="/tmp/p010/$suite.log"
+            timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep -F "$marker" "$log"
+          done
+          grep -F 'PASS objective cache contract: 16-entry bound' /tmp/p010/test_p010_objective_frontier.log
+          grep -F 'PASS approach field cache contract: 8-entry bound' /tmp/p010/test_p010_shared_approach_fields.log
+          grep -F 'PASS reachable edge contract:' /tmp/p010/test_p010_reachable_lookup.log
+      - name: Enforce integrated combat and economy snapshot contracts
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_combat_copies.gd 2>&1 | tee /tmp/p010/combat-copy.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/combat-copy.log; then exit 1; fi
+          grep -F 'PASS combat invalid action detachment' /tmp/p010/combat-copy.log
+          grep -F 'PASS combat copy parity: 6144 previews, 3072 attacks' /tmp/p010/combat-copy.log
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_purchase_snapshot.gd 2>&1 | tee /tmp/p010/purchase-snapshot.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/purchase-snapshot.log; then exit 1; fi
+          grep -F 'PASS purchase snapshot parity: 3552 exact comparisons, 888 legal purchases, 2664 detached denials' /tmp/p010/purchase-snapshot.log
+      - name: Enforce integrated logistics and movement snapshot contracts
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_logistics_snapshots.gd 2>&1 | tee /tmp/p010/logistics-snapshot.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/logistics-snapshot.log; then exit 1; fi
+          grep -F 'PASS logistics quote boundaries: 34960 base and 3200 truck comparisons' /tmp/p010/logistics-snapshot.log
+          grep -F 'PASS logistics resupply parity: 4224 exact snapshots, 1608 legal (1152 base, 456 truck), 2616 detached denials, 1224 authoritative services' /tmp/p010/logistics-snapshot.log
+          timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_move_snapshots.gd 2>&1 | tee /tmp/p010/movement-snapshot.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/p010/movement-snapshot.log; then exit 1; fi
+          grep -F 'PASS movement snapshot parity: 11520 exact comparisons, 2228 legal, 9292 detached denials' /tmp/p010/movement-snapshot.log
+      - name: Paired A/B on the same runner, alternating execution order
+        run: |
+          set -euo pipefail
+          baseline=51e9469321242bf882c187e57ce2a36b44a055d1
+          git fetch --no-tags --depth=1 origin "$baseline"
+          cp scripts/core/BasicAI.gd /tmp/p010/optimized.gd
+          git show "$baseline:scripts/core/BasicAI.gd" > /tmp/p010/baseline.gd
+          cp scripts/core/Visibility.gd /tmp/p010/optimized-visibility.gd
+          git show "$baseline:scripts/core/Visibility.gd" > /tmp/p010/baseline-visibility.gd
+          trap 'cp /tmp/p010/optimized.gd scripts/core/BasicAI.gd; cp /tmp/p010/optimized-visibility.gd scripts/core/Visibility.gd' EXIT
+          for variant in baseline optimized optimized baseline; do
+            cp "/tmp/p010/$variant.gd" scripts/core/BasicAI.gd
+            cp "/tmp/p010/$variant-visibility.gd" scripts/core/Visibility.gd
+            log="$(mktemp)"
+            timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/benchmark_p010_offline.gd 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
+            grep '^P010_METRIC ' "$log" | sed 's/^P010_METRIC //' >> "/tmp/p010/$variant.jsonl"
+          done
+          python3 - <<'PY'
+          import json, statistics
+          from pathlib import Path
+          def read(name):
+              rows = [json.loads(line) for line in Path('/tmp/p010/'+name+'.jsonl').read_text().splitlines()]
+              assert len(rows) == 36
+              return rows
+          a, b = read('baseline'), read('optimized')
+          output = []
+          for size in ('10x8','24x18','40x30'):
+              for fog in (False,True):
+                  x,y = [[r for r in rows if r['map']==size and r['fog']==fog] for rows in (a,b)]
+                  assert len(x)==len(y)==6
+                  assert len({r['state_sha256'] for r in x+y})==1, (size,fog,'state mismatch')
+                  assert len({(r['actions'],r['step_calls'],r['save_bytes']) for r in x+y})==1
+                  before,after = [statistics.median(r['phase_cpu_us'] for r in rows) for rows in (x,y)]
+                  result = dict(map=size,fog=fog,baseline_us=before,optimized_us=after,
+                                improvement_pct=round(100*(before-after)/before,2),state_sha256=x[0]['state_sha256'])
+                  output.append(result)
+                  print('P010_AB '+json.dumps(result))
+          Path('/tmp/p010/paired-summary.json').write_text(json.dumps(output,indent=2))
+          print('PASS P0-10 paired A/B: 72 samples and six exact state digests')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p010-offline-benchmark
+          path: /tmp/p010

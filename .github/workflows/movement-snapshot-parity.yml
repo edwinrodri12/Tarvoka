@@ -1,0 +1,40 @@
+name: TARVOKA movement snapshot parity
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/MoveActions.gd'
+      - 'tests/test_p010_move_snapshots.gd'
+      - 'tests/fixtures/ReferenceMoveSnapshots.gd'
+      - '.github/workflows/movement-snapshot-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify detached movement snapshots and layered occupancy
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/movement-parity
+          git rev-parse HEAD > /tmp/movement-parity/commit.txt
+          timeout --signal=TERM --kill-after=5s 480s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_move_snapshots.gd 2>&1 | tee /tmp/movement-parity/results.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/movement-parity/results.log; then exit 1; fi
+          grep -F 'PASS movement snapshot parity: 11520 exact comparisons' /tmp/movement-parity/results.log
+          grep '^MOVE_SNAPSHOT_AB ' /tmp/movement-parity/results.log | sed 's/^MOVE_SNAPSHOT_AB //' > /tmp/movement-parity/metrics.jsonl
+          test "$(wc -l < /tmp/movement-parity/metrics.jsonl)" -eq 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: movement-snapshot-parity
+          path: /tmp/movement-parity

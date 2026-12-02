@@ -4,7 +4,9 @@ class_name TarvokaBattleMinimap
 # Camera navigation only. Never issues tactical commands, marks explored
 # cells, changes fog visibility or touches the battle/save state.
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const IsoTransform = preload("res://scripts/ui/IsoProjection.gd")
@@ -19,6 +21,9 @@ var cached_snapshot: Dictionary = {}
 var terrain_texture: Texture2D = null
 var cache_rebuild_count := 0
 var cache_reuse_count := 0
+# Optional grid-space footprint from a separate read-only 3D camera.
+var _projected_viewport_enabled := false
+var _projected_viewport := PackedVector2Array()
 
 func _ready() -> void:
     custom_minimum_size = Vector2(220, 138)
@@ -67,10 +72,12 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
         vs_ai: bool = false) -> Dictionary:
     var dims: Vector2i = dimensions(state)
     var result: Dictionary = {"size":dims,"tiles":[],"units":[],"sites":[],"nodes":[],"alerts":[],"weather":Weather.from_state(state),
-        "biome":Winter.from_state(state)}
+        "biome":Winter.from_state(state),
+        # Public cosmetic identities are independent of engine side IDs.
+        "side_colors":[Identity.color_for(state,0),Identity.color_for(state,1)]}
     if dims.x <= 0 or dims.y <= 0:
         return result
-    var fog: bool = Visibility.enabled(state)
+    var fog: bool = ReviewVisibility.fog_active(state)
     var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
     var explored: Dictionary = Visibility.explored_cells(state,viewer) if fog else {}
     for y in range(dims.y):
@@ -130,6 +137,75 @@ static func viewport_corners(canvas_size: Vector2, state: Dictionary,
     result.append(result[0])
     return result
 
+# Classic view uses the same fitted tile size and centered origin as
+# TouchBoard._cell_size / _board_origin. Clip to the map, so the outline
+# describes the actually visible playable cells rather than empty margins.
+static func classic_viewport_corners(canvas_size: Vector2, state: Dictionary,
+        board_size: Vector2, zoom: float, pan: Vector2) -> PackedVector2Array:
+    var dims: Vector2i = dimensions(state)
+    var bounds: Rect2 = local_bounds(canvas_size,dims)
+    var result := PackedVector2Array()
+    if dims.x <= 0 or dims.y <= 0 or bounds.size.x <= 0.0 or zoom <= 0.0:
+        return result
+    var tile: float = minf(board_size.x / float(dims.x),board_size.y / float(dims.y))*zoom
+    if tile <= 0.0:
+        return result
+    var origin: Vector2 = (board_size-Vector2(dims)*tile)*0.5+pan
+    var first: Vector2 = ((-origin)/tile).clamp(Vector2.ZERO,Vector2(dims))
+    var last: Vector2 = ((board_size-origin)/tile).clamp(Vector2.ZERO,Vector2(dims))
+    # Floating-point division can leave a microscopic sliver when the
+    # viewport only touches a map edge; never draw a degenerate outline.
+    if last.x-first.x <= 0.00001 or last.y-first.y <= 0.00001:
+        return result
+    var scale: Vector2 = bounds.size/Vector2(dims)
+    for corner in [first,Vector2(last.x,first.y),last,Vector2(first.x,last.y),first]:
+        result.append(bounds.position+Vector2(corner)*scale)
+    return result
+
+# A convex camera footprint intersected with the playable rectangle.
+# The output is closed, clipped, and empty for zero-area contact.
+static func projected_viewport_corners(canvas_size: Vector2, dims: Vector2i,
+        grid: PackedVector2Array) -> PackedVector2Array:
+    var result := PackedVector2Array()
+    var bounds: Rect2 = local_bounds(canvas_size,dims)
+    if grid.size() < 3 or bounds.size.x <= 0.0 or bounds.size.y <= 0.0:
+        return result
+    var frame := PackedVector2Array([Vector2.ZERO,Vector2(dims.x,0),
+        Vector2(dims),Vector2(0,dims.y)])
+    var clipped: Array[PackedVector2Array] = Geometry2D.intersect_polygons(grid,frame)
+    if clipped.is_empty() or clipped[0].size() < 3:
+        return result
+    var polygon: PackedVector2Array = clipped[0]
+    var area: float = 0.0
+    for index in range(polygon.size()):
+        area += polygon[index].cross(polygon[(index+1)%polygon.size()])
+    if absf(area) <= 0.00001:
+        return result
+    var tile: Vector2 = bounds.size/Vector2(dims)
+    for point in polygon:
+        result.append(bounds.position+point.clamp(Vector2.ZERO,Vector2(dims))*tile)
+    result.append(result[0])
+    return result
+
+func set_projected_viewport(grid: PackedVector2Array) -> void:
+    if _projected_viewport_enabled and _projected_viewport == grid:
+        return
+    _projected_viewport_enabled = true
+    _projected_viewport = grid.duplicate()
+    queue_redraw()
+
+func current_viewport_corners() -> PackedVector2Array:
+    if board == null:
+        return PackedVector2Array()
+    var state: Dictionary = board.get("state")
+    if _projected_viewport_enabled:
+        return projected_viewport_corners(size,dimensions(state),_projected_viewport)
+    if bool(board.get("iso_enabled")):
+        return viewport_corners(size,state,board.size,
+            float(board.get("iso_zoom")),board.get("iso_pan"))
+    return classic_viewport_corners(size,state,board.size,
+        float(board.get("view_zoom")),board.get("view_pan"))
+
 static func _rasterize_terrain(data: Dictionary) -> Texture2D:
     var dims: Vector2i = data.get("size",Vector2i.ZERO)
     if dims.x <= 0 or dims.y <= 0:
@@ -185,7 +261,7 @@ func _draw() -> void:
         var owner: int = int(site["owner"])
         var tint := Color("#D5BE79")
         if owner in [0,1]:
-            tint = VisualStyle.faction_color(owner)
+            tint = data["side_colors"][owner]
         var half: float = maxf(1.4,minf(tile.x,tile.y)*0.25)
         draw_rect(Rect2(pos-Vector2.ONE*half,Vector2.ONE*half*2.0),tint)
     for node in data["nodes"]:
@@ -193,32 +269,31 @@ func _draw() -> void:
         var owner: int = int(node["owner"])
         var tint := Color("#D8B766")
         if owner in [0,1]:
-            tint = VisualStyle.faction_color(owner)
+            tint = data["side_colors"][owner]
         draw_circle(pos,maxf(1.4,minf(tile.x,tile.y)*0.25),tint)
     for unit in data["units"]:
         var pos: Vector2 = bounds.position+(Vector2(unit["pos"])+Vector2(0.5,0.5))*tile
         var faction: int = int(unit["faction"])
-        var color: Color = VisualStyle.faction_color(faction)
+        var color: Color = data["side_colors"][faction] if faction in [0,1] else Color.WHITE
         draw_circle(pos,maxf(2.0,minf(tile.x,tile.y)*0.24),color)
     AlertPainter.draw_minimap(self,data.get("alerts",[]),bounds,dims,
         bool(board.get("battery_saver")))
     ThreatPainter.draw_minimap(self,board.call("threat_preview"),bounds,dims)
     ComparisonPainter.draw_minimap(self,board.call("comparison_cells"),bounds,dims)
-    var view: PackedVector2Array = viewport_corners(size,state,board.size,
-        float(board.get("iso_zoom")),board.get("iso_pan"))
-    if view.size() == 5:
+    var view: PackedVector2Array = current_viewport_corners()
+    if view.size() >= 4:
         draw_polyline(view,Color("#F9EBB9"),1.8,true)
     draw_rect(bounds,Color("#C4D5DC"),false,1.0)
 
 func _focus(point: Vector2) -> void:
-    if board == null or not bool(board.get("iso_enabled")):
+    if board == null:
         return
     var state: Dictionary = board.get("state")
     var target: Vector2i = point_to_cell(point,size,dimensions(state))
     if target.x < 0:
         return
-    board.call("focus_iso_cell",target)
-    queue_redraw()
+    if bool(board.call("focus_view_cell",target)):
+        queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch and not event.pressed:

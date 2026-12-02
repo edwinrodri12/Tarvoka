@@ -29,6 +29,7 @@ const G11BattleLOD = preload("res://scripts/ui/G11BattleLODControllerV25.gd")
 const G11Tactical = preload("res://scripts/ui/G11TacticalReadabilityV24.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const G13ActionsV70 = preload("res://scripts/ui/G13BattleActionsV70.gd")
+const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -44,6 +45,281 @@ const COLORS := {
     "mountain":Color("#82929c"),
     "road":Color("#8d8675"),
     "water":Color("#468aa6")}
+
+# Post-confirmation visual playback for existing, public A07 aircraft.
+# Nested here so the Pages publisher copies the driver with the actual
+# tactical renderer; there is no separate model or rules dependency.
+class FighterActions extends Node:
+    const Art=preload("res://scripts/ui/UnitModels3D.gd")
+    const MOVE_TIME: float=0.85
+    const ATTACK_TIME: float=1.1
+    const HIT_TIME: float=0.48
+    const AMBIENT_INTERVAL: float=0.125
+    const FLAG: String="tarvoka_a07_live_action"
+    const HIT_FLAG: String="tarvoka_a07_live_hit"
+    var _model: Node3D
+    var _kind: String=""
+    var _elapsed: float=0.0
+    var _origin: Vector3
+    var _destination: Vector3
+    var _original_rotation: Vector3
+    var _damaged: Array[Node3D]=[]
+    var _impacts: Dictionary={}
+    var _ambient_time: float=0.0
+    var _ambient_pending: float=0.0
+
+    func _ready() -> void:
+        # Fixed public models only, no scene scan each frame. A clean fleet
+        # has zero idle animation processing.
+        for child in get_parent().get_children():
+            if child is Node3D and child.has_meta("fighter_art_revision"):
+                var stage: int=Art.fighter_damage_stage(child)
+                if stage>=2 and stage<4:
+                    _damaged.append(child as Node3D)
+        _refresh_processing()
+
+    func active() -> bool:
+        return is_instance_valid(_model) and not _model.is_queued_for_deletion()
+
+    func impact_active() -> bool:
+        return not _impacts.is_empty()
+
+    func ambient_count() -> int:
+        return _damaged.size()
+
+    func _refresh_processing() -> void:
+        set_process(active() or impact_active() or not _damaged.is_empty())
+
+    func _public_aircraft(unit_id: String) -> Node3D:
+        if unit_id.is_empty() or get_parent()==null:
+            return null
+        var candidate:=get_parent().find_child("Unidad3D_"+unit_id,false,false) as Node3D
+        if not is_instance_valid(candidate) or candidate.is_queued_for_deletion() or (
+                not candidate.has_meta("fighter_art_revision") or
+                candidate.get_meta("visual_layer","")!="air" or
+                Art.fighter_damage_stage(candidate)>=4):
+            return null
+        return candidate
+
+    func play(unit_id: String,kind: String,from_position: Vector3,
+            heading: Vector2i=Vector2i(0,-1)) -> bool:
+        if not kind in ["move","attack"] or not from_position.is_finite():
+            return false
+        var candidate:=_public_aircraft(unit_id)
+        if candidate==null:
+            return false
+        if kind=="move" and from_position.distance_to(candidate.position)<0.005 and (not active() or candidate!=_model):
+            return false
+        stop()
+        if kind=="move" and from_position.distance_to(candidate.position)<0.005:
+            return false
+        _model=candidate
+        _kind=kind
+        _origin=from_position
+        _destination=candidate.position
+        _original_rotation=candidate.rotation
+        _elapsed=0.0
+        if heading!=Vector2i.ZERO:
+            # Native nose points to local -Z.
+            candidate.rotation.y=atan2(-float(heading.x),-float(heading.y))
+        candidate.set_meta(FLAG,kind)
+        _refresh_processing()
+        advance(0.0)
+        return true
+
+    func queue_impact(unit_id: String,heavy: bool,delay: float=0.25) -> bool:
+        var aircraft:=_public_aircraft(unit_id)
+        if aircraft==null or not is_finite(delay):
+            return false
+        var key: int=aircraft.get_instance_id()
+        if _impacts.has(key):
+            return false
+        _impacts[key]={"aircraft":aircraft,"elapsed":-maxf(0.0,delay),
+            "kind":"hit_explosive" if heavy else "hit_bullet"}
+        _refresh_processing()
+        return true
+
+    func _finish_primary() -> void:
+        if active():
+            _model.position=_destination
+            _model.rotation=_original_rotation
+            Art.restore_model_pose("fighter",_model)
+            _model.remove_meta(FLAG)
+        _model=null
+        _kind=""
+        _elapsed=0.0
+
+    func advance(delta: float) -> void:
+        if not is_finite(delta) or delta<0.0:
+            return
+        var step: float=delta
+        # Only the unconsumed part of a frame advances a deferred self-hit.
+        # Parallel target impacts continue to use the entire frame interval.
+        var primary_id: int=0
+        var primary_consumed: float=0.0
+        if active():
+            primary_id=_model.get_instance_id()
+            var duration: float=MOVE_TIME if _kind=="move" else ATTACK_TIME
+            primary_consumed=minf(step,maxf(0.0,duration-_elapsed))
+            _elapsed+=step
+            var t: float=clampf(_elapsed/duration,0.0,1.0)
+            if _kind=="move":
+                var ease: float=t*t*(3.0-2.0*t)
+                _model.position=_origin.lerp(_destination,ease)+Vector3(0,0.18*sin(PI*t),0)
+            Art.pose_model("fighter",_model,_kind,t)
+            if t>=1.0:
+                _finish_primary()
+        elif not _kind.is_empty():
+            _finish_primary()
+        # Counterfire against the attacking A07 must wait until its own
+        # attack pose is complete; another visible target may react in parallel.
+        for key in _impacts.keys():
+            var entry: Dictionary=_impacts[key]
+            var reference: Variant=entry["aircraft"]
+            if not is_instance_valid(reference):
+                _impacts.erase(key)
+                continue
+            var aircraft:=reference as Node3D
+            if aircraft==null or aircraft.is_queued_for_deletion():
+                _impacts.erase(key)
+                continue
+            var impact_step: float=step
+            if int(key)==primary_id:
+                if active():
+                    continue
+                impact_step=maxf(0.0,step-primary_consumed)
+            var elapsed: float=float(entry["elapsed"])+impact_step
+            entry["elapsed"]=elapsed
+            if elapsed<0.0:
+                continue
+            if elapsed>=HIT_TIME:
+                Art.restore_model_pose("fighter",aircraft)
+                aircraft.remove_meta(HIT_FLAG)
+                _impacts.erase(key)
+            else:
+                aircraft.set_meta(HIT_FLAG,entry["kind"])
+                Art.pose_model("fighter",aircraft,str(entry["kind"]),elapsed/HIT_TIME)
+        _refresh_processing()
+
+    func advance_ambient(delta: float) -> void:
+        if _damaged.is_empty():
+            return
+        if not is_finite(delta) or delta<0.0:
+            return
+        var step: float=delta
+        _ambient_time+=step
+        _ambient_pending+=step
+        if _ambient_pending<AMBIENT_INTERVAL:
+            return
+        _ambient_pending=fposmod(_ambient_pending,AMBIENT_INTERVAL)
+        for i in range(_damaged.size()-1,-1,-1):
+            var reference: Variant=_damaged[i]
+            if not is_instance_valid(reference):
+                _damaged.remove_at(i)
+                continue
+            var aircraft:=reference as Node3D
+            if aircraft==null or aircraft.is_queued_for_deletion():
+                _damaged.remove_at(i)
+                continue
+            var stage: int=Art.fighter_damage_stage(aircraft)
+            if stage<2 or stage>=4:
+                _damaged.remove_at(i)
+            else:
+                Art.animate_fighter_damage(aircraft,_ambient_time)
+        _refresh_processing()
+
+    func stop() -> void:
+        _finish_primary()
+        for entry in _impacts.values():
+            var reference: Variant=entry["aircraft"]
+            if not is_instance_valid(reference):
+                continue
+            var aircraft:=reference as Node3D
+            if aircraft!=null and not aircraft.is_queued_for_deletion():
+                Art.restore_model_pose("fighter",aircraft)
+                aircraft.remove_meta(HIT_FLAG)
+        _impacts.clear()
+        _refresh_processing()
+
+    func _process(delta: float) -> void:
+        if not _kind.is_empty() or impact_active():
+            advance(delta)
+        advance_ambient(delta)
+
+# Transient crash effect: adopt only an already rendered, detached model
+# after a confirmed defeat. No new unit ID, gameplay actor, save or collider.
+class FighterWrecks extends Node3D:
+    const Art=preload("res://scripts/ui/UnitModels3D.gd")
+    const FALL_TIME: float=1.0
+    const HOLD_TIME: float=0.65
+    const MAX_WRECKS: int=2
+    var _entries: Array[Dictionary]=[]
+
+    func _ready() -> void:
+        set_process(false)
+
+    func count() -> int:
+        return _entries.size()
+
+    # Ownership transfers only on success. Caller frees on rejection.
+    func adopt(aircraft: Node3D, origin: Vector3, ground_y: float,
+            delay: float=0.25) -> bool:
+        if not is_instance_valid(aircraft) or aircraft.is_queued_for_deletion() or aircraft.get_parent()!=null or (
+                not aircraft.has_meta("fighter_art_revision") or
+                not origin.is_finite() or not is_finite(ground_y) or not is_finite(delay) or
+                ground_y>=origin.y or _entries.size()>=MAX_WRECKS):
+            return false
+        # Never let visual remains impersonate a selectable tactical unit.
+        aircraft.name="A07_CrashFX_%d"%aircraft.get_instance_id()
+        for key in ["cell","faction","selected","visual_layer",
+                "tarvoka_a07_live_action","tarvoka_a07_live_hit",
+                "tarvoka_fighter_visual_faction"]:
+            aircraft.remove_meta(key)
+        aircraft.set_meta("tarvoka_a07_crash_visual_only",true)
+        add_child(aircraft)
+        aircraft.position=origin
+        Art.set_fighter_damage(aircraft,4)
+        Art.pose_fighter(aircraft,"destroy",0.0)
+        aircraft.hide()
+        _entries.append({"model":aircraft,"origin":origin,"ground_y":ground_y,
+            "elapsed":-maxf(0.0,delay)})
+        set_process(true)
+        return true
+
+    func advance(delta: float) -> void:
+        if not is_finite(delta) or delta<0.0:
+            return
+        for i in range(_entries.size()-1,-1,-1):
+            var entry: Dictionary=_entries[i]
+            var reference: Variant=entry["model"]
+            if not is_instance_valid(reference):
+                _entries.remove_at(i)
+                continue
+            var aircraft:=reference as Node3D
+            if aircraft==null or aircraft.is_queued_for_deletion():
+                _entries.remove_at(i)
+                continue
+            var elapsed: float=float(entry["elapsed"])+delta
+            entry["elapsed"]=elapsed
+            if elapsed<0.0:
+                continue
+            if elapsed>=FALL_TIME+HOLD_TIME:
+                aircraft.queue_free()
+                _entries.remove_at(i)
+                continue
+            aircraft.show()
+            var t: float=clampf(elapsed/FALL_TIME,0.0,1.0)
+            var origin: Vector3=entry["origin"]
+            aircraft.position=origin
+            aircraft.position.y=lerpf(origin.y,float(entry["ground_y"]),t*t)
+            Art.pose_fighter(aircraft,"destroy",t)
+            Art.animate_fighter_damage(aircraft,elapsed)
+        if _entries.is_empty():
+            set_process(false)
+            queue_free()
+
+    func _process(delta: float) -> void:
+        advance(delta)
 
 static func world_at(cell: Vector2i) -> Vector3:
     return Vector3(float(cell.x)*CELL,0.0,float(cell.y)*CELL)
@@ -187,6 +463,10 @@ static func _finish(parent: Node3D, label: String,
     parent.add_child(mesh)
 
 static func _road_color(biome: String) -> Color:
+    if biome==Biomes.URBAN:
+        return Color("#41494d")
+    if biome==Biomes.DESERT:
+        return Color("#8f826d")
     if biome == Biomes.WINTER:
         return Biomes.ROAD_DARK
     if biome == Biomes.CANYON:
@@ -286,6 +566,17 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             if bool(roads["east"]):
                 RoadShore._rect(road,at,surface_cell,width,half,-width,width,
                     _road_color(biome),ROAD_LIFT)
+            if biome==Biomes.URBAN:
+                # Lane paint is baked into the road mesh; no new objects.
+                var paint := Color("#d5c9a3")
+                if bool(roads["north"]):
+                    RoadShore._rect(road,at,surface_cell,-0.035,0.035,-half,-0.93,paint,ROAD_LIFT+0.012)
+                if bool(roads["south"]):
+                    RoadShore._rect(road,at,surface_cell,-0.035,0.035,0.93,half,paint,ROAD_LIFT+0.012)
+                if bool(roads["west"]):
+                    RoadShore._rect(road,at,surface_cell,-half,-0.93,-0.035,0.035,paint,ROAD_LIFT+0.012)
+                if bool(roads["east"]):
+                    RoadShore._rect(road,at,surface_cell,0.93,half,-0.035,0.035,paint,ROAD_LIFT+0.012)
             roads_count += 1
         else:
             var shore_edges: Dictionary = tile["shore"]
@@ -309,7 +600,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     var chunk := Node3D.new()
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
     parent.add_child(chunk)
-    _finish(chunk,"SueloVisible",ground,land_count,"soil")
+    var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
+    _finish(chunk,"SueloVisible",ground,land_count,ground_style)
     _finish(chunk,"AguaVisible",water,water_count,"water")
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
@@ -340,13 +632,15 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         var tile: Dictionary = cells[cell]
         if str(tile["kind"]) != "forest" or not bool(tile.get("details",false)):
             continue
-        for j in range(2 if biome!=Biomes.CANYON else 1):
+        for j in range(1 if biome in [Biomes.CANYON,Biomes.DESERT] else 2):
             var shift: Vector2 = Vector2(-0.38,0.26) if j==0 else Vector2(0.38,-0.28)
             var at: Vector3 = world_at(cell)+Vector3(shift.x,0,shift.y)
             at.y = height_at(cells,cell,shift.x,shift.y)+0.41
             var angle: float = float(posmod(
                 cell.x*37+cell.y*83+j*19,16))/16.0*TAU
             var scale: float = 0.82+float(posmod(cell.x*7+cell.y*13+j,5))*0.075
+            if biome==Biomes.DESERT:
+                scale *= 0.55
             var rotated := Basis(Vector3.UP,angle).scaled(
                 Vector3(scale,scale,scale))
             positions.append(Transform3D(rotated,at))
@@ -355,6 +649,8 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
     var foliage: Color = (
         Color("#40625b") if biome==Biomes.WINTER else
         Color("#91845c") if biome==Biomes.CANYON else
+        Color("#7f8451") if biome==Biomes.DESERT else
+        Color("#567456") if biome==Biomes.URBAN else
         Color("#2e7665") if biome==Biomes.COASTAL else Color("#396b4c"))
     var tree_mesh := SurfaceTool.new()
     tree_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -439,6 +735,8 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     var crest: Color = (
         Biomes.SNOW if biome==Biomes.WINTER else
         Color("#c2ac89") if biome==Biomes.CANYON else
+        Color("#dfc397") if biome==Biomes.DESERT else
+        Color("#a6aaac") if biome==Biomes.URBAN else
         Color("#80a69b") if biome==Biomes.COASTAL else Color("#96a9a0"))
     var nw := Vector3(-0.84,-0.37,-0.80)
     var ne := Vector3(0.76,-0.40,-0.86)
@@ -649,6 +947,50 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         drawn += 1
     return drawn
 
+# M01 tactical-only, per-build primitive sharing. Never pool ArrayMesh
+# (faction-colored hull), materials, nodes, or resources with custom options.
+# Geometry is final before sharing; damage and motion modify node transforms
+# and visibility only. The scene's mesh references own the resources.
+static func _patrol_primitive_key(mesh: Mesh) -> String:
+    if not mesh is PrimitiveMesh:
+        return ""
+    var primitive: PrimitiveMesh=mesh as PrimitiveMesh
+    if primitive.material!=null or primitive.flip_faces or primitive.add_uv2 or primitive.custom_aabb!=AABB() or primitive.resource_local_to_scene or not primitive.resource_path.is_empty():
+        return ""
+    var parameters: Array=[]
+    if primitive is BoxMesh:
+        var box: BoxMesh=primitive as BoxMesh
+        parameters=["box",box.size,box.subdivide_width,box.subdivide_height,box.subdivide_depth]
+    elif primitive is SphereMesh:
+        var sphere: SphereMesh=primitive as SphereMesh
+        parameters=["sphere",sphere.radius,sphere.height,sphere.radial_segments,sphere.rings,sphere.is_hemisphere]
+    elif primitive is CylinderMesh:
+        var cylinder: CylinderMesh=primitive as CylinderMesh
+        parameters=["cylinder",cylinder.top_radius,cylinder.bottom_radius,cylinder.height,cylinder.radial_segments,cylinder.rings,cylinder.cap_top,cylinder.cap_bottom]
+    if parameters.is_empty():
+        return ""
+    # Serialize exact typed values, not rounded display strings or a hash
+    # with possible collisions. LOD tessellation is included in the key.
+    return var_to_bytes(parameters).hex_encode()
+
+static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i:
+    var instances: int=0
+    var reused: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or part.material_override==null:
+            continue
+        var key: String=_patrol_primitive_key(part.mesh)
+        if key.is_empty():
+            continue
+        instances+=1
+        if pool.has(key):
+            part.mesh=pool[key] as Mesh
+            reused+=1
+        else:
+            pool[key]=part.mesh
+    return Vector2i(instances,reused)
+
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0) -> Dictionary:
     var visible_count := 0
@@ -657,6 +999,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var g11_lod := 0
     var g13_visible := 0
     var g13_lod8 := 0
+    var patrol_visible := 0
+    var patrol_lod8 := 0
+    var patrol_primitives: Dictionary={}
+    var patrol_primitive_instances: int=0
+    var patrol_primitive_reused: int=0
+    var fighter_visible := 0
+    var fighter_lod8 := 0
     var hidden_enemies := 0
     var player: int = viewer
     for unit in state.get("units",[]):
@@ -679,6 +1028,45 @@ static func _make_units(parent: Node3D,state: Dictionary,
             model = Models.build("apc",faction,false,8)
             if model!=null:
                 apc_lod+=1
+        elif role=="fighter":
+            # A07 uses the same native factory as Studio; the eight detailed
+            # slots are bounded, but additional aircraft never become discs.
+            var fighter_faction: int=FactionIdentity.index_for(
+                FactionIdentity.key_for(state,faction))
+            if fighter_faction<0:
+                fighter_faction=faction
+            var fighter_level: int=8 if fighter_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build("fighter",fighter_faction,true,fighter_level)
+            if model!=null:
+                fighter_visible+=1
+                if fighter_level==8:
+                    fighter_lod8+=1
+                model.set_meta("tarvoka_fighter_visual_faction",fighter_faction)
+                model.scale=Vector3.ONE*0.50
+                # Living HP maps to D0-D3 only; dead units were filtered above.
+                var hp_a07: int=int(unit.get("hp",0))
+                var damage_a07: int=0 if hp_a07>=8 else (1 if hp_a07>=5 else (2 if hp_a07>=3 else 3))
+                Models.set_fighter_damage(model,damage_a07)
+        elif role=="patrol":
+            var patrol_faction: int = FactionIdentity.index_for(
+                FactionIdentity.key_for(state,faction))
+            if patrol_faction < 0:
+                patrol_faction = faction
+            var patrol_level: int = 8 if patrol_lod8 < MAX_DETAILED_UNITS else 6
+            model = Models.build("patrol",patrol_faction,true,patrol_level)
+            if model != null:
+                patrol_visible += 1
+                if patrol_level == 8:
+                    patrol_lod8 += 1
+                model.set_meta("tarvoka_patrol_visual_faction",patrol_faction)
+                model.scale = Vector3.ONE*0.64
+                # Cosmetic mapping only; a living unit never enters D4.
+                var hp: int = int(unit.get("hp",0))
+                var visual_stage: int = 0 if hp >= 8 else (1 if hp >= 5 else (2 if hp >= 3 else 3))
+                Models.set_patrol_damage(model,visual_stage)
+                var shared: Vector2i=_share_patrol_primitives(model,patrol_primitives)
+                patrol_primitive_instances+=shared.x
+                patrol_primitive_reused+=shared.y
         elif role=="mobile_aa":
             # The playable G13 shares the approved V69 studio sculpt.
             # Convert the logical team to one of eight selected art factions.
@@ -740,7 +1128,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # Distinct layers may share exactly one logical grid coordinate.
         # Air models must be visibly ABOVE ground/naval models rather than
         # clipping through another unit when both occupy the same cell.
-        var altitude: float = 2.45 if Domains.layer(unit) == "air" else 0.43
+        var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else 0.43)
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
         if role=="apc" and APCTactical.has_model(model):
             APCTactical.rebase(model)
@@ -753,7 +1141,125 @@ static func _make_units(parent: Node3D,state: Dictionary,
     return {"visible":visible_count,"detailed":detailed,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
         "g13_visible":g13_visible,"g13_lod8":g13_lod8,
+        "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
+        "patrol_primitive_instances":patrol_primitive_instances,
+        "patrol_primitive_unique":patrol_primitives.size(),
+        "patrol_primitive_reused":patrol_primitive_reused,
+        "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "hidden_enemies":hidden_enemies}
+
+# Build only from already-sanitized public cells. One conforming overlay
+# and a bounded set of particle origins; no collision or state mutations.
+# Natural asymmetric low dunes. Inner vertices follow the four radial
+# edges of the base terrain's triangle fan; the same vertices are shared
+# by the weather overlay, so no bright rectangular islands poke through.
+const DUNE_WEATHER_LIFT := 0.018
+
+static func _desert_dune_points(cells: Dictionary,cell: Vector2i) -> Array[Vector3]:
+    var result: Array[Vector3] = []
+    var tile: Dictionary = cells.get(cell,{})
+    if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain":
+        return result
+    var seed: int = posmod(cell.x*73+cell.y*137+cell.x*cell.y*17,97)
+    if seed%5==0:
+        return result
+    var at: Vector3 = world_at(cell)
+    var half: float = CELL*0.5
+    var offsets: Array[Vector2] = [Vector2(-half,-half),Vector2(half,-half),Vector2(half,half),Vector2(-half,half)]
+    for i in range(4):
+        var fraction: float = 0.28+float(posmod(seed*19+i*23,53))/100.0
+        var offset: Vector2 = offsets[i]*fraction
+        result.append(Vector3(at.x+offset.x,height_at(cells,cell,offset.x,offset.y)+0.012,at.z+offset.y))
+    var crest: float = 0.055+float(seed%9)*0.012
+    result.append(Vector3(at.x,height_at(cells,cell)+crest,at.z))
+    return result
+
+static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE) -> Dictionary:
+    var origins: Array[Vector3] = []
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var land: int = 0
+    var dunes: int = 0
+    for cell in cells:
+        var tile: Dictionary = cells[cell]
+        if not bool(tile.get("details",false)):
+            continue
+        var at: Vector3 = world_at(cell)
+        var kind: String = str(tile.get("kind","unknown"))
+        if kind=="unknown":
+            continue
+        at.y = WATER_LEVEL if kind=="water" else _cell_height(tile)
+        origins.append(at)
+        if kind=="water":
+            continue
+        var corners: PackedFloat32Array = _corners(cells,cell)
+        var h: float = CELL*0.5
+        var lift: float = ROAD_LIFT+0.024 if kind=="road" else 0.052
+        var nw: Vector3 = Vector3(at.x-h,corners[0]+lift,at.z-h)
+        var ne: Vector3 = Vector3(at.x+h,corners[1]+lift,at.z-h)
+        var se: Vector3 = Vector3(at.x+h,corners[2]+lift,at.z+h)
+        var sw: Vector3 = Vector3(at.x-h,corners[3]+lift,at.z+h)
+        var center: Vector3 = at+Vector3.UP*lift
+        var dune: Array[Vector3] = []
+        if biome==Biomes.DESERT:
+            dune = _desert_dune_points(cells,cell)
+        if not dune.is_empty():
+            var outer: Array[Vector3] = [nw,ne,se,sw]
+            var inner: Array[Vector3] = []
+            for point in dune:
+                inner.append(point+Vector3.UP*DUNE_WEATHER_LIFT)
+            # A non-overlapping ring plus four crest triangles, rather than
+            # two translucent layers competing at the edge of a dune.
+            for i in range(4):
+                var j: int = (i+1)%4
+                _tri(surface,outer[i],inner[i],outer[j],Color.WHITE)
+                _tri(surface,outer[j],inner[i],inner[j],Color.WHITE)
+                _tri(surface,inner[i],inner[4],inner[j],Color.WHITE)
+            dunes += 1
+        else:
+            _tri(surface,nw,center,ne,Color.WHITE)
+            _tri(surface,ne,center,se,Color.WHITE)
+            _tri(surface,se,center,sw,Color.WHITE)
+            _tri(surface,sw,center,nw,Color.WHITE)
+        land += 1
+    var mesh: ArrayMesh
+    if land>0:
+        surface.generate_normals()
+        mesh = surface.commit()
+    return {"origins":origins,"surface":mesh,"dune_tiles":dunes}
+
+# Ground-level decoration, never new tactical sites or collision. One
+# batch for dunes/ripple crests or street paving, visible tiles only.
+static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String) -> int:
+    if biome not in [Biomes.DESERT,Biomes.URBAN]:
+        return 0
+    var tool := SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var count: int = 0
+    for cell in cells:
+        var tile: Dictionary = cells[cell]
+        if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain":
+            continue
+        if biome==Biomes.DESERT:
+            var dune: Array[Vector3] = _desert_dune_points(cells,cell)
+            if dune.is_empty():
+                continue
+            var sand: Color = Biomes.tile_color("plain",cell.x,cell.y,biome)
+            _tri_tinted(tool,dune[0],dune[4],dune[1],sand,sand.lightened(0.10),sand)
+            _tri_tinted(tool,dune[1],dune[4],dune[2],sand,sand.lightened(0.07),sand.darkened(0.04))
+            _tri_tinted(tool,dune[2],dune[4],dune[3],sand,sand.darkened(0.09),sand)
+            _tri_tinted(tool,dune[3],dune[4],dune[0],sand,sand.lightened(0.04),sand)
+        else:
+            var at: Vector3 = world_at(cell)
+            var offsets: Array[Vector2] = [Vector2(-0.72,-0.32),Vector2(0.72,-0.32),Vector2(0.72,0.32),Vector2(-0.72,0.32)]
+            var points: Array[Vector3] = []
+            for offset in offsets:
+                points.append(Vector3(at.x+offset.x,height_at(cells,cell,offset.x,offset.y)+0.038,at.z+offset.y))
+            var concrete: Color = Biomes.tile_color("plain",cell.x,cell.y,biome).lightened(0.12)
+            _panel(tool,points[0],points[1],points[2],points[3],concrete)
+        count += 1
+    _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement")
+    return count
 
 static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) -> Node3D:
     var biome: String = Biomes.from_state(state)
@@ -790,6 +1296,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
             counters[key] = int(counters[key])+int(stats[key])
     counters["trees"] = _make_cone_trees(scene,cells,biome)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
+    counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome)
     counters["sites"] = _make_sites(scene,state,cells)
     # Automatic workshop LOD runs only on already instantiated public sites,
     # at 4 Hz, and never changes a tile/root or any gameplay object.
@@ -902,13 +1409,28 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
         counters["g13_v70_visual_actions"] = true
     else:
         counters["g13_v70_visual_actions"] = false
+    if int(counters["units"].get("fighter_visible",0))>0:
+        var fighter_actions:=FighterActions.new()
+        fighter_actions.name="A07_AccionesBatalla"
+        scene.add_child(fighter_actions)
+        counters["a07_visual_actions"]=true
+    else:
+        counters["a07_visual_actions"]=false
+    if int(counters["units"].get("patrol_visible",0))>0:
+        var patrol_actions: Node=PatrolActions.new()
+        patrol_actions.name="M01_AccionesBatalla"
+        scene.add_child(patrol_actions)
+        counters["m01_visual_actions"]=true
+    else:
+        counters["m01_visual_actions"]=false
     counters["chunks"] = chunks.size()
     # A shared vertex palette reuses the existing ground mesh/material;
     # no extra render batches for 24x18 or 40x30 mobile boards.
     counters["terrain_blend_extra_batches"] = 0
     counters["biome_extra_batches"] = (
         1 if counters["mountain_ridges"]>0 else 0) + (
-        1 if biome==Biomes.WINTER and counters["trees"]>0 else 0)
+        1 if biome==Biomes.WINTER and counters["trees"]>0 else 0) + (
+        1 if counters["biome_detail_tiles"]>0 else 0)
     counters["terrain_blend_palette_samples"] = corner_cache.size()
     scene.set_meta("board_size",dims)
     scene.set_meta("viewer",viewer)

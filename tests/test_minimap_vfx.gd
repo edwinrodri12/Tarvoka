@@ -7,6 +7,7 @@ const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const ArtGallery = preload("res://scripts/ui/UnitArtGallery.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -79,6 +80,33 @@ func _run() -> void:
     var expanded_point: Vector2 = expanded_bounds.position+Vector2(21.5,15.5)*(
         expanded_bounds.size/Vector2(24,18))
     assert(Minimap.point_to_cell(expanded_point,map.size,Vector2i(24,18))==Vector2i(21,15))
+    # 3D camera footprints are convex ground projections in tile-edge space.
+    # Clip rotated outlines, reject outside/zero-area contact and close the
+    # polygon without changing the authoritative visibility snapshot.
+    var quad := PackedVector2Array([Vector2(-3,4),Vector2(5,-3),
+        Vector2(13,4),Vector2(5,11)])
+    var projected: PackedVector2Array = Minimap.projected_viewport_corners(
+        map.size,Vector2i(10,8),quad)
+    assert(projected.size() >= 5 and projected[0] == projected[-1])
+    for point in projected:
+        assert(point.x >= bounds.position.x-0.001 and point.x <= bounds.end.x+0.001)
+        assert(point.y >= bounds.position.y-0.001 and point.y <= bounds.end.y+0.001)
+    var outside := PackedVector2Array([Vector2(-5,0),Vector2(-1,0),
+        Vector2(-1,4),Vector2(-5,4)])
+    assert(Minimap.projected_viewport_corners(map.size,Vector2i(10,8),outside).is_empty())
+    var touching := PackedVector2Array([Vector2(-5,0),Vector2(0,0),
+        Vector2(0,4),Vector2(-5,4)])
+    assert(Minimap.projected_viewport_corners(map.size,Vector2i(10,8),touching).is_empty())
+    var interior := PackedVector2Array([Vector2(2,2),Vector2(4,2),
+        Vector2(4,4),Vector2(2,4)])
+    var inner: PackedVector2Array = Minimap.projected_viewport_corners(
+        map.size,Vector2i(10,8),interior)
+    assert(inner.size() == 5)
+    var inner_bounds := Rect2(inner[0],Vector2.ZERO)
+    for point in inner:
+        inner_bounds = inner_bounds.expand(point)
+    assert(inner_bounds.position.distance_to(bounds.position+Vector2(2,2)*bounds.size/Vector2(10,8)) < 0.01)
+    assert(inner_bounds.size.distance_to(Vector2(2,2)*bounds.size/Vector2(10,8)) < 0.01)
     var hidden_data: Dictionary = Minimap.safe_snapshot(board.state)
     assert(hidden_data["tiles"].size() == 80)
     assert(hidden_data["size"] == Vector2i(10,8))
@@ -104,6 +132,27 @@ func _run() -> void:
         if not visible.has(site["pos"]) and int(site["owner"]) != 0:
             assert(int(site["owner"]) == -1)
 
+    # All eight public visual factions must color minimap units and sites
+    # consistently with the HUD. Recoloring must not reveal hidden markers.
+    for first in range(VisualStyle.FACTIONS.size()):
+        for second in range(VisualStyle.FACTIONS.size()):
+            if first == second:
+                continue
+            var recolored: Dictionary = original.duplicate(true)
+            recolored[Identity.STATE_FIELD] = {
+                "0":str(VisualStyle.FACTIONS[first]["key"]),
+                "1":str(VisualStyle.FACTIONS[second]["key"])}
+            var safe: Dictionary = Minimap.safe_snapshot(recolored)
+            assert(safe["side_colors"] == [
+                VisualStyle.faction_color(first),VisualStyle.faction_color(second)])
+            for field in ["tiles","units","sites","nodes","alerts"]:
+                assert(safe[field] == hidden_data[field])
+    var invalid_palette: Dictionary = original.duplicate(true)
+    invalid_palette[Identity.STATE_FIELD] = {"0":"invalid","1":"invalid"}
+    assert(Minimap.safe_snapshot(invalid_palette)["side_colors"] == [
+        VisualStyle.faction_color(0),VisualStyle.faction_color(1)])
+    assert(board.state == original)
+
     map._focus(touch)
     assert(board.state == original)
     assert(board.selected_id == "")
@@ -122,6 +171,41 @@ func _run() -> void:
     assert(board.state == original)
     assert(not board.focus_iso_cell(Vector2i(-2,2)))
     assert(not board.focus_iso_cell(Vector2i(12,2)))
+
+    # Classic radar navigation and outline must reflect the active camera,
+    # not the stale isometric pan/zoom. No selection, order or fog changes.
+    board.set_isometric(false)
+    board.reset_view_camera()
+    var classic_fit: PackedVector2Array = map.current_viewport_corners()
+    assert(classic_fit.size() == 5)
+    assert(classic_fit[0].distance_to(bounds.position) < 0.01)
+    assert(classic_fit[2].distance_to(bounds.end) < 0.01)
+    board.view_zoom = 2.0
+    map._focus(touch)
+    assert(board.screen_cell(board.size*0.5) == target)
+    var classic_pan: Vector2 = board.view_pan
+    var classic_zoomed: PackedVector2Array = map.current_viewport_corners()
+    assert(classic_zoomed.size() == 5)
+    assert(classic_zoomed[0].distance_to(classic_zoomed[4]) < 0.01)
+    assert(classic_zoomed[0].x > bounds.position.x)
+    assert(classic_zoomed[2].x < bounds.end.x)
+    assert(absf((classic_zoomed[2].x-classic_zoomed[0].x)-bounds.size.x/2.0) < 0.01)
+    board.iso_pan += Vector2(1000,1000)
+    assert(map.current_viewport_corners() == classic_zoomed)
+    map._focus(Vector2(-999,-999))
+    assert(board.view_pan == classic_pan)
+    assert(Minimap.classic_viewport_corners(map.size,board.state,board.size,2.0,
+        Vector2(100000,100000)).is_empty())
+    assert(Minimap.classic_viewport_corners(map.size,{},board.size,1.0,Vector2.ZERO).is_empty())
+    assert(Minimap.classic_viewport_corners(map.size,board.state,board.size,0.0,Vector2.ZERO).is_empty())
+    # A viewport exactly touching the map border has no visible area,
+    # even with fractional fitted tile dimensions.
+    assert(Minimap.classic_viewport_corners(map.size,expanded_state,
+        Vector2(560,280),1.0,Vector2(-140,-280)).is_empty())
+    assert(Minimap.classic_viewport_corners(map.size,expanded_state,
+        Vector2(560,280),1.0,Vector2(0,280)).is_empty())
+    assert(board.state == original)
+    assert(board.selected_id.is_empty() and board.pending_order.is_empty())
 
     # Verify transient VFX never overwrite a real battle result and recognize
     # eliminations where the dead defender is removed from the units array.
@@ -191,6 +275,41 @@ func _run() -> void:
     assert(camera.state == screen_before)
     screen._toggle_isometric_view()
     assert(not mini.visible and not label.visible)
+    assert(camera.state == screen_before)
+
+    # Compact radar remains synchronized in both modes. Camera-only changes
+    # reuse the cached terrain; authoritative changes rebuild its snapshot.
+    screen._set_compact_hud(true)
+    var compact_radar = screen.immersive_battle_hud.radar
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count > 0)
+    var rebuilds: int = compact_radar.cache_rebuild_count
+    var reuses: int = compact_radar.cache_reuse_count
+    camera.change_view_zoom(1)
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count == rebuilds)
+    assert(compact_radar.cache_reuse_count > reuses)
+    assert(camera.state == screen_before)
+    # Battery saver changes optional alert markers, not terrain or battle.
+    reuses = compact_radar.cache_reuse_count
+    camera.set_battery_saver(not camera.battery_saver)
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count == rebuilds)
+    assert(compact_radar.cache_reuse_count > reuses)
+    assert(camera.state == screen_before)
+    camera.state["units"][0]["hp"] -= 1
+    screen._process(0.0)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count > rebuilds)
+    camera.state = screen_before.duplicate(true)
+    screen._process(0.0)
     assert(camera.state == screen_before)
     screen.queue_free()
     map.queue_free()

@@ -1,0 +1,45 @@
+name: TARVOKA P0-08 compact HUD accessibility
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/ImmersiveBattleHud.gd'
+      - 'tests/test_p008_compact_hud.gd'
+      - '.github/workflows/p0-08-compact-hud.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Test actual HUD geometry and existing UI regressions
+        run: |
+          set -uo pipefail
+          failed=0
+          mkdir -p /tmp/p008
+          git rev-parse HEAD | tee /tmp/p008/commit.txt
+          for test in test_p008_compact_hud test_landscape_only_ui test_concept_battle_rail test_landscape_command_results; do
+            log="/tmp/p008/$test.log"
+            if ! timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "$log"; then
+              failed=1
+            fi
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log" || ! grep -F 'PASS ' "$log"; then
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p008-native-hud-evidence
+          path: /tmp/p008

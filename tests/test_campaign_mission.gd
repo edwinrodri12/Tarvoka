@@ -128,4 +128,59 @@ func _check() -> void:
     payload["battle"]["terrain"][0][0] = "invalid_tile"
     assert(Campaign.decode(JSON.stringify(payload)).is_empty())
 
+    # Metadata must not unlock a chapter through duplicated or partial flags.
+    var invalid_flags: Array = [
+        ["c01_ejercicio_aprobado","c01_ejercicio_aprobado"],
+        ["c01_ejercicio_aprobado"],["c01_paquete_fuera_secuencia"],
+        ["c01_ejercicio_aprobado","forged"],[1,2],[]]
+    for flags in invalid_flags:
+        var forged: Dictionary = victory.duplicate(true)
+        forged["campaign_flags"] = flags
+        assert(not Campaign.valid_meta(forged))
+        assert(Campaign.available_unlocks(forged).is_empty())
+        assert(Campaign.encode(forged).is_empty())
+        var raw: Dictionary = JSON.parse_string(Campaign.encode(victory))
+        raw["campaign"]["campaign_flags"] = flags
+        assert(Campaign.decode(JSON.stringify(raw)).is_empty())
+    for invalid_stage in ["active","holding","failed","completed"]:
+        var fixture: Dictionary = victory.duplicate(true) if invalid_stage == "completed" else (blue.duplicate(true) if invalid_stage == "holding" else start.duplicate(true))
+        fixture["status"] = invalid_stage
+        fixture["hold_pending"] = invalid_stage != "holding"
+        assert(not Campaign.valid_meta(fixture) and Campaign.available_unlocks(fixture).is_empty())
+    var wrong_event: Dictionary = start.duplicate(true)
+    wrong_event["events_seen"].append("C01_SUCCESS")
+    assert(not Campaign.valid_meta(wrong_event))
+    for invalid_version in [true,1.5,"1",{}]:
+        var invalid: Dictionary = start.duplicate(true)
+        invalid["version"] = invalid_version
+        assert(not Campaign.valid_meta(invalid))
+    # Complete flags alone are insufficient: the actual saved battle
+    # must contain both occupied beacons and a completed rival response
+    # (or a real terminal win).
+    for defect in ["missing_markers","no_reply","opponent_won","dead_guard","armored_guard"]:
+        var fake: Dictionary = victory.duplicate(true)
+        match defect:
+            "missing_markers":
+                fake["battle"] = start["battle"].duplicate(true)
+            "no_reply":
+                fake["last_completed_side"] = 0
+                fake["phase_count"] = 1
+            "opponent_won":
+                fake["battle"]["winner"] = 1
+            "dead_guard":
+                fake["battle"]["units"][0]["hp"] = 0
+            "armored_guard":
+                fake["battle"]["units"][0]["role"] = "bulwark"
+        assert(not Campaign.valid_meta(fake) and Campaign.available_unlocks(fake).is_empty())
+        assert(Campaign.encode(fake).is_empty())
+    var fake_wire: Dictionary = JSON.parse_string(Campaign.encode(victory))
+    fake_wire["battle"] = JSON.parse_string(Codec.encode(start["battle"]))
+    assert(Campaign.decode(JSON.stringify(fake_wire)).is_empty())
+    print("PASS C01 earned objective: complete flags without held markers or rival response rejected")
+    # Old valid V1 checkpoint round trips; award arrays are independent.
+    var awards: Array = Campaign.available_unlocks(victory)
+    awards.clear()
+    assert(Campaign.available_unlocks(victory) == ["G01"])
+    assert(Campaign.decode(Campaign.encode(victory)) == victory)
+    print("PASS C01 checkpoint awards: malformed flags, hold state, event and version rejected")
     print("Campaign C01 objective lifecycle, branching dialogue and checkpoint tests passed.")

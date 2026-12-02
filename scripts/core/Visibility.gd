@@ -33,26 +33,30 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
             continue
         var radius: int = clampi(int(unit.get("vision", DEFAULT_VISION)), 1, MAX_VISION)
         for y in range(maxi(0, center.y - radius), mini(dimensions.y - 1, center.y + radius) + 1):
-            for x in range(maxi(0, center.x - radius), mini(dimensions.x - 1, center.x + radius) + 1):
+            # Enumerate only the Manhattan diamond, in the same row-major
+            # order. Preserve the exact symmetric line-of-sight predicate.
+            var span: int = radius - absi(y-center.y)
+            for x in range(maxi(0, center.x - span), mini(dimensions.x - 1, center.x + span) + 1):
                 var cell := Vector2i(x, y)
-                if absi(cell.x - center.x) + absi(cell.y - center.y) <= radius and _clear_los(terrain, center, cell):
+                if not visible.has(cell) and _clear_los(terrain, center, cell):
                     visible[cell] = true
-    # Recon camps reveal territory independently of an occupant. They use
-    # the same LOS as units; an explicit scenario radius is required.
+    # Recon camps use exactly the optimized unit sight predicate, without
+    # needing a unit on the tile; only the owning faction receives vision.
     for camp in state.get("camps", []):
-        if not camp is Dictionary or camp.get("kind") != "reconocimiento" or int(camp.get("owner", -1)) != faction or int(camp.get("hp", 0)) <= 0:
+        if not camp is Dictionary or camp.get("kind")!="reconocimiento" or int(camp.get("owner",-1))!=faction or int(camp.get("hp",0))<=0:
             continue
-        var center: Variant = camp.get("pos")
-        if not center is Vector2i or not Rules.inside(center, terrain):
+        var center: Variant=camp.get("pos")
+        if not center is Vector2i or not Rules.inside(center,terrain):
             continue
-        var radius: int = int(camp.get("vision", 0))
-        if radius < 1 or radius > MAX_VISION:
+        var radius: int=int(camp.get("vision",0))
+        if radius<1 or radius>MAX_VISION:
             continue
-        for y in range(maxi(0, center.y - radius), mini(dimensions.y - 1, center.y + radius) + 1):
-            for x in range(maxi(0, center.x - radius), mini(dimensions.x - 1, center.x + radius) + 1):
-                var cell := Vector2i(x, y)
-                if absi(cell.x - center.x) + absi(cell.y - center.y) <= radius and _clear_los(terrain, center, cell):
-                    visible[cell] = true
+        for y in range(maxi(0,center.y-radius),mini(dimensions.y-1,center.y+radius)+1):
+            var span: int=radius-absi(y-center.y)
+            for x in range(maxi(0,center.x-span),mini(dimensions.x-1,center.x+span)+1):
+                var cell:=Vector2i(x,y)
+                if not visible.has(cell) and _clear_los(terrain,center,cell):
+                    visible[cell]=true
     return visible
 
 # Godot-grid Bresenham: a mountain on an intermediate tile blocks sight.
@@ -87,7 +91,11 @@ static func _clear_los_one_way(terrain: Array, source: Vector2i, destination: Ve
     return true
 
 static func explored_cells(state: Dictionary, faction: int) -> Dictionary:
-    var visible: Dictionary = visible_cells(state, faction)
+    return _merge_explored(state,faction,visible_cells(state,faction))
+
+# Caller supplies a fresh sight snapshot from the same immutable state.
+# This helper mutates only the provided local dictionary.
+static func _merge_explored(state: Dictionary, faction: int, visible: Dictionary) -> Dictionary:
     if not enabled(state) or faction not in [0, 1]:
         return visible
     var explored = state.get("explored", {})
@@ -124,6 +132,7 @@ static func update_exploration(state: Dictionary) -> Dictionary:
     if not explored is Dictionary:
         explored = {}
     var next_explored: Dictionary = {}
+    var visibility_by_side: Dictionary = {}
     for faction in [0, 1]:
         var existing: Dictionary = {}
         var old = explored.get(str(faction), [])
@@ -132,6 +141,7 @@ static func update_exploration(state: Dictionary) -> Dictionary:
                 if cell is Vector2i and Rules.inside(cell,result.get("terrain",[])):
                     existing[cell] = true
         var currently: Dictionary = visible_cells(result, faction)
+        visibility_by_side[faction] = currently
         for cell in currently:
             existing[cell] = true
         var ordered: Array[Vector2i] = []
@@ -149,7 +159,8 @@ static func update_exploration(state: Dictionary) -> Dictionary:
     var previous_contacts = result.get("contacts", {})
     var next_contacts: Dictionary = {}
     for faction in [0, 1]:
-        var currently: Dictionary = visible_cells(result, faction)
+        # Exploration did not change units or terrain, so sight is unchanged.
+        var currently: Dictionary = visibility_by_side[faction]
         var remembered: Dictionary = {}
         var old_side = previous_contacts.get(str(faction), {}) if previous_contacts is Dictionary else {}
         if old_side is Dictionary:
@@ -198,18 +209,20 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
         return observed
     var visible := visible_cells(state, faction)
     var units: Array = []
-    for unit in state["units"]:
+    # The projection already owns a deep copy of the entire unit array.
+    # Retain only allowed entries from that copy, not live source units.
+    for unit in observed["units"]:
         if not unit is Dictionary:
             continue
         if int(unit.get("faction", -1)) == faction or (int(unit.get("hp", 0)) > 0 and visible.has(unit.get("pos", null))):
-            units.append(unit.duplicate(true))
+            units.append(unit)
     observed["units"] = units
     if observed.has("camps"):
-        var known_camps: Array = []
-        for camp in state["camps"]:
-            if camp is Dictionary and (int(camp.get("owner", -1)) == faction or visible.has(camp.get("pos"))):
-                known_camps.append(camp.duplicate(true))
-        observed["camps"] = known_camps
+        var known_camps: Array=[]
+        for camp in observed["camps"]:
+            if camp is Dictionary and (int(camp.get("owner",-1))==faction or visible.has(camp.get("pos"))):
+                known_camps.append(camp)
+        observed["camps"]=known_camps
     # Relay locations are public mission objectives, but the CURRENT owner
     # of a relay outside sight is not. Mask it in the AI observation just
     # as the visible board renders it neutral when unseen.
@@ -229,13 +242,16 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
                 # it has never observed. Don't mask one's own workshops.
                 if int(site.get("owner", -1)) != faction:
                     site["owner"] = -2
-                    if site.get("kind") == "factory":
+                    # Every producer (including specialist plants and docks)
+                    # carries private production cadence, not only factories.
+                    if site.has("produced_turn"):
                         site["produced_turn"] = -1
     # Unexplored topology is not public knowledge in fog mode. Present it to
     # the planner as unknown/impassable, never as its actual forest/road/water.
     # The authoritative state still owns true movement validation.
-    var known: Dictionary = explored_cells(state, faction)
-    var terrain: Array = observed["terrain"].duplicate(true)
+    var known: Dictionary = _merge_explored(state,faction,visible.duplicate())
+    # observed is already a deep copy of the authoritative terrain.
+    var terrain: Array = observed["terrain"]
     var dimensions: Vector2i = Rules.map_size(terrain)
     for y in range(dimensions.y):
         for x in range(dimensions.x):

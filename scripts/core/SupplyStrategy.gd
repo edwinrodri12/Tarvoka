@@ -134,15 +134,10 @@ static func best_resupply(state: Dictionary, knowledge: Dictionary, side: int) -
             continue
         if role in ["fpv", "loitering", "usv"]:
             continue # Disposable drones should not return to rearm.
-        var quote: Dictionary = Logistics.quote(state, str(unit["id"]))
-        if not quote.get("valid", false):
-            continue
         var ammo_max: int = Logistics.ammo_capacity(role)
         var fuel_max: int = Logistics.fuel_capacity(role)
         var ammo: int = int(unit["ammo"])
         var fuel: int = int(unit.get("fuel", 0))
-        var missing_ammo: int = maxi(0, ammo_max - ammo)
-        var missing_fuel: int = maxi(0, fuel_max - fuel)
         var load_needed: bool = role == "logistics" and (
             int(unit.get("supply_ammo", Logistics.TRUCK_AMMO_CAP)) <= 3
             or int(unit.get("supply_fuel", Logistics.TRUCK_FUEL_CAP)) <= 5
@@ -153,6 +148,11 @@ static func best_resupply(state: Dictionary, knowledge: Dictionary, side: int) -
         var ammo_priority: bool = ammo_max > 0 and ammo <= maxi(1, ammo_max / 2)
         var fuel_priority: bool = fuel_max > 0 and fuel <= maxi(3, fuel_max / 3)
         if not depleted and not ammo_priority and not fuel_priority:
+            continue
+        # Only actionable shortages need the more expensive authoritative
+        # base/truck/credit search. The same quote still decides eligibility.
+        var quote: Dictionary = Logistics.quote(state, str(unit["id"]))
+        if not quote.get("valid", false):
             continue
         var value_recovered: int = int(quote.get("ammo",0)) * Logistics.AMMO_PRICE + int(quote.get("fuel",0)) * Logistics.FUEL_PRICE
         value_recovered += int(quote.get("cargo_ammo",0)) * Logistics.AMMO_PRICE + int(quote.get("cargo_fuel",0)) * Logistics.FUEL_PRICE

@@ -16,12 +16,16 @@ const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
+const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
+const WeatherRules = preload("res://scripts/core/Weather.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const CityPerfProbe = preload("res://scripts/ui/City3DPerfProbeV7.gd")
 
 var holder: SubViewportContainer
@@ -30,6 +34,7 @@ var camera: Camera3D
 var inspection: Label
 var stats_label: Label
 var _scene: Node3D
+var _climate: Climate
 var _cursor: MeshInstance3D
 var _cells: Dictionary = {}
 var _dims := Vector2i.ZERO
@@ -97,6 +102,7 @@ func _ready() -> void:
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     holder.add_child(preview)
     holder.resized.connect(_sync_viewport_size)
+    preview.size_changed.connect(_sync_3d_radar_footprint,CONNECT_DEFERRED)
     var env := WorldEnvironment.new()
     var atmosphere := Environment.new()
     atmosphere.background_mode = Environment.BG_COLOR
@@ -268,12 +274,14 @@ func _ready() -> void:
     building_info_panel.z_index = 16
     building_info_panel.production_requested.connect(_request_3d_site_production)
     building_info_panel.close_requested.connect(_close_3d_building_card)
+    building_info_panel.minimum_size_changed.connect(_layout_3d_building_card)
     building_info_panel.hide()
     unit_detail_panel = FullUnitPanel.new()
     unit_detail_panel.name = "FichaDetalladaDeUnidad3D"
     add_child(unit_detail_panel)
     unit_detail_panel.z_index = 20
     unit_detail_panel.close_requested.connect(func(): unit_detail_panel.hide())
+    unit_detail_panel.minimum_size_changed.connect(_layout_3d_unit_detail)
     unit_detail_panel.hide()
     resized.connect(_reflow_3d_hud)
     _layout_3d_building_card()
@@ -295,15 +303,7 @@ func _reflow_3d_hud() -> void:
         call_deferred("_sync_viewport_size")
 
 func _layout_3d_unit_detail() -> void:
-    if unit_detail_panel==null:
-        return
-    var width: float=clampf(size.x*0.45,300.0,420.0)
-    var height: float=clampf(size.y-202.0,175.0,414.0)
-    unit_detail_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    unit_detail_panel.offset_left=-width-10.0
-    unit_detail_panel.offset_right=-10.0
-    unit_detail_panel.offset_top=116.0
-    unit_detail_panel.offset_bottom=116.0+height
+    InspectionLayout.fit(unit_detail_panel,size,0.45,300.0,420.0,414.0,116.0,86.0,false)
 
 func _open_3d_unit_detail(unit_id: String) -> void:
     if _live_board==null or not _order_quote.is_empty() or unit_id.is_empty():
@@ -319,18 +319,7 @@ func _open_3d_unit_detail(unit_id: String) -> void:
     _layout_3d_unit_detail()
 
 func _layout_3d_building_card() -> void:
-    if building_info_panel == null:
-        return
-    # In the live 3D HUD the unit card and minimap occupy the right edge.
-    # The building inspection stays below the top bar, on the left, and
-    # never covers the turn button or right-hand unit information.
-    var width: float = clampf(size.x*0.43,285.0,406.0)
-    var height: float = clampf(size.y-202.0,180.0,370.0)
-    building_info_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    building_info_panel.offset_left = -width-10.0
-    building_info_panel.offset_right = -10.0
-    building_info_panel.offset_top = 116.0
-    building_info_panel.offset_bottom = 116.0+height
+    InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
 
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
@@ -431,7 +420,9 @@ func _resupply_3d() -> void:
     _refresh_from_board()
 
 func _sync_viewport_size() -> void:
-    if preview == null or holder == null:
+    # A non-stretched viewport has an explicitly managed pixel size.
+    # Deferred layout callbacks must not override that owner's resolution.
+    if preview == null or holder == null or not holder.stretch:
         return
     # Limit GPU texture memory in mobile 8-player-sized maps; upscale via
     # SubViewportContainer, not a full-resolution 2560x1600 render target.
@@ -440,16 +431,17 @@ func _sync_viewport_size() -> void:
     # control for both rendered pixel count and the presented texture.
     var shrink: int = maxi(2,ceili(maxf(
         holder.size.x/640.0,holder.size.y/400.0)))
+    # With stretch enabled Godot owns the SubViewport size; a manual
+    # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
-    preview.size = Vector2i(
-        maxi(1,roundi(holder.size.x/float(shrink))),
-        maxi(1,roundi(holder.size.y/float(shrink))))
 
 func _process(_delta: float) -> void:
     # SubViewportContainer may apply a new OS display-scale factor one frame
     # after resizing. Guard ACTUAL GPU texture dimensions, not just UI sizes.
     if not visible or preview == null or holder == null:
         return
+    if is_instance_valid(_climate):
+        _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
     if preview.size.x > 1280 or preview.size.y > 800:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
@@ -460,6 +452,34 @@ func _refresh_camera() -> void:
     var direction := Vector3(sin(_yaw),0,cos(_yaw))
     camera.position = _look_at+direction*_camera_size*0.64+Vector3.UP*_camera_size*0.83
     camera.look_at(_look_at,Vector3.UP)
+    _sync_3d_radar_footprint()
+
+# Project the actual viewport corners onto the public reference ground
+# plane. The radar is informational; this does not query hidden terrain,
+# recenter the 2D board, or alter an order. Cell centers are integer x/z
+# in the 3D terrain; add half a cell to express tile-edge coordinates.
+func _sync_3d_radar_footprint() -> void:
+    if not _immersive_mode or immersive_hud == null or camera == null or preview == null:
+        return
+    var radar_view: Control = immersive_hud.get("radar") as Control
+    if radar_view == null or not camera.is_inside_tree():
+        return
+    var grid := PackedVector2Array()
+    var extent := Vector2(preview.size)
+    if extent.x > 0.0 and extent.y > 0.0:
+        for corner in [Vector2.ZERO,Vector2(extent.x,0),extent,Vector2(0,extent.y)]:
+            var origin: Vector3 = camera.project_ray_origin(corner)
+            var ray: Vector3 = camera.project_ray_normal(corner)
+            if absf(ray.y) <= 0.000001:
+                grid.clear()
+                break
+            var depth: float = (0.16-origin.y)/ray.y
+            if depth < 0.0:
+                grid.clear()
+                break
+            var ground: Vector3 = origin+ray*depth
+            grid.append(Vector2(ground.x,ground.z)/Terrain.CELL+Vector2(0.5,0.5))
+    radar_view.call("set_projected_viewport",grid)
 
 func _zoom_in() -> void:
     _zoom_anchored(1.0/1.28,holder.size*0.5)
@@ -481,6 +501,11 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0) -> bool:
+    var weather_mode: String = WeatherRules.from_state(state)
+    var initial := Vector2(1.0 if weather_mode==WeatherRules.RAIN else 0.0,
+        1.0 if weather_mode==WeatherRules.SNOW else 0.0)
+    if is_instance_valid(_climate) and _live_board != null:
+        initial = _climate.weights()
     _viewing_side = viewer if viewer in [0,1] else 0
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
@@ -502,6 +527,10 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
             background = Color("#8d8377")
         Biomes.COASTAL:
             background = Color("#4d7d89")
+        Biomes.DESERT:
+            background = Color("#aa967a")
+        Biomes.URBAN:
+            background = Color("#687782")
     for child in preview.get_children():
         if child is WorldEnvironment and child.environment != null:
             child.environment.background_color = background
@@ -514,6 +543,22 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     city_perf_probe.attach_battle(_scene)
     _cells = model.get_meta("public_cells")
     _dims = model.get_meta("board_size")
+    var atmosphere: Environment
+    var sunlight: DirectionalLight3D
+    for child in preview.get_children():
+        if child is WorldEnvironment:
+            atmosphere = child.environment
+        elif child is DirectionalLight3D:
+            sunlight = child
+    _climate = Climate.new()
+    _climate.name = "ClimaTactico3D"
+    _scene.add_child(_climate)
+    var no_origins: Array[Vector3] = []
+    var climate_data: Dictionary = {"origins":no_origins,"surface":null}
+    if weather_mode!=WeatherRules.CLEAR or state.has("weather_cycle") or initial.length_squared()>0.0:
+        climate_data = Terrain.weather_geometry(_cells,visual_biome)
+    _climate.configure(climate_data["origins"],climate_data["surface"],
+        atmosphere,sunlight,background,weather_mode,initial)
     # Open on the *whole* tactical environment, not zoomed into the first
     # soldier in a corner. The user can still focus the selected unit later.
     _look_at = Terrain.world_at(Vector2i(_dims.x/2,_dims.y/2))
@@ -562,11 +607,10 @@ func open_from_board(board: Control) -> bool:
     radar_frame.mouse_filter = Control.MOUSE_FILTER_STOP
     radar_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
     radar_frame.tooltip_text = (
-        "Radar táctico con niebla protegida; arrastra en el mapa para mover cámara.")
-    if bool(board.get("battery_saver")):
-        for child in preview.get_children():
-            if child is DirectionalLight3D:
-                child.shadow_enabled = false
+        "Radar táctico 3D con niebla protegida; arrastra en el mapa para mover cámara.")
+    _sync_3d_radar_footprint()
+    if is_instance_valid(_climate):
+        _climate.advance(0.0,bool(board.get("battery_saver")))
     _update_order_ui()
     return true
 
@@ -714,6 +758,93 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     _update_order_ui()
     return true
 
+# Preserve only real, already-visible models of the two participants
+# explicitly defeated by a confirmed attack. The old scene will be freed.
+# Reparenting preserves geometry and faction finish; no battle state is edited.
+func _take_defeated_patrols(order: Dictionary, before: Node3D, after: Dictionary) -> Array[Node3D]:
+    var wrecks: Array[Node3D]=[]
+    if not is_instance_valid(before) or str(order.get("kind",""))!="attack":
+        return wrecks
+    for id in [str(order.get("unit_id","")),str(order.get("target_id",""))]:
+        if id.is_empty():
+            continue
+        var old: Node3D=before.find_child("Unidad3D_"+id,false,false) as Node3D
+        if old==null or not old.has_meta("patrol_art_revision"):
+            continue
+        for unit in after.get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=id:
+                continue
+            if str(unit.get("role",""))=="patrol" and int(unit.get("hp",1))<=0 and unit.get("pos") == old.get_meta("cell",null):
+                var prior_actions: Node=before.get_node_or_null("M01_AccionesBatalla")
+                if prior_actions!=null:
+                    prior_actions.call("stop")
+                before.remove_child(old)
+                wrecks.append(old)
+            break
+    return wrecks
+
+func _show_defeated_patrols(wrecks: Array[Node3D]) -> void:
+    if wrecks.is_empty():
+        return
+    var actions: Node=null
+    if is_instance_valid(_scene) and _live_board!=null:
+        actions=_scene.get_node_or_null("M01_AccionesBatalla")
+        if actions==null:
+            # If the last visible patrol was defeated, retain only this
+            # bounded visual controller (not a living unit).
+            actions=PatrolActions.new()
+            actions.name="M01_AccionesBatalla"
+            _scene.add_child(actions)
+    for wreck in wrecks:
+        if is_instance_valid(wreck) and (actions==null or not bool(actions.call("play_wreck",wreck))):
+            wreck.free()
+
+func _resume_patrol_wrecks(carried: Array[Dictionary]) -> void:
+    if carried.is_empty():
+        return
+    var actions: Node=null
+    if is_instance_valid(_scene) and _live_board!=null:
+        actions=_scene.get_node_or_null("M01_AccionesBatalla")
+        if actions==null:
+            actions=PatrolActions.new()
+            actions.name="M01_AccionesBatalla"
+            _scene.add_child(actions)
+    for entry in carried:
+        var reference: Variant=entry.get("model")
+        if not is_instance_valid(reference):
+            continue
+        var wreck: Node3D=reference as Node3D
+        if wreck!=null and (actions==null or not bool(actions.call("resume_wreck",entry))):
+            wreck.free()
+
+# Extract only participant losses from the authoritative before/after
+# snapshots, intersected with models already visible before confirmation.
+func _confirmed_patrol_hits(order: Dictionary, before: Node3D, prior: Dictionary, after: Dictionary) -> Array[Dictionary]:
+    var hits: Array[Dictionary]=[]
+    if not is_instance_valid(before) or str(order.get("kind",""))!="attack":
+        return hits
+    for id in [str(order.get("unit_id","")),str(order.get("target_id",""))]:
+        if id.is_empty():
+            continue
+        var old: Node3D=before.find_child("Unidad3D_"+id,false,false) as Node3D
+        if old==null or not old.has_meta("patrol_art_revision"):
+            continue
+        var hp_before: int=-1
+        for unit in prior.get("units",[]):
+            if unit is Dictionary and str(unit.get("id",""))==id:
+                hp_before=int(unit.get("hp",-1))
+                break
+        for unit in after.get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=id:
+                continue
+            var hp_after: int=int(unit.get("hp",-1))
+            if hp_after>0 and hp_after<hp_before and str(unit.get("role",""))=="patrol":
+                # A surviving defender reacts after the initial shot.
+                # The acting unit's counter-hit waits behind its own pose.
+                hits.append({"id":id,"delay":0.0 if id==str(order.get("unit_id","")) else 0.16})
+            break
+    return hits
+
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
         return
@@ -722,34 +853,81 @@ func _confirm_3d_order() -> void:
     var visual: Dictionary={}
     var order: Dictionary=_order_quote.get("order",{})
     var command_id: String=str(order.get("unit_id",""))
+    var a07_pre_hp: Dictionary={}
+    var a07_public_models: Dictionary={}
+    if str(order.get("kind",""))=="attack" and _scene!=null:
+        var target_id: String=str(order.get("target_id",""))
+        for unit in _state_snapshot.get("units",[]):
+            if not unit is Dictionary or str(unit.get("role",""))!="fighter":
+                continue
+            var id: String=str(unit.get("id",""))
+            if id.is_empty() or not id in [command_id,target_id]:
+                continue
+            # Both snapshots must expose a real public aircraft. Never
+            # reveal hidden damage, resurrect defeated actors or inspect
+            # unrelated units from a private state snapshot.
+            var public_model:=_scene.find_child("Unidad3D_"+id,false,false) as Node3D
+            if public_model!=null and public_model.has_meta("fighter_art_revision"):
+                a07_pre_hp[id]=int(unit.get("hp",0))
+                a07_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
     if str(order.get("kind","")) in ["move","attack"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol"]) and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
+                var is_patrol: bool=str(item.get("role",""))=="patrol"
+                var before_cell: Vector2i=item["pos"]
+                var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
+                var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
+                    0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
+                if str(item.get("role",""))=="fighter":
+                    var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
+                    if aircraft==null or not aircraft.has_meta("fighter_art_revision"):
+                        break
+                    # Take the authoritative old cell altitude, not a transient pose.
+                    origin_world=Terrain.world_at(item["pos"])+Vector3(
+                        0,Terrain.height_at(_cells,item["pos"])+2.45,0)
                 visual={
+                    "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
                     "role":str(item.get("role","")),
                     "kind":str(order.get("kind","")),
                     "before":item.get("pos",Vector2i.ZERO),
-                    "from_world":Terrain.world_at(item["pos"])+Vector3(
-                        0,Terrain.height_at(_cells,item["pos"])+0.43,0),
+                    "from_world":origin_world,
                     "target":order.get("cell",Vector2i.ZERO),
                     "faction":_viewing_side}
                 break
+    var before_scene: Node3D=_scene
     var committed: bool = Orders.confirm(_live_board,_order_quote)
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
+    var wrecks: Array[Dictionary]=[]
+    var patrol_wrecks: Array[Node3D]=[]
+    var patrol_hits: Array[Dictionary]=[]
+    var carried_patrol_wrecks: Array[Dictionary]=[]
+    if committed:
+        wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
+        var after: Dictionary=_current_state()
+        patrol_hits=_confirmed_patrol_hits(order,before_scene,_order_quote.get("state",{}),after)
+        patrol_wrecks=_take_defeated_patrols(order,before_scene,after)
+        if is_instance_valid(before_scene):
+            var prior_patrol: PatrolActions=before_scene.get_node_or_null("M01_AccionesBatalla") as PatrolActions
+            if prior_patrol!=null:
+                carried_patrol_wrecks=prior_patrol.take_wrecks_for_refresh()
     _order_quote.clear()
     _refresh_from_board()
+    _adopt_a07_public_wrecks(wrecks)
+    _show_defeated_patrols(patrol_wrecks)
+    _resume_patrol_wrecks(carried_patrol_wrecks)
     if _live_board == null:
         return
     if committed:
         _order_note.text = str(_live_board.get("message"))
         # Playback is AFTER the authoritative engine commit and scene rebuild.
-        # Failed orders and defeated/hidden units never animate.
+        # Failed orders and hidden units never animate; defeated aircraft
+        # are no longer units, only the isolated, short-lived crash effect.
         if not visual.is_empty() and _scene!=null:
             var follow: Dictionary=_current_state()
             for item in follow.get("units",[]):
@@ -764,16 +942,91 @@ func _confirm_3d_order() -> void:
                 var action_name: String = (
                     "G13V70_AccionesBatalla" if str(visual["role"])=="mobile_aa"
                     else "G11V29_AccionesBatalla")
+                if str(visual["role"])=="fighter":
+                    action_name="A07_AccionesBatalla"
+                elif str(visual["role"])=="patrol":
+                    action_name="M01_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]
                     var target: Vector2i=visual["target"]
                     var start_at: Vector3=visual["from_world"]
-                    actions.call("play",str(visual["unit_id"]),
-                        str(visual["kind"]),start_at,target-origin)
+                    if str(visual["role"])=="patrol":
+                        actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"]))
+                    else:
+                        actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin)
                 break
+        if _scene!=null and not patrol_hits.is_empty():
+            var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")
+            if patrol_controller!=null:
+                for hit in patrol_hits:
+                    patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))
+        if not a07_pre_hp.is_empty() and _scene!=null:
+            var fighter_actions: Node=_scene.get_node_or_null("A07_AccionesBatalla")
+            if fighter_actions!=null:
+                for unit in _current_state().get("units",[]):
+                    if not unit is Dictionary:
+                        continue
+                    var id: String=str(unit.get("id",""))
+                    if not a07_pre_hp.has(id):
+                        continue
+                    var hp: int=int(unit.get("hp",0))
+                    var loss: int=int(a07_pre_hp[id])-hp
+                    if hp>0 and loss>0:
+                        # The controller checks the rebuilt public model.
+                        # A severity threshold controls visual intensity ONLY.
+                        fighter_actions.call("queue_impact",id,loss>=4,0.25)
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."
+
+# Detach the actual old public model only AFTER the engine confirms HP=0.
+# A stale, rejected or non-public actor is never moved or manufactured.
+func _take_a07_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) -> Array[Dictionary]:
+    var wrecks: Array[Dictionary]=[]
+    if _scene==null:
+        return wrecks
+    for unit in _current_state().get("units",[]):
+        if not unit is Dictionary:
+            continue
+        var id: String=str(unit.get("id",""))
+        if not public_models.has(id) or int(pre_hp.get(id,0))<=0 or int(unit.get("hp",0))>0:
+            continue
+        var record: Dictionary=public_models[id]
+        var aircraft: Node3D=record["model"]
+        var cell: Vector2i=record["cell"]
+        if not is_instance_valid(aircraft) or aircraft.get_parent()!=_scene or not _cells.has(cell):
+            continue
+        # A rebuild is synchronous. The old action driver is about to be
+        # freed, but its exact already-public aircraft becomes the FX mesh.
+        var origin: Vector3=Terrain.world_at(cell)+Vector3(0,
+            Terrain.height_at(_cells,cell)+2.45,0)
+        _scene.remove_child(aircraft)
+        wrecks.append({"model":aircraft,"cell":cell,"origin":origin})
+    return wrecks
+
+func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
+    var driver: Node3D=null
+    for record in wrecks:
+        var aircraft: Node3D=record["model"]
+        if not is_instance_valid(aircraft):
+            continue
+        var cell: Vector2i=record["cell"]
+        # The new public snapshot must also show the cell; no crash leaks
+        # information through fog or a failed scene rebuild.
+        if _scene==null or _live_board==null or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+            aircraft.free()
+            continue
+        if driver==null:
+            driver=Terrain.FighterWrecks.new()
+            driver.name="A07_CrashEffects"
+            _scene.add_child(driver)
+        var ground_y: float=Terrain.height_at(_cells,cell)+0.23
+        if not bool(driver.call("adopt",aircraft,record["origin"],ground_y,0.25)):
+            aircraft.free()
+    if driver!=null and int(driver.call("count"))==0:
+        driver.queue_free()
 
 func _refresh_from_board() -> void:
     if _live_board == null:
@@ -1047,6 +1300,7 @@ func close_view() -> void:
     if _scene != null:
         _scene.queue_free()
         _scene = null
+    _climate = null
     _cursor = null
     _ranges_node = null
     _cells = {}

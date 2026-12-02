@@ -1,0 +1,51 @@
+# Médico en el visor general — revisión V70
+
+Snapshot aislado de `38fe8ac29e18e6c4777ecd22424629d084062226` (Godot nativo 46379744642, 160 configuraciones y 455 PNG, Android y reglas exitosos). V68 0f72cac8 pasó Chromium: 128 mallas, 10 piezas, cero transparencias/errores y vista nativa. V69 WebGL exitoso. V70 conserva el rig, distintivos y LOD8, y añade cuello protector, contraste de coraza y dos cierres conformados; requiere validación propia del paquete combinado. No es aprobación artística. Ruta `?unidad=medico` en el visor único. No se reemplaza el arte táctico ni los modelos de otros roles. Integración reconstruida sobre main `740718ce0454a8a808f57bba3b9263b02d785955` con hunks localizados de #864, sin descartar A07, IA ni otras modificaciones concurrentes.
+
+## Identidad dinámica de la revisión
+
+La evidencia del modelo ya no queda congelada al entrar por enlace: se vuelve a publicar al seleccionar otra unidad, categoría, facción, LOD o daño. La edición real V1/V2-LOD8/V70 se deriva de la malla y sus metadatos, no del título del selector. Se comprueba el restablecimiento al detalle y la ausencia de recibos médicos en otras unidades. Cambio independiente de la geometría y de la candidatura V70 en validación.
+
+## Candidato V71 consolidado
+
+V71 bd1623af38fc2dcd03e4b853c4cb2d0f51d0d3be: native 46383905146, Android 46383905057 y reglas 46383905305 PASS; Pages pendiente. V70 Pages 46379744919 PASS. Se conserva el recibo dinámico e753bbe0 y se incorpora main 8318ec346257aa58bdfb977c39ec3b6c87a1a5e9 (A07 V3.7) por hunks exactos. El V71 aislado requiere su propia validación combinada; no cambia modelos tácticos. 
+
+## Consolidación V72 y comprobación pública
+
+V72 6f9ce970d48afbafb24c4f1986e16df1e5c1b1eb: native 46386157259, Android 46386156928, reglas 46386157028 y Pages 46386157081 PASS. Candidato V71 563779e0: cinco checks principales PASS y recibo WebGL 133 mallas, cero errores/transparencias. Main 3f535daea7bec8b70f057af5c121dc4551105f3f incorpora nueve commits concurrentes A07; se conservan hunks exactos, pruebas y archivos de otros roles. V72 aislada añade prueba de las tres piezas esculpidas y gate post-deploy de revisión, SHA de escultura/kit, enlace y paquete exacto. No implica aprobación artística ni publicación efectiva.
+
+## V73 posterior a la integración V72
+
+V72 fusionada en main a9e9aa96de5062f9dae2e068e13eafbc5756d7ea mediante #882; ejecución pública 46592226364 activada. V73 3e583ea9f634f48047ccd2b2605b30c572b8058a pasó native/Android/reglas/WebGL, artefacto 15456737566 con 458 capturas reales. La candidatura V73 es independiente, no altera el despliegue V72 ni los modelos tácticos. El recibo comprueba seis piezas inferiores; la prueba WebGL médica se conserva como script ejecutable y se repite con el mismo manifiesto tanto antes como después de publicar, en escritorio y móvil horizontal. No se considera aprobación artística. 
+
+## V74 y encuadre real del médico
+
+V72 pública confirmada en 46592226364 (a9e9aa96). V73 candidata 7156bcd2: cinco checks PASS, WebGL escritorio y móvil 133 mallas, sin errores/transparencias; fusionada en ff16e8b0. Artefacto 15460188488 inspeccionado: la captura móvil muestra casco parcialmente fuera del encuadre. V74 d792c9bbcb74a7af13104899d220c1b9f1bc6804 pasó native/Android/reglas/WebGL; 459 capturas totales en 15459753788. Candidato sobre main ff8dadcc6bce381541608db4b0e5f44b13dc785f preserva los cinco cambios concurrentes A07, exige ambas tapas y corrige encuadre con límites proyectados de mallas visibles, centro real y tamaño de viewport; conserva zoom, modo casco y LOD8, restaura cámara al salir y verifica encuadre en Godot y Chromium (también post-deploy). No es aprobación artística.
+
+## Seguimiento de cámara V74 — inspección 360 y casco
+
+V73 móvil real (15460188488) confirma casco recortado. V74 #907 corrige cuerpo completo; esta rama independiente no reinicia sus pruebas. El encuadre del casco utiliza la geometría real de CabezaRig y CuelloProtegido. La vuelta 360 utiliza envolvente radial conservadora de las esquinas de cada AABB, proyectada sobre ejes de cámara; no cambia la cámara cada fotograma. El arrastre manual y cambio de foco cancelan el giro; al terminar vuelve al encuadre ajustado. Pruebas nativas en ambas resoluciones, 24 ángulos por foco y resolución, límites proyectados y restauración al ingeniero. No se modifica geometría ni gameplay. CI pendiente; no fusionar antes de validar #907.
+
+## Candidato consolidado V74 y píxeles reales
+
+V73 pública confirmada en 46595952680, deploy 142472794869 PASS (ff16e8b0; PCK ba86b642fc5f540a27274a4810c419f6bb5c09d365d83f82b5ddb1a600d83da8), Chromium público desktop/móvil V73 133 mallas. Capturas V73 muestran casco recortado en ambas resoluciones. Se consolida #914 con V74 #907 y main 127b03d36bcf0c49a2a6b5ccf58544f93d8a9bf1: cambios de IA P010 y A07 preservados, único solapamiento UnitModels3D resuelto con dos cambios de identidad médica sobre el archivo main. Se añade prueba PNG de fondo/primer plano y cuatro márgenes, con rectángulo nativo normalizado y exclusión del menú HTML. CI exacta pendiente; V75/V76 independientes.
+
+
+## Seguimiento aislado — ciclo de vida del giro médico
+
+La inspección estática de 85d450d4 detectó que Restablecer cámara no abandona el foco casco ni cancela el Tween 360, Stop sólo detiene la animación de postura y salir a edificios u otra categoría no invalida explícitamente el giro. Candidato independiente: cancelar y limpiar Tween médico antes de reset/Stop/cambio de unidad o categoría, restaurar foco general al reset y reenfocar al detener. Prueba de controles reales, invalidación de Tween, dos fotogramas sin cambio de yaw y liberación de cámara al pasar a edificios/ingeniero. Sin geometría, reglas, táctico ni G05 modificados. Pendiente validación Godot y conciliación con #914; no publicar por separado ni reiniciar su CI existente.
+
+
+## Consolidación y corrección del contrato Tween (1 dic.)
+
+85d450d4 aprobó native 46599851146, Android 46599851507, reglas 46599851371, A07 46599851165 y Pages 46599851603, incluida prueba PNG de encuadre escritorio/móvil. #928 529de604 pasó native/Android/reglas/A07, pero Pages 46602463874 falló cinco aserciones inmediatas is_valid() en test_infantry_studio_v2_review.gd. Código fuente Godot 4.3-stable tween.cpp: kill() cambia running=false/dead=true, no valid; SceneTree::process_tweens llama clear() cuando step() retorna false. Se conserva el código de cancelación y se prueba is_running() inmediatamente, is_valid() tras dos fotogramas y yaw estable, incluyendo pausa/reemplazo y cambio al ingeniero. Nueva rama sobre main 97d8b6802bef8ff738ed5d66f41b9682a72669e2, cuatro commits de IA/reglas/visibilidad preservados; seis archivos médicos sin solapamiento, blobs originales comprobados antes de copiar. Requiere CI exacta y verificación pública; no fusionar #914/#928 por separado. V77 aa35615c pasó cuatro checks y 298 PNG familia; permanece en rama artística sin afectar esta publicación.
+
+
+## V78 — candidato aislado del visor único
+
+Preparado sobre #933 9f8fd1730896a9d5b7d4002739a35747a8c6b116 sin reiniciar su CI. Copias de InfantrySculptFinishV2.gd e InfantryVariantsV4.gd del commit de arte f196b782f1177d2bdcdaf21e05b8439bd1df2195, normalizando exclusivamente class_name y preload de escultura al par MedicStudioSculptReview/MedicStudioKitReview. Comparación textual exacta al retirar bloques V75–V78 y sus categorías de materiales recupera los dos archivos V74 byte por byte. No cambia factory, InfantrySculptFinishV2, InfantryVariantsV4, G05, mecánicas ni LOD8 táctico. Recibo nativo distingue V74–V78 mediante mallas y metadatos efectivos; prueba negativa retira un marcador V78 y exige V77; V1/LOD8 no heredan nuevas piezas. Manifest/etiqueta/gate Chromium requieren los cuatro grupos de piezas nuevos. Preparación anticipada únicamente: no fusionar antes de PASS exacto de #933 y #936, revisión de macros V78 y CI propia de este candidato. Publicar sólo tras reconciliar main y comprobar artefacto real después de despliegue.
+
+
+## V78 — consolidación sobre main actual
+
+#933 9f8fd173: native, Android, A07 y Pages PASS; reglas en curso. WebGL y PCK comprobados en artefactos 15505435898 y 15503368159. G13 V22 falla V11 histórico #755 en las ocho facciones; no cambia geometría ni aserciones G13. #939 b5c2a64c: cinco gates PASS (native 46677642994, Android 46677642895, reglas 46677642828, A07 46677643069, Pages 46677642932). Artefactos V78 15503808609 y 15503759229: 144 mallas, ninguna transparencia, encuadre superior 14.31%/14.36%, raíz 32.548.448 bytes SHA256 f66b980ab57a6d915f2884289d5f3d6f5d5adeb0e388b810e3dc39a2c4e9755f. Módulos exactos del arte f196b782, SHA256 74cd9863... y 794a6aff... coinciden con manifest. V78 vista real frontal conserva silueta y añade nueve mallas respecto a V74; falta revisar macros traseras del arte #936. QA offline #943/#945 fusionadas, 16 tests. Nueva rama sobre main 05d9e5e7419415554c12061903891a746b58909c (incluye último cambio de logística): aplicar únicamente 26 hunks médicos de #933/#939 a Pages, BastionStudioAdapter y UnitModels3D; preservar revisión dinámica M01 y _fighter_queue_web_report concurrente en _switch_category. Otros cuatro archivos sin cambios concurrentes por blob. No publicar hasta QA #936, macros reales y CI exacta de esta consolidación. V78 sustituye V74; no fusionar ramas previas por separado. No aprobación artística final.

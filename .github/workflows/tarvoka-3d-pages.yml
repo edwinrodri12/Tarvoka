@@ -2,9 +2,23 @@ name: Publish TARVOKA native 3D art studio
 
 on:
   push:
-    branches: [main, feat/campamentos-visor-integrado-20261123]
+    branches: [main, feat/weather-biomes-v21-20261202, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
     paths:
+      - "scripts/ui/A01Recon*.gd"
+      - "tests/test_a01_recon_*.gd"
+      - "scripts/ui/A02FpvArtV1.gd"
+      - "tests/test_a02_fpv_art_v1.gd"
+      - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
+      - "scripts/publishing/WeatherBiomeStudioAdapter.gd.txt"
+      - "scripts/publishing/TestWeatherBiomeStudio.gd.txt"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "scripts/ui/WinterBattleBiome.gd"
+      - "scripts/ui/CampSupplySculptV4.gd"
+      - "scripts/ui/CampReconSculptV3.gd"
+      - "scripts/ui/CampDefenseSculptV3.gd"
+      - "scripts/ui/CampMedicalSculptV3.gd"
+      - "tests/test_camp_medical_v3.gd"
       - "scripts/publishing/TestFourCampsSharedStudio.gd.txt"
       - "scripts/ui/CampModels3DV1.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
@@ -12,6 +26,7 @@ on:
       - "scripts/ui/G15*.gd"
       - "scripts/ui/G16*.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
+      - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/G13MobileAirDefenseV1.gd"
       - "scripts/ui/G13MaterialRealismV53.gd"
       - "scripts/ui/G13RubberSculptV54.gd"
@@ -85,6 +100,7 @@ on:
       - "tests/test_g16_v6_shared_studio.gd"
       - "tests/test_city_shared_visual_presence.gd"
       - "tests/test_studio_full_animation_inventory.gd"
+      - "tests/test_a07_fighter_shared_studio.gd"
       - "tests/test_infantry_studio_v2_review.gd"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
@@ -97,6 +113,7 @@ on:
       - "scripts/ui/InfantryEngineerContourV14.gd"
       - "scripts/ui/InfantryEngineerGearV15.gd"
       - "scripts/ui/InfantryEngineerSilhouetteV16.gd"
+      - "scripts/ui/InfantryEngineerOuterArmorV17.gd"
       - "tests/test_infantry_family_v2.gd"
       - "scripts/ui/InfantrySculptFinishV2.gd"
       - "tests/test_bastion_v16_joint_finish.gd"
@@ -154,6 +171,7 @@ on:
       - "scripts/ui/G11TacticalPaintReadabilityV27.gd"
       - "scripts/ui/G11CameraIdentityV28.gd"
       - "scripts/ui/G11BattleActionsV29.gd"
+      - "scripts/ui/PatrolBattleActionsV1.gd"
       - "scripts/ui/G11RearUndercarriageV30.gd"
       - "scripts/ui/G11RocketTrailsV30.gd"
       - "scripts/ui/G11RocketFlightV31.gd"
@@ -221,8 +239,23 @@ on:
   # Verify publication inside the same workflow before touching live Pages.
   pull_request:
     paths:
+      # Native model-only revisions must exercise the real shared browser viewer.
+      - "scripts/ui/UnitModels3D.gd"
+      - "tests/test_a07_fighter_shared_studio.gd"
+      - "scripts/ui/A01Recon*.gd"
+      - "tests/test_a01_recon_*.gd"
+      - "scripts/ui/A02FpvArtV1.gd"
+      - "tests/test_a02_fpv_art_v1.gd"
+      - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
+      - "scripts/publishing/WeatherBiomeStudioAdapter.gd.txt"
+      - "scripts/publishing/TestWeatherBiomeStudio.gd.txt"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "scripts/ui/WinterBattleBiome.gd"
+      - "scripts/ui/CampSupplySculptV4.gd"
+      - "scripts/ui/CampReconSculptV3.gd"
+      - "scripts/ui/CampDefenseSculptV3.gd"
       - "scripts/publishing/TestFourCampsSharedStudio.gd.txt"
       - "scripts/ui/CampModels3DV1.gd"
       - "scripts/ui/CampSupplyFinishV2.gd"
@@ -230,8 +263,10 @@ on:
       - "scripts/ui/CampReconFinishV2.gd"
       - "scripts/ui/CampDefenseFinishV2.gd"
       - "scripts/ui/CampMedicalFinishV2.gd"
+      - "scripts/ui/CampMedicalSculptV3.gd"
       # Independently validate the Engineer's original shared Godot Studio.
       - "scripts/ui/BastionStudioAdapter.gd"
+      - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
       - "scripts/ui/InfantryEngineerPremiumV8.gd"
@@ -243,6 +278,7 @@ on:
       - "scripts/ui/InfantryEngineerContourV14.gd"
       - "scripts/ui/InfantryEngineerGearV15.gd"
       - "scripts/ui/InfantryEngineerSilhouetteV16.gd"
+      - "scripts/ui/InfantryEngineerOuterArmorV17.gd"
       - "tests/test_infantry_studio_v2_review.gd"
   workflow_dispatch:
   workflow_run:
@@ -282,7 +318,7 @@ concurrency:
   # deployment, and the city preview's workflow_run follows native success.
   # Preserve the dedicated city V16 publish slot and ignored-check isolation.
   group: >-
-    ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || 'tarvoka-native-3d-studio-build' }}
+    ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202') && 'tarvoka-weather-v21-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
   cancel-in-progress: false
 
 jobs:
@@ -290,6 +326,16 @@ jobs:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-22.04
     timeout-minutes: 50
+    outputs:
+      studio_source: ${{ steps.studio_identity.outputs.source_commit }}
+      studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+      a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
+      a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
+      medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
+      medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
+      medic_kit_sha: ${{ steps.studio_identity.outputs.medic_kit_sha }}
+      studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
+      patrol_source_sha256: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -299,7 +345,7 @@ jobs:
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && github.sha || 'main' }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
           path: hq-android-v15
           persist-credentials: false
       - name: Include V15 source PNGs in the HQ 3D showroom before import
@@ -319,10 +365,19 @@ jobs:
           # The publisher keeps the complete HQ/Airbase/G09 web studio from its
           # release branch. Only P06 model/animation files and an additive
           # subclass adapter come from main; no building assets are replaced.
-          for item in UnitModels3D.gd InfantryFamilyV1.gd InfantrySculptFinishV2.gd InfantryVariantsV4.gd InfantryEngineerSilhouetteV5.gd InfantryEngineerFinishV6.gd InfantryEngineerCompletenessV7.gd InfantryEngineerPremiumV8.gd InfantryEngineerFinishV9.gd InfantryEngineerAnatomyV10.gd InfantryEngineerMechanicsV11.gd InfantryEngineerDorsalV12.gd InfantryEngineerSmoothV13.gd InfantryEngineerContourV14.gd InfantryEngineerGearV15.gd InfantryEngineerSilhouetteV16.gd InfantryCampRosterV1.gd AttackHelicopterV1.gd AttackHelicopterCabinV2.gd AttackHelicopterRotorV3.gd AttackHelicopterEnginesV4.gd AttackHelicopterLandingV5.gd AttackHelicopterLandingFinishV6.gd AttackHelicopterReadabilityV7.gd AttackHelicopterSilhouetteV8.gd AttackHelicopterFinishV10.gd AttackHelicopterTailV11.gd AttackHelicopterNoseV12.gd AttackHelicopterDamageV13.gd AttackHelicopterFactionV14.gd AttackHelicopterCombatFXV14.gd AttackHelicopterNightStudioV144.gd AttackHelicopterRotorMountV145.gd AttackHelicopterRotorDampersV146.gd AttackHelicopterDamperFinishV147.gd AttackHelicopterPitchHingesV148.gd AttackHelicopterRotorAnchorsV149.gd AttackHelicopterRotorContactV1410.gd AttackHelicopterBladeRootsV1411.gd AttackHelicopterBladeSeamV1412.gd AttackHelicopterHubCrownV1413.gd AttackHelicopterHubWreckV1414.gd AttackHelicopterHubCutFinishV1415.gd BastionVisualRig3D.gd BastionDamage3D.gd BastionStudioAdapter.gd APCArtV1.gd APCArmorV2.gd APCBatchingV4.gd APCFinishV3.gd APCDetailV5.gd APCFinishV6.gd APCMachineGunV7.gd APCDamageV7.gd APCRearDesignV10.gd APCExteriorV11.gd APCTurretV12.gd APCSurfaceV13.gd APCWheelV14.gd APCUndercarriageV15.gd APCJointFinishV16.gd APCContourV17.gd APCWheelwellV18.gd APCUnifiedFlankV19.gd APCMicrodetailV20.gd APCMaterialFinishV21.gd APCWeatherFinishV22.gd APCTireFinishV23.gd APCRubberArchV24.gd APCClosedTiresV25.gd APCTacticalLOD8.gd APCDistanceLODControllerV9.gd APCWeaponAudioV8.gd APCVisualRigV1.gd G11Art3D.gd G11VisualRig3D.gd G11FinishV2.gd G11SurfaceV3.gd G11GeometryV4.gd G11MechanicsV5.gd G11DamageSculptV6.gd G11DamageAtmosphereV7.gd G11SequentialSalvoV8.gd G11ExhaustV9.gd G11CooldownV10.gd G11ArmorFinishV11.gd G11CabChassisV12.gd G11TracksFactionV13.gd G11MechanicalDetailV14.gd G11AftPodFinishV15.gd G11FrontFrameV16.gd G11SurfaceWeatherV17.gd G11TrackAssemblyV18.gd G11TrackFinishV19.gd G11WheelSuspensionV20.gd G11ShockMountFinishV21.gd G11SuspensionJointsV22.gd G11JointFinishV23.gd G11MobileLOD.gd G11TacticalReadabilityV24.gd G11BattleLODControllerV25.gd G11BattleContextV25.gd G11RocketFaceReadabilityV25.gd G11TacticalPaintReadabilityV27.gd G11CameraIdentityV28.gd G11BattleActionsV29.gd G11RearUndercarriageV30.gd G11RocketTrailsV30.gd G11RocketFlightV31.gd G11RunningGearV32.gd G11FinalAuditV33.gd G13MobileAirDefenseV1.gd G13DetailV2.gd G13GroundAirFinishV4.gd G13UndercarriageV6.gd G13WheelFinishV7.gd G13SurfaceFinishV8.gd G13SilhouetteV10.gd InfantryBarracksBattle3D.gd InfantryBarracksWindowShadeV11.gd VisualStyle.gd FactionIdentity.gd CommandCityArtV14.gd HeadquartersBattle3D.gd HeadquartersCurvedRoof3D.gd HeadquartersBattleAccents3D.gd HeadquartersMapLOD3D.gd BattleTerrain3D.gd TerrainVisualMapBridge3D.gd TerrainSurfaceFinish3D.gd TerrainSurfaceSampler3D.gd TerrainStudioRoadShore3D.gd TerrainStudioSnowPaletteV15.gd WinterBattleBiome.gd; do
+          for item in UnitModels3D.gd InfantryFamilyV1.gd InfantrySculptFinishV2.gd InfantryVariantsV4.gd InfantryEngineerSilhouetteV5.gd InfantryEngineerFinishV6.gd InfantryEngineerCompletenessV7.gd InfantryEngineerPremiumV8.gd InfantryEngineerFinishV9.gd InfantryEngineerAnatomyV10.gd InfantryEngineerMechanicsV11.gd InfantryEngineerDorsalV12.gd InfantryEngineerSmoothV13.gd InfantryEngineerContourV14.gd InfantryEngineerGearV15.gd InfantryEngineerSilhouetteV16.gd InfantryEngineerOuterArmorV17.gd InfantryCampRosterV1.gd AttackHelicopterV1.gd AttackHelicopterCabinV2.gd AttackHelicopterRotorV3.gd AttackHelicopterEnginesV4.gd AttackHelicopterLandingV5.gd AttackHelicopterLandingFinishV6.gd AttackHelicopterReadabilityV7.gd AttackHelicopterSilhouetteV8.gd AttackHelicopterFinishV10.gd AttackHelicopterTailV11.gd AttackHelicopterNoseV12.gd AttackHelicopterDamageV13.gd AttackHelicopterFactionV14.gd AttackHelicopterCombatFXV14.gd AttackHelicopterNightStudioV144.gd AttackHelicopterRotorMountV145.gd AttackHelicopterRotorDampersV146.gd AttackHelicopterDamperFinishV147.gd AttackHelicopterPitchHingesV148.gd AttackHelicopterRotorAnchorsV149.gd AttackHelicopterRotorContactV1410.gd AttackHelicopterBladeRootsV1411.gd AttackHelicopterBladeSeamV1412.gd AttackHelicopterHubCrownV1413.gd AttackHelicopterHubWreckV1414.gd AttackHelicopterHubCutFinishV1415.gd BastionVisualRig3D.gd BastionDamage3D.gd BastionStudioAdapter.gd APCArtV1.gd APCArmorV2.gd APCBatchingV4.gd APCFinishV3.gd APCDetailV5.gd APCFinishV6.gd APCMachineGunV7.gd APCDamageV7.gd APCRearDesignV10.gd APCExteriorV11.gd APCTurretV12.gd APCSurfaceV13.gd APCWheelV14.gd APCUndercarriageV15.gd APCJointFinishV16.gd APCContourV17.gd APCWheelwellV18.gd APCUnifiedFlankV19.gd APCMicrodetailV20.gd APCMaterialFinishV21.gd APCWeatherFinishV22.gd APCTireFinishV23.gd APCRubberArchV24.gd APCClosedTiresV25.gd APCTacticalLOD8.gd APCDistanceLODControllerV9.gd APCWeaponAudioV8.gd APCVisualRigV1.gd G11Art3D.gd G11VisualRig3D.gd G11FinishV2.gd G11SurfaceV3.gd G11GeometryV4.gd G11MechanicsV5.gd G11DamageSculptV6.gd G11DamageAtmosphereV7.gd G11SequentialSalvoV8.gd G11ExhaustV9.gd G11CooldownV10.gd G11ArmorFinishV11.gd G11CabChassisV12.gd G11TracksFactionV13.gd G11MechanicalDetailV14.gd G11AftPodFinishV15.gd G11FrontFrameV16.gd G11SurfaceWeatherV17.gd G11TrackAssemblyV18.gd G11TrackFinishV19.gd G11WheelSuspensionV20.gd G11ShockMountFinishV21.gd G11SuspensionJointsV22.gd G11JointFinishV23.gd G11MobileLOD.gd G11TacticalReadabilityV24.gd G11BattleLODControllerV25.gd G11BattleContextV25.gd G11RocketFaceReadabilityV25.gd G11TacticalPaintReadabilityV27.gd G11CameraIdentityV28.gd G11BattleActionsV29.gd G11RearUndercarriageV30.gd G11RocketTrailsV30.gd G11RocketFlightV31.gd G11RunningGearV32.gd G11FinalAuditV33.gd G13MobileAirDefenseV1.gd G13DetailV2.gd G13GroundAirFinishV4.gd G13UndercarriageV6.gd G13WheelFinishV7.gd G13SurfaceFinishV8.gd G13SilhouetteV10.gd InfantryBarracksBattle3D.gd InfantryBarracksWindowShadeV11.gd VisualStyle.gd FactionIdentity.gd CommandCityArtV14.gd HeadquartersBattle3D.gd HeadquartersCurvedRoof3D.gd HeadquartersBattleAccents3D.gd HeadquartersMapLOD3D.gd BattleTerrain3D.gd TerrainVisualMapBridge3D.gd TerrainSurfaceFinish3D.gd TerrainSurfaceSampler3D.gd TerrainStudioRoadShore3D.gd TerrainStudioSnowPaletteV15.gd WinterBattleBiome.gd; do
             if [ ! -s "hq-android-v15/scripts/ui/${item}" ]; then echo "::error::Missing combined Studio file: ${item}"; exit 1; fi
             cp "hq-android-v15/scripts/ui/${item}" "scripts/ui/${item}"
           done
+          # Keep the M01 live-battle dependency in the same snapshot as the
+          # overlaid BattleTerrain3D. Older release snapshots may not use it.
+          if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd
+            cp hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+            cmp -s hq-android-v15/scripts/ui/PatrolBattleActionsV1.gd scripts/ui/PatrolBattleActionsV1.gd
+            sha256sum scripts/ui/PatrolBattleActionsV1.gd > /tmp/tarvoka-patrol-actions.sha256
+            echo 'PASS M01 shared Studio dependency matches source'
+          fi
           # The pinned HQ 3D release scene predates the Workshop battle
           # integration. Its Studio adapter now preloads these two real
           # mainline battle/LOD scripts. Ship them from the SAME tested main
@@ -355,6 +410,14 @@ jobs:
           fi
           test -s scripts/ui/ArmoredWorkshopBattle3D.gd
           test -s scripts/ui/ArmoredWorkshopBattleLOD.gd
+          # The medical preview has its own isolated sculpt and kit modules.
+          # Copy both from the same tested candidate as UnitModels3D; the
+          # historical HQ checkout does not contain these preload targets.
+          for medic_part in MedicStudioSculptReview.gd MedicStudioKitReview.gd; do
+            test -s "hq-android-v15/scripts/ui/$medic_part"
+            cp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
+            cmp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
+          done
           test -s scripts/ui/InfantryFamilyV1.gd
           test -s scripts/ui/InfantrySculptFinishV2.gd
           test -s scripts/ui/InfantryVariantsV4.gd
@@ -370,6 +433,7 @@ jobs:
           test -s scripts/ui/InfantryEngineerContourV14.gd
           test -s scripts/ui/InfantryEngineerGearV15.gd
           test -s scripts/ui/InfantryEngineerSilhouetteV16.gd
+          test -s scripts/ui/InfantryEngineerOuterArmorV17.gd
           test -s scripts/ui/InfantryCampRosterV1.gd
           test -s hq-android-v15/tests/test_infantry_family_v2.gd
           cp hq-android-v15/tests/test_infantry_family_v2.gd tests/test_infantry_family_v2.gd
@@ -387,6 +451,7 @@ jobs:
           grep -Fq "InfantryEngineerV11.apply" scripts/ui/UnitModels3D.gd
           grep -Fq "InfantryEngineerV12.apply" scripts/ui/UnitModels3D.gd
           grep -Fq "InfantryEngineerV16.apply" scripts/ui/UnitModels3D.gd
+          grep -Fq "InfantryEngineerV17.apply" scripts/ui/UnitModels3D.gd
           grep -Fq "InfantryEngineerV9.sync" scripts/ui/UnitModels3D.gd
           grep -Fq "EngineerFinishV6.pose" scripts/ui/BastionStudioAdapter.gd
           grep -Fq "InfantryV1.supports" scripts/ui/BastionStudioAdapter.gd
@@ -420,24 +485,30 @@ jobs:
           test -s hq-android-v15/scripts/ui/A01ReconAirfoilV4.gd
           test -s hq-android-v15/scripts/ui/A01ReconTailV5.gd
           test -s hq-android-v15/scripts/ui/A01ReconDamageV6.gd
+          test -s hq-android-v15/scripts/ui/A01ReconAtmosphereV15.gd
           test -s hq-android-v15/scripts/ui/A01ReconWingletV8.gd
           test -s hq-android-v15/scripts/ui/A01ReconWingletV9.gd
           test -s hq-android-v15/scripts/ui/A01ReconNoseOpticsV10.gd
           test -s hq-android-v15/scripts/ui/A01ReconAirframeV11.gd
           test -s hq-android-v15/scripts/ui/A01ReconWingRootV12.gd
           test -s hq-android-v15/scripts/ui/A01ReconTailOpticsV13.gd
+          test -s hq-android-v15/scripts/ui/A01ReconDamageFinishV14.gd
+          test -s hq-android-v15/scripts/ui/A02FpvArtV1.gd
+          cp hq-android-v15/scripts/ui/A02FpvArtV1.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconDroneV1.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconFinishV2.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconFinishV3.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconAirfoilV4.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconTailV5.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconDamageV6.gd scripts/ui/
+          cp hq-android-v15/scripts/ui/A01ReconAtmosphereV15.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconWingletV8.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconWingletV9.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconNoseOpticsV10.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconAirframeV11.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconWingRootV12.gd scripts/ui/
           cp hq-android-v15/scripts/ui/A01ReconTailOpticsV13.gd scripts/ui/
+          cp hq-android-v15/scripts/ui/A01ReconDamageFinishV14.gd scripts/ui/
           test -s hq-android-v15/tests/test_a01_recon_drone_v1.gd
           cp hq-android-v15/tests/test_a01_recon_drone_v1.gd tests/
           test -s hq-android-v15/tests/test_a01_recon_shared_studio.gd
@@ -458,6 +529,8 @@ jobs:
           cp hq-android-v15/tests/test_a01_recon_wing_root_v12.gd tests/
           test -s hq-android-v15/tests/test_a01_recon_tail_optics_v13.gd
           cp hq-android-v15/tests/test_a01_recon_tail_optics_v13.gd tests/
+          test -s hq-android-v15/tests/test_a01_recon_damage_finish_v14.gd
+          cp hq-android-v15/tests/test_a01_recon_damage_finish_v14.gd tests/
           grep -Fq 'A01Recon.build' scripts/ui/UnitModels3D.gd
           grep -Fq 'A01Finish.apply' scripts/ui/UnitModels3D.gd
           grep -Fq 'A01HardwareV3.apply' scripts/ui/UnitModels3D.gd
@@ -470,8 +543,9 @@ jobs:
           grep -Fq 'A01AirframeV11.apply' scripts/ui/UnitModels3D.gd
           grep -Fq 'A01WingRootV12.apply' scripts/ui/UnitModels3D.gd
           grep -Fq 'A01TailOpticsV13.apply' scripts/ui/UnitModels3D.gd
+          grep -Fq 'A01DamageFinishV14.apply' scripts/ui/UnitModels3D.gd
           grep -Fq 'func _a01_review_look' scripts/ui/BastionStudioAdapter.gd
-          grep -Fq 'A01 · Dron de reconocimiento · V13 EN DESARROLLO' scripts/ui/BastionStudioAdapter.gd
+          grep -Fq 'A01 · Dron de reconocimiento · V30 FINAL' scripts/ui/BastionStudioAdapter.gd
           test -s scripts/ui/G16ArmoredLogisticsV1.gd
           test -s scripts/ui/G16LogisticsExteriorV2.gd
           test -s scripts/ui/G16LogisticsMechanicsDamageV3.gd
@@ -611,14 +685,23 @@ jobs:
           cp hq-android-v15/tests/test_g13_v69_muzzle_mount_finish.gd tests/test_g13_v69_muzzle_mount_finish.gd
           test -s hq-android-v15/tests/test_unified_studio_navigation.gd
           cp hq-android-v15/tests/test_unified_studio_navigation.gd tests/test_unified_studio_navigation.gd
+          test -s hq-android-v15/tests/test_a02_fpv_shared_studio_v16.gd
+          cp hq-android-v15/tests/test_a02_fpv_shared_studio_v16.gd tests/
           test -s hq-android-v15/tests/test_studio_full_animation_inventory.gd
           cp hq-android-v15/tests/test_studio_full_animation_inventory.gd tests/test_studio_full_animation_inventory.gd
+          if [[ -s hq-android-v15/tests/test_a07_fighter_shared_studio.gd ]]; then
+            cp hq-android-v15/tests/test_a07_fighter_shared_studio.gd tests/
+          fi
           # City V43: current art branch fixes repeated model regeneration on
           # browser startup, and reuses native V43 meshes for camera-only
           # inspection. Prove real city pixels and preserved camera controls.
           # Keep a native City V43 visibility regression in the Pages build.
           test -s hq-android-v15/tests/test_city_shared_visual_presence.gd
           cp hq-android-v15/tests/test_city_shared_visual_presence.gd tests/
+          # Prefer the canonical scene entry from the tested snapshot.
+          if [[ -s hq-android-v15/scenes/UnitArtStudioWeb.tscn ]]; then
+            cp hq-android-v15/scenes/UnitArtStudioWeb.tscn scenes/
+          fi
           test -s scenes/UnitArtStudioWeb.tscn
           sed -i 's|res://scripts/ui/CombinedArtStudioWeb.gd|res://scripts/ui/BastionStudioAdapter.gd|' scenes/UnitArtStudioWeb.tscn
           grep -q 'res://scripts/ui/BastionStudioAdapter.gd' scenes/UnitArtStudioWeb.tscn
@@ -631,8 +714,11 @@ jobs:
           cp hq-android-v15/tests/test_hq_v24_main_pages_studio.gd tests/
           # Use exactly the active PR/main snapshot for all FOUR temporary
           # camps, while keeping the HQ/City/Workshop publishing source pinned.
-          for camp_file in CampModels3DV1 CampSupplyFinishV2 CampSupplyReadabilityV3 CampReconFinishV2 CampDefenseFinishV2 CampMedicalFinishV2 InfantryCampRosterV1; do
-            test -s "hq-android-v15/scripts/ui/$camp_file.gd"
+          for camp_file in CampModels3DV1 CampSupplyFinishV2 CampSupplyReadabilityV3 CampSupplySculptV4 CampReconFinishV2 CampReconSculptV3 CampDefenseFinishV2 CampDefenseSculptV3 CampMedicalFinishV2 CampMedicalSculptV3 InfantryCampRosterV1; do
+            if [ ! -s "hq-android-v15/scripts/ui/$camp_file.gd" ]; then
+              echo "::error::Missing required shared Studio camp source: $camp_file.gd"
+              exit 1
+            fi
             cp "hq-android-v15/scripts/ui/$camp_file.gd" "scripts/ui/$camp_file.gd"
           done
           test -s hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt
@@ -651,6 +737,31 @@ jobs:
           test -s scripts/ui/HeadquartersCurvedRoof3D.gd
           # The same N1-N3/D0-D4 sculpt must be used by the playable Battle
           # and by the Web art viewer. No shadow copies or stale HQ art.
+          # Preserve provenance BEFORE removing the temporary main checkout.
+          cmp scripts/ui/InfantryEngineerOuterArmorV17.gd hq-android-v15/scripts/ui/InfantryEngineerOuterArmorV17.gd
+          git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-studio-source-sha
+          if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" ]]; then
+            test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
+          fi
+          sha256sum scripts/ui/InfantryEngineerOuterArmorV17.gd > /tmp/tarvoka-engineer-source.sha256
+          # Preserve the exact candidate auditor outside the legacy export tree.
+          test -s hq-android-v15/tools/audit_destroyer_evidence.py
+          cp hq-android-v15/tools/audit_destroyer_evidence.py /tmp/tarvoka_audit_destroyer_evidence.py
+          # The overlay checkout is removed before browser validation.
+          # Preserve exact M01 proof sources alongside the other QA helper.
+          cp hq-android-v15/tools/check_m01_studio.cjs /tmp/tarvoka-check-m01.cjs
+          cp hq-android-v15/tools/review_m01_evidence.py /tmp/tarvoka-review-m01.py
+          # V21 inspection uses the same actual terrain already copied above.
+          if [ -s hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt ]; then
+            cp hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt scripts/ui/WeatherBiomeStudioAdapter.gd
+            cp hq-android-v15/scripts/ui/BattleWeather3D.gd scripts/ui/BattleWeather3D.gd
+            # Pinned legacy Studio does not have the weather rules resource.
+            # Import its exact source from the same tested V21 snapshot.
+            test -s hq-android-v15/scripts/core/Weather.gd
+            cp hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
+            cmp -s hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
+            cp hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
+          fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -1029,6 +1140,16 @@ jobs:
             scripts/ui/CampUnifiedStudioAdapterV1.gd
           grep -F 'func _change_selected_building' \
             scripts/ui/CampUnifiedStudioAdapterV1.gd
+      - name: Add V21 biome inspection to the SAME unified studio viewport
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s scripts/ui/WeatherBiomeStudioAdapter.gd ]; then
+            grep -F 'extends "res://scripts/ui/CampUnifiedStudioAdapterV1.gd"' scripts/ui/WeatherBiomeStudioAdapter.gd
+            sed -i 's|res://scripts/ui/CampUnifiedStudioAdapterV1.gd|res://scripts/ui/WeatherBiomeStudioAdapter.gd|' scenes/UnitArtStudioWeb.tscn
+            test -s scripts/ui/BattleWeather3D.gd
+            test -s tests/test_weather_biome_studio.gd
+          fi
       - name: Download Godot 4.3 and Web export templates
         shell: bash
         run: |
@@ -1053,7 +1174,7 @@ jobs:
           # The editor draws its original HQ base from a pinned feature
           # branch, but Bastion P06 is overlaid from this main revision.
           # Show the deployed revision, not the misleading older HQ SHA.
-          printf 'TARVOKA Estudio 3D · A01 V13.5 / Bastión P06 V25 · revisión %s\n' "${GITHUB_SHA:0:12}" > assets/art_studio_revision.txt
+          printf 'TARVOKA Estudio 3D · A01 V30 FINAL / Bastión P06 V25 · revisión %s\n' "${GITHUB_SHA:0:12}" > assets/art_studio_revision.txt
           test "$(git branch --show-current)" = "feat/infantry-barracks-v5-final-corner-clearance-20261116" || test "$(git rev-parse HEAD)" = "$(git rev-parse origin/feat/infantry-barracks-v5-final-corner-clearance-20261116)"
           test -s scripts/ui/HeadquartersFinishV8.gd
           test -s scripts/ui/HeadquartersArchitectureV7.gd
@@ -1166,6 +1287,11 @@ jobs:
           test -s scripts/ui/G13MobileAirDefenseV1.gd
           test -s scripts/ui/G13GroundAirFinishV4.gd
           test -s scripts/ui/BattleTerrain3D.gd
+          if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s scripts/ui/PatrolBattleActionsV1.gd
+            test -s /tmp/tarvoka-patrol-actions.sha256
+            sha256sum -c /tmp/tarvoka-patrol-actions.sha256
+          fi
           test -s scripts/ui/TerrainVisualMapBridge3D.gd
           test -s scripts/ui/WinterBattleBiome.gd
           grep -q 'G11_Lanzador_V1_EstudioReal' scripts/ui/BastionStudioAdapter.gd
@@ -1499,6 +1625,15 @@ jobs:
             exit 1
           fi
           test -d .godot/imported
+          # Test V21 after the editor import, before other shared Studio QA.
+          if [ -s tests/test_weather_biome_studio.gd ]; then
+            timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-driver opengl3 --audio-driver Dummy \
+              --script res://tests/test_weather_biome_studio.gd 2>&1 | tee /tmp/v21-studio.log
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-studio.log; then exit 1; fi
+            grep -q 'PASS TARVOKA_V21_SHARED_STUDIO:' /tmp/v21-studio.log
+            test "$(find build/qa/weather-biomes-v21 -name '*.png' -size +2k | wc -l)" -eq 18
+          fi
           # Verify real selectable camp meshes in the existing seven-building
           # studio BEFORE expensive G15/G16/tank art checks and Web export.
           mkdir -p build/qa/camps-shared-studio
@@ -1663,6 +1798,7 @@ jobs:
             echo '::error::A01 V7 mobile triangle/mesh budget or 12-UAV proxy failed' >&2; exit 1
           fi
           grep -F 'PASS A01 V7 MOBILE BUDGET:' /tmp/a01-v7-mobile-budget.log
+          test -s build/qa/a01-v7/a01-v30-workload.json
           test "$(find build/qa/a01-v7 -maxdepth 1 -name 'a01-v7-12-*.png' | wc -l)" -eq 2
           timeout 190s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
             /tmp/Godot_v4.3-stable_linux.x86_64 \
@@ -1727,6 +1863,19 @@ jobs:
           fi
           grep -F 'PASS A01 V13 TAIL EOIR:' /tmp/a01-v13-tail-eoir.log
           test "$(find build/qa/a01-v13 -maxdepth 1 -name 'a01-v13-*.png' | wc -l)" -eq 8
+          # A01 V14: real clipped wing at D4 and conformal sealed damage at D1-D3.
+          timeout 190s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+            /tmp/Godot_v4.3-stable_linux.x86_64 \
+            --rendering-method gl_compatibility --audio-driver Dummy --path . \
+            --script res://tests/test_a01_recon_damage_finish_v14.gd \
+            2>&1 | tee /tmp/a01-v14-damage.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' /tmp/a01-v14-damage.log; then
+            echo '::error::A01 V14 sealed physical damage, D4 wing swap or exact repair failed' >&2; exit 1
+          fi
+          grep -F 'PASS A01 V14 REAL DAMAGE:' /tmp/a01-v14-damage.log
+          grep -F 'PASS A01 V15 ORGANIC EFFECTS:' /tmp/a01-v14-damage.log
+          grep -F 'PASS A01 V16 SOLID EXTERIOR:' /tmp/a01-v14-damage.log
+          test "$(find build/qa/a01-v14 -maxdepth 1 -name 'a01-v14-*.png' | wc -l)" -eq 8
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
             /tmp/Godot_v4.3-stable_linux.x86_64 \
             --rendering-method gl_compatibility --audio-driver Dummy --path . \
@@ -1737,6 +1886,8 @@ jobs:
           fi
           grep -F 'PASS A01 V10 SHARED STUDIO:' /tmp/a01-unified-v1.log
           grep -F 'PASS A01 V13 SHARED STUDIO:' /tmp/a01-unified-v1.log
+          grep -F 'PASS A01 V14 SHARED STUDIO:' /tmp/a01-unified-v1.log
+          grep -F 'PASS A01 V15 SHARED STUDIO:' /tmp/a01-unified-v1.log
           test -s build/qa/a01-v1/a01-unified-studio.png
           # Actually instantiate the published homepage under GL compatibility.
           # A successful static export alone cannot detect broken model pickers
@@ -1764,6 +1915,18 @@ jobs:
             echo "Unified Studio navigation regression"; exit 1
           fi
           grep -F 'PASS UNIFIED STUDIO NAVIGATION:' /tmp/unified-menu-smoke.log
+          # A02 control tests require this fully assembled production scene,
+          # not the Android repository's isolated native model checkout.
+          timeout 160s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+            /tmp/Godot_v4.3-stable_linux.x86_64 \
+            --rendering-method gl_compatibility --audio-driver Dummy --path . \
+            --script res://tests/test_a02_fpv_shared_studio_v16.gd \
+            2>&1 | tee /tmp/a02-studio.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a02-studio.log; then
+            echo '::error::A02 shared Studio selector or actions failed' >&2; exit 1
+          fi
+          grep -F 'PASS A02 V31 SHARED STUDIO:' /tmp/a02-studio.log
+          test "$(find build/qa/a02-shared-studio -name '*.png' -size +2k | wc -l)" -eq 5
           # Web export must not publish a blank civilian-city selection.
           xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
             /tmp/Godot_v4.3-stable_linux.x86_64 \
@@ -2125,6 +2288,14 @@ jobs:
               echo 'Incomplete or broken real studio animation catalog'; exit 1
             fi
             grep -F 'PASS ALL STUDIO ANIMATIONS:' /tmp/studio-animation-inventory.log
+            if grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
+              test -s tests/test_a07_fighter_shared_studio.gd
+              timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+                /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . \
+                --script res://tests/test_a07_fighter_shared_studio.gd 2>&1 | tee /tmp/a07-studio-pages.log
+              if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' /tmp/a07-studio-pages.log; then exit 1; fi
+              grep -F 'PASS A07 shared Studio V3' /tmp/a07-studio-pages.log
+            fi
           else
             echo 'ART PREVIEW ONLY: A01 full animation inventory not executed; model remains unapproved'
           fi
@@ -2531,6 +2702,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           def add_link(filepath, href, label, tooltip, top=16):
               html = filepath.read_text(encoding='utf-8')
@@ -2595,8 +2767,15 @@ jobs:
                    '?unidad=g16', 'G16 V6 · REVISAR LOGÍSTICA 3D',
                    'Ver manguera, rueda, facción y animaciones de G16 V6', 256)
           add_link(Path('build/web/index.html'),
-                   '?unidad=a01', 'A01 V13 · DRON DE RECONOCIMIENTO',
+                   '?unidad=a01', 'A01 V30 FINAL · DRON DE RECONOCIMIENTO',
                    'Revisar nuevo dron sin armas, sensores y ocho facciones', 316)
+          fighter_source = Path('scripts/ui/UnitModels3D.gd').read_text()
+          if 'fighter_fx_revision' in fighter_source:
+              version = re.search(r'const FIGHTER_CANDIDATE_REVISION: String\s*=\s*"([0-9.]+)"', fighter_source)
+              assert version, 'A07 candidate revision is missing'
+              add_link(Path('build/web/index.html'),
+                       '?unidad=a07', f'A07 V{version.group(1)} · CAZA EN REVISIÓN',
+                       'Inspeccionar el candidato, vuelo, facciones y daños', 376)
           add_link(Path('build/web/tanque/index.html'),
                    '../apc/', 'BASTIÓN P06 V25 · ACTUAL',
                    'Inspeccionar Bastión V25 sin alterar G09 V32', 196)
@@ -2629,7 +2808,11 @@ jobs:
           grep -q 'BASTIÓN P06 V25 · MODELO ACTUAL' build/web/index.html
           grep -Fq 'href="?unidad=g16"' build/web/index.html
           grep -Fq 'href="?unidad=a01"' build/web/index.html
-          grep -Fq 'A01 V13 · DRON DE RECONOCIMIENTO' build/web/index.html
+          grep -Fq 'A01 V30 FINAL · DRON DE RECONOCIMIENTO' build/web/index.html
+          if grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
+            grep -Fq 'href="?unidad=a07"' build/web/index.html
+            grep -Eq 'A07 V[0-9.]+ · CAZA EN REVISIÓN' build/web/index.html
+          fi
           grep -Fq 'G16 V6 · REVISAR LOGÍSTICA 3D' build/web/index.html
           grep -Fq "URLSearchParams(window.location.search)" scripts/ui/BastionStudioAdapter.gd
           grep -Fq 'G16ServiceV6.has_model(model_root)' scripts/ui/BastionStudioAdapter.gd
@@ -2660,12 +2843,16 @@ jobs:
             build/qa/a01-v1/*.png
             build/qa/a01-v6/*.png
             build/qa/a01-v7/*.png
+            build/qa/a01-v7/a01-v30-workload.json
             build/qa/a01-v8/*.png
             build/qa/a01-v9/*.png
             build/qa/a01-v10/*.png
             build/qa/a01-v11/*.png
             build/qa/a01-v12/*.png
             build/qa/a01-v13/*.png
+            build/qa/a01-v14/*.png
+            build/qa/a01-v16/*.png
+            build/qa/a01-v28/*.png
           if-no-files-found: warn
           retention-days: 14
 
@@ -2679,6 +2866,16 @@ jobs:
             /tmp/hq-v24-shared-pages-smoke.log
           retention-days: 14
           if-no-files-found: warn
+      - name: Archive six real V21 biomes in all three climates
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-v21-six-biomes-three-climates-native-studio
+          path: |
+            build/qa/weather-biomes-v21/*.png
+            /tmp/v21-studio.log
+          retention-days: 14
+          if-no-files-found: warn
       - name: Publish four camp screenshots from the exact shared Web Studio
         if: always()
         uses: actions/upload-artifact@v4
@@ -2688,13 +2885,753 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Save destroyer screenshot from the same native shared Studio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-destroyer-v136-shared-studio
+          path: build/qa/destroyer-shared-studio/*.png
+          if-no-files-found: warn
+
+      - name: Save patrol from the original native shared Studio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-v121-shared-studio
+          path: build/qa/patrol-shared-studio/*.png
+          if-no-files-found: warn
+
       - name: Downloadable shared TARVOKA Web Studio preview for camp review
-        if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123') || (github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123')
+        if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123') || (github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123') || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124')
         uses: actions/upload-artifact@v4
         with:
           name: tarvoka-mismo-estudio-3d-cuatro-campamentos
           path: build/web/
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Archive the weather branch Web preview without deploying
+        if: github.ref == 'refs/heads/feat/weather-biomes-v21-20261202'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-v21-unified-web-preview
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify and expose exact Engineer web build identity
+        id: studio_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c /tmp/tarvoka-engineer-source.sha256
+          if test -s /tmp/tarvoka-patrol-actions.sha256; then
+            sha256sum -c /tmp/tarvoka-patrol-actions.sha256
+          fi
+          grep -Fq 'InfantryEngineerV17.apply' scripts/ui/UnitModels3D.gd
+          source_sha="$(cat /tmp/tarvoka-studio-source-sha)"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          export STUDIO_SOURCE_SHA="$source_sha"
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import html
+          import json
+          import os
+          import re
+          root = Path('build/web')
+          source = Path('scripts/ui/InfantryEngineerOuterArmorV17.gd')
+          naval_source = Path('scripts/ui/UnitModels3D.gd')
+          patrol_versions = re.findall(r'root\.set_meta\("patrol_art_revision","([0-9]+\.[0-9]+)"\)', naval_source.read_text(encoding='utf-8'))
+          assert len(patrol_versions) == 1, 'Ambiguous M01 source revision'
+          patrol_revision = patrol_versions[0]
+          commit = os.environ['STUDIO_SOURCE_SHA']
+          rig = Path('scripts/ui/InfantryEngineerFinishV9.gd')
+          sculpt_text = source.read_text(encoding='utf-8')
+          rig_text = rig.read_text(encoding='utf-8')
+          adapter_text = Path('scripts/ui/BastionStudioAdapter.gd').read_text(encoding='utf-8')
+          v19 = ('model.set_meta(V9Hands.COMPACT_ARMS,true)' in sculpt_text and
+                 'tarvoka_engineer_compact_arms_v19' in rig_text)
+          v18 = ('model.set_meta(V9Hands.COMPACT_HANDS,true)' in sculpt_text and
+                 'tarvoka_engineer_compact_hands_v18' in rig_text)
+          revision = 'V19' if v19 else ('V18' if v18 else 'V17')
+          if revision != 'V17':
+              assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
+          info = {
+              'medic_preview_revision': 'V78',
+              'medic_art_source_commit': 'f196b782f1177d2bdcdaf21e05b8439bd1df2195',
+              'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
+              'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
+              'engineer': 'G05 ' + revision,
+              'engineer_art_revision': revision,
+              'engineer_base_edition': 'V17',
+              'engineer_rig_sha256': hashlib.sha256(rig.read_bytes()).hexdigest(),
+              'a02': 'V31 EN REVISION',
+              'a02_source_sha256': hashlib.sha256(Path('scripts/ui/A02FpvArtV1.gd').read_bytes()).hexdigest(),
+              'source_commit': commit,
+              'destroyer': 'V1.36',
+              'patrol': 'V' + patrol_revision,
+              'patrol_status': 'EN REVISION',
+              'patrol_entry': '?unidad=patrol',
+              'patrol_source_sha256': hashlib.sha256(naval_source.read_bytes()).hexdigest(),
+              'destroyer_source_sha256': hashlib.sha256(Path('scripts/ui/UnitModels3D.gd').read_bytes()).hexdigest(),
+              'engineer_source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
+              'bundle_sha256': hashlib.sha256((root / 'index.pck').read_bytes()).hexdigest(),
+          }
+          model_source = Path('scripts/ui/UnitModels3D.gd').read_bytes()
+          fighter_revision = re.search(rb'const FIGHTER_CANDIDATE_REVISION: String\s*=\s*"([0-9.]+)"', model_source)
+          if b'fighter_fx_revision' in model_source:
+              assert fighter_revision, 'A07 revision missing from native factory'
+              info['a07'] = 'V' + fighter_revision.group(1).decode() + ' EN REVISION'
+              info['a07_source_sha256'] = hashlib.sha256(model_source).hexdigest()
+          (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
+          viewer = root / 'index.html'
+          page = viewer.read_text(encoding='utf-8')
+          assert page.count('</body>') == 1
+          badge = (
+              '<div id="tarvoka-engineer-build" role="status" '
+              'style="position:fixed;right:8px;bottom:8px;z-index:950;'
+              'padding:4px 7px;background:#14202acc;color:#ffe3a5;'
+              'font:600 11px system-ui,Arial,sans-serif">'
+              'Estudio · ' + html.escape(info['engineer']) + ' incluido · ' + html.escape(commit[:12])
+              + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
+              + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
+              + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
+              + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V78 en el mismo visor">Médico V78</a>'
+              + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
+          )
+          # On A02 and destroyer inspection URLs the floating navigation obscures
+          # the native model, especially on landscape phones. Preserve every
+          # destination in a collapsed native HTML details menu, only here.
+          a02_menu = """<script>
+          (() => {
+            const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','m01'].includes(alias)) return;
+            const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
+            const badge = document.getElementById('tarvoka-engineer-build');
+            if (!badge || !navs.length) return;
+            const menu = document.createElement('details');
+            menu.id = 'tarvoka-a02-compact-nav';
+            menu.style.cssText = 'position:fixed;left:8px;top:8px;z-index:1001;max-width:min(330px,calc(100vw - 16px));font:600 12px system-ui,Arial,sans-serif;color:#ffe5a0;background:#14202a;border:1px solid #e1c275;border-radius:6px;box-shadow:0 2px 8px #0006';
+            const summary = document.createElement('summary');
+            summary.textContent = 'Estudio · menú';
+            summary.style.cssText = 'padding:7px 10px;cursor:pointer';
+            menu.append(summary);
+            const panel = document.createElement('div');
+            panel.style.cssText = 'display:grid;gap:5px;padding:0 7px 7px;max-height:65vh;overflow:auto';
+            for (const nav of navs) {
+              nav.style.cssText = 'position:static;margin:0';
+              const link = nav.querySelector('a');
+              if (link) link.style.cssText = 'display:block;padding:6px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;font-size:12px;overflow-wrap:anywhere';
+              panel.append(nav);
+            }
+            badge.style.cssText = 'position:static;padding:5px 3px;font:600 11px system-ui,Arial,sans-serif;color:#ffe3a5;overflow-wrap:anywhere';
+            panel.append(badge);
+            menu.append(panel);
+            document.body.append(menu);
+          })();
+          </script>"""
+          viewer.write_text(page.replace('</body>', badge + a02_menu + '\n</body>'), encoding='utf-8')
+          assert commit[:12] in viewer.read_text(encoding='utf-8')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write('source_commit=' + commit + '\n')
+              output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
+              output.write('patrol_revision=' + info['patrol'] + '\n')
+              output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
+              output.write('a07_edition=' + info.get('a07', '') + '\n')
+              output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
+              output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
+              output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
+              output.write('medic_kit_sha=' + info['medic_preview_kit_sha256'] + '\n')
+          print('Verified shared Studio export source:', info['engineer'], commit, 'A07:', info.get('a07', 'not included'))
+          PY
+
+      - name: Capture real Engineer WebGL canvas in Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/engineer-browser
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8123 --directory build/web > /tmp/engineer-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          cat > /tmp/engineer-browser.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            try {
+              const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
+              const errors=[];
+              page.on('pageerror',e=>errors.push(String(e)));
+              page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
+              await page.goto('http://127.0.0.1:8123/?unidad=ingeniero',{waitUntil:'domcontentloaded',timeout:60000});
+              await page.waitForFunction(()=>window.__tarvokaEngineerEntry!==undefined,null,{timeout:180000});
+              const info=await page.evaluate(()=>window.__tarvokaEngineerEntry);
+              console.log('G05 actual browser model',JSON.stringify(info));
+              const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+              const expected=manifest.engineer_art_revision;
+              if(info.role!=='infantry_engineer'||info.edition!==manifest.engineer_base_edition||info.visible_meshes<20)
+                throw Error('Actual WebGL entry does not load current G05');
+              if(expected!=='V17'&&(info.engineer_art_revision!==expected||!info.engineer_compact_hands||(expected==='V19'&&!info.engineer_compact_arms)))
+                throw Error('Actual WebGL G05 does not apply the expected anatomy: '+JSON.stringify({expected,info}));
+              await page.waitForTimeout(1500);
+              const png=await page.screenshot({path:'build/qa/engineer-browser/g05-v17-real-webgl.png'});
+              const image=PNG.sync.read(png);
+              if(image.width!==1280||image.height!==720)throw Error('Bad screenshot dimensions');
+              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,errors},null,2));
+              if(errors.length)throw Error(errors.join('\n'));
+              if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
+              await page.close();
+            } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node /tmp/engineer-browser.cjs
+      - name: Verify actual medical model on desktop and landscape mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/medic-browser
+          cp build/web/studio-version.json build/qa/medic-browser/studio-version.json
+          python3 -m http.server 8128 --directory build/web > /tmp/medic-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          cat > build/qa/medic-browser/check-medic.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const base=process.env.MEDIC_STUDIO_BASE||'http://127.0.0.1:8128/';
+          const out=process.env.MEDIC_EVIDENCE_DIR||'build/qa/medic-browser';
+          const manifest=JSON.parse(fs.readFileSync(process.env.MEDIC_MANIFEST||path.join(out,'studio-version.json'),'utf8'));
+          fs.mkdirSync(out,{recursive:true});
+          // Screenshot-level gate independent of camera AABB evidence.
+          function verifyRenderedMedic(image,canvas,holder,menu){
+            if(!canvas||!Array.isArray(holder)||holder.length!==4||!holder.every(Number.isFinite))
+              throw Error('Missing actual native preview rectangle');
+            const [hx0,hy0,hx1,hy1]=holder;
+            const x0=Math.ceil(canvas.x+canvas.width*hx0),y0=Math.ceil(canvas.y+canvas.height*hy0);
+            const x1=Math.floor(canvas.x+canvas.width*hx1),y1=Math.floor(canvas.y+canvas.height*hy1);
+            const w=x1-x0,h=y1-y0;
+            if(w<160||h<160||x0< -1||y0< -1||x1>image.width+1||y1>image.height+1)
+              throw Error('Native preview is outside visible screenshot '+JSON.stringify({holder,canvas,x0,y0,x1,y1}));
+            let count=0,bg=0,total=0,minX=x1,minY=y1,maxX=x0,maxY=y0;
+            for(let y=Math.max(0,y0);y<Math.min(image.height,y1);y++){
+              for(let x=Math.max(0,x0);x<Math.min(image.width,x1);x++){
+                if(menu&&x>=menu.x-4&&x<=menu.x+menu.width+4&&y>=menu.y-4&&y<=menu.y+menu.height+4)continue;
+                const i=(y*image.width+x)*4;
+                const delta=Math.abs(image.data[i]-20)+Math.abs(image.data[i+1]-35)+Math.abs(image.data[i+2]-45);
+                total++;
+                if(delta<=12){bg++;continue;}
+                if(delta<=40)continue;
+                count++;
+                minX=Math.min(minX,x);minY=Math.min(minY,y);
+                maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+              }
+            }
+            const proof={rect:[x0,y0,x1,y1],background_ratio:bg/Math.max(1,total),foreground_ratio:count/Math.max(1,total),
+              margins:[(minX-x0)/w,(minY-y0)/h,(x1-1-maxX)/w,(y1-1-maxY)/h],
+              height_ratio:(maxY-minY+1)/h};
+            if(proof.background_ratio<0.35||proof.foreground_ratio<0.008||proof.height_ratio<0.30||
+              proof.margins.some(v=>v<0.025))
+              throw Error('Actual rendered medical pixels clipped, blank or wrong viewport '+JSON.stringify(proof));
+            return proof;
+          }
+          (async()=>{
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            try {
+              for(const [name,width,height,mobile] of [['desktop',1280,720,false],['landscape-mobile',844,390,true]]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+                const url=new URL(base);
+                url.searchParams.set('unidad','medico');
+                url.searchParams.set('rev',manifest.source_commit);
+                await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaMedicEntry?.role==='infantry_medic'&&window.__tarvokaMedicEntry?.framing?.viewport_width>0,null,{timeout:180000});
+                const medic=await page.evaluate(()=>window.__tarvokaMedicEntry);
+                const medicalLink=await page.locator('a[href="?unidad=medico"]').count();
+                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||medic.knee_caps!==2||medic.load_harness!==4||medic.case_protection!==4||medic.shoulder_plates!==4||medic.shoulder_rims!==4||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
+                  throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({name,medic,errors,medicalLink}));
+                const framing=medic.framing||{};
+                const ratios=[framing.width_ratio,framing.height_ratio,framing.center_x_ratio,framing.center_y_ratio];
+                if(!ratios.every(Number.isFinite)||framing.focus!=='general'||framing.zoom!==1||
+                   framing.width_ratio>0.83||framing.height_ratio>0.79||
+                   Math.max(framing.width_ratio,framing.height_ratio)<0.74||
+                   Math.abs(framing.center_x_ratio)>0.02||Math.abs(framing.center_y_ratio)>0.02)
+                  throw Error('Medical full-body frame clipped, tiny or off-center '+JSON.stringify({name,framing}));
+                const png=await page.screenshot({path:path.join(out,'medic-'+name+'.png')});
+                const image=PNG.sync.read(png);
+                if(image.width!==width||image.height!==height)throw Error('Unexpected medical screenshot dimensions');
+                const canvas=await page.locator('#canvas').boundingBox();
+                const menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
+                const pixel_proof=verifyRenderedMedic(image,canvas,framing.holder_normalized,menu);
+                fs.writeFileSync(path.join(out,'medic-'+name+'.json'),JSON.stringify({name,medic,errors,medicalLink,pixel_proof,source_commit:manifest.source_commit},null,2));
+                if(errors.length)throw Error(errors.join('\n'));
+                console.log('PASS ACTUAL MEDIC WEBGL',name,medic.revision,medic.visible_meshes);
+                await page.close();
+              }
+            } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node build/qa/medic-browser/check-medic.cjs
+      - name: Archive exact medical WebGL proof and reusable test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-medic-shared-studio-browser
+          path: build/qa/medic-browser/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive real G05 WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-g05-v17-actual-browser
+          path: build/qa/engineer-browser/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Verify A02 direct links in the real shared WebGL studio
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a02-browser
+          python3 -m http.server 8124 --directory build/web > /tmp/a02-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          cat > /tmp/a02-browser.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            const reports=[];
+            try {
+              for(const [alias,width,height] of [['a02',1280,720],['fpv',844,390]]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
+                await page.goto('http://127.0.0.1:8124/?unidad='+alias,{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaA02Entry!==undefined,null,{timeout:180000});
+                const menu=page.locator('#tarvoka-a02-compact-nav');
+                const summary=menu.locator('summary');
+                const entryLink=menu.locator('#tarvoka-engineer-build a[href="?unidad=a02"]');
+                if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
+                  throw Error('A02 inspection menu must start collapsed');
+                const originalNavs=page.locator('nav[aria-label="Navegacion TARVOKA Estudio 3D"]');
+                if(await originalNavs.count()<5||await menu.locator('nav').count()!==await originalNavs.count())
+                  throw Error('A02 compact menu must preserve every navigation item');
+                const bounds=await summary.boundingBox();
+                if(!bounds||bounds.width>200||bounds.height>45||bounds.x>16||bounds.y>16)
+                  throw Error('A02 collapsed menu obstructs inspection viewport');
+                await summary.click();
+                if(await entryLink.count()!==1||!(await entryLink.isVisible()))
+                  throw Error('Missing accessible A02 review link in compact menu');
+                for(const link of await originalNavs.all())
+                  if(!(await link.locator('a').isVisible()))throw Error('Hidden navigation destination in expanded menu');
+                await page.screenshot({path:'build/qa/a02-browser/a02-'+alias+'-menu.png'});
+                await summary.click();
+                if(await menu.getAttribute('open')!==null||await entryLink.isVisible())
+                  throw Error('A02 compact menu did not close');
+                const info=await page.evaluate(()=>window.__tarvokaA02Entry);
+                if(info.role!=='fpv'||info.edition!=='V31'||!info.tonal_surface_depth||!info.ornamental_fields||!info.ring_pigment_finish||!info.neutral_coherence||!info.graphic_contrast||!info.native_model||!info.surface_finish||!info.undershell_finish||!info.graphic_livery||!info.surface_atlas||!info.material_relief||!info.distinct_end_art||!info.outer_surface_finish||!info.palette_coherence||!info.matte_art_finish||!info.graphic_hierarchy||!info.central_graphic_identity||info.lod!==13||info.stage!==0)
+                  throw Error('Incorrect A02 shared studio entry: '+JSON.stringify(info));
+                if(info.visible_meshes!==37||info.triangles!==5928||info.transparent_meshes.length!==0||!info.faction_selector)
+                  throw Error('A02 differs from native V10 evidence: '+JSON.stringify(info));
+                for(const action of ['a02_move','a02_hover','a02_hit','a02_d0','a02_d1','a02_d2','a02_d3','a02_d4','stop'])
+                  if(!info.actions.includes(action))throw Error('Missing A02 action '+action);
+                await page.waitForTimeout(1200);
+                const png=PNG.sync.read(await page.screenshot({path:'build/qa/a02-browser/a02-'+alias+'.png'}));
+                if(png.width!==width||png.height!==height)throw Error('Unexpected A02 capture dimensions');
+                reports.push({alias,width,height,info,errors,compact_navigation:true,menu_bounds:bounds});
+                if(errors.length)throw Error(errors.join('\n'));
+                await page.close();
+              }
+              fs.writeFileSync('build/qa/a02-browser/report.json',JSON.stringify(reports,null,2));
+              fs.mkdirSync('build/qa/destroyer-browser',{recursive:true});
+              const navalReports=[];
+              const damageReports=[];
+              for(const [width,height] of [[1280,720],[844,390]]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
+                await page.goto('http://127.0.0.1:8124/?unidad=destroyer',{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaDestroyerEntry!==undefined,null,{timeout:180000});
+                const info=await page.evaluate(()=>window.__tarvokaDestroyerEntry);
+                if(info.role!=='destroyer'||info.revision!=='1.36'||info.lod!==13||info.stage!==0||
+                    info.factions!==9||info.damage_states!==5||!info.controls_visible||!info.water_visible||
+                    !info.naval_controls_in_quick_panel||!info.generic_animation_hidden||!info.generic_faction_hidden||
+                    info.visible_smoke!==0||info.visible_fire!==0||info.translucent_smoke!==5||info.unexpected_alpha!==0)
+                  throw Error('Incorrect native destroyer entry: '+JSON.stringify(info));
+                const menu=page.locator('#tarvoka-a02-compact-nav');
+                const summary=menu.locator('summary');
+                const entryLink=menu.locator('#tarvoka-engineer-build a[href="?unidad=destroyer"]');
+                if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
+                  throw Error('Destroyer inspection menu must start collapsed');
+                const originalNavs=page.locator('nav[aria-label="Navegacion TARVOKA Estudio 3D"]');
+                if(await originalNavs.count()<5||await menu.locator('nav').count()!==await originalNavs.count())
+                  throw Error('Destroyer compact menu must preserve every navigation item');
+                const bounds=await summary.boundingBox();
+                if(!bounds||bounds.width>200||bounds.height>45||bounds.x>16||bounds.y>16)
+                  throw Error('Destroyer collapsed menu obstructs inspection viewport');
+                await summary.click();
+                if(await entryLink.count()!==1||!(await entryLink.isVisible()))
+                  throw Error('Missing accessible destroyer link in compact menu');
+                for(const link of await originalNavs.all())
+                  if(!(await link.locator('a').isVisible()))throw Error('Hidden navigation destination in expanded destroyer menu');
+                await page.screenshot({path:'build/qa/destroyer-browser/destroyer-'+width+'-menu.png'});
+                await summary.click();
+                if(await menu.getAttribute('open')!==null||await entryLink.isVisible())
+                  throw Error('Destroyer compact menu did not close');
+                await page.waitForTimeout(1200);
+                const png=PNG.sync.read(await page.screenshot({path:'build/qa/destroyer-browser/destroyer-'+width+'.png'}));
+                if(png.width!==width||png.height!==height)throw Error('Wrong destroyer screenshot size');
+                if(errors.length)throw Error(errors.join('\n'));
+                navalReports.push({width,height,info,errors:[...errors],compact_navigation:true,menu_bounds:bounds});
+                // Load a real critical-damage instance in each supported viewport.
+                await page.goto('http://127.0.0.1:8124/?unidad=destroyer&dano=3',{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaDestroyerEntry?.stage===3,null,{timeout:180000});
+                const damage=await page.evaluate(()=>window.__tarvokaDestroyerEntry);
+                if(damage.role!=='destroyer'||damage.revision!=='1.36'||damage.lod!==13||damage.stage!==3||
+                    damage.visible_smoke!==5||damage.visible_fire!==4||damage.translucent_smoke!==5||
+                    damage.unexpected_alpha!==0||!damage.controls_visible||!damage.water_visible||
+                    !damage.naval_controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
+                  throw Error('Incorrect native critical damage state: '+JSON.stringify(damage));
+                await page.waitForTimeout(1200);
+                const damagePng=PNG.sync.read(await page.screenshot({path:'build/qa/destroyer-browser/destroyer-'+width+'-D3.png'}));
+                if(damagePng.width!==width||damagePng.height!==height)throw Error('Wrong critical damage screenshot size');
+                if(errors.length)throw Error(errors.join('\n'));
+                damageReports.push({width,height,info:damage,errors:[...errors]});
+                await page.close();
+              }
+              fs.writeFileSync('build/qa/destroyer-browser/report.json',JSON.stringify(navalReports,null,2));
+              fs.writeFileSync('build/qa/destroyer-browser/damage-report.json',JSON.stringify(damageReports,null,2));
+
+            } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node /tmp/a02-browser.cjs
+          python3 - <<'PY'
+          import json, zipfile
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, '/tmp')
+          from tarvoka_audit_destroyer_evidence import browser
+          root = Path('build/qa/destroyer-browser')
+          archive = Path('/tmp/destroyer-browser-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(root.iterdir()):
+                  if path.is_file():
+                      z.write(path,path.name)
+          revision=json.loads((root/'report.json').read_text())[0]['info']['revision'].replace('.','')
+          print('PASS WEBGL D0/D3 EVIDENCE:',json.dumps(browser(archive,revision,require_damage=True)))
+          PY
+      - name: Verify M01 in the actual shared WebGL studio and archive reusable proof
+        shell: bash
+        env:
+          EXPECTED_M01: ${{ steps.studio_identity.outputs.patrol_revision }}
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          EXPECTED_PATROL_SOURCE: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/patrol-browser build/qa/m01-replay
+          cp build/web/studio-version.json build/qa/m01-replay/studio-version.json
+          cp /tmp/tarvoka-check-m01.cjs build/qa/m01-replay/check-m01.cjs
+          cp /tmp/tarvoka-review-m01.py build/qa/m01-replay/review_m01_evidence.py
+          node --check build/qa/m01-replay/check-m01.cjs
+          python3 -m http.server 8126 --directory build/web > /tmp/m01-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node build/qa/m01-replay/check-m01.cjs
+          python3 -B - <<'PY'
+          import json, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, 'build/qa/m01-replay')
+          from review_m01_evidence import browser
+          root = Path('build/qa/patrol-browser')
+          manifest = json.loads(Path('build/qa/m01-replay/studio-version.json').read_text())
+          archive = Path('/tmp/m01-webgl-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file():
+                      z.write(file,file.name)
+          print('PASS M01 WEBGL IDENTITY:', json.dumps(browser(archive, manifest['patrol'][1:], expected_identity=manifest)))
+          PY
+      - name: Archive exact M01 reusable WebGL proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-webgl-replay
+          path: build/qa/m01-replay/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify A07 is the actual native fighter in unified WebGL
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
+            echo 'A07 candidate not present in this historical snapshot'
+            exit 0
+          fi
+          mkdir -p build/qa/a07-browser
+          python3 -m http.server 8125 --directory build/web > /tmp/a07-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          cat > build/qa/a07-browser/check-a07.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          (async()=>{
+            const base=process.env.A07_STUDIO_BASE||'http://127.0.0.1:8125/';
+            const out=process.env.A07_EVIDENCE_DIR||'build/qa/a07-browser';
+            fs.mkdirSync(out,{recursive:true});
+            const manifest=JSON.parse(fs.readFileSync(process.env.A07_MANIFEST||'build/web/studio-version.json','utf8'));
+            if(!/^V[0-9.]+ EN REVISION$/.test(manifest.a07||''))throw Error('Missing A07 manifest');
+            if(process.env.EXPECTED_A07&&manifest.a07!==process.env.EXPECTED_A07)throw Error('Wrong A07 manifest revision');
+            const revision=manifest.a07.split(' ')[0].slice(1);
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            const reports=[];
+            try {
+              for(const [alias,width,height] of [['a07',1280,720],['caza',844,390]]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+                const url=new URL(base);
+                url.searchParams.set('unidad',alias);
+                url.searchParams.set('rev',manifest.source_commit);
+                await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaA07Entry?.role==="fighter",null,{timeout:180000});
+                const info=await page.evaluate(()=>window.__tarvokaA07Entry);
+                if(info.role!=='fighter'||info.edition!==revision||!info.native_model||!info.same_selector||
+                    info.lod!==13||info.stage!==0||info.factions!==8||info.damage_states!==5||
+                    !info.faction_selector||!info.intakes||!info.wing_panels||
+                    !Number.isFinite(info.triangles)||info.triangles<2000||info.transparent_meshes.length!==0)
+                  throw Error('Wrong actual A07 model: '+JSON.stringify(info));
+                const [major,minor]=revision.split('.').map(Number);
+                if((major>3||(major===3&&minor>=7))&&info.ventral_panels!==2)
+                  throw Error('Missing closed ventral enamel in actual A07 WebGL model');
+                if((major>3||(major===3&&minor>=8))&&info.dorsal_covers!==2)
+                  throw Error('Missing conformal dorsal covers in actual A07 WebGL model');
+                if(major>3||(major===3&&minor>=13)){
+                  const areas=info.wing_enamel_areas||{};
+                  const colors=info.wing_enamel_colors||{};
+                  const labels=['FaccionFighterFranja-1','FaccionFighterFranja1','FaccionFighterVentral-1','FaccionFighterVentral1'];
+                  if(labels.some(k=>!Number.isFinite(areas[k])||areas[k]<=0.085||!/^[a-f0-9]{6}$/i.test(colors[k]||'')))
+                    throw Error('Wrong real A07 wing enamel coverage or material: '+JSON.stringify(info));
+                  if(major>3||minor>=14){
+                    const structural=info.structural_livery_colors||{};
+                    const required=['FighterV1_Ala-1','FighterV1_Ala1','FaccionFighterMorro-1','FaccionFighterMorro1','FaccionFighterDeriva-1','FaccionFighterDeriva1'];
+                    if(required.some(k=>!/^[a-f0-9]{6}$/i.test(structural[k]||''))||structural.FighterV1_Ala1!==structural['FighterV1_Ala-1']||structural.FighterV1_Ala1===colors.FaccionFighterFranja1||structural.FaccionFighterMorro1!==colors.FaccionFighterFranja1||structural.FaccionFighterDeriva1!==colors.FaccionFighterFranja1)
+                      throw Error('Missing actual structural paint hierarchy: '+JSON.stringify(info));
+                  }
+                  if(major>3||minor>=16){
+                    const secondary=info.secondary_livery||{}, access=info.engine_access||{}, shoulder=info.shoulder_access||{};
+                    const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<0.0001;
+                    for(const side of [-1,1]){
+                      for(const [prefix,count] of [['FaccionFighterDerivaInterior',8],['FaccionFighterEspina',12]]){
+                        const p=secondary[prefix+side];
+                        if(!p||p.triangles!==count||p.color!==colors['FaccionFighterVentral'+side]||!p.textured||!near(p.roughness,0.79)||!near(p.metallic,0.16))
+                          throw Error('Missing actual secondary satin finish: '+JSON.stringify(info));
+                      }
+                      for(const [prefix,color,metallic,roughness] of [['FighterNacelleSeal','2f3940',0.35,0.74],['FighterNacelleCover','68747a',0.54,0.64]]){
+                        const p=access[prefix+side];
+                        if(!p||p.triangles!==12||p.color!==color||!p.textured||!near(p.metallic,metallic)||!near(p.roughness,roughness))
+                          throw Error('Missing actual engine access detail: '+JSON.stringify(info));
+                      }
+                      for(const [prefix,color,metallic,roughness] of [['FighterShoulderSeal','303d46',0.29,0.78],['FighterShoulderCover','65717a',0.48,0.66]]){
+                        const p=shoulder[prefix+side];
+                        if(!p||p.triangles!==12||p.color!==color||!p.textured||!near(p.metallic,metallic)||!near(p.roughness,roughness))
+                          throw Error('Missing actual cockpit side access detail: '+JSON.stringify(info));
+                      }
+                    }
+                  }
+                }
+                if(major>3||(major===3&&minor>=17)){
+                  const body=info.bodywork||{}, colors=info.wing_enamel_colors||{};
+                  for(const [label,minArea] of [["FaccionFighterProa",0.07],["FaccionFighterLomo",0.17]]){
+                    const p=body[label];
+                    if(!p||!(p.area>minArea)||p.color!==colors.FaccionFighterFranja1)
+                      throw Error("Missing actual broad fuselage paint: "+JSON.stringify(info));
+                  }
+                  for(const side of [-1,1]){
+                    if(body["FighterCanopySill"+side]?.triangles!==20||body["FighterNozzlePetals"+side]?.triangles!==96)
+                      throw Error("Missing actual optical or exhaust finish: "+JSON.stringify(info));
+                  }
+                }
+                if(major>3||(major===3&&minor>=18)){
+                  const body=info.bodywork||{};
+                  for(const side of [-1,1]){
+                    for(const [prefix,count,minArea] of [["FighterV35_WingAccess",28,0.04],["FighterWingAccessLid",28,0.025],["FighterWingAccessLatch",12,0.0006],["FighterWingSeam",12,0.009]]){
+                      const part=body[prefix+side];
+                      if(!part||part.triangles!==count||!(part.area>minArea))
+                        throw Error("Missing real fitted wing service: "+JSON.stringify(info));
+                    }
+                  }
+                }
+                if(major>3||(major===3&&minor>=19)){
+                  const body=info.bodywork||{}, nose=body.FighterRadome;
+                  if(!nose||nose.triangles!==60||!(nose.area>0.06)||nose.color!=="35434b"||!(nose.roughness>0.85))
+                    throw Error("Missing actual matte ceramic radome: "+JSON.stringify(info));
+                  for(const side of [-1,1]){
+                    for(const prefix of ["FighterFinLeading","FighterFinTrailing"]){
+                      const part=body[prefix+side];
+                      if(!part||part.triangles!==12||!(part.area>0.009))
+                        throw Error("Missing actual metallic fin edge: "+JSON.stringify(info));
+                    }
+                  }
+                }
+                if(major>3||(major===3&&minor>=20)){
+                  const body=info.bodywork||{};
+                  for(const [label,minArea,color] of [["FighterAftSpineSeal",0.06,"303940"],["FighterAftSpineLid",0.04,"859097"]]){
+                    const p=body[label];
+                    if(!p||p.triangles!==20||!(p.area>minArea)||p.color!==color)
+                      throw Error("Missing actual fitted aft mechanical layers: "+JSON.stringify(info));
+                  }
+                }
+                if(major>3||(major===3&&minor>=21)){
+                  const body=info.bodywork||{};
+                  for(const side of [-1,1]){
+                    for(const [prefix,minArea,color] of [["FighterFlapInner",0.09,"75828a"],["FighterFlapOuter",0.045,"68777f"]]){
+                      const p=body[prefix+side];
+                      if(!p||p.triangles!==12||!(p.area>minArea)||p.color!==color)
+                        throw Error("Missing actual segmented flap finish: "+JSON.stringify(info));
+                    }
+                  }
+                }
+                if(major>3||(major===3&&minor>=22)){
+                  const exhaust=info.exhaust_finish||{};
+                  for(const side of [-1,1]){
+                    const p=exhaust[side];
+                    if(!p||p.triangles!==128||!(p.area>0.013)||p.color!=="717b80"||!(p.front>1.906)||!(p.rear<1.926)||p.emission_enabled!==false)
+                      throw Error("Missing actual recessed metallic exhaust lining: "+JSON.stringify(info));
+                  }
+                }
+                if(major>3||(major===3&&minor>=23)){
+                  const body=info.bodywork||{};
+                  for(const [label,minArea,color,roughness,triangles] of [["FighterWindshield",0.060,"42677b",0.36,68],["FighterCanopyFairing",0.12,"78858e",0.71,92]]){
+                    const p=body[label];
+                    if(!p||p.triangles!==triangles||!(p.area>minArea)||p.color!==color||Math.abs(p.roughness-roughness)>0.001)
+                      throw Error("Missing actual fitted canopy surface: "+JSON.stringify(info));
+                  }
+                }
+                if(major>3||(major===3&&minor>=24)){
+                  const profiles=info.wing_profile||{};
+                  for(const side of [-1,1]){
+                    const p=profiles[side];
+                    if(!p||p.triangles!==20||Math.abs(p.front+0.79)>=0.001||Math.abs(p.root_lip_y-0.725)>=0.001||
+                       Math.abs(p.outer-1.92)>=0.001||Math.abs(p.tip_lip_y-0.66)>=0.001)
+                      throw Error("Missing actual beveled wing profile: "+JSON.stringify(info));
+                  }
+                }
+                if(major>3||(major===3&&minor>=25)){
+                  const smoke=info.smoke_profile||{};
+                  for(const label of ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown"]){
+                    const p=smoke[label];
+                    if(!p||p.triangles!==140||p.pigment_vertices!==72||!(p.pigment_range>0.25)||!p.graded||p.visible)
+                      throw Error("Missing actual organic smoke geometry or incorrect idle state: "+JSON.stringify(info));
+                  }
+                }
+                if(major>3||(major===3&&minor>=27)){
+                  const fire=info.fire_profile||{};
+                  for(const label of ["FighterDamageFlame","FighterFlameTongue"]){
+                    const p=fire[label];
+                    if(!p||!(p.pigment_vertices>0)||!(p.pigment_range>0.65)||!p.graded||p.visible)
+                      throw Error("Missing actual graded flame or incorrect idle state: "+JSON.stringify(info));
+                  }
+                  const fracture=info.fracture_profile||{};
+                  if(fracture.triangles!==36||fracture.visible!==false)
+                    throw Error("Missing actual torn wing geometry: "+JSON.stringify(info));
+                }
+                const frame=info.framing||{};
+                const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
+                if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||
+                    frame.viewport_width<=0||frame.viewport_height<=0||
+                    frame.width_ratio>0.83||frame.height_ratio>0.79||
+                    Math.max(frame.width_ratio,frame.height_ratio)<0.75||
+                    Math.abs(frame.center_x_ratio)>0.01||Math.abs(frame.center_y_ratio)>0.01)
+                  throw Error('A07 model is too small, clipped or off-center in actual WebGL viewport: '+JSON.stringify(frame));
+                if((major>3||(major===3&&minor>=9))&&!(frame.nose_facing>0.7))
+                  throw Error('A07 default view must expose nose and cockpit: '+JSON.stringify(frame));
+                for(const action of ['fighter_move','fighter_attack','fighter_hit','fighter_hit_explosive','damage_0','damage_1','damage_2','damage_3','damage_4','stop'])
+                  if(!info.actions.includes(action))throw Error('Missing A07 action '+action);
+                const menu=page.locator('#tarvoka-a02-compact-nav');
+                const summary=menu.locator('summary');
+                if(await menu.count()!==1||await menu.getAttribute('open')!==null||!(await summary.isVisible()))
+                  throw Error('A07 compact navigation not available');
+                await summary.click();
+                const link=menu.locator('#tarvoka-engineer-build a[href="?unidad=a07"]');
+                if(await link.count()!==1||!(await link.isVisible()))throw Error('Missing accessible A07 direct link');
+                await summary.click();
+                await page.waitForTimeout(1200);
+                const shot=PNG.sync.read(await page.screenshot({path:out+'/a07-'+alias+'.png'}));
+                if(shot.width!==width||shot.height!==height)throw Error('Wrong A07 screenshot size');
+                reports.push({alias,width,height,info,errors});
+                if(errors.length)throw Error(errors.join('\n'));
+                await page.close();
+              }
+              fs.writeFileSync(out+'/report.json',JSON.stringify(reports,null,2));
+              console.log('PASS A07 REAL UNIFIED WEBGL',revision);
+            } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node build/qa/a07-browser/check-a07.cjs
+          cp build/web/studio-version.json build/qa/a07-browser/studio-version.json
+      - name: Archive real A07 unified WebGL proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a07-shared-studio-browser
+          path: build/qa/a07-browser/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Archive A02 shared native selector and controls evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a02-v31-shared-native-controls
+          path: |
+            build/qa/a02-shared-studio/*.png
+            /tmp/a02-studio.log
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Archive A02 shared browser proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a02-v31-shared-studio-browser
+          path: build/qa/a02-browser/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Archive native destroyer WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-destroyer-v136-webgl
+          path: build/qa/destroyer-browser/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Archive M01 native WebGL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-v121-webgl
+          path: build/qa/patrol-browser/
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Upload GitHub Pages web site
@@ -2713,3 +3650,191 @@ jobs:
       - name: Publish native 3D studio
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify public Studio revision and actual served Godot bundle
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_A07: ${{ needs.build.outputs.a07_edition }}
+          EXPECTED_A07_SOURCE: ${{ needs.build.outputs.a07_source_sha256 }}
+          EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
+          EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
+          EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
+          EXPECTED_PATROL: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import time
+          import urllib.request
+          source = os.environ['EXPECTED_SOURCE']
+          digest = os.environ['EXPECTED_BUNDLE']
+          a07 = os.environ['EXPECTED_A07']
+          a07_source = os.environ['EXPECTED_A07_SOURCE']
+          medic = os.environ['EXPECTED_MEDIC']
+          assert re.fullmatch(r'V[0-9]+', medic)
+          medic_sculpt = os.environ['EXPECTED_MEDIC_SCULPT']
+          medic_kit = os.environ['EXPECTED_MEDIC_KIT']
+          assert re.fullmatch('[a-f0-9]{64}', medic_sculpt)
+          assert re.fullmatch('[a-f0-9]{64}', medic_kit)
+          if a07:
+              assert re.fullmatch(r'V[0-9.]+ EN REVISION', a07)
+              assert re.fullmatch('[a-f0-9]{64}', a07_source)
+          patrol = os.environ['EXPECTED_PATROL']
+          patrol_source = os.environ['EXPECTED_PATROL_SOURCE']
+          assert re.fullmatch('[a-f0-9]{64}', patrol_source)
+          assert re.fullmatch(r'V[0-9]+\.[0-9]+', patrol)
+          assert re.fullmatch('[a-f0-9]{40}', source)
+          assert re.fullmatch('[a-f0-9]{64}', digest)
+          base = 'https://edwinrodri12.github.io/Tarvoka/'
+          def fetch(path, attempt):
+              url = base + path + '?rev=' + source + '&qa=' + str(attempt)
+              return urllib.request.urlopen(urllib.request.Request(url, headers={
+                  'Cache-Control': 'no-cache', 'User-Agent': 'TARVOKA-Pages-QA'
+              }), timeout=45)
+          for attempt in range(1, 13):
+              try:
+                  with fetch('studio-version.json', attempt) as response:
+                      manifest = json.load(response)
+                  assert manifest['source_commit'] == source, 'Wrong deployed source'
+                  assert manifest['bundle_sha256'] == digest, 'Wrong deployed manifest hash'
+                  assert manifest['medic_preview_revision'] == medic, 'Public medical revision stale'
+                  assert manifest['medic_preview_sculpt_sha256'] == medic_sculpt, 'Public medical sculpt differs'
+                  assert manifest['medic_preview_kit_sha256'] == medic_kit, 'Public medical kit differs'
+                  with fetch('index.html', attempt) as response:
+                      page = response.read().decode('utf-8')
+                  assert source[:12] in page and 'tarvoka-engineer-build' in page
+                  assert 'href="?unidad=a02"' in page, 'Missing public A02 entry link'
+                  assert 'href="?unidad=medico"' in page and ('Médico ' + medic) in page, 'Missing public medical link or edition'
+                  assert manifest['destroyer'] == 'V1.36', 'Missing destroyer version'
+                  assert re.fullmatch('[a-f0-9]{64}', manifest['destroyer_source_sha256'])
+                  assert 'href="?unidad=destroyer"' in page, 'Missing public destroyer entry link'
+                  assert 'href="?unidad=patrol"' in page, 'Missing public patrol entry link'
+                  assert manifest['patrol'] == patrol, 'Wrong deployed M01 revision'
+                  assert manifest['patrol_entry'] == '?unidad=patrol'
+                  assert manifest['patrol_status'] == 'EN REVISION'
+                  assert manifest['patrol_source_sha256'] == patrol_source, 'Public M01 model source differs'
+                  assert 'M01 Patrullero ' + patrol in page, 'Wrong visible M01 label'
+                  assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
+                  if a07:
+                      assert manifest.get('a07') == a07, 'Expected A07 edition missing or stale'
+                      assert manifest.get('a07_source_sha256') == a07_source, 'Public A07 geometry source differs'
+                      assert 'href="?unidad=a07"' in page, 'Missing public A07 entry link'
+                      assert manifest['a07'] in page, 'Public A07 version watermark mismatch'
+                  with fetch('index.pck', attempt) as response:
+                      actual = hashlib.sha256()
+                      for chunk in iter(lambda: response.read(1024 * 1024), b''):
+                          actual.update(chunk)
+                  assert actual.hexdigest() == digest, 'Public Godot package differs from tested package'
+                  print('PASS PUBLIC STUDIO SOURCE AND PACKAGE:', source, digest, 'A07:', a07 or 'not included', 'M01', patrol)
+                  break
+              except Exception as exc:
+                  print('Public revision check', attempt, str(exc), flush=True)
+                  if attempt == 12:
+                      raise
+                  time.sleep(10)
+          PY
+
+      - name: Retrieve the exact medical WebGL test used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-medic-shared-studio-browser
+          path: /tmp/medic-tested
+      - name: Confirm medical model opens in the actual public all-unit Studio
+        shell: bash
+        env:
+          MEDIC_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          MEDIC_MANIFEST: /tmp/medic-tested/studio-version.json
+          MEDIC_EVIDENCE_DIR: /tmp/medic-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/medic-tested/check-medic.cjs
+          test -s "$MEDIC_MANIFEST"
+          node /tmp/medic-tested/check-medic.cjs
+      - name: Archive actual PUBLIC medical desktop and mobile evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-medic-public-studio-confirmation
+          path: /tmp/medic-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve the exact A07 WebGL test used before deployment
+        if: needs.build.outputs.a07_edition != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-a07-shared-studio-browser
+          path: /tmp/a07-tested
+      - name: Confirm A07 opens in the actual public all-unit Studio
+        if: needs.build.outputs.a07_edition != ''
+        shell: bash
+        env:
+          EXPECTED_A07: ${{ needs.build.outputs.a07_edition }}
+          A07_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          A07_MANIFEST: /tmp/a07-tested/studio-version.json
+          A07_EVIDENCE_DIR: /tmp/a07-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/a07-tested/check-a07.cjs
+          test -s "$A07_MANIFEST"
+          node /tmp/a07-tested/check-a07.cjs
+      - name: Archive actual PUBLIC A07 desktop and mobile evidence
+        if: always() && needs.build.outputs.a07_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a07-public-studio-confirmation
+          path: /tmp/a07-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M01 WebGL test used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m01-webgl-replay
+          path: /tmp/m01-tested
+      - name: Confirm M01 D0 and D3 in actual public all-unit Studio
+        id: m01_public
+        shell: bash
+        env:
+          EXPECTED_M01: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
+          M01_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M01_MANIFEST: /tmp/m01-tested/studio-version.json
+          M01_EVIDENCE_DIR: /tmp/m01-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m01-tested/check-m01.cjs
+          test -s "$M01_MANIFEST"
+          node /tmp/m01-tested/check-m01.cjs
+          python3 -B - <<'PY'
+          import json, os, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, '/tmp/m01-tested')
+          from review_m01_evidence import browser
+          root = Path(os.environ['M01_EVIDENCE_DIR'])
+          manifest = json.loads(Path(os.environ['M01_MANIFEST']).read_text())
+          archive = Path('/tmp/m01-public-verified.zip')
+          with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+              for file in sorted(root.iterdir()):
+                  if file.is_file():
+                      z.write(file,file.name)
+          print('PASS PUBLIC M01 WEBGL IDENTITY:', json.dumps(browser(archive, manifest['patrol'][1:], expected_identity=manifest, require_public=True)))
+          PY
+      - name: Archive actual PUBLIC M01 desktop and mobile evidence
+        if: always() && steps.m01_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m01-public-studio-confirmation
+          path: /tmp/m01-public-evidence/
+          if-no-files-found: error
+          retention-days: 14

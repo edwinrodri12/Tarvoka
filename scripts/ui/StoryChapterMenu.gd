@@ -9,6 +9,7 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const StoryMap = preload("res://scripts/ui/StoryCampaignMap.gd")
 const MissionBriefing = preload("res://scripts/ui/StoryMissionBriefing.gd")
+const Access = preload("res://scripts/core/CampaignAccess.gd")
 
 const ACTS = [
     "LAS PRIMERAS 72 HORAS","FRONTERAS EN LLAMAS",
@@ -16,7 +17,7 @@ const ACTS = [
     "EL PRECIO DE DETENERSE"
 ]
 # The actual 50-chapter narrative is specified in CAMPAIGN_STORY_50.md.
-# Only C01 has a playable Godot scene. The selector is read-only for 02–50.
+# C01–C04 have native scenes with earned access. Chapters 05–50 remain read-only.
 const CHAPTERS = [
     "Escudo compartido","Dos minutos de silencio","Nudo Siete",
     "Convoy perdido","Los primeros evacuados","Informe incompleto",
@@ -318,17 +319,35 @@ func _select_chapter(chapter: int) -> void:
     _number.text = "ACTO %s  /  CAPÍTULO %02d" % [
         ["I","II","III","IV","V"][active_act],selected_chapter]
     _title.text = str(CHAPTERS[chapter_index]).to_upper()
-    var playable: bool = selected_chapter == 1
-    _status.text = "DISPONIBLE · ESCENA DE PRUEBA" if playable else "EN DESARROLLO · MISIÓN NO JUGABLE"
+    var progress: Dictionary = Access.progress_snapshot()
+    var status: String = progress["status"][selected_chapter]
+    var playable: bool = status in ["available","completed"]
+    _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else ("DISPONIBLE · ESCENA DE PRUEBA" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "EN DESARROLLO · MISIÓN NO JUGABLE"))
     _status.add_theme_color_override("font_color",
         Color("#84DDB6") if playable else Chrome.GOLD)
     var protagonist: int = int(FACTION_BY_CHAPTER[chapter_index])
-    var opponent: int = 1 if playable else (protagonist+1)%8
+    var opponent: int = 1 if selected_chapter == 1 else (-1 if selected_chapter in [2,3,4,5] else (protagonist+1)%8)
     _set_official_character(_player_portrait,_player_crest,_player_name,protagonist)
     _set_official_character(_rival_portrait,_rival_crest,_rival_name,opponent)
-    if playable:
+    if selected_chapter == 1:
         _briefing.text = "La Red de Meridian lleva décadas conectando ocho naciones. Hoy, la Alianza Norte y el Pacto Escarlata realizan un ejercicio conjunto en el corredor de Arven."
         _objective.text = "Asegura dos balizas con Guardia y mantenlas ante la respuesta rival. Eliminar al adversario no sustituye la captura."
+    elif selected_chapter == 2:
+        _rival_name.text = "CONTACTOS NEUTRALES"
+        _briefing.text = "Orden Ónix investiga dos minutos sin registros. Los repetidores conservan información que debe regresar al centro de análisis."
+        _objective.text = "Confirma ambos repetidores con Rastreador y regresa a extracción. Diez turnos; sin ataques."
+    elif selected_chapter == 3:
+        _rival_name.text = "RESCATE CIVIL · SIN ENEMIGOS"
+        _briefing.text = "Sindicato Violeta debe restablecer la energía del hospital y abrir una salida tras el incidente de Nudo Siete. El origen de la emergencia todavía no se conoce."
+        _objective.text = "Repara subestación y hospital con ingenieros. Verifica la evacuación. Archivo opcional; doce turnos."
+    elif selected_chapter == 4:
+        _rival_name.text = "CONTACTOS SIN IDENTIFICAR"
+        _briefing.text = "Pacto Escarlata busca un convoy de rescate desaparecido. Investiga los últimos registros antes de atribuir responsabilidades."
+        _objective.text = "Inspecciona dos contactos, recupera el registro y escolta el convoy hasta la salida. Protege el puesto neutral. Catorce turnos."
+    elif selected_chapter == 5:
+        _rival_name.text = "PAUSA NEGOCIADA · EVACUACIÓN"
+        _briefing.text = "Unión Verde abre dos pasos para evacuar a los primeros civiles. El avance rival tiene una pausa anunciada; conserva la carretera o usa el bosque."
+        _objective.text = "Asegura ambos pasos con infantería, elige ruta y escolta dos grupos hasta la salida. Doce turnos; conservar la carretera es opcional."
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
@@ -336,7 +355,7 @@ func _select_chapter(chapter: int) -> void:
             "Esta misión pertenece a la campaña de 50 capítulos. Su guion está planificado, pero todavía no dispone de una escena jugable."])
         _objective.text = "La misión estará disponible cuando se integren sus reglas, contenido y pruebas de calidad."
     _play.disabled = not playable
-    _play.text = "INICIAR CAPÍTULO 01" if playable else "CAPÍTULO EN DESARROLLO"
+    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if selected_chapter in [2,3,4,5] else "CAPÍTULO EN DESARROLLO"))
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:
@@ -350,6 +369,19 @@ func _set_official_character(portrait: TextureRect, crest: TextureRect,
     name.text = str(Style.FACTIONS[index]["name"]).to_upper()
 
 func _launch_selected() -> void:
+    # C02–C05 present their own read-only preflight and explicit begin button.
+    if selected_chapter == 2 and Access.can_start_c02():
+        play_chapter_requested.emit(2)
+        return
+    if selected_chapter == 3 and Access.can_start_c03():
+        play_chapter_requested.emit(3)
+        return
+    if selected_chapter == 4 and Access.can_start_c04():
+        play_chapter_requested.emit(4)
+        return
+    if selected_chapter == 5 and Access.can_start_c05():
+        play_chapter_requested.emit(5)
+        return
     if selected_chapter != 1 or _mission_briefing == null:
         return
     # Previewing mission intel must never create, load into, or overwrite the board.

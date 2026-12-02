@@ -1,0 +1,24 @@
+name: TARVOKA medic publication evidence audit
+on:
+  pull_request:
+    paths:
+      - 'tools/review_medic_evidence.py'
+      - 'tools/test_review_medic_evidence.py'
+      - 'tools/review_m01_evidence.py'
+      - '.github/workflows/medic-evidence-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check evidence and snapshot contracts without Godot
+        run: python -m unittest discover -s tools -p test_review_medic_evidence.py -v

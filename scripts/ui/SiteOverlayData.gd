@@ -6,6 +6,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const CommandArt = preload("res://scripts/ui/CommandCityArtV14.gd")
 
@@ -19,7 +20,7 @@ static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
     if viewer not in [0,1] or not state.has("economy"):
         return result
     var economy: Dictionary = state["economy"]
-    var fog: bool = Visibility.enabled(state)
+    var fog: bool = ReviewVisibility.fog_active(state)
     var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
     var explored: Dictionary = Visibility.explored_cells(state,viewer) if fog else {}
     var modern: bool = bool(economy.get("modern",false))
@@ -44,6 +45,10 @@ static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
             "visual_infantry_barracks":kind=="factory",
             "visual_level":clampi(int(site.get("visual_level",1)),1,3)
         }
+        if ReviewVisibility.finished(state):
+            item["status"] = "city" if kind == "city" else "wait"
+            result.append(item)
+            continue
         # Only a friendly occupying capturer can create a capture hint. Capture
         # happens on end_turn, not gradually and not on the first tap.
         if real_owner != viewer:

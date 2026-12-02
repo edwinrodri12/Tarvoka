@@ -25,7 +25,7 @@ func _run() -> void:
     assert(settings.visible and not main.home_menu.visible)
     assert(not menu.visible) # In-battle command menu stays isolated.
     assert(settings.category_buttons.size() == 4)
-    assert(settings.setting_buttons.size() == 3)
+    assert(settings.setting_buttons.size() == 4)
     assert(not settings.content_rail.vertical)
     var view: Button = settings.setting_buttons["isometric"]
     var saver: Button = settings.setting_buttons["battery_saver"]
@@ -33,6 +33,7 @@ func _run() -> void:
     assert(view.custom_minimum_size.y >= 44)
     assert(saver.custom_minimum_size.y >= 44)
     assert(map.custom_minimum_size.y >= 44)
+    assert(settings.setting_buttons["ai_detailed"].custom_minimum_size.y >= 44)
 
     # The original saved display handlers still own each real preference.
     var iso_at_start: bool = main.board.iso_enabled
@@ -119,6 +120,14 @@ func _run() -> void:
     assert(main.board.state == state_before)
     menu.command_buttons["settings"].pressed.emit()
     assert(menu.tabs.current_tab == 3)
+    var speed_at_start: bool = main.board.ai_detailed
+    assert(menu.settings_buttons.has("ai_speed"))
+    menu.settings_buttons["ai_speed"].pressed.emit()
+    assert(main.board.ai_detailed != speed_at_start)
+    assert(Prefs.load_config(false)["ai_detailed"] == main.board.ai_detailed)
+    menu.settings_buttons["ai_speed"].pressed.emit()
+    assert(main.board.ai_detailed == speed_at_start)
+    assert(main.board.state == state_before)
     menu.tabs.current_tab = 0
     menu.command_buttons["exit"].pressed.emit()
     assert(menu.command_confirm_exit.visible)

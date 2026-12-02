@@ -1,0 +1,138 @@
+extends RefCounted
+class_name TarvokaCampaignAccess
+
+const First = preload("res://scripts/core/CampaignMission.gd")
+const FirstStore = preload("res://scripts/core/CampaignStore.gd")
+const ReconStore = preload("res://scripts/core/CampaignReconStore.gd")
+const Recon = preload("res://scripts/core/CampaignReconMission.gd")
+const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
+const RescueStore = preload("res://scripts/core/CampaignRescueStore.gd")
+const Convoy = preload("res://scripts/core/CampaignConvoyMission.gd")
+const ConvoyStore = preload("res://scripts/core/CampaignConvoyStore.gd")
+const Evacuation = preload("res://scripts/core/CampaignEvacuationMission.gd")
+const EvacuationStore = preload("res://scripts/core/CampaignEvacuationStore.gd")
+const C05_ARCHIVE := "user://tarvoka_campaign_c05_completed_v1.json"
+const C01_ARCHIVE := "user://tarvoka_campaign_c01_completed_v1.json"
+const C02_ARCHIVE := "user://tarvoka_campaign_c02_completed_v1.json"
+const C03_ARCHIVE := "user://tarvoka_campaign_c03_completed_v1.json"
+const C04_ARCHIVE := "user://tarvoka_campaign_c04_completed_v1.json"
+
+# Archive the completed checkpoint separately from the replay slot. No
+# changes to normal skirmish progression, no flags granted by menu clicks.
+static func remember_c01(state: Dictionary, archive: String = C01_ARCHIVE) -> bool:
+    if First.available_unlocks(state) != ["G01"]:
+        return false
+    var existing: Dictionary = FirstStore.load(archive)
+    if First.available_unlocks(existing) == ["G01"]:
+        return true
+    return FirstStore.save(state,archive)
+
+static func remember_c02(state: Dictionary, archive: String = C02_ARCHIVE) -> bool:
+    if Recon.available_unlocks(state) != ["G03"]:
+        return false
+    if Recon.available_unlocks(ReconStore.load(archive)) == ["G03"]:
+        return true
+    return ReconStore.save(state,archive)
+
+# A replay, failure, or corrupt current slot must not remove an earned
+# introduction. Only a validated completed mission can satisfy this gate.
+static func has_completed_c02(c02: String = ReconStore.DEFAULT_PATH,
+        completion: String = C02_ARCHIVE) -> bool:
+    return Recon.available_unlocks(ReconStore.load(c02)) == ["G03"] or \
+        Recon.available_unlocks(ReconStore.load(completion)) == ["G03"]
+
+static func can_start_c02(c01: String = FirstStore.DEFAULT_PATH,
+        c02: String = ReconStore.DEFAULT_PATH, archive: String = C01_ARCHIVE,
+        completion: String = C02_ARCHIVE) -> bool:
+    if not ReconStore.load(c02).is_empty() or has_completed_c02(c02,completion):
+        return true # Existing progress or an earned completion can be replayed.
+    return First.available_unlocks(FirstStore.load(c01)) == ["G01"] or \
+        First.available_unlocks(FirstStore.load(archive)) == ["G01"]
+
+# Keep the first actual completed rescue as the narrative record. Replays
+# do not silently replace the original optional-archive decision.
+static func remember_c03(state: Dictionary, archive: String = C03_ARCHIVE) -> bool:
+    if Rescue.available_unlocks(state) != ["G05"]:
+        return false
+    if Rescue.available_unlocks(RescueStore.load(archive)) == ["G05"]:
+        return true
+    return RescueStore.save(state,archive)
+
+static func has_completed_c03(c03: String = RescueStore.DEFAULT_PATH,
+        completion: String = C03_ARCHIVE) -> bool:
+    return Rescue.available_unlocks(RescueStore.load(c03)) == ["G05"] or \
+        Rescue.available_unlocks(RescueStore.load(completion)) == ["G05"]
+
+static func can_start_c03(c02: String = ReconStore.DEFAULT_PATH,
+        completion_c02: String = C02_ARCHIVE, c03: String = RescueStore.DEFAULT_PATH,
+        completion_c03: String = C03_ARCHIVE) -> bool:
+    if not RescueStore.load(c03).is_empty() or has_completed_c03(c03,completion_c03):
+        return true
+    return has_completed_c02(c02,completion_c02)
+
+static func remember_c04(state: Dictionary, archive: String = C04_ARCHIVE) -> bool:
+    if Convoy.available_unlocks(state) != ["G04"]:
+        return false
+    if Convoy.available_unlocks(ConvoyStore.load(archive)) == ["G04"]:
+        return true
+    return ConvoyStore.save(state,archive)
+
+static func has_completed_c04(c04: String = ConvoyStore.DEFAULT_PATH,
+        completion: String = C04_ARCHIVE) -> bool:
+    return Convoy.available_unlocks(ConvoyStore.load(c04)) == ["G04"] or \
+        Convoy.available_unlocks(ConvoyStore.load(completion)) == ["G04"]
+
+static func can_start_c04(c03: String = RescueStore.DEFAULT_PATH,
+        completion_c03: String = C03_ARCHIVE, c04: String = ConvoyStore.DEFAULT_PATH,
+        completion_c04: String = C04_ARCHIVE) -> bool:
+    if not ConvoyStore.load(c04).is_empty() or has_completed_c04(c04,completion_c04):
+        return true
+    return has_completed_c03(c03,completion_c03)
+
+static func remember_c05(state: Dictionary, archive: String = C05_ARCHIVE) -> bool:
+    if Evacuation.earned_profiles(state) != ["G02"]:
+        return false
+    if Evacuation.earned_profiles(EvacuationStore.load(archive)) == ["G02"]:
+        return true
+    return EvacuationStore.save(state,archive)
+
+static func has_completed_c05(c05: String = EvacuationStore.DEFAULT_PATH,
+        completion: String = C05_ARCHIVE) -> bool:
+    return Evacuation.earned_profiles(EvacuationStore.load(c05)) == ["G02"] or \
+        Evacuation.earned_profiles(EvacuationStore.load(completion)) == ["G02"]
+
+static func can_start_c05(c04: String = ConvoyStore.DEFAULT_PATH,
+        completion_c04: String = C04_ARCHIVE, c05: String = EvacuationStore.DEFAULT_PATH,
+        completion_c05: String = C05_ARCHIVE) -> bool:
+    if not EvacuationStore.load(c05).is_empty() or has_completed_c05(c05,completion_c05):
+        return true
+    return has_completed_c04(c04,completion_c04)
+
+# Read-only campaign presentation, based exclusively on validated checkpoints.
+# Planned introductions in CampaignProgression are not earned awards.
+static func progress_snapshot() -> Dictionary:
+    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load()]
+    var archive: Array = [FirstStore.load(C01_ARCHIVE),ReconStore.load(C02_ARCHIVE),RescueStore.load(C03_ARCHIVE),ConvoyStore.load(C04_ARCHIVE),EvacuationStore.load(C05_ARCHIVE)]
+    var codecs: Array[Callable] = [First.available_unlocks,Recon.available_unlocks,Rescue.available_unlocks,Convoy.available_unlocks,Evacuation.earned_profiles]
+    var expected: Array = ["G01","G03","G05","G04","G02"]
+    var completed: Array = []
+    var earned: Array = []
+    var earned_profiles: Array = []
+    var statuses := {}
+    for i in range(5):
+        var chapter: int = i+1
+        var done: bool = codecs[i].call(archive[i]) == [expected[i]] or codecs[i].call(current[i]) == [expected[i]]
+        if done:
+            completed.append(chapter)
+            if chapter == 5:
+                earned_profiles.append(expected[i])
+            else:
+                earned.append(expected[i])
+            statuses[chapter] = "completed"
+        elif chapter == 1 or not current[i].is_empty() or (chapter-1) in completed:
+            statuses[chapter] = "available"
+        else:
+            statuses[chapter] = "locked"
+    for chapter in range(6,51):
+        statuses[chapter] = "planned"
+    return {"completed":completed,"earned":earned,"earned_profiles":earned_profiles,"status":statuses}

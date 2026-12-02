@@ -1,0 +1,40 @@
+name: TARVOKA postgame fog review
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/BattleReviewVisibility.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/IsoRenderer.gd'
+      - 'scripts/ui/BattleMinimap.gd'
+      - 'scripts/ui/SiteOverlayData.gd'
+      - 'tests/test_postgame_fog_review.gd'
+      - '.github/workflows/postgame-fog-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Test terminal and active fog boundaries
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/postgame
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_postgame_fog_review.gd 2>&1 | tee /tmp/postgame/test.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/postgame/test.log; then exit 1; fi
+          grep -F 'PASS postgame fog review' /tmp/postgame/test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgame-fog-review
+          path: /tmp/postgame
