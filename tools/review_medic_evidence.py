@@ -184,7 +184,7 @@ def pages_archive(path, manifest):
 
 
 def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes=None, bundle=None):
-    need(revision in ('V74', 'V75', 'V76', 'V77', 'V78', 'V79', 'V80', 'V81', 'V82', 'V83', 'V84', 'V85', 'V86', 'V87', 'V88', 'V91', 'V92'), 'unsupported medical revision')
+    need(revision in ('V74', 'V75', 'V76', 'V77', 'V78', 'V79', 'V80', 'V81', 'V82', 'V83', 'V84', 'V85', 'V86', 'V87', 'V88', 'V91', 'V92', 'V93'), 'unsupported medical revision')
     need(all(re.fullmatch('[a-f0-9]{40}', x) for x in (source_commit, art_commit)), 'expected full commit SHAs')
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
@@ -246,13 +246,15 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             if int(revision[1:]) >= 88:
                 need(m.get('service_attention') is True, f'geometry mismatch: {name}/service_attention')
                 need(m.get('service_focused') is False, f'geometry mismatch: {name}/service_focused')
-            if revision in ('V91', 'V92'):
+            if revision in ('V91', 'V92', 'V93'):
                 for key, value in (('face_parts', 8), ('face_triangles', 720), ('face_optics', 4)):
                     need(type(m.get(key)) is int and m[key] == value, f'geometry mismatch: {name}/{key}')
-            if revision == 'V92':
+            if revision in ('V92', 'V93'):
                 need(type(m.get('ear_rings')) is int and m['ear_rings'] == 2, f'geometry mismatch: {name}/ear_rings')
                 for key in ('jaw_integrated', 'smooth_helmet'):
                     need(m.get(key) is True, f'geometry mismatch: {name}/{key}')
+            if revision == 'V93':
+                need(type(m.get('legacy_clearance')) is int and m['legacy_clearance']==3, f'geometry mismatch: {name}/legacy_clearance')
             f, p = m['framing'], row['pixel_proof']
             head = name in HEAD_VIEWS
             need(f.get('focus') == ('helmet' if head else 'general') and f.get('zoom') == 1, f'wrong focus: {name}')

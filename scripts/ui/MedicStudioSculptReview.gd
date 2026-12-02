@@ -643,6 +643,8 @@ const MEDIC_FACE_PARTS_V91 := ["V91_MedicEye_-1","V91_MedicEye_1","V91_MedicChee
     "V91_MedicRespirator","V91_MedicVent_0","V91_MedicVent_1","V91_MedicForeheadCross"]
 const MEDIC_FACE_V92 := "tarvoka_medic_face_v92"
 const MEDIC_EAR_RINGS_V92 := ["V92_MedicEarRing_-1","V92_MedicEarRing_1"]
+const MEDIC_LEGACY_CLEARANCE_V93 := "tarvoka_medic_legacy_clearance_v93"
+const MEDIC_LEGACY_HEAD_V93 := ["Orejeras_-1","Orejeras_1","Barbiquejo"]
 
 # A shallow closed relief, projected onto the actual visible front surface.
 # The source is a sealed organic mesh; both layers straddle its support.
@@ -792,6 +794,17 @@ static func _refine_medic_face_v91(model: Node3D,paint: Color,hero: bool)->bool:
         if not _medic_ear_ring_v92(ear,side,cyan):
             return false
     model.set_meta(MEDIC_FACE_V92,MEDIC_EAR_RINGS_V92.size())
+    # V1 ear spheres cover the physically fitted V92 annuli. The old
+    # flat chin strap is redundant with the new sealed jaw. Retain all
+    # nodes/resources for historical comparison but hide these three
+    # legacy renderers ONLY after the detailed replacement is complete.
+    for label in MEDIC_LEGACY_HEAD_V93:
+        var legacy: MeshInstance3D=_find(model,label) as MeshInstance3D
+        if legacy==null or legacy.mesh==null or legacy.get_parent()!=shell.get_parent():
+            return false
+        legacy.hide()
+        legacy.set_meta("tarvoka_medic_legacy_head_hidden_v93",true)
+    model.set_meta(MEDIC_LEGACY_CLEARANCE_V93,MEDIC_LEGACY_HEAD_V93.size())
     return true
 
 const NAPE_V47 := "tarvoka_infantry_nape_fit_v47"

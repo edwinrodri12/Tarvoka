@@ -2898,9 +2898,9 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
-              'medic_preview_revision': 'V92',
+              'medic_preview_revision': 'V93',
               'medic_head_link': 1,
-              'medic_art_source_commit': 'e08ac41aead041e895e8b5e968077e95f3dd987d',
+              'medic_art_source_commit': '310bed947d0b20b91951818fde4dd42991e74c9d',
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -2939,7 +2939,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
-              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V92 en el mismo visor">Médico V92</a>'
+              + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
               + ' · <a style="color:inherit" href="?unidad=medico&amp;vista=casco" aria-label="Acercamiento de la cabeza del médico">Casco médico</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
@@ -3126,7 +3126,7 @@ jobs:
                 const medicalLink=await page.locator('a[href="?unidad=medico"]').count();
                 const headLink=await page.locator('a[href="?unidad=medico&vista=casco"]').count();
                 if(headLink<1)throw Error('Missing real head review link');
-                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||medic.knee_caps!==2||medic.load_harness!==4||medic.case_protection!==4||medic.shoulder_plates!==4||medic.shoulder_rims!==4||medic.sleeve_clearance!==4||medic.tucked_sleeves!==2||medic.continuous_seams!==2||medic.dorsal_badge!==1||medic.pack_closure!==1||medic.waist_bevel!==2||medic.strap_identifiers!==2||medic.front_plates!==3||medic.service_stance!==true||medic.service_lowered!==false||medic.service_attention!==true||medic.service_focused!==false||medic.face_parts!==8||medic.face_triangles!==720||medic.face_optics!==4||medic.ear_rings!==2||medic.jaw_integrated!==true||medic.smooth_helmet!==true||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
+                if(medic.role!=='infantry_medic'||medic.revision!==manifest.medic_preview_revision||!medic.review_only||medic.pieces!==10||medic.curved_helmet_parts!==2||medic.forearm_parts!==2||medic.case_hardware!==2||!medic.protected_collar||!medic.panoramic_lens||!medic.fitted_optics||medic.sculpted_armor!==3||medic.lower_armor!==6||medic.knee_caps!==2||medic.load_harness!==4||medic.case_protection!==4||medic.shoulder_plates!==4||medic.shoulder_rims!==4||medic.sleeve_clearance!==4||medic.tucked_sleeves!==2||medic.continuous_seams!==2||medic.dorsal_badge!==1||medic.pack_closure!==1||medic.waist_bevel!==2||medic.strap_identifiers!==2||medic.front_plates!==3||medic.service_stance!==true||medic.service_lowered!==false||medic.service_attention!==true||medic.service_focused!==false||medic.face_parts!==8||medic.face_triangles!==720||medic.face_optics!==4||medic.ear_rings!==2||medic.legacy_clearance!==3||medic.jaw_integrated!==true||medic.smooth_helmet!==true||!medic.native_viewport||medic.lod!==13||medic.visible_meshes<100||medic.transparent_meshes.length||!medicalLink)
                   throw Error('Actual shared Studio medical preview mismatch '+JSON.stringify({name,medic,errors,medicalLink}));
                 const framing=medic.framing||{};
                 const ratios=[framing.width_ratio,framing.height_ratio,framing.center_x_ratio,framing.center_y_ratio];
