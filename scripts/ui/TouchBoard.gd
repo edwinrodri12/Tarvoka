@@ -130,7 +130,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     view_pan = Vector2.ZERO
     iso_zoom = 1.0
     iso_pan = Vector2.ZERO
-    _reset_touch_gesture()
+    _reset_battle_interaction()
     motion_effects.clear()
     unit_headings.clear()
     var is_seeded: bool = scenario_id == Scenarios.RANDOM_SCENARIO_ID and Scenarios.valid_seed(map_seed)
@@ -1102,6 +1102,20 @@ func zoom_camera_anchored(scale: float, old_anchor: Vector2, new_anchor: Vector2
         view_pan = next_pan
     queue_redraw()
 
+# Run only after accepting a new/restored battle. Invalidate transient
+# input and cached tactical readouts; preserve user display preferences.
+# A finger released after loading must never become a tap on the new map.
+func _reset_battle_interaction() -> void:
+    _reset_touch_gesture()
+    _site_overlay_key = -1
+    _site_overlay_snapshot.clear()
+    _alert_marker_cache_key = -1
+    _alert_marker_snapshot.clear()
+    _threat_preview_key = -1
+    _threat_preview_snapshot.clear()
+    _compare_signature = -1
+    _ambient_accum = 0.0
+
 func _reset_touch_gesture() -> void:
     _touch_points.clear()
     touch_origin = Vector2.ZERO
@@ -1533,6 +1547,7 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
         message = "No se pudo cargar la partida."
         return false
     _reset_ai_presentation()
+    _reset_battle_interaction()
     state = restored
     weather_visual_current = Weather.from_state(state)
     weather_visual_previous = weather_visual_current
@@ -1584,6 +1599,7 @@ func resume_autosave() -> bool:
     if restored.is_empty():
         return false
     _reset_ai_presentation()
+    _reset_battle_interaction()
     state = restored
     weather_visual_current = Weather.from_state(state)
     weather_visual_previous = weather_visual_current
