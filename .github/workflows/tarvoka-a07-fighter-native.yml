@@ -92,6 +92,11 @@ jobs:
           test -s build/qa/a07-v3/a07-battle-attack.png
           test -s build/qa/a07-v3/a07-battle-impact.png
           test -s build/qa/a07-v3/a07-battle-crash.png
+          for effect in attack impact; do
+            grep -F "A07 live $effect raw viewport" /tmp/fighter-battle.log
+            test -s "build/qa/a07-live-flash/$effect-on.png"
+            test -s "build/qa/a07-live-flash/$effect-off.png"
+          done
       - name: Validate real unified Studio and capture actual controls
         if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
         run: |
@@ -122,6 +127,13 @@ jobs:
         with:
           name: a07-v328-evidence-audit
           path: /tmp/a07-evidence-audit.json
+          if-no-files-found: warn
+      - name: Archive actual tactical flash comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a07-v328-live-flash-readability
+          path: build/qa/a07-live-flash/
           if-no-files-found: warn
       - name: Archive real Godot renders and logs
         if: always()

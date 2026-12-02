@@ -924,6 +924,35 @@ func _run() -> void:
                 "bullet mesh and pigment restored after explosive impact")
             check(Models.pose_model("fighter",model,"attack",0.2) and
                 _visible(rig,"FighterAttackFlash") and not flash.visible,"attack flash distinct from impact")
+            var muzzle:=rig.get_node("FighterAttackFlash") as MeshInstance3D
+            check(muzzle.scale.is_equal_approx(Vector3(0.15,0.15,0.22)),
+                "inspection attack retains original flash size")
+            model.set_meta("visual_layer","air")
+            model.set_meta("tarvoka_a07_live_action","attack")
+            for phase in [0.0,0.1,0.2,0.3,1.0]:
+                Models.pose_model("fighter",model,"attack",float(phase))
+                check(muzzle.scale.is_equal_approx(Vector3(0.30,0.30,0.44)) and
+                    muzzle.visible==(phase>0.14 and phase<0.28) and not flash.visible,
+                    "confirmed tactical muzzle boost preserves timing")
+            Models.restore_model_pose("fighter",model)
+            check(not muzzle.visible and muzzle.scale.is_equal_approx(Vector3(0.15,0.15,0.22)),
+                "tactical muzzle scale resets even before live marker clears")
+            model.remove_meta("tarvoka_a07_live_action")
+            for action in ["hit_bullet","hit_explosive"]:
+                model.set_meta("tarvoka_a07_live_hit",action)
+                for phase in [0.0,0.02,0.2,0.42,0.56,1.0]:
+                    Models.pose_model("fighter",model,action,float(phase))
+                    var heavy: bool=action=="hit_explosive"
+                    var expected_size: float=(0.36+0.24*sin(PI*float(phase)))*1.25 if heavy else 0.28*1.6
+                    check(flash.scale.is_equal_approx(Vector3.ONE*expected_size) and
+                        flash.visible==(phase>0.04 and phase<(0.55 if heavy else 0.38)) and
+                        flash.mesh==(blast_mesh if heavy else bullet_mesh),
+                        "confirmed tactical impact boost preserves mesh and timing")
+                Models.restore_model_pose("fighter",model)
+                check(not flash.visible and flash.scale.is_equal_approx(Vector3.ONE*0.28) and
+                    flash.mesh==bullet_mesh,"tactical impact restores original inspection pose")
+            model.remove_meta("tarvoka_a07_live_hit")
+            model.remove_meta("visual_layer")
             Models.restore_model_pose("fighter",model)
             check(not _visible(rig,"FighterAttackFlash"),"attack effect clears on stop")
             for side in [-1,1]:
