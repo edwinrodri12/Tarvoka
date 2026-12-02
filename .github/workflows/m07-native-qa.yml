@@ -6,6 +6,8 @@ on:
       - 'scripts/ui/M07StudioControlsV1.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
       - 'tools/review_m07_evidence.py'
+      - 'tools/review_m01_evidence.py'
+      - 'scripts/ui/VisualStyle.gd'
       - 'tools/test_review_m07_evidence.py'
       - '.github/workflows/m07-native-qa.yml'
   push:
@@ -15,6 +17,8 @@ on:
       - 'scripts/ui/M07StudioControlsV1.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
       - 'tools/review_m07_evidence.py'
+      - 'tools/review_m01_evidence.py'
+      - 'scripts/ui/VisualStyle.gd'
       - 'tools/test_review_m07_evidence.py'
       - '.github/workflows/m07-native-qa.yml'
   workflow_dispatch:
@@ -26,12 +30,38 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check candidate provenance before native import
+        env:
+          CANDIDATE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m07-diagnostics
+          [[ "$CANDIDATE_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          git cat-file -e "$CANDIDATE_HEAD^{commit}"
+          # PR jobs run the actual merge commit; M07 source and tests must
+          # still be identical to the reviewed candidate, not a stale overlay.
+          git diff --exit-code "$CANDIDATE_HEAD" HEAD -- \
+            scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
+            tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
+            tools/test_review_m07_evidence.py
+          {
+            printf 'candidate_head=%s\n' "$CANDIDATE_HEAD"
+            printf 'checkout=%s\n' "$(git rev-parse HEAD)"
+            sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
+              tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
+              tools/test_review_m07_evidence.py tools/review_m01_evidence.py scripts/ui/VisualStyle.gd
+          } > build/qa/m07-diagnostics/source-identity.txt
       - name: Godot 4.3
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version | tee build/qa/m07-diagnostics/godot-version.txt
+          grep -F '4.3.stable' build/qa/m07-diagnostics/godot-version.txt
       - name: Import project
         run: |
           set -euo pipefail
@@ -41,7 +71,9 @@ jobs:
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/m07-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/m07-import.log; then exit 1; fi
       - name: Test independent evidence auditor
-        run: python3 -B -m unittest discover -s tools -p test_review_m07_evidence.py
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p test_review_m07_evidence.py -v 2>&1 | tee build/qa/m07-diagnostics/auditor-tests.log
       - name: Verify 27 variants, 135 budget states and sixteen native views
         env:
           CANDIDATE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -58,6 +90,22 @@ jobs:
             --checkout "$(git rev-parse HEAD)" --head "$CANDIDATE_HEAD" \
             --art "$proof/M07LandingShipV1.gd" --controls "$proof/M07StudioControlsV1.gd"
 
+      - name: Preserve diagnostic logs even after native failure
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p build/qa/m07-diagnostics
+          for file in /tmp/m07-import.log /tmp/m07.log; do
+            if test -s "$file"; then cp "$file" build/qa/m07-diagnostics/; fi
+          done
+      - name: Archive native diagnostic logs and source identity
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m07-native-diagnostics
+          path: build/qa/m07-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
