@@ -16,6 +16,8 @@ var stats_column: VBoxContainer
 var commander_matchup: Control
 var result_columns: BoxContainer
 var stats_scroll: ScrollContainer
+var identity_scroll: ScrollContainer
+var action_buttons: HBoxContainer
 var _side_labels: Array[String] = ["AZUL","ROJO"]
 var _side_tints: Array[Color] = [Color("#82C5FF"),Color("#FF9D96")]
 var hint_label: Label
@@ -53,9 +55,18 @@ func _ready() -> void:
     identity_card.add_theme_stylebox_override("panel",GameUiTheme.box_style(
         Color("#10283A"),GameUiTheme.EDGE,8,10))
     result_columns.add_child(identity_card)
+    # Keep the outcome/commander content independently scrollable only
+    # when its natural minimum height would compete with the fixed actions.
+    identity_scroll = ScrollContainer.new()
+    identity_scroll.name = "ResultadoComandantesScroll"
+    identity_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    identity_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    identity_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    identity_card.add_child(identity_scroll)
     var identity_stack := VBoxContainer.new()
+    identity_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     identity_stack.add_theme_constant_override("separation",10)
-    identity_card.add_child(identity_stack)
+    identity_scroll.add_child(identity_stack)
     var outcome_heading := _label("DESENLACE  /  COMANDANTES",14,GameUiTheme.GOLD)
     identity_stack.add_child(outcome_heading)
     title_label = _label("RESULTADOS",27,Color("#F6D78F"))
@@ -92,12 +103,13 @@ func _ready() -> void:
     hint_label = _label("Datos registrados por el motor. No se inventan estadísticas.",12,Color("#9FB3C4"))
     statistics_stack.add_child(hint_label)
 
-    var actions := HBoxContainer.new()
-    actions.add_theme_constant_override("separation",6)
-    main.add_child(actions)
-    _button(actions,"Ver mapa",func(): map_requested.emit())
-    _button(actions,"Otra batalla",func(): new_battle_requested.emit())
-    _button(actions,"Inicio",func(): home_requested.emit())
+    action_buttons = HBoxContainer.new()
+    action_buttons.name = "AccionesResultadoFijas"
+    action_buttons.add_theme_constant_override("separation",6)
+    main.add_child(action_buttons)
+    _button(action_buttons,"Ver mapa",func(): map_requested.emit())
+    _button(action_buttons,"Otra batalla",func(): new_battle_requested.emit())
+    _button(action_buttons,"Inicio",func(): home_requested.emit())
     get_viewport().size_changed.connect(_reflow)
     _reflow()
     hide()
@@ -125,6 +137,13 @@ func _reflow() -> void:
     var size_rect: Vector2 = get_viewport_rect().size
     var portrait: bool = size_rect.y > size_rect.x
     var landscape_compact: bool = not portrait and size_rect.y < 570.0
+    if identity_scroll != null:
+        var very_short: bool = size_rect.y < 450.0
+        identity_scroll.vertical_scroll_mode = (
+            ScrollContainer.SCROLL_MODE_AUTO if very_short
+            else ScrollContainer.SCROLL_MODE_DISABLED)
+        if not very_short:
+            identity_scroll.scroll_vertical = 0
     if result_columns != null:
         result_columns.vertical = portrait
     set_anchor(SIDE_LEFT,0.04 if portrait else (0.04 if landscape_compact else 0.10))
@@ -188,6 +207,8 @@ func open_for(state: Dictionary, viewer: int = 0) -> void:
         hide()
         return
     _clear()
+    identity_scroll.scroll_vertical = 0
+    stats_scroll.scroll_vertical = 0
     commander_matchup.bind_state(state,false)
     # Preserve the typed Array[String]; Godot 4 rejects replacing it
     # with an untyped conditional array at runtime.
