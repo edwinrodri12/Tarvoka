@@ -127,9 +127,9 @@ class EvidenceTests(unittest.TestCase):
         samples['m07_damage_3.png'] = [(70,80,90)]*160
         def fake(data, step):
             for p in self.root.glob('*.png'):
-                if p.read_bytes() == data and p.name not in ('m07_clean.png','m07_repaired.png'):
+                if p.read_bytes() == data:
                     return samples[p.name]
-            return samples['m07_clean.png']
+            raise AssertionError('unrecognised fixture PNG')
         # Distinct but still valid repair bytes identify the sample explicitly.
         repaired = self.root/'m07_repaired.png'
         original = repaired.read_bytes()
