@@ -507,6 +507,120 @@ func save_frame(view: SubViewport, name: String) -> void:
         check(png.save_png(OUT+"/"+name+".png")==OK,"save genuine PNG "+name)
         rendered+=1
 
+# Independent scalar barycentric XY projection, not a second Godot ray.
+# Include shared triangle edges despite Float32 transform roundoff.
+func logistic_shell_z_v94(faces: PackedVector3Array,x: float,y: float)->float:
+    var top: float=-INF
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        var bx: float=b.x-a.x
+        var by: float=b.y-a.y
+        var cx: float=c.x-a.x
+        var cy: float=c.y-a.y
+        var det: float=bx*cy-by*cx
+        if absf(det)<0.0000000001:
+            continue
+        var px: float=x-a.x
+        var py: float=y-a.y
+        var u: float=(px*cy-py*cx)/det
+        var v: float=(bx*py-by*px)/det
+        if u>=-0.00002 and v>=-0.00002 and u+v<=1.00002:
+            top=maxf(top,a.z+u*(b.z-a.z)+v*(c.z-a.z))
+    return top
+
+# Independently read the actual rendering vertex buffer, not the snapped
+# TriangleMesh returned by get_faces(). Both authored surfaces are unindexed.
+func logistic_raw_vertices_v94(mesh: Mesh)->PackedVector3Array:
+    if mesh==null or not mesh is ArrayMesh or mesh.get_surface_count()!=1:
+        return PackedVector3Array()
+    if mesh.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:
+        return PackedVector3Array()
+    var arrays: Array=mesh.surface_get_arrays(0)
+    var indices: Variant=arrays[Mesh.ARRAY_INDEX]
+    if indices!=null and not indices.is_empty():
+        return PackedVector3Array()
+    return arrays[Mesh.ARRAY_VERTEX]
+
+# Count both physical layers, not merely proximity to either permitted offset.
+func logistic_contact_layers_v94(part: MeshInstance3D,pack: MeshInstance3D,faces: PackedVector3Array)->Vector3i:
+    var counts:=Vector3i.ZERO
+    var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
+    for vertex in logistic_raw_vertices_v94(part.mesh):
+        var p: Vector3=into_pack*vertex
+        var z: float=logistic_shell_z_v94(faces,p.x,p.y)
+        if is_finite(z) and absf(p.z-z-0.012)<=0.00004:
+            counts.x+=1
+        elif is_finite(z) and absf(p.z-z+0.006)<=0.00004:
+            counts.y+=1
+        else:
+            if counts.z==0:
+                print("V94 contact diagnostic %s vertex=%s shell_z=%s offset=%s"%[part.name,p,z,p.z-z])
+            counts.z+=1
+    return counts
+
+func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)->void:
+    var expected: bool=role=="infantry_logistic" and hero
+    check(int(model.get_meta(Specialist.LOGISTIC_PACK_V94,0))==(3 if expected else 0),"V94 only affects detailed logistic specialist")
+    if role!="infantry_logistic":
+        return
+    var pack: MeshInstance3D=model.find_child("V4_BolsaSuministros",true,false) as MeshInstance3D
+    check(pack!=null and pack.mesh is ArrayMesh,"V94 actual supply pack surface")
+    if pack==null or pack.mesh==null:
+        return
+    var faces: PackedVector3Array=logistic_raw_vertices_v94(pack.mesh)
+    check(not faces.is_empty(),"V94 actual render shell buffer")
+    for index in range(Specialist.LOGISTIC_PACK_NAMES_V94.size()):
+        var part: MeshInstance3D=model.find_child(Specialist.LOGISTIC_PACK_NAMES_V94[index],true,false) as MeshInstance3D
+        check(part!=null,"V94 existing rear marker")
+        if part==null:
+            continue
+        check(part.get_parent()==pack.get_parent() and part.visible,"V94 rear marker retains visible torso anchor")
+        if not expected:
+            check(part.mesh is BoxMesh and not part.has_meta(Specialist.LOGISTIC_PACK_V94),"V94 mobile primitive unchanged")
+            continue
+        check(part.mesh is ArrayMesh and part.has_meta(Specialist.LOGISTIC_PACK_V94) and closed_solid(part.mesh),"V94 conformal closed rear marker")
+        if part.mesh==null:
+            continue
+        var vertices: PackedVector3Array=logistic_raw_vertices_v94(part.mesh)
+        check(vertices.size()==(168 if index==0 else 276),"V94 exact tessellation budget")
+        var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+        check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V94 opaque rear material")
+        if index==0:
+            check(mat!=null and mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)) and not part.has_meta(Finish.STAGE_MATS),"V94 original exact faction color is not weathered")
+        else:
+            check(part.has_meta(Finish.STAGE_MATS),"V94 original cloth damage palette retained")
+        var layer_vertices: int=84 if index==0 else 138
+        var layers: Vector3i=logistic_contact_layers_v94(part,pack,faces)
+        check(layers==Vector3i(layer_vertices,layer_vertices,0),"V94 both physical rear marker layers follow actual backpack shell F%d %s: %s"%[faction,part.name,layers])
+        if faction==0 and index==0:
+            # Engine-specific regression: raw render vertices retain precision
+            # that the physics TriangleMesh accessor loses.
+            var precision_tool:=SurfaceTool.new()
+            precision_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+            for point in [Vector3(0,0,0.123449),Vector3(1,0,0.123449),Vector3(0,1,0.123449)]:
+                precision_tool.add_vertex(point)
+            var precision_mesh: ArrayMesh=precision_tool.commit()
+            var raw: PackedVector3Array=logistic_raw_vertices_v94(precision_mesh)
+            var snapped: PackedVector3Array=precision_mesh.get_faces()
+            check(raw.size()==3 and snapped.size()==3 and absf(raw[0].z-0.123449)<0.000001 and absf(raw[0].z-snapped[0].z)>0.00004,"V94 Godot TriangleMesh quantization reproduced")
+            check(Specialist._logistic_render_triangles_v94(precision_mesh)==raw,"V94 production reads exact render vertices")
+            var calibration:=PackedVector3Array([Vector3(0,0,0.1),Vector3(1,0,0.2),Vector3(0,1,0.3),Vector3(1,0,0.2),Vector3(1,1,0.4),Vector3(0,1,0.3)])
+            check(absf(logistic_shell_z_v94(calibration,0.5,0.5)-0.25)<0.000001,"V94 independent shared-edge calibration")
+            check(not is_finite(logistic_shell_z_v94(calibration,1.01,0.5)),"V94 independent out-of-surface calibration")
+            check(absf(Specialist._logistic_shell_plane_v94(calibration,0.5,0.5)-0.25)<0.000001,"V94 production shared-edge calibration")
+            check(not is_finite(Specialist._logistic_shell_plane_v94(calibration,1.01,0.5)),"V94 production rejects projection outside surface")
+            # A translated real mesh must fail even with unchanged metadata.
+            var old_position: Vector3=part.position
+            part.position.z+=0.05
+            check(logistic_contact_layers_v94(part,pack,faces).z==vertices.size(),"V94 detached plate cannot certify physical contact")
+            part.position=old_position
+            check(logistic_contact_layers_v94(part,pack,faces)==layers,"V94 restoration recovers real contact")
+            check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.5,0.6]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects unsupported shell projection")
+            check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.0,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects duplicate grid coordinates")
+            check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.1,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects reversed grid coordinates")
+
 func _run() -> void:
     check_v19_surfaces()
     check(DirAccess.make_dir_recursive_absolute(
@@ -566,6 +680,8 @@ func _run() -> void:
             var mobile_receipt: Dictionary=family_receipt(mobile,role,faction,8,mobile_build_us)
             family_receipts[receipt_key(role,faction,13)]=hero_receipt
             family_receipts[receipt_key(role,faction,8)]=mobile_receipt
+            check_logistic_pack_v94(hero,role,faction,true)
+            check_logistic_pack_v94(mobile,role,faction,false)
             if role=="infantry_engineer":
                 check(int(hero_receipt["visible_triangles"])==96584-int(hero.get_meta("tarvoka_v19_hidden_forearm_triangles",0)) and int(hero_receipt["small_hardware_lod_count"])==0,
                     "G05 hero triangles change only by hidden duplicate forearms")
@@ -2732,6 +2848,23 @@ func _run() -> void:
                         await save_frame(view,"v14_%s_material_rear"%role)
                         hero.rotation_degrees.y=180
                         await save_frame(view,"v14_%s_material_front"%role)
+                        if role=="infantry_logistic":
+                            var v94_camera: Transform3D=camera.transform
+                            var v94_size: float=camera.size
+                            var v94_rotation: Vector3=hero.rotation_degrees
+                            var v94_pack: Node3D=hero.find_child("V4_BolsaSuministros",true,false) as Node3D
+                            check(v94_pack!=null,"V94 rear pack macro target")
+                            if v94_pack!=null:
+                                hero.rotation_degrees.y=0
+                                var v94_center: Vector3=v94_pack.global_position
+                                camera.size=0.92
+                                for v94_side in [-1,0,1]:
+                                    camera.position=v94_center+hero.global_transform.basis*Vector3(float(v94_side)*1.35,0.10,2.6)
+                                    camera.look_at(v94_center,Vector3.UP)
+                                    await save_frame(view,"v94_logistic_pack_%d"%v94_side)
+                            camera.transform=v94_camera
+                            camera.size=v94_size
+                            hero.rotation_degrees=v94_rotation
                         if role=="infantry_medic":
                             # V44: real close inspection from the front at rest
                             # and during normal aim/service poses, not proxies.
@@ -3086,7 +3219,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==321,"321 real 3D comparison / tactical frames (317 baseline + 4 V93 clearance/control macros)")
+    check(rendered==324,"324 real 3D comparison / tactical frames (321 V93 baseline + 3 V94 supply pack macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -3108,5 +3241,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 321 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 324 true PNG")
         quit(0)
