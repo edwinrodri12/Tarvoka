@@ -1305,6 +1305,7 @@ func _run() -> void:
                                 "boot and outsole overlap; original floor contact retained")
                         check(toe!=null and not toe.visible,"old detached toe hidden")
                     check(bool(model.get_meta(Finish.MEDIC_SERVICE_STANCE_V87,false))==(role=="infantry_medic" and detailed),"V87 service stance restricted to detailed medic")
+                    check(bool(model.get_meta(Finish.MEDIC_SERVICE_ATTENTION_V88,false))==(role=="infantry_medic" and detailed),"V88 focused medical posture restricted to detailed medic")
                     check(bool(model.get_meta(Finish.FAMILY_GRIPS_V5,false)),
                         "V5 physical hand contacts installed")
                     check(bool(model.get_meta(Finish.GLOVE_ROOT_V53,false))==detailed,"V53 only the detailed five-family models")
@@ -1335,12 +1336,12 @@ func _run() -> void:
                         # after repeated tool/weapon transitions.
                         var v51_nodes: Array[Node3D]=[]
                         var v51_transforms: Array[Transform3D]=[]
-                        for v51_name in ["ArmamentoRig","V2_PalmaGuante_-1","V2_PalmaGuante_1","V2_AntebrazoCerrado_-1","V2_AntebrazoCerrado_1"]:
+                        for v51_name in ["ArmamentoRig","V2_PalmaGuante_-1","V2_PalmaGuante_1","V2_AntebrazoCerrado_-1","V2_AntebrazoCerrado_1","TorsoRig","CabezaRig"]:
                             var v51_part: Node3D=model.find_child(v51_name,true,false) as Node3D
                             if v51_part!=null:
                                 v51_nodes.append(v51_part)
                                 v51_transforms.append(v51_part.transform)
-                        check(v51_nodes.size()==5,"V51 sample weapon and both physical hand chains")
+                        check(v51_nodes.size()==7,"V51/V88 sample weapon, both hand chains, torso and head")
                         for v50_action in ["work","repair","aim","work"]:
                             for v50_phase in [0.0,0.039,0.041,0.15,0.26,0.5,0.74,0.85,0.959,0.961,1.0,0.5,0.0]:
                                 check(Models.pose_model(role,model,v50_action,v50_phase),"V50 transition pose")
@@ -1362,6 +1363,24 @@ func _run() -> void:
                                             if v87_piece!=null and v87_piece.mesh!=null:
                                                 for v87_vertex in v87_piece.mesh.get_faces():
                                                     check((v87_gun.transform*v87_piece.transform*v87_vertex).x< -0.58,"V87 receiver/stock/guard clear left of chest at service plateau")
+                                if v50_action in ["work","repair"]:
+                                    var v88_torso: Node3D=model.find_child("TorsoRig",true,false) as Node3D
+                                    var v88_head: Node3D=model.find_child("CabezaRig",true,false) as Node3D
+                                    var v88_focus: bool=role=="infantry_medic" and detailed
+                                    var v88_pulse: float=sin(v50_phase*PI)
+                                    check(v88_torso!=null and v88_head!=null and v88_head.get_parent()==v88_torso,"V88 real anatomical rig")
+                                    if v88_torso!=null and v88_head!=null:
+                                        check(absf(v88_torso.rotation_degrees.x-(-8.0 if v88_focus else 21.0)*v88_pulse)<0.002,"V88 actual forward torso; other roles and LOD8 retain original pitch")
+                                        var v88_pitch: float=-14.0 if v88_focus else (8.0 if role=="infantry_medic" else 5.0)
+                                        check(absf(v88_head.rotation_degrees.x-v88_pitch*v88_pulse)<0.002 and absf(v88_head.rotation_degrees.y-(-9.0 if v88_focus else 0.0)*v88_pulse)<0.002,"V88 head attends to kit, isolated by role/LOD")
+                                        if v88_focus and v50_active and v50_service!=null:
+                                            var v88_pouch: Node3D=model.find_child("V6_MedicalPouch",true,false) as Node3D
+                                            check(v88_pouch!=null and v88_pouch.get_parent()==v50_service,"V88 actual held medical pouch target")
+                                            if v88_pouch!=null:
+                                                var v88_target: Vector3=(v50_service.transform*v88_pouch.position-v88_head.position).normalized()
+                                                var v88_old: Vector3=-Basis.from_euler(Vector3(deg_to_rad(8.0*v88_pulse),0,0)).z.normalized()
+                                                var v88_now: Vector3=-v88_head.basis.z.normalized()
+                                                check(v88_now.dot(v88_target)>v88_old.dot(v88_target)+0.08*v88_pulse,"V88 real gaze improves toward held kit")
                                 for v50_side in [-1,1]:
                                     check(v50_hand_holder(model,v50_side,v50_active) and family_grip_contact(model,v50_side),"V50 animated hand/tool contact "+role)
                                     if v50_phase==0.5 or (role=="infantry_medic" and detailed and v50_active):
@@ -2674,6 +2693,12 @@ func _run() -> void:
                                 for v87_phase in [0.15,0.5,0.85]:
                                     check(Models.pose_model(role,hero,"work",v87_phase),"V87 actual medical service trajectory")
                                     await save_frame(view,"v87_medic_service_%02d"%roundi(v87_phase*100))
+                                # Same rig, three near-profile samples reveal waist, neck and hand continuity.
+                                camera.position=v87_center+hero.global_transform.basis*Vector3(3.0,0.32,-0.65)
+                                camera.look_at(v87_center,Vector3.UP)
+                                for v88_phase in [0.15,0.5,0.85]:
+                                    check(Models.pose_model(role,hero,"work",v88_phase),"V88 near-profile medical attention")
+                                    await save_frame(view,"v88_medic_attention_%02d"%roundi(v88_phase*100))
                                 Models.restore_model_pose(role,hero)
                                 camera.size=1.9
                                 camera.position=v69_center+hero.global_transform.basis*Vector3(1.0,0.18,2.2)
@@ -2801,7 +2826,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==303,"303 real 3D comparison / tactical frames (300 baseline + 3 V87 service phases)")
+    check(rendered==306,"306 real 3D comparison / tactical frames (300 baseline + 3 V87 service + 3 V88 attention phases)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2823,5 +2848,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 303 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 306 true PNG")
         quit(0)
