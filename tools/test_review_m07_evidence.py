@@ -70,6 +70,32 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(proof['changed_pixels']['m07_repaired.png'], 0)
         self.assertGreater(proof['changed_pixels']['m07_sunk.png'], 100)
         self.assertEqual(proof['sampled_pixels'], 146250)
+        self.assertEqual(len(proof['silhouettes']), 16)
+        self.assertEqual(proof['silhouettes']['m07_sunk.png']['foreground_samples'], 0)
+
+    def test_silhouette_blank_rejected(self):
+        empty = m07._smoke_rgb_samples(png([]), step=2)
+        with self.assertRaisesRegex(ValueError, 'empty or oversized'):
+            m07.silhouette(empty, empty[0], 'blank')
+
+    def test_silhouette_clipping_rejected(self):
+        clipped = m07._smoke_rgb_samples(png([(0,260,300,430,(130,140,150))]), step=2)
+        with self.assertRaisesRegex(ValueError, 'clipped silhouette'):
+            m07.silhouette(clipped, clipped[0], 'clipped')
+
+    def test_silhouette_background_drift_rejected(self):
+        image = m07._smoke_rgb_samples(png([]), step=2)
+        with self.assertRaisesRegex(ValueError, 'background mismatch'):
+            m07.silhouette(image, (0,0,0), 'wrong background')
+
+    def test_silhouette_bounds_and_coverage(self):
+        image = m07._smoke_rgb_samples(png([(300,260,600,430,(130,140,150))]), step=2)
+        result = m07.silhouette(image, image[0], 'healthy')
+        self.assertEqual(result['foreground_samples'], 12750)
+        self.assertEqual(result['bounds_sampled'], [150,130,299,214])
+        self.assertAlmostEqual(result['coverage'], 12750/146250, places=6)
+        empty = m07._smoke_rgb_samples(png([]), step=2)
+        self.assertIsNone(m07.silhouette(empty, empty[0], 'sunk', False)['bounds_sampled'])
 
     def test_missing_view(self):
         name = self.root/'m07_move.png'
