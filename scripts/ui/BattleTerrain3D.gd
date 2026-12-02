@@ -463,6 +463,10 @@ static func _finish(parent: Node3D, label: String,
     parent.add_child(mesh)
 
 static func _road_color(biome: String) -> Color:
+    if biome==Biomes.URBAN:
+        return Color("#41494d")
+    if biome==Biomes.DESERT:
+        return Color("#8f826d")
     if biome == Biomes.WINTER:
         return Biomes.ROAD_DARK
     if biome == Biomes.CANYON:
@@ -562,6 +566,17 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             if bool(roads["east"]):
                 RoadShore._rect(road,at,surface_cell,width,half,-width,width,
                     _road_color(biome),ROAD_LIFT)
+            if biome==Biomes.URBAN:
+                # Lane paint is baked into the road mesh; no new objects.
+                var paint := Color("#d5c9a3")
+                if bool(roads["north"]):
+                    RoadShore._rect(road,at,surface_cell,-0.035,0.035,-half,-0.93,paint,ROAD_LIFT+0.012)
+                if bool(roads["south"]):
+                    RoadShore._rect(road,at,surface_cell,-0.035,0.035,0.93,half,paint,ROAD_LIFT+0.012)
+                if bool(roads["west"]):
+                    RoadShore._rect(road,at,surface_cell,-half,-0.93,-0.035,0.035,paint,ROAD_LIFT+0.012)
+                if bool(roads["east"]):
+                    RoadShore._rect(road,at,surface_cell,0.93,half,-0.035,0.035,paint,ROAD_LIFT+0.012)
             roads_count += 1
         else:
             var shore_edges: Dictionary = tile["shore"]
@@ -585,7 +600,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     var chunk := Node3D.new()
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
     parent.add_child(chunk)
-    _finish(chunk,"SueloVisible",ground,land_count,"soil")
+    var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
+    _finish(chunk,"SueloVisible",ground,land_count,ground_style)
     _finish(chunk,"AguaVisible",water,water_count,"water")
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
@@ -616,13 +632,15 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         var tile: Dictionary = cells[cell]
         if str(tile["kind"]) != "forest" or not bool(tile.get("details",false)):
             continue
-        for j in range(2 if biome!=Biomes.CANYON else 1):
+        for j in range(1 if biome in [Biomes.CANYON,Biomes.DESERT] else 2):
             var shift: Vector2 = Vector2(-0.38,0.26) if j==0 else Vector2(0.38,-0.28)
             var at: Vector3 = world_at(cell)+Vector3(shift.x,0,shift.y)
             at.y = height_at(cells,cell,shift.x,shift.y)+0.41
             var angle: float = float(posmod(
                 cell.x*37+cell.y*83+j*19,16))/16.0*TAU
             var scale: float = 0.82+float(posmod(cell.x*7+cell.y*13+j,5))*0.075
+            if biome==Biomes.DESERT:
+                scale *= 0.55
             var rotated := Basis(Vector3.UP,angle).scaled(
                 Vector3(scale,scale,scale))
             positions.append(Transform3D(rotated,at))
@@ -631,6 +649,8 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
     var foliage: Color = (
         Color("#40625b") if biome==Biomes.WINTER else
         Color("#91845c") if biome==Biomes.CANYON else
+        Color("#7f8451") if biome==Biomes.DESERT else
+        Color("#567456") if biome==Biomes.URBAN else
         Color("#2e7665") if biome==Biomes.COASTAL else Color("#396b4c"))
     var tree_mesh := SurfaceTool.new()
     tree_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -715,6 +735,8 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     var crest: Color = (
         Biomes.SNOW if biome==Biomes.WINTER else
         Color("#c2ac89") if biome==Biomes.CANYON else
+        Color("#dfc397") if biome==Biomes.DESERT else
+        Color("#a6aaac") if biome==Biomes.URBAN else
         Color("#80a69b") if biome==Biomes.COASTAL else Color("#96a9a0"))
     var nw := Vector3(-0.84,-0.37,-0.80)
     var ne := Vector3(0.76,-0.40,-0.86)
@@ -1126,6 +1148,119 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "hidden_enemies":hidden_enemies}
 
+# Build only from already-sanitized public cells. One conforming overlay
+# and a bounded set of particle origins; no collision or state mutations.
+# Natural asymmetric low dunes. Inner vertices follow the four radial
+# edges of the base terrain's triangle fan; the same vertices are shared
+# by the weather overlay, so no bright rectangular islands poke through.
+const DUNE_WEATHER_LIFT := 0.018
+
+static func _desert_dune_points(cells: Dictionary,cell: Vector2i) -> Array[Vector3]:
+    var result: Array[Vector3] = []
+    var tile: Dictionary = cells.get(cell,{})
+    if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain":
+        return result
+    var seed: int = posmod(cell.x*73+cell.y*137+cell.x*cell.y*17,97)
+    if seed%5==0:
+        return result
+    var at: Vector3 = world_at(cell)
+    var half: float = CELL*0.5
+    var offsets: Array[Vector2] = [Vector2(-half,-half),Vector2(half,-half),Vector2(half,half),Vector2(-half,half)]
+    for i in range(4):
+        var fraction: float = 0.28+float(posmod(seed*19+i*23,53))/100.0
+        var offset: Vector2 = offsets[i]*fraction
+        result.append(Vector3(at.x+offset.x,height_at(cells,cell,offset.x,offset.y)+0.012,at.z+offset.y))
+    var crest: float = 0.055+float(seed%9)*0.012
+    result.append(Vector3(at.x,height_at(cells,cell)+crest,at.z))
+    return result
+
+static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE) -> Dictionary:
+    var origins: Array[Vector3] = []
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var land: int = 0
+    var dunes: int = 0
+    for cell in cells:
+        var tile: Dictionary = cells[cell]
+        if not bool(tile.get("details",false)):
+            continue
+        var at: Vector3 = world_at(cell)
+        var kind: String = str(tile.get("kind","unknown"))
+        if kind=="unknown":
+            continue
+        at.y = WATER_LEVEL if kind=="water" else _cell_height(tile)
+        origins.append(at)
+        if kind=="water":
+            continue
+        var corners: PackedFloat32Array = _corners(cells,cell)
+        var h: float = CELL*0.5
+        var lift: float = ROAD_LIFT+0.024 if kind=="road" else 0.052
+        var nw: Vector3 = Vector3(at.x-h,corners[0]+lift,at.z-h)
+        var ne: Vector3 = Vector3(at.x+h,corners[1]+lift,at.z-h)
+        var se: Vector3 = Vector3(at.x+h,corners[2]+lift,at.z+h)
+        var sw: Vector3 = Vector3(at.x-h,corners[3]+lift,at.z+h)
+        var center: Vector3 = at+Vector3.UP*lift
+        var dune: Array[Vector3] = []
+        if biome==Biomes.DESERT:
+            dune = _desert_dune_points(cells,cell)
+        if not dune.is_empty():
+            var outer: Array[Vector3] = [nw,ne,se,sw]
+            var inner: Array[Vector3] = []
+            for point in dune:
+                inner.append(point+Vector3.UP*DUNE_WEATHER_LIFT)
+            # A non-overlapping ring plus four crest triangles, rather than
+            # two translucent layers competing at the edge of a dune.
+            for i in range(4):
+                var j: int = (i+1)%4
+                _tri(surface,outer[i],inner[i],outer[j],Color.WHITE)
+                _tri(surface,outer[j],inner[i],inner[j],Color.WHITE)
+                _tri(surface,inner[i],inner[4],inner[j],Color.WHITE)
+            dunes += 1
+        else:
+            _tri(surface,nw,center,ne,Color.WHITE)
+            _tri(surface,ne,center,se,Color.WHITE)
+            _tri(surface,se,center,sw,Color.WHITE)
+            _tri(surface,sw,center,nw,Color.WHITE)
+        land += 1
+    var mesh: ArrayMesh
+    if land>0:
+        surface.generate_normals()
+        mesh = surface.commit()
+    return {"origins":origins,"surface":mesh,"dune_tiles":dunes}
+
+# Ground-level decoration, never new tactical sites or collision. One
+# batch for dunes/ripple crests or street paving, visible tiles only.
+static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String) -> int:
+    if biome not in [Biomes.DESERT,Biomes.URBAN]:
+        return 0
+    var tool := SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var count: int = 0
+    for cell in cells:
+        var tile: Dictionary = cells[cell]
+        if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain":
+            continue
+        if biome==Biomes.DESERT:
+            var dune: Array[Vector3] = _desert_dune_points(cells,cell)
+            if dune.is_empty():
+                continue
+            var sand: Color = Biomes.tile_color("plain",cell.x,cell.y,biome)
+            _tri_tinted(tool,dune[0],dune[4],dune[1],sand,sand.lightened(0.10),sand)
+            _tri_tinted(tool,dune[1],dune[4],dune[2],sand,sand.lightened(0.07),sand.darkened(0.04))
+            _tri_tinted(tool,dune[2],dune[4],dune[3],sand,sand.darkened(0.09),sand)
+            _tri_tinted(tool,dune[3],dune[4],dune[0],sand,sand.lightened(0.04),sand)
+        else:
+            var at: Vector3 = world_at(cell)
+            var offsets: Array[Vector2] = [Vector2(-0.72,-0.32),Vector2(0.72,-0.32),Vector2(0.72,0.32),Vector2(-0.72,0.32)]
+            var points: Array[Vector3] = []
+            for offset in offsets:
+                points.append(Vector3(at.x+offset.x,height_at(cells,cell,offset.x,offset.y)+0.038,at.z+offset.y))
+            var concrete: Color = Biomes.tile_color("plain",cell.x,cell.y,biome).lightened(0.12)
+            _panel(tool,points[0],points[1],points[2],points[3],concrete)
+        count += 1
+    _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement")
+    return count
+
 static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
@@ -1161,6 +1296,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
             counters[key] = int(counters[key])+int(stats[key])
     counters["trees"] = _make_cone_trees(scene,cells,biome)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
+    counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome)
     counters["sites"] = _make_sites(scene,state,cells)
     # Automatic workshop LOD runs only on already instantiated public sites,
     # at 4 Hz, and never changes a tile/root or any gameplay object.
@@ -1293,7 +1429,8 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
     counters["terrain_blend_extra_batches"] = 0
     counters["biome_extra_batches"] = (
         1 if counters["mountain_ridges"]>0 else 0) + (
-        1 if biome==Biomes.WINTER and counters["trees"]>0 else 0)
+        1 if biome==Biomes.WINTER and counters["trees"]>0 else 0) + (
+        1 if counters["biome_detail_tiles"]>0 else 0)
     counters["terrain_blend_palette_samples"] = corner_cache.size()
     scene.set_meta("board_size",dims)
     scene.set_meta("viewer",viewer)

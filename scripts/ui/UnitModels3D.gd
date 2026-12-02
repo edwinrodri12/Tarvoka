@@ -2297,7 +2297,6 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
                 elif kind in ["aim","attack"]:
                     angle=9.0*wave*float(side)
             flap.basis=Basis(axis,deg_to_rad(angle))
-    _fighter_visible(rig,"FighterImpactFlash",false)
     _fighter_visible(rig,"FighterAttackFlash",false)
     var debris:=rig.get_node_or_null("FighterWreckDebris") as Node3D
     if debris!=null:
@@ -2305,13 +2304,25 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
         debris.rotation_degrees=Vector3.ZERO
     var impact:=rig.get_node_or_null("FighterImpactFlash") as MeshInstance3D
     if impact!=null:
-        impact.scale=Vector3.ONE*0.28
-        impact.position=Vector3(0.0,0.98,0.18)
+        # Resolve the final pose once. During sustained heavy impacts the
+        # previous implementation rebound bullet then blast meshes and
+        # colors every frame, even when the final appearance was unchanged.
+        var hit_pose: bool=fighter_damage_stage(model)<4 and kind in ["hit","hit_bullet","hit_explosive","damage","damaged"]
+        var heavy_flash: bool=hit_pose and kind=="hit_explosive"
+        impact.position=Vector3(0.24,0.85,0.95) if heavy_flash else Vector3(0.0,0.98,0.18)
+        impact.scale=Vector3.ONE*((0.36+0.24*wave) if heavy_flash else 0.28)
+        impact.visible=hit_pose and t>0.04 and t<(0.55 if heavy_flash else 0.38)
         if impact.has_meta("fighter_bullet_mesh"):
-            impact.mesh=impact.get_meta("fighter_bullet_mesh") as Mesh
+            var sculpted_blast: bool=heavy_flash and impact.has_meta("fighter_blast_mesh")
+            var desired_mesh: Mesh=impact.get_meta("fighter_blast_mesh" if sculpted_blast else "fighter_bullet_mesh") as Mesh
+            var desired_color: Color=Color("#f4a64e") if sculpted_blast else Color("#f4c56a")
+            if impact.mesh!=desired_mesh:
+                impact.mesh=desired_mesh
             var flash_mat:=impact.material_override as StandardMaterial3D
-            flash_mat.albedo_color=Color("#f4c56a")
-            flash_mat.emission=Color("#f4c56a")
+            if not flash_mat.albedo_color.is_equal_approx(desired_color):
+                flash_mat.albedo_color=desired_color
+            if not flash_mat.emission.is_equal_approx(desired_color):
+                flash_mat.emission=desired_color
     if fighter_damage_stage(model)==4:
         var fall: float = t if kind in ["destroy","sink"] else 1.0
         rig.rotation_degrees = Vector3(13.0*fall,0.0,24.0*fall)
@@ -2333,15 +2344,7 @@ static func pose_fighter(model: Node3D, kind: String, progress: float) -> bool:
             var heavy: bool=kind=="hit_explosive"
             rig.rotation_degrees.z = (16.0 if heavy else 10.0)*wave
             rig.position.x = (0.07 if heavy else 0.035)*sin(TAU*t)
-            if impact!=null:
-                impact.position=Vector3(0.24,0.85,0.95) if heavy else Vector3(0.0,0.98,0.18)
-                impact.scale=Vector3.ONE*((0.36+0.24*wave) if heavy else 0.28)
-                if heavy and impact.has_meta("fighter_blast_mesh"):
-                    impact.mesh=impact.get_meta("fighter_blast_mesh") as Mesh
-                    var blast_mat:=impact.material_override as StandardMaterial3D
-                    blast_mat.albedo_color=Color("#f4a64e")
-                    blast_mat.emission=Color("#f4a64e")
-            _fighter_visible(rig,"FighterImpactFlash",t>0.04 and t<(0.55 if heavy else 0.38))
+
     return true
 
 static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
