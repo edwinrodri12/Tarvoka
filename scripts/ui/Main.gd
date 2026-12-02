@@ -1658,6 +1658,8 @@ func _process(_delta: float) -> void:
             immersive_battle_hud.radar.queue_redraw()
     if summary_key != _unit_summary_cache_key:
         _unit_summary_cache_key = summary_key
+        if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
+            battle_3d_view.call("sync_live_battle")
         _refresh_unit_detail()
         unit_summary_refresh_count += 1
         if immersive_battle_hud != null:
