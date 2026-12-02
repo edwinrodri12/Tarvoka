@@ -4050,7 +4050,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
         _patrol_equipment_sculpt(root)
-    root.set_meta("patrol_art_revision","1.20")
+    root.set_meta("patrol_art_revision","1.21")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -4170,6 +4170,18 @@ static func is_patrol_soft_smoke(part: MeshInstance3D) -> bool:
     var mat: ShaderMaterial=part.material_override as ShaderMaterial
     return mat!=null and mat.shader!=null and mat.shader==_patrol_soft_smoke_shader and part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+# V1.21: advect the smoke pigment with the existing normalized FX clock.
+# Per-mesh material instances retain independent phases; the shader is shared.
+static func _patrol_smoke_phase(group: Node3D, cycle: float) -> void:
+    if group.get_child_count()!=1 or not is_finite(cycle):
+        return
+    var cloud: MeshInstance3D=group.get_child(0) as MeshInstance3D
+    if not is_patrol_soft_smoke(cloud):
+        return
+    var mat: ShaderMaterial=cloud.material_override as ShaderMaterial
+    var origin: float=1.7 if str(group.name)=="HumoSuperior" else 0.3
+    mat.set_shader_parameter("phase",origin+TAU*fposmod(cycle,1.0))
+
 static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: float, detail: int) -> void:
     var group := Node3D.new()
     group.name = label
@@ -4224,6 +4236,9 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
     (effects.get_node("Humo") as Node3D).visible = d >= 2
     (effects.get_node("Fuego") as Node3D).visible = d >= 3
     (effects.get_node("HumoSuperior") as Node3D).visible = d >= 2
+    if int(root.get_meta("patrol_lod",0))>=13:
+        _patrol_smoke_phase(effects.get_node("Humo") as Node3D,0.0)
+        _patrol_smoke_phase(effects.get_node("HumoSuperior") as Node3D,0.0)
     (effects.get_node("FuegoSecundario") as Node3D).visible = d >= 3
     (effects.get_node("MarcaPasillo") as Node3D).visible = d >= 1
     (effects.get_node("Fragmento") as Node3D).visible = d >= 3
@@ -4243,7 +4258,7 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
     return true
 
 static func animate_patrol_damage(root: Node3D, phase: float) -> bool:
-    if root == null or not root.has_meta("patrol_art_revision"):
+    if root == null or not root.has_meta("patrol_art_revision") or not is_finite(phase):
         return false
     var stage: int = int(root.get_meta("patrol_damage",0))
     if stage < 2 or stage >= 4:
@@ -4258,6 +4273,8 @@ static func animate_patrol_damage(root: Node3D, phase: float) -> bool:
             if str(effect.name).begins_with("Humo"):
                 effect.position += Vector3(0.035*wave,0.05*wave,0.02*cos(phase*TAU))
                 effect.scale *= 1.0+0.08*wave
+                if int(root.get_meta("patrol_lod",0))>=13:
+                    _patrol_smoke_phase(effect,phase)
             else:
                 effect.scale *= Vector3(1.0,1.0+0.16*wave,1.0)
             i += 1
