@@ -435,6 +435,8 @@ func _fighter_entry_evidence() -> Dictionary:
         smoke_profile[label]={"triangles":int(puff.mesh.get_faces().size()/3.0),
             "visible":puff.is_visible_in_tree(),"pigment_vertices":colors.size(),
             "pigment_range":high-low if not colors.is_empty() else 0.0,
+            "center":[puff.position.x,puff.position.y,puff.position.z],
+            "color":mat.albedo_color.to_html(false) if mat!=null else "",
             "graded":mat!=null and mat.vertex_color_use_as_albedo}
     for label in ["FighterDamageFlame","FighterFlameTongue"]:
         var fire:=model_root.find_child(label,true,false) as MeshInstance3D

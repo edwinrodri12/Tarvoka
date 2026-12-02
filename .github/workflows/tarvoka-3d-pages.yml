@@ -3543,6 +3543,14 @@ jobs:
                       throw Error("Missing actual organic smoke geometry or incorrect idle state: "+JSON.stringify(info));
                   }
                 }
+                if(major>3||(major===3&&minor>=28)){
+                  const smoke=info.smoke_profile||{};
+                  for(const [label,center,color] of [["FighterDamageSmoke",[0.71,1.10,0.74],"596066"],["FighterSmokeLobe",[0.77,1.29,0.84],"596066"],["FighterSmokeCrown",[0.86,1.50,0.98],"5c6369"]]){
+                    const p=smoke[label];
+                    if(!p||!Array.isArray(p.center)||p.center.length!==3||p.center.some((v,i)=>!Number.isFinite(v)||Math.abs(v-center[i])>0.001)||p.color!==color)
+                      throw Error("Missing actual cohesive smoke layout: "+JSON.stringify(info));
+                  }
+                }
                 if(major>3||(major===3&&minor>=27)){
                   const fire=info.fire_profile||{};
                   for(const label of ["FighterDamageFlame","FighterFlameTongue"]){

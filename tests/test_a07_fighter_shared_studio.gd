@@ -104,6 +104,16 @@ func _run() -> void:
         check(int(puff.get("triangles",0))==140 and int(puff.get("pigment_vertices",0))==72 and
             float(puff.get("pigment_range",0.0))>0.25 and bool(puff.get("graded",false)) and not bool(puff.get("visible",true)),
             "actual graded smoke mesh hidden in D0")
+    for spec in [["FighterDamageSmoke",Vector3(0.71,1.10,0.74),"596066"],
+            ["FighterSmokeLobe",Vector3(0.77,1.29,0.84),"596066"],
+            ["FighterSmokeCrown",Vector3(0.86,1.50,0.98),"5c6369"]]:
+        var puff: Dictionary=smoke_finish.get(str(spec[0]),{})
+        var center: Array=puff.get("center",[])
+        check(center.size()==3,"actual plume center exported")
+        if center.size()==3:
+            var expected: Vector3=spec[1]
+            check(Vector3(float(center[0]),float(center[1]),float(center[2])).is_equal_approx(expected) and
+                puff.get("color","")==spec[2],"V3.28 cohesive plume geometry and color in actual Studio")
     var fire: Dictionary=evidence.get("fire_profile",{})
     check(fire.size()==2,"actual two graded flame layers in shared Studio")
     for label in ["FighterDamageFlame","FighterFlameTongue"]:

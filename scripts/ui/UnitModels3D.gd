@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.27"
+const FIGHTER_CANDIDATE_REVISION: String="3.28"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 static var _fighter_smoke_sculpt: ArrayMesh
@@ -2053,32 +2053,33 @@ static func _fighter_damage_setup(root: Node3D, art_level: int) -> void:
         smoke.set_meta("fighter_organic_smoke_revision","3.25")
     smoke.set_meta("fighter_fx_rest",smoke.transform)
     smoke.visible = false
-    # At LOD8/13, split the previous single smoke blob into two overlapping
-    # rising lobes. Reuse the sealed mesh; only the transform/material differs.
+    # V3.28: nest irregular rising lobes more deeply and narrow their
+    # pigment differences to reduce the stacked-puff appearance. Shared
+    # sealed mesh, triangle budget, base anchor and animation remain intact.
     if art_level>=8:
         var lobe:=MeshInstance3D.new()
         lobe.name="FighterSmokeLobe"
         lobe.mesh=smoke.mesh
-        lobe.material_override=_material(Color("#5d646a"),0.0)
+        lobe.material_override=_material(Color("#596066"),0.0)
         _fighter_pbr(lobe,0.0,0.96)
         (lobe.material_override as StandardMaterial3D).vertex_color_use_as_albedo=true
         root.add_child(lobe)
-        lobe.position=Vector3(0.78,1.32,0.88)
-        lobe.rotation_degrees=Vector3(-70,0,-14)
-        lobe.scale=Vector3(0.64,0.58,0.62)
+        lobe.position=Vector3(0.77,1.29,0.84)
+        lobe.rotation_degrees=Vector3(-78,0,-20)
+        lobe.scale=Vector3(0.68,0.57,0.67)
         lobe.set_meta("fighter_fx_rest",lobe.transform)
         lobe.visible=false
         if hero:
             var crown:=MeshInstance3D.new()
             crown.name="FighterSmokeCrown"
             crown.mesh=smoke.mesh
-            crown.material_override=_material(Color("#626970"),0.0)
+            crown.material_override=_material(Color("#5c6369"),0.0)
             _fighter_pbr(crown,0.0,0.97)
             (crown.material_override as StandardMaterial3D).vertex_color_use_as_albedo=true
             root.add_child(crown)
-            crown.position=Vector3(0.90,1.54,1.03)
-            crown.rotation_degrees=Vector3(-60,0,18)
-            crown.scale=Vector3(0.57,0.52,0.55)
+            crown.position=Vector3(0.86,1.50,0.98)
+            crown.rotation_degrees=Vector3(-68,0,25)
+            crown.scale=Vector3(0.59,0.55,0.58)
             crown.set_meta("fighter_fx_rest",crown.transform)
             crown.visible=false
     var flame:=_fighter_flame_volume(root,fx_sides)
