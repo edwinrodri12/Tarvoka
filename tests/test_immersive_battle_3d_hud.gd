@@ -144,6 +144,7 @@ func _run() -> void:
     var pending_quote: Dictionary = view._order_quote.duplicate(true)
     var pending_command: Dictionary = main.board.pending_order.duplicate(true)
     assert(not view.open_from_state({"terrain":[]},str(chosen["id"]),1))
+    assert(not view.open_from_state(baseline,str(chosen["id"]),0))
     assert(view.visible and view._immersive_mode and view._live_board == main.board)
     assert(view._scene.get_instance_id() == pending_scene_id)
     assert(view._order_quote == pending_quote)
@@ -308,7 +309,16 @@ func _run() -> void:
     main.board.set_ai_detailed(false)
     assert(not main.board._ai_running)
     var fast_final: Dictionary = main.board.state.duplicate(true)
+    # Force the precise cache-hit failure even if another UI field changed.
+    # The view owns its own sync lifecycle, while the Main HUD stays cached.
+    main._unit_summary_cache_key = hash([main.board.state,main.board.ai_enabled,
+        main.board._ai_running,main.board.selected_id,main.board.inspected_enemy_id,
+        main.board.selected_factory_pos,main.board.inspected_cell,main.board.pending_order,
+        main.board.threat_preview_enabled,main.board.compare_mode,main.board.compare_candidates])
+    var previous_summary_refreshes: int = main.unit_summary_refresh_count
+    assert(view._live_sync_key == null)
     main._process(0.0)
+    assert(main.unit_summary_refresh_count == previous_summary_refreshes)
     assert(main.board.state == fast_final)
     if int(fast_final.get("winner",-1)) == -1:
         assert(view.visible and view._state_snapshot == fast_final)
