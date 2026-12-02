@@ -47,6 +47,25 @@ func _closed_clockwise(mesh: Mesh) -> bool:
             return false
     return true
 
+# Read the highest actual fracture triangle above the plume pole in XZ.
+# Vertical side triangles are ignored, and the top is interpolated.
+func _fracture_top_at(mesh: Mesh, point: Vector3) -> float:
+    var vertices: PackedVector3Array=mesh.get_faces()
+    var highest: float=-INF
+    var p:=Vector2(point.x,point.z)
+    for i in range(0,vertices.size(),3):
+        var a:=Vector2(vertices[i].x,vertices[i].z)
+        var b:=Vector2(vertices[i+1].x,vertices[i+1].z)
+        var c:=Vector2(vertices[i+2].x,vertices[i+2].z)
+        var det: float=(b-a).cross(c-a)
+        if absf(det)<0.000001:
+            continue
+        var u: float=(p-a).cross(c-a)/det
+        var v: float=(b-a).cross(p-a)/det
+        if u>=-0.00001 and v>=-0.00001 and u+v<=1.00001:
+            highest=maxf(highest,vertices[i].y+u*(vertices[i+1].y-vertices[i].y)+v*(vertices[i+2].y-vertices[i].y))
+    return highest
+
 func _visible(rig: Node3D, name_: String) -> bool:
     var part := rig.get_node_or_null(name_) as Node3D
     return part!=null and part.visible
@@ -1288,6 +1307,18 @@ func _run() -> void:
                 check(_visible(rig,"FaccionFighterVentral1")== (lod>=8 and stage<4) and
                     _visible(rig,"FaccionFighterVentral-1")== (lod>=8),
                     "ventral marking follows its own wing through destruction")
+                if stage==4 and lod>=8:
+                    check(smoke.position.is_equal_approx(smoke_rest.origin+Vector3(-0.17,-0.05,-0.44)),
+                        "D4 relocates the intact-wing effect to remaining fracture")
+                    if faction==0:
+                        for sample in range(121):
+                            Models.animate_fighter_damage(model,float(sample)*0.5)
+                            var pole: Vector3=smoke.transform*Vector3(-0.04,0,-0.5)
+                            var top: float=_fracture_top_at(wreck_wing.mesh,pole)
+                            check(is_finite(top) and pole.y<=top+0.001 and pole.y>=0.649,
+                                "animated D4 smoke pole remains inside actual fracture")
+                else:
+                    check(smoke.transform.is_equal_approx(smoke_rest),"nonwreck stages preserve intact effect anchor")
                 check(Models.animate_fighter_damage(model,0.3),"damage animation")
                 if stage>=2:
                     var moved: Transform3D=smoke.transform

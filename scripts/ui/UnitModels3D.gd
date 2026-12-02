@@ -2188,6 +2188,14 @@ static func _fighter_visible(rig: Node3D, part: String, enabled: bool) -> void:
     if node != null:
         node.visible = enabled
 
+# Preserve immutable intact-wing transforms; the detailed wreck plume
+# originates on the remaining torn wing rather than the missing outer skin.
+static func _fighter_fx_stage_rest(model: Node3D, fx: Node3D) -> Transform3D:
+    var rest: Transform3D=fx.get_meta("fighter_fx_rest",fx.transform)
+    if fighter_damage_stage(model)==4 and int(model.get_meta("fighter_art_lod",0))>=8:
+        rest.origin+=Vector3(-0.17,-0.05,-0.44)
+    return rest
+
 static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     var rig := _fighter_rig(model)
     if rig==null or stage<0 or stage>4:
@@ -2224,7 +2232,7 @@ static func set_fighter_damage(model: Node3D, stage: int) -> bool:
     for name_ in ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown","FighterDamageFlame","FighterFlameTongue"]:
         var fx:=rig.get_node_or_null(name_) as Node3D
         if fx!=null:
-            fx.transform=fx.get_meta("fighter_fx_rest",fx.transform)
+            fx.transform=_fighter_fx_stage_rest(model,fx)
     _fighter_visible(rig,"FighterV1_Ala1",stage<4)
     _fighter_visible(rig,"FighterFlap1",stage<4)
     _fighter_visible(rig,"FighterHinge1",stage<4)
@@ -2336,28 +2344,28 @@ static func animate_fighter_damage(model: Node3D, seconds: float) -> bool:
     var smoke := rig.get_node_or_null("FighterDamageSmoke") as Node3D
     var fire := rig.get_node_or_null("FighterDamageFlame") as Node3D
     if smoke!=null and smoke.visible:
-        smoke.transform=smoke.get_meta("fighter_fx_rest",smoke.transform)
+        smoke.transform=_fighter_fx_stage_rest(model,smoke)
         var puff: float = 1.0+0.12*sin(seconds*3.4)
         smoke.scale*=puff
         smoke.rotation_degrees.z+=5.0*sin(seconds*1.8)
     if fire!=null and fire.visible:
-        fire.transform=fire.get_meta("fighter_fx_rest",fire.transform)
+        fire.transform=_fighter_fx_stage_rest(model,fire)
         fire.scale*=1.0+0.12*sin(seconds*9.0)
         fire.rotation_degrees.z+=7.0*sin(seconds*7.0)
     var lobe:=rig.get_node_or_null("FighterSmokeLobe") as Node3D
     if lobe!=null and lobe.visible:
-        lobe.transform=lobe.get_meta("fighter_fx_rest",lobe.transform)
+        lobe.transform=_fighter_fx_stage_rest(model,lobe)
         lobe.position+=Vector3(0.04*sin(seconds*2.4),0.035*sin(seconds*3.1),0.035*cos(seconds*2.0))
         lobe.scale*=1.0+0.10*sin(seconds*2.7+1.1)
     var crown:=rig.get_node_or_null("FighterSmokeCrown") as Node3D
     if crown!=null and crown.visible:
-        crown.transform=crown.get_meta("fighter_fx_rest",crown.transform)
+        crown.transform=_fighter_fx_stage_rest(model,crown)
         crown.position+=Vector3(0.04*sin(seconds*1.9+0.8),0.035*sin(seconds*2.5+0.4),0.04*sin(seconds*2.1))
         crown.scale*=1.0+0.10*sin(seconds*2.2+1.4)
         crown.rotation_degrees.z+=6.0*sin(seconds*1.7)
     var core:=rig.get_node_or_null("FighterFlameTongue") as Node3D
     if core!=null and core.visible:
-        core.transform=core.get_meta("fighter_fx_rest",core.transform)
+        core.transform=_fighter_fx_stage_rest(model,core)
         core.scale*=1.0+0.14*sin(seconds*11.0+0.9)
         core.rotation_degrees.z+=9.0*sin(seconds*8.0)
     return true
