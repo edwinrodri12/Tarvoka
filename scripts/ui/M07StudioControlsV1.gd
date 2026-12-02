@@ -27,6 +27,8 @@ func _ready() -> void:
     name="M07ControlesNativos"
     add_theme_constant_override("separation",6)
     faction_picker=OptionButton.new()
+    faction_picker.fit_to_longest_item=false
+    faction_picker.tooltip_text="Facción visual del buque"
     faction_picker.add_item("Neutral")
     for faction in Style.FACTIONS:
         faction_picker.add_item(str(faction["name"]))
@@ -40,6 +42,7 @@ func _ready() -> void:
     for caption in ["LOD6 · Ligero","LOD8 · Táctico","LOD13 · Inspección"]:
         lod_picker.add_item(caption)
     lod_picker.fit_to_longest_item=false
+    lod_picker.tooltip_text="Nivel de detalle visual"
     lod_picker.select(2)
     _configure_button(lod_picker)
     lod_picker.size_flags_stretch_ratio=2.0
@@ -49,6 +52,7 @@ func _ready() -> void:
     for i in range(5):
         damage_picker.add_item("D%d"%i)
     damage_picker.fit_to_longest_item=false
+    damage_picker.tooltip_text="Estado visual de daño D0–D4"
     damage_picker.select(0)
     _configure_button(damage_picker)
     row.add_child(damage_picker)
@@ -74,6 +78,10 @@ func _pair(a: String, first: Callable, b: String, second: Callable) -> void:
         button.pressed.connect(item[1])
 
 func _selector_changed(_index: int) -> void:
+    if faction_picker==null or lod_picker==null:
+        return
+    if faction_picker.selected<0 or faction_picker.selected>=faction_picker.item_count or lod_picker.selected<0 or lod_picker.selected>=LEVELS.size():
+        return
     rebuild_requested.emit(faction_picker.selected-1,LEVELS[lod_picker.selected])
 
 func attach_model(model: Node3D) -> bool:
@@ -190,5 +198,6 @@ func _process(delta: float) -> void:
     if not _impact_kind.is_empty():
         _impact_phase=minf(1.0,_impact_phase+delta*(2.0 if _impact_kind=="bullet" else 1.0))
         Art.pose_impact(_model,_impact_kind,_impact_phase)
-        if _impact_phase>=1.0:
+        if _impact_phase>=1.0 or (_impact_kind=="bullet" and _impact_phase>=0.35):
             _impact_kind=""
+            _impact_phase=0.0
