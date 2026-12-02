@@ -44,7 +44,7 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(stage=>window.__tarvokaM07Entry?.stage===stage,stage,{timeout:180000});
         const info=await page.evaluate(()=>window.__tarvokaM07Entry);
-        if(info.role!=='m07_landing'||info.revision!=='1.3'||info.lod!==13||
+        if(info.role!=='m07_landing'||info.revision!=='1.4'||info.lod!==13||
           info.stage!==stage||!info.same_selector||!info.same_viewport||
           info.factions!==9||info.damage_states!==5||info.lod_states!==3||
           !info.controls_visible||!info.controls_in_quick_panel||
