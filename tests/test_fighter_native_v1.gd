@@ -1310,6 +1310,8 @@ func _run() -> void:
                 if stage==4 and lod>=8:
                     check(smoke.position.is_equal_approx(smoke_rest.origin+Vector3(-0.17,-0.05,-0.44)),
                         "D4 relocates the intact-wing effect to remaining fracture")
+                    check(flame.position.is_equal_approx(flame_rest.origin+Vector3(-0.17,-0.025,-0.44)),
+                        "D4 outer flame uses independent vertical clearance")
                     if faction==0:
                         for sample in range(121):
                             Models.animate_fighter_damage(model,float(sample)*0.5)
@@ -1317,6 +1319,21 @@ func _run() -> void:
                             var top: float=_fracture_top_at(wreck_wing.mesh,pole)
                             check(is_finite(top) and pole.y<=top+0.001 and pole.y>=0.649,
                                 "animated D4 smoke pole remains inside actual fracture")
+                            for layer in [flame,tongue]:
+                                var fire_layer:=layer as MeshInstance3D
+                                if fire_layer==null:
+                                    check(false,"missing detailed D4 flame layer")
+                                    continue
+                                var contact: bool=false
+                                var above_bottom: bool=true
+                                for vertex in fire_layer.mesh.get_faces():
+                                    if vertex.z > -0.49:
+                                        continue
+                                    var base: Vector3=fire_layer.transform*vertex
+                                    var surface: float=_fracture_top_at(wreck_wing.mesh,base)
+                                    above_bottom=above_bottom and base.y>=0.649
+                                    contact=contact or (is_finite(surface) and base.y>=0.649 and base.y<=surface+0.001)
+                                check(above_bottom and contact,"animated D4 flame base stays above underside and contacts fracture")
                 else:
                     check(smoke.transform.is_equal_approx(smoke_rest),"nonwreck stages preserve intact effect anchor")
                 check(Models.animate_fighter_damage(model,0.3),"damage animation")

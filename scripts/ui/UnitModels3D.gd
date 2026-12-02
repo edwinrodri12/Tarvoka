@@ -2193,7 +2193,10 @@ static func _fighter_visible(rig: Node3D, part: String, enabled: bool) -> void:
 static func _fighter_fx_stage_rest(model: Node3D, fx: Node3D) -> Transform3D:
     var rest: Transform3D=fx.get_meta("fighter_fx_rest",fx.transform)
     if fighter_damage_stage(model)==4 and int(model.get_meta("fighter_art_lod",0))>=8:
-        rest.origin+=Vector3(-0.17,-0.05,-0.44)
+        # The wider outer flame needs a slightly higher base: its pulse
+        # otherwise extends below the surviving wing's lower face.
+        var y_offset: float=-0.025 if fx.name=="FighterDamageFlame" else -0.05
+        rest.origin+=Vector3(-0.17,y_offset,-0.44)
     return rest
 
 static func set_fighter_damage(model: Node3D, stage: int) -> bool:
