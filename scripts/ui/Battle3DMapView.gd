@@ -427,10 +427,9 @@ func _sync_viewport_size() -> void:
     # control for both rendered pixel count and the presented texture.
     var shrink: int = maxi(2,ceili(maxf(
         holder.size.x/640.0,holder.size.y/400.0)))
+    # With stretch enabled Godot owns the SubViewport size; a manual
+    # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
-    preview.size = Vector2i(
-        maxi(1,roundi(holder.size.x/float(shrink))),
-        maxi(1,roundi(holder.size.y/float(shrink))))
 
 func _process(_delta: float) -> void:
     # SubViewportContainer may apply a new OS display-scale factor one frame
