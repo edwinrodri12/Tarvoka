@@ -135,13 +135,13 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     _box(radar,"Antena",Vector3.ZERO,Vector3(0.37,0.07,0.10),steel)
     _box(radar,"Panel",Vector3(0,0,-0.057),Vector3(0.32,0.052,0.014),dark)
     # Real hinge at the deck edge; plate rotates as one rigid mesh group.
-    var gate := _group(hull,"Rampa",Vector3(0,0.505,-1.56))
+    var gate := _group(hull,"Rampa",Vector3(0,0.465,-1.56))
     _box(gate,"Plataforma",Vector3(0,0,-0.34),Vector3(1.08,0.085,0.68),ramp_mat)
     for side in [-1,1]:
         _box(gate,"Refuerzo_%d"%side,Vector3(float(side)*0.49,0.055,-0.34),Vector3(0.07,0.055,0.66),steel)
     # Fixed hinge barrels straddle the plate; they never rotate with it.
     for side in [-1,1]:
-        var hinge := _cylinder(hull,"Bisagra_%d"%side,Vector3(float(side)*0.545,0.505,-1.56),0.055,0.13,8,dark)
+        var hinge := _cylinder(hull,"Bisagra_%d"%side,Vector3(float(side)*0.545,0.465,-1.56),0.055,0.13,8,dark)
         hinge.rotation.z=PI*0.5
     if detail>=8:
         for n in range(5):
@@ -239,13 +239,17 @@ static func set_damage(root: Node3D, stage: int, sink_phase: float=0.0) -> bool:
     (fx.get_node("Fuego") as Node3D).visible=stage in [2,3]
     (fx.get_node("Humo") as Node3D).visible=stage in [2,3]
     (fx.get_node("Restos") as Node3D).visible=stage>=3
-    (fx.get_node("Fuego") as Node3D).scale=Vector3.ONE
-    (fx.get_node("Humo") as Node3D).scale=Vector3.ONE
+    var severity: float=1.25 if stage==3 else 1.0
+    (fx.get_node("Fuego") as Node3D).scale=Vector3(1.0,severity,1.0)
+    (fx.get_node("Humo") as Node3D).scale=Vector3(1.0,severity,1.0)
     (fx.get_node("Humo") as Node3D).rotation=Vector3.ZERO
     if stage==4:
         var t: float=clampf(sink_phase,0.0,1.0)
         (root.get_node("Estela") as Node3D).hide()
         (hull.get_node("Rampa") as Node3D).rotation.x=PI*0.5
+        (hull.get_node("Radar") as Node3D).rotation.y=0.0
+        for side in [-1,1]:
+            (hull.get_node("Propulsor_%d/Rotor"%side) as Node3D).rotation.z=0.0
         root.set_meta("m07_ramp_phase",0.0)
         hull.position.y=-2.2*smoothstep(0.0,1.0,t)
         hull.rotation.z=0.32*t
