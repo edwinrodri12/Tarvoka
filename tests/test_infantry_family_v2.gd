@@ -196,6 +196,26 @@ func v58_inside_convex_mesh(mesh: Mesh, point: Vector3) -> bool:
     return false
 
 # Use the center of the actual upper cap of each digit, in palm space.
+# V89 tests the physical lower cap against the torso surface, not its AABB.
+func v89_seated_neck(model: Node3D) -> bool:
+    var collar: MeshInstance3D=model.find_child("CuelloProtegido",true,false) as MeshInstance3D
+    var torso: MeshInstance3D=model.find_child("PetoBase",true,false) as MeshInstance3D
+    var head: Node3D=model.find_child("CabezaRig",true,false) as Node3D
+    if collar==null or torso==null or head==null or collar.mesh==null or torso.mesh==null or collar.get_parent()!=head or head.get_parent()!=torso.get_parent():
+        return false
+    var cap_y: float=collar.mesh.get_aabb().position.y
+    var unique: Dictionary={}
+    var to_torso: Transform3D=torso.transform.affine_inverse()*head.transform*collar.transform
+    for v in collar.mesh.get_faces():
+        if absf(v.y-cap_y)<0.0001:
+            unique[v]=true
+    if unique.size()!=25:
+        return false
+    for point in unique:
+        if not v58_inside_convex_mesh(torso.mesh,to_torso*point):
+            return false
+    return true
+
 func v49_digit_root_inside(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
     if palm==null or digit==null or digit.mesh==null or digit.get_parent()!=palm.get_parent():
         return false
@@ -903,10 +923,10 @@ func _run() -> void:
                             var v35_after: AABB=v35_neck.mesh.get_aabb()
                             if role=="infantry_medic":
                                 check(v35_after.size.x>=0.40 and v35_after.size.x<=0.42 and
-                                    is_equal_approx(v35_before.position.y,v35_after.position.y) and
+                                    absf(v35_after.position.y+0.16)<0.0001 and
                                     is_equal_approx(v35_before.end.y,v35_after.end.y) and
-                                    v35_neck.mesh.get_faces().size()==1296,
-                                    "V70 compact protective collar, unchanged height and triangle count")
+                                    v35_neck.mesh.get_faces().size()==1296 and bool(v35_neck.get_meta("tarvoka_medic_collar_seated_v89",false)),
+                                    "V89 embedded lower neck cap, unchanged upper boundary and 432 triangles")
                             else:
                                 check(v35_before.size.is_equal_approx(v35_after.size) and
                                     v35_before.get_center().is_equal_approx(v35_after.get_center()) and
@@ -1373,6 +1393,8 @@ func _run() -> void:
                                         check(absf(v88_torso.rotation_degrees.x-(-8.0 if v88_focus else 21.0)*v88_pulse)<0.002,"V88 actual forward torso; other roles and LOD8 retain original pitch")
                                         var v88_pitch: float=-14.0 if v88_focus else (8.0 if role=="infantry_medic" else 5.0)
                                         check(absf(v88_head.rotation_degrees.x-v88_pitch*v88_pulse)<0.002 and absf(v88_head.rotation_degrees.y-(-9.0 if v88_focus else 0.0)*v88_pulse)<0.002,"V88 head attends to kit, isolated by role/LOD")
+                                        if v88_focus:
+                                            check(v89_seated_neck(model),"V89 entire lower neck cap stays embedded through service phase "+str(v50_phase))
                                         if v88_focus and v50_active and v50_service!=null:
                                             var v88_pouch: Node3D=model.find_child("V6_MedicalPouch",true,false) as Node3D
                                             check(v88_pouch!=null and v88_pouch.get_parent()==v50_service,"V88 actual held medical pouch target")
@@ -1395,6 +1417,18 @@ func _run() -> void:
                                                 check(not v54_prop_contact(model,1,true),"V58 rejects displaced actual service handle")
                                                 v58_handle.position=v58_position
                         Models.restore_model_pose(role,model)
+                        if role=="infantry_medic" and detailed:
+                            check(v89_seated_neck(model),"V89 lower cap fully seated at rest")
+                            var v89_neck: MeshInstance3D=model.find_child("CuelloProtegido",true,false) as MeshInstance3D
+                            if v89_neck!=null:
+                                var v89_old_position: Vector3=v89_neck.position
+                                v89_neck.position.y+=0.20
+                                check(not v89_seated_neck(model),"V89 rejects detached collar despite metadata")
+                                v89_neck.position=v89_old_position
+                            for v89_action in ["move","run","aim","attack"]:
+                                for v89_phase in [0.15,0.5,0.85]:
+                                    check(Models.pose_model(role,model,v89_action,v89_phase) and v89_seated_neck(model),"V89 sealed neck through "+v89_action)
+                            Models.restore_model_pose(role,model)
                         check(v50_hand_holder(model,-1,false) and v50_hand_holder(model,1,false),"V50 restore weapon holders")
                         for v51_index in range(v51_nodes.size()):
                             check(v51_nodes[v51_index].transform.is_equal_approx(v51_transforms[v51_index]),"V51 exact rest transform after repeated service transitions")
@@ -1704,6 +1738,7 @@ func _run() -> void:
                         check(int(model.get_meta(Specialist.MEDIC_CASE_V70,0))==(2 if v70_expected else 0),"V70 case hardware only detailed medic")
                         var v70_collar: MeshInstance3D=model.find_child("CuelloProtegido",true,false) as MeshInstance3D
                         check(v70_collar!=null and bool(v70_collar.get_meta("tarvoka_v70_collar",false))==v70_expected,"V70 collar isolated by role and LOD")
+                        check(v70_collar!=null and bool(v70_collar.get_meta("tarvoka_medic_collar_seated_v89",false))==v70_expected,"V89 neck isolation by role and LOD")
                         if v70_expected:
                             var v70_chest: MeshInstance3D=model.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
                             check(v70_chest!=null and v70_chest.get_meta("tarvoka_v26_base_paint",Color.BLACK).is_equal_approx(Color("#7d918d")),"V70 actual chest contrast")
@@ -2700,6 +2735,22 @@ func _run() -> void:
                                     check(Models.pose_model(role,hero,"work",v88_phase),"V88 near-profile medical attention")
                                     await save_frame(view,"v88_medic_attention_%02d"%roundi(v88_phase*100))
                                 Models.restore_model_pose(role,hero)
+                                var v89_head: Node3D=hero.find_child("CabezaRig",true,false) as Node3D
+                                if v89_head!=null:
+                                    camera.size=0.82
+                                    var v89_neck_center: Vector3=v89_head.to_global(Vector3(0,0.015,0))
+                                    camera.position=v89_neck_center+hero.global_transform.basis*Vector3(0.7,0.02,-2.4)
+                                    camera.look_at(v89_neck_center,Vector3.UP)
+                                    await save_frame(view,"v89_medic_neck_rest")
+                                    check(Models.pose_model(role,hero,"work",0.5),"V89 neck during assistance")
+                                    v89_neck_center=v89_head.to_global(Vector3(0,0.015,0))
+                                    camera.position=v89_neck_center+hero.global_transform.basis*Vector3(2.4,0.02,-0.35)
+                                    camera.look_at(v89_neck_center,Vector3.UP)
+                                    await save_frame(view,"v89_medic_neck_service_profile")
+                                    camera.position=v89_neck_center+hero.global_transform.basis*Vector3(-0.7,0.02,2.4)
+                                    camera.look_at(v89_neck_center,Vector3.UP)
+                                    await save_frame(view,"v89_medic_neck_service_rear")
+                                Models.restore_model_pose(role,hero)
                                 camera.size=1.9
                                 camera.position=v69_center+hero.global_transform.basis*Vector3(1.0,0.18,2.2)
                                 camera.look_at(v69_center,Vector3.UP)
@@ -2826,7 +2877,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==306,"306 real 3D comparison / tactical frames (300 baseline + 3 V87 service + 3 V88 attention phases)")
+    check(rendered==309,"309 real 3D comparison / tactical frames (306 baseline + 3 V89 neck macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -2848,5 +2899,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 306 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 309 true PNG")
         quit(0)
