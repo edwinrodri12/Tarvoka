@@ -98,10 +98,55 @@ static func _hull(parent: Node3D, material: Material) -> MeshInstance3D:
     tool.generate_normals()
     return _mesh(parent,"CascoBiselado",tool.commit(),material,Vector3.ZERO)
 
+# Solid chamfered superstructure with planar glazing attachment surfaces.
+static func _chamfered(parent: Node3D, label: String, pos: Vector3, size: Vector3, cut: float, material: Material) -> MeshInstance3D:
+    var x: float=size.x*0.5
+    var z: float=size.z*0.5
+    var y: float=size.y*0.5
+    var c: float=minf(cut,minf(x,z)*0.45)
+    var outline: PackedVector2Array=PackedVector2Array([
+        Vector2(-x+c,-z),Vector2(x-c,-z),Vector2(x,-z+c),Vector2(x,z-c),
+        Vector2(x-c,z),Vector2(-x+c,z),Vector2(-x,z-c),Vector2(-x,-z+c)])
+    var lo:=PackedVector3Array()
+    var hi:=PackedVector3Array()
+    for v in outline:
+        lo.append(Vector3(v.x,-y,v.y))
+        hi.append(Vector3(v.x,y,v.y))
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_smooth_group(-1)
+    for i in range(8):
+        var j: int=(i+1)%8
+        var outward: Vector3=(lo[i]+lo[j]+hi[i]+hi[j])*0.25
+        _face(tool,lo[i],lo[j],hi[j],outward)
+        _face(tool,lo[i],hi[j],hi[i],outward)
+    for i in range(1,7):
+        _face(tool,lo[0],lo[i],lo[i+1],Vector3.DOWN)
+        _face(tool,hi[0],hi[i],hi[i+1],Vector3.UP)
+    tool.generate_normals()
+    return _mesh(parent,label,tool.commit(),material,pos)
+
+static var _deck_finish: ImageTexture
+
+static func _deck_surface() -> ImageTexture:
+    # Small repeatable neutral anti-slip finish, shared across all factions.
+    if _deck_finish!=null:
+        return _deck_finish
+    var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(64):
+            var stripe: int=posmod(x+4*floori(float(y)/8.0),8)
+            var raised: bool=(stripe in [1,2]) and posmod(y,8) in [2,3,4,5]
+            var shade: float=0.96 if raised else 0.82
+            image.set_pixel(x,y,Color(shade,shade,shade))
+    image.generate_mipmaps()
+    _deck_finish=ImageTexture.create_from_image(image)
+    return _deck_finish
+
 static func build(faction: int=-1, detail: int=8) -> Node3D:
     var root := Node3D.new()
     root.name = "Modelo3D_M07"
-    root.set_meta("m07_art_revision","1.0")
+    root.set_meta("m07_art_revision","1.3")
     root.set_meta("m07_lod",detail)
     var hull := _group(root,"Buque")
     var paint: Color = Style.faction_color(faction) if faction>=0 else STEEL
@@ -112,21 +157,27 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     var glass := _mat(GLASS,0.28,0.38)
     var ramp_mat := _mat(RAMP,0.83)
     var accent := _mat(ACCENT,0.75)
+    if detail>=8:
+        for mat in [deck,ramp_mat]:
+            mat.albedo_texture=_deck_surface()
+            mat.uv1_triplanar=true
+            mat.uv1_scale=Vector3(3.0,3.0,3.0)
+            mat.uv1_triplanar_sharpness=6.0
     _hull(hull,steel)
-    _box(hull,"CubiertaCarga",Vector3(0,0.48,-0.32),Vector3(1.24,0.055,2.12),deck)
+    _box(hull,"CubiertaCarga",Vector3(0,0.48,-0.40),Vector3(1.08,0.055,2.32),deck)
     for side in [-1,1]:
         var sign: float = float(side)
-        _box(hull,"Borda_%d"%side,Vector3(sign*0.76,0.62,-0.30),Vector3(0.18,0.31,2.13),steel)
+        _box(hull,"Borda_%d"%side,Vector3(sign*0.76,0.61,-0.30),Vector3(0.18,0.33,2.13),steel)
         _box(hull,"BandaFaccion_%d"%side,Vector3(sign*0.856,0.64,-0.30),Vector3(0.018,0.10,1.84),painted)
-        _box(hull,"Pasillo_%d"%side,Vector3(sign*0.64,0.51,-0.28),Vector3(0.13,0.045,2.00),dark)
+        _box(hull,"Pasillo_%d"%side,Vector3(sign*0.61,0.51,-0.22),Vector3(0.14,0.045,1.80),dark)
         _box(hull,"GuiaCarga_%d"%side,Vector3(sign*0.51,0.518,-0.29),Vector3(0.025,0.018,1.91),accent)
-        _box(hull,"HombroProa_%d"%side,Vector3(sign*0.62,0.62,-1.40),Vector3(0.18,0.31,0.30),steel)
+        _box(hull,"HombroProa_%d"%side,Vector3(sign*0.62,0.61,-1.40),Vector3(0.18,0.33,0.30),steel)
     # Bridge and service deck leave the forward hold clearly unobstructed.
-    _box(hull,"BloquePopa",Vector3(0,0.69,1.01),Vector3(1.35,0.46,0.92),steel)
-    _box(hull,"Puente",Vector3(0.13,1.09,1.01),Vector3(0.88,0.37,0.63),painted)
-    _box(hull,"TechoPuente",Vector3(0.13,1.31,1.01),Vector3(0.95,0.09,0.70),steel)
+    _chamfered(hull,"BloquePopa",Vector3(0,0.685,1.01),Vector3(1.35,0.47,0.92),0.075,steel)
+    _chamfered(hull,"Puente",Vector3(0.13,1.09,1.01),Vector3(0.88,0.37,0.63),0.045,painted)
+    _chamfered(hull,"TechoPuente",Vector3(0.13,1.31,1.01),Vector3(0.95,0.09,0.70),0.055,steel)
     for n in range(3):
-        _box(hull,"CristalFrontal_%d"%n,Vector3(-0.15+0.28*n,1.12,0.688),Vector3(0.23,0.16,0.018),glass)
+        _box(hull,"CristalFrontal_%d"%n,Vector3(-0.13+0.26*n,1.12,0.688),Vector3(0.22,0.16,0.018),glass)
     for side in [-1,1]:
         _box(hull,"CristalLateral_%d"%side,Vector3(0.13+float(side)*0.446,1.12,1.0),Vector3(0.018,0.16,0.42),glass)
     _box(hull,"EscotillaServicio",Vector3(-0.53,0.94,1.10),Vector3(0.24,0.06,0.39),dark)
@@ -136,29 +187,49 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     _box(radar,"Panel",Vector3(0,0,-0.057),Vector3(0.32,0.052,0.014),dark)
     # Real hinge at the deck edge; plate rotates as one rigid mesh group.
     var gate := _group(hull,"Rampa",Vector3(0,0.465,-1.56))
-    _box(gate,"Plataforma",Vector3(0,0,-0.34),Vector3(1.16,0.085,0.68),ramp_mat)
+    _box(gate,"Plataforma",Vector3(0,0,-0.34),Vector3(1.08,0.085,0.68),ramp_mat)
     for side in [-1,1]:
-        _box(gate,"Refuerzo_%d"%side,Vector3(float(side)*0.52,0.055,-0.34),Vector3(0.07,0.055,0.66),steel)
+        _box(gate,"Refuerzo_%d"%side,Vector3(float(side)*0.49,0.055,-0.34),Vector3(0.07,0.055,0.66),steel)
+    # Fixed hinge barrels straddle the plate; they never rotate with it.
+    for side in [-1,1]:
+        var hinge := _cylinder(hull,"Bisagra_%d"%side,Vector3(float(side)*0.545,0.465,-1.56),0.055,0.13,8,dark)
+        hinge.rotation.z=PI*0.5
     if detail>=8:
         for n in range(5):
-            _box(gate,"Travesano_%d"%n,Vector3(0,0.05,-0.10-0.12*n),Vector3(0.95,0.025,0.035),dark)
+            _box(gate,"Travesano_%d"%n,Vector3(0,0.05,-0.10-0.12*n),Vector3(0.86,0.025,0.035),dark)
         for side in [-1,1]:
             for n in range(3 if detail<13 else 5):
                 var z: float = -1.08+1.60*float(n)/float(2 if detail<13 else 4)
-                _box(hull,"Registro_%d_%d"%[side,n],Vector3(float(side)*0.865,0.47,z),Vector3(0.018,0.12,0.20),dark)
+                _box(hull,"Registro_%d_%d"%[side,n],Vector3(float(side)*0.856,0.54,z),Vector3(0.018,0.12,0.20),dark)
         for n in range(2):
             _box(hull,"Ventilacion_%d"%n,Vector3(-0.48,0.99,0.82+0.28*n),Vector3(0.19,0.10,0.20),steel)
+    if detail>=13:
+        for side in [-1,1]:
+            var sign: float=float(side)
+            _box(hull,"RemateBorda_%d"%side,Vector3(sign*0.76,0.782,-0.30),Vector3(0.16,0.025,2.12),dark)
+            for i in range(3):
+                _box(hull,"PuntoAmarre_%d_%d"%[side,i],Vector3(sign*0.76,0.81,-1.04+0.72*i),Vector3(0.09,0.04,0.07),steel)
+        _box(hull,"MarcoServicio",Vector3(-0.36,0.70,0.544),Vector3(0.31,0.32,0.025),dark)
+        _box(hull,"PuertaServicio",Vector3(-0.36,0.70,0.528),Vector3(0.25,0.26,0.018),steel)
+        _box(hull,"ManijaServicio",Vector3(-0.28,0.70,0.514),Vector3(0.035,0.022,0.016),accent)
     for side in [-1,1]:
         var hub := _group(hull,"Propulsor_%d"%side,Vector3(float(side)*0.37,0.06,1.62))
-        var axle := _cylinder(hub,"Eje",Vector3.ZERO,0.065,0.16,8,dark)
+        var housing := _cylinder(hub,"Soporte",Vector3(0,0,-0.085),0.10,0.14,8,dark)
+        housing.rotation.x=PI*0.5
+        var rotor := _group(hub,"Rotor",Vector3(0,0,0.035))
+        var axle := _cylinder(rotor,"Eje",Vector3.ZERO,0.065,0.16,8,dark)
         axle.rotation.x=PI*0.5
         for n in range(3):
-            var blade := _box(hub,"Pala_%d"%n,Vector3.ZERO,Vector3(0.08,0.31,0.038),steel)
-            blade.rotation.z=TAU*float(n)/3.0
+            var angle: float=TAU*float(n)/3.0
+            var blade := _box(rotor,"Pala_%d"%n,Vector3(-sin(angle)*0.105,cos(angle)*0.105,0),Vector3(0.075,0.18,0.038),steel)
+            blade.rotation.z=angle
     var wake := _group(root,"Estela")
     for side in [-1,1]:
         var foam := _box(wake,"Espuma_%d"%side,Vector3(float(side)*0.40,0.075,1.83),Vector3(0.18,0.022,0.48),_mat(Color("#b0d0d4"),0.94))
         foam.rotation.y=float(side)*0.18
+    _build_damage(hull,detail)
+    _build_impacts(hull,detail)
+    set_damage(root,0)
     pose(root,"idle",0.0)
     return root
 
@@ -167,6 +238,8 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
         return false
     if action not in ["idle","move","deploy","recover"]:
         return false
+    if int(root.get_meta("m07_damage",0))==4:
+        return false
     var t: float=clampf(phase,0.0,1.0)
     var hull := root.get_node("Buque") as Node3D
     var ramp := hull.get_node("Rampa") as Node3D
@@ -174,7 +247,190 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
     ramp.rotation.x=lerpf(PI*0.5,0.0,smoothstep(0.0,1.0,deployment))
     (hull.get_node("Radar") as Node3D).rotation.y=TAU*t
     for side in [-1,1]:
-        (hull.get_node("Propulsor_%d"%side) as Node3D).rotation.z=float(side)*TAU*t if action=="move" else 0.0
+        (hull.get_node("Propulsor_%d/Rotor"%side) as Node3D).rotation.z=float(side)*TAU*t if action=="move" else 0.0
     (root.get_node("Estela") as Node3D).visible=action=="move" and t>0.0 and t<1.0
     root.set_meta("m07_ramp_phase",deployment)
+    return true
+
+
+# Contiguous irregular plume rather than disconnected primitive smoke balls.
+# Small closed rings, smooth normals, no transparent material or extra texture.
+static func _plume_mesh(sides: int) -> ArrayMesh:
+    var heights: Array[float]=[0.0,0.10,0.24,0.40,0.58,0.78,0.94,1.05]
+    var widths: Array[float]=[0.045,0.085,0.125,0.165,0.19,0.23,0.17,0.055]
+    var rings: Array[PackedVector3Array]=[]
+    var centers: Array[Vector3]=[]
+    for i in range(heights.size()):
+        var center:=Vector3(0.08*heights[i],heights[i],0.12*heights[i]*heights[i])
+        centers.append(center)
+        var ring:=PackedVector3Array()
+        for j in range(sides):
+            var a: float=TAU*float(j)/float(sides)
+            var radius: float=widths[i]*(1.0+0.12*sin(3.0*a+0.83*i)+0.06*cos(2.0*a-0.61*i))
+            ring.append(center+Vector3(cos(a)*radius,0.0,sin(a)*radius))
+        rings.append(ring)
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_smooth_group(0)
+    for i in range(rings.size()-1):
+        for j in range(sides):
+            var k: int=(j+1)%sides
+            var a: Vector3=rings[i][j]
+            var b: Vector3=rings[i][k]
+            var c: Vector3=rings[i+1][k]
+            var d: Vector3=rings[i+1][j]
+            var outward: Vector3=(a+b+c+d-centers[i]*2.0-centers[i+1]*2.0)*0.25
+            _face(tool,a,b,c,outward)
+            _face(tool,a,c,d,outward)
+    for i in [0,rings.size()-1]:
+        for j in range(sides):
+            _face(tool,centers[i],rings[i][j],rings[i][(j+1)%sides],Vector3.DOWN if i==0 else Vector3.UP)
+    tool.generate_normals()
+    tool.index()
+    return tool.commit()
+
+static func _build_damage(hull: Node3D, detail: int) -> void:
+    # Preallocated visual groups. No new mesh/material allocation per animation.
+    var fx := _group(hull,"Dano")
+    var scar := _mat(Color("#22282a"),0.96,0.0)
+    var ember := _mat(Color("#d56b2c"),0.82,0.0)
+    ember.emission_enabled=true
+    ember.emission=Color("#f49a3f")
+    ember.emission_energy_multiplier=0.75
+    var smoke := _mat(Color("#59616a"),0.99,0.0)
+    for side in [-1,1]:
+        _box(fx,"Marca_%d"%side,Vector3(float(side)*0.86,0.64,0.12),Vector3(0.022,0.17,0.27),scar)
+    var fire := _group(fx,"Fuego",Vector3(-0.48,0.94,0.91))
+    for i in range(2 if detail<8 else 3):
+        var cone := CylinderMesh.new()
+        cone.top_radius=0.012
+        cone.bottom_radius=0.08
+        cone.height=0.25
+        cone.radial_segments=6
+        cone.rings=0
+        var flame := _mesh(fire,"Llama_%d"%i,cone,ember,Vector3(0.075*i,0.10,0.035*i))
+        flame.rotation.z=0.10*float(i-1)
+    var plume := _group(fx,"Humo",Vector3(-0.44,1.06,0.93))
+    _mesh(plume,"NubeContinua",_plume_mesh(8 if detail<13 else 12),smoke,Vector3.ZERO)
+    var wreck := _group(fx,"Restos")
+    _box(wreck,"PanelCaido",Vector3(0.27,0.56,0.22),Vector3(0.32,0.055,0.24),scar).rotation.y=0.35
+
+static func set_damage(root: Node3D, stage: int, sink_phase: float=0.0) -> bool:
+    if root==null or not root.has_meta("m07_art_revision") or stage<0 or stage>4 or not is_finite(sink_phase):
+        return false
+    var hull := root.get_node("Buque") as Node3D
+    var fx := hull.get_node("Dano") as Node3D
+    root.set_meta("m07_damage",stage)
+    root.set_meta("m07_sink_phase",clampf(sink_phase,0.0,1.0) if stage==4 else 0.0)
+    hull.position=Vector3.ZERO
+    hull.rotation=Vector3.ZERO
+    hull.visible=true
+    _reset_impact(hull)
+    for side in [-1,1]:
+        (fx.get_node("Marca_%d"%side) as Node3D).visible=stage>=1
+    (fx.get_node("Fuego") as Node3D).visible=stage in [2,3]
+    (fx.get_node("Humo") as Node3D).visible=stage in [2,3]
+    (fx.get_node("Restos") as Node3D).visible=stage>=3
+    var severity: float=1.25 if stage==3 else 1.0
+    (fx.get_node("Fuego") as Node3D).scale=Vector3(1.0,severity,1.0)
+    (fx.get_node("Humo") as Node3D).scale=Vector3(1.0,severity,1.0)
+    (fx.get_node("Humo") as Node3D).rotation=Vector3.ZERO
+    if stage==4:
+        var t: float=clampf(sink_phase,0.0,1.0)
+        (root.get_node("Estela") as Node3D).hide()
+        (hull.get_node("Rampa") as Node3D).rotation.x=PI*0.5
+        (hull.get_node("Radar") as Node3D).rotation.y=0.0
+        for side in [-1,1]:
+            (hull.get_node("Propulsor_%d/Rotor"%side) as Node3D).rotation.z=0.0
+        root.set_meta("m07_ramp_phase",0.0)
+        hull.position.y=-2.2*smoothstep(0.0,1.0,t)
+        hull.rotation.z=0.32*t
+        hull.rotation.x=-0.18*t
+        hull.visible=t<1.0
+    else:
+        pose(root,"idle",0.0)
+    return true
+
+static func animate_damage(root: Node3D, phase: float) -> bool:
+    if root==null or not root.has_meta("m07_art_revision") or not is_finite(phase):
+        return false
+    var stage: int=int(root.get_meta("m07_damage",0))
+    if stage not in [2,3]:
+        return false
+    var t: float=fposmod(phase,1.0)*TAU
+    var fx := root.get_node("Buque/Dano") as Node3D
+    var severity: float=1.0 if stage==2 else 1.25
+    (fx.get_node("Fuego") as Node3D).scale=Vector3(1.0,severity*(1.0+0.13*sin(t)),1.0)
+    (fx.get_node("Humo") as Node3D).scale=Vector3(1.0,severity*(1.0+0.10*cos(t)),1.0)
+    (fx.get_node("Humo") as Node3D).rotation.z=0.06*sin(t)
+    return true
+
+
+static func _build_impacts(hull: Node3D, detail: int) -> void:
+    # Stylized hit previews only: no gameplay event or weapon logic.
+    var effects:=_group(hull,"Impactos")
+    var hot:=_mat(Color("#ffbd58"),0.8,0.0)
+    hot.emission_enabled=true
+    hot.emission=Color("#ff9b36")
+    hot.emission_energy_multiplier=1.2
+    var ash:=_mat(Color("#62676b"),0.96,0.0)
+    var flash:=_group(effects,"Destello")
+    for i in range(4 if detail<13 else 6):
+        var a: float=TAU*float(i)/float(4 if detail<13 else 6)
+        var ray:=_box(flash,"Chispa_%d"%i,Vector3(cos(a)*0.09,sin(a)*0.09,0),Vector3(0.13,0.026,0.026),hot)
+        ray.rotation.z=a
+    var burst:=_group(effects,"Explosion")
+    for i in range(3 if detail<13 else 5):
+        var a: float=TAU*float(i)/float(3 if detail<13 else 5)
+        var p:=SphereMesh.new()
+        p.radius=0.12
+        p.height=0.24
+        p.radial_segments=6
+        p.rings=2
+        _mesh(burst,"Volumen_%d"%i,p,ash,Vector3(cos(a)*0.12,sin(a)*0.12,0.06))
+    var core:=SphereMesh.new()
+    core.radius=0.15
+    core.height=0.30
+    core.radial_segments=8
+    core.rings=3
+    _mesh(effects,"Nucleo",core,hot,Vector3.ZERO)
+    _reset_impact(hull)
+
+static func _reset_impact(hull: Node3D) -> void:
+    var fx:=hull.get_node("Impactos") as Node3D
+    fx.hide()
+    fx.position=Vector3.ZERO
+    fx.rotation=Vector3.ZERO
+    for child in fx.get_children():
+        var n:=child as Node3D
+        n.hide()
+        n.scale=Vector3.ONE
+
+static func pose_impact(root: Node3D, kind: String, phase: float, side: int=1) -> bool:
+    if root==null or not root.has_meta("m07_art_revision") or not is_finite(phase):
+        return false
+    if kind not in ["bullet","explosive"] or side not in [-1,1] or int(root.get_meta("m07_damage",0))==4:
+        return false
+    var hull:=root.get_node("Buque") as Node3D
+    _reset_impact(hull)
+    var t: float=clampf(phase,0.0,1.0)
+    if t>=1.0 or (kind=="bullet" and t>=0.35):
+        return true
+    var fx:=hull.get_node("Impactos") as Node3D
+    fx.position=Vector3(float(side)*0.85,0.64,0.10)
+    fx.rotation.y=float(side)*PI*0.5
+    fx.show()
+    var flash:=fx.get_node("Destello") as Node3D
+    var core:=fx.get_node("Nucleo") as Node3D
+    var burst:=fx.get_node("Explosion") as Node3D
+    if kind=="bullet":
+        flash.visible=t<0.35
+        flash.scale=Vector3.ONE*(0.6+2.0*t)
+    else:
+        core.visible=t<0.45
+        core.scale=Vector3.ONE*(0.65+1.8*t)
+        burst.visible=t>0.05
+        burst.scale=Vector3.ONE*(0.5+2.0*t)
+        flash.visible=t<0.20
+        flash.scale=Vector3.ONE*(1.0+t)
     return true
