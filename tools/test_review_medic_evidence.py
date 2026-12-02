@@ -68,6 +68,32 @@ class MedicEvidenceTest(unittest.TestCase):
         (data[group] if group else data)[key] = value
         files[name] = json.dumps(data)
 
+    @staticmethod
+    @lru_cache(maxsize=2)
+    def head_pixels(w, h):
+        import math
+        roi = [math.ceil(w*(.5-.32*.5)), math.ceil(h*(.5-.78*.5)),
+               math.floor(w*(.5+.32*.5)), math.floor(h*.5)]
+        head_image = image(w,h,head=True)
+        bg, fg = audit.pixel_fractions(head_image,(0,0,w,h))
+        n = w//5
+        return dict(head_roi=roi,head_foreground_ratio=audit.pixel_fractions(head_image,roi)[1],
+                    background_ratio=bg,foreground_ratio=fg,margins=[(w//2-n)/w,(h//10)/h,(w-w//2-n)/w,0],
+                    height_ratio=(h-h//10)/h)
+
+    def add_head_views(self, files):
+        for view, (w,h) in audit.VIEWS.items():
+            name = f'medic-{view}.json'
+            row = json.loads(files[name])
+            row['headLink'] = 1
+            row['medic']['framing']['camera_size'] = 3.6
+            files[name] = json.dumps(row)
+            row['name'] = view+'-head'
+            row['medic']['framing'].update(focus='helmet',camera_size=1.4,front_alignment=.9998)
+            row['pixel_proof'].update(self.head_pixels(w,h))
+            files[f'medic-{view}-head.json'] = json.dumps(row)
+            files[f'medic-{view}-head.png'] = image(w,h,head=True)
+
     def test_all_png_filters_and_rgba(self):
         # Reference encoder independent of the auditor. Every row uses a
         # different PNG predictor; both RGB and RGBA must decode identically.
@@ -138,6 +164,8 @@ class MedicEvidenceTest(unittest.TestCase):
                     else:
                         medic[field] = count
                 files[name] = json.dumps(receipt)
+            if revision in ('V92', 'V93'):
+                self.add_head_views(files)
 
         for revision in ('V83', 'V84', 'V85', 'V86', 'V87'):
             self.manifest['medic_preview_revision'] = revision
@@ -193,7 +221,7 @@ class MedicEvidenceTest(unittest.TestCase):
                     audit.evidence(self.make(lambda f: receipt_for(f,revision,field,value,'desktop')),revision,SOURCE,ART)
 
         revision = 'V92'
-        self.manifest['medic_preview_revision'] = revision
+        self.manifest.update(medic_preview_revision=revision,medic_head_link=1)
         audit.evidence(self.make(lambda f: receipt_for(f, revision)), revision, SOURCE, ART)
         for field, values in (('ear_rings',(None,0,1,3,True,'2',2.0)),('jaw_integrated',(None,False,1,'true')),('smooth_helmet',(None,False,1,'true'))):
             for value in values:
@@ -218,22 +246,8 @@ class MedicEvidenceTest(unittest.TestCase):
                     waist_bevel=2,strap_identifiers=2,front_plates=3,service_stance=True,service_lowered=False,
                     service_attention=True,service_focused=False,face_parts=8,face_triangles=720,face_optics=4,
                     ear_rings=2,jaw_integrated=True,smooth_helmet=True)
-                row['medic']['framing']['camera_size']=3.6
                 files[name]=json.dumps(row)
-                row['name']=view+'-head'
-                row['medic']['framing'].update(focus='helmet',camera_size=1.4,front_alignment=.9998)
-                w,h=audit.VIEWS[view]
-                # Distinct fixture represents magnification and body crop.
-                import math
-                roi=[math.ceil(w*(.5-.32*.5)), math.ceil(h*(.5-.78*.5)), math.floor(w*(.5+.32*.5)), math.floor(h*.5)]
-                head_image=image(w,h,head=True)
-                bg,fg=audit.pixel_fractions(head_image,(0,0,w,h))
-                n=w//5
-                row['pixel_proof'].update(head_roi=roi,head_foreground_ratio=audit.pixel_fractions(head_image,roi)[1],
-                    background_ratio=bg,foreground_ratio=fg,margins=[(w//2-n)/w,(h//10)/h,(w-w//2-n)/w,0],
-                    height_ratio=(h-h//10)/h)
-                files[f'medic-{view}-head.json']=json.dumps(row)
-                files[f'medic-{view}-head.png']=head_image
+            self.add_head_views(files)
         pre=audit.evidence(self.make(proof),'V92',SOURCE,ART)
         self.assertEqual(set(pre['views']),set(audit.VIEWS)|set(audit.HEAD_VIEWS))
         post=audit.evidence(self.make(proof,public=True),'V92',SOURCE,ART,manifest=pre['manifest'])
@@ -287,6 +301,26 @@ class MedicEvidenceTest(unittest.TestCase):
             del files['medic-desktop-head.png']
         with self.assertRaisesRegex(ValueError,'missing or unversioned'):
             audit.evidence(self.make(missing),'V92',SOURCE,ART)
+
+    def test_modern_head_link_flag_cannot_be_omitted_or_falsified(self):
+        # Missing flag used to silently opt a modern artifact out of both
+        # helmet screenshots, allowing a body-only evidence archive.
+        for revision in ('V92', 'V93'):
+            self.manifest['medic_preview_revision'] = revision
+            for value in (None, False, True, 0, 2, '1', 1.0):
+                if value is None:
+                    self.manifest.pop('medic_head_link', None)
+                else:
+                    self.manifest['medic_head_link'] = value
+                with self.subTest(revision=revision,value=value), self.assertRaisesRegex(ValueError, 'mandatory medical head-link'):
+                    audit.evidence(self.make(),revision,SOURCE,ART)
+                with self.subTest(revision=revision,value=value,public=True), self.assertRaisesRegex(ValueError, 'mandatory medical head-link'):
+                    audit.evidence(self.make(public=True),revision,SOURCE,ART,manifest=self.manifest)
+            self.manifest['medic_head_link'] = 1
+            with self.assertRaisesRegex(ValueError,'missing or unversioned'):
+                audit.evidence(self.make(),revision,SOURCE,ART)
+            with self.assertRaisesRegex(ValueError,'missing or unversioned'):
+                audit.evidence(self.make(public=True),revision,SOURCE,ART,manifest=self.manifest)
 
     def test_v82_requires_one_dorsal_badge(self):
         self.manifest['medic_preview_revision'] = 'V82'
