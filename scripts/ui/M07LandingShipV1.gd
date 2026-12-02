@@ -98,10 +98,55 @@ static func _hull(parent: Node3D, material: Material) -> MeshInstance3D:
     tool.generate_normals()
     return _mesh(parent,"CascoBiselado",tool.commit(),material,Vector3.ZERO)
 
+# Solid chamfered superstructure with planar glazing attachment surfaces.
+static func _chamfered(parent: Node3D, label: String, pos: Vector3, size: Vector3, cut: float, material: Material) -> MeshInstance3D:
+    var x: float=size.x*0.5
+    var z: float=size.z*0.5
+    var y: float=size.y*0.5
+    var c: float=minf(cut,minf(x,z)*0.45)
+    var outline: PackedVector2Array=PackedVector2Array([
+        Vector2(-x+c,-z),Vector2(x-c,-z),Vector2(x,-z+c),Vector2(x,z-c),
+        Vector2(x-c,z),Vector2(-x+c,z),Vector2(-x,z-c),Vector2(-x,-z+c)])
+    var lo:=PackedVector3Array()
+    var hi:=PackedVector3Array()
+    for v in outline:
+        lo.append(Vector3(v.x,-y,v.y))
+        hi.append(Vector3(v.x,y,v.y))
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_smooth_group(-1)
+    for i in range(8):
+        var j: int=(i+1)%8
+        var outward: Vector3=(lo[i]+lo[j]+hi[i]+hi[j])*0.25
+        _face(tool,lo[i],lo[j],hi[j],outward)
+        _face(tool,lo[i],hi[j],hi[i],outward)
+    for i in range(1,7):
+        _face(tool,lo[0],lo[i],lo[i+1],Vector3.DOWN)
+        _face(tool,hi[0],hi[i],hi[i+1],Vector3.UP)
+    tool.generate_normals()
+    return _mesh(parent,label,tool.commit(),material,pos)
+
+static var _deck_finish: ImageTexture
+
+static func _deck_surface() -> ImageTexture:
+    # Small repeatable neutral anti-slip finish, shared across all factions.
+    if _deck_finish!=null:
+        return _deck_finish
+    var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(64):
+            var stripe: int=posmod(x+4*floori(float(y)/8.0),8)
+            var raised: bool=(stripe in [1,2]) and posmod(y,8) in [2,3,4,5]
+            var shade: float=0.96 if raised else 0.82
+            image.set_pixel(x,y,Color(shade,shade,shade))
+    image.generate_mipmaps()
+    _deck_finish=ImageTexture.create_from_image(image)
+    return _deck_finish
+
 static func build(faction: int=-1, detail: int=8) -> Node3D:
     var root := Node3D.new()
     root.name = "Modelo3D_M07"
-    root.set_meta("m07_art_revision","1.1")
+    root.set_meta("m07_art_revision","1.2")
     root.set_meta("m07_lod",detail)
     var hull := _group(root,"Buque")
     var paint: Color = Style.faction_color(faction) if faction>=0 else STEEL
@@ -112,21 +157,27 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     var glass := _mat(GLASS,0.28,0.38)
     var ramp_mat := _mat(RAMP,0.83)
     var accent := _mat(ACCENT,0.75)
+    if detail>=8:
+        for mat in [deck,ramp_mat]:
+            mat.albedo_texture=_deck_surface()
+            mat.uv1_triplanar=true
+            mat.uv1_scale=Vector3(3.0,3.0,3.0)
+            mat.uv1_triplanar_sharpness=6.0
     _hull(hull,steel)
     _box(hull,"CubiertaCarga",Vector3(0,0.48,-0.40),Vector3(1.08,0.055,2.32),deck)
     for side in [-1,1]:
         var sign: float = float(side)
-        _box(hull,"Borda_%d"%side,Vector3(sign*0.76,0.62,-0.30),Vector3(0.18,0.31,2.13),steel)
+        _box(hull,"Borda_%d"%side,Vector3(sign*0.76,0.61,-0.30),Vector3(0.18,0.33,2.13),steel)
         _box(hull,"BandaFaccion_%d"%side,Vector3(sign*0.856,0.64,-0.30),Vector3(0.018,0.10,1.84),painted)
         _box(hull,"Pasillo_%d"%side,Vector3(sign*0.61,0.51,-0.22),Vector3(0.14,0.045,1.80),dark)
         _box(hull,"GuiaCarga_%d"%side,Vector3(sign*0.51,0.518,-0.29),Vector3(0.025,0.018,1.91),accent)
-        _box(hull,"HombroProa_%d"%side,Vector3(sign*0.62,0.62,-1.40),Vector3(0.18,0.31,0.30),steel)
+        _box(hull,"HombroProa_%d"%side,Vector3(sign*0.62,0.61,-1.40),Vector3(0.18,0.33,0.30),steel)
     # Bridge and service deck leave the forward hold clearly unobstructed.
-    _box(hull,"BloquePopa",Vector3(0,0.69,1.01),Vector3(1.35,0.46,0.92),steel)
-    _box(hull,"Puente",Vector3(0.13,1.09,1.01),Vector3(0.88,0.37,0.63),painted)
-    _box(hull,"TechoPuente",Vector3(0.13,1.31,1.01),Vector3(0.95,0.09,0.70),steel)
+    _chamfered(hull,"BloquePopa",Vector3(0,0.685,1.01),Vector3(1.35,0.47,0.92),0.075,steel)
+    _chamfered(hull,"Puente",Vector3(0.13,1.09,1.01),Vector3(0.88,0.37,0.63),0.045,painted)
+    _chamfered(hull,"TechoPuente",Vector3(0.13,1.31,1.01),Vector3(0.95,0.09,0.70),0.055,steel)
     for n in range(3):
-        _box(hull,"CristalFrontal_%d"%n,Vector3(-0.15+0.28*n,1.12,0.688),Vector3(0.23,0.16,0.018),glass)
+        _box(hull,"CristalFrontal_%d"%n,Vector3(-0.13+0.26*n,1.12,0.688),Vector3(0.22,0.16,0.018),glass)
     for side in [-1,1]:
         _box(hull,"CristalLateral_%d"%side,Vector3(0.13+float(side)*0.446,1.12,1.0),Vector3(0.018,0.16,0.42),glass)
     _box(hull,"EscotillaServicio",Vector3(-0.53,0.94,1.10),Vector3(0.24,0.06,0.39),dark)
@@ -149,9 +200,18 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         for side in [-1,1]:
             for n in range(3 if detail<13 else 5):
                 var z: float = -1.08+1.60*float(n)/float(2 if detail<13 else 4)
-                _box(hull,"Registro_%d_%d"%[side,n],Vector3(float(side)*0.865,0.47,z),Vector3(0.018,0.12,0.20),dark)
+                _box(hull,"Registro_%d_%d"%[side,n],Vector3(float(side)*0.856,0.54,z),Vector3(0.018,0.12,0.20),dark)
         for n in range(2):
             _box(hull,"Ventilacion_%d"%n,Vector3(-0.48,0.99,0.82+0.28*n),Vector3(0.19,0.10,0.20),steel)
+    if detail>=13:
+        for side in [-1,1]:
+            var sign: float=float(side)
+            _box(hull,"RemateBorda_%d"%side,Vector3(sign*0.76,0.782,-0.30),Vector3(0.16,0.025,2.12),dark)
+            for i in range(3):
+                _box(hull,"PuntoAmarre_%d_%d"%[side,i],Vector3(sign*0.76,0.81,-1.04+0.72*i),Vector3(0.09,0.04,0.07),steel)
+        _box(hull,"MarcoServicio",Vector3(-0.36,0.70,0.544),Vector3(0.31,0.32,0.025),dark)
+        _box(hull,"PuertaServicio",Vector3(-0.36,0.70,0.528),Vector3(0.25,0.26,0.018),steel)
+        _box(hull,"ManijaServicio",Vector3(-0.28,0.70,0.514),Vector3(0.035,0.022,0.016),accent)
     for side in [-1,1]:
         var hub := _group(hull,"Propulsor_%d"%side,Vector3(float(side)*0.37,0.06,1.62))
         var housing := _cylinder(hub,"Soporte",Vector3(0,0,-0.085),0.10,0.14,8,dark)
