@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from review_a07_evidence import LOG_MARKERS, REVISIONS, audit, frames, read_archive
+from review_a07_evidence import LOG_MARKERS, REVISIONS, audit, delta, frames, read_archive
 
 
 def make_png(size, color):
@@ -44,6 +44,13 @@ class EvidenceTests(unittest.TestCase):
 
     def test_inventory(self):
         self.assertEqual({v: len(frames(v)) for v in REVISIONS}, REVISIONS)
+
+    def test_visual_threshold_boundary(self):
+        baseline = Image.new('RGB', (8, 8), (40, 40, 40))
+        equal = Image.new('RGB', (8, 8), (52, 40, 40))
+        above = Image.new('RGB', (8, 8), (53, 40, 40))
+        self.assertEqual(delta(baseline, equal, 12)['pixels'], 0)
+        self.assertEqual(delta(baseline, above, 12)['pixels'], 64)
 
     def test_valid_archive(self):
         self.write(self.entries)
@@ -197,6 +204,67 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(result['image_audit_pass'])
         self.assertEqual(result['weak_visual_controls'], [name])
         self.assertEqual(result['controls'][name]['native_sampled_pixels'], 4)
+
+    def test_v326_sculpted_impact_control(self):
+        entries = self.entries.copy()
+        for i, name in enumerate(sorted(frames(26) - frames(20))):
+            entries[name] = make_png((960, 680), (255, 30 + i * 17, 200))
+        entries['fighter-render.log'] += ''.join(
+            f'A07 canopy fit lod{lod} {name} max position error: 0.00005\n'
+            for _ in range(8) for lod in (8, 13)
+            for name in ('FighterWindshield', 'FighterCanopyFairing')).encode()
+        entries['fighter-render.log'] += ''.join(
+            f'A07 wing profile fit lod{lod} side{side} max position error: 0.00007\n'
+            for _ in range(8) for lod in (6, 8, 13) for side in (-1, 1)).encode()
+        self.write(entries)
+        result = audit(self.archive, 26)
+        self.assertEqual(result['images'], 92)
+        self.assertEqual(len(result['controls']), 34)
+        self.assertTrue(result['image_audit_pass'])
+        name = 'a07-action-impact-legacy.png'
+        with Image.open(io.BytesIO(entries['a07-action-impact.png'])) as base:
+            image = base.copy()
+        ImageDraw.Draw(image).rectangle((0, 0, 3, 3), fill=(255, 255, 255))
+        buf = io.BytesIO()
+        image.save(buf, format='PNG')
+        entries[name] = buf.getvalue()
+        self.write(entries)
+        result = audit(self.archive, 26)
+        self.assertFalse(result['image_audit_pass'])
+        self.assertEqual(result['weak_visual_controls'], [name])
+
+    def test_v327_graded_flame_and_fracture_controls(self):
+        entries = self.entries.copy()
+        for i, name in enumerate(sorted(frames(27) - frames(20))):
+            entries[name] = make_png((960, 680), (255, 30 + i * 16, 200))
+        entries['fighter-render.log'] += ''.join(
+            f'A07 canopy fit lod{lod} {name} max position error: 0.00005\n'
+            for _ in range(8) for lod in (8, 13)
+            for name in ('FighterWindshield', 'FighterCanopyFairing')).encode()
+        entries['fighter-render.log'] += ''.join(
+            f'A07 wing profile fit lod{lod} side{side} max position error: 0.00007\n'
+            for _ in range(8) for lod in (6, 8, 13) for side in (-1, 1)).encode()
+        self.write(entries)
+        result = audit(self.archive, 27)
+        self.assertEqual(result['images'], 94)
+        self.assertEqual(len(result['controls']), 36)
+        self.assertTrue(result['image_audit_pass'])
+        for control, original in (
+            ('a07-damage-d3-flat-flame.png', 'a07-damage-d3.png'),
+            ('a07-damage-d4-legacy-fracture.png', 'a07-damage-d4.png'),
+        ):
+            weak = entries.copy()
+            with Image.open(io.BytesIO(entries[original])) as base:
+                image = base.copy()
+            ImageDraw.Draw(image).rectangle((0, 0, 3, 3), fill=(255, 255, 255))
+            buf = io.BytesIO()
+            image.save(buf, format='PNG')
+            weak[control] = buf.getvalue()
+            self.write(weak)
+            result = audit(self.archive, 27)
+            self.assertFalse(result['image_audit_pass'])
+            self.assertEqual(result['weak_visual_controls'], [control])
+            self.assertEqual(result['controls'][control]['native_sampled_pixels'], 4)
 
     def test_missing_or_duplicate(self):
         for mutation in ('missing', 'duplicate'):
