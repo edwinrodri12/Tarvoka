@@ -18,3 +18,13 @@ Fecha: 2026-12-02. Área de arte naval. M01 V1.21 aprobada expresamente por el u
 4. Evaluar integración al juego con las reglas de transporte ya vigentes, sin inventar nuevas mecánicas ni modificar estadísticas aprobadas. No declarar embarque/descarga jugable por una animación del visor.
 
 Rama: art/m07-landing-ship-v1-20261202. Este registro no equivale a aprobación comercial ni a pruebas físicas Android.
+
+
+## 2026-12-02 — V1.1: continuidad de cubierta, mecanismos y daño
+
+- Rama separada art/m07-v11-deck-rig-damage-20261202 desde 962cea9f, para no invalidar CI de #1037. No modifica M01 ni archivos compartidos.
+- Cubierta extendida hasta la bisagra de proa, anchura ajustada al casco y rampa, superficie superior coincidente a y=.5075 y contacto a z=-1.56. Bisagras fijas independientes; ejes y rotores articulados separados de soportes, tres palas radiales.
+- D0 limpio, D1 marcas, D2 fuego/humo, D3 intensidad superior/restos, D4 hundimiento y ocultación al final; reparación restablece transformaciones, animaciones periódicas sin asignaciones nuevas y rechazo de fases no finitas. Efectos son prototipo de acabado, no aprobación visual.
+- Diagnóstico matemático independiente: reconstrucción del algoritmo del casco con 92 triángulos, 138 aristas, 0 aristas no manifold ni orientación inconsistente, volumen orientado -2.847524575, área mínima .0104167197. Contacto de rampa/cubierta sin brecha (error numérico <1e-15). No equivale a ejecutar Godot.
+- Regresión ampliada a continuidad, soporte fijo, daño, hundimiento, reparación y diez vistas reales. CI y prueba de materiales/renderizado siguen pendientes. No se cambió el presupuesto de juego ni se integró el visor. Límite provisional de inspección de la prueba sube de 3000 a 4500 triángulos para incluir todos los FX preasignados; pendiente medir conteos reales.
+- Próximo paso: comprobar #1037, corregir defectos, aplicar V1.1 sobre rama validada y ejecutar QA nativa; luego refinar puente/casco, FX y visor compartido.
