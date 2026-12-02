@@ -176,6 +176,24 @@ func _build() -> void:
     center.custom_minimum_size = Vector2(44,44)
     center.pressed.connect(func(): center_requested.emit())
     camera_buttons.add_child(center)
+    # These are three icon-only controls. Keep their chrome and touch area
+    # consistent in standalone, 2D and 3D HUDs instead of inheriting a
+    # potentially taller button theme from the owning screen.
+    for button in camera_buttons.get_children():
+        button.add_theme_font_size_override("font_size",16)
+        button.add_theme_color_override("font_color",Chrome.TEXT)
+        button.add_theme_color_override("font_hover_color",Color.WHITE)
+        button.add_theme_color_override("font_pressed_color",Chrome.GOLD)
+        button.add_theme_stylebox_override("normal",
+            Chrome.box_style(Chrome.SURFACE_RAISED,Chrome.EDGE,7,4))
+        button.add_theme_stylebox_override("hover",
+            Chrome.box_style(Chrome.BLUE_HOVER,Chrome.EDGE_BRIGHT,7,4))
+        button.add_theme_stylebox_override("pressed",
+            Chrome.box_style(Color("#163B56"),Chrome.BLUE,7,4))
+        button.add_theme_stylebox_override("disabled",
+            Chrome.box_style(Color("#111D28"),Color("#253949"),7,4))
+        var focus_style: StyleBoxFlat = Chrome.box_style(Color.TRANSPARENT,Chrome.GOLD,7,4)
+        button.add_theme_stylebox_override("focus",focus_style)
 
     idle_label = _label(self,"Selecciona una unidad para actuar",13,Chrome.GOLD)
     _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
@@ -389,12 +407,18 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",11 if compact_phone else 14)
     radar.custom_minimum_size = Vector2.ZERO
     if compact_phone:
-        _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,145)
-        # Three 44px camera controls fit in one horizontal row beneath the
-        # minimap. The old vertical rail ended at y304 and overlapped the unit
-        # dossier starting at y272 on 780×360 Android.
+        # Use the actual themed button minimum, not just the nominal 44px
+        # touch target (Godot 4.3 measured a 56px row in native QA).
         camera_buttons.vertical = false
-        _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,154,155,199)
+        var camera_height: float = 45.0
+        for child in camera_buttons.get_children():
+            if child is Control:
+                camera_height = maxf(camera_height,child.get_combined_minimum_size().y)
+        # The bottom card starts at viewport.y - 102. Reserve two 9px gaps
+        # and the complete camera row before allocating minimap space.
+        var radar_bottom: float = clampf(viewport.y - 120.0 - camera_height, 97.0, 145.0)
+        _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,radar_bottom)
+        _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,radar_bottom+9.0,155,radar_bottom+9.0+camera_height)
         _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0,viewport.x - 198.0),-9)
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-38,240,-9)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-155,66,155,118)
