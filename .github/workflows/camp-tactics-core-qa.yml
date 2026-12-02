@@ -65,7 +65,7 @@ jobs:
           for test in camp_tactics_core camp_services camp_combat camp_rules camp_ai battle_session save_codec logistics rules; do
             timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
-            grep -F 'PASS ' "/tmp/tarvoka-${test}.log"
+            grep -E '^PASS([ :]|$)' "/tmp/tarvoka-${test}.log"
           done
       - name: Native actual map camp integration and real rendered frame
         run: |
@@ -84,7 +84,7 @@ jobs:
               /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
               --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
-            grep -F 'PASS ' "/tmp/tarvoka-${test}.log"
+            grep -E '^PASS([ :]|$)' "/tmp/tarvoka-${test}.log"
           done
       - name: Validate exact native evidence set
         run: |
