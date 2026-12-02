@@ -6,6 +6,7 @@ class_name TarvokaBattleMinimap
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const IsoTransform = preload("res://scripts/ui/IsoProjection.gd")
@@ -68,7 +69,9 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
         vs_ai: bool = false) -> Dictionary:
     var dims: Vector2i = dimensions(state)
     var result: Dictionary = {"size":dims,"tiles":[],"units":[],"sites":[],"nodes":[],"alerts":[],"weather":Weather.from_state(state),
-        "biome":Winter.from_state(state)}
+        "biome":Winter.from_state(state),
+        # Public cosmetic identities are independent of engine side IDs.
+        "side_colors":[Identity.color_for(state,0),Identity.color_for(state,1)]}
     if dims.x <= 0 or dims.y <= 0:
         return result
     var fog: bool = ReviewVisibility.fog_active(state)
@@ -221,7 +224,7 @@ func _draw() -> void:
         var owner: int = int(site["owner"])
         var tint := Color("#D5BE79")
         if owner in [0,1]:
-            tint = VisualStyle.faction_color(owner)
+            tint = data["side_colors"][owner]
         var half: float = maxf(1.4,minf(tile.x,tile.y)*0.25)
         draw_rect(Rect2(pos-Vector2.ONE*half,Vector2.ONE*half*2.0),tint)
     for node in data["nodes"]:
@@ -229,12 +232,12 @@ func _draw() -> void:
         var owner: int = int(node["owner"])
         var tint := Color("#D8B766")
         if owner in [0,1]:
-            tint = VisualStyle.faction_color(owner)
+            tint = data["side_colors"][owner]
         draw_circle(pos,maxf(1.4,minf(tile.x,tile.y)*0.25),tint)
     for unit in data["units"]:
         var pos: Vector2 = bounds.position+(Vector2(unit["pos"])+Vector2(0.5,0.5))*tile
         var faction: int = int(unit["faction"])
-        var color: Color = VisualStyle.faction_color(faction)
+        var color: Color = data["side_colors"][faction] if faction in [0,1] else Color.WHITE
         draw_circle(pos,maxf(2.0,minf(tile.x,tile.y)*0.24),color)
     AlertPainter.draw_minimap(self,data.get("alerts",[]),bounds,dims,
         bool(board.get("battery_saver")))
