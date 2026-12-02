@@ -41,10 +41,17 @@ static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy:
         return invalid
     if camp.get("pos")!=unit.get("pos") or Domains.domain(unit)!=Domains.GROUND:
         return invalid
-    var credits: int=int(state["economy"]["credits"][side])
-    match str(camp["kind"]):
+    return quote_unit(str(camp["kind"]),unit,bool(state["economy"].get("modern",false)),int(state["economy"]["credits"][side]),policy)
+
+# Pure eligibility and pricing shared with planning. Callers of quote()
+# still must pass authoritative ownership, occupancy and state validation.
+static func quote_unit(kind:String,unit:Dictionary,modern:bool,credits:int,policy:Dictionary) -> Dictionary:
+    var invalid:Dictionary={"valid":false}
+    if not valid_policy(policy) or credits<0 or int(unit.get("hp",0))<=0 or Domains.domain(unit)!=Domains.GROUND:
+        return invalid
+    match kind:
         "suministros":
-            if not bool(state["economy"].get("modern",false)) or not unit.has("ammo") or not Logistics.valid_unit(unit):
+            if not modern or not unit.has("ammo") or not Logistics.valid_unit(unit):
                 return invalid
             var supply: Dictionary=Logistics._calculate_quote(unit,credits,"camp","",1000,1000)
             if not supply.get("valid",false):
