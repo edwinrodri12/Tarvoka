@@ -71,6 +71,31 @@ def geometry_cache(report, budgets):
     return cache
 
 
+def silhouette(samples, background, label, require_frame=True):
+    """Measure sampled foreground relative to the actual empty framebuffer."""
+    width, height = 450, 325
+    need(len(samples) == width * height, 'invalid silhouette sample dimensions')
+    corners = (samples[0], samples[width-1], samples[-width], samples[-1])
+    need(all(sum(abs(x-y) for x, y in zip(p, background)) < 13 for p in corners),
+         'background mismatch: '+label)
+    count = 0
+    left, top, right, bottom = width, height, -1, -1
+    for i, pixel in enumerate(samples):
+        if sum(abs(x-y) for x, y in zip(pixel, background)) < 13:
+            continue
+        y, x = divmod(i, width)
+        count += 1
+        left, top = min(left, x), min(top, y)
+        right, bottom = max(right, x), max(bottom, y)
+    coverage = count / len(samples)
+    if require_frame:
+        need(0.05 <= coverage <= 0.65, 'empty or oversized silhouette: '+label)
+        need(left >= 4 and top >= 4 and right < width-4 and bottom < height-4,
+             'clipped silhouette: '+label)
+    return {'foreground_samples': count, 'coverage': round(coverage, 6),
+            'bounds_sampled': [left, top, right, bottom] if count else None}
+
+
 def audit(root, revision, checkout, head, art, controls):
     root, art, controls = Path(root), Path(art), Path(controls)
     need(bool(re.fullmatch(r'\d+\.\d+', revision)), 'invalid revision')
@@ -99,6 +124,9 @@ def audit(root, revision, checkout, head, art, controls):
          'D2 and D3 visually identical')
     sunk = samples['m07_sunk.png']
     need(sum(p == sunk[0] for p in sunk) / len(sunk) >= 0.995, 'sunk viewport still contains geometry')
+    silhouettes = {name: silhouette(samples[name], sunk[0], name,
+                   require_frame=name not in {'m07_sunk.png', 'm07_damage_4.png'})
+                   for name in sorted(NAMES)}
     measured = json.loads((root/'workload.json').read_text(encoding='utf-8'))
     budgets = workload(measured, revision)
     cache = geometry_cache(measured, budgets)
@@ -106,7 +134,7 @@ def audit(root, revision, checkout, head, art, controls):
             'art_sha256': sha(art_bytes), 'controls_sha256': sha(controls_bytes),
             'workload_sha256': sha((root/'workload.json').read_bytes()), 'states': 135,
             'dimensions': [900, 650], 'stride': 2, 'sampled_pixels': len(reference),
-            'png_sha256': hashes, 'changed_pixels': comparisons, 'budgets': budgets, 'geometry_cache': cache}
+            'png_sha256': hashes, 'changed_pixels': comparisons, 'budgets': budgets, 'geometry_cache': cache, 'silhouettes': silhouettes}
 
 
 def main():
