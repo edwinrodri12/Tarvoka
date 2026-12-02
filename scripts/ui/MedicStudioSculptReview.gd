@@ -2526,11 +2526,13 @@ static func apply(model: Node3D, faction_paint: Color, hero: bool) -> bool:
     model.set_meta("tarvoka_infantry_v2_opaque",true)
     if hero and role=="infantry_medic":
         model.set_meta(MEDIC_SERVICE_STANCE_V87,true)
+        model.set_meta(MEDIC_SERVICE_ATTENTION_V88,true)
     return pose(model,"idle",0.0)
 
 const SERVICE_RIG := "V6_EquipoServicioRig"
 const SERVICE_FLAG := "tarvoka_infantry_service_pose_v6"
 const MEDIC_SERVICE_STANCE_V87 := "tarvoka_medic_service_stance_v87"
+const MEDIC_SERVICE_ATTENTION_V88 := "tarvoka_medic_service_attention_v88"
 
 # Detailed medic only: move the existing left-hand grip outward/down
 # as a continuous visual transition, keeping the rifle in that hand.
@@ -2789,6 +2791,17 @@ static func pose(model: Node3D, requested_kind: String, t: float) -> bool:
                 head.rotation_degrees.x=-3.0*pulse*float(GAIT_GAIN_V21.get(role,1.0))
             elif kind in ["work","repair"] and role in ["infantry_logistic","infantry_medic"]:
                 head.rotation_degrees.x=(8.0 if role=="infantry_medic" else 5.0)*pulse
+                # V88: only the detailed medic attends to the physical tool.
+                # The original positive pitch leaned back and looked upward.
+                # Torso, head, arms and props retain their existing pivots;
+                # the local hand/weapon IK and the planted foot solver stay intact.
+                if role=="infantry_medic" and bool(model.get_meta(MEDIC_SERVICE_ATTENTION_V88,false)):
+                    var medical_torso: Node3D=_find(model,"TorsoRig")
+                    if medical_torso==null or head.get_parent()!=medical_torso:
+                        return false
+                    medical_torso.rotation_degrees.x=-8.0*pulse
+                    head.rotation_degrees.x=-14.0*pulse
+                    head.rotation_degrees.y=-9.0*pulse
     var flash: Node3D=_find(model,"V2_DestelloDisparo3D")
     if flash!=null:
         flash.visible=kind=="attack" and phase>0.13 and phase<0.53
