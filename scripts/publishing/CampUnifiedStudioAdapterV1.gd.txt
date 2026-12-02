@@ -642,7 +642,7 @@ func _update_details() -> void:
         if detail_label!=null:
             detail_label.text="M07 · Buque de desembarco · %d mallas reales"%NavalArt.inspect_meshes(model_root)
         if status_label!=null:
-            status_label.text="Modelo nativo V1.3 · candidato visual; transporte táctico no habilitado"
+            status_label.text="Modelo nativo V1.4 · candidato visual; transporte táctico no habilitado"
         return
     if _role.begins_with("camp_") and model_root != null:
         var faction: int = int(model_root.get_meta("visual_faction", -1))
@@ -1300,7 +1300,7 @@ func _m07_create_controls() -> void:
     if role_picker==null or studio_quick_panel==null or m07_controls!=null:
         return
     _m07_index=role_picker.item_count
-    role_picker.add_item("M07 · Buque de desembarco · V1.3 EN REVISIÓN")
+    role_picker.add_item("M07 · Buque de desembarco · V1.4 EN REVISIÓN")
     role_picker.set_item_metadata(_m07_index,M07_STUDIO_ROLE)
     m07_controls=LandingControls.new()
     studio_quick_panel.add_child(m07_controls)
@@ -1361,7 +1361,7 @@ func _m07_sync() -> void:
         if studio_animation_panel!=null:
             studio_animation_panel.hide()
         if studio_overview_label!=null:
-            studio_overview_label.text="M07 · Buque de desembarco · V1.3 en revisión"
+            studio_overview_label.text="M07 · Buque de desembarco · V1.4 en revisión"
         if faction_picker!=null:
             faction_picker.hide()
         if is_instance_valid(_destroyer_water):
