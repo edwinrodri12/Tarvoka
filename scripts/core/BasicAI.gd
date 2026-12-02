@@ -235,6 +235,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         var camp_order:Dictionary=CampPlanner.step(state,knowledge,friends,enemies)
         if camp_order.get("valid",false):
             return camp_order
+        CampPlanner.hold_service_occupants(knowledge,friends,faction)
     var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
     if reinforcement.get("valid", false):
         return reinforcement
