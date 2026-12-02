@@ -382,7 +382,8 @@ func patrol_fx_intervals(faces: PackedVector3Array,y: float,z: float) -> PackedF
     for i in range(0,faces.size(),3):
         var hit: Variant=Geometry3D.segment_intersects_triangle(start,end,faces[i],faces[i+1],faces[i+2])
         if hit is Vector3:
-            hits.append((hit as Vector3).x)
+            var point: Vector3=hit
+            hits.append(point.x)
     hits.sort()
     var distinct:=PackedFloat32Array()
     for x in hits:
