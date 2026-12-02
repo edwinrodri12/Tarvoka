@@ -1009,8 +1009,10 @@ func _process(delta: float) -> void:
         _destroyer_fx_time = fposmod(_destroyer_fx_time+delta*0.65,1.0)
         NavalArt.animate_destroyer_damage(model_root,_destroyer_fx_time)
     elif _role == "patrol" and is_instance_valid(model_root):
-        _patrol_fx_time = fposmod(_patrol_fx_time+delta*0.65,1.0)
-        NavalArt.animate_patrol_damage(model_root,_patrol_fx_time)
+        var stage: int=int(model_root.get_meta("patrol_damage",0))
+        if stage in [2,3] and is_finite(delta) and delta>0.0:
+            _patrol_fx_time = fposmod(_patrol_fx_time+delta*0.65,1.0)
+            NavalArt.animate_patrol_damage(model_root,_patrol_fx_time)
 
 # M01 uses the same unit selector and native viewport, not a second scene.
 var patrol_controls: VBoxContainer
@@ -1061,7 +1063,7 @@ func _patrol_studio_create() -> void:
     var idx: int = NavalArt.ROLES.find("patrol")
     if role_picker == null or idx < 0 or idx >= role_picker.item_count:
         return
-    role_picker.set_item_text(idx,"M01 · Patrullero V1.20")
+    role_picker.set_item_text(idx,"M01 · Patrullero V1.21")
     patrol_controls = VBoxContainer.new()
     patrol_controls.name = "PatrulleroControlesNativos"
     if studio_quick_panel != null:
@@ -1159,7 +1161,7 @@ func _patrol_studio_sync() -> void:
             if studio_animation_panel != null:
                 studio_animation_panel.hide()
             if studio_overview_label != null:
-                studio_overview_label.text = "M01 · Patrullero V1.20"
+                studio_overview_label.text = "M01 · Patrullero V1.21"
             if faction_picker != null:
                 if not _destroyer_generic_faction_hidden:
                     _destroyer_generic_faction_previous = faction_picker.visible
@@ -1179,8 +1181,16 @@ func _patrol_studio_rebuild() -> void:
     # Rebuilding for a different faction or LOD must not rewind a sunk
     # model. Preserve the last applied visual phase before killing the tween.
     var sink_phase: float=0.5
-    if patrol_damage.selected==4 and is_instance_valid(model_root) and int(model_root.get_meta("patrol_damage",0))==4:
-        sink_phase=clampf(float(model_root.get_meta("patrol_sink_phase",0.5)),0.0,1.0)
+    var ambient_phase: float=0.0
+    var keep_ambient: bool=false
+    if is_instance_valid(model_root):
+        var old_stage: int=int(model_root.get_meta("patrol_damage",0))
+        if patrol_damage.selected==4 and old_stage==4:
+            sink_phase=clampf(float(model_root.get_meta("patrol_sink_phase",0.5)),0.0,1.0)
+        elif old_stage in [2,3] and patrol_damage.selected==old_stage and is_finite(_patrol_fx_time):
+            # A cosmetic faction/LOD switch is not a new damage event.
+            ambient_phase=fposmod(_patrol_fx_time,1.0)
+            keep_ambient=true
     _patrol_studio_stop()
     if is_instance_valid(model_root):
         if model_root.get_parent()!=null:
@@ -1197,6 +1207,9 @@ func _patrol_studio_rebuild() -> void:
     if patrol_damage.selected==4 and _patrol_surface_points.is_empty():
         _update_camera()
     _patrol_studio_damage(patrol_damage.selected,sink_phase)
+    if keep_ambient:
+        _patrol_fx_time=ambient_phase
+        NavalArt.animate_patrol_damage(model_root,_patrol_fx_time)
     _update_camera()
 
 func _patrol_studio_damage(stage: int, sink_phase: float = 0.5) -> void:
