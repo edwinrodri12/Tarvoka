@@ -414,7 +414,7 @@ static func pose_impact(root: Node3D, kind: String, phase: float, side: int=1) -
     var hull:=root.get_node("Buque") as Node3D
     _reset_impact(hull)
     var t: float=clampf(phase,0.0,1.0)
-    if t>=1.0:
+    if t>=1.0 or (kind=="bullet" and t>=0.35):
         return true
     var fx:=hull.get_node("Impactos") as Node3D
     fx.position=Vector3(float(side)*0.85,0.64,0.10)
