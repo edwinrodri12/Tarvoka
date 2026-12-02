@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from review_a07_evidence import LOG_MARKERS, REVISIONS, audit, frames, read_archive
+from review_a07_evidence import LOG_MARKERS, REVISIONS, audit, delta, frames, read_archive
 
 
 def make_png(size, color):
@@ -44,6 +44,13 @@ class EvidenceTests(unittest.TestCase):
 
     def test_inventory(self):
         self.assertEqual({v: len(frames(v)) for v in REVISIONS}, REVISIONS)
+
+    def test_visual_threshold_boundary(self):
+        baseline = Image.new('RGB', (8, 8), (40, 40, 40))
+        equal = Image.new('RGB', (8, 8), (52, 40, 40))
+        above = Image.new('RGB', (8, 8), (53, 40, 40))
+        self.assertEqual(delta(baseline, equal, 12)['pixels'], 0)
+        self.assertEqual(delta(baseline, above, 12)['pixels'], 64)
 
     def test_valid_archive(self):
         self.write(self.entries)
@@ -229,7 +236,7 @@ class EvidenceTests(unittest.TestCase):
     def test_v327_graded_flame_and_fracture_controls(self):
         entries = self.entries.copy()
         for i, name in enumerate(sorted(frames(27) - frames(20))):
-            entries[name] = make_png((960, 680), (255, 30 + i * 12, 200))
+            entries[name] = make_png((960, 680), (255, 30 + i * 16, 200))
         entries['fighter-render.log'] += ''.join(
             f'A07 canopy fit lod{lod} {name} max position error: 0.00005\n'
             for _ in range(8) for lod in (8, 13)
