@@ -205,7 +205,7 @@ func _run() -> void:
             must(bool(studio.call("_logistic_entry_rear")),"logistic entry selects actual rear view")
             var logistic: Dictionary=studio.call("_logistic_preview_report")
             must(logistic.get("revision","")=="V94.5" and logistic.get("pack_parts",0)==3 and logistic.get("pack_triangles",0)==240 and bool(logistic.get("native_viewport",false)) and bool(logistic.get("physical_pack",false)) and float(logistic.get("rear_alignment",0.0))>0.65,"logistic native evidence for the real fitted pack")
-            must((logistic.get("transparent_meshes",[]) as Array).is_empty(),"logistic visible model opaque")
+            must((logistic.get("transparent_meshes",[]) as Array).is_empty() and bool(logistic.get("faction_paint_valid",false)),"logistic visible model opaque with exact faction paint")
             must(studio.call("_infantry_review_edition")=="V94.5","same Studio identifies actual logistics version")
             var plate: MeshInstance3D=v2.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
             if plate!=null:

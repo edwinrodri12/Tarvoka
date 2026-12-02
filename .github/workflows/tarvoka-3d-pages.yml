@@ -3251,7 +3251,8 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/logistic-browser
           cp build/web/studio-version.json build/qa/logistic-browser/studio-version.json
-          cp tools/check_logistic_webgl.cjs build/qa/logistic-browser/
+          node --test tools/test_logistic_webgl_pixels.cjs
+          cp tools/check_logistic_webgl.cjs tools/logistic_webgl_pixels.cjs tools/test_logistic_webgl_pixels.cjs build/qa/logistic-browser/
           python3 -m http.server 8129 --directory build/web >/tmp/logistic-browser-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
@@ -3854,6 +3855,7 @@ jobs:
           LOGISTIC_EVIDENCE_DIR: /tmp/logistic-public-evidence
         run: |
           set -euo pipefail
+          node --test /tmp/logistic-tested/test_logistic_webgl_pixels.cjs
           node /tmp/logistic-tested/check_logistic_webgl.cjs
       - name: Archive actual public logistic evidence
         if: always()

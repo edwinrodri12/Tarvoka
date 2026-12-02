@@ -1007,6 +1007,9 @@ func _logistic_preview_report()->Dictionary:
         return {}
     var lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
     var fitted: bool=LogisticPackReview.logistic_pack_visible_v94(model_root)
+    var badge: MeshInstance3D=model_root.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
+    var badge_mat: StandardMaterial3D=badge.material_override as StandardMaterial3D if badge!=null else null
+    var exact_paint: bool=fitted and badge_mat!=null and badge_mat.albedo_color.is_equal_approx(P06Models.faction_paint_color(_faction))
     var count: int=0
     var triangles: int=0
     var transparent: Array[String]=[]
@@ -1045,7 +1048,7 @@ func _logistic_preview_report()->Dictionary:
         box=[low.x,low.y,high.x,high.y]
     return {"role":_role,"revision":_infantry_review_edition(),"lod":lod,"faction":_faction,
         "review_only":bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)),
-        "native_viewport":model_root.get_parent()==preview,"physical_pack":fitted,
+        "native_viewport":model_root.get_parent()==preview,"physical_pack":fitted,"faction_paint_valid":exact_paint,
         "pack_parts":count,"pack_triangles":triangles,"visible_meshes":visible,"transparent_meshes":transparent,
         "rear_alignment":rear,"pack_rect":box,"holder_normalized":holder,
         "viewport_width":preview.size.x,"viewport_height":preview.size.y}
