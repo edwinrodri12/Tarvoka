@@ -128,6 +128,46 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result['weak_visual_controls'], [name])
         self.assertEqual(result['controls'][name]['native_sampled_pixels'], 4)
 
+    def test_v324_wing_profile_controls_and_fit(self):
+        entries = self.entries.copy()
+        for i, name in enumerate(sorted(frames(24) - frames(20))):
+            entries[name] = make_png((960, 680), (255, 30 + i * 30, 200))
+        entries['fighter-render.log'] += ''.join(
+            f'A07 canopy fit lod{lod} {name} max position error: 0.00005\n'
+            for _ in range(8) for lod in (8, 13)
+            for name in ('FighterWindshield', 'FighterCanopyFairing')).encode()
+        wing_lines = ''.join(
+            f'A07 wing profile fit lod{lod} side{side} max position error: 0.00007\n'
+            for _ in range(8) for lod in (6, 8, 13) for side in (-1, 1)).encode()
+        entries['fighter-render.log'] += wing_lines
+        self.write(entries)
+        result = audit(self.archive, 24)
+        self.assertEqual(result['images'], 89)
+        self.assertEqual(len(result['controls']), 32)
+        self.assertTrue(result['native_logs_report_pass'])
+        self.assertTrue(result['image_audit_pass'])
+        self.assertEqual(result['wing_fit']['measurements'], 48)
+        good_log = entries['fighter-render.log']
+        for invalid in (wing_lines.replace(b'lod6', b'lod8'), wing_lines.replace(b'0.00007', b'0.001')):
+            entries['fighter-render.log'] = good_log[:-len(wing_lines)] + invalid
+            self.write(entries)
+            result = audit(self.archive, 24)
+            self.assertFalse(result['wing_fit']['pass'])
+            self.assertFalse(result['native_logs_report_pass'])
+        entries['fighter-render.log'] = good_log
+        name = 'a07-wing-profile-flat.png'
+        with Image.open(io.BytesIO(entries['a07-wing-profile.png'])) as base:
+            image = base.copy()
+        ImageDraw.Draw(image).rectangle((0, 0, 3, 3), fill=(255, 255, 255))
+        buf = io.BytesIO()
+        image.save(buf, format='PNG')
+        entries[name] = buf.getvalue()
+        self.write(entries)
+        result = audit(self.archive, 24)
+        self.assertFalse(result['image_audit_pass'])
+        self.assertEqual(result['weak_visual_controls'], [name])
+        self.assertEqual(result['controls'][name]['native_sampled_pixels'], 4)
+
     def test_missing_or_duplicate(self):
         for mutation in ('missing', 'duplicate'):
             with self.subTest(mutation=mutation):
