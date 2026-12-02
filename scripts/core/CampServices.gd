@@ -68,6 +68,39 @@ static func quote_unit(kind:String,unit:Dictionary,modern:bool,credits:int,polic
             return {"valid":true,"cost":int(policy["medical_cost"]),"ammo":0,"fuel":0,"hp":healed}
     return invalid
 
+# Pure sequential service forecast. It also accepts the AI's own observation:
+# the opposing treasury/hidden ownership are never read. Actual application
+# separately validates the full authoritative economy and scenario policy.
+static func plan_services(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
+    var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
+    if side not in [0,1] or not valid_policy(policy) or int(state.get("winner",-1))!=-1:
+        return result
+    if not state.get("economy") is Dictionary or not state.get("units") is Array or not state.get("camps",[]) is Array:
+        return result
+    var economy:Dictionary=state["economy"]
+    var credits:Variant=economy.get("credits",[])
+    if not credits is Array or credits.size()!=2 or not credits[side] is int:
+        return result
+    var remaining:int=int(credits[side])
+    for camp in state.get("camps",[]):
+        if not camp is Dictionary or int(camp.get("owner",-1))!=side or int(camp.get("hp",0))<=0:
+            continue
+        for unit in state["units"]:
+            if not unit is Dictionary or int(unit.get("faction",-1))!=side or unit.get("pos")!=camp.get("pos"):
+                continue
+            var service:Dictionary=quote_unit(str(camp["kind"]),unit,bool(economy.get("modern",false)),remaining,policy)
+            if not service.get("valid",false):
+                continue
+            var cost:int=int(service["cost"])
+            var uid:String=str(unit["id"])
+            remaining-=cost
+            result["cost"]+=cost
+            result["occupants"][uid]=true
+            service["kind"]=str(camp["kind"])
+            result["quotes"][uid]=service
+            break
+    return result
+
 # Exactly one service per friendly occupied camp per completed turn.
 # Apply against the evolving detached state so credits cannot be overspent.
 # No surrounding units, aircraft overhead, enemies, income or production.
