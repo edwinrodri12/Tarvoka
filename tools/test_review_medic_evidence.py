@@ -101,6 +101,144 @@ class MedicEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale receipt'):
             self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
 
+    def test_v83_v84_v85_v86_v87_require_cumulative_geometry(self):
+        def receipt_for(files, revision, field=None, count=None, target=None):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                medic = receipt['medic']
+                medic.update(revision=revision, tucked_sleeves=2, continuous_seams=2,
+                             dorsal_badge=1, pack_closure=1)
+                if revision in ('V84', 'V85', 'V86', 'V87'):
+                    medic['waist_bevel'] = 2
+                if revision in ('V85', 'V86', 'V87'):
+                    medic['strap_identifiers'] = 2
+                if revision in ('V86', 'V87'):
+                    medic['front_plates'] = 3
+                if revision == 'V87':
+                    medic['service_stance'] = True
+                    medic['service_lowered'] = False
+                if field and view == target:
+                    if count is None:
+                        medic.pop(field, None)
+                    else:
+                        medic[field] = count
+                files[name] = json.dumps(receipt)
+
+        for revision in ('V83', 'V84', 'V85', 'V86', 'V87'):
+            self.manifest['medic_preview_revision'] = revision
+            def valid(files):
+                receipt_for(files, revision)
+            pre = audit.evidence(self.make(valid), revision, SOURCE, ART)
+            post = audit.evidence(self.make(valid, public=True), revision, SOURCE, ART,
+                                  manifest=pre['manifest'])
+            self.assertEqual(pre['views'], post['views'])
+            fields = [('pack_closure', 1)]
+            if revision in ('V84', 'V85', 'V86', 'V87'):
+                fields.append(('waist_bevel', 2))
+            if revision in ('V85', 'V86', 'V87'):
+                fields.append(('strap_identifiers', 2))
+            if revision in ('V86', 'V87'):
+                fields.append(('front_plates', 3))
+                fields.extend([('dorsal_badge', 1), ('continuous_seams', 2), ('tucked_sleeves', 2)])
+            for field, expected in fields:
+                for view in audit.VIEWS:
+                    for count in (None, 0, expected+1, True, str(expected), float(expected)):
+                        with self.subTest(revision=revision, field=field, view=view, count=count), self.assertRaisesRegex(ValueError, field):
+                            audit.evidence(self.make(lambda files: receipt_for(files, revision, field, count, view)), revision, SOURCE, ART)
+
+            if revision == 'V87':
+                for field, values in (('service_stance', (None, False, 1, 0, 'true')),
+                                      ('service_lowered', (None, True, 0, 1, 'false'))):
+                    for view in audit.VIEWS:
+                        for value in values:
+                            with self.subTest(field=field, view=view, value=value), self.assertRaisesRegex(ValueError, field):
+                                audit.evidence(self.make(lambda files: receipt_for(files, revision, field, value, view)), revision, SOURCE, ART)
+
+    def test_v82_requires_one_dorsal_badge(self):
+        self.manifest['medic_preview_revision'] = 'V82'
+        def v82(files, count=1, target=None):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V82'
+                receipt['medic']['tucked_sleeves'] = 2
+                receipt['medic']['continuous_seams'] = 2
+                if target is None or view != target:
+                    receipt['medic']['dorsal_badge'] = 1
+                elif count is not None:
+                    receipt['medic']['dorsal_badge'] = count
+                files[name] = json.dumps(receipt)
+        pre = audit.evidence(self.make(v82), 'V82', SOURCE, ART)
+        self.assertEqual(pre['manifest']['medic_preview_revision'], 'V82')
+        post = audit.evidence(self.make(v82, public=True), 'V82', SOURCE, ART, manifest=pre['manifest'])
+        self.assertEqual(pre['views'], post['views'])
+        for view in audit.VIEWS:
+            for count in (None, 0, 2, True, '1', 1.0):
+                with self.subTest(view=view, count=count), self.assertRaisesRegex(ValueError, 'dorsal_badge'):
+                    audit.evidence(self.make(lambda files: v82(files, count, view)), 'V82', SOURCE, ART)
+
+    def test_v81_requires_two_continuous_seams(self):
+        self.manifest['medic_preview_revision'] = 'V81'
+        def v81(files, count=2, target=None):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V81'
+                receipt['medic']['tucked_sleeves'] = 2
+                if target is None or view != target:
+                    receipt['medic']['continuous_seams'] = 2
+                elif count is not None:
+                    receipt['medic']['continuous_seams'] = count
+                files[name] = json.dumps(receipt)
+        pre = audit.evidence(self.make(v81), 'V81', SOURCE, ART)
+        self.assertEqual(pre['manifest']['medic_preview_revision'], 'V81')
+        post = audit.evidence(self.make(v81, public=True), 'V81', SOURCE, ART, manifest=pre['manifest'])
+        self.assertEqual(pre['views'], post['views'])
+        for view in audit.VIEWS:
+            for count in (None, 0, 1, 3, True, '2', 2.0):
+                with self.subTest(view=view, count=count), self.assertRaisesRegex(ValueError, 'continuous_seams'):
+                    audit.evidence(self.make(lambda files: v81(files, count, view)), 'V81', SOURCE, ART)
+
+    def test_v80_requires_two_tucked_sleeves(self):
+        self.manifest['medic_preview_revision'] = 'V80'
+        def v80(files, count=2):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V80'
+                if count is not None:
+                    receipt['medic']['tucked_sleeves'] = count
+                files[name] = json.dumps(receipt)
+        self.assertEqual(audit.evidence(self.make(v80), 'V80', SOURCE, ART)['manifest']['medic_preview_revision'], 'V80')
+        for count in (None, 1, 4, True, '2'):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'tucked_sleeves'):
+                audit.evidence(self.make(lambda files: v80(files, count)), 'V80', SOURCE, ART)
+
+    def test_v79_requires_sleeve_clearance(self):
+        self.manifest['medic_preview_revision'] = 'V79'
+        def v79(files):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V79'
+                files[name] = json.dumps(receipt)
+        p = self.make(v79)
+        self.assertEqual(audit.evidence(p, 'V79', SOURCE, ART)['manifest']['medic_preview_revision'], 'V79')
+        def wrong(files):
+            v79(files)
+            self.change(files, 'sleeve_clearance', 3, 'medic')
+        with self.assertRaisesRegex(ValueError, 'sleeve_clearance'):
+            audit.evidence(self.make(wrong), 'V79', SOURCE, ART)
+        def missing(files):
+            v79(files)
+            name = 'medic-desktop.json'
+            receipt = json.loads(files[name])
+            receipt['medic'].pop('sleeve_clearance')
+            files[name] = json.dumps(receipt)
+        with self.assertRaisesRegex(ValueError, 'sleeve_clearance'):
+            audit.evidence(self.make(missing), 'V79', SOURCE, ART)
+
     def test_wrong_rim(self):
         with self.assertRaisesRegex(ValueError, 'shoulder_rims'):
             self.check(self.make(lambda f: self.change(f, 'shoulder_rims', 3, 'medic')))

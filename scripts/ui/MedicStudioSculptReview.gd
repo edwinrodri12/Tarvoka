@@ -798,6 +798,7 @@ static func _refine_medic_legs_v73(model: Node3D,hero: bool)->bool:
 
 const ANATOMY_V27 := "tarvoka_infantry_anatomical_contours_v27"
 const ANATOMY_COUNT_V27 := "tarvoka_infantry_anatomical_count_v27"
+const MEDIC_SLEEVES_V80 := "tarvoka_medic_tucked_sleeves_v80"
 const HELMET_V28 := "tarvoka_infantry_helmet_profile_v28"
 # Upper arm, forearm, thigh and calf: independent interior shape weights.
 # The cap rings and all original joint positions are unchanged. Values
@@ -858,6 +859,7 @@ static func _refine_limbs_v27(model: Node3D,hero: bool)->bool:
     }
     var prefix_names: Array[String]=["V2_MangaCerrada","V2_AntebrazoCerrado","V2_MusloTaper","V2_PantorrillaTaper"]
     var count: int=0
+    var tucked: int=0
     for side in [-1,1]:
         for i in range(prefix_names.size()):
             var prefix: String=prefix_names[i]
@@ -867,11 +869,30 @@ static func _refine_limbs_v27(model: Node3D,hero: bool)->bool:
             var before: AABB=part.mesh.get_aabb()
             var profile: Array[Vector3]=[]
             profile.assign(profiles[prefix])
-            part.mesh=_limb_mesh_v27(profile,offsets[prefix],gain[i])
+            var contour_offsets: PackedFloat32Array=offsets[prefix]
+            if role=="infantry_medic" and prefix=="V2_MangaCerrada":
+                # V80 only tucks the three proximal cloth rings beneath the
+                # actual V72 shoulder, whose center is 0.04 forward of the
+                # sleeve. Preserve the five distal rings, endpoints, pivots,
+                # badge seat and the original 320-triangle topology.
+                contour_offsets=contour_offsets.duplicate()
+                for row in range(5,8):
+                    var ring: Vector3=profile[row]
+                    var taper: float=[0.97,0.94,0.90][row-5]
+                    var tuck: float=[0.018,0.026,0.028][row-5]
+                    profile[row]=Vector3(ring.x*taper,ring.y,ring.z*taper)
+                    contour_offsets[row]-=tuck
+                part.set_meta("tarvoka_v80_tucked_sleeve",true)
+                tucked+=1
+            part.mesh=_limb_mesh_v27(profile,contour_offsets,gain[i])
             part.set_meta("tarvoka_v27_original_bounds",before)
             count+=1
     model.set_meta(ANATOMY_V27,role)
     model.set_meta(ANATOMY_COUNT_V27,count)
+    if role=="infantry_medic":
+        if tucked!=2:
+            return false
+        model.set_meta(MEDIC_SLEEVES_V80,tucked)
     return true
 
 # Preserve every front vertex of the approved helmet, including its
@@ -2503,10 +2524,28 @@ static func apply(model: Node3D, faction_paint: Color, hero: bool) -> bool:
     model.set_meta(FLAG,true)
     model.set_meta("tarvoka_infantry_v2_hero",hero)
     model.set_meta("tarvoka_infantry_v2_opaque",true)
+    if hero and role=="infantry_medic":
+        model.set_meta(MEDIC_SERVICE_STANCE_V87,true)
     return pose(model,"idle",0.0)
 
 const SERVICE_RIG := "V6_EquipoServicioRig"
 const SERVICE_FLAG := "tarvoka_infantry_service_pose_v6"
+const MEDIC_SERVICE_STANCE_V87 := "tarvoka_medic_service_stance_v87"
+
+# Detailed medic only: move the existing left-hand grip outward/down
+# as a continuous visual transition, keeping the rifle in that hand.
+# The right hand still uses the original service handle; the existing
+# two-link solve follows both real props. Ordinary poses and LOD8 stay
+# unchanged. Pose() resets the weapon before every sample.
+static func _lower_medic_service_weapon_v87(model: Node3D,gun: Node3D,t: float)->void:
+    if not bool(model.get_meta(MEDIC_SERVICE_STANCE_V87,false)):
+        return
+    var blend: float=smoothstep(0.04,0.26,t)*(1.0-smoothstep(0.74,0.96,t))
+    var grip: Vector3=family_grip_point(-1)
+    var original_contact: Vector3=gun.transform*grip
+    var contact: Vector3=original_contact.lerp(Vector3(-0.76,-0.38,-0.43),blend)
+    gun.rotation_degrees=Vector3(-6.0,96.0,-40.0*blend)
+    gun.position=contact-gun.basis*grip
 
 # The service prop lives beside ArmamentoRig under TorsoRig. Transfer
 # the original right palm and fingers between these two real rigs.
@@ -2522,6 +2561,8 @@ static func _service_pose(model: Node3D, kind: String, t: float) -> bool:
     var holder: Node3D=service if active else gun
     var contact: Vector3=Vector3(0.0,-0.065,0.018) if active else family_grip_point(1)
     service.visible=active
+    if active:
+        _lower_medic_service_weapon_v87(model,gun,t)
     service.position=Vector3(0.25,-0.27-0.085*sin(t*PI),-0.54)
     service.rotation_degrees=Vector3(-20.0+12.0*sin(t*TAU),0,-10)
     if palm.get_parent()!=holder:
