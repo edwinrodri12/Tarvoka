@@ -59,7 +59,10 @@ func mesh_value(mesh: Mesh)->Variant:
     if not cache.has(key):
         var result: Array=[mesh.get_class(),mesh.get_aabb()]
         for surface in range(mesh.get_surface_count()):
-            result.append([mesh.surface_get_primitive_type(surface),digest(mesh.surface_get_arrays(surface)),material_value(mesh.surface_get_material(surface))])
+            var primitive: int=Mesh.PRIMITIVE_TRIANGLES
+            if mesh is ArrayMesh:
+                primitive=(mesh as ArrayMesh).surface_get_primitive_type(surface)
+            result.append([primitive,digest(mesh.surface_get_arrays(surface)),material_value(mesh.surface_get_material(surface))])
         cache[key]=digest(result)
     return cache[key]
 
@@ -161,11 +164,17 @@ func _run()->void:
                 for sample in [["idle",0.0],["move",0.25],["run",0.5],["aim",0.5],["attack",0.35],["work",0.5]]:
                     var action: String=sample[0]
                     var phase: float=sample[1]
-                    if not pose_pair(a,role,action,phase,true) or not pose_pair(b,role,action,phase,false):
-                        push_error("ISOLATION POSE FAILED "+identity+" "+action)
+                    # Legacy roles do not advertise run. Compare the actual
+                    # rejection in both layers, including the resulting state;
+                    # do not mislabel an unchanged unsupported action as failure.
+                    var accepted: bool=action!="run" or a.has_meta("tarvoka_infantry_motion_uniform_v12")
+                    var old_ok: bool=pose_pair(a,role,action,phase,true)
+                    var new_ok: bool=pose_pair(b,role,action,phase,false)
+                    if old_ok!=accepted or new_ok!=accepted:
+                        push_error("ISOLATION POSE CONTRACT FAILED "+identity+" "+action+" "+str([accepted,old_ok,new_ok]))
                         failures+=1
                         continue
-                    compare(a,b,identity,action)
+                    compare(a,b,identity,action if accepted else action+":expected-rejection")
                     comparisons+=1
                 for damage in [3,4,0]:
                     if not Family.set_damage(a,damage) or not Family.set_damage(b,damage) or not pose_pair(a,role,"idle",0.4,true) or not pose_pair(b,role,"idle",0.4,false):
