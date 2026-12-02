@@ -814,6 +814,7 @@ func _run() -> void:
     check(DirAccess.make_dir_recursive_absolute(output)==OK,"Output")
     var view := SubViewport.new()
     view.size = Vector2i(900,650)
+    view.transparent_bg = false # Opaque composited framebuffer for smoke proof.
     view.own_world_3d = true
     view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     root.add_child(view)
@@ -1148,6 +1149,25 @@ func _run() -> void:
                     if full.length()>0.08 and blended.length()>0.02 and blended.length()<full.length()*0.85 and blended.dot(full)>0.0:
                         partial+=1
         check(partial>30,"Actual GPU smoke blends background instead of opaque silhouette")
+        # Archive the exact comparison buffers separately. The existing 56
+        # historical screenshots and their manifest stay byte-for-byte schema compatible.
+        var smoke_dir: String=ProjectSettings.globalize_path("res://build/qa/patrol-smoke-proof")
+        check(DirAccess.make_dir_recursive_absolute(smoke_dir)==OK,"Smoke proof output")
+        var smoke_frames: Dictionary={"phase0.png":with_smoke,"phase025.png":animated_smoke,"hidden.png":without_smoke,"opaque.png":opaque_smoke}
+        var smoke_hashes: Dictionary={}
+        for filename in smoke_frames:
+            var image: Image=smoke_frames[filename] as Image
+            if image==null or image.is_empty():
+                check(false,"Missing smoke proof frame "+str(filename))
+                continue
+            var full_path: String=smoke_dir+"/"+str(filename)
+            check(image.save_png(full_path)==OK,"Save smoke proof "+str(filename))
+            smoke_hashes[filename]=FileAccess.get_sha256(full_path)
+        var smoke_report: FileAccess=FileAccess.open(smoke_dir+"/smoke-proof.json",FileAccess.WRITE)
+        check(smoke_report!=null,"Smoke proof report")
+        if smoke_report!=null:
+            smoke_report.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("M01_SMOKE_SOURCE"),"revision":str(model.get_meta("patrol_art_revision","")),"size":[900,650],"stride":3,"hashes":smoke_hashes,"counts":{"animated":clock_pixels,"affected":affected,"partial":partial}}))
+            smoke_report.close()
         Art.set_patrol_damage(model,0)
         Art.set_patrol_damage(hardware_tactical,0)
         hardware_tactical.queue_free()

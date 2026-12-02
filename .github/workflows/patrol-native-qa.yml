@@ -46,6 +46,7 @@ jobs:
       - name: Check 27 variants and render 56 native images
         run: |
           set -euo pipefail
+          export M01_SMOKE_SOURCE="$(git rev-parse HEAD)"
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_patrol_v1.gd 2>&1 | tee /tmp/patrol.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/patrol.log; then exit 1; fi
           grep -F 'PASS M01 PATROL V1.21: 27 variants, 56 PNGs' /tmp/patrol.log
@@ -87,6 +88,17 @@ jobs:
               assert (x['allocated_meshes'],x['visible_meshes'],x['visible_triangles']) == (alloc,visible[stage],tris[stage]), x
           print('PASS M01 EVIDENCE: 56 PNG hashes and 135 states match V1.21 candidate budget')
           PY
+          python3 - <<'PY'
+          import os,sys,zipfile,json
+          from pathlib import Path
+          sys.path.insert(0,'tools')
+          from review_m01_evidence import smoke_proof
+          root=Path('build/qa/patrol-smoke-proof')
+          with zipfile.ZipFile('/tmp/m01-smoke-proof.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for p in root.iterdir():
+                  if p.is_file(): z.write(p,p.name)
+          print('PASS M01 SMOKE PROOF',json.dumps(smoke_proof('/tmp/m01-smoke-proof.zip','1.21',expected_source=os.environ['M01_SMOKE_SOURCE']),sort_keys=True))
+          PY
       - name: Check live confirmed M01 orders
         if: ${{ !cancelled() && steps.import_project.outcome == 'success' }}
         run: |
@@ -127,3 +139,10 @@ jobs:
             build/qa/patrol-v1/workload.json
             build/qa/patrol-v1/workload_lod6.json
             build/qa/patrol-v1/evidence.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m01-v121-smoke-proof
+          path: build/qa/patrol-smoke-proof/
+          if-no-files-found: warn
+          retention-days: 14
