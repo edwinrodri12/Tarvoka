@@ -1,0 +1,67 @@
+name: TARVOKA medic same-process isolation
+on:
+  pull_request:
+    paths:
+      - 'tools/medic_native_isolation.gd.txt'
+      - '.github/workflows/medic-native-isolation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  same-process:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Prepare exact V90 baseline and candidate layers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, subprocess
+          baseline = 'af180ad6195cab2df77fb4fc3bf65cc5666d7549'
+          def read(name):
+              return subprocess.check_output(['git','show',f'{baseline}:scripts/ui/{name}'])
+          def once(data, before, after):
+              assert data.count(before) == 1
+              return data.replace(before, after)
+          path = pathlib.Path('scripts/ui')
+          finish = once(read('InfantrySculptFinishV2.gd'),b'class_name TarvokaInfantrySculptFinishV2',b'class_name TarvokaMedicIsolationBaselineFinish')
+          kit = once(read('InfantryVariantsV4.gd'),b'class_name TarvokaInfantryVariantsV4',b'class_name TarvokaMedicIsolationBaselineKit')
+          kit = once(kit,b'preload("res://scripts/ui/InfantrySculptFinishV2.gd")',b'preload("res://scripts/ui/MedicIsolationBaselineFinish.gd")')
+          (path/'MedicIsolationBaselineFinish.gd').write_bytes(finish)
+          (path/'MedicIsolationBaselineKit.gd').write_bytes(kit)
+          PY
+          cp tools/medic_native_isolation.gd.txt tests/test_medic_native_isolation.gd
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/medic-published-adapter.gd
+          fi
+      - name: Install Godot 4.3 and software GL
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import and compare real mesh/material/pose state
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/medic-isolation
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/medic-isolation/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/medic-isolation/import.log; then exit 1; fi
+          timeout --signal=TERM --kill-after=5s 600s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_medic_native_isolation.gd 2>&1 | tee build/qa/medic-isolation/comparison.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/medic-isolation/comparison.log; then exit 1; fi
+          grep -Fq 'PASS MEDIC ISOLATION: 152 configurations, 1520 exact same-process comparisons' build/qa/medic-isolation/comparison.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-medic-same-process-isolation
+          path: build/qa/medic-isolation/
+          if-no-files-found: warn
+          retention-days: 14

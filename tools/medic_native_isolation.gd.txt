@@ -1,0 +1,194 @@
+extends SceneTree
+
+# Same-process comparison of the affected sculpt/kit layer, not a
+# screenshot tolerance. Snapshots are exact except class/preload names.
+const Family=preload("res://scripts/ui/InfantryFamilyV1.gd")
+const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const OldFinish=preload("res://scripts/ui/MedicIsolationBaselineFinish.gd")
+const OldKit=preload("res://scripts/ui/MedicIsolationBaselineKit.gd")
+const NewFinish=preload("res://scripts/ui/InfantrySculptFinishV2.gd")
+const NewKit=preload("res://scripts/ui/InfantryVariantsV4.gd")
+const ROLES=["line","scout","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando"]
+const MATERIAL_FIELDS=["albedo_color","transparency","cull_mode","shading_mode","metallic","metallic_specular","roughness",
+    "emission_enabled","emission","emission_energy_multiplier","clearcoat_enabled","clearcoat","clearcoat_roughness",
+    "normal_enabled","normal_scale","texture_filter","uv1_scale","uv1_offset","uv1_triplanar","uv1_world_triplanar"]
+const TEXTURE_FIELDS=["albedo_texture","normal_texture","metallic_texture","roughness_texture","emission_texture","clearcoat_texture"]
+var failures: int=0
+var cache: Dictionary={}
+
+func digest(value: Variant)->String:
+    var h:=HashingContext.new()
+    h.start(HashingContext.HASH_SHA256)
+    h.update(var_to_bytes(value))
+    return h.finish().hex_encode()
+
+func texture_value(tex: Texture2D)->Variant:
+    if tex==null:
+        return null
+    var key: int=tex.get_instance_id()
+    if not cache.has(key):
+        var image: Image=tex.get_image()
+        if image==null or image.is_empty():
+            push_error("Isolation could not read real texture bytes")
+            failures+=1
+            return "unreadable"
+        cache[key]=[image.get_width(),image.get_height(),image.get_format(),image.has_mipmaps(),digest(image.get_data())]
+    return cache[key]
+
+func material_value(material: Material)->Variant:
+    if material==null:
+        return null
+    if not material is StandardMaterial3D:
+        push_error("Unexpected material in isolation: "+material.get_class())
+        failures+=1
+        return material.get_class()
+    var key: int=material.get_instance_id()
+    if not cache.has(key):
+        var result: Array=[]
+        for field in MATERIAL_FIELDS:
+            result.append(material.get(field))
+        for field in TEXTURE_FIELDS:
+            result.append(texture_value(material.get(field) as Texture2D))
+        cache[key]=digest(result)
+    return cache[key]
+
+func mesh_value(mesh: Mesh)->Variant:
+    if mesh==null:
+        return null
+    var key: int=mesh.get_instance_id()
+    if not cache.has(key):
+        var result: Array=[mesh.get_class(),mesh.get_aabb()]
+        for surface in range(mesh.get_surface_count()):
+            result.append([mesh.surface_get_primitive_type(surface),digest(mesh.surface_get_arrays(surface)),material_value(mesh.surface_get_material(surface))])
+        cache[key]=digest(result)
+    return cache[key]
+
+func node_values(node: Node,root_node: Node,rows: Dictionary)->void:
+    var key: String=str(root_node.get_path_to(node))
+    var row: Array=[node.get_class()]
+    if node is Node3D:
+        var spatial: Node3D=node as Node3D
+        row.append_array([spatial.transform,spatial.visible])
+    if node is MeshInstance3D:
+        var part: MeshInstance3D=node as MeshInstance3D
+        row.append(mesh_value(part.mesh))
+        if part.mesh!=null:
+            for surface in range(part.mesh.get_surface_count()):
+                row.append(material_value(part.get_active_material(surface)))
+        if part.has_meta("tarvoka_infantry_v7_stage_materials"):
+            var stages: Array=part.get_meta("tarvoka_infantry_v7_stage_materials")
+            for stage in stages:
+                row.append(material_value(stage as Material))
+    elif node is MultiMeshInstance3D:
+        var batch: MultiMeshInstance3D=node as MultiMeshInstance3D
+        if batch.multimesh!=null:
+            var mm: MultiMesh=batch.multimesh
+            row.append_array([mesh_value(mm.mesh),mm.instance_count,mm.visible_instance_count,mm.transform_format,mm.use_colors,mm.use_custom_data,digest(mm.buffer),material_value(batch.material_override)])
+    rows[key]=digest(row)
+    for child in node.get_children():
+        node_values(child,root_node,rows)
+
+func fingerprint(model: Node3D)->Dictionary:
+    # Cache lives only within this physical sample; transforms/material
+    # state may change between poses. Never hash engine instance IDs.
+    cache.clear()
+    var rows: Dictionary={}
+    node_values(model,model,rows)
+    return rows
+
+func compare(a: Node3D,b: Node3D,identity: String,pose_name: String)->bool:
+    var old: Dictionary=fingerprint(a)
+    var new: Dictionary=fingerprint(b)
+    if old==new:
+        return true
+    var changed: Array[String]=[]
+    for key in old:
+        if not new.has(key) or old[key]!=new[key]:
+            changed.append(str(key))
+    for key in new:
+        if not old.has(key):
+            changed.append("added:"+str(key))
+    push_error("ISOLATION MISMATCH "+identity+" "+pose_name+" "+str(changed.slice(0,20)))
+    failures+=1
+    return false
+
+func build_pair(role: String,faction: int,hero: bool,old: bool)->Node3D:
+    var model:=Node3D.new()
+    model.name="Isolation_"+role
+    root.add_child(model,true)
+    var paint: Color=Models.faction_paint_color(faction)
+    var ok: bool=Family.build(model,role,paint,hero)
+    if ok:
+        ok=OldFinish.apply(model,paint,hero) if old else NewFinish.apply(model,paint,hero)
+    if ok and NewKit.supports(role):
+        ok=OldKit.apply(model,role,paint,hero) if old else NewKit.apply(model,role,paint,hero)
+    if not ok:
+        model.free()
+        return null
+    return model
+
+func pose_pair(model: Node3D,role: String,kind: String,t: float,old: bool)->bool:
+    var base_kind: String="move" if kind=="run" and model.has_meta("tarvoka_infantry_motion_uniform_v12") else kind
+    if not Family.pose(model,base_kind,t):
+        return false
+    return OldFinish.pose(model,kind,t) if old else NewFinish.pose(model,kind,t)
+
+func _initialize()->void:
+    call_deferred("_run")
+
+func _run()->void:
+    var configurations: int=0
+    var comparisons: int=0
+    for role in ROLES:
+        for faction in range(8):
+            for hero in [false,true]:
+                if role=="infantry_medic" and hero:
+                    continue
+                var identity: String="%s:%d:%d"%[role,faction,13 if hero else 8]
+                var a: Node3D=build_pair(role,faction,hero,true)
+                var b: Node3D=build_pair(role,faction,hero,false)
+                if a==null or b==null:
+                    push_error("ISOLATION BUILD FAILED "+identity)
+                    failures+=1
+                    if a!=null:
+                        a.free()
+                    if b!=null:
+                        b.free()
+                    continue
+                configurations+=1
+                compare(a,b,identity,"build")
+                comparisons+=1
+                for sample in [["idle",0.0],["move",0.25],["run",0.5],["aim",0.5],["attack",0.35],["work",0.5]]:
+                    var action: String=sample[0]
+                    var phase: float=sample[1]
+                    if not pose_pair(a,role,action,phase,true) or not pose_pair(b,role,action,phase,false):
+                        push_error("ISOLATION POSE FAILED "+identity+" "+action)
+                        failures+=1
+                        continue
+                    compare(a,b,identity,action)
+                    comparisons+=1
+                for damage in [3,4,0]:
+                    if not Family.set_damage(a,damage) or not Family.set_damage(b,damage) or not pose_pair(a,role,"idle",0.4,true) or not pose_pair(b,role,"idle",0.4,false):
+                        push_error("ISOLATION DAMAGE FAILED "+identity)
+                        failures+=1
+                        continue
+                    compare(a,b,identity,"damage"+str(damage))
+                    comparisons+=1
+                # Negative control demonstrates actual geometry/transform
+                # corruption cannot pass a matching-resource-count test.
+                if role=="line" and faction==0 and hero:
+                    var head: Node3D=b.find_child("CabezaRig",true,false) as Node3D
+                    var before: Dictionary=fingerprint(b)
+                    head.position.x+=0.01
+                    if before==fingerprint(b):
+                        push_error("ISOLATION NEGATIVE CONTROL FAILED")
+                        failures+=1
+                    head.position.x-=0.01
+                a.free()
+                b.free()
+    if failures>0 or configurations!=152 or comparisons!=1520:
+        push_error("FAIL MEDIC ISOLATION: %d configurations, %d comparisons, %d failures"%[configurations,comparisons,failures])
+        quit(1)
+    else:
+        print("PASS MEDIC ISOLATION: 152 configurations, 1520 exact same-process comparisons; sculpt/kit layer only")
+        quit(0)
