@@ -649,6 +649,8 @@ func check_logistic_canteens_v95(model: Node3D,role: String,faction: int,hero: b
         if part==null or module==null or part.mesh==null or module.mesh==null:
             continue
         check(part.visible and part.get_parent()==module.get_parent() and part.mesh is ArrayMesh and closed_solid(part.mesh),"V95 sealed bottle on existing torso rig")
+        if not part.mesh is ArrayMesh:
+            continue
         var raw: PackedVector3Array=logistic_raw_vertices_v94(part.mesh)
         check(raw.size()==1728 and int(part.get_meta("tarvoka_v95_legacy_triangles",0))==144,"V95 exact 576 triangles replacing 144")
         var bounds: AABB=part.mesh.get_aabb()
@@ -679,7 +681,64 @@ func check_logistic_canteens_v95(model: Node3D,role: String,faction: int,hero: b
         if side==1 and faction==0:
             var detached: Transform3D=relative
             detached.origin.y-=0.10
-            check(not Specialist._canteen_mount_v95(module,detached,part.mesh),"V95 detached canteen cannot pass support test")
+            check(not Specialist._canteen_mount_v95(module,detached,part.mesh as ArrayMesh),"V95 detached canteen cannot pass support test")
+
+# V95 movement checks use the real posed transforms in the viewport.
+# For the closed upper thigh, independently test the front/rear interval
+# at each unique canteen vertex. This is sampled penetration QA, not a
+# full swept-volume collision solver.
+func canteen_thigh_clear_v95(part: MeshInstance3D,thigh: MeshInstance3D)->bool:
+    var bounds: AABB=thigh.mesh.get_aabb()
+    var relative: Transform3D=thigh.global_transform.affine_inverse()*part.global_transform
+    if not bounds.intersects(relative*part.mesh.get_aabb()):
+        return true
+    var raw: PackedVector3Array=logistic_raw_vertices_v94(thigh.mesh)
+    var reversed:=PackedVector3Array()
+    for point in raw:
+        reversed.append(Vector3(point.x,point.y,-point.z))
+    var tested: Dictionary={}
+    for vertex in logistic_raw_vertices_v94(part.mesh):
+        if tested.has(vertex):
+            continue
+        tested[vertex]=true
+        var p: Vector3=relative*vertex
+        if not bounds.has_point(p):
+            continue
+        var front: float=-logistic_shell_z_v94(reversed,p.x,p.y)
+        var back: float=logistic_shell_z_v94(raw,p.x,p.y)
+        if is_finite(front) and is_finite(back) and p.z>front+0.001 and p.z<back-0.001:
+            print("V95 sampled thigh penetration %s/%s %s"%[part.name,thigh.name,p])
+            return false
+    return true
+
+func check_logistic_canteen_motion_v95(model: Node3D)->void:
+    var bottles: Array[MeshInstance3D]=[]
+    var thighs: Array[MeshInstance3D]=[]
+    var anchors: Array[Transform3D]=[]
+    for side in [-1,1]:
+        var part: MeshInstance3D=model.find_child("V4_CantimploraSuministro_%d"%side,true,false) as MeshInstance3D
+        var thigh: MeshInstance3D=model.find_child("V2_MusloTaper_%d"%side,true,false) as MeshInstance3D
+        if part==null or thigh==null or not part.mesh is ArrayMesh or not thigh.mesh is ArrayMesh:
+            check(false,"V95 posed physical meshes are required")
+            return
+        bottles.append(part)
+        thighs.append(thigh)
+        anchors.append(part.transform)
+    var palette: Array=bottles[0].get_meta(Finish.STAGE_MATS,[])
+    check(palette.size()==5,"V95 five reversible damage materials")
+    if palette.size()!=5:
+        return
+    for action in ["idle","move","run","work","aim","attack","hit_bullet"]:
+        for phase in [0.0,0.25,0.5,0.75,1.0]:
+            check(Models.pose_model("infantry_logistic",model,action,phase),"V95 real motion "+action)
+            for i in range(bottles.size()):
+                check(bottles[i].transform.is_equal_approx(anchors[i]) and canteen_thigh_clear_v95(bottles[i],thighs[i]),"V95 bottle stays anchored without sampled thigh penetration "+action+" "+str(phase))
+    for stage in range(1,5):
+        check(Infantry.set_damage(model,stage) and Models.pose_model("infantry_logistic",model,"move",0.25),"V95 persistent damage stage "+str(stage))
+        for i in range(bottles.size()):
+            check(bottles[i].material_override==palette[stage] and bottles[i].transform.is_equal_approx(anchors[i]),"V95 exact staged canteen material and anchor")
+    Models.restore_model_pose("infantry_logistic",model)
+    check(Infantry.damage_stage(model)==0 and bottles[0].material_override==palette[0] and bottles[1].material_override==palette[0],"V95 clean restoration")
 
 func _run() -> void:
     check_v19_surfaces()
@@ -2827,6 +2886,8 @@ func _run() -> void:
             # and rear, plus 7 extra faction profiles of G01.
             if faction==0 or (role=="line" and faction>0):
                 view.add_child(hero)
+                if role=="infantry_logistic" and faction==0:
+                    check_logistic_canteen_motion_v95(hero)
                 hero.rotation_degrees.y=180
                 await save_frame(view,"v2_%s_f%d_front"%[role,faction])
                 if faction==0:
@@ -2928,12 +2989,12 @@ func _run() -> void:
                                 var v95_right: Node3D=hero.find_child("V4_CantimploraSuministro_1",true,false) as Node3D
                                 check(v95_left!=null and v95_right!=null,"V95 real canteen macro targets")
                                 if v95_left!=null and v95_right!=null:
-                                    var center: Vector3=(v95_left.global_position+v95_right.global_position)*0.5
+                                    var v95_center: Vector3=(v95_left.global_position+v95_right.global_position)*0.5
                                     camera.size=0.76
-                                    for side in [-1,0,1]:
-                                        camera.position=center+hero.global_transform.basis*Vector3(float(side)*1.2,-0.05,2.4)
-                                        camera.look_at(center,Vector3.UP)
-                                        await save_frame(view,"v95_logistic_canteens_%d"%side)
+                                    for v95_side in [-1,0,1]:
+                                        camera.position=v95_center+hero.global_transform.basis*Vector3(float(v95_side)*1.2,-0.05,2.4)
+                                        camera.look_at(v95_center,Vector3.UP)
+                                        await save_frame(view,"v95_logistic_canteens_%d"%v95_side)
                             camera.transform=v94_camera
                             camera.size=v94_size
                             hero.rotation_degrees=v94_rotation

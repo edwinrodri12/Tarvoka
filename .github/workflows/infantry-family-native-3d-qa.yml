@@ -224,15 +224,12 @@ jobs:
           python3 -m venv /tmp/v95-audit-venv
           /tmp/v95-audit-venv/bin/python -m pip install --disable-pip-version-check --no-input Pillow==12.3.0
           /tmp/v95-audit-venv/bin/python -m unittest discover -s tools -p test_review_logistic_native_evidence.py
-          sha=3ce9c0c06c903c00e19b11e46bf574e30077f37b
-          api=https://api.github.com/repos/edwinrodri12/Tarvoka/actions
-          curl --fail --location --retry 3 --max-time 90 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/runs?head_sha=$sha&status=success&per_page=100" -o /tmp/v95-baseline-runs.json
-          run="$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); s=sys.argv[2]; print(next((str(r["id"]) for r in a["workflow_runs"] if r["head_sha"]==s and r["name"]=="TARVOKA Infantry V1 Native 3D QA" and r["conclusion"]=="success"),""))' /tmp/v95-baseline-runs.json "$sha")"
-          test -n "$run" || { echo 'No successful exact V94.5 native baseline; do not certify V95'; exit 1; }
-          curl --fail --location --retry 3 --max-time 90 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/runs/$run/artifacts?per_page=100" -o /tmp/v95-baseline-artifacts.json
-          read -r artifact expected < <(python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); items=[x for x in a["artifacts"] if x["name"]=="tarvoka-infantry-v1-godot-native-review" and not x["expired"] and (x.get("digest") or "").startswith("sha256:")]; assert len(items)==1,"missing unique valid V94.5 baseline"; print(items[0]["id"],items[0]["digest"][7:])' /tmp/v95-baseline-artifacts.json)
-          curl --fail --location --retry 3 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/artifacts/$artifact/zip" -o /tmp/logistic-v94-reference.zip
-          printf '%s  %s\n' "$expected" /tmp/logistic-v94-reference.zip | sha256sum --check --strict
+          # Exact successful native run 46951572253 (commit 3ce9c0c).
+          curl --fail --location --retry 3 --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            'https://api.github.com/repos/edwinrodri12/Tarvoka/actions/artifacts/15645686389/zip' \
+            -o /tmp/logistic-v94-reference.zip
+          printf '%s  %s\n' '17d44f37cda063938d7301066c3bc89f13d718b77ca6f09184faeb1de88fc2d2' /tmp/logistic-v94-reference.zip | sha256sum --check --strict
           (cd build/qa && python3 -m zipfile -c /tmp/logistic-v95-candidate.zip infantry-v1 infantry-v2)
           mkdir -p build/qa/infantry-logs
           /tmp/v95-audit-venv/bin/python tools/review_logistic_native_evidence.py /tmp/logistic-v94-reference.zip /tmp/logistic-v95-candidate.zip --revision V95 | tee build/qa/infantry-logs/logistic-v95-native-comparison.json
