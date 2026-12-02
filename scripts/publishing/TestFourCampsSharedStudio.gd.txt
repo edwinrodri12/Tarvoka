@@ -835,6 +835,9 @@ func _run() -> void:
         _check(destroyer_water!=null and destroyer_water.visible,"M07 shared inspection water")
         if landing!=null and landing.has_meta("m07_art_revision"):
             _check_m07_frame(studio,"healthy")
+            studio.call("_m07_rebuild",999,13)
+            studio.call("_m07_rebuild",0,999)
+            _check(studio.get("model_root")==landing,"M07 invalid selection cannot replace active model")
             var holder: SubViewportContainer=studio.get("model_holder") as SubViewportContainer
             var saved_size: Vector2i=original_viewport.size
             var saved_stretch: bool=holder.stretch
@@ -889,6 +892,10 @@ func _run() -> void:
     _check(patrol_controls==null or not patrol_controls.visible,"Patrol controls hidden for tank")
     _check(destroyer_controls == null or not destroyer_controls.visible,"Destroyer controls hidden for tank")
     _check(generic_animation.visible and generic_faction.visible,"Tank shared controls restored")
+    if landing_panel!=null:
+        var tank_before: Node3D=studio.get("model_root") as Node3D
+        studio.call("_m07_rebuild",0,13)
+        _check(studio.get("model_root")==tank_before and landing_panel.get("_model")==null,"M07 stale rebuild cannot replace tank")
     _check(destroyer_water == null or not destroyer_water.visible,"Water never leaks into tank inspection")
     _check(inspection_light == null or not inspection_light.visible,"Detail light never leaks into tank inspection")
     _check(lower_fill == null or not lower_fill.visible,"Lower inspection light never leaks into tank")
