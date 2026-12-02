@@ -136,8 +136,13 @@ static func _hull(parent: Node3D, material: Material) -> MeshInstance3D:
         for j in range(1,7):
             _hull_face(tool,ring[0],ring[j],ring[j+1],outward)
     tool.generate_normals()
-    _hull_mesh=tool.commit()
-    return _mesh(parent,"CascoBiselado",_hull_mesh,material,Vector3.ZERO)
+    var generated: ArrayMesh=tool.commit()
+    # Do not poison all subsequent faction/LOD builds with an empty resource.
+    if generated.get_surface_count()==1 and generated.get_faces().size()==276:
+        _hull_mesh=generated
+    else:
+        push_error("M07 hull generation failed: expected one surface and 92 triangles")
+    return _mesh(parent,"CascoBiselado",generated,material,Vector3.ZERO)
 
 static func side_outer(z: float) -> float:
     if z<=SIDE_Z[0]:
