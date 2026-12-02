@@ -1,7 +1,14 @@
 name: TARVOKA medic publication evidence audit
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ui/MedicStudio*Review.gd'
+      - 'tools/review_medic_evidence.py'
+      - '.github/workflows/medic-evidence-audit.yml'
   pull_request:
     paths:
+      - 'scripts/ui/MedicStudio*Review.gd'
       - 'tools/review_medic_evidence.py'
       - 'tools/test_review_medic_evidence.py'
       - 'tools/review_medic_native_evidence.py'
@@ -14,7 +21,7 @@ permissions:
 jobs:
   offline-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,3 +31,26 @@ jobs:
           python-version: '3.12'
       - name: Check evidence and snapshot contracts without Godot
         run: python -m unittest discover -s tools -p 'test_review_medic*evidence.py' -v
+      - name: Verify actual medical source against the pinned native art commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$(git rev-parse HEAD)"
+          art="$(python - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path('.github/workflows/tarvoka-3d-pages.yml').read_text()
+          matches = re.findall(r"^\s*'medic_art_source_commit': '([a-f0-9]{40})',$", text, re.M)
+          if len(matches) != 1:
+              raise ValueError('Missing or ambiguous medical art source commit')
+          print(matches[0])
+          PY
+          )"
+          # Fetch exactly the pinned commit, not all art branches or full history.
+          git fetch --no-tags --depth=1 origin "$art"
+          PYTHONPATH=tools python -B - "$art" "$source" <<'PY'
+          import json, sys
+          from review_medic_evidence import git_snapshot
+          hashes = git_snapshot('.', sys.argv[1], sys.argv[2])
+          print('PASS EXACT MEDIC ART SNAPSHOT:', json.dumps(hashes, sort_keys=True))
+          PY
