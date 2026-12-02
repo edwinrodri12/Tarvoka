@@ -171,7 +171,7 @@ func _run() -> void:
         world.remove_child(context)
         context.queue_free()
         await process_frame
-    _check(compass.size()==4,"all 4 real playable battle biomes checked")
+    _check(compass.size()==Biomes.CHOICES.size(),"all current real playable battle biomes checked")
     # V26 gallery regression: every approved palette is visible on the
     # native tactical G11, while the real match remains 0 vs 1.
     # In particular the eight material copies must never color each other.
@@ -231,5 +231,5 @@ func _run() -> void:
         push_error("G11 V25 contextual battle FAILED: %d" % errors)
         quit(1)
         return
-    print("PASS G11 V25: 4 real biomes and camera LOD8/LOD10; V26 verifies 8 gallery faction palettes without modifying actual two-team state")
+    print("PASS G11 V25: all current real biomes and camera LOD8/LOD10; V26 verifies 8 gallery faction palettes without modifying actual two-team state")
     quit(0)
