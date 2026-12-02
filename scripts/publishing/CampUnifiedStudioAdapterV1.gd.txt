@@ -12,6 +12,10 @@ const M07_STUDIO_ROLE := "m07_landing"
 var m07_controls: LandingControls
 var _m07_index: int=-1
 var _m07_frame_points: PackedVector3Array=PackedVector3Array()
+var _m07_camera_owned: bool=false
+var _m07_saved_camera: Transform3D=Transform3D.IDENTITY
+var _m07_saved_projection: int=Camera3D.PROJECTION_ORTHOGONAL
+var _m07_saved_size: float=1.0
 const CampStyle = preload("res://scripts/ui/VisualStyle.gd")
 const ReconOptics = preload("res://scripts/ui/CampReconFinishV2.gd")
 const ReconStation = preload("res://scripts/ui/CampReconSculptV3.gd")
@@ -1329,6 +1333,11 @@ func _m07_open() -> void:
         # and release any owned camera/floor state. Replace its temporary model
         # before the next rendered frame; never add a second viewport.
         _display_role("line")
+        if is_instance_valid(camera):
+            _m07_saved_camera=camera.global_transform
+            _m07_saved_projection=camera.projection
+            _m07_saved_size=camera.size
+            _m07_camera_owned=true
         _role=M07_STUDIO_ROLE
         m07_controls.select_damage(0)
     role_picker.select(_m07_index)
@@ -1362,6 +1371,14 @@ func _m07_leave() -> void:
         return
     if _role==M07_STUDIO_ROLE:
         _destroyer_restore_generic_faction()
+        if is_instance_valid(_destroyer_water):
+            _destroyer_water.hide()
+    if _m07_camera_owned:
+        if is_instance_valid(camera):
+            camera.global_transform=_m07_saved_camera
+            camera.projection=_m07_saved_projection
+            camera.size=_m07_saved_size
+        _m07_camera_owned=false
     m07_controls.detach_model()
     m07_controls.hide()
     _m07_frame_points=PackedVector3Array()
