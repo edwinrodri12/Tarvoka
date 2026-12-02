@@ -1108,11 +1108,11 @@ func zoom_camera_anchored(scale: float, old_anchor: Vector2, new_anchor: Vector2
 func _reset_battle_interaction() -> void:
     _reset_touch_gesture()
     _site_overlay_key = -1
-    _site_overlay_snapshot.clear()
+    _site_overlay_snapshot = []
     _alert_marker_cache_key = -1
-    _alert_marker_snapshot.clear()
+    _alert_marker_snapshot = []
     _threat_preview_key = -1
-    _threat_preview_snapshot.clear()
+    _threat_preview_snapshot = {}
     _compare_signature = -1
     _ambient_accum = 0.0
 
