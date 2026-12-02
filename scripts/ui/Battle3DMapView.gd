@@ -530,7 +530,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        low_power: bool = false) -> bool:
+        low_power: bool = false, show_ranges: bool = true) -> bool:
     _viewing_side = viewer if viewer in [0,1] else 0
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
@@ -558,7 +558,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
             child.environment.background_color = background
     _state_snapshot = state.duplicate(true)
     _selected_hint_unit_id = selected_id
-    _ranges_visible = true
+    _ranges_visible = show_ranges
     _reset_gesture()
     preview.add_child(_scene)
     city_perf_probe.set_recording(false)
@@ -594,14 +594,14 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     return true
 
-func open_from_board(board: Control) -> bool:
+func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if board == null:
         return false
     var state: Variant = board.get("state")
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,bool(board.get("battery_saver"))):
+    if not open_from_state(state,str(board.get("selected_id")),viewer,bool(board.get("battery_saver")),show_ranges):
         return false
     _live_board = board
     # Fullscreen map-first mode is exclusive to a live game, never to a
@@ -1050,7 +1050,9 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     var held_points: Dictionary = _touch_points.duplicate() if preserve_camera_gesture else {}
     var held_mouse: bool = preserve_camera_gesture and _mouse_down
     var held_mouse_pos: Vector2 = _mouse_last
-    if not open_from_board(board):
+    # Preserve the user's tactical-overlay choice on automatic and manual
+    # scene refresh; a completely new opening still uses the default.
+    if not open_from_board(board,_ranges_visible):
         close_view()
         return
     _look_at = focus
