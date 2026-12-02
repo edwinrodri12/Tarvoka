@@ -1,4 +1,6 @@
+import struct
 import unittest
+import zlib
 
 import review_medic_native_evidence as audit
 
@@ -198,6 +200,46 @@ class EarClearanceComparisonTest(EarComparisonTest):
         del self.new['v93_medic_legacy_occlusion_1.png']
         with self.assertRaisesRegex(ValueError, 'historical'):
             self.check()
+
+
+
+def clearance_png(*, block=False, outside=False, alpha=False, level=6):
+    """Produce an opaque RGB test frame or a deliberately invalid control."""
+    def chunk(kind, data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+    bpp = 4 if alpha else 3
+    base = bytes((20,35,45,255)[:bpp])*840
+    rows = []
+    for y in range(700):
+        row=bytearray(base)
+        if block and 320<=y<430:
+            row[360*bpp:460*bpp]=bytes((210,220,230,255)[:bpp])*100
+        if outside and y==0:
+            row[0]=21
+        if alpha and y==0:
+            row[3]=0
+        rows.append(b'\0'+row)
+    ihdr=struct.pack('>IIBBBBB',840,700,8,6 if alpha else 2,0,0,0)
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',ihdr)+chunk(b'IDAT',zlib.compress(b''.join(rows),level))+chunk(b'IEND',b'')
+
+
+class ClearanceMacroTest(unittest.TestCase):
+    def test_localized_control(self):
+        hashes, count = audit.clearance_pair(clearance_png(), clearance_png(block=True))
+        self.assertEqual(count,11000)
+        self.assertNotEqual(*hashes)
+
+    def test_recompression_does_not_make_a_valid_control(self):
+        with self.assertRaisesRegex(ValueError,'insufficient'):
+            audit.clearance_pair(clearance_png(level=0),clearance_png(level=9))
+
+    def test_reject_outside_change(self):
+        with self.assertRaisesRegex(ValueError,'outside ear'):
+            audit.clearance_pair(clearance_png(),clearance_png(block=True,outside=True))
+
+    def test_reject_transparency(self):
+        with self.assertRaisesRegex(ValueError,'transparent'):
+            audit.clearance_pair(clearance_png(),clearance_png(block=True,alpha=True))
 
 
 if __name__ == '__main__':
