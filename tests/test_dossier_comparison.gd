@@ -66,6 +66,23 @@ func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary,
         assert(unit.get_global_rect().encloses(unit.close_button.get_global_rect()))
         assert(unit.detail_scroll.is_ancestor_of(unit.health))
         assert(unit.detail_scroll.is_ancestor_of(unit.subtitle_label))
+        if dimensions == Vector2(560,280):
+            # A refresh of the same selection must not jump the user's
+            # reading position, while a different subject starts at the top.
+            var unit_bar: VScrollBar = unit.detail_scroll.get_v_scroll_bar()
+            assert(unit_bar.max_value-unit_bar.page >= 30.0)
+            unit.detail_scroll.scroll_vertical = 30
+            await process_frame
+            unit.bind_dossier(unit_data)
+            await process_frame
+            await process_frame
+            assert(unit.detail_scroll.scroll_vertical == 30)
+            var other_unit: Dictionary = unit_data.duplicate(true)
+            other_unit["unit_id"] = str(unit_data["unit_id"])+"-test"
+            unit.bind_dossier(other_unit)
+            await process_frame
+            assert(unit.detail_scroll.scroll_vertical == 0)
+            unit.bind_dossier(unit_data)
         unit.close_button.pressed.emit()
         assert(not unit.visible)
         building.bind_site(site_data,true)
@@ -82,6 +99,25 @@ func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary,
         assert(building.get_global_rect().encloses(building.production_button.get_global_rect()))
         assert(building.production_button.size.y >= 48.0)
         assert(not building.production_button.get_global_rect().intersects(building._info_scroll.get_global_rect()))
+        if dimensions == Vector2(560,280):
+            var site_bar: VScrollBar = building._info_scroll.get_v_scroll_bar()
+            assert(site_bar.max_value-site_bar.page >= 30.0)
+            building._info_scroll.scroll_vertical = 30
+            await process_frame
+            building.bind_site(site_data,true)
+            await process_frame
+            assert(building._info_scroll.scroll_vertical == 30)
+            var other_site: Dictionary = site_data.duplicate(true)
+            other_site["pos"] = Vector2i(site_data["pos"])+Vector2i(1,0)
+            building.bind_site(other_site,true)
+            await process_frame
+            assert(building._info_scroll.scroll_vertical == 0)
+            var old_request_count: int = requests.size()
+            building.bind_site(site_data,false)
+            assert(building.production_button.disabled)
+            building.production_button.pressed.emit()
+            assert(requests.size() == old_request_count)
+            building.bind_site(site_data,true)
         building.production_button.pressed.emit()
         assert(requests.back() == site_data["pos"])
         building.close_button.pressed.emit()
