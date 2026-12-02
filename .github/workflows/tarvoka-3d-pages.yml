@@ -752,6 +752,11 @@ jobs:
           if [ -s hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt ]; then
             cp hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt scripts/ui/WeatherBiomeStudioAdapter.gd
             cp hq-android-v15/scripts/ui/BattleWeather3D.gd scripts/ui/BattleWeather3D.gd
+            # Pinned legacy Studio does not have the weather rules resource.
+            # Import its exact source from the same tested V21 snapshot.
+            test -s hq-android-v15/scripts/core/Weather.gd
+            cp hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
+            cmp -s hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
             cp hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
           fi
           rm -rf hq-android-v15
@@ -1624,6 +1629,7 @@ jobs:
               --script res://tests/test_weather_biome_studio.gd 2>&1 | tee /tmp/v21-studio.log
             if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-studio.log; then exit 1; fi
             grep -q 'PASS TARVOKA_V21_SHARED_STUDIO:' /tmp/v21-studio.log
+            test "$(find build/qa/weather-biomes-v21 -name '*.png' -size +2k | wc -l)" -eq 18
           fi
           # Verify real selectable camp meshes in the existing seven-building
           # studio BEFORE expensive G15/G16/tank art checks and Web export.
@@ -2855,6 +2861,16 @@ jobs:
           path: |
             artifacts/hq_v24_shared_pages/*.png
             /tmp/hq-v24-shared-pages-smoke.log
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Archive six real V21 biomes in all three climates
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-v21-six-biomes-three-climates-native-studio
+          path: |
+            build/qa/weather-biomes-v21/*.png
+            /tmp/v21-studio.log
           retention-days: 14
           if-no-files-found: warn
       - name: Publish four camp screenshots from the exact shared Web Studio

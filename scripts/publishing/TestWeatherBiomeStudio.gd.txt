@@ -1,5 +1,9 @@
 extends SceneTree
 
+const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const OUTPUT := "res://build/qa/weather-biomes-v21"
+
 func _initialize() -> void:
     call_deferred("_run")
 
@@ -15,20 +19,34 @@ func _run() -> void:
     studio.category_picker.select(2)
     studio.category_picker.item_selected.emit(2)
     assert(studio._biome_active and studio._biome_choice.item_count==6)
-    for index in range(6):
+    if DisplayServer.get_name()!="headless":
+        assert(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUTPUT))==OK)
+    for index in range(Biomes.CHOICES.size()):
         studio._biome_choice.select(index)
         studio._biome_choice.item_selected.emit(index)
-        assert(studio.preview==viewport and studio.model_root.get_meta("visual_biome")!=null)
-        studio._climate_choice.select(1)
-        studio._climate_choice.item_selected.emit(1)
+        assert(studio.preview==viewport)
+        assert(studio.model_root.get_meta("visual_biome")==Biomes.CHOICES[index])
+        var preceding: Image
+        for climate_index in range(Weather.TYPES.size()):
+            studio._climate_choice.select(climate_index)
+            studio._climate_choice.item_selected.emit(climate_index)
+            studio._biome_fx.advance(1.2,false)
+            assert(studio._biome_fx.mode==Weather.TYPES[climate_index])
+            assert(studio._biome_fx.rain==(1.0 if climate_index==1 else 0.0))
+            assert(studio._biome_fx.snow==(1.0 if climate_index==2 else 0.0))
+            for frame in range(6):
+                await process_frame
+            if DisplayServer.get_name()!="headless":
+                var image: Image=viewport.get_texture().get_image()
+                assert(image!=null and not image.is_empty())
+                if preceding!=null:
+                    assert(image.get_data()!=preceding.get_data())
+                assert(image.save_png(OUTPUT+"/%s_%s.png" % [Biomes.CHOICES[index],Weather.TYPES[climate_index]])==OK)
+                preceding=image
+        studio._climate_choice.select(0)
+        studio._climate_choice.item_selected.emit(0)
         studio._biome_fx.advance(1.2,false)
-        assert(studio._biome_fx.rain==1.0)
-        studio._climate_choice.select(2)
-        studio._climate_choice.item_selected.emit(2)
-        studio._biome_fx.advance(1.2,false)
-        assert(studio._biome_fx.snow==1.0)
-        for i in range(3):
-            await process_frame
+        assert(studio._biome_fx.rain==0.0 and studio._biome_fx.snow==0.0)
     studio.category_picker.select(1)
     studio.category_picker.item_selected.emit(1)
     assert(not studio._biome_active and studio.preview==viewport)

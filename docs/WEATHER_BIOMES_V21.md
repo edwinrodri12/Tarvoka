@@ -24,3 +24,6 @@ El Estudio publicado principal incorpora una nueva categoría BIOMAS Y CLIMA 3D 
 
 ## Integración concurrente — radar 3D
 Se reconcilió con main `7bbb52f1` sin perder la huella proyectada del radar, sus preferencias, la actualización M01 V1.21 ni el catálogo de clima. Se amplía la prueba V21 para verificar la huella del radar antes/después de reconstruir el terreno y la recuperación de partículas/sombras al salir del ahorro. No equivale a ejecución Godot; CI pendiente del nuevo commit.
+
+## Dependencia del visor y evidencias de cierre
+Se confirmó que el checkout histórico `feat/infantry-barracks-v5-final-corner-clearance-20261116` no tiene Weather.gd; el ensamblado V21 ahora lo copia y compara con el mismo snapshot del renderizador, sin afectar versiones anteriores. Scenarios.gd coincide por SHA de blob. La prueba del mismo visor genera 18 PNG (6 biomas × 3 climas), verifica cambios de imagen, estado meteorológico y vuelta a despejado, y exige las 18 evidencias en CI. Se conserva el log y las capturas como artefacto. Pendiente ejecución exacta de Godot y revisión visual.
