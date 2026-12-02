@@ -337,6 +337,9 @@ jobs:
       medic_kit_sha: ${{ steps.studio_identity.outputs.medic_kit_sha }}
       studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
       patrol_source_sha256: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
+      m07_edition: ${{ steps.studio_identity.outputs.m07_edition }}
+      m07_source_sha256: ${{ steps.studio_identity.outputs.m07_source_sha256 }}
+      m07_controls_sha256: ${{ steps.studio_identity.outputs.m07_controls_sha256 }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -3012,6 +3015,9 @@ jobs:
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
               output.write('patrol_revision=' + info['patrol'] + '\n')
               output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
+              output.write('m07_edition=' + info.get('m07', '') + '\n')
+              output.write('m07_source_sha256=' + info.get('m07_source_sha256', '') + '\n')
+              output.write('m07_controls_sha256=' + info.get('m07_controls_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
@@ -3367,10 +3373,12 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           node build/qa/m07-browser/check-m07.cjs
           cp build/web/studio-version.json build/qa/m07-browser/studio-version.json
+          cp scripts/ui/M07LandingShipV1.gd build/qa/m07-browser/M07LandingShipV1.gd
+          cp scripts/ui/M07StudioControlsV1.gd build/qa/m07-browser/M07StudioControlsV1.gd
       - name: Archive M07 candidate native WebGL evidence
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m07-v14-webgl
+          name: tarvoka-m07-shared-studio-browser
           path: build/qa/m07-browser/
           if-no-files-found: ignore
           retention-days: 14
@@ -3661,6 +3669,9 @@ jobs:
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
           EXPECTED_PATROL: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_M07: ${{ needs.build.outputs.m07_edition }}
+          EXPECTED_M07_SOURCE: ${{ needs.build.outputs.m07_source_sha256 }}
+          EXPECTED_M07_CONTROLS: ${{ needs.build.outputs.m07_controls_sha256 }}
           EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
         run: |
           set -euo pipefail
@@ -3684,6 +3695,13 @@ jobs:
           if a07:
               assert re.fullmatch(r'V[0-9.]+ EN REVISION', a07)
               assert re.fullmatch('[a-f0-9]{64}', a07_source)
+          m07 = os.environ['EXPECTED_M07']
+          m07_source = os.environ['EXPECTED_M07_SOURCE']
+          m07_controls = os.environ['EXPECTED_M07_CONTROLS']
+          if m07:
+              assert re.fullmatch(r'V[0-9]+\.[0-9]+', m07)
+              assert re.fullmatch('[a-f0-9]{64}', m07_source)
+              assert re.fullmatch('[a-f0-9]{64}', m07_controls)
           patrol = os.environ['EXPECTED_PATROL']
           patrol_source = os.environ['EXPECTED_PATROL_SOURCE']
           assert re.fullmatch('[a-f0-9]{64}', patrol_source)
@@ -3719,6 +3737,12 @@ jobs:
                   assert manifest['patrol_status'] == 'EN REVISION'
                   assert manifest['patrol_source_sha256'] == patrol_source, 'Public M01 model source differs'
                   assert 'M01 Patrullero ' + patrol in page, 'Wrong visible M01 label'
+                  if m07:
+                      assert manifest.get('m07') == m07 and manifest.get('m07_entry') == '?unidad=m07'
+                      assert manifest.get('m07_status') == 'EN REVISION'
+                      assert manifest.get('m07_source_sha256') == m07_source
+                      assert manifest.get('m07_controls_sha256') == m07_controls
+                      assert 'href="?unidad=m07"' in page and ('M07 Desembarco ' + m07) in page
                   assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
                   if a07:
                       assert manifest.get('a07') == a07, 'Expected A07 edition missing or stale'
@@ -3791,6 +3815,40 @@ jobs:
         with:
           name: tarvoka-a07-public-studio-confirmation
           path: /tmp/a07-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M07 WebGL test and model sources used before deployment
+        if: needs.build.outputs.m07_edition != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m07-shared-studio-browser
+          path: /tmp/m07-tested
+      - name: Confirm M07 D0 and D3 in actual public all-unit Studio
+        if: needs.build.outputs.m07_edition != ''
+        shell: bash
+        env:
+          EXPECTED_M07: ${{ needs.build.outputs.m07_edition }}
+          EXPECTED_M07_SOURCE: ${{ needs.build.outputs.m07_source_sha256 }}
+          EXPECTED_M07_CONTROLS: ${{ needs.build.outputs.m07_controls_sha256 }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          M07_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M07_MANIFEST: /tmp/m07-tested/studio-version.json
+          M07_ART_SOURCE: /tmp/m07-tested/M07LandingShipV1.gd
+          M07_CONTROLS_SOURCE: /tmp/m07-tested/M07StudioControlsV1.gd
+          M07_EVIDENCE_DIR: /tmp/m07-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m07-tested/check-m07.cjs
+          node /tmp/m07-tested/check-m07.cjs
+      - name: Archive actual PUBLIC M07 desktop and mobile evidence
+        if: always() && needs.build.outputs.m07_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m07-public-studio-confirmation
+          path: /tmp/m07-public-evidence/
           if-no-files-found: error
           retention-days: 14
 
