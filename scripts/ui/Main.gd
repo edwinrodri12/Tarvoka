@@ -17,6 +17,7 @@ const TileContextCard = preload("res://scripts/ui/TileContextCard.gd")
 const DossierData = preload("res://scripts/ui/UnitDossierData.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const DossierView = preload("res://scripts/ui/UnitDossierView.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const SiteActions = preload("res://scripts/ui/SiteActionBar.gd")
@@ -1501,40 +1502,14 @@ func _install_building_info_panel() -> void:
     building_info_panel.hide()
     _layout_building_info()
 
-# Size against the actual overlay after the container has allocated its
-# margins, not the previous viewport or an artificial minimum board height.
-# On very short screens the card temporarily uses the lower command area,
-# but its close and production controls remain reachable inside the board.
+# Use the actual overlay allocation after container margins and resize.
 func _fit_inspection_card(panel: Control, width_fraction: float,
         min_width: float, max_width: float, max_height: float,
         preferred_top: float, preferred_bottom: float, align_bottom: bool) -> void:
-    if panel == null or battle_hud_overlay == null:
+    if battle_hud_overlay == null:
         return
-    var extent: Vector2 = battle_hud_overlay.size
-    if extent.x <= 16.0 or extent.y <= 16.0:
-        return
-    var native_min: Vector2 = panel.get_combined_minimum_size()
-    var desired_height: float = maxf(200.0,native_min.y)
-    var top: float = preferred_top
-    var bottom: float = preferred_bottom
-    if extent.y-top-bottom < desired_height:
-        top = 64.0
-        bottom = 8.0
-    if extent.y-top-bottom < desired_height:
-        top = 8.0
-    var width: float = minf(extent.x-16.0,maxf(native_min.x,
-        clampf(extent.x*width_fraction,min_width,max_width)))
-    var height: float = minf(max_height,maxf(1.0,extent.y-top-bottom))
-    if align_bottom:
-        panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-        panel.offset_top = -bottom-height
-        panel.offset_bottom = -bottom
-    else:
-        panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-        panel.offset_top = top
-        panel.offset_bottom = top+height
-    panel.offset_left = -width-8.0
-    panel.offset_right = -8.0
+    InspectionLayout.fit(panel,battle_hud_overlay.size,width_fraction,min_width,max_width,
+        max_height,preferred_top,preferred_bottom,align_bottom)
 
 func _layout_building_info() -> void:
     _fit_inspection_card(building_info_panel,0.43,288.0,404.0,378.0,
