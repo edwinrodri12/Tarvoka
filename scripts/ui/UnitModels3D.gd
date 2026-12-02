@@ -4079,7 +4079,7 @@ static func _patrol(root: Node3D, detail: int) -> void:
         _patrol_hard_surface(root)
         _patrol_fit_access(bridge)
         _patrol_equipment_sculpt(root)
-    root.set_meta("patrol_art_revision","1.20")
+    root.set_meta("patrol_art_revision","1.21")
     root.set_meta("patrol_lod",detail)
     root.set_meta("patrol_damage",0)
     root.set_meta("patrol_sink_phase",0.0)
@@ -4171,22 +4171,25 @@ void fragment() {
     vec3 p = smoke_position;
     float h = clamp(p.y + 0.5, 0.0, 1.0);
     float facing = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-    float edge = smoothstep(0.015, 0.78, facing);
+    float edge = smoothstep(0.015, 0.62, facing);
     float eddy = sin(12.0*p.x + 9.0*p.y + 7.0*p.z + phase)
                 * cos(11.0*p.z - 6.0*p.y - phase);
     float fine = sin(23.0*p.x - 17.0*p.y + 19.0*p.z + phase);
     float turbulence = clamp(0.83 + 0.13*eddy + 0.04*fine, 0.60, 1.0);
     float envelope = smoothstep(0.0, 0.16, h)
-                   * (1.0 - 0.44*smoothstep(0.58, 1.0, h));
+                   * (1.0 - 0.30*smoothstep(0.58, 1.0, h));
     float light = 0.5 + 0.5*dot(normalize(smoke_normal), normalize(vec3(-0.4,0.8,-0.3)));
     float shade = clamp(0.32 + 0.37*soot + 0.12*light + 0.05*eddy, 0.0, 1.0);
-    ALBEDO = mix(vec3(0.085,0.090,0.100), vec3(0.37,0.39,0.42), shade);
+    // Preserve a dark source and a readable dispersed ash crown over dark sea.
+    float ash = smoothstep(0.25, 0.85, h);
+    vec3 cap = mix(vec3(0.33,0.35,0.38),vec3(0.49,0.51,0.53),ash);
+    ALBEDO = mix(vec3(0.055,0.060,0.070),cap,shade);
     ALPHA = clamp(density * edge * turbulence * envelope, 0.0, 0.88);
 }
 """
     var mat:=ShaderMaterial.new()
     mat.shader=_patrol_soft_smoke_shader
-    mat.set_shader_parameter("density",0.70 if upper else 0.92)
+    mat.set_shader_parameter("density",0.82 if upper else 0.96)
     mat.set_shader_parameter("phase",1.7 if upper else 0.3)
     return mat
 
@@ -4199,6 +4202,18 @@ static func is_patrol_soft_smoke(part: MeshInstance3D) -> bool:
     var mat: ShaderMaterial=part.material_override as ShaderMaterial
     return mat!=null and mat.shader!=null and mat.shader==_patrol_soft_smoke_shader and part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+# V1.21: advect the smoke pigment with the existing normalized FX clock.
+# Per-mesh material instances retain independent phases; the shader is shared.
+static func _patrol_smoke_phase(group: Node3D, cycle: float) -> void:
+    if group.get_child_count()!=1 or not is_finite(cycle):
+        return
+    var cloud: MeshInstance3D=group.get_child(0) as MeshInstance3D
+    if not is_patrol_soft_smoke(cloud):
+        return
+    var mat: ShaderMaterial=cloud.material_override as ShaderMaterial
+    var origin: float=1.7 if str(group.name)=="HumoSuperior" else 0.3
+    mat.set_shader_parameter("phase",origin+TAU*fposmod(cycle,1.0))
+
 static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: float, detail: int) -> void:
     var group := Node3D.new()
     group.name = label
@@ -4206,8 +4221,11 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
     parent.add_child(group)
     if detail>=13:
         var upper: bool=label=="HumoSuperior"
-        var offset:=Vector3(0.055,0.15,0.10) if upper else Vector3(-0.015,0.12,0.015)
-        var dimensions:=Vector3(0.40,0.56,0.38) if upper else Vector3(0.36,0.78,0.35)
+        # Root the inspection smoke in the actual aft combustion rather
+        # than the cabin's rear wall. Both groups retain their tactical
+        # origins; only the LOD13 child offsets and lower height change.
+        var offset:=Vector3(0.055,0.09,0.28) if upper else Vector3(-0.015,0.03,0.225)
+        var dimensions:=Vector3(0.40,0.56,0.38) if upper else Vector3(0.36,0.90,0.35)
         var cloud:=MeshInstance3D.new()
         cloud.name="HumoNube_0"
         cloud.position=offset
@@ -4253,6 +4271,9 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
     (effects.get_node("Humo") as Node3D).visible = d >= 2
     (effects.get_node("Fuego") as Node3D).visible = d >= 3
     (effects.get_node("HumoSuperior") as Node3D).visible = d >= 2
+    if int(root.get_meta("patrol_lod",0))>=13:
+        _patrol_smoke_phase(effects.get_node("Humo") as Node3D,0.0)
+        _patrol_smoke_phase(effects.get_node("HumoSuperior") as Node3D,0.0)
     (effects.get_node("FuegoSecundario") as Node3D).visible = d >= 3
     (effects.get_node("MarcaPasillo") as Node3D).visible = d >= 1
     (effects.get_node("Fragmento") as Node3D).visible = d >= 3
@@ -4272,7 +4293,7 @@ static func set_patrol_damage(root: Node3D, stage: int, phase: float = 0.0) -> b
     return true
 
 static func animate_patrol_damage(root: Node3D, phase: float) -> bool:
-    if root == null or not root.has_meta("patrol_art_revision"):
+    if root == null or not root.has_meta("patrol_art_revision") or not is_finite(phase):
         return false
     var stage: int = int(root.get_meta("patrol_damage",0))
     if stage < 2 or stage >= 4:
@@ -4287,6 +4308,8 @@ static func animate_patrol_damage(root: Node3D, phase: float) -> bool:
             if str(effect.name).begins_with("Humo"):
                 effect.position += Vector3(0.035*wave,0.05*wave,0.02*cos(phase*TAU))
                 effect.scale *= 1.0+0.08*wave
+                if int(root.get_meta("patrol_lod",0))>=13:
+                    _patrol_smoke_phase(effect,phase)
             else:
                 effect.scale *= Vector3(1.0,1.0+0.16*wave,1.0)
             i += 1

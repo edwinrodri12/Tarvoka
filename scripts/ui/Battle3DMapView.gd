@@ -23,6 +23,7 @@ const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const CityPerfProbe = preload("res://scripts/ui/City3DPerfProbeV7.gd")
 
 var holder: SubViewportContainer
@@ -269,12 +270,14 @@ func _ready() -> void:
     building_info_panel.z_index = 16
     building_info_panel.production_requested.connect(_request_3d_site_production)
     building_info_panel.close_requested.connect(_close_3d_building_card)
+    building_info_panel.minimum_size_changed.connect(_layout_3d_building_card)
     building_info_panel.hide()
     unit_detail_panel = FullUnitPanel.new()
     unit_detail_panel.name = "FichaDetalladaDeUnidad3D"
     add_child(unit_detail_panel)
     unit_detail_panel.z_index = 20
     unit_detail_panel.close_requested.connect(func(): unit_detail_panel.hide())
+    unit_detail_panel.minimum_size_changed.connect(_layout_3d_unit_detail)
     unit_detail_panel.hide()
     resized.connect(_reflow_3d_hud)
     _layout_3d_building_card()
@@ -296,15 +299,7 @@ func _reflow_3d_hud() -> void:
         call_deferred("_sync_viewport_size")
 
 func _layout_3d_unit_detail() -> void:
-    if unit_detail_panel==null:
-        return
-    var width: float=clampf(size.x*0.45,300.0,420.0)
-    var height: float=clampf(size.y-202.0,175.0,414.0)
-    unit_detail_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    unit_detail_panel.offset_left=-width-10.0
-    unit_detail_panel.offset_right=-10.0
-    unit_detail_panel.offset_top=116.0
-    unit_detail_panel.offset_bottom=116.0+height
+    InspectionLayout.fit(unit_detail_panel,size,0.45,300.0,420.0,414.0,116.0,86.0,false)
 
 func _open_3d_unit_detail(unit_id: String) -> void:
     if _live_board==null or not _order_quote.is_empty() or unit_id.is_empty():
@@ -320,18 +315,7 @@ func _open_3d_unit_detail(unit_id: String) -> void:
     _layout_3d_unit_detail()
 
 func _layout_3d_building_card() -> void:
-    if building_info_panel == null:
-        return
-    # In the live 3D HUD the unit card and minimap occupy the right edge.
-    # The building inspection stays below the top bar, on the left, and
-    # never covers the turn button or right-hand unit information.
-    var width: float = clampf(size.x*0.43,285.0,406.0)
-    var height: float = clampf(size.y-202.0,180.0,370.0)
-    building_info_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    building_info_panel.offset_left = -width-10.0
-    building_info_panel.offset_right = -10.0
-    building_info_panel.offset_top = 116.0
-    building_info_panel.offset_bottom = 116.0+height
+    InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
 
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
@@ -443,10 +427,9 @@ func _sync_viewport_size() -> void:
     # control for both rendered pixel count and the presented texture.
     var shrink: int = maxi(2,ceili(maxf(
         holder.size.x/640.0,holder.size.y/400.0)))
+    # With stretch enabled Godot owns the SubViewport size; a manual
+    # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
-    preview.size = Vector2i(
-        maxi(1,roundi(holder.size.x/float(shrink))),
-        maxi(1,roundi(holder.size.y/float(shrink))))
 
 func _process(_delta: float) -> void:
     # SubViewportContainer may apply a new OS display-scale factor one frame

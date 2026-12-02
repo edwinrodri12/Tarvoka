@@ -36,14 +36,26 @@ func _run() -> void:
     hud.reflow_for_size(Vector2(915,412))
     assert(hud.compact_phone)
     assert(not hud.camera_buttons.vertical)
-    assert(hud.camera_buttons.offset_bottom <= 199)
+    # The shared HUD now reserves the native themed button height rather
+    # than assuming a 45px row. Check the spacing invariant, not old pixels.
+    var camera_height: float = 45.0
+    for camera_button in hud.camera_buttons.get_children():
+        camera_height = maxf(camera_height,camera_button.get_combined_minimum_size().y)
+    assert(hud.camera_buttons.offset_bottom-hud.camera_buttons.offset_top >= camera_height-0.01)
+    assert(hud.camera_buttons.offset_top-hud.radar_panel.offset_bottom >= 8.0)
+    assert(412+hud.unit_panel.offset_top-hud.camera_buttons.offset_bottom >= 8.0)
     assert(hud.radar_panel.offset_bottom <= 150)
     hud.reflow_for_size(Vector2(780,360))
     assert(hud.end_turn_button.offset_bottom <= -9)
     assert(not hud.camera_buttons.vertical)
-    # Unit card begins at screen y272 on 780x360, so this 44px horizontal
-    # camera rail ending at y199 cannot steal its touches or cover the card.
-    assert(hud.camera_buttons.offset_bottom < 360+hud.unit_panel.offset_top)
+    # Camera controls must remain separated from the card at phone sizes.
+    assert(360+hud.unit_panel.offset_top-hud.camera_buttons.offset_bottom >= 8.0)
+    hud.reflow_for_size(Vector2(640,300))
+    assert(300+hud.unit_panel.offset_top-hud.camera_buttons.offset_bottom >= 8.0)
+    hud.reflow_for_size(Vector2(560,280))
+    assert(280+hud.unit_panel.offset_top-hud.camera_buttons.offset_bottom >= 8.0)
+    assert(hud.radar_panel.offset_bottom-hud.radar_panel.offset_top >= 40.0)
+    hud.reflow_for_size(Vector2(780,360))
     assert(hud.camera_buttons.get_child_count() == 3)
     for camera_button in hud.camera_buttons.get_children():
         assert(camera_button.custom_minimum_size.x >= 44)

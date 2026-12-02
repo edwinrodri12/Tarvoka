@@ -2846,7 +2846,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v120-shared-studio
+          name: tarvoka-m01-v121-shared-studio
           path: build/qa/patrol-shared-studio/*.png
           if-no-files-found: warn
 
@@ -3550,7 +3550,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-m01-v120-webgl
+          name: tarvoka-m01-v121-webgl
           path: build/qa/patrol-browser/
           if-no-files-found: warn
           retention-days: 14

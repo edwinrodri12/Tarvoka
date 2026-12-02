@@ -7,9 +7,160 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Compare = preload("res://scripts/ui/UnitComparisonData.gd")
+const FullUnit = preload("res://scripts/ui/UnitDetailData.gd")
+const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
+const UnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const SitePanel = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const ThemeFactory = preload("res://scripts/ui/GameUiTheme.gd")
+const MainLayout = preload("res://scripts/ui/Main.gd")
+const BattleLayout3D = preload("res://scripts/ui/Battle3DMapView.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
+
+# Exercise native container rectangles using the exact production layout
+# functions, on a deterministic overlay independent of window stretch.
+func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary, in_3d: bool) -> void:
+    var host := Control.new()
+    host.theme = ThemeFactory.create_theme()
+    root.add_child(host)
+    # Detached view controllers: only production layout methods are used,
+    # so no scene construction or renderer is required for this geometry test.
+    var layout = BattleLayout3D.new() if in_3d else MainLayout.new()
+    if not in_3d:
+        layout.battle_hud_overlay = host
+        layout.battle_hud_compact = true
+    var unit = UnitPanel.new()
+    var building = SitePanel.new()
+    host.add_child(unit)
+    host.add_child(building)
+    layout.unit_detail_panel = unit
+    layout.building_info_panel = building
+    var unit_layout: Callable = Callable(layout,"_layout_3d_unit_detail" if in_3d else "_layout_unit_detail")
+    var building_layout: Callable = Callable(layout,"_layout_3d_building_card" if in_3d else "_layout_building_info")
+    if not in_3d:
+        host.resized.connect(unit_layout)
+        host.resized.connect(building_layout)
+    unit.minimum_size_changed.connect(unit_layout)
+    building.minimum_size_changed.connect(building_layout)
+    var unit_before: Dictionary = unit_data.duplicate(true)
+    var site_before: Dictionary = site_data.duplicate(true)
+    var requests: Array = []
+    building.production_requested.connect(func(pos: Vector2i): requests.append(pos))
+    unit.close_requested.connect(func(): unit.hide())
+    building.close_requested.connect(func(): building.hide())
+    for dimensions in [Vector2(1280,720),Vector2(882,411),Vector2(780,360),
+            Vector2(640,300),Vector2(560,280),Vector2(1280,720),Vector2(560,280)]:
+        host.size = dimensions
+        if in_3d:
+            layout.size = dimensions
+        unit.bind_dossier(unit_data)
+        unit_layout.call()
+        await process_frame
+        await process_frame
+        var bounds := Rect2(Vector2.ZERO,dimensions)
+        var unit_rect: Rect2 = unit.get_rect()
+        assert(bounds.encloses(unit_rect), "Unit dossier outside overlay at %s: %s" % [dimensions,unit_rect])
+        assert(unit.detail_scroll.size.y >= 44.0)
+        assert(unit.close_button.size.x >= 44.0 and unit.close_button.size.y >= 44.0)
+        assert(unit.get_global_rect().encloses(unit.close_button.get_global_rect()))
+        assert(unit.detail_scroll.is_ancestor_of(unit.health))
+        assert(unit.detail_scroll.is_ancestor_of(unit.subtitle_label))
+        if dimensions == Vector2(560,280):
+            # A refresh of the same selection must not jump the user's
+            # reading position, while a different subject starts at the top.
+            var unit_bar: VScrollBar = unit.detail_scroll.get_v_scroll_bar()
+            assert(unit_bar.max_value-unit_bar.page >= 30.0)
+            unit.detail_scroll.scroll_vertical = 30
+            await process_frame
+            unit.bind_dossier(unit_data)
+            await process_frame
+            await process_frame
+            assert(unit.detail_scroll.scroll_vertical == 30)
+            var other_unit: Dictionary = unit_data.duplicate(true)
+            other_unit["unit_id"] = str(unit_data["unit_id"])+"-test"
+            unit.bind_dossier(other_unit)
+            await process_frame
+            assert(unit.detail_scroll.scroll_vertical == 0)
+            unit.bind_dossier(unit_data)
+        unit.close_button.pressed.emit()
+        assert(not unit.visible)
+        building.bind_site(site_data,true)
+        building_layout.call()
+        await process_frame
+        await process_frame
+        var site_rect: Rect2 = building.get_rect()
+        assert(bounds.encloses(site_rect), "Building dossier outside overlay at %s: %s" % [dimensions,site_rect])
+        assert(building._info_scroll.size.y >= 44.0)
+        assert(building._info_scroll.is_ancestor_of(building.owner_label))
+        assert(building.close_button.size.x >= 44.0 and building.close_button.size.y >= 44.0)
+        assert(building.get_global_rect().encloses(building.close_button.get_global_rect()))
+        assert(building.production_button.visible and not building.production_button.disabled)
+        assert(building.get_global_rect().encloses(building.production_button.get_global_rect()))
+        assert(building.production_button.size.y >= 48.0)
+        assert(not building.production_button.get_global_rect().intersects(building._info_scroll.get_global_rect()))
+        if dimensions == Vector2(560,280):
+            var site_bar: VScrollBar = building._info_scroll.get_v_scroll_bar()
+            assert(site_bar.max_value-site_bar.page >= 30.0)
+            building._info_scroll.scroll_vertical = 30
+            await process_frame
+            building.bind_site(site_data,true)
+            await process_frame
+            assert(building._info_scroll.scroll_vertical == 30)
+            var other_site: Dictionary = site_data.duplicate(true)
+            other_site["pos"] = Vector2i(site_data["pos"])+Vector2i(1,0)
+            building.bind_site(other_site,true)
+            await process_frame
+            assert(building._info_scroll.scroll_vertical == 0)
+            var old_request_count: int = requests.size()
+            building.bind_site(site_data,false)
+            assert(building.production_button.disabled)
+            building.production_button.pressed.emit()
+            assert(requests.size() == old_request_count)
+            building.bind_site(site_data,true)
+        building.production_button.pressed.emit()
+        assert(requests.back() == site_data["pos"])
+        building.close_button.pressed.emit()
+        assert(not building.visible)
+        print("PASS inspection cards %s viewport %s" % ["3D" if in_3d else "2D",dimensions])
+    assert(requests.size() == 7)
+    assert(unit_data == unit_before and site_data == site_before)
+    host.free()
+    layout.free()
+    await process_frame
+
+# Test the real container's resize contract without creating a battle or
+# rendering a 3D scene. The stretched child is sized only by its parent.
+func _check_3d_viewport_size_owner() -> void:
+    var layout = BattleLayout3D.new()
+    var holder := SubViewportContainer.new()
+    holder.stretch = true
+    holder.stretch_shrink = 2
+    root.add_child(holder)
+    var preview := SubViewport.new()
+    preview.size = Vector2i(320,180)
+    preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
+    holder.add_child(preview)
+    layout.holder = holder
+    layout.preview = preview
+    for dimensions in [Vector2(1280,720),Vector2(1600,900),Vector2(560,280)]:
+        holder.size = dimensions
+        layout._sync_viewport_size()
+        await process_frame
+        await process_frame
+        var expected: int = maxi(2,ceili(maxf(dimensions.x/640.0,dimensions.y/400.0)))
+        assert(holder.stretch_shrink == expected)
+        assert(preview.size.x > 0 and preview.size.y > 0)
+        assert(preview.size.x <= 1280 and preview.size.y <= 800)
+    # A detached/manual viewport owns its pixel dimensions instead.
+    holder.stretch = false
+    preview.size = Vector2i(321,123)
+    layout._sync_viewport_size()
+    await process_frame
+    assert(preview.size == Vector2i(321,123))
+    holder.free()
+    layout.free()
+    print("PASS 3D viewport resize ownership and manual size preservation")
 
 func _run() -> void:
     var terrain: Array = Scenarios.terrain(3)
@@ -69,6 +220,13 @@ func _run() -> void:
     assert(not opponent_card.has("reacted") and not opponent_card.has("acted"))
     assert(not str(opponent_card).contains("combustible"))
     assert(visible == visible_before)
+    var full_unit: Dictionary = FullUnit.inspect(visible,"A",0)
+    var full_site: Dictionary = SiteData.describe(modern,armor)
+    assert(not full_unit.is_empty() and not full_site.is_empty())
+    await _check_short_inspection_cards(full_unit,full_site,false)
+    await _check_short_inspection_cards(full_unit,full_site,true)
+    await _check_3d_viewport_size_owner()
+    assert(visible == visible_before and modern == saved)
 
     var distant: Dictionary = Session.start([
         Roles.make_unit("A",0,Vector2i(1,2),"line"),
@@ -92,6 +250,8 @@ func _run() -> void:
     var view: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(view)
     await process_frame
+    assert(view.battle_hud_overlay.resized.is_connected(view._layout_unit_detail))
+    assert(view.battle_hud_overlay.resized.is_connected(view._layout_building_info))
     var board = view.board
     board.new_game(0)
     var ui_snapshot: Dictionary = board.state.duplicate(true)
