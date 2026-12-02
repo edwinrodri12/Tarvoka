@@ -45,6 +45,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Record and verify the exact tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee /tmp/v21-source-sha.txt
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            test "$(cat /tmp/v21-source-sha.txt)" = "$GITHUB_SHA"
+          fi
       - name: Download Godot 4.3 and import real Android game
         shell: bash
         run: |
@@ -119,6 +127,7 @@ jobs:
             artifacts/tarvoka_biomes_v20_*.png
             /tmp/v20-import.log
             /tmp/v20-gpu.log
+            /tmp/v21-source-sha.txt
             /tmp/v21-weather.log
             /tmp/v21-test_*.log
             /tmp/g11-v29-quick-review/*.png
