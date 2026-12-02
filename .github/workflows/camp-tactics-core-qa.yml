@@ -7,6 +7,7 @@ on:
       - 'tests/test_camp_tactics_core.gd'
       - 'tests/test_camp_services.gd'
       - 'tests/test_camp_combat.gd'
+      - 'tests/test_camp_rules.gd'
       - 'tests/test_camp_battle_3d.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
@@ -16,6 +17,7 @@ on:
       - 'tests/test_camp_tactics_core.gd'
       - 'tests/test_camp_services.gd'
       - 'tests/test_camp_combat.gd'
+      - 'tests/test_camp_rules.gd'
       - 'tests/test_camp_battle_3d.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
@@ -46,7 +48,7 @@ jobs:
       - name: Native deterministic camp rules and legacy checks
         run: |
           set -euo pipefail
-          for test in camp_tactics_core camp_services camp_combat battle_session save_codec logistics rules; do
+          for test in camp_tactics_core camp_services camp_combat camp_rules battle_session save_codec logistics rules; do
             timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
             grep -F 'PASS ' "/tmp/tarvoka-${test}.log"
@@ -64,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s /tmp/tarvoka-source.log
-          for test in camp_tactics_core camp_services camp_combat battle_session save_codec logistics rules; do
+          for test in camp_tactics_core camp_services camp_combat camp_rules battle_session save_codec logistics rules; do
             test -s "/tmp/tarvoka-${test}.log"
           done
           test -s artifacts/tarvoka_native_camps_v1.png

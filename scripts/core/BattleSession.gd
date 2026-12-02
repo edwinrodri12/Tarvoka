@@ -75,7 +75,12 @@ static func attack(state: Dictionary, attacker_id: String, defender_id: String) 
     return applied
 
 # Explicit scenario-only API; no standard skirmish UI or unapproved defaults.
-static func deploy_camp(state: Dictionary, builder_id: String, kind: String, profile: Dictionary) -> Dictionary:
+static func configure_camps(state:Dictionary,rules:Dictionary) -> Dictionary:
+    if not _active(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state["terrain"]):
+        return {"valid":false,"state":state.duplicate(true)}
+    return Camps.configure(state,rules)
+
+static func deploy_camp(state: Dictionary, builder_id: String, kind: String, profile: Dictionary = {}) -> Dictionary:
     if not _active(state) or not Opening.can_order(state):
         return {"valid": false, "state": state.duplicate(true)}
     var action: Dictionary = Camps.deploy(state, builder_id, kind, profile)
@@ -112,6 +117,13 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
 static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
     if not _active(state):
         return {"valid": false, "state": state.duplicate(true)}
+    if state.has(Camps.RULES_FIELD):
+        if not Camps.valid(state):
+            return {"valid":false,"state":state.duplicate(true)}
+        var authoritative: Dictionary=state[Camps.RULES_FIELD]["medical"]
+        if not camp_service_policy.is_empty() and camp_service_policy!=authoritative:
+            return {"valid":false,"state":state.duplicate(true)}
+        camp_service_policy=authoritative
     var next: Dictionary = Logistics.apply_turn_upkeep(state)
     if next.has("camps") and CampServices.valid_policy(camp_service_policy):
         next=CampServices.apply_end_turn(next,camp_service_policy)

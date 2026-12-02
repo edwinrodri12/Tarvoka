@@ -21,6 +21,7 @@ const DEFENSE_BONUS := 2
 const MAX_HP := 10000
 const MAX_VISION := 8
 const MAX_CREDITS := 100000
+const RULES_FIELD := "camp_rules"
 
 static func kind_for(role: String) -> String:
     return str(BUILDERS.get(role, ""))
@@ -38,7 +39,41 @@ static func _reserved(state: Dictionary, pos: Vector2i) -> bool:
                 return true
     return false
 
+# Rules are optional scenario data, never a UI-supplied price. No default
+# profiles are shipped here. A validated policy is immutable once attached.
+static func valid_rules(rules:Variant) -> bool:
+    if not rules is Dictionary or rules.size()!=2 or not rules.get("construction") is Dictionary or not rules.get("medical") is Dictionary:
+        return false
+    var table: Dictionary=rules["construction"]
+    var medical: Dictionary=rules["medical"]
+    if table.size()!=KINDS.size() or medical.size()!=2:
+        return false
+    for kind in KINDS:
+        if not table.get(kind) is Dictionary:
+            return false
+        var profile: Dictionary=table[kind]
+        if not _valid_profile(kind,profile) or profile.size() not in [2,3]:
+            return false
+        for key in profile:
+            if key not in ["cost","hp","vision"]:
+                return false
+    return medical.get("medical_hp") is int and medical.get("medical_cost") is int and int(medical["medical_hp"])>0 and int(medical["medical_hp"])<=MAX_HP and int(medical["medical_cost"])>0 and int(medical["medical_cost"])<=MAX_CREDITS
+
+static func configure(state:Dictionary,rules:Dictionary) -> Dictionary:
+    var denied: Dictionary={"valid":false,"state":state.duplicate(true)}
+    if not valid_rules(rules) or not valid(state):
+        return denied
+    if state.has(RULES_FIELD):
+        return {"valid":state[RULES_FIELD]==rules,"state":state.duplicate(true)}
+    if not state.get("camps",[]).is_empty():
+        return denied
+    var next: Dictionary=state.duplicate(true)
+    next[RULES_FIELD]=rules.duplicate(true)
+    return {"valid":true,"state":next}
+
 static func valid(state: Dictionary) -> bool:
+    if state.has(RULES_FIELD) and not valid_rules(state[RULES_FIELD]):
+        return false
     if not state.has("camps"):
         return true
     var camps: Variant = state["camps"]
@@ -74,6 +109,10 @@ static func valid(state: Dictionary) -> bool:
                 return false
         elif entry["vision"] != 0:
             return false
+        if state.has(RULES_FIELD):
+            var profile: Dictionary=state[RULES_FIELD]["construction"][entry["kind"]]
+            if int(entry["max_hp"])!=int(profile["hp"]) or int(entry["vision"])!=int(profile.get("vision",0)):
+                return false
         cells[pos] = true
         var owner: int = int(entry["owner"])
         counts[owner] += 1
@@ -97,9 +136,16 @@ static func _valid_profile(kind: String, profile: Dictionary) -> bool:
 # Building consumes the active specialist's action and credits, not the
 # specialist itself. Placement is exactly its current ground tile.
 static func deploy(state: Dictionary, builder_id: String, kind: String,
-        profile: Dictionary) -> Dictionary:
+        profile: Dictionary = {}) -> Dictionary:
     var denied := {"valid": false, "state": state.duplicate(true)}
-    if not _valid_profile(kind, profile) or not valid(state):
+    if not valid(state):
+        return denied
+    if state.has(RULES_FIELD):
+        var authoritative: Dictionary=state[RULES_FIELD]["construction"].get(kind,{})
+        if not profile.is_empty() and profile!=authoritative:
+            return denied
+        profile=authoritative
+    if not _valid_profile(kind,profile):
         return denied
     if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return denied

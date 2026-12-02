@@ -63,6 +63,8 @@ static func encode(state: Dictionary) -> String:
             var position: Vector2i = site["pos"]
             site["pos"] = [position.x, position.y]
         snapshot["economy"] = urban
+    if state.has(Camps.RULES_FIELD):
+        snapshot[Camps.RULES_FIELD]=state[Camps.RULES_FIELD].duplicate(true)
     if state.has("camps"):
         var camps: Array = state["camps"].duplicate(true)
         for camp in camps:
@@ -192,6 +194,24 @@ static func decode(raw: String) -> Dictionary:
                 if not _whole(site["produced_turn"]):
                     return {}
                 site["produced_turn"] = int(site["produced_turn"])
+    if state.has(Camps.RULES_FIELD):
+        var rules: Variant=state[Camps.RULES_FIELD]
+        if not rules is Dictionary or rules.size()!=2 or not rules.get("construction") is Dictionary or not rules.get("medical") is Dictionary:
+            return {}
+        for kind in rules["construction"]:
+            var profile: Variant=rules["construction"][kind]
+            if not profile is Dictionary:
+                return {}
+            for key in profile:
+                if not _whole(profile[key]):
+                    return {}
+                profile[key]=int(profile[key])
+        for key in rules["medical"]:
+            if not _whole(rules["medical"][key]):
+                return {}
+            rules["medical"][key]=int(rules["medical"][key])
+        if not Camps.valid_rules(rules):
+            return {}
     if state.has("camps"):
         if not state["camps"] is Array or state["camps"].size() > Camps.MAX_PER_SIDE * 2:
             return {}
