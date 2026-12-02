@@ -67,7 +67,10 @@ func _run() -> void:
         assert(not hud.camera_buttons.get_rect().intersects(hud.unit_panel.get_rect()))
         if viewport.y < 530.0:
             assert(hud.unit_panel.position.y - hud.camera_buttons.get_rect().end.y >= 8.0)
-            assert(hud.radar_panel.size.y >= 54.0)
+            # The themed 56px camera row needs more space than the old
+            # nominal 45px estimate. The extreme 280px viewport still
+            # retains at least 40px of minimap without shrinking controls.
+            assert(hud.radar_panel.size.y >= 40.0)
             assert(not hud.radar_panel.get_rect().intersects(hud.camera_buttons.get_rect()))
         assert(board.state == enemy["state"])
         print("PASS HUD viewport %dx%d: turn text, 44px controls and non-overlapping panels" % [viewport.x,viewport.y])
