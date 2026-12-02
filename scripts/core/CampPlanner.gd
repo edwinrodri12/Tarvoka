@@ -105,7 +105,7 @@ static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:
             if credits.size()!=2:
                 return false
             var profile:Dictionary=knowledge[Camps.RULES_FIELD]["construction"][kind]
-            var remaining:int=int(credits[side])-int(profile["cost"])
+            var remaining:int=int(credits[side])-int(service_reservation(knowledge,side)["cost"])-int(profile["cost"])
             if remaining<0 or (kind=="suministros" and not bool(economy.get("modern",false))):
                 return false
             var policy:Dictionary=knowledge[Camps.RULES_FIELD]["medical"]
@@ -128,16 +128,36 @@ static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:
 # Shared eligibility for construction and occupation. Only observed allied
 # units and own credits enter this predicate.
 static func _service_available(kind:String,unit:Dictionary,knowledge:Dictionary,credits:int) -> bool:
-    if int(unit.get("hp",0))<=0 or Domains.domain(unit)!=Domains.GROUND:
-        return false
-    if kind=="suministros":
-        if not bool(knowledge.get("economy",{}).get("modern",false)) or not unit.has("ammo") or not Logistics.valid_unit(unit):
-            return false
-        return bool(Logistics._calculate_quote(unit,credits,"camp","",1000,1000).get("valid",false))
-    if kind=="medico":
-        var policy:Dictionary=knowledge[Camps.RULES_FIELD]["medical"]
-        return str(unit.get("role","")) in Services.INFANTRY and credits>=int(policy["medical_cost"]) and int(unit["hp"])<Services._maximum_hp(unit)
-    return false
+    return bool(_service_quote(kind,unit,knowledge,credits).get("valid",false))
+
+static func _service_quote(kind:String,unit:Dictionary,knowledge:Dictionary,credits:int) -> Dictionary:
+    return Services.quote_unit(kind,unit,bool(knowledge.get("economy",{}).get("modern",false)),credits,knowledge[Camps.RULES_FIELD]["medical"])
+
+# Reserve the actual sequential bill, using camp order just like end_turn.
+# This never spends credits or changes the real battle snapshot.
+static func service_reservation(knowledge:Dictionary,side:int) -> Dictionary:
+    var result:Dictionary={"cost":0,"occupants":{}}
+    if side not in [0,1] or not knowledge.has(Camps.RULES_FIELD):
+        return result
+    var credits:Array=knowledge.get("economy",{}).get("credits",[])
+    if credits.size()!=2:
+        return result
+    var remaining:int=int(credits[side])
+    for camp in knowledge.get("camps",[]):
+        if int(camp.get("owner",-1))!=side:
+            continue
+        for unit in knowledge.get("units",[]):
+            if int(unit.get("faction",-1))!=side or unit.get("pos")!=camp.get("pos"):
+                continue
+            var service:Dictionary=_service_quote(str(camp["kind"]),unit,knowledge,remaining)
+            if not service.get("valid",false):
+                continue
+            var cost:int=int(service["cost"])
+            remaining-=cost
+            result["cost"]+=cost
+            result["occupants"][str(unit["id"])]=true
+            break
+    return result
 
 # Only one-turn, safe, visible service destinations. No speculative paths
 # to hidden cells, no teleportation or change to normal movement budgets.
@@ -146,12 +166,16 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
     var credits:Array=knowledge.get("economy",{}).get("credits",[])
     if credits.size()!=2 or knowledge.get("camps",[]).is_empty():
         return idle
+    var reservation:Dictionary=service_reservation(knowledge,side)
+    var available:int=int(credits[side])-int(reservation["cost"])
+    if available<=0:
+        return idle
     var fog:bool=Visibility.enabled(state)
     var visible:Dictionary=Visibility.visible_cells(state,side) if fog else {}
     var best:Dictionary={}
     var best_cost:int=1000000
     for unit in friends:
-        if not Turns.can_move(unit,side) or Domains.domain(unit)!=Domains.GROUND or str(unit.get("role","")) in Actions.ONE_WAY_ROLES:
+        if not Turns.can_move(unit,side) or Domains.domain(unit)!=Domains.GROUND or str(unit.get("role","")) in Actions.ONE_WAY_ROLES or reservation["occupants"].has(str(unit["id"])):
             continue
         var blocked:Array[Vector2i]=[]
         var transit:Array[Vector2i]=[]
@@ -174,11 +198,11 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
             var cost:int=int(reachable[cell])
             if candidate.has("fuel"):
                 candidate["fuel"]=maxi(0,int(candidate["fuel"])-cost)
-            if not _service_available(str(camp["kind"]),candidate,knowledge,int(credits[side])):
+            if not _service_available(str(camp["kind"]),candidate,knowledge,available):
                 continue
             # Do not turn a healthy fully supplied unit into a customer just
             # by spending fuel on a needless trip.
-            if not _service_available(str(camp["kind"]),unit,knowledge,int(credits[side])):
+            if not _service_available(str(camp["kind"]),unit,knowledge,available):
                 continue
             var threatened:bool=false
             for enemy in enemies:
@@ -204,15 +228,7 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
 # until end_turn unless higher-priority combat/survival/logistics moves it.
 # Never writes to the authoritative state.
 static func hold_service_occupants(knowledge:Dictionary,friends:Array,side:int) -> void:
-    if not knowledge.has(Camps.RULES_FIELD):
-        return
-    var credits:Array=knowledge.get("economy",{}).get("credits",[])
-    if credits.size()!=2:
-        return
+    var reservation:Dictionary=service_reservation(knowledge,side)
     for unit in friends:
-        if not Turns.can_move(unit,side):
-            continue
-        for camp in knowledge.get("camps",[]):
-            if int(camp.get("owner",-1))==side and camp.get("pos")==unit.get("pos") and _service_available(str(camp["kind"]),unit,knowledge,int(credits[side])):
-                unit["moved"]=true
-                break
+        if Turns.can_move(unit,side) and reservation["occupants"].has(str(unit["id"])):
+            unit["moved"]=true
