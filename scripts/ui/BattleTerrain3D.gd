@@ -566,6 +566,17 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             if bool(roads["east"]):
                 RoadShore._rect(road,at,surface_cell,width,half,-width,width,
                     _road_color(biome),ROAD_LIFT)
+            if biome==Biomes.URBAN:
+                # Lane paint is baked into the road mesh; no new objects.
+                var paint := Color("#d5c9a3")
+                if bool(roads["north"]):
+                    RoadShore._rect(road,at,surface_cell,-0.035,0.035,-half,-0.93,paint,ROAD_LIFT+0.012)
+                if bool(roads["south"]):
+                    RoadShore._rect(road,at,surface_cell,-0.035,0.035,0.93,half,paint,ROAD_LIFT+0.012)
+                if bool(roads["west"]):
+                    RoadShore._rect(road,at,surface_cell,-half,-0.93,-0.035,0.035,paint,ROAD_LIFT+0.012)
+                if bool(roads["east"]):
+                    RoadShore._rect(road,at,surface_cell,0.93,half,-0.035,0.035,paint,ROAD_LIFT+0.012)
             roads_count += 1
         else:
             var shore_edges: Dictionary = tile["shore"]
@@ -589,7 +600,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     var chunk := Node3D.new()
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
     parent.add_child(chunk)
-    _finish(chunk,"SueloVisible",ground,land_count,"soil")
+    var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
+    _finish(chunk,"SueloVisible",ground,land_count,ground_style)
     _finish(chunk,"AguaVisible",water,water_count,"water")
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
@@ -1203,7 +1215,7 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
             var concrete: Color = Biomes.tile_color("plain",cell.x,cell.y,biome).lightened(0.12)
             _panel(tool,points[0],points[1],points[2],points[3],concrete)
         count += 1
-    _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"soil")
+    _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement")
     return count
 
 static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) -> Node3D:

@@ -7,3 +7,9 @@ Clima: BattleWeather3D usa dos MultiMesh de hasta 144 elementos cada uno, origen
 Biomas: colores, arena y pequeñas ondulaciones, vegetación árida, asfalto y pavimento urbano, fondo, selección en Main/SkirmishSetup, paleta de minimapa y guardados mediante el validador existente. No añade edificios decorativos que pudieran confundirse con productores. No cambia el terreno táctico ni crea obstáculos falsos.
 
 Validación prevista: ampliar test V20 conservando su marcador de CI, test V19, nueva prueba V21 en OpenGL real y capturas de ambos ambientes. Pendiente observar resultados exactos de CI y revisar capturas; el teléfono físico y la incorporación al visor publicado deben verificarse antes de certificar cierre comercial. No se requiere APK al usuario.
+
+## Segundo bloque: robustez y acabado
+- El clima fijo despejado evita construir mallas de efectos y precipitación; se conserva el mismo flujo de luces. El clima variable sí prepara recursos y mantiene los pesos visuales al reconstruir el tablero. Se distribuyen partículas por el conjunto visible sin sesgo por divisor de tamaño de mapa.
+- Arena con ondas periódicas y pavimento con juntas mediante dos texturas procedurales de 64×64; pintura de carril horneada en las mallas de carretera existentes, sin draw calls por marcas; variantes 2D/minimapa compatibles.
+- QA V21 cambia el clima con cuatro turnos autoritativos de BattleSession y reabre la vista real desde Main. Comprueba persistencia de pesos antes de interpolar y que no se modifica la partida por el efecto.
+- Pendiente: publicación del Estudio histórico /batalla/ fijado a rama V19; requiere un puente seguro para mostrar el mismo render actual, no otro visor ni sustituir los modelos aprobados. No confundir el código V21 en rama con publicación web efectiva.

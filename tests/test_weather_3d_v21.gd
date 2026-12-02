@@ -5,7 +5,8 @@ const View = preload("res://scripts/ui/Battle3DMapView.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
-const Scenarios = preload("res://scripts/core/Scenarios.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -22,9 +23,10 @@ func _run() -> void:
             Vector2i(10,8),{},Weather.RAIN,true,biome)
         var original: Dictionary = board.state.duplicate(true)
         assert(Codec.decode(Codec.encode(original))==original)
-        var view := View.new()
-        root.add_child(view)
-        assert(view.open_from_board(board))
+        main._continue_from_home()
+        main._open_battle_3d()
+        var view: Control = main.battle_3d_view
+        assert(view!=null and view.visible and view._live_board==board)
         var fx = view._climate
         assert(fx.mode==Weather.RAIN and fx.rain==1.0)
         var public_count: int = 0
@@ -32,19 +34,30 @@ func _run() -> void:
             if bool(tile.get("details",false)):
                 public_count += 1
         assert(fx._origins.size()<=public_count)
-        assert(fx._rain.multimesh.instance_count<=fx.MAX_PARTICLES)
+        assert(fx._rain.multimesh.instance_count<=Climate.MAX_PARTICLES)
         fx.advance(0.2,false)
         assert(fx._rain.multimesh.visible_instance_count>0)
         fx.advance(0.2,true)
         assert(fx._rain.multimesh.visible_instance_count==0)
         assert(not fx._sun.shadow_enabled)
-        fx.mode=Weather.SNOW
+        assert(board.state==original)
+        # Public weather changes through the authoritative turn engine.
+        for i in range(Weather.CYCLE_INTERVAL):
+            var next: Dictionary = Session.end_turn(board.state)
+            assert(next["valid"])
+            board.state = next["state"]
+        assert(Weather.from_state(board.state)==Weather.SNOW)
+        var after_turns: Dictionary = board.state.duplicate(true)
+        view._refresh_from_board()
+        fx = view._climate
+        assert(fx.mode==Weather.SNOW and fx.rain==1.0 and fx.snow==0.0)
         fx.advance(0.6,false)
         assert(is_equal_approx(fx.rain,0.5) and is_equal_approx(fx.snow,0.5))
         fx.advance(0.6,false)
         assert(fx.rain==0.0 and fx.snow==1.0)
         assert(fx._snow.multimesh.visible_instance_count>0)
-        assert(board.state==original)
+        assert(board.state==after_turns)
+        assert(Codec.decode(Codec.encode(after_turns))==after_turns)
         assert(view._scene.get_meta("visual_biome")==biome)
         if DisplayServer.get_name()!="headless":
             DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://artifacts"))
@@ -54,7 +67,6 @@ func _run() -> void:
             assert(image!=null and not image.is_empty())
             assert(image.save_png("res://artifacts/tarvoka_biomes_v21_%s_snow.png" % biome)==OK)
         view.close_view()
-        view.queue_free()
         await process_frame
     main.queue_free()
     print("PASS TARVOKA_WEATHER_3D_V21: precipitation, surface, fog, transition, battery, saved biomes")

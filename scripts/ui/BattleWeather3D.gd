@@ -30,10 +30,11 @@ func configure(origins: Array[Vector3], surface: ArrayMesh,
     mode = current
     rain = clampf(initial.x,0.0,1.0)
     snow = clampf(initial.y,0.0,1.0)
-    _rain = _make_particles("Lluvia3D",Vector3(0.022,0.40,0.022),
-        Color("#b9d6e8"))
-    _snow = _make_particles("Nieve3D",Vector3(0.075,0.075,0.075),
-        Color("#f1f7fb"))
+    if not _origins.is_empty():
+        _rain = _make_particles("Lluvia3D",Vector3(0.032,0.48,0.032),
+            Color("#b9d6e8"))
+        _snow = _make_particles("Nieve3D",Vector3(0.090,0.090,0.090),
+            Color("#f1f7fb"))
     if surface != null:
         _surface = MeshInstance3D.new()
         _surface.name = "HumedadYNieveSuperficial3D"
@@ -82,9 +83,12 @@ func advance(delta: float, battery: bool) -> void:
         _sun.shadow_enabled = not battery
     if _surface != null:
         _surface.visible = rain+snow>0.005
-        _surface_mat.albedo_color = Color("#29485a").lerp(Color("#e2edf2"),snow/maxf(rain+snow,0.001))
-        _surface_mat.albedo_color.a = clampf(rain*0.27+snow*0.56,0.0,0.65)
+        var tint: Color = Color("#29485a").lerp(Color("#e2edf2"),snow/maxf(rain+snow,0.001))
+        tint.a = clampf(rain*0.27+snow*0.56,0.0,0.65)
+        _surface_mat.albedo_color = tint
         _surface_mat.roughness = lerpf(0.93,0.32,rain)
+    if _rain == null or _snow == null:
+        return
     if battery:
         _rain.multimesh.visible_instance_count = 0
         _snow.multimesh.visible_instance_count = 0
@@ -104,7 +108,8 @@ func _animate(draw: MultiMeshInstance3D, weight: float, speed: float, is_rain: b
     if _origins.is_empty():
         return
     for i in range(count):
-        var index: int = posmod(i*37,_origins.size())
+        # Spread across the entire visible map; no accidental stride/gcd bias.
+        var index: int = mini(_origins.size()-1,int(float(i)*float(_origins.size())/float(maxi(count,1))))
         var base: Vector3 = _origins[index]
         var height: float = 0.28+fposmod(float(i)*1.137-_phase*speed,4.7)
         var x: float = 0.65*sin(float(i)*2.17+height*(0.10 if is_rain else 0.60))
