@@ -259,6 +259,52 @@ func v91_face_contact(part: MeshInstance3D,support: MeshInstance3D)->bool:
         outward=outward or delta>0.0008
     return inward and outward
 
+# The ring's first two triangles in each eight-triangle sector are
+# its outward face. Test the centroid of each against every other
+# visible real head mesh (including V1 spheres in negative control).
+func v93_ear_exposure(model: Node3D,side: int)->int:
+    var head: Node3D=model.find_child("CabezaRig",true,false) as Node3D
+    var ring: MeshInstance3D=model.find_child("V92_MedicEarRing_%d"%side,true,false) as MeshInstance3D
+    if head==null or ring==null or ring.mesh==null or ring.get_parent()!=head or not ring.visible:
+        return 0
+    var faces: PackedVector3Array=ring.mesh.get_faces()
+    if faces.size()!=576:
+        return 0
+    var blockers: Array[Dictionary]=[]
+    for child in head.get_children():
+        var part: MeshInstance3D=child as MeshInstance3D
+        if part==null or part==ring or part.mesh==null or not part.visible:
+            continue
+        var inverse: Transform3D=part.transform.affine_inverse()
+        blockers.append({"faces":part.mesh.get_faces(),"transform":part.transform,"inverse":inverse,
+            "bounds":part.transform*part.mesh.get_aabb(),"direction":inverse.basis*Vector3(-side,0,0)})
+    var clear: int=0
+    for sector in range(24):
+        for triangle in range(2):
+            var offset: int=sector*24+triangle*3
+            var sample: Vector3=ring.transform*((faces[offset]+faces[offset+1]+faces[offset+2])/3.0)
+            var origin: Vector3=sample+Vector3(float(side)*2.0,0,0)
+            var blocked: bool=false
+            for blocker in blockers:
+                var bounds: AABB=blocker["bounds"]
+                if sample.y<bounds.position.y or sample.y>bounds.end.y or sample.z<bounds.position.z or sample.z>bounds.end.z:
+                    continue
+                var inverse: Transform3D=blocker["inverse"]
+                var transform: Transform3D=blocker["transform"]
+                var local_origin: Vector3=inverse*origin
+                var direction: Vector3=blocker["direction"]
+                var triangles: PackedVector3Array=blocker["faces"]
+                for i in range(0,triangles.size(),3):
+                    var hit: Variant=Geometry3D.ray_intersects_triangle(local_origin,direction,triangles[i],triangles[i+1],triangles[i+2])
+                    if hit is Vector3 and float(side)*((transform*(hit as Vector3)).x-sample.x)>0.0005:
+                        blocked=true
+                        break
+                if blocked:
+                    break
+            if not blocked:
+                clear+=1
+    return clear
+
 func v49_digit_root_inside(palm: MeshInstance3D, digit: MeshInstance3D) -> bool:
     if palm==null or digit==null or digit.mesh==null or digit.get_parent()!=palm.get_parent():
         return false
@@ -1888,6 +1934,28 @@ func _run() -> void:
                             check(v92_fit and v92_inner and v92_outer,"V92 entire ear ring fitted to real module")
                             var v92_mat: StandardMaterial3D=v92_ring.material_override as StandardMaterial3D
                             check(v92_mat!=null and v92_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and v92_mat.emission_enabled and v92_ring.has_meta(Finish.STAGE_MATS),"V92 opaque staged ear ring")
+                        check(int(model.get_meta(Finish.MEDIC_LEGACY_CLEARANCE_V93,0))==(3 if v91_expected else 0),"V93 only detailed medic removes redundant legacy head renderers")
+                        for v93_label in Finish.MEDIC_LEGACY_HEAD_V93:
+                            var v93_legacy: MeshInstance3D=model.find_child(v93_label,true,false) as MeshInstance3D
+                            if v91_expected:
+                                check(v93_legacy!=null and v93_legacy.mesh!=null and not v93_legacy.visible and bool(v93_legacy.get_meta("tarvoka_medic_legacy_head_hidden_v93",false)),"V93 hides but preserves original "+v93_label)
+                            elif v93_legacy!=null:
+                                check(not v93_legacy.has_meta("tarvoka_medic_legacy_head_hidden_v93"),"V93 no change to other roles/LOD "+v93_label)
+                        if v91_expected and faction==0:
+                            for v93_side in [-1,1]:
+                                check(v93_ear_exposure(model,v93_side)==48,"V93 all 48 outward ring triangle centroids visible from true side")
+                                var v93_old_ear: MeshInstance3D=model.find_child("Orejeras_%d"%v93_side,true,false) as MeshInstance3D
+                                if v93_old_ear!=null:
+                                    v93_old_ear.show()
+                                    check(v93_ear_exposure(model,v93_side)<48,"V93 negative control detects real legacy ear occlusion")
+                                    v93_old_ear.hide()
+                                    check(v93_ear_exposure(model,v93_side)==48,"V93 clearance recovers after legacy ear hidden")
+                            for v93_stage in [3,4,0]:
+                                check(Infantry.set_damage(model,v93_stage) and Models.pose_model(role,model,"idle",0.0),"V93 damage preserves head selection")
+                                for v93_label in Finish.MEDIC_LEGACY_HEAD_V93:
+                                    var v93_old: MeshInstance3D=model.find_child(v93_label,true,false) as MeshInstance3D
+                                    check(v93_old!=null and not v93_old.visible,"V93 hidden legacy part does not return during damage")
+                            Models.restore_model_pose(role,model)
                         var v72_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta("tarvoka_medic_armor_v72",0))==(3 if v72_expected else 0),"V72 sculpt only detailed medical role")
                         var v72_chest: MeshInstance3D=model.find_child("V2_CorazaPectoralHermetica",true,false) as MeshInstance3D
@@ -2894,6 +2962,15 @@ func _run() -> void:
                                     camera.position=v71_center+hero.global_transform.basis*Vector3(float(v92_side)*2.8,0.02,-0.20)
                                     camera.look_at(v71_center,Vector3.UP)
                                     await save_frame(view,"v92_medic_ear_%d"%v92_side)
+                                for v93_side in [-1,1]:
+                                    camera.position=v71_center+hero.global_transform.basis*Vector3(float(v93_side)*2.8,0,0)
+                                    camera.look_at(v71_center,Vector3.UP)
+                                    await save_frame(view,"v93_medic_clear_ear_%d"%v93_side)
+                                    var v93_old_ear: MeshInstance3D=hero.find_child("Orejeras_%d"%v93_side,true,false) as MeshInstance3D
+                                    if v93_old_ear!=null:
+                                        v93_old_ear.show()
+                                        await save_frame(view,"v93_medic_legacy_occlusion_%d"%v93_side)
+                                        v93_old_ear.hide()
                             if v69_torso!=null:
                                 var v72_center: Vector3=v69_torso.global_position+Vector3(0,0.05,0)
                                 camera.size=1.48
@@ -3009,7 +3086,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==317,"317 real 3D comparison / tactical frames (315 baseline + 2 V92 ear macros)")
+    check(rendered==321,"321 real 3D comparison / tactical frames (317 baseline + 4 V93 clearance/control macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -3031,5 +3108,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 317 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 321 true PNG")
         quit(0)
