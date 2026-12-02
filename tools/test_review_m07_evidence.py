@@ -19,7 +19,8 @@ def fixture_workload():
                                  allocated_meshes=60+lod, allocated_triangles=900+lod*100,
                                  visible_meshes=35+lod+stage,
                                  visible_triangles=500+lod*80+extra))
-    return {'schema': 1, 'revision': '1.4', 'states': rows}
+    return {'schema': 1, 'revision': '1.4', 'states': rows,
+            'geometry_cache': {'unique_resources': 80, 'mesh_instances': 9*sum(60+lod for lod in (6,8,13))}}
 
 
 def png(rectangles, alpha=255):
@@ -112,6 +113,31 @@ class EvidenceTests(unittest.TestCase):
         report['states'][0]['allocated_triangles'] = 4500
         with self.assertRaisesRegex(ValueError, 'invalid geometry budget'):
             m07.workload(report, '1.4')
+
+    def test_geometry_cache_inventory(self):
+        report = fixture_workload()
+        budgets = m07.workload(report, '1.4')
+        self.assertEqual(m07.geometry_cache(report, budgets)['unique_resources'], 80)
+        report['geometry_cache']['mesh_instances'] += 1
+        with self.assertRaisesRegex(ValueError, 'instance total'):
+            m07.geometry_cache(report, budgets)
+
+    def test_geometry_cache_reuse_required(self):
+        report = fixture_workload()
+        budgets = m07.workload(report, '1.4')
+        report['geometry_cache']['unique_resources'] = report['geometry_cache']['mesh_instances']
+        with self.assertRaisesRegex(ValueError, 'insufficient geometry'):
+            m07.geometry_cache(report, budgets)
+
+    def test_geometry_cache_rejects_missing_or_boolean_counts(self):
+        report = fixture_workload()
+        budgets = m07.workload(report, '1.4')
+        del report['geometry_cache']
+        with self.assertRaisesRegex(ValueError, 'invalid geometry cache'):
+            m07.geometry_cache(report, budgets)
+        report['geometry_cache'] = {'unique_resources': True, 'mesh_instances': 5}
+        with self.assertRaisesRegex(ValueError, 'invalid geometry cache'):
+            m07.geometry_cache(report, budgets)
 
     def test_pixel_threshold(self):
         self.assertEqual(m07.changed([(0,0,0),(0,0,0)],[(12,0,0),(13,0,0)]), 1)
