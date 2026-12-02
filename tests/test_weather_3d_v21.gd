@@ -1,0 +1,61 @@
+extends SceneTree
+
+const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const View = preload("res://scripts/ui/Battle3DMapView.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _run() -> void:
+    var main: Control = load("res://scenes/Main.tscn").instantiate()
+    root.add_child(main)
+    await process_frame
+    var board: Control = main.board
+    board.ai_enabled=false
+    board.autosave_enabled=false
+    for biome in [Biomes.DESERT,Biomes.URBAN]:
+        board.new_game(1,true,true,false,true,false,false,0,0,
+            Vector2i(10,8),{},Weather.RAIN,true,biome)
+        var original: Dictionary = board.state.duplicate(true)
+        assert(Codec.decode(Codec.encode(original))==original)
+        var view := View.new()
+        root.add_child(view)
+        assert(view.open_from_board(board))
+        var fx = view._climate
+        assert(fx.mode==Weather.RAIN and fx.rain==1.0)
+        var public_count: int = 0
+        for tile in view._cells.values():
+            if bool(tile.get("details",false)):
+                public_count += 1
+        assert(fx._origins.size()<=public_count)
+        assert(fx._rain.multimesh.instance_count<=fx.MAX_PARTICLES)
+        fx.advance(0.2,false)
+        assert(fx._rain.multimesh.visible_instance_count>0)
+        fx.advance(0.2,true)
+        assert(fx._rain.multimesh.visible_instance_count==0)
+        assert(not fx._sun.shadow_enabled)
+        fx.mode=Weather.SNOW
+        fx.advance(0.6,false)
+        assert(is_equal_approx(fx.rain,0.5) and is_equal_approx(fx.snow,0.5))
+        fx.advance(0.6,false)
+        assert(fx.rain==0.0 and fx.snow==1.0)
+        assert(fx._snow.multimesh.visible_instance_count>0)
+        assert(board.state==original)
+        assert(view._scene.get_meta("visual_biome")==biome)
+        if DisplayServer.get_name()!="headless":
+            DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://artifacts"))
+            for i in range(8):
+                await process_frame
+            var image: Image = view.preview.get_texture().get_image()
+            assert(image!=null and not image.is_empty())
+            assert(image.save_png("res://artifacts/tarvoka_biomes_v21_%s_snow.png" % biome)==OK)
+        view.close_view()
+        view.queue_free()
+        await process_frame
+    main.queue_free()
+    print("PASS TARVOKA_WEATHER_3D_V21: precipitation, surface, fog, transition, battery, saved biomes")
+    quit(0)

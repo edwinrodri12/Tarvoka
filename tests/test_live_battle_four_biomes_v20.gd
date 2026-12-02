@@ -73,11 +73,13 @@ func _check_biome(value: String,dims: Vector2i,
 
 func _run() -> void:
     root.content_scale_size = Vector2i(1280,800)
-    assert(Biomes.CHOICES.size()==4)
+    assert(Biomes.CHOICES.size()==6)
     assert(Biomes.from_index(0)==Biomes.TEMPERATE)
     assert(Biomes.from_index(1)==Biomes.WINTER)
     assert(Biomes.from_index(2)==Biomes.CANYON)
     assert(Biomes.from_index(3)==Biomes.COASTAL)
+    assert(Biomes.from_index(4)==Biomes.DESERT)
+    assert(Biomes.from_index(5)==Biomes.URBAN)
     assert(Biomes.index_for({})==0)
     assert(Biomes.index_for({Biomes.FIELD:Biomes.WINTER})==1)
     assert(not Biomes.valid("unknown"))
@@ -88,17 +90,20 @@ func _run() -> void:
         var s: Color = Terrain._biome_color("plain",Vector2i(2,4),value)
         assert(c!=s)
         _check_biome(value,Vector2i(10,8))
-    assert(different_colors.size()==4)
+    assert(different_colors.size()==6)
     _check_biome(Biomes.COASTAL,Vector2i(24,18))
     _check_biome(Biomes.WINTER,Vector2i(40,30))
     _check_biome(Biomes.CANYON,Vector2i(40,30),true)
+    for extra in [Biomes.DESERT,Biomes.URBAN]:
+        _check_biome(extra,Vector2i(24,18))
+        _check_biome(extra,Vector2i(40,30),true)
 
     var main: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
     for i in range(7):
         await process_frame
-    assert(main.biome_picker.item_count==4)
-    assert(main.skirmish_setup.biome_picker.item_count==4)
+    assert(main.biome_picker.item_count==6)
+    assert(main.skirmish_setup.biome_picker.item_count==6)
     assert(main.battle_3d_button!=null)
     assert(main.compact_3d!=null)
     assert(main.battle_3d_view==null)

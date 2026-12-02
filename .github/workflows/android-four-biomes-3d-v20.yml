@@ -5,6 +5,8 @@ on:
     paths:
       - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/Battle3DMapView.gd"
+      - "scripts/ui/BattleWeather3D.gd"
+      - "tests/test_weather_3d_v21.gd"
       - "scripts/ui/Battle3DOrders.gd"
       - "scripts/ui/BattleTerrainPicker3D.gd"
       - "scripts/ui/TerrainVisualMapBridge3D.gd"
@@ -60,6 +62,14 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v20-gpu.log; then exit 1; fi
           grep -q 'PASS TARVOKA_3D_FOUR_BIOMES_V20:' /tmp/v20-gpu.log
           test -s artifacts/tarvoka_biomes_v20_delta_in_battle.png
+          timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
+            /tmp/Godot_v4.3-stable_linux.x86_64 --path . \
+            --rendering-driver opengl3 --audio-driver Dummy \
+            --script res://tests/test_weather_3d_v21.gd 2>&1 | tee /tmp/v21-weather.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-weather.log; then exit 1; fi
+          grep -q 'PASS TARVOKA_WEATHER_3D_V21:' /tmp/v21-weather.log
+          test -s artifacts/tarvoka_biomes_v21_desert_snow.png
+          test -s artifacts/tarvoka_biomes_v21_urban_snow.png
       - name: Archive true 3D battle frame and test logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -69,5 +79,7 @@ jobs:
             artifacts/tarvoka_biomes_v20_*.png
             /tmp/v20-import.log
             /tmp/v20-gpu.log
+            /tmp/v21-weather.log
+            artifacts/tarvoka_biomes_v21_*.png
           if-no-files-found: warn
           retention-days: 30
