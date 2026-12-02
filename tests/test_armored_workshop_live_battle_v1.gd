@@ -13,16 +13,20 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Scenarios=preload("res://scripts/core/Scenarios.gd")
 const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
+const SiteData=preload("res://scripts/ui/SiteInteractionData.gd")
+const Save=preload("res://scripts/core/SaveCodec.gd")
 
 const LEFT=Vector2i(0,1)
 const RIGHT=Vector2i(9,1)
+const LEFT_ART=Vector2i(0,5)
+const RIGHT_ART=Vector2i(9,5)
 
 func _initialize() -> void:
     call_deferred("_run")
 
-static func _find(root:Node3D,cell:Vector2i) -> Node3D:
+static func _find(root:Node3D,cell:Vector2i,kind:String="armor_plant") -> Node3D:
     return root.find_child(
-        "Instalacion3D_armor_plant_%d_%d" % [cell.x,cell.y],
+        "Instalacion3D_%s_%d_%d" % [kind,cell.x,cell.y],
         true,false) as Node3D
 
 func _run() -> void:
@@ -45,7 +49,7 @@ func _run() -> void:
     assert(scene!=null,"Modern battle scene could not build")
     var driver:Node=scene.get_node_or_null("TallerBlindadosLOD_Camara")
     assert(driver!=null and driver is TarvokaArmoredWorkshopBattleLOD)
-    assert(driver.registered_count()==2)
+    assert(driver.registered_count()==4,"Both original producer types use the same budgeted LOD")
     for cell in [LEFT,RIGHT]:
         var model:Node3D=_find(scene,cell)
         assert(model!=null,"Real armor_plant remained generic cube")
@@ -75,6 +79,22 @@ func _run() -> void:
         assert(Workshop.set_runtime_detail(model,Mobile.PROFILE_TACTICAL))
         assert(int(model.get_meta("workshop_lod_profile",0))==
             Mobile.PROFILE_TACTICAL)
+    for cell in [LEFT_ART,RIGHT_ART]:
+        assert(Economy.site_at(state["economy"],cell)["kind"]=="artillery_depot")
+        var art:Node3D=_find(scene,cell,"artillery_depot")
+        assert(art!=null and art.get_meta("site_kind")=="artillery_depot")
+        assert(art.get_meta("kind")=="artillery_depot")
+        assert(art.get_meta("approved_art_version")==2)
+        assert(art.get_meta("no_gameplay_changes") and art.get_meta("workshop_no_weapon"))
+        assert(art.get_node_or_null(Workshop.CHILD_NAME)!=null)
+        var id:int=art.get_instance_id()
+        assert(Workshop.set_runtime_detail(art,Mobile.PROFILE_DISTANT))
+        assert(art.get_instance_id()==id and art.get_meta("site_kind")=="artillery_depot")
+        assert(Workshop.set_runtime_detail(art,Mobile.PROFILE_TACTICAL))
+        assert(SiteData.describe(state,cell,0)["title"]=="Taller de Blindados")
+    assert(Economy.producer_for("artillery",true)=="artillery_depot")
+    assert(Economy.producer_for("tank",true)=="armor_plant")
+    assert(Save.decode(Save.encode(state))==state)
     assert(state==original,"3D map mutated game state/economy")
     scene.free()
     # Explicit visual tiers and stage D0-D4 must rebuild real geometry,
@@ -122,12 +142,16 @@ func _run() -> void:
     assert(unknown!=null)
     assert(_find(unknown,RIGHT)==null,
         "Undiscovered hostile workshop leaks through fog")
+    assert(_find(unknown,RIGHT_ART,"artillery_depot")==null)
     unknown.free()
     fog["explored"]["0"].append(RIGHT)
+    fog["explored"]["0"].append(RIGHT_ART)
     # Enemy may have upgraded or been hit behind the fog. Do not reveal
     # these CURRENT hidden details through the remembered 3D silhouette.
     Economy.site_at(fog["economy"],RIGHT)["visual_level"]=3
     Economy.site_at(fog["economy"],RIGHT)["visual_damage_stage"]=4
+    Economy.site_at(fog["economy"],RIGHT_ART)["visual_level"]=3
+    Economy.site_at(fog["economy"],RIGHT_ART)["visual_damage_stage"]=4
     var remembered:Node3D=Terrain.build(fog,"",0)
     assert(remembered!=null)
     var neutral:Node3D=_find(remembered,RIGHT)
@@ -139,6 +163,10 @@ func _run() -> void:
         "Unseen enemy visual upgrade leaked into spectator render")
     assert(int(neutral.get_meta("visual_damage",-1))==0,
         "Unseen enemy damage leaked into spectator render")
+    var hidden_art:Node3D=_find(remembered,RIGHT_ART,"artillery_depot")
+    assert(hidden_art!=null and hidden_art.get_meta("owner_public")==-1)
+    assert(hidden_art.get_meta("visual_faction")==-1)
+    assert(hidden_art.get_meta("visual_tier")==1 and hidden_art.get_meta("visual_damage")==0)
     remembered.free()
     assert(original==state)
     print("PASS WORKSHOP LIVE BATTLE: actual modern armor_plant sites, ",
