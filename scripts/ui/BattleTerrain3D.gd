@@ -23,6 +23,7 @@ const DroneCenterLOD = preload("res://scripts/ui/DroneCenterBattleLOD.gd")
 const CivilianCity = preload("res://scripts/ui/CivilianCityBattle3D.gd")
 const Headquarters3D = preload("res://scripts/ui/HeadquartersBattle3D.gd")
 const CityDistance = preload("res://scripts/ui/CivilianCityDistanceLODV6.gd")
+const CampArt = preload("res://scripts/ui/CampModels3DV1.gd")
 const APCTactical = preload("res://scripts/ui/APCTacticalLOD8.gd")
 const APCCameraLOD = preload("res://scripts/ui/APCDistanceLODControllerV9.gd")
 const G11BattleLOD = preload("res://scripts/ui/G11BattleLODControllerV25.gd")
@@ -947,6 +948,84 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         drawn += 1
     return drawn
 
+# Native camp presentation: the same approved art as the unified Studio.
+# Derive an exact horizontal fit from the posed visible meshes. Empty camps
+# use one tile; occupied camps use the rear strip to keep the unit readable.
+static func _camp_bounds(root: Node3D) -> AABB:
+    var bounds := AABB()
+    var found: bool = false
+    var pending: Array[Dictionary] = [{"node":root,"frame":Transform3D.IDENTITY}]
+    while not pending.is_empty():
+        var visit: Dictionary = pending.pop_back()
+        var node: Node3D = visit["node"]
+        if not node.visible:
+            continue
+        var frame: Transform3D = visit["frame"]
+        if node!=root:
+            frame=frame*node.transform
+        if node is MeshInstance3D and node.mesh!=null:
+            var box: AABB = frame*node.mesh.get_aabb()
+            bounds=box if not found else bounds.merge(box)
+            found=true
+        for child in node.get_children():
+            if child is Node3D:
+                pending.append({"node":child,"frame":frame})
+    return bounds
+
+static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewer: int) -> int:
+    if not state.get("camps",[]) is Array or viewer not in [0,1]:
+        return 0
+    var occupied: Dictionary = {}
+    for unit in state.get("units",[]):
+        if unit is Dictionary and int(unit.get("hp",0))>0 and Domains.domain(unit)==Domains.GROUND:
+            var pos: Variant=unit.get("pos")
+            if cells.has(pos) and (int(unit.get("faction",-1))==viewer or bool(cells[pos].get("visible",false))):
+                occupied[pos]=true
+    var count: int=0
+    for camp in state.get("camps",[]):
+        if not camp is Dictionary or int(camp.get("hp",0))<=0 or int(camp.get("max_hp",0))<=0:
+            continue
+        var cell: Variant=camp.get("pos")
+        var owner: int=int(camp.get("owner",-1))
+        var kind: String=str(camp.get("kind",""))
+        if not cell is Vector2i or not cells.has(cell) or owner not in [0,1] or kind not in CampArt.CAMPS:
+            continue
+        # Camps are removable, not permanent landmarks: a stale explored
+        # tile MUST NOT reveal the existence, owner or health of a new camp.
+        if not bool(cells[cell].get("seen",false)) or (owner!=viewer and not bool(cells[cell].get("visible",false))):
+            continue
+        var faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,owner))
+        var ratio: float=clampf(float(camp["hp"])/float(camp["max_hp"]),0.0,1.0)
+        var stage: int=0 if ratio>=0.75 else 1 if ratio>=0.4 else 2
+        var model: Node3D=CampArt.build(kind,faction,8,stage)
+        if model==null:
+            continue
+        if not CampArt.pose_deploy(model,1.0):
+            model.free()
+            continue
+        var footprint: AABB=_camp_bounds(model)
+        if footprint.size.x<=0.0 or footprint.size.z<=0.0:
+            model.free()
+            continue
+        var has_occupant: bool=occupied.has(cell)
+        var allowed: Vector2=Vector2(CELL*0.87,CELL*(0.30 if has_occupant else 0.87))
+        var scale_factor: float=minf(allowed.x/footprint.size.x,allowed.y/footprint.size.z)
+        var offset: Vector2=Vector2(0.0,-CELL*0.32 if has_occupant else 0.0)
+        var center: Vector3=footprint.get_center()
+        model.scale=Vector3.ONE*scale_factor
+        model.position=world_at(cell)+Vector3(offset.x-center.x*scale_factor,
+            height_at(cells,cell,offset.x,offset.y)+0.045-footprint.position.y*scale_factor,
+            offset.y-center.z*scale_factor)
+        model.name="CampamentoTactico_%s_%d_%d" % [kind,cell.x,cell.y]
+        model.set_meta("battle_cell",cell)
+        model.set_meta("owner_public",owner)
+        model.set_meta("camp_occupied_public",has_occupant)
+        model.set_meta("camp_visual_footprint",Vector2(footprint.size.x,footprint.size.z)*scale_factor)
+        model.set_meta("camp_native_battle",true)
+        parent.add_child(model)
+        count+=1
+    return count
+
 # M01 tactical-only, per-build primitive sharing. Never pool ArrayMesh
 # (faction-colored hull), materials, nodes, or resources with custom options.
 # Geometry is final before sharing; damage and motion modify node transforms
@@ -1298,6 +1377,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome)
     counters["sites"] = _make_sites(scene,state,cells)
+    counters["camps"] = _make_camps(scene,state,cells,viewer)
     # Automatic workshop LOD runs only on already instantiated public sites,
     # at 4 Hz, and never changes a tile/root or any gameplay object.
     var workshop_lod:Node=ArmoredWorkshopLOD.new()
