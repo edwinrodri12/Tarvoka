@@ -4,6 +4,7 @@ extends SceneTree
 # buttons must swap real Godot meshes inside the existing SubViewport.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const MedicalArt=preload("res://scripts/ui/MedicStudioSculptReview.gd")
+const LogisticArt=preload("res://scripts/ui/MedicStudioKitReview.gd")
 const Roster=preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Specialist=preload("res://scripts/ui/InfantryVariantsV4.gd")
 const EngineerV6=preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
@@ -29,6 +30,62 @@ func must(ok: bool, description: String) -> void:
 
 func _initialize() -> void:
     call_deferred("_run")
+
+func logistic_shell_z_v94(faces: PackedVector3Array,x: float,y: float)->float:
+    var top: float=-INF
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        var bx: float=b.x-a.x
+        var by: float=b.y-a.y
+        var cx: float=c.x-a.x
+        var cy: float=c.y-a.y
+        var det: float=bx*cy-by*cx
+        if absf(det)<0.0000000001:
+            continue
+        var px: float=x-a.x
+        var py: float=y-a.y
+        var u: float=(px*cy-py*cx)/det
+        var v: float=(bx*py-by*px)/det
+        if u>=-0.00002 and v>=-0.00002 and u+v<=1.00002:
+            top=maxf(top,a.z+u*(b.z-a.z)+v*(c.z-a.z))
+    return top
+
+# Count both physical layers, not merely proximity to either permitted offset.
+func logistic_contact_layers_v94(part: MeshInstance3D,pack: MeshInstance3D,faces: PackedVector3Array)->Vector3i:
+    var counts:=Vector3i.ZERO
+    var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
+    for vertex in part.mesh.get_faces():
+        var p: Vector3=into_pack*vertex
+        var z: float=logistic_shell_z_v94(faces,p.x,p.y)
+        if is_finite(z) and absf(p.z-z-0.012)<=0.00004:
+            counts.x+=1
+        elif is_finite(z) and absf(p.z-z+0.006)<=0.00004:
+            counts.y+=1
+        else:
+            if counts.z==0:
+                print("V94 contact diagnostic %s vertex=%s shell_z=%s offset=%s"%[part.name,p,z,p.z-z])
+            counts.z+=1
+    return counts
+
+func check_studio_logistic_v94(model: Node3D,faction: int)->void:
+    must(model!=null and bool(model.get_meta(Models.LOGISTIC_STUDIO_PREVIEW,false)) and LogisticArt.logistic_pack_visible_v94(model),"V94.4 actual Studio logistic kit")
+    if model==null or not LogisticArt.logistic_pack_visible_v94(model):
+        return
+    var pack: MeshInstance3D=model.find_child("V4_BolsaSuministros",true,false) as MeshInstance3D
+    var faces: PackedVector3Array=pack.mesh.get_faces()
+    for index in range(LogisticArt.LOGISTIC_PACK_NAMES_V94.size()):
+        var part: MeshInstance3D=model.find_child(LogisticArt.LOGISTIC_PACK_NAMES_V94[index],true,false) as MeshInstance3D
+        var expected: int=84 if index==0 else 138
+        must(logistic_contact_layers_v94(part,pack,faces)==Vector3i(expected,expected,0),"Studio V94.4 exact physical layers F%d %s"%[faction,part.name])
+        if index==0:
+            var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+            must(mat!=null and mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),"Studio V94.4 exact faction paint")
+    var tactical: Node3D=Models.build("infantry_logistic",faction,true,8)
+    must(tactical!=null and not tactical.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not tactical.has_meta(LogisticArt.LOGISTIC_PACK_V94),"V94.4 never changes combat LOD8")
+    if tactical!=null:
+        tactical.free()
 
 func _run() -> void:
     root.size=Vector2i(1280,720)
@@ -113,6 +170,15 @@ func _run() -> void:
             role+" restores real improved V2 sculpt")
         must(v2!=null and v2.get_parent()==original_preview,
             role+" V2 comparison remains in same 3D viewport")
+        if role=="infantry_logistic":
+            check_studio_logistic_v94(v2,0)
+            must(studio.call("_infantry_review_edition")=="V94.4","same Studio identifies actual logistics version")
+            var plate: MeshInstance3D=v2.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
+            if plate!=null:
+                plate.visible=false
+                must(studio.call("_infantry_review_edition")=="unverified","hidden logistics badge cannot certify version")
+                plate.visible=true
+                must(studio.call("_infantry_review_edition")=="V94.4","restored logistics badge recovers version")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
             must(str(medical.get("revision",""))=="V93" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
@@ -484,6 +550,8 @@ func _run() -> void:
             role+" LOD8 shares SAME live unit/building 3D viewport")
         must(view_camera!=null and view_camera.size>7.0,
             role+" tactical distance preview actually moves camera out")
+        if role=="infantry_logistic":
+            must(low!=null and not low.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not low.has_meta(LogisticArt.LOGISTIC_PACK_V94) and studio.call("_infantry_review_edition")=="V2","logistic LOD8 remains tactical and is labeled accurately")
         if role=="infantry_medic":
             var low_receipt: Dictionary=studio.call("_medic_preview_report")
             must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0 and int(low_receipt.get("load_harness",-1))==0 and int(low_receipt.get("case_protection",-1))==0 and int(low_receipt.get("shoulder_plates",-1))==0 and int(low_receipt.get("shoulder_rims",-1))==0 and int(low_receipt.get("sleeve_clearance",-1))==0 and int(low_receipt.get("tucked_sleeves",-1))==0 and int(low_receipt.get("continuous_seams",-1))==0 and int(low_receipt.get("dorsal_badge",-1))==0 and int(low_receipt.get("pack_closure",-1))==0 and int(low_receipt.get("waist_bevel",-1))==0 and int(low_receipt.get("strap_identifiers",-1))==0 and int(low_receipt.get("front_plates",-1))==0 and not bool(low_receipt.get("service_stance",true)) and not bool(low_receipt.get("service_lowered",true)) and not bool(low_receipt.get("service_attention",true)) and not bool(low_receipt.get("service_focused",true)) and int(low_receipt.get("face_parts",-1))==0 and int(low_receipt.get("ear_rings",-1))==0 and int(low_receipt.get("legacy_clearance",-1))==0 and not bool(low_receipt.get("jaw_integrated",true)) and not bool(low_receipt.get("smooth_helmet",true)),"medical tactical comparison does not falsely claim V86 detail")
@@ -515,6 +583,8 @@ func _run() -> void:
             role+" returns to original LOD13 detailed soldier")
         must(view_camera!=null and view_camera.size<5.5,
             role+" detail mode restores near camera")
+        if role=="infantry_logistic":
+            check_studio_logistic_v94(detailed,5)
         studio.call("_on_faction",0)
         var final_soldier: Node3D=studio.get("model_root") as Node3D
         var original_badge: MeshInstance3D=final_soldier.find_child(

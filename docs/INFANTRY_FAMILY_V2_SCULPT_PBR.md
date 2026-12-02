@@ -41,3 +41,7 @@ La primera maqueta tenía un chaleco rectangular, un macromódulo de mochila osc
 ### Nota de QA anterior
 
 El runner V1 había pasado la auditoría de 96 instancias y 13 PNG, **pero el workflow de Pages de la V1 falló debido a un test que todavía esperaba que G01/G03 no tuvieran animaciones**. La V2 corrige esa expectativa en `tests/test_studio_full_animation_inventory.gd`; el resultado de la nueva compilación debe verificarse en CI. No se debe afirmar que el visor web está publicado hasta lograr éxito y revisar la URL real.
+
+## Candidatura Studio del logístico V94.4 (2026-12-02)
+
+Rama independiente de #1042, base d67505b6715ab833c71cbab9f64cd5dedca937ef. El rig InfantryFamilyV1 es idéntico al de arte (blob 2923cc874ba4ede2feebc7452fb779926bbfd11c). El snapshot Sculpt V93 coincide con el arte normalizando class_name y preload; Kit V93 coincide exactamente salvo la extensión V94.4. Se traslada el código exacto del commit artístico 3021fb060c166e868dc83d08c1e2671ba9e0d091 con nombres de snapshot y comprobación de visibilidad. Se activa exclusivamente para build_studio_infantry(logistic, faction, 13), usa pose y restauración del snapshot y conserva escala 0.83. LOD8 y build() sin cambios; no se modifica catálogo táctico. El mismo visor muestra V94.4 sólo si las tres piezas físicas existen y están visibles. QA del Studio verifica contacto independiente, facción 0/5, transición V1/LOD8, y control negativo de visibilidad. Pendiente Godot, WebGL y revisión visual; no publicar antes de validar. La candidatura #1042 del médico permanece intacta.

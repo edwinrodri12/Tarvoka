@@ -7,6 +7,7 @@ const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
+const LogisticPackReview = preload("res://scripts/ui/MedicStudioKitReview.gd")
 const EngineerFinishV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const EngineerFinishV9 = preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
 const EngineerMechanicsV11 = preload("res://scripts/ui/InfantryEngineerMechanicsV11.gd")
@@ -2325,6 +2326,8 @@ func _infantry_review_edition() -> String:
         return "V1"
     if _role=="infantry_medic" and is_instance_valid(model_root):
         return str(_medic_preview_report().get("revision","unverified"))
+    if _role=="infantry_logistic" and is_instance_valid(model_root) and bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)):
+        return "V94.4" if LogisticPackReview.logistic_pack_visible_v94(model_root) else "unverified"
     if _role=="infantry_engineer" and model_root!=null:
         if EngineerDorsalV12.is_visible(model_root):
             if EngineerOuterV17.has_model(model_root) and bool(
@@ -3191,7 +3194,7 @@ func _refresh_unified_studio_navigation() -> void:
             "infantry_antitank": label="G04 · Rompedor · V2 en revisión"
             "infantry_engineer": label="Ingeniero · Campamento defensivo"
             "infantry_sniper": label="Francotirador · Campamento reconocimiento"
-            "infantry_logistic": label="Logístico a pie · Campamento suministros"
+            "infantry_logistic": label="Logístico a pie · %s · Campamento suministros"%_infantry_review_edition()
             "infantry_medic": label="Médico · %s · Campamento médico"%_infantry_review_edition()
             "infantry_commando": label="Comando especial FS-24 · Infantería"
             "line": label="Infantería básica · Guardia"
