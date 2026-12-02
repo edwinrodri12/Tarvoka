@@ -203,7 +203,7 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     root.set_meta("m07_art_revision","1.4")
     root.set_meta("m07_lod",detail)
     var hull := _group(root,"Buque")
-    var paint: Color = Style.faction_color(faction) if faction>=0 else STEEL
+    var paint: Color = Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
     var steel := _mat(STEEL,0.68,0.24)
     var deck := _mat(DECK,0.88)
     var dark := _mat(DARK,0.76)
@@ -226,7 +226,7 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         _side_band(hull,"Borda_%d"%side,side,0.61,0.33,0.18,0.0,steel)
         _side_band(hull,"BandaFaccion_%d"%side,side,0.655,0.13,0.018,0.010,painted)
         _box(hull,"Pasillo_%d"%side,Vector3(sign*0.61,0.51,-0.22),Vector3(0.14,0.045,1.80),dark)
-        _box(hull,"GuiaCarga_%d"%side,Vector3(sign*0.51,0.518,-0.29),Vector3(0.025,0.018,1.91),accent)
+        _box(hull,"GuiaCarga_%d"%side,Vector3(sign*0.51,0.514,-0.29),Vector3(0.025,0.018,1.91),accent)
         _box(hull,"HombroProa_%d"%side,Vector3(sign*0.62,0.61,-1.40),Vector3(0.18,0.33,0.30),steel)
     # Bridge and service deck leave the forward hold clearly unobstructed.
     _chamfered(hull,"BloquePopa",Vector3(0,0.685,1.01),Vector3(1.35,0.47,0.92),0.075,steel)
@@ -260,7 +260,7 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
                 var z: float = -1.08+1.60*float(n)/float(2 if detail<13 else 4)
                 _side_band(hull,"Registro_%d_%d"%[side,n],side,0.54,0.12,0.018,0.004,dark,z-0.10,z+0.10)
         for n in range(2):
-            _box(hull,"Ventilacion_%d"%n,Vector3(-0.48,0.99,0.82+0.28*n),Vector3(0.19,0.10,0.20),steel)
+            _box(hull,"Ventilacion_%d"%n,Vector3(-0.48,0.965,0.82+0.28*n),Vector3(0.19,0.10,0.20),steel)
     if detail>=13:
         for side in [-1,1]:
             var sign: float=float(side)
@@ -333,7 +333,8 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
     for side in [-1,1]:
         (hull.get_node("Propulsor_%d/Rotor"%side) as Node3D).rotation.z=float(side)*TAU*t if action=="move" else 0.0
     var wake:=root.get_node("Estela") as Node3D
-    wake.visible=action=="move" and t>0.0 and t<1.0
+    # A cyclic navigation pose includes its endpoints; no one-frame wake flash.
+    wake.visible=action=="move"
     wake.scale=Vector3(1.0+0.08*sin(TAU*t),1.0,1.0+0.15*sin(TAU*t)) if action=="move" else Vector3.ONE
     root.set_meta("m07_ramp_phase",deployment)
     return true
@@ -423,7 +424,9 @@ static func set_damage(root: Node3D, stage: int, sink_phase: float=0.0) -> bool:
     (fx.get_node("Humo") as Node3D).rotation=Vector3.ZERO
     if stage==4:
         var t: float=clampf(sink_phase,0.0,1.0)
-        (root.get_node("Estela") as Node3D).hide()
+        var wake:=root.get_node("Estela") as Node3D
+        wake.hide()
+        wake.scale=Vector3.ONE
         (hull.get_node("Rampa") as Node3D).rotation.x=PI*0.5
         (hull.get_node("Radar") as Node3D).rotation.y=0.0
         for side in [-1,1]:
