@@ -1,0 +1,133 @@
+"""Audit V93 -> V94.1 native evidence; requires Pillow, not Godot."""
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+import zipfile
+
+from PIL import Image
+
+PREFIX = 'infantry-v2/'
+PHASES = {f'v94_logistic_pack_{side}.png' for side in (-1, 0, 1)}
+LINEUPS = {'v15_six_official_front.png', 'v15_six_official_rear.png'}
+# Measured V93 logistic silhouette x443..521, y260..432. Limit change to pack.
+MASK = (438, 302, 527, 370)
+ROLES = ('infantry_antitank', 'infantry_commando', 'infantry_defense',
+         'infantry_engineer', 'infantry_logistic', 'infantry_medic',
+         'infantry_sniper', 'infantry_urban', 'line', 'scout')
+FIELDS = ('visible_triangles', 'visible_meshes', 'visible_surfaces',
+          'active_material_resources', 'active_albedo_normal_textures',
+          'decoded_texture_bytes')
+KEYS = {f'{r}:{f}:{lod}' for r in ROLES for f in range(8) for lod in (8, 13)}
+DELTA = (192, 0, 0, 0, 0, 0)
+
+
+def need(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def unique_object(items):
+    result = {}
+    for key, value in items:
+        need(key not in result, f'duplicate JSON key: {key}')
+        result[key] = value
+    return result
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def image_receipt(data, size, lineup=False):
+    with Image.open(io.BytesIO(data)) as image:
+        need(image.format == 'PNG' and image.size == size and image.mode in ('RGB', 'RGBA'), 'invalid native PNG format')
+        image.verify()
+    with Image.open(io.BytesIO(data)) as image:
+        if image.mode == 'RGBA':
+            need(image.getchannel('A').getextrema() == (255, 255), 'transparent native PNG')
+        rgb = image.convert('RGB')
+        decoded = digest(rgb.tobytes())
+        outside = None
+        if lineup:
+            x0, y0, x1, y1 = MASK
+            w, h = size
+            outside = digest(b''.join(rgb.crop(rect).tobytes() for rect in (
+                (0, 0, w, y0), (0, y0, x0, y1), (x1, y0, w, y1), (0, y1, w, h))))
+        return decoded, outside
+
+
+def archive(path, count):
+    frames, formations, legacy = {}, {}, {}
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        need(len(names) == len(set(names)), 'duplicate ZIP entries')
+        for info in z.infolist():
+            if not info.filename.endswith('.png'):
+                continue
+            prefix = next((p for p in (PREFIX, 'infantry-v1/') if info.filename.startswith(p)), None)
+            if prefix is None:
+                continue
+            name = info.filename[len(prefix):]
+            need('/' not in name and 0 < info.file_size <= 16*1024**2, 'invalid native PNG entry')
+            data = z.read(info)
+            if prefix == PREFIX:
+                decoded, outside = image_receipt(data, (840, 700), name in LINEUPS)
+                frames[name] = decoded
+                if outside is not None:
+                    formations[name] = outside
+            else:
+                legacy[name] = image_receipt(data, (800, 640))[0]
+        need(len(frames) == count and set(formations) == LINEUPS and len(legacy) == 17, 'wrong native capture set')
+        info = z.getinfo(PREFIX+'family-performance.json')
+        need(0 < info.file_size <= 4*1024**2, 'invalid resource report size')
+        report = json.loads(z.read(info), object_pairs_hook=unique_object)
+        need(type(report.get('schema')) is int and report['schema'] == 1 and
+             type(report.get('configurations')) is int and report['configurations'] == 160, 'invalid resource report schema')
+        rows = report['models']
+        need(isinstance(rows, dict) and set(rows) == KEYS, 'wrong model configuration set')
+        states = {}
+        for key, row in rows.items():
+            role, f, lod = key.split(':')
+            need(row.get('role') == role and type(row.get('faction')) is int and row['faction'] == int(f) and
+                 type(row.get('lod')) is int and row['lod'] == int(lod), 'wrong model identity')
+            need(all(type(row.get(k)) is int and row[k] >= 0 for k in FIELDS) and
+                 all(row[k] > 0 for k in FIELDS[:4]), 'invalid resource values')
+            states[key] = tuple(row[k] for k in FIELDS)
+    return frames, states, formations, legacy
+
+
+def compare(old, new):
+    a, states_a, masks_a, legacy_a = old
+    b, states_b, masks_b, legacy_b = new
+    need(len(a) == 321 and len(b) == 324 and set(a) <= set(b) and set(b)-set(a) == PHASES, 'missing historical or V94 macro names')
+    need(len({b[n] for n in PHASES}) == 3 and not any(b[n] in a.values() for n in PHASES), 'duplicate or reused V94 decoded macro')
+    need(set(masks_a) == set(masks_b) == LINEUPS and masks_a == masks_b, 'pixels changed outside logistic formation region')
+    need(len(legacy_a) == len(legacy_b) == 17 and legacy_a == legacy_b, 'V1 comparison changed')
+    need(set(states_a) == set(states_b) == KEYS, 'wrong configuration set')
+    equal = 0
+    for key in sorted(KEYS):
+        expected = DELTA if key.startswith('infantry_logistic:') and key.endswith(':13') else (0,)*6
+        before, after = states_a[key], states_b[key]
+        need(tuple(y-x for x,y in zip(before, after)) == expected, f'resource regression: {key}')
+        equal += sum(x == y for x, y in zip(before, after))
+    changed = sorted(n for n in a if a[n] != b[n])
+    for name in changed:
+        need(name in LINEUPS or ('infantry_logistic' in name and not name.startswith('v3_tactical_')), f'non-target pixels changed: {name}')
+    need('v17_infantry_logistic_kit_rear.png' in changed and 'v15_six_official_rear.png' in changed, 'missing visible rear pack change')
+    return {'baseline_frames': len(a), 'candidate_frames': len(b), 'legacy_frames': len(legacy_a),
+            'changed_frames': changed, 'configurations': len(states_a), 'equal_resource_values': equal,
+            'logistic_lod13_triangle_delta': DELTA[0], 'art_approved': False}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('baseline', type=Path)
+    parser.add_argument('candidate', type=Path)
+    args = parser.parse_args()
+    print(json.dumps(compare(archive(args.baseline, 321), archive(args.candidate, 324)), indent=2))
+
+
+if __name__ == '__main__':
+    main()
