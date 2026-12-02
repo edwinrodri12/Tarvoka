@@ -3,6 +3,7 @@ extends SceneTree
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -399,6 +400,52 @@ func _run() -> void:
     assert(is_instance_valid(view._cursor) and is_instance_valid(view._ranges_node))
     view.close_view()
     print("PASS 3D opening safety: hidden selection rejected and malformed terrain leaves existing preview intact")
+
+    # Win a real battle by confirming a legal attack in the foreground
+    # 3D viewport. The rebuilt viewport must not cover the results modal.
+    main.board.ai_enabled = false
+    main.board.new_game(0,false,false)
+    var victory_units: Array = [
+        {"id":"A","faction":0,"hp":10,"pos":Vector2i(1,2),
+            "move_points":3,"attack":9,"defense":0,"cover":0,"acted":false},
+        {"id":"X","faction":1,"hp":1,"pos":Vector2i(2,2),
+            "move_points":3,"attack":5,"defense":0,"cover":0,"acted":false}
+    ]
+    main.board.state = Session.start(victory_units,Scenarios.terrain(0))
+    main._process(0.0)
+    main._open_battle_3d()
+    assert(view.visible)
+    assert(view.tap_battle_cell(Vector2i(1,2)))
+    var before_victory: Dictionary = main.board.state.duplicate(true)
+    assert(view.tap_battle_cell(Vector2i(2,2)))
+    assert(main.board.state == before_victory)
+    assert(view.tap_battle_cell(Vector2i(2,2)))
+    assert(int(main.board.state.get("winner",-1)) == 0)
+    var finished_match: Dictionary = main.board.state.duplicate(true)
+    main._process(0.0)
+    assert(main.results_panel.visible and main.results_scrim.visible)
+    assert(not view.visible and view._live_board == null)
+    assert(view.preview.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+    assert(main.board.state == finished_match)
+    main.results_panel.map_requested.emit()
+    main._process(0.0)
+    assert(not main.results_panel.visible)
+    # Reopening the final terrain is still allowed, with orders locked.
+    main._open_battle_3d()
+    assert(view.visible and view.immersive_hud.end_turn_button.disabled)
+    main._process(0.0)
+    assert(view.visible and not main.results_panel.visible)
+    main._open_results_screen()
+    assert(not view.visible and main.results_panel.visible)
+    main.results_panel.new_battle_requested.emit()
+    assert(main.skirmish_setup.visible and not main.results_panel.visible)
+    assert(not view.visible and main.board.state == finished_match)
+    main.skirmish_setup.hide()
+    main._open_results_screen()
+    main.results_panel.home_requested.emit()
+    assert(main.home_menu.visible and not view.visible)
+    assert(not main.results_panel.visible and main.board.state == finished_match)
+    print("PASS terminal 3D navigation: real victory, foreground released, read-only review, new battle and home")
 
     view.queue_free()
     main.board.autosave_enabled = false
