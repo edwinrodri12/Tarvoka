@@ -1,7 +1,7 @@
 name: TARVOKA tactical camps core and legacy regression
 on:
   push:
-    branches: [main, feat/campamentos-tacticos-core-v1-20261124]
+    branches: [main, feat/campamentos-tacticos-core-v1-20261124, fix/camp-ai-service-affordability-20261202]
     paths:
       - 'scripts/core/**'
       - 'tests/test_camp_tactics_core.gd'
@@ -9,6 +9,7 @@ on:
       - 'tests/test_camp_combat.gd'
       - 'tests/test_camp_rules.gd'
       - 'tests/test_camp_ai.gd'
+      - 'tests/test_save_codec.gd'
       - 'tests/test_camp_order_hud.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Battle3DOrders.gd'
@@ -25,6 +26,7 @@ on:
       - 'tests/test_camp_combat.gd'
       - 'tests/test_camp_rules.gd'
       - 'tests/test_camp_ai.gd'
+      - 'tests/test_save_codec.gd'
       - 'tests/test_camp_order_hud.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Battle3DOrders.gd'
@@ -63,7 +65,7 @@ jobs:
           for test in camp_tactics_core camp_services camp_combat camp_rules camp_ai battle_session save_codec logistics rules; do
             timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
-            grep -F 'PASS ' "/tmp/tarvoka-${test}.log"
+            grep -E '^PASS([ :]|$)' "/tmp/tarvoka-${test}.log"
           done
       - name: Native actual map camp integration and real rendered frame
         run: |
@@ -82,7 +84,7 @@ jobs:
               /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
               --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
-            grep -F 'PASS ' "/tmp/tarvoka-${test}.log"
+            grep -E '^PASS([ :]|$)' "/tmp/tarvoka-${test}.log"
           done
       - name: Validate exact native evidence set
         run: |

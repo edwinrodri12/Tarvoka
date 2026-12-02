@@ -92,7 +92,12 @@ static func encode(state: Dictionary) -> String:
     return JSON.stringify(snapshot)
 
 static func decode(raw: String) -> Dictionary:
-    var data = JSON.parse_string(raw)
+    # Invalid external saves are expected input, not an engine error.
+    # Keep diagnostics available through the parser without logging them.
+    var parser := JSON.new()
+    if parser.parse(raw) != OK:
+        return {}
+    var data: Variant = parser.data
     if not data is Dictionary or data.get("version") != VERSION:
         return {}
     if not data.get("units") is Array or not data.get("terrain") is Array:

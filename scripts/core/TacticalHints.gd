@@ -13,6 +13,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const CampCombat = preload("res://scripts/core/CampCombat.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
+const CampServices = preload("res://scripts/core/CampServices.gd")
 
 # UI-only advisory information. All calculations use the same movement and
 # combat rules as actual actions; this module never mutates the battle state.
@@ -126,6 +127,24 @@ static func camp_intent(state:Dictionary,unit_id:String,cell:Vector2i) -> Dictio
             return {"kind":"attack_camp","unit_id":unit_id,"cell":cell,"target_id":str(quote["camp_kind"]),"details":quote}
         return {}
     return {}
+
+# Only the active player's own occupying unit receives a private service
+# forecast. Enemy previews and normal battles remain unchanged.
+static func camp_service_summary(state:Dictionary,unit_id:String,viewer:int) -> String:
+    if viewer not in [0,1] or int(state.get("faction",-1))!=viewer or not state.has(Camps.RULES_FIELD) or not Camps.valid(state):
+        return ""
+    var plan:Dictionary=CampServices.plan_services(state,viewer,state[Camps.RULES_FIELD]["medical"])
+    var service:Dictionary=plan["quotes"].get(unit_id,{})
+    if service.is_empty():
+        return ""
+    var additions:PackedStringArray=[]
+    if int(service["hp"])>0:
+        additions.append("+%d PV" % int(service["hp"]))
+    if int(service["ammo"])>0:
+        additions.append("+%d mun." % int(service["ammo"]))
+    if int(service["fuel"])>0:
+        additions.append("+%d comb." % int(service["fuel"]))
+    return "Fin de turno: %s · %d cr." % [", ".join(additions),int(service["cost"])]
 
 # Separate structure selector, preserving the legacy moves/attacks schema.
 # Only actual legal visible hostile camp targets appear. No hidden targets,
@@ -323,6 +342,9 @@ static func unit_summary(state: Dictionary, unit_id: String) -> String:
                 damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
                     " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
             text += " | Danio estimado " + ", ".join(damages)
+        var camp_service:String=camp_service_summary(state,unit_id,int(state.get("faction",-1)))
+        if not camp_service.is_empty():
+            text += "\n" + camp_service
         return text
     return "Unidad no disponible."
 

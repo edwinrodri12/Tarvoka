@@ -10,9 +10,8 @@ const Rules=preload("res://scripts/core/Rules.gd")
 const Domains=preload("res://scripts/core/Domains.gd")
 const Turns=preload("res://scripts/core/Turns.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
-const Roles=preload("res://scripts/core/UnitRoles.gd")
-const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const Actions=preload("res://scripts/core/BattleActions.gd")
+const Weather=preload("res://scripts/core/Weather.gd")
 
 # Decisions read only the already filtered observation. The authoritative
 # state is used for final validation of a chosen visible order, not scoring.
@@ -53,13 +52,22 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
             hit["action"]="attack_camp"
             hit["unit_id"]=chosen["id"]
             return hit
+    # Existing service infrastructure is preferable to building more.
+    var service_order:Dictionary=_move_to_service(state,knowledge,friends,enemies,side)
+    if service_order.get("valid",false):
+        return service_order
     # Construct only when a concrete observed benefit exists, not merely
-    # because credits are available. Keep existing specialist action cost.
+    # because credits are available. Protect pending service bills for all
+    # camp types, including defensive and reconnaissance construction.
+    var credits:Array=knowledge.get("economy",{}).get("credits",[])
+    if credits.size()!=2:
+        return idle
+    var available:int=int(credits[side])-int(service_reservation(knowledge,side)["cost"])
     for unit in friends:
         if not Turns.can_act(unit,side) or Domains.domain(unit)!=Domains.GROUND:
             continue
         var kind:String=Camps.kind_for(str(unit.get("role","")))
-        if kind.is_empty():
+        if kind.is_empty() or int(knowledge[Camps.RULES_FIELD]["construction"][kind]["cost"])>available:
             continue
         if not _useful(kind,unit,knowledge,enemies,side):
             continue
@@ -94,6 +102,20 @@ static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:
                     if Rules.inside(cell,terrain) and not visible.has(cell) and Visibility._clear_los(terrain,pos,cell):
                         return true
         "suministros","medico":
+            # A camp is only useful if its existing service can be paid
+            # after construction. Own credits and scenario rules are public
+            # to this side; never read enemy stock or invent a tariff.
+            var economy:Dictionary=knowledge.get("economy",{})
+            var credits:Array=economy.get("credits",[])
+            if credits.size()!=2:
+                return false
+            var profile:Dictionary=knowledge[Camps.RULES_FIELD]["construction"][kind]
+            var remaining:int=int(credits[side])-int(service_reservation(knowledge,side)["cost"])-int(profile["cost"])
+            if remaining<0 or (kind=="suministros" and not bool(economy.get("modern",false))):
+                return false
+            var policy:Dictionary=knowledge[Camps.RULES_FIELD]["medical"]
+            if kind=="medico" and remaining<int(policy["medical_cost"]):
+                return false
             # At least one depleted allied ground unit must be on or beside
             # this prospective service cell. The real service still requires
             # occupying it at the end of a friendly turn.
@@ -103,12 +125,105 @@ static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:
                 var at:Vector2i=ally["pos"]
                 if absi(at.x-pos.x)+absi(at.y-pos.y)>1:
                     continue
-                var role:String=str(ally.get("role",""))
-                if kind=="suministros" and ally.has("ammo"):
-                    if int(ally["ammo"])<Logistics.ammo_capacity(role) or int(ally.get("fuel",0))<Logistics.fuel_capacity(role):
-                        return true
-                if kind=="medico" and role in Services.INFANTRY:
-                    var hp:int=int(Roles.PROFILES[role]["hp"]) if Roles.PROFILES.has(role) else int(Arsenal.profile(role).get("hp",0))
-                    if int(ally["hp"])<hp:
-                        return true
+                if _service_available(kind,ally,knowledge,remaining):
+                    return true
     return false
+
+
+# Shared eligibility for construction and occupation. Only observed allied
+# units and own credits enter this predicate.
+static func _service_available(kind:String,unit:Dictionary,knowledge:Dictionary,credits:int) -> bool:
+    return bool(_service_quote(kind,unit,knowledge,credits).get("valid",false))
+
+static func _service_quote(kind:String,unit:Dictionary,knowledge:Dictionary,credits:int) -> Dictionary:
+    return Services.quote_unit(kind,unit,bool(knowledge.get("economy",{}).get("modern",false)),credits,knowledge[Camps.RULES_FIELD]["medical"])
+
+# Reserve the actual sequential bill, using camp order just like end_turn.
+# This never spends credits or changes the real battle snapshot.
+static func service_reservation(knowledge:Dictionary,side:int) -> Dictionary:
+    if not Camps.valid_rules(knowledge.get(Camps.RULES_FIELD)):
+        return {"cost":0,"occupants":{},"quotes":{}}
+    return Services.plan_services(knowledge,side,knowledge[Camps.RULES_FIELD]["medical"])
+
+# Only one-turn, safe, visible service destinations. No speculative paths
+# to hidden cells, no teleportation or change to normal movement budgets.
+static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Array,side:int) -> Dictionary:
+    var idle:Dictionary={"valid":false}
+    var credits:Array=knowledge.get("economy",{}).get("credits",[])
+    if credits.size()!=2 or knowledge.get("camps",[]).is_empty():
+        return idle
+    var reservation:Dictionary=service_reservation(knowledge,side)
+    var available:int=int(credits[side])-int(reservation["cost"])
+    if available<=0:
+        return idle
+    var fog:bool=Visibility.enabled(state)
+    var visible:Dictionary=Visibility.visible_cells(state,side) if fog else {}
+    var service_camps:Array=[]
+    for camp in knowledge["camps"]:
+        if int(camp.get("owner",-1))==side and str(camp.get("kind","")) in ["medico","suministros"]:
+            if not fog or visible.has(camp["pos"]):
+                service_camps.append(camp)
+    if service_camps.is_empty():
+        return idle
+    var best:Dictionary={}
+    var best_cost:int=1000000
+    for unit in friends:
+        if not Turns.can_move(unit,side) or Domains.domain(unit)!=Domains.GROUND or str(unit.get("role","")) in Actions.ONE_WAY_ROLES or reservation["occupants"].has(str(unit["id"])):
+            continue
+        # Skip pathfinding when none of the available service types can
+        # benefit this unit at the current affordable tariff.
+        var eligible:Array=[]
+        for camp in service_camps:
+            if _service_available(str(camp["kind"]),unit,knowledge,available):
+                eligible.append(camp)
+        if eligible.is_empty():
+            continue
+        var blocked:Array[Vector2i]=[]
+        var transit:Array[Vector2i]=[]
+        for other in knowledge.get("units",[]):
+            if int(other.get("hp",0))<=0 or other.get("id")==unit.get("id") or Domains.layer(other)!=Domains.layer(unit):
+                continue
+            if int(other.get("faction",-1))==side:
+                transit.append(other["pos"])
+            else:
+                blocked.append(other["pos"])
+        var reachable:Dictionary=Rules.reachable(unit["pos"],Logistics.movement_budget(unit),knowledge["terrain"],blocked,Domains.GROUND,Logistics.road_fast(unit),transit,Weather.from_state(knowledge),Weather.traction(unit))
+        for camp in eligible:
+            var cell:Vector2i=camp["pos"]
+            if cell==unit["pos"] or not reachable.has(cell) or cell in blocked or cell in transit or (fog and not visible.has(cell)):
+                continue
+            var candidate:Dictionary=unit.duplicate()
+            candidate["pos"]=cell
+            var cost:int=int(reachable[cell])
+            if candidate.has("fuel"):
+                candidate["fuel"]=maxi(0,int(candidate["fuel"])-cost)
+            if not _service_available(str(camp["kind"]),candidate,knowledge,available):
+                continue
+            var threatened:bool=false
+            for enemy in enemies:
+                if int(enemy.get("attack",0))>0 and Turns.in_attack_range(enemy,candidate):
+                    threatened=true
+                    break
+            if threatened or cost>=best_cost:
+                continue
+            best_cost=cost
+            best={"unit_id":str(unit["id"]),"destination":cell}
+    if best.is_empty():
+        return idle
+    var moved:Dictionary=Session.move(state,best["unit_id"],best["destination"])
+    if not moved.get("valid",false):
+        return idle
+    moved["action"]="move"
+    moved["reason"]="camp_service"
+    moved["unit_id"]=best["unit_id"]
+    moved["destination"]=best["destination"]
+    return moved
+
+# Planner-only reservation: a unit already on a useful service camp stays
+# until end_turn unless higher-priority combat/survival/logistics moves it.
+# Never writes to the authoritative state.
+static func hold_service_occupants(knowledge:Dictionary,friends:Array,side:int) -> void:
+    var reservation:Dictionary=service_reservation(knowledge,side)
+    for unit in friends:
+        if Turns.can_move(unit,side) and reservation["occupants"].has(str(unit["id"])):
+            unit["moved"]=true

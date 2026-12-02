@@ -370,6 +370,10 @@ func refresh_from_board() -> void:
             int(selected.get("hp",0)),int(selected.get("attack",0)),
             int(selected.get("defense",0))]
         unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text
+        var service_text:String=TacticalHints.camp_service_summary(state,str(selected["id"]),viewer)
+        if not service_text.is_empty():
+            unit_stats.text += "\n"+service_text
+            unit_panel.tooltip_text += "\n"+service_text
     var order: Dictionary = board.pending_order
     var kind: String = str(order.get("kind",""))
     var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]

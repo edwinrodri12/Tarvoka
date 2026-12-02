@@ -6,6 +6,9 @@ const Planner=preload("res://scripts/core/CampPlanner.gd")
 const Observe=preload("res://scripts/core/AIObservation.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
+const Logistics=preload("res://scripts/core/Logistics.gd")
+const Services=preload("res://scripts/core/CampServices.gd")
+const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 
 func _rules()->Dictionary:
     return {"construction":{"defensivo":{"cost":80,"hp":7},
@@ -68,5 +71,136 @@ func _initialize()->void:
     var no_policy:Dictionary=defense.duplicate(true)
     no_policy.erase(Camps.RULES_FIELD)
     assert(not Planner.step(no_policy,info,[info["units"][0]],[info["units"][1]])["valid"])
+    # Service usefulness must match the real paid service contract.
+    # The fixture invokes the planning predicate directly; no new playable
+    # specialist profile or balance value is introduced.
+    var support:Dictionary=Session.start([
+        Roles.make_unit("builder",0,Vector2i(3,2),"engineer"),
+        Roles.make_unit("tank",0,Vector2i(4,2),"tank"),
+        Roles.make_unit("guard",0,Vector2i(3,3),"line"),
+        Roles.make_unit("enemy",1,Vector2i(8,6),"tank")
+    ],_map(),0,false,false,true,true)
+    support=Session.configure_camps(support,_rules())["state"]
+    support["units"][1]["ammo"]-=2
+    support["units"][2]["hp"]-=2
+    var builder:Dictionary=support["units"][0]
+    var build_price:int=int(_rules()["construction"]["suministros"]["cost"])
+    support["economy"]["credits"][0]=build_price
+    assert(not Planner._useful("suministros",builder,support,[],0))
+    support["economy"]["credits"][0]=build_price+Logistics.MIN_SERVICE_PRICE-1
+    assert(not Planner._useful("suministros",builder,support,[],0))
+    support["economy"]["credits"][0]=build_price+Logistics.MIN_SERVICE_PRICE
+    assert(Planner._useful("suministros",builder,support,[],0))
+    # At the minimum fee only one of two missing rounds is affordable.
+    var partial:Dictionary=Logistics._calculate_quote(support["units"][1],Logistics.MIN_SERVICE_PRICE,"camp","",1000,1000)
+    assert(partial["valid"] and partial["ammo"]==1 and partial["cost"]==Logistics.MIN_SERVICE_PRICE)
+    support["economy"]["credits"][0]=200
+    assert(Planner._useful("suministros",builder,support,[],0))
+    var baseline_support:Dictionary=support.duplicate(true)
+    assert(Planner._useful("suministros",builder,support,[],0))
+    assert(support==baseline_support)
+    support["economy"]["modern"]=false
+    assert(not Planner._useful("suministros",builder,support,[],0))
+    support["economy"]["modern"]=true
+    support["economy"]["credits"][0]=99
+    assert(not Planner._useful("medico",builder,support,[],0))
+    support["economy"]["credits"][0]=100
+    assert(Planner._useful("medico",builder,support,[],0))
+    support["units"][2]["hp"]+=2
+    assert(not Planner._useful("medico",builder,support,[],0))
+    # Real movement into an existing service site, then paid service at
+    # the end of the turn. No placement or stock is fabricated by the AI.
+    var recovery:Dictionary=Session.start([
+        Roles.make_unit("tank",0,Vector2i(3,3),"tank"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"tank")
+    ],_map(),0,false,false,true,true)
+    _own_sites(recovery)
+    recovery=Session.configure_camps(recovery,_rules())["state"]
+    recovery["camps"]=[{"kind":"suministros","owner":0,"pos":Vector2i(3,2),"hp":6,"max_hp":6,"vision":0}]
+    recovery["units"][0]["ammo"]-=2
+    recovery["economy"]["credits"][0]=200
+    assert(Camps.valid(recovery))
+    var snapshot:Dictionary=recovery.duplicate(true)
+    var view:Dictionary=Observe.for_faction(recovery,0)
+    var travel:Dictionary=Planner.step(recovery,view,[view["units"][0]],[view["units"][1]])
+    assert(travel["valid"] and travel["action"]=="move" and travel["reason"]=="camp_service")
+    assert(travel["destination"]==Vector2i(3,2) and travel["state"]["units"][0]["moved"])
+    assert(recovery==snapshot and travel["state"]["economy"]["credits"][0]==200)
+    var serviced:Dictionary=Session.end_turn(travel["state"])
+    assert(serviced["valid"] and serviced["state"]["units"][0]["ammo"]==Logistics.ammo_capacity("tank"))
+    assert(serviced["state"]["units"][0]["fuel"]==Logistics.fuel_capacity("tank"))
+    var occupied:Dictionary=travel["state"].duplicate(true)
+    occupied["units"][0]["moved"]=false
+    var holding:Dictionary=Observe.for_faction(occupied,0)
+    Planner.hold_service_occupants(holding,[holding["units"][0]],0)
+    assert(holding["units"][0]["moved"] and not occupied["units"][0]["moved"])
+    var poor_recovery:Dictionary=recovery.duplicate(true)
+    poor_recovery["economy"]["credits"][0]=0
+    view=Observe.for_faction(poor_recovery,0)
+    assert(not Planner.step(poor_recovery,view,[view["units"][0]],[view["units"][1]])["valid"])
+    var threat:Dictionary=recovery.duplicate(true)
+    threat["units"][1]["pos"]=Vector2i(4,2)
+    view=Observe.for_faction(threat,0)
+    assert(not Planner.step(threat,view,[view["units"][0]],[view["units"][1]])["valid"])
+    var full:Dictionary=recovery.duplicate(true)
+    full["units"][0]["ammo"]=Logistics.ammo_capacity("tank")
+    view=Observe.for_faction(full,0)
+    assert(not Planner.step(full,view,[view["units"][0]],[view["units"][1]])["valid"])
+    var blocked:Dictionary=recovery.duplicate(true)
+    blocked["units"][1]["pos"]=Vector2i(3,2)
+    view=Observe.for_faction(blocked,0)
+    assert(not Planner.step(blocked,view,[view["units"][0]],[view["units"][1]])["valid"])
+    # Two occupied camps cannot both reserve the same credits. Match the
+    # real end-turn ordering, including already-acted occupants.
+    var budget:Dictionary=Session.start([
+        Roles.make_unit("supply",0,Vector2i(3,2),"tank"),
+        Roles.make_unit("wounded",0,Vector2i(6,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"tank")
+    ],_map(),0,false,false,true,true)
+    _own_sites(budget)
+    budget=Session.configure_camps(budget,_rules())["state"]
+    budget["camps"]=[
+        {"kind":"suministros","owner":0,"pos":Vector2i(3,2),"hp":6,"max_hp":6,"vision":0},
+        {"kind":"medico","owner":0,"pos":Vector2i(6,2),"hp":5,"max_hp":5,"vision":0}]
+    budget["units"][0]["ammo"]-=2
+    budget["units"][1]["hp"]-=2
+    budget["units"][0]["acted"]=true
+    budget["economy"]["credits"][0]=40
+    assert(Camps.valid(budget))
+    var before_budget:Dictionary=budget.duplicate(true)
+    view=Observe.for_faction(budget,0)
+    var reserved:Dictionary=Planner.service_reservation(view,0)
+    assert(reserved["cost"]==24 and reserved["occupants"].has("supply"))
+    assert(not reserved["occupants"].has("wounded"))
+    assert(budget==before_budget)
+    var completed:Dictionary=Services.apply_end_turn(budget,_rules()["medical"])
+    assert(completed["economy"]["credits"][0]==16 and completed["units"][1]["hp"]==budget["units"][1]["hp"])
+    budget["economy"]["credits"][0]=64
+    view=Observe.for_faction(budget,0)
+    reserved=Planner.service_reservation(view,0)
+    assert(reserved["cost"]==64 and reserved["occupants"].size()==2)
+    completed=Services.apply_end_turn(budget,_rules()["medical"])
+    assert(completed["economy"]["credits"][0]==0)
+    assert(completed["units"][1]["hp"]==budget["units"][1]["hp"]+2)
+    # A legacy recruitment with exactly its cost must be refused when
+    # the medical bill would otherwise be lost.
+    var recruit:Dictionary=Session.start([
+        Roles.make_unit("guard",0,Vector2i(3,2),"line"),
+        Roles.make_unit("enemy",1,Vector2i(8,6),"line")
+    ],_map(),0,false,false,true,false)
+    _own_sites(recruit)
+    recruit=Session.configure_camps(recruit,_rules())["state"]
+    recruit["camps"]=[{"kind":"medico","owner":0,"pos":Vector2i(3,2),"hp":5,"max_hp":5,"vision":0}]
+    recruit["units"][0]["hp"]-=2
+    recruit["units"][0]["acted"]=true
+    var cheapest:int=1000000
+    for role in ["line","scout","piercer","bulwark","artillery"]:
+        cheapest=mini(cheapest,Economy.cost(role))
+    recruit["economy"]["credits"][0]=cheapest
+    assert(not AI.step(recruit)["valid"])
+    recruit["economy"]["credits"][0]=cheapest+40
+    var purchased:Dictionary=AI.step(recruit)
+    assert(purchased["valid"] and purchased["action"]=="produce")
+    assert(purchased["state"]["economy"]["credits"][0]>=40)
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)

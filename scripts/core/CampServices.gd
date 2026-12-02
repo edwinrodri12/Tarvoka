@@ -32,6 +32,8 @@ static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy:
     var invalid := {"valid":false}
     if not valid_policy(policy) or not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state.get("terrain",[])):
         return invalid
+    if state.has(Camps.RULES_FIELD) and policy!=state[Camps.RULES_FIELD]["medical"]:
+        return invalid
     if not camp in state.get("camps",[]) or not unit in state.get("units",[]):
         return invalid
     var side: int=int(state.get("faction",-1))
@@ -41,10 +43,17 @@ static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy:
         return invalid
     if camp.get("pos")!=unit.get("pos") or Domains.domain(unit)!=Domains.GROUND:
         return invalid
-    var credits: int=int(state["economy"]["credits"][side])
-    match str(camp["kind"]):
+    return quote_unit(str(camp["kind"]),unit,bool(state["economy"].get("modern",false)),int(state["economy"]["credits"][side]),policy)
+
+# Pure eligibility and pricing shared with planning. Callers of quote()
+# still must pass authoritative ownership, occupancy and state validation.
+static func quote_unit(kind:String,unit:Dictionary,modern:bool,credits:int,policy:Dictionary) -> Dictionary:
+    var invalid:Dictionary={"valid":false}
+    if not valid_policy(policy) or credits<0 or int(unit.get("hp",0))<=0 or Domains.domain(unit)!=Domains.GROUND:
+        return invalid
+    match kind:
         "suministros":
-            if not bool(state["economy"].get("modern",false)) or not unit.has("ammo") or not Logistics.valid_unit(unit):
+            if not modern or not unit.has("ammo") or not Logistics.valid_unit(unit):
                 return invalid
             var supply: Dictionary=Logistics._calculate_quote(unit,credits,"camp","",1000,1000)
             if not supply.get("valid",false):
@@ -59,21 +68,66 @@ static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy:
             return {"valid":true,"cost":int(policy["medical_cost"]),"ammo":0,"fuel":0,"hp":healed}
     return invalid
 
+# Pure sequential service forecast. It also accepts the AI's own observation:
+# the opposing treasury/hidden ownership are never read. Actual application
+# separately validates the full authoritative economy and scenario policy.
+static func plan_services(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
+    var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
+    if side not in [0,1] or not valid_policy(policy) or int(state.get("winner",-1))!=-1:
+        return result
+    if state.has(Camps.RULES_FIELD) and (not Camps.valid_rules(state[Camps.RULES_FIELD]) or policy!=state[Camps.RULES_FIELD]["medical"]):
+        return result
+    if not state.get("economy") is Dictionary or not state.get("units") is Array or not state.get("camps",[]) is Array:
+        return result
+    var economy:Dictionary=state["economy"]
+    var credits:Variant=economy.get("credits",[])
+    if not credits is Array or credits.size()!=2 or not credits[side] is int:
+        return result
+    var remaining:int=int(credits[side])
+    for camp in state.get("camps",[]):
+        if not camp is Dictionary or int(camp.get("owner",-1))!=side or int(camp.get("hp",0))<=0:
+            continue
+        for unit in state["units"]:
+            if not unit is Dictionary or int(unit.get("faction",-1))!=side or unit.get("pos")!=camp.get("pos"):
+                continue
+            var service:Dictionary=quote_unit(str(camp["kind"]),unit,bool(economy.get("modern",false)),remaining,policy)
+            if not service.get("valid",false):
+                continue
+            var cost:int=int(service["cost"])
+            var uid:String=str(unit["id"])
+            remaining-=cost
+            result["cost"]+=cost
+            result["occupants"][uid]=true
+            service["kind"]=str(camp["kind"])
+            result["quotes"][uid]=service
+            break
+    return result
+
 # Exactly one service per friendly occupied camp per completed turn.
 # Apply against the evolving detached state so credits cannot be overspent.
 # No surrounding units, aircraft overhead, enemies, income or production.
 static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
-    if not valid_policy(policy) or not state.has("camps") or not Camps.valid(state):
+    if not valid_policy(policy) or not state.has("camps") or not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state.get("terrain",[])):
         return state
+    if state.has(Camps.RULES_FIELD) and policy!=state[Camps.RULES_FIELD]["medical"]:
+        return state
+    var side:int=int(state.get("faction",-1))
+    if side not in [0,1] or int(state.get("winner",-1))!=-1:
+        return state
+    # Validate the state once, then preserve the exact original camp order.
+    # The only evolving fields are own credits and the occupying unit stock.
     var next: Dictionary=state.duplicate(true)
+    var modern:bool=bool(next["economy"].get("modern",false))
     for camp in next["camps"]:
+        if int(camp["owner"])!=side:
+            continue
         for unit in next.get("units",[]):
-            if not unit is Dictionary:
+            if not unit is Dictionary or int(unit.get("faction",-1))!=side or unit.get("pos")!=camp["pos"]:
                 continue
-            var service: Dictionary=quote(next,camp,unit,policy)
+            var service: Dictionary=quote_unit(str(camp["kind"]),unit,modern,int(next["economy"]["credits"][side]),policy)
             if not service.get("valid",false):
                 continue
-            next["economy"]["credits"][int(next["faction"])]-=int(service["cost"])
+            next["economy"]["credits"][side]-=int(service["cost"])
             unit["hp"]=int(unit["hp"])+int(service["hp"])
             if unit.has("ammo"):
                 unit["ammo"]=int(unit["ammo"])+int(service["ammo"])
