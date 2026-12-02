@@ -2945,6 +2945,17 @@ jobs:
               assert fighter_revision, 'A07 revision missing from native factory'
               info['a07'] = 'V' + fighter_revision.group(1).decode() + ' EN REVISION'
               info['a07_source_sha256'] = hashlib.sha256(model_source).hexdigest()
+          landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
+          if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
+              landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()
+              landing_controls = Path('scripts/ui/M07StudioControlsV1.gd').read_bytes()
+              landing_versions = re.findall(rb'root\.set_meta\("m07_art_revision","([0-9]+\.[0-9]+)"\)', landing_art)
+              assert len(landing_versions) == 1, 'Ambiguous native M07 source revision'
+              info['m07'] = 'V' + landing_versions[0].decode()
+              info['m07_entry'] = '?unidad=m07'
+              info['m07_status'] = 'EN REVISION'
+              info['m07_source_sha256'] = hashlib.sha256(landing_art).hexdigest()
+              info['m07_controls_sha256'] = hashlib.sha256(landing_controls).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -2958,6 +2969,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
+              + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info['m07']) + '</a>' if 'm07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V78 en el mismo visor">Médico V78</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
@@ -2968,7 +2980,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','m01'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','m01','m07','landing_ship'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
