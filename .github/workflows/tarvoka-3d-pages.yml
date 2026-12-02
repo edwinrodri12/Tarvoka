@@ -1041,7 +1041,7 @@ jobs:
           sparse-checkout: scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Exclude cancelled power plant and preserve approved building indices
+      - name: Exclude cancelled power plant and integrate approved drone center at stable index
         shell: bash
         run: |
           set -euo pipefail
@@ -1056,7 +1056,10 @@ jobs:
           test ! -e scripts/ui/PowerPlant3DV2.gd
           test ! -e scripts/ui/PowerPlantDesignStudioV1.gd
           test ! -e scenes/PowerPlantDesignStudioV1.tscn
-      # Preserve the approved workshop index after a disabled retired slot.
+          grep -F 'building_picker.add_item("Centro de Drones' scripts/ui/PowerPlantStudioAdapterV1.gd
+          test -s scripts/ui/DroneCenterBattle3D.gd
+          test -s scripts/ui/DroneCenterModel3D.gd
+      # Preserve the approved workshop index after the existing drone center.
       # No new permanent supply building: logistics stays with deployable
       # support units and temporary resupply camps.
       - name: Check out native V2 armored workshop art

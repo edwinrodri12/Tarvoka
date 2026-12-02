@@ -2,7 +2,7 @@ extends "res://scripts/ui/HeadquartersV24SharedStudioAdapter.gd"
 
 # Final additive layer of the EXISTING TARVOKA Godot Web Studio.
 # Four temporary camps appear in the same EDIFICIOS picker, preview viewport,
-# camera, faction palette and catalogue as the six approved fixed buildings plus a disabled legacy slot.
+# camera, faction palette and catalogue as the seven approved fixed buildings.
 # This .gd is supplied ONLY during Pages assembly; main stores a .gd.txt
 # because the upstream HQ/Workshop viewer scripts live in pinned source branches.
 const CampArt = preload("res://scripts/ui/CampModels3DV1.gd")
@@ -51,7 +51,7 @@ func _ready() -> void:
         push_error("CAMP STUDIO: original unified EDIFICIOS/viewport missing")
         return
     if building_picker.item_count != FIRST_CAMP_INDEX:
-        push_error("CAMP STUDIO: six existing buildings or reserved slot changed; refusing to replace catalogue")
+        push_error("CAMP STUDIO: seven approved fixed buildings changed; refusing to replace catalogue")
         return
     for i in range(CAMP_KEYS.size()):
         building_picker.add_item(CAMP_LABELS[i])

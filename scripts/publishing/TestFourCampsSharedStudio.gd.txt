@@ -257,19 +257,19 @@ func _run() -> void:
     if buildings == null or category == null or factions == null:
         quit(1)
         return
-    _check(buildings.is_item_disabled(5) and str(buildings.get_item_metadata(5)) == "retired",
-        "Cancelled power plant is not selectable; stable indices retained")
+    _check(not buildings.is_item_disabled(5) and str(buildings.get_item_metadata(5)) == "drone_center",
+        "Approved existing drone center replaces the cancelled plant slot")
     var available_count: int = 0
     for index in range(buildings.item_count):
         _check(not buildings.get_item_text(index).to_lower().contains("central eléctrica"),
             "Cancelled power plant absent from official picker")
         if not buildings.is_item_disabled(index):
             available_count += 1
-    _check(available_count == 10, "Exactly six approved fixed buildings and four camps")
+    _check(available_count == 11, "Exactly seven approved fixed buildings and four camps")
     _check(not ResourceLoader.exists("res://scripts/ui/PowerPlant3DV2.gd"),
         "Cancelled art is absent from native studio")
     _check(buildings.item_count == 11,
-        "Six approved buildings, one disabled separator and four temporary camps")
+        "Seven approved fixed buildings and four temporary camps")
     for index in range(7):
         _check(not str(buildings.get_item_metadata(index)).begins_with(
             "camp:"), "Existing building at original index unchanged")
@@ -277,9 +277,41 @@ func _run() -> void:
     category.item_selected.emit(1)
     await _frames(4)
     _check(category.selected == 1, "Existing EDIFICIOS mode still selected")
-    studio.call("_change_selected_building",5)
+    buildings.select(5)
+    buildings.item_selected.emit(5)
+    await _frames(4)
+    var drone: Node3D=studio.get("model_root") as Node3D
+    _check(drone!=null and drone.get_meta("drone_center_model_v1",false),
+        "Real approved drone center mesh in the original viewport")
+    if drone!=null:
+        _check(drone.get_parent()==original_viewport, "Drone center uses the same SubViewport")
+    var drone_tier: OptionButton=studio.get("drone_center_tier") as OptionButton
+    var drone_damage: OptionButton=studio.get("drone_center_damage") as OptionButton
+    var drone_faction: OptionButton=studio.get("drone_center_faction") as OptionButton
+    var drone_lod: OptionButton=studio.get("drone_center_lod") as OptionButton
+    _check(drone_tier!=null and drone_damage!=null and drone_faction!=null and drone_lod!=null,
+        "Drone center supports real tier, damage, faction and LOD controls")
+    if drone_tier!=null and drone_damage!=null and drone_faction!=null and drone_lod!=null:
+        drone_tier.select(2)
+        drone_tier.item_selected.emit(2)
+        drone_damage.select(2)
+        drone_damage.item_selected.emit(2)
+        drone_faction.select(4)
+        drone_faction.item_selected.emit(4)
+        drone_lod.select(0)
+        drone_lod.item_selected.emit(0)
+        await _frames(4)
+        drone=studio.get("model_root") as Node3D
+        _check(drone!=null and int(drone.get_meta("visual_tier"))==3
+            and int(drone.get_meta("visual_damage_stage"))==2
+            and int(drone.get_meta("visual_faction"))==3
+            and int(drone.get_meta("drone_center_lod"))==0,
+            "Drone center controls drive actual native model variants")
+        await _shot(studio,"drone_center_n3_d2_native.png")
+    buildings.select(0)
+    buildings.item_selected.emit(0)
     await _frames(3)
-    _check(buildings.selected==0, "Programmatic selection of retired slot falls back to HQ")
+    _check(not studio.get("plant_controls").visible, "Drone center controls hide on HQ return")
     var visited: Dictionary = {}
     for i in range(4):
         var which: int = 7 + i

@@ -1,28 +1,141 @@
 extends "res://scripts/ui/CivilianCityStudioAdapter.gd"
 
-# Compatibility layer for the published workshop adapter. The former power
-# plant is cancelled: no model, scene, art dependency or selectable entry.
-# A disabled separator preserves the stable workshop/camp selection indices.
-const RETIRED_BUILDING_INDEX: int = 5
-var plant_controls: Control = null
+# The cancelled plant never enters the export. Reuse its historic picker
+# index for the EXISTING approved drone producer (no new art or economy).
+# plant_controls is an inheritance compatibility alias only, never plant art.
+const DroneArt=preload("res://scripts/ui/DroneCenterBattle3D.gd")
+const DroneStyle=preload("res://scripts/ui/VisualStyle.gd")
+const DRONE_BUILDING_INDEX: int=5
+var plant_controls: VBoxContainer
+var drone_center_tier: OptionButton
+var drone_center_damage: OptionButton
+var drone_center_faction: OptionButton
+var drone_center_lod: OptionButton
 
 func _ready() -> void:
     super._ready()
-    if building_picker == null or building_picker.item_count != RETIRED_BUILDING_INDEX:
-        push_error("TARVOKA: unexpected building catalogue before retired slot")
+    if building_picker==null or building_controls==null or building_picker.item_count!=DRONE_BUILDING_INDEX:
+        push_error("TARVOKA: unexpected building catalogue before drone center")
         return
-    building_picker.add_separator()
-    building_picker.set_item_disabled(RETIRED_BUILDING_INDEX, true)
-    building_picker.set_item_metadata(RETIRED_BUILDING_INDEX, "retired")
+    building_picker.add_item("Centro de Drones · V1 · modelo definitivo")
+    building_picker.set_item_metadata(DRONE_BUILDING_INDEX,"drone_center")
+    plant_controls=VBoxContainer.new()
+    plant_controls.name="CentroDronesControles3D"
+    building_controls.add_child(plant_controls)
+    _title(plant_controls,"CENTRO DE DRONES · MODELO REAL DE BATALLA",14)
+    drone_center_tier=OptionButton.new()
+    for i in range(1,4):
+        drone_center_tier.add_item("Nivel %d" % i)
+    plant_controls.add_child(drone_center_tier)
+    drone_center_damage=OptionButton.new()
+    for i in range(5):
+        drone_center_damage.add_item("Daño D%d" % i)
+    plant_controls.add_child(drone_center_damage)
+    drone_center_faction=OptionButton.new()
+    drone_center_faction.add_item("Neutral")
+    for faction in DroneStyle.FACTIONS:
+        drone_center_faction.add_item(str(faction["name"]))
+    drone_center_faction.select(1)
+    plant_controls.add_child(drone_center_faction)
+    drone_center_lod=OptionButton.new()
+    drone_center_lod.add_item("Android · táctico")
+    drone_center_lod.add_item("Inspección · detalle")
+    drone_center_lod.select(1)
+    plant_controls.add_child(drone_center_lod)
+    for picker in [drone_center_tier,drone_center_damage,drone_center_faction,drone_center_lod]:
+        picker.custom_minimum_size.y=42
+        picker.item_selected.connect(_drone_center_changed)
+    _button(plant_controls,"Girar 45°",func(): _rotate(45.0))
+    _button(plant_controls,"Acercar",func(): _change_zoom(1))
+    _button(plant_controls,"Alejar",func(): _change_zoom(-1))
+    _button(plant_controls,"Restablecer cámara",_reset_camera)
+    plant_controls.hide()
 
-func _change_selected_building(index: int) -> void:
-    if index == RETIRED_BUILDING_INDEX:
-        building_picker.select(0)
-        super._change_selected_building(0)
+func _drone_center_changed(_index:int) -> void:
+    if _role=="drone_center_building":
+        _display_drone_center()
+
+func _change_selected_building(index:int) -> void:
+    if index==DRONE_BUILDING_INDEX and plant_controls!=null:
+        _display_drone_center()
         return
+    if plant_controls!=null:
+        plant_controls.hide()
     super._change_selected_building(index)
 
-func _switch_category(index: int) -> void:
-    if building_picker != null and building_picker.selected == RETIRED_BUILDING_INDEX:
-        building_picker.select(0)
+func _switch_category(index:int) -> void:
     super._switch_category(index)
+    if plant_controls==null or building_picker==null:
+        return
+    if index==1 and building_picker.selected==DRONE_BUILDING_INDEX:
+        _display_drone_center()
+    else:
+        plant_controls.hide()
+
+func _display_drone_center() -> void:
+    if plant_controls==null or preview==null:
+        return
+    var same: bool=_role=="drone_center_building"
+    _stop_animation()
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+        model_root=null
+    _role="drone_center_building"
+    if not same:
+        _yaw=0.0
+        _zoom=1.0
+    model_root=DroneArt.build(drone_center_tier.selected+1,drone_center_faction.selected-1,
+        drone_center_damage.selected,drone_center_lod.selected)
+    if model_root==null:
+        push_error("TARVOKA: approved drone center native mesh unavailable")
+        return
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y=_yaw
+    if hq_ground!=null:
+        hq_ground.hide()
+    if hq_climate_stage!=null:
+        hq_climate_stage.hide()
+    if hq_map_lod_toggle!=null:
+        hq_map_lod_toggle.hide()
+    if faction_picker!=null:
+        faction_picker.hide()
+    if civilian_city_controls!=null:
+        civilian_city_controls.hide()
+    plant_controls.show()
+    _update_camera()
+    _update_details()
+    _refresh_unified_studio_navigation()
+
+func _update_camera() -> void:
+    if _role=="drone_center_building" and camera!=null:
+        camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+        camera.position=Vector3(4.0,3.6,4.5)
+        camera.look_at(Vector3(0,0.35,0),Vector3.UP)
+        var aspect: float=float(maxi(preview.size.x,1))/float(maxi(preview.size.y,1))
+        var height: float=maxf(3.6,3.8/maxf(aspect,0.2))
+        camera.size=(height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height)/clampf(_zoom,0.65,2.8)
+        return
+    super._update_camera()
+
+func _reset_camera() -> void:
+    if _role=="drone_center_building":
+        _yaw=0.0
+        _zoom=1.0
+        if is_instance_valid(model_root):
+            model_root.rotation_degrees.y=0.0
+        _update_camera()
+        return
+    super._reset_camera()
+
+func _update_details() -> void:
+    if _role=="drone_center_building" and is_instance_valid(model_root):
+        detail_label.text="Centro de Drones V1 · malla nativa del juego"
+        status_label.text="N%d · D%d · %d superficies · %s" % [
+            drone_center_tier.selected+1,drone_center_damage.selected,
+            int(model_root.get_meta("render_surface_count",0)),
+            "LOD táctico" if drone_center_lod.selected==0 else "detalle cercano"]
+        if studio_overview_label!=null:
+            studio_overview_label.text="EDIFICIOS · CENTRO DE DRONES V1"
+        return
+    super._update_details()
