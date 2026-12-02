@@ -4192,8 +4192,11 @@ static func _patrol_smoke(parent: Node3D, label: String, pos: Vector3, extent: f
     parent.add_child(group)
     if detail>=13:
         var upper: bool=label=="HumoSuperior"
-        var offset:=Vector3(0.055,0.15,0.10) if upper else Vector3(-0.015,0.12,0.015)
-        var dimensions:=Vector3(0.40,0.56,0.38) if upper else Vector3(0.36,0.78,0.35)
+        # Root the inspection smoke in the actual aft combustion rather
+        # than the cabin's rear wall. Both groups retain their tactical
+        # origins; only the LOD13 child offsets and lower height change.
+        var offset:=Vector3(0.055,0.09,0.28) if upper else Vector3(-0.015,0.03,0.225)
+        var dimensions:=Vector3(0.40,0.56,0.38) if upper else Vector3(0.36,0.90,0.35)
         var cloud:=MeshInstance3D.new()
         cloud.name="HumoNube_0"
         cloud.position=offset
