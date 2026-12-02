@@ -146,6 +146,8 @@ func _run() -> void:
     assert(not hud.order_panel.visible)
     assert(main.board.state == baseline)
 
+    view._toggle_ranges()
+    assert(not view._ranges_visible and view._ranges_node == null)
     assert(view.tap_battle_cell(landing)) # New preview.
     assert(view._look_at.is_equal_approx(before_preview_camera))
     assert(main.board.state == baseline)
@@ -157,6 +159,7 @@ func _run() -> void:
         if unit is Dictionary and str(unit.get("id","")) == str(chosen["id"]):
             after_pos = unit["pos"]
     assert(after_pos == landing)
+    assert(not view._ranges_visible and view._ranges_node == null)
     assert(not view._order_quote.get("valid",false))
     # Real command center from 3D, with proper exit and no duplicate layers.
     hud.menu_button.pressed.emit()
@@ -198,8 +201,11 @@ func _run() -> void:
         main.board.new_game(0,false,fog_mode)
         main._open_battle_3d()
         assert(view.visible)
+        assert(view._ranges_visible)
+        view._toggle_ranges()
         view._end_turn_3d()
         assert(main.board._ai_running)
+        assert(not view._ranges_visible and view._ranges_node == null)
         # Keep a finger held across asynchronous scene rebuilds. Its
         # eventual release must remain a camera gesture, not a new order.
         var held_point: Vector2 = view.holder.size*0.5
@@ -233,6 +239,7 @@ func _run() -> void:
                     assert(view._scene.get_instance_id() != old_scene_id)
                     assert(view._touch_points.has(17))
                     assert(view._touch_suppressed)
+                    assert(not view._ranges_visible and view._ranges_node == null)
                     # Continue panning after the rebuild, using the same
                     # finger. No camera snap, stale selection or order.
                     if observed_actions == 1:
@@ -276,7 +283,25 @@ func _run() -> void:
         view.close_view()
     assert(observed_actions > 0)
     assert(hidden_actions > 0)
+    # Switching presentation mode mid-phase synchronously completes the
+    # same enemy turn. Main must refresh without a tap or extra end turn.
+    main.board.new_game(0,false,true)
+    main._open_battle_3d()
+    view._end_turn_3d()
+    assert(main.board._ai_running)
+    var fast_focus: Vector3 = view._look_at
     main.board.set_ai_detailed(false)
+    assert(not main.board._ai_running)
+    var fast_final: Dictionary = main.board.state.duplicate(true)
+    main._process(0.0)
+    assert(main.board.state == fast_final)
+    if int(fast_final.get("winner",-1)) == -1:
+        assert(view.visible and view._state_snapshot == fast_final)
+        assert(view._look_at.is_equal_approx(fast_focus))
+        assert(not view.immersive_hud.end_turn_button.disabled)
+        view.close_view()
+    else:
+        assert(not view.visible)
     print("PASS live 3D detailed AI: visible refresh, hidden-action suppression, final sync and camera preservation")
 
     view.queue_free()
