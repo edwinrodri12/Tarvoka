@@ -10,3 +10,6 @@ Siguiente: revisar CI y las imágenes; corregir geometría/contactos, materiales
 
 ## V1.1 — seguimiento 2026-12-02
 Corrección de sentido de las compuertas (hacia abajo), D1 con marcas 3D persistentes, D4 con extremo alar ausente y resto cerrado; animación de caída progresiva, recursos geométricos compartidos con caché acotada y material independiente por aeronave. Se amplía QA a 20 capturas, aislamiento de pigmento, bisagras y restauración. Pruebas nativas pendientes; no afirmar acabado final. 
+
+## Integración candidata V1.1
+Se añade bomber al final de ROLES, sin desplazar índices. Fábrica compartida, rol seleccionable en Studio, 8 facciones, cinco estados, tres LOD, acciones y cancelación de tween; entrada a08. En mapa 3D se emplea la misma geometría para unidades visibles, tamaño táctico, daño derivado de HP sin mutar reglas y límite de LOD8. Las órdenes confirmadas de combate aún no están enlazadas a animación A08; no afirmar integración final. Validación nativa pendiente. Se conserva la actualización concurrente de médico V93 tomando main 0d2889eb como base.

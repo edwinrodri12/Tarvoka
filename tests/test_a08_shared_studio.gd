@@ -1,0 +1,72 @@
+extends SceneTree
+
+const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Art=preload("res://scripts/ui/A08BomberV1.gd")
+var failures: int=0
+
+func check(ok: bool,label: String) -> void:
+    if not ok:
+        failures+=1
+        push_error("A08 Studio: "+label)
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _run() -> void:
+    var packed := load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
+    var studio := packed.instantiate() as Control
+    root.add_child(studio)
+    await process_frame
+    await process_frame
+    var roles := studio.get("role_picker") as OptionButton
+    var factions := studio.get("faction_picker") as OptionButton
+    var damage := studio.get("damage_picker") as OptionButton
+    var index: int=Models.ROLES.find("bomber")
+    check(index>=0 and index<roles.item_count,"shared picker")
+    if index<0 or index>=roles.item_count:
+        quit(1)
+        return
+    roles.select(index)
+    roles.item_selected.emit(index)
+    await process_frame
+    var model := studio.get("model_root") as Node3D
+    check(Art.has_model(model) and factions.visible and damage.visible,"native model and controls")
+    check(studio.call("_studio_role_from_link_key","a08")=="bomber","deep link")
+    factions.select(6)
+    factions.item_selected.emit(6)
+    check(int(model.get_meta("a08_faction"))==6,"real faction selector")
+    damage.select(3)
+    damage.item_selected.emit(3)
+    check(Art.stage(model)==3,"real damage selector")
+    studio.call("_studio_run_animation","a08_lod6")
+    model=studio.get("model_root") as Node3D
+    check(int(model.get_meta("a08_lod"))==6 and Art.stage(model)==3 and int(model.get_meta("a08_faction"))==6,"LOD preserves stage and color")
+    damage.select(0)
+    damage.item_selected.emit(0)
+    studio.call("_studio_run_animation","a08_attack")
+    await create_timer(0.40).timeout
+    var door := model.get_node("Airframe/Bay/Door_1") as Node3D
+    check(door.rotation.z>0.3,"actual animated bay")
+    studio.call("_studio_run_animation","stop")
+    check(absf(door.rotation.z)<0.001 and studio.get("_a08_tween")==null,"stop restores")
+    studio.call("_studio_run_animation","a08_lod13")
+    model=studio.get("model_root") as Node3D
+    check(int(model.get_meta("a08_lod"))==13,"high detail")
+    var preview := studio.get("preview") as SubViewport
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var img: Image=preview.get_texture().get_image()
+    check(img!=null and not img.is_empty(),"actual shared viewport")
+    if img!=null and not img.is_empty():
+        check(img.save_png("res://build/qa/a08-v1/a08-shared-studio.png")==OK,"save shared image")
+    studio.call("_studio_run_animation","a08_move")
+    var other: int=Models.ROLES.find("fighter")
+    roles.select(other)
+    roles.item_selected.emit(other)
+    await process_frame
+    check(studio.get("_a08_tween")==null and not Art.has_model(studio.get("model_root")),"switch cancels animation")
+    studio.queue_free()
+    await process_frame
+    if failures==0:
+        print("PASS A08 shared Studio")
+    quit(0 if failures==0 else 1)

@@ -21,10 +21,11 @@ def chunk(kind, data):
 
 
 @lru_cache(maxsize=10)
-def image(width, height, blank=False):
+def image(width, height, blank=False, head=False):
     bg, fg = bytes((20, 35, 45)), bytes((200, 200, 200))
-    n = width // 10
-    rows = [b'\0' + (bg * width if blank or not height//10 <= y < height*9//10 else bg*(width//2-n) + fg*(2*n) + bg*(width-width//2-n)) for y in range(height)]
+    n = width // (5 if head else 10)
+    end = height if head else height*9//10
+    rows = [b'\0' + (bg * width if blank or not height//10 <= y < end else bg*(width//2-n) + fg*(2*n) + bg*(width-width//2-n)) for y in range(height)]
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
 
 
@@ -88,7 +89,11 @@ class MedicEvidenceTest(unittest.TestCase):
                 rows.append(bytes([kind])+encoded)
                 prev = row
             data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w,h,8,6 if bpp==4 else 2,0,0,0)) + chunk(b'IDAT',zlib.compress(b''.join(rows))) + chunk(b'IEND',b'')
-            self.assertEqual(audit.pixel_fractions(data,(0,0,w,h)),(.5,.5))
+            import hashlib
+            decoded=hashlib.sha256()
+            self.assertEqual(audit.pixel_fractions(data,(0,0,w,h),decoded),(.5,.5))
+            reference=(bytes((20,35,45))*(w//2)+bytes((180,190,200))*(w-w//2))*h
+            self.assertEqual(decoded.hexdigest(),hashlib.sha256(reference).hexdigest())
 
     def test_pre_and_public(self):
         pre = self.check(self.make())
@@ -100,6 +105,272 @@ class MedicEvidenceTest(unittest.TestCase):
     def test_stale_commit(self):
         with self.assertRaisesRegex(ValueError, 'stale receipt'):
             self.check(self.make(lambda f: self.change(f, 'source_commit', 'c'*40)))
+
+    def test_v83_v84_v85_v86_v87_require_cumulative_geometry(self):
+        def receipt_for(files, revision, field=None, count=None, target=None):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                medic = receipt['medic']
+                medic.update(revision=revision, tucked_sleeves=2, continuous_seams=2,
+                             dorsal_badge=1, pack_closure=1)
+                if revision in ('V84', 'V85', 'V86', 'V87', 'V88', 'V91', 'V92', 'V93'):
+                    medic['waist_bevel'] = 2
+                if revision in ('V85', 'V86', 'V87', 'V88', 'V91', 'V92', 'V93'):
+                    medic['strap_identifiers'] = 2
+                if revision in ('V86', 'V87', 'V88', 'V91', 'V92', 'V93'):
+                    medic['front_plates'] = 3
+                if revision in ('V87', 'V88', 'V91', 'V92', 'V93'):
+                    medic['service_stance'] = True
+                    medic['service_lowered'] = False
+                if revision in ('V88', 'V91', 'V92', 'V93'):
+                    medic['service_attention'] = True
+                    medic['service_focused'] = False
+                if revision in ('V91', 'V92', 'V93'):
+                    medic.update(face_parts=8, face_triangles=720, face_optics=4)
+                if revision in ('V92', 'V93'):
+                    medic.update(ear_rings=2,jaw_integrated=True,smooth_helmet=True)
+                if revision == 'V93':
+                    medic['legacy_clearance']=3
+                if field and view == target:
+                    if count is None:
+                        medic.pop(field, None)
+                    else:
+                        medic[field] = count
+                files[name] = json.dumps(receipt)
+
+        for revision in ('V83', 'V84', 'V85', 'V86', 'V87'):
+            self.manifest['medic_preview_revision'] = revision
+            def valid(files):
+                receipt_for(files, revision)
+            pre = audit.evidence(self.make(valid), revision, SOURCE, ART)
+            post = audit.evidence(self.make(valid, public=True), revision, SOURCE, ART,
+                                  manifest=pre['manifest'])
+            self.assertEqual(pre['views'], post['views'])
+            fields = [('pack_closure', 1)]
+            if revision in ('V84', 'V85', 'V86', 'V87', 'V88', 'V91', 'V92', 'V93'):
+                fields.append(('waist_bevel', 2))
+            if revision in ('V85', 'V86', 'V87', 'V88', 'V91', 'V92', 'V93'):
+                fields.append(('strap_identifiers', 2))
+            if revision in ('V86', 'V87', 'V88', 'V91', 'V92', 'V93'):
+                fields.append(('front_plates', 3))
+                fields.extend([('dorsal_badge', 1), ('continuous_seams', 2), ('tucked_sleeves', 2)])
+            for field, expected in fields:
+                for view in audit.VIEWS:
+                    for count in (None, 0, expected+1, True, str(expected), float(expected)):
+                        with self.subTest(revision=revision, field=field, view=view, count=count), self.assertRaisesRegex(ValueError, field):
+                            audit.evidence(self.make(lambda files: receipt_for(files, revision, field, count, view)), revision, SOURCE, ART)
+
+            if revision == 'V87':
+                for field, values in (('service_stance', (None, False, 1, 0, 'true')),
+                                      ('service_lowered', (None, True, 0, 1, 'false'))):
+                    for view in audit.VIEWS:
+                        for value in values:
+                            with self.subTest(field=field, view=view, value=value), self.assertRaisesRegex(ValueError, field):
+                                audit.evidence(self.make(lambda files: receipt_for(files, revision, field, value, view)), revision, SOURCE, ART)
+
+        # V88 inherits all V87 validation; focus on new strict booleans and
+        # one inherited geometry field without repeating all older PNG decodes.
+        revision = 'V88'
+        self.manifest['medic_preview_revision'] = revision
+        pre = audit.evidence(self.make(lambda f: receipt_for(f, revision)), revision, SOURCE, ART)
+        post = audit.evidence(self.make(lambda f: receipt_for(f, revision), public=True), revision, SOURCE, ART, manifest=pre['manifest'])
+        self.assertEqual(pre['views'], post['views'])
+        for field, values in (('service_attention', (None, False, 1, 'true')),
+                              ('service_focused', (None, True, 0, 'false')),
+                              ('front_plates', (None, 2))):
+            for view in audit.VIEWS:
+                for value in values:
+                    with self.subTest(revision=revision, field=field, view=view, value=value), self.assertRaisesRegex(ValueError, field):
+                        audit.evidence(self.make(lambda f: receipt_for(f, revision, field, value, view)), revision, SOURCE, ART)
+
+        revision = 'V91'
+        self.manifest['medic_preview_revision'] = revision
+        audit.evidence(self.make(lambda f: receipt_for(f, revision)), revision, SOURCE, ART)
+        for field, expected in (('face_parts',8),('face_triangles',720),('face_optics',4)):
+            for value in (None, 0, expected+1, float(expected), str(expected), True):
+                with self.subTest(field=field,value=value), self.assertRaisesRegex(ValueError,field):
+                    audit.evidence(self.make(lambda f: receipt_for(f,revision,field,value,'desktop')),revision,SOURCE,ART)
+
+        revision = 'V92'
+        self.manifest['medic_preview_revision'] = revision
+        audit.evidence(self.make(lambda f: receipt_for(f, revision)), revision, SOURCE, ART)
+        for field, values in (('ear_rings',(None,0,1,3,True,'2',2.0)),('jaw_integrated',(None,False,1,'true')),('smooth_helmet',(None,False,1,'true'))):
+            for value in values:
+                with self.subTest(field=field,value=value), self.assertRaisesRegex(ValueError,field):
+                    audit.evidence(self.make(lambda f: receipt_for(f,revision,field,value,'desktop')),revision,SOURCE,ART)
+
+        revision = 'V93'
+        self.manifest['medic_preview_revision'] = revision
+        audit.evidence(self.make(lambda f: receipt_for(f,revision)),revision,SOURCE,ART)
+        for value in (None,0,1,2,4,True,'3',3.0):
+            with self.subTest(value=value),self.assertRaisesRegex(ValueError,'legacy_clearance'):
+                audit.evidence(self.make(lambda f: receipt_for(f,revision,'legacy_clearance',value,'desktop')),revision,SOURCE,ART)
+
+    def test_head_link_contract(self):
+        self.manifest.update(medic_preview_revision='V92',medic_head_link=1)
+        def proof(files):
+            for view in audit.VIEWS:
+                name=f'medic-{view}.json'
+                row=json.loads(files[name])
+                row['headLink']=1
+                row['medic'].update(revision='V92',tucked_sleeves=2,continuous_seams=2,dorsal_badge=1,pack_closure=1,
+                    waist_bevel=2,strap_identifiers=2,front_plates=3,service_stance=True,service_lowered=False,
+                    service_attention=True,service_focused=False,face_parts=8,face_triangles=720,face_optics=4,
+                    ear_rings=2,jaw_integrated=True,smooth_helmet=True)
+                row['medic']['framing']['camera_size']=3.6
+                files[name]=json.dumps(row)
+                row['name']=view+'-head'
+                row['medic']['framing'].update(focus='helmet',camera_size=1.4,front_alignment=.9998)
+                w,h=audit.VIEWS[view]
+                # Distinct fixture represents magnification and body crop.
+                import math
+                roi=[math.ceil(w*(.5-.32*.5)), math.ceil(h*(.5-.78*.5)), math.floor(w*(.5+.32*.5)), math.floor(h*.5)]
+                head_image=image(w,h,head=True)
+                bg,fg=audit.pixel_fractions(head_image,(0,0,w,h))
+                n=w//5
+                row['pixel_proof'].update(head_roi=roi,head_foreground_ratio=audit.pixel_fractions(head_image,roi)[1],
+                    background_ratio=bg,foreground_ratio=fg,margins=[(w//2-n)/w,(h//10)/h,(w-w//2-n)/w,0],
+                    height_ratio=(h-h//10)/h)
+                files[f'medic-{view}-head.json']=json.dumps(row)
+                files[f'medic-{view}-head.png']=head_image
+        pre=audit.evidence(self.make(proof),'V92',SOURCE,ART)
+        self.assertEqual(set(pre['views']),set(audit.VIEWS)|set(audit.HEAD_VIEWS))
+        post=audit.evidence(self.make(proof,public=True),'V92',SOURCE,ART,manifest=pre['manifest'])
+        self.assertEqual(pre['views'],post['views'])
+        for field,value,match in (('focus','general','wrong focus'),('camera_size',3.6,'did not magnify'),('front_alignment',.72,'not face-on'),('front_alignment',None,'not face-on')):
+            def invalid(files):
+                proof(files)
+                name='medic-desktop-head.json'
+                row=json.loads(files[name])
+                row['medic']['framing'][field]=value
+                files[name]=json.dumps(row)
+            with self.subTest(field=field),self.assertRaisesRegex(ValueError,match):
+                audit.evidence(self.make(invalid),'V92',SOURCE,ART)
+        def invalid_roi(files):
+            proof(files)
+            name='medic-desktop-head.json'
+            row=json.loads(files[name])
+            row['pixel_proof']['head_roi'][0]+=20
+            files[name]=json.dumps(row)
+        with self.assertRaisesRegex(ValueError,'wrong head pixel rectangle'):
+            audit.evidence(self.make(invalid_roi),'V92',SOURCE,ART)
+        def invalid_fg(files):
+            proof(files)
+            name='medic-desktop-head.json'
+            row=json.loads(files[name])
+            row['pixel_proof']['head_foreground_ratio']=.12
+            files[name]=json.dumps(row)
+        with self.assertRaisesRegex(ValueError,'head pixels contradict'):
+            audit.evidence(self.make(invalid_fg),'V92',SOURCE,ART)
+        def reused_pixels(files):
+            proof(files)
+            data=files['medic-desktop.png']
+            pos=8
+            compressed=[]
+            header=None
+            while pos<len(data):
+                n=struct.unpack_from('>I',data,pos)[0]
+                kind=data[pos+4:pos+8]
+                if kind==b'IHDR':
+                    header=data[pos+8:pos+8+n]
+                elif kind==b'IDAT':
+                    compressed.append(data[pos+8:pos+8+n])
+                pos+=n+12
+            changed=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'IDAT',zlib.compress(zlib.decompress(b''.join(compressed)),0))+chunk(b'IEND',b'')
+            self.assertNotEqual(changed,data)
+            files['medic-desktop-head.png']=changed
+        with self.assertRaisesRegex(ValueError,'reused body pixels'):
+            audit.evidence(self.make(reused_pixels),'V92',SOURCE,ART)
+        def missing(files):
+            proof(files)
+            del files['medic-desktop-head.png']
+        with self.assertRaisesRegex(ValueError,'missing or unversioned'):
+            audit.evidence(self.make(missing),'V92',SOURCE,ART)
+
+    def test_v82_requires_one_dorsal_badge(self):
+        self.manifest['medic_preview_revision'] = 'V82'
+        def v82(files, count=1, target=None):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V82'
+                receipt['medic']['tucked_sleeves'] = 2
+                receipt['medic']['continuous_seams'] = 2
+                if target is None or view != target:
+                    receipt['medic']['dorsal_badge'] = 1
+                elif count is not None:
+                    receipt['medic']['dorsal_badge'] = count
+                files[name] = json.dumps(receipt)
+        pre = audit.evidence(self.make(v82), 'V82', SOURCE, ART)
+        self.assertEqual(pre['manifest']['medic_preview_revision'], 'V82')
+        post = audit.evidence(self.make(v82, public=True), 'V82', SOURCE, ART, manifest=pre['manifest'])
+        self.assertEqual(pre['views'], post['views'])
+        for view in audit.VIEWS:
+            for count in (None, 0, 2, True, '1', 1.0):
+                with self.subTest(view=view, count=count), self.assertRaisesRegex(ValueError, 'dorsal_badge'):
+                    audit.evidence(self.make(lambda files: v82(files, count, view)), 'V82', SOURCE, ART)
+
+    def test_v81_requires_two_continuous_seams(self):
+        self.manifest['medic_preview_revision'] = 'V81'
+        def v81(files, count=2, target=None):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V81'
+                receipt['medic']['tucked_sleeves'] = 2
+                if target is None or view != target:
+                    receipt['medic']['continuous_seams'] = 2
+                elif count is not None:
+                    receipt['medic']['continuous_seams'] = count
+                files[name] = json.dumps(receipt)
+        pre = audit.evidence(self.make(v81), 'V81', SOURCE, ART)
+        self.assertEqual(pre['manifest']['medic_preview_revision'], 'V81')
+        post = audit.evidence(self.make(v81, public=True), 'V81', SOURCE, ART, manifest=pre['manifest'])
+        self.assertEqual(pre['views'], post['views'])
+        for view in audit.VIEWS:
+            for count in (None, 0, 1, 3, True, '2', 2.0):
+                with self.subTest(view=view, count=count), self.assertRaisesRegex(ValueError, 'continuous_seams'):
+                    audit.evidence(self.make(lambda files: v81(files, count, view)), 'V81', SOURCE, ART)
+
+    def test_v80_requires_two_tucked_sleeves(self):
+        self.manifest['medic_preview_revision'] = 'V80'
+        def v80(files, count=2):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V80'
+                if count is not None:
+                    receipt['medic']['tucked_sleeves'] = count
+                files[name] = json.dumps(receipt)
+        self.assertEqual(audit.evidence(self.make(v80), 'V80', SOURCE, ART)['manifest']['medic_preview_revision'], 'V80')
+        for count in (None, 1, 4, True, '2'):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'tucked_sleeves'):
+                audit.evidence(self.make(lambda files: v80(files, count)), 'V80', SOURCE, ART)
+
+    def test_v79_requires_sleeve_clearance(self):
+        self.manifest['medic_preview_revision'] = 'V79'
+        def v79(files):
+            for view in audit.VIEWS:
+                name = f'medic-{view}.json'
+                receipt = json.loads(files[name])
+                receipt['medic']['revision'] = 'V79'
+                files[name] = json.dumps(receipt)
+        p = self.make(v79)
+        self.assertEqual(audit.evidence(p, 'V79', SOURCE, ART)['manifest']['medic_preview_revision'], 'V79')
+        def wrong(files):
+            v79(files)
+            self.change(files, 'sleeve_clearance', 3, 'medic')
+        with self.assertRaisesRegex(ValueError, 'sleeve_clearance'):
+            audit.evidence(self.make(wrong), 'V79', SOURCE, ART)
+        def missing(files):
+            v79(files)
+            name = 'medic-desktop.json'
+            receipt = json.loads(files[name])
+            receipt['medic'].pop('sleeve_clearance')
+            files[name] = json.dumps(receipt)
+        with self.assertRaisesRegex(ValueError, 'sleeve_clearance'):
+            audit.evidence(self.make(missing), 'V79', SOURCE, ART)
 
     def test_wrong_rim(self):
         with self.assertRaisesRegex(ValueError, 'shoulder_rims'):

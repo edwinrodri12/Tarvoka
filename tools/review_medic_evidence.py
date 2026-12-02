@@ -14,9 +14,10 @@ from pathlib import Path
 from review_m01_evidence import png_size
 
 VIEWS = {'desktop': (1280, 720), 'landscape-mobile': (844, 390)}
+HEAD_VIEWS = {f'{name}-head': size for name,size in VIEWS.items()}
 PARTS = {'pieces': 10, 'curved_helmet_parts': 2, 'forearm_parts': 2,
          'case_hardware': 2, 'sculpted_armor': 3, 'lower_armor': 6, 'knee_caps': 2}
-EXTRA = {'load_harness': 75, 'case_protection': 76, 'shoulder_plates': 77, 'shoulder_rims': 78}
+EXTRA = {'load_harness': 75, 'case_protection': 76, 'shoulder_plates': 77, 'shoulder_rims': 78, 'sleeve_clearance': 79}
 PAIRS = (('InfantrySculptFinishV2.gd', 'MedicStudioSculptReview.gd'),
          ('InfantryVariantsV4.gd', 'MedicStudioKitReview.gd'))
 
@@ -54,12 +55,8 @@ def number(value, low, high):
     return type(value) in (int, float) and math.isfinite(value) and low <= value <= high
 
 
-def pixel_fractions(data, rect):
-    """Independently decode the validated RGB(A) PNG and sample its viewport.
-
-    Unlike the browser gate this does not mask the HTML menu, so the caller
-    compares fractions with a tolerance rather than reusing exact margins.
-    """
+def png_rows(data):
+    """Yield exact validated RGB(A) scanlines with PNG filters undone."""
     width, height = png_size(data)
     bpp = 4 if data[25] == 6 else 3
     chunks, pos = [], 8
@@ -71,8 +68,6 @@ def pixel_fractions(data, rect):
     raw = zlib.decompress(b''.join(chunks))  # already bounded and validated by png_size
     stride = width*bpp
     prev = bytearray(stride)
-    x0, y0, x1, y1 = rect
-    bg = fg = total = 0
     for y in range(height):
         start = y*(stride+1)
         kind = raw[start]
@@ -94,6 +89,28 @@ def pixel_fractions(data, rect):
                     pa,pb,pc = abs(p-a),abs(p-b),abs(p-c)
                     v = a if pa <= pb and pa <= pc else b if pb <= pc else c
                 row[i] = (row[i]+v)&255
+        yield row, bpp
+        prev = row
+
+
+def pixel_fractions(data, rect, decoded_hash=None):
+    """Independently decode the validated RGB(A) PNG and sample its viewport.
+
+    Unlike the browser gate this does not mask the HTML menu, so the caller
+    compares fractions with a tolerance rather than reusing exact margins.
+    """
+    x0, y0, x1, y1 = rect
+    bg = fg = total = 0
+    for y, (row, bpp) in enumerate(png_rows(data)):
+        if decoded_hash is not None:
+            # Canonical opaque RGB, independent of compression and filters.
+            if bpp == 3:
+                decoded_hash.update(row)
+            else:
+                need(all(v == 255 for v in row[3::4]), 'transparent browser screenshot')
+                rgb = bytearray(len(row)//4*3)
+                rgb[0::3],rgb[1::3],rgb[2::3] = row[0::4],row[1::4],row[2::4]
+                decoded_hash.update(rgb)
         if y0 <= y < y1 and (y-y0)%2 == 0:
             for x in range(x0,x1,2):
                 i=x*bpp
@@ -101,7 +118,6 @@ def pixel_fractions(data, rect):
                 bg += delta<=12
                 fg += delta>40
                 total += 1
-        prev = row
     return bg/total, fg/total
 
 
@@ -168,13 +184,14 @@ def pages_archive(path, manifest):
 
 
 def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes=None, bundle=None):
-    need(revision in ('V74', 'V75', 'V76', 'V77', 'V78'), 'unsupported medical revision')
+    need(revision in ('V74', 'V75', 'V76', 'V77', 'V78', 'V79', 'V80', 'V81', 'V82', 'V83', 'V84', 'V85', 'V86', 'V87', 'V88', 'V91', 'V92', 'V93'), 'unsupported medical revision')
     need(all(re.fullmatch('[a-f0-9]{40}', x) for x in (source_commit, art_commit)), 'expected full commit SHAs')
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
         required = {f'medic-{view}.{ext}' for view in VIEWS for ext in ('json', 'png')}
         optional = {'check-medic.cjs', 'studio-version.json'}
-        need(len(names) == len(set(names)) and required <= set(names) <= required | optional, 'unexpected or missing archive entries')
+        head_required = {f'medic-{view}.{ext}' for view in HEAD_VIEWS for ext in ('json','png')}
+        need(len(names) == len(set(names)) and required <= set(names) <= required | optional | head_required, 'unexpected or missing archive entries')
         need(all(not i.is_dir() and i.file_size <= 16 * 1024 * 1024 for i in z.infolist()), 'invalid archive entry size/type')
         if 'studio-version.json' in names:
             own = parse(z.read('studio-version.json'))
@@ -189,8 +206,14 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             need(manifest.get(key) == expected, f'snapshot hash mismatch: {key}')
         if bundle is not None:
             need(file_digest(bundle) == manifest['bundle_sha256'], 'bundle SHA-256 mismatch')
+        head_contract = manifest.get('medic_head_link')
+        need(head_contract is None or (type(head_contract) is int and head_contract==1 and int(revision[1:])>=92), 'invalid medical head-link contract')
+        expected_views = dict(VIEWS, **HEAD_VIEWS) if head_contract else VIEWS
+        need((set(names) & head_required) == (head_required if head_contract else set()), 'missing or unversioned head-link evidence')
         views = {}
-        for name, size in VIEWS.items():
+        camera_sizes = {}
+        decoded_views = {}
+        for name, size in expected_views.items():
             row = parse(z.read(f'medic-{name}.json'))
             need(row.get('name') == name and row.get('source_commit') == source_commit, f'stale receipt: {name}')
             need(row.get('errors') == [] and number(row.get('medicalLink'), 1, 100), f'browser error/missing link: {name}')
@@ -203,8 +226,45 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             for k, v in EXTRA.items():
                 if int(revision[1:]) >= v:
                     need(type(m.get(k)) is int and m[k] == 4, f'geometry mismatch: {name}/{k}')
+            if int(revision[1:]) >= 80:
+                need(type(m.get('tucked_sleeves')) is int and m['tucked_sleeves'] == 2, f'geometry mismatch: {name}/tucked_sleeves')
+            if int(revision[1:]) >= 81:
+                need(type(m.get('continuous_seams')) is int and m['continuous_seams'] == 2, f'geometry mismatch: {name}/continuous_seams')
+            if int(revision[1:]) >= 82:
+                need(type(m.get('dorsal_badge')) is int and m['dorsal_badge'] == 1, f'geometry mismatch: {name}/dorsal_badge')
+            if int(revision[1:]) >= 83:
+                need(type(m.get('pack_closure')) is int and m['pack_closure'] == 1, f'geometry mismatch: {name}/pack_closure')
+            if int(revision[1:]) >= 84:
+                need(type(m.get('waist_bevel')) is int and m['waist_bevel'] == 2, f'geometry mismatch: {name}/waist_bevel')
+            if int(revision[1:]) >= 85:
+                need(type(m.get('strap_identifiers')) is int and m['strap_identifiers'] == 2, f'geometry mismatch: {name}/strap_identifiers')
+            if int(revision[1:]) >= 86:
+                need(type(m.get('front_plates')) is int and m['front_plates'] == 3, f'geometry mismatch: {name}/front_plates')
+            if int(revision[1:]) >= 87:
+                need(m.get('service_stance') is True, f'geometry mismatch: {name}/service_stance')
+                need(m.get('service_lowered') is False, f'geometry mismatch: {name}/service_lowered')
+            if int(revision[1:]) >= 88:
+                need(m.get('service_attention') is True, f'geometry mismatch: {name}/service_attention')
+                need(m.get('service_focused') is False, f'geometry mismatch: {name}/service_focused')
+            if revision in ('V91', 'V92', 'V93'):
+                for key, value in (('face_parts', 8), ('face_triangles', 720), ('face_optics', 4)):
+                    need(type(m.get(key)) is int and m[key] == value, f'geometry mismatch: {name}/{key}')
+            if revision in ('V92', 'V93'):
+                need(type(m.get('ear_rings')) is int and m['ear_rings'] == 2, f'geometry mismatch: {name}/ear_rings')
+                for key in ('jaw_integrated', 'smooth_helmet'):
+                    need(m.get(key) is True, f'geometry mismatch: {name}/{key}')
+            if revision == 'V93':
+                need(type(m.get('legacy_clearance')) is int and m['legacy_clearance']==3, f'geometry mismatch: {name}/legacy_clearance')
             f, p = m['framing'], row['pixel_proof']
-            need(f.get('focus') == 'general' and f.get('zoom') == 1, f'wrong focus: {name}')
+            head = name in HEAD_VIEWS
+            need(f.get('focus') == ('helmet' if head else 'general') and f.get('zoom') == 1, f'wrong focus: {name}')
+            if head_contract:
+                need(type(row.get('headLink')) is int and row['headLink'] >= 1, f'missing head link: {name}')
+                need(number(f.get('camera_size'), .01, 100), f'invalid native camera size: {name}')
+                camera_sizes[name] = f['camera_size']
+                if head:
+                    need(f['camera_size'] < camera_sizes[name.removesuffix('-head')]*.65, f'head link did not magnify: {name}')
+                    need(number(f.get('front_alignment'), .995, 1.00001), f'head link is not face-on: {name}')
             need(number(f.get('width_ratio'), 0, .83) and number(f.get('height_ratio'), 0, .79) and max(f['width_ratio'], f['height_ratio']) >= .74, f'bad framing: {name}')
             need(all(number(f.get(k), -.02, .02) for k in ('center_x_ratio', 'center_y_ratio')), f'off-center: {name}')
             image = z.read(f'medic-{name}.png')
@@ -214,12 +274,34 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
             x0, y0, x1, y1 = rect
             need(0 <= x0 < x1 <= size[0] and 0 <= y0 < y1 <= size[1] and min(x1-x0, y1-y0) >= 160, f'pixel rectangle outside PNG: {name}')
             need(number(f.get('viewport_width'), x1-x0-2, x1-x0+2) and number(f.get('viewport_height'), y1-y0-2, y1-y0+2), f'viewport/PNG mismatch: {name}')
-            need(len(margins) == 4 and all(number(v, .025, .975) for v in margins), f'clipped pixel receipt: {name}')
+            margin_floor = 0 if head else .025
+            need(len(margins) == 4 and all(number(v, margin_floor, .975) for v in margins) and margins[1]>=.025, f'clipped pixel receipt: {name}')
             need(margins[0]+margins[2] < 1 and number(p.get('height_ratio'), .30, 1) and abs(p['height_ratio']+margins[1]+margins[3]-1) <= 2/(y1-y0), f'inconsistent pixel margins: {name}')
-            need(number(p.get('background_ratio'), .35, 1) and number(p.get('foreground_ratio'), .008, 1) and p['background_ratio']+p['foreground_ratio'] <= 1.000001, f'invalid foreground receipt: {name}')
-            bg, fg = pixel_fractions(image, rect)
-            need(bg >= .35 and fg >= .008 and abs(bg-p['background_ratio']) <= .03 and abs(fg-p['foreground_ratio']) <= .03, f'PNG pixels contradict receipt: {name}')
+            bg_floor = .10 if head else .35
+            need(number(p.get('background_ratio'), bg_floor, 1) and number(p.get('foreground_ratio'), .008, 1) and p['background_ratio']+p['foreground_ratio'] <= 1.000001, f'invalid foreground receipt: {name}')
+            decoded_hash = hashlib.sha256() if head_contract else None
+            bg, fg = pixel_fractions(image, rect, decoded_hash)
+            if decoded_hash is not None:
+                decoded_views[name] = decoded_hash.hexdigest()
+                if head:
+                    need(decoded_views[name] != decoded_views[name.removesuffix('-head')], f'head link reused body pixels: {name}')
+            need(bg >= bg_floor and fg >= .008 and abs(bg-p['background_ratio']) <= .03 and abs(fg-p['foreground_ratio']) <= .03, f'PNG pixels contradict receipt: {name}')
+            if head:
+                width,height=x1-x0,y1-y0
+                cx,cy=.5+f['center_x_ratio'],.5-f['center_y_ratio']
+                expected_roi=[max(x0,math.ceil(x0+width*(cx-f['width_ratio']*.5))),
+                              max(y0,math.ceil(y0+height*(cy-f['height_ratio']*.5))),
+                              min(x1,math.floor(x0+width*(cx+f['width_ratio']*.5))),
+                              min(y1,math.floor(y0+height*cy))]
+                roi=p.get('head_roi')
+                need(isinstance(roi,list) and len(roi)==4 and all(type(v) is int for v in roi) and all(abs(x-y)<=1 for x,y in zip(roi,expected_roi)) and roi[2]-roi[0]>=40 and roi[3]-roi[1]>=40, f'wrong head pixel rectangle: {name}')
+                _,head_fg=pixel_fractions(image,roi)
+                need(number(p.get('head_foreground_ratio'),.12,1) and head_fg>=.12 and abs(head_fg-p['head_foreground_ratio'])<=.04, f'head pixels contradict receipt: {name}')
+            else:
+                need('head_roi' not in p and 'head_foreground_ratio' not in p, f'unexpected head proof: {name}')
             views[name] = {'png_sha256': digest(image), 'margins': margins, 'visible_meshes': m['visible_meshes'], 'decoded_background': bg, 'decoded_foreground': fg}
+            if head_contract:
+                views[name]['decoded_rgb_sha256'] = decoded_views[name]
         return {'manifest': manifest, 'views': views, 'snapshot_checked': hashes is not None, 'bundle_checked': bundle is not None}
 
 

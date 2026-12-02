@@ -1006,6 +1006,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var patrol_primitive_reused: int=0
     var fighter_visible := 0
     var fighter_lod8 := 0
+    var bomber_lod8 := 0
     var hidden_enemies := 0
     var player: int = viewer
     for unit in state.get("units",[]):
@@ -1047,6 +1048,19 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var hp_a07: int=int(unit.get("hp",0))
                 var damage_a07: int=0 if hp_a07>=8 else (1 if hp_a07>=5 else (2 if hp_a07>=3 else 3))
                 Models.set_fighter_damage(model,damage_a07)
+        elif role=="bomber":
+            var bomber_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if bomber_faction<0:
+                bomber_faction=faction
+            var bomber_lod: int=8 if bomber_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build("bomber",bomber_faction,true,bomber_lod)
+            if model!=null:
+                if bomber_lod==8:
+                    bomber_lod8+=1
+                model.scale=Vector3.ONE*0.50
+                var bomber_hp: int=int(unit.get("hp",0))
+                var bomber_stage: int=0 if bomber_hp>=9 else (1 if bomber_hp>=6 else (2 if bomber_hp>=3 else 3))
+                Models.A08Art.pose(model,"idle",0.0,bomber_stage)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
