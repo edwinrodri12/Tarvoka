@@ -1,7 +1,7 @@
 extends "res://scripts/ui/ArmoredWorkshopStudioAdapterV1.gd"
 
 # V24 additive adapter at the END of the actual TARVOKA Pages Studio chain:
-# HQ, Airbase, Naval, Barracks, Civilian Cities, Power Plant (legacy) and
+# HQ, Airbase, Naval, Barracks, Civilian Cities, a disabled retired slot and
 # Armored Workshop all retain their native existing pickers and model meshes.
 # The very same HQ that BattleTerrain3D loads is built for inspection here.
 const HQPlayableV24 = preload("res://scripts/ui/HeadquartersBattle3D.gd")

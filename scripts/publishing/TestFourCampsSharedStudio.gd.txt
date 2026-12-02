@@ -213,6 +213,13 @@ func _run() -> void:
     if buildings == null or category == null or factions == null:
         quit(1)
         return
+    _check(buildings.is_item_disabled(5) and str(buildings.get_item_metadata(5)) == "retired",
+        "Cancelled power plant is not selectable; stable building indices retained")
+    for index in range(buildings.item_count):
+        _check(not buildings.get_item_text(index).to_lower().contains("central eléctrica"),
+            "Cancelled power plant absent from official picker")
+    _check(not ResourceLoader.exists("res://scripts/ui/PowerPlant3DV2.gd"),
+        "Cancelled art is not assembled into published studio")
     _check(buildings.item_count == 11,
         "EXACTLY seven original buildings + four temporary camps")
     for index in range(7):

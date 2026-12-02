@@ -1009,37 +1009,17 @@ jobs:
           print("Default unified G09 selection uses approved V31/V32 model")
           PY
           rm -rf city-v43-unified-source
-      - name: Retrieve Central Electrica V1 from the dedicated building art branch
-        uses: actions/checkout@v4
-        with:
-          ref: feat/power-plant-native-3d-v1-20261118
-          path: power-v1-source
-          persist-credentials: false
-      - name: Add Central Electrica to EDIFICIOS without replacing prior models
+      - name: Exclude cancelled power plant and preserve approved building indices
         shell: bash
         run: |
           set -euo pipefail
-          for name in PowerPlant3DV1 PowerPlant3DV2 PowerPlantStudioAdapterV1 PowerPlantDesignStudioV1; do
-            test -s "power-v1-source/scripts/ui/$name.gd"
-            cp "power-v1-source/scripts/ui/$name.gd" "scripts/ui/$name.gd"
-          done
-          # V2 is an additive geometry pass selected by both existing studio
-          # interfaces. The V1 native base is preserved for comparison.
-          grep -F 'PowerPlant3DV2.gd' scripts/ui/PowerPlantStudioAdapterV1.gd
-          grep -F 'PowerPlant3DV2.gd' scripts/ui/PowerPlantDesignStudioV1.gd
-          test -s power-v1-source/tests/test_power_plant_v2_native.gd
-          cp power-v1-source/tests/test_power_plant_v2_native.gd tests/
-          test -s power-v1-source/scenes/PowerPlantDesignStudioV1.tscn
-          cp power-v1-source/scenes/PowerPlantDesignStudioV1.tscn scenes/
+          cp scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt scripts/ui/PowerPlantStudioAdapterV1.gd
           grep -F 'extends "res://scripts/ui/CivilianCityStudioAdapter.gd"' scripts/ui/PowerPlantStudioAdapterV1.gd
-          grep -F 'building_picker.add_item("Central eléctrica' scripts/ui/PowerPlantStudioAdapterV1.gd
           grep -F 'res://scripts/ui/CivilianCityStudioAdapter.gd' scenes/UnitArtStudioWeb.tscn
           sed -i 's|res://scripts/ui/CivilianCityStudioAdapter.gd|res://scripts/ui/PowerPlantStudioAdapterV1.gd|' scenes/UnitArtStudioWeb.tscn
-          grep -F 'res://scripts/ui/PowerPlantStudioAdapterV1.gd' scenes/UnitArtStudioWeb.tscn
-          # The native power-plant model uses the same approved VisualStyle.
-          test -s scripts/ui/VisualStyle.gd
-          rm -rf power-v1-source
-      # Append new fixed armored workshop as entry #7 after power-plant V2.
+          test ! -e scripts/ui/PowerPlant3DV2.gd
+          test ! -e scenes/PowerPlantDesignStudioV1.tscn
+      # Append approved armored workshop at its stable index after the retired slot.
       # No new permanent supply building: logistics stays with deployable
       # support units and temporary resupply camps.
       - name: Check out native V2 armored workshop art
@@ -1095,7 +1075,7 @@ jobs:
             scenes/UnitArtStudioWeb.tscn
           # Preserve all existing 6 buildings, do not modify supply rules.
           test -s scripts/ui/CivilianCity3DV1.gd
-          test -s scripts/ui/PowerPlant3DV2.gd
+          test ! -e scripts/ui/PowerPlant3DV2.gd
           test -s scripts/ui/InfantryBarracks3DV1.gd
           rm -rf workshop-v1-source
       - name: Append four specialist camps to the SAME native 3D Studio scene

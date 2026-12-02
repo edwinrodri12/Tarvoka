@@ -1,0 +1,28 @@
+extends "res://scripts/ui/CivilianCityStudioAdapter.gd"
+
+# Compatibility layer for the published workshop adapter. The former power
+# plant is cancelled: no model, scene, art dependency or selectable entry.
+# A disabled separator preserves the stable workshop/camp selection indices.
+const RETIRED_BUILDING_INDEX: int = 5
+var plant_controls: Control = null
+
+func _ready() -> void:
+    super._ready()
+    if building_picker == null or building_picker.item_count != RETIRED_BUILDING_INDEX:
+        push_error("TARVOKA: unexpected building catalogue before retired slot")
+        return
+    building_picker.add_separator()
+    building_picker.set_item_disabled(RETIRED_BUILDING_INDEX, true)
+    building_picker.set_item_metadata(RETIRED_BUILDING_INDEX, "retired")
+
+func _change_selected_building(index: int) -> void:
+    if index == RETIRED_BUILDING_INDEX:
+        building_picker.select(0)
+        super._change_selected_building(0)
+        return
+    super._change_selected_building(index)
+
+func _switch_category(index: int) -> void:
+    if building_picker != null and building_picker.selected == RETIRED_BUILDING_INDEX:
+        building_picker.select(0)
+    super._switch_category(index)
