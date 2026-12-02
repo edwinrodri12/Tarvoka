@@ -3514,6 +3514,34 @@ jobs:
                       throw Error("Missing actual fitted canopy surface: "+JSON.stringify(info));
                   }
                 }
+                if(major>3||(major===3&&minor>=24)){
+                  const profiles=info.wing_profile||{};
+                  for(const side of [-1,1]){
+                    const p=profiles[side];
+                    if(!p||p.triangles!==20||Math.abs(p.front+0.79)>=0.001||Math.abs(p.root_lip_y-0.725)>=0.001||
+                       Math.abs(p.outer-1.92)>=0.001||Math.abs(p.tip_lip_y-0.66)>=0.001)
+                      throw Error("Missing actual beveled wing profile: "+JSON.stringify(info));
+                  }
+                }
+                if(major>3||(major===3&&minor>=25)){
+                  const smoke=info.smoke_profile||{};
+                  for(const label of ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown"]){
+                    const p=smoke[label];
+                    if(!p||p.triangles!==140||p.pigment_vertices!==72||!(p.pigment_range>0.25)||!p.graded||p.visible)
+                      throw Error("Missing actual organic smoke geometry or incorrect idle state: "+JSON.stringify(info));
+                  }
+                }
+                if(major>3||(major===3&&minor>=27)){
+                  const fire=info.fire_profile||{};
+                  for(const label of ["FighterDamageFlame","FighterFlameTongue"]){
+                    const p=fire[label];
+                    if(!p||!(p.pigment_vertices>0)||!(p.pigment_range>0.65)||!p.graded||p.visible)
+                      throw Error("Missing actual graded flame or incorrect idle state: "+JSON.stringify(info));
+                  }
+                  const fracture=info.fracture_profile||{};
+                  if(fracture.triangles!==36||fracture.visible!==false)
+                    throw Error("Missing actual torn wing geometry: "+JSON.stringify(info));
+                }
                 const frame=info.framing||{};
                 const ratios=[frame.width_ratio,frame.height_ratio,frame.center_x_ratio,frame.center_y_ratio];
                 if(!ratios.every(Number.isFinite)||frame.focus!=='general'||frame.zoom!==1||

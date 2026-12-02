@@ -73,7 +73,7 @@ jobs:
           timeout 200s xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_fighter_native_v1.gd 2>&1 | tee /tmp/fighter-render.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fighter-render.log; then exit 1; fi
           grep -F 'PASS A07 fighter V3 native geometry and reversible damage' /tmp/fighter-render.log
-          test "$(find build/qa/a07-v3 -name 'a07-*.png' -size +2k | wc -l)" -eq 81
+          test "$(find build/qa/a07-v3 -name 'a07-*.png' -size +2k | wc -l)" -eq 88
       - name: Confirm real move and attack in production battle view
         if: ${{ !cancelled() && steps.import_resources.outcome == 'success' }}
         run: |
@@ -100,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: a07-v323-native-review
+          name: a07-v327-native-review
           path: |
             build/qa/a07-v3/
             /tmp/import.log
