@@ -57,12 +57,17 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
     if service_order.get("valid",false):
         return service_order
     # Construct only when a concrete observed benefit exists, not merely
-    # because credits are available. Keep existing specialist action cost.
+    # because credits are available. Protect pending service bills for all
+    # camp types, including defensive and reconnaissance construction.
+    var credits:Array=knowledge.get("economy",{}).get("credits",[])
+    if credits.size()!=2:
+        return idle
+    var available:int=int(credits[side])-int(service_reservation(knowledge,side)["cost"])
     for unit in friends:
         if not Turns.can_act(unit,side) or Domains.domain(unit)!=Domains.GROUND:
             continue
         var kind:String=Camps.kind_for(str(unit.get("role","")))
-        if kind.is_empty():
+        if kind.is_empty() or int(knowledge[Camps.RULES_FIELD]["construction"][kind]["cost"])>available:
             continue
         if not _useful(kind,unit,knowledge,enemies,side):
             continue
@@ -153,10 +158,25 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
         return idle
     var fog:bool=Visibility.enabled(state)
     var visible:Dictionary=Visibility.visible_cells(state,side) if fog else {}
+    var service_camps:Array=[]
+    for camp in knowledge["camps"]:
+        if int(camp.get("owner",-1))==side and str(camp.get("kind","")) in ["medico","suministros"]:
+            if not fog or visible.has(camp["pos"]):
+                service_camps.append(camp)
+    if service_camps.is_empty():
+        return idle
     var best:Dictionary={}
     var best_cost:int=1000000
     for unit in friends:
         if not Turns.can_move(unit,side) or Domains.domain(unit)!=Domains.GROUND or str(unit.get("role","")) in Actions.ONE_WAY_ROLES or reservation["occupants"].has(str(unit["id"])):
+            continue
+        # Skip pathfinding when none of the available service types can
+        # benefit this unit at the current affordable tariff.
+        var eligible:Array=[]
+        for camp in service_camps:
+            if _service_available(str(camp["kind"]),unit,knowledge,available):
+                eligible.append(camp)
+        if eligible.is_empty():
             continue
         var blocked:Array[Vector2i]=[]
         var transit:Array[Vector2i]=[]
@@ -168,9 +188,7 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
             else:
                 blocked.append(other["pos"])
         var reachable:Dictionary=Rules.reachable(unit["pos"],Logistics.movement_budget(unit),knowledge["terrain"],blocked,Domains.GROUND,Logistics.road_fast(unit),transit,Weather.from_state(knowledge),Weather.traction(unit))
-        for camp in knowledge["camps"]:
-            if int(camp.get("owner",-1))!=side:
-                continue
+        for camp in eligible:
             var cell:Vector2i=camp["pos"]
             if cell==unit["pos"] or not reachable.has(cell) or cell in blocked or cell in transit or (fog and not visible.has(cell)):
                 continue
@@ -180,10 +198,6 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
             if candidate.has("fuel"):
                 candidate["fuel"]=maxi(0,int(candidate["fuel"])-cost)
             if not _service_available(str(camp["kind"]),candidate,knowledge,available):
-                continue
-            # Do not turn a healthy fully supplied unit into a customer just
-            # by spending fuel on a needless trip.
-            if not _service_available(str(camp["kind"]),unit,knowledge,available):
                 continue
             var threatened:bool=false
             for enemy in enemies:
