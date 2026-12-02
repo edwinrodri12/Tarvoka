@@ -1003,7 +1003,7 @@ static func _fighter(root: Node3D) -> void:
 # A full serialized shape key avoids relying on a truncated hash.
 const FIGHTER_MESH_CACHE_LIMIT: int=160
 # One canonical candidate revision shared by native art, Studio and Pages.
-const FIGHTER_CANDIDATE_REVISION: String="3.23"
+const FIGHTER_CANDIDATE_REVISION: String="3.24"
 static var _fighter_mesh_cache: Dictionary={}
 static var _fighter_surface_grain: ImageTexture
 
@@ -1101,6 +1101,31 @@ static func _fighter_skin_panel(root: Node3D,label: String,side: float,
     return _fighter_solid(root,label,points,
         [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],tint)
 
+# A three-ring profile replaces the vertical leading wall with two sloping
+# facets. The original mid-edge and hinge silhouette are unchanged; existing
+# upper and lower panels remain within their original planar support surfaces.
+static func _fighter_profiled_wing(root: Node3D,label: String,s: float,plan: Array,tint: Color) -> MeshInstance3D:
+    var points: Array=[]
+    for layer in range(3):
+        for k in range(4):
+            var p: Vector2=plan[k]
+            if layer!=1 and k<2:
+                var inset: float=(0.10 if k==0 else 0.22) if layer==0 else (0.045 if k==0 else 0.12)
+                p=p.lerp(plan[3-k],inset)
+            points.append(Vector3(s*p.x,lerpf(_fighter_wing_bottom(p.x),_fighter_wing_top(p.x),float(layer)*0.5),p.y))
+    var quads: Array=[[0,1,2,3],[8,11,10,9]]
+    for layer in range(2):
+        for k in range(4):
+            var n: int=(k+1)%4
+            quads.append([layer*4+k,layer*4+n,(layer+1)*4+n,(layer+1)*4+k])
+    # Triangulate before orienting mirrored faces so both wings retain
+    # precisely the same diagonal across each nonplanar bevel.
+    var triangles: Array=[]
+    for q in quads:
+        triangles.append([q[0],q[1],q[2]])
+        triangles.append([q[0],q[2],q[3]])
+    return _fighter_solid(root,label,points,triangles,tint)
+
 static func _fighter_control_surface(root: Node3D, side: int, tint: Color, art_level: int) -> void:
     var s: float=float(side)
     # Interpolate the leading and trailing planform edges at a shared z.
@@ -1110,8 +1135,11 @@ static func _fighter_control_surface(root: Node3D, side: int, tint: Color, art_l
     var main_plan: Array=[Vector2(0.28,-0.79),Vector2(1.92,0.55),
         Vector2(outer_x,hinge_z),Vector2(inner_x,hinge_z)]
     var faces: Array=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]
-    var wing:=_fighter_solid(root,"FighterV1_Ala%s"%side,
-        _fighter_wing_points(s,main_plan),faces,tint)
+    var wing: MeshInstance3D
+    if art_level>=8:
+        wing=_fighter_profiled_wing(root,"FighterV1_Ala%s"%side,s,main_plan,tint)
+    else:
+        wing=_fighter_solid(root,"FighterV1_Ala%s"%side,_fighter_wing_points(s,main_plan),faces,tint)
     _fighter_pbr(wing,0.24,0.72)
     (wing.material_override as StandardMaterial3D).metallic_specular=0.27
     wing.set_meta("fighter_enamel_v314",true)
@@ -1810,6 +1838,7 @@ static func _fighter_v1(model: Node3D, faction: int, art_level: int) -> void:
     model.set_meta("fighter_flap_finish_revision","3.21")
     model.set_meta("fighter_exhaust_finish_revision","3.22")
     model.set_meta("fighter_canopy_finish_revision","3.23")
+    model.set_meta("fighter_wing_profile_revision","3.24")
     if art_level>=8:
         _fighter_apply_microfinish(root)
     model.set_meta("fighter_candidate_revision",FIGHTER_CANDIDATE_REVISION)

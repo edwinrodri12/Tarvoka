@@ -414,6 +414,21 @@ func _fighter_entry_evidence() -> Dictionary:
     var shoulder_access: Dictionary={}
     var bodywork: Dictionary={}
     var exhaust_finish: Dictionary={}
+    var wing_profile: Dictionary={}
+    for side in [-1,1]:
+        var wing:=model_root.find_child("FighterV1_Ala%s"%side,true,false) as MeshInstance3D
+        if wing==null or not wing.is_visible_in_tree() or not wing.mesh is ArrayMesh:
+            continue
+        var vertices: PackedVector3Array=wing.mesh.get_faces()
+        var leading:=Vector3(0,0,INF)
+        var tip:=Vector3.ZERO
+        for vertex in vertices:
+            if vertex.z<leading.z:
+                leading=vertex
+            if absf(vertex.x)>absf(tip.x):
+                tip=vertex
+        wing_profile[str(side)]={"triangles":int(vertices.size()/3.0),"front":leading.z,
+            "root_lip_y":leading.y,"outer":absf(tip.x),"tip_lip_y":tip.y}
     for side in [-1,1]:
         var liner:=model_root.find_child("FighterExhaustLiner%s"%side,true,false) as MeshInstance3D
         if liner==null or not liner.is_visible_in_tree() or not liner.mesh is ArrayMesh:
@@ -492,7 +507,7 @@ func _fighter_entry_evidence() -> Dictionary:
         "ventral_panels":ventral_count,"dorsal_covers":dorsal_count,
         "wing_enamel_areas":enamel_areas,"wing_enamel_colors":enamel_colors,"faction":_faction,
         "structural_livery_colors":structural_colors,
-        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,"bodywork":bodywork,"exhaust_finish":exhaust_finish,
+        "secondary_livery":secondary_livery,"engine_access":engine_access,"shoulder_access":shoulder_access,"bodywork":bodywork,"exhaust_finish":exhaust_finish,"wing_profile":wing_profile,
         "framing":framing,
         "native_model":model_root.has_meta("fighter_art_revision"),
         "lod":int(model_root.get_meta("fighter_art_lod",0)),

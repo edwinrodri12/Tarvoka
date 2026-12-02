@@ -269,6 +269,7 @@ func _run() -> void:
         camera.look_at(Vector3(0,0.48,0),Vector3.UP)
         camera.current=true
     var paint_colors: Dictionary={}
+    var flat_wing_meshes: Dictionary={}
     for faction in range(8):
         var counts: Array[int] = []
         for lod in [6,8,13]:
@@ -335,6 +336,7 @@ func _run() -> void:
             check(model.get_meta("fighter_flap_finish_revision","")=="3.21","V3.21 segmented moving control surfaces selected")
             check(model.get_meta("fighter_exhaust_finish_revision","")=="3.22","V3.22 recessed throttle lining selected")
             check(model.get_meta("fighter_canopy_finish_revision","")=="3.23","V3.23 two-tone fitted canopy finish selected")
+            check(model.get_meta("fighter_wing_profile_revision","")=="3.24","V3.24 tapered wing edge selected")
             for spec in [["FighterAftSpineSeal",0.12,0.90,1.027,0.985],["FighterAftSpineLid",0.22,0.78,1.065,1.019]]:
                 var aft:=rig.get_node_or_null(str(spec[0])) as MeshInstance3D
                 check((aft!=null)==(lod>=8),"aft service spine follows detailed LOD")
@@ -568,6 +570,41 @@ func _run() -> void:
                 var main_wing:=rig.get_node_or_null("FighterV1_Ala%s"%side) as MeshInstance3D
                 var flap_skin:=rig.get_node_or_null("FighterFlap%s/FighterV3_FlapSkin"%side) as MeshInstance3D
                 var hinge:=rig.get_node_or_null("FighterHinge%s"%side) as MeshInstance3D
+                if main_wing!=null:
+                    var actual: PackedVector3Array=main_wing.mesh.get_faces()
+                    check(actual.size()==(60 if lod>=8 else 36),"wing profile mesh triangle contract")
+                    if lod==6 and faction==0:
+                        flat_wing_meshes[side]=main_wing.mesh
+                    var leading_x: float=0.28
+                    var inner_x: float=0.28+0.06*1.57/1.83
+                    var outer_x: float=1.92-0.12*0.23/0.38
+                    var plan: Array[Vector2]=[Vector2(leading_x,-0.79),Vector2(1.92,0.55),
+                        Vector2(outer_x,0.78),Vector2(inner_x,0.78)]
+                    var expected: Array[Vector3]=[]
+                    for layer in range(3):
+                        if lod==6 and layer==1:
+                            continue
+                        for k in range(4):
+                            var p: Vector2=plan[k]
+                            if lod>=8 and layer!=1 and k<2:
+                                var inset: float=(0.10 if k==0 else 0.22) if layer==0 else (0.045 if k==0 else 0.12)
+                                p=p.lerp(plan[3-k],inset)
+                            var bottom: float=0.65-(p.x-0.28)*0.01/1.64
+                            var top: float=0.80-(p.x-0.28)*0.12/1.64
+                            expected.append(Vector3(float(side)*p.x,lerpf(bottom,top,float(layer)*0.5),p.y))
+                    var max_fit: float=0.0
+                    for vertex in actual:
+                        var nearest: float=INF
+                        for point in expected:
+                            nearest=minf(nearest,vertex.distance_to(point))
+                        max_fit=maxf(max_fit,nearest)
+                    for point in expected:
+                        var nearest: float=INF
+                        for vertex in actual:
+                            nearest=minf(nearest,point.distance_to(vertex))
+                        max_fit=maxf(max_fit,nearest)
+                    print("A07 wing profile fit lod%d side%d max position error: %.8f"%[lod,side,max_fit])
+                    check(max_fit<0.001,"actual wing profile retains exact ring and hinge coordinates")
                 for prefix in ["FighterFlapInner","FighterFlapOuter"]:
                     var joint:=rig.get_node_or_null("FighterFlap%s"%side) as Node3D
                     var panel:=rig.get_node_or_null("FighterFlap%s/%s%s"%[side,prefix,side]) as MeshInstance3D
@@ -914,6 +951,26 @@ func _run() -> void:
                     camera.position=Vector3(1.35,-0.05,-4.25)
                     camera.look_at(Vector3(0,0.60,-0.45),Vector3.UP)
                     await _render(vp,"a07-view-intakes")
+                    camera.size=2.95
+                    camera.position=Vector3(3.5,1.5,-4.6)
+                    camera.look_at(Vector3(0.80,0.71,0.10),Vector3.UP)
+                    var profiled: Image=await _render(vp,"a07-wing-profile")
+                    var saved_wings: Dictionary={}
+                    for side in [-1,1]:
+                        var part:=rig.get_node_or_null("FighterV1_Ala%s"%side) as MeshInstance3D
+                        if part==null or not flat_wing_meshes.has(side):
+                            check(false,"missing actual low-LOD slab reference")
+                            continue
+                        saved_wings[side]=part.mesh
+                        part.mesh=flat_wing_meshes[side] as Mesh
+                    var slab: Image=await _render(vp,"a07-wing-profile-flat")
+                    for side in saved_wings:
+                        var part:=rig.get_node_or_null("FighterV1_Ala%s"%side) as MeshInstance3D
+                        part.mesh=saved_wings[side] as Mesh
+                    var profile_pixels: int=_changed_pixels(profiled,slab)
+                    print("A07 wing profile visual delta: %d"%profile_pixels)
+                    check(saved_wings.size()==2 and profile_pixels>20,
+                        "actual beveled edge visible with identical material and camera")
                     camera.size=3.95
                     camera.position=Vector3(0,5.77,0.35)
                     camera.look_at(Vector3(0,0.77,0.35),Vector3.FORWARD)
@@ -1286,7 +1343,7 @@ func _run() -> void:
     if legacy!=null:
         legacy.free()
     if render:
-        check(captures==81,"24 faction renders, 18 inspection views, 29 surface controls, 7 damage views and 3 actions")
+        check(captures==83,"24 faction renders, 19 inspection views, 30 surface controls, 7 damage views and 3 actions")
         vp.queue_free()
         await process_frame
     if failures==0:

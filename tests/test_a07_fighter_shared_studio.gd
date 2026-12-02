@@ -97,6 +97,14 @@ func _run() -> void:
             liner.get("color","")=="717b80" and float(liner.get("front",0.0))>1.906 and
             float(liner.get("rear",0.0))<1.926 and not bool(liner.get("emission_enabled",true)),
             "actual metallic annulus and neutral throttle state")
+    var profile: Dictionary=evidence.get("wing_profile",{})
+    check(profile.size()==2,"two actual profiled wings in shared Studio")
+    for side in [-1,1]:
+        var edge: Dictionary=profile.get(str(side),{})
+        check(int(edge.get("triangles",0))==20 and absf(float(edge.get("front",0.0))+0.79)<0.001 and
+            absf(float(edge.get("root_lip_y",0.0))-0.725)<0.001 and
+            absf(float(edge.get("outer",0.0))-1.92)<0.001 and absf(float(edge.get("tip_lip_y",0.0))-0.66)<0.001,
+            "actual wing profile middle lip retains silhouette")
     var bodywork: Dictionary=evidence.get("bodywork",{})
     check(bodywork.size()==27,"actual fitted bodywork including two-tone canopy")
     for spec in [["FighterWindshield",0.060,"42677b",0.36,68],["FighterCanopyFairing",0.12,"78858e",0.71,92]]:
