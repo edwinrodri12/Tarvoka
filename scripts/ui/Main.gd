@@ -2647,6 +2647,10 @@ func _open_battle_3d() -> void:
     # Lazy creation: a normal Android match pays no 3D GPU/memory cost.
     if board == null or board.state.is_empty():
         return
+    if not board.pending_order.is_empty():
+        board.message = "Confirma o cancela la orden antes de abrir el mapa 3D."
+        board.queue_redraw()
+        return
     if battle_3d_view == null or not is_instance_valid(battle_3d_view):
         battle_3d_view = BattleView3D.new()
         battle_3d_view.name = "Batalla3DConCuatroBiomasV20"
