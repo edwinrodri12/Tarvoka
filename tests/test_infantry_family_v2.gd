@@ -530,11 +530,24 @@ func logistic_shell_z_v94(faces: PackedVector3Array,x: float,y: float)->float:
             top=maxf(top,a.z+u*(b.z-a.z)+v*(c.z-a.z))
     return top
 
+# Independently read the actual rendering vertex buffer, not the snapped
+# TriangleMesh returned by get_faces(). Both authored surfaces are unindexed.
+func logistic_raw_vertices_v94(mesh: Mesh)->PackedVector3Array:
+    if mesh==null or not mesh is ArrayMesh or mesh.get_surface_count()!=1:
+        return PackedVector3Array()
+    if mesh.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:
+        return PackedVector3Array()
+    var arrays: Array=mesh.surface_get_arrays(0)
+    var indices: Variant=arrays[Mesh.ARRAY_INDEX]
+    if indices!=null and not indices.is_empty():
+        return PackedVector3Array()
+    return arrays[Mesh.ARRAY_VERTEX]
+
 # Count both physical layers, not merely proximity to either permitted offset.
 func logistic_contact_layers_v94(part: MeshInstance3D,pack: MeshInstance3D,faces: PackedVector3Array)->Vector3i:
     var counts:=Vector3i.ZERO
     var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
-    for vertex in part.mesh.get_faces():
+    for vertex in logistic_raw_vertices_v94(part.mesh):
         var p: Vector3=into_pack*vertex
         var z: float=logistic_shell_z_v94(faces,p.x,p.y)
         if is_finite(z) and absf(p.z-z-0.012)<=0.00004:
@@ -556,7 +569,8 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
     check(pack!=null and pack.mesh is ArrayMesh,"V94 actual supply pack surface")
     if pack==null or pack.mesh==null:
         return
-    var faces: PackedVector3Array=pack.mesh.get_faces()
+    var faces: PackedVector3Array=logistic_raw_vertices_v94(pack.mesh)
+    check(not faces.is_empty(),"V94 actual render shell buffer")
     for index in range(Specialist.LOGISTIC_PACK_NAMES_V94.size()):
         var part: MeshInstance3D=model.find_child(Specialist.LOGISTIC_PACK_NAMES_V94[index],true,false) as MeshInstance3D
         check(part!=null,"V94 existing rear marker")
@@ -569,7 +583,7 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
         check(part.mesh is ArrayMesh and part.has_meta(Specialist.LOGISTIC_PACK_V94) and closed_solid(part.mesh),"V94 conformal closed rear marker")
         if part.mesh==null:
             continue
-        var vertices: PackedVector3Array=part.mesh.get_faces()
+        var vertices: PackedVector3Array=logistic_raw_vertices_v94(part.mesh)
         check(vertices.size()==(168 if index==0 else 276),"V94 exact tessellation budget")
         var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
         check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V94 opaque rear material")
@@ -581,6 +595,17 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
         var layers: Vector3i=logistic_contact_layers_v94(part,pack,faces)
         check(layers==Vector3i(layer_vertices,layer_vertices,0),"V94 both physical rear marker layers follow actual backpack shell F%d %s: %s"%[faction,part.name,layers])
         if faction==0 and index==0:
+            # Engine-specific regression: raw render vertices retain precision
+            # that the physics TriangleMesh accessor loses.
+            var precision_tool:=SurfaceTool.new()
+            precision_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+            for point in [Vector3(0,0,0.123449),Vector3(1,0,0.123449),Vector3(0,1,0.123449)]:
+                precision_tool.add_vertex(point)
+            var precision_mesh: ArrayMesh=precision_tool.commit()
+            var raw: PackedVector3Array=logistic_raw_vertices_v94(precision_mesh)
+            var snapped: PackedVector3Array=precision_mesh.get_faces()
+            check(raw.size()==3 and snapped.size()==3 and absf(raw[0].z-0.123449)<0.000001 and absf(raw[0].z-snapped[0].z)>0.00004,"V94 Godot TriangleMesh quantization reproduced")
+            check(Specialist._logistic_render_triangles_v94(precision_mesh)==raw,"V94 production reads exact render vertices")
             var calibration:=PackedVector3Array([Vector3(0,0,0.1),Vector3(1,0,0.2),Vector3(0,1,0.3),Vector3(1,0,0.2),Vector3(1,1,0.4),Vector3(0,1,0.3)])
             check(absf(logistic_shell_z_v94(calibration,0.5,0.5)-0.25)<0.000001,"V94 independent shared-edge calibration")
             check(not is_finite(logistic_shell_z_v94(calibration,1.01,0.5)),"V94 independent out-of-surface calibration")

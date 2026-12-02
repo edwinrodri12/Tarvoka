@@ -1522,6 +1522,20 @@ static func _logistic_quad_v94(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector
     for vertex in [a,b,c,a,c,d]:
         tool.add_vertex(vertex)
 
+# V94.5: Mesh.get_faces() uses Godot's TriangleMesh, whose vertices are
+# snapped to 0.0001 units. Read the actual unindexed render surface.
+static func _logistic_render_triangles_v94(mesh: Mesh)->PackedVector3Array:
+    if not mesh is ArrayMesh or mesh.get_surface_count()!=1 or mesh.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:
+        return PackedVector3Array()
+    var arrays: Array=mesh.surface_get_arrays(0)
+    var indices: Variant=arrays[Mesh.ARRAY_INDEX]
+    if indices is PackedInt32Array and not (indices as PackedInt32Array).is_empty():
+        return PackedVector3Array()
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    if vertices.is_empty() or vertices.size()%3!=0:
+        return PackedVector3Array()
+    return vertices
+
 # V94.4: vertical projection in mesh-local XY. Explicit edge inclusion
 # avoids relying on engine ray/triangle boundary precision. Max Z is the
 # real rear shell; no clamping to an imaginary box or silent fallback.
@@ -1570,7 +1584,7 @@ static func _logistic_pack_grid_v94(pack: MeshInstance3D,target: MeshInstance3D,
                 return null
     if pack.get_parent()!=target.get_parent() or absf(target.transform.basis.determinant())<0.000001:
         return null
-    var shell_faces: PackedVector3Array=pack.mesh.get_faces()
+    var shell_faces: PackedVector3Array=_logistic_render_triangles_v94(pack.mesh)
     if shell_faces.is_empty():
         return null
     var into_target: Transform3D=target.transform.affine_inverse()*pack.transform
@@ -1635,7 +1649,7 @@ static func _refine_logistic_pack_v94(model: Node3D,role: String,hero: bool)->bo
         # triangles, or 12*(nx*ny-1) triangle vertices. Derive from the
         # actual coordinates, not a manually transcribed grid dimension.
         var expected_vertices: int=12*(xs.size()*ys.size()-1)
-        if mesh==null or mesh.get_faces().size()!=expected_vertices:
+        if mesh==null or _logistic_render_triangles_v94(mesh).size()!=expected_vertices:
             return false
         parts.append(part)
         meshes.append(mesh)
