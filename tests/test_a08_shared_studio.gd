@@ -53,6 +53,18 @@ func _run() -> void:
     model=studio.get("model_root") as Node3D
     check(int(model.get_meta("a08_lod"))==13,"high detail")
     var preview := studio.get("preview") as SubViewport
+    var camera := studio.get("camera") as Camera3D
+    studio.call("_studio_select_tab",1)
+    for focus in ["front","rear","left","right","top","bottom","general"]:
+        studio.call("_a08_look",focus)
+        var bounds: Rect2=studio.call("_fighter_projected_bounds")
+        var aspect: float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
+        var h: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+        check(bounds.has_area() and bounds.get_center().length()<0.02 and bounds.size.x/(h*aspect)<=0.83 and bounds.size.y/h<=0.79,"actual adaptive framing "+focus)
+    studio.call("_a08_spin_start")
+    check(studio.get("_a08_spin")!=null,"real turntable")
+    studio.call("_rotate",10.0)
+    check(studio.get("_a08_spin")==null,"manual rotation cancels spin")
     await process_frame
     await RenderingServer.frame_post_draw
     var img: Image=preview.get_texture().get_image()
@@ -64,7 +76,7 @@ func _run() -> void:
     roles.select(other)
     roles.item_selected.emit(other)
     await process_frame
-    check(studio.get("_a08_tween")==null and not Art.has_model(studio.get("model_root")),"switch cancels animation")
+    check(studio.get("_a08_tween")==null and not Art.has_model(studio.get("model_root")) and not bool(studio.get("_a08_camera_owned")),"switch cancels animation and releases camera")
     studio.queue_free()
     await process_frame
     if failures==0:

@@ -8,7 +8,7 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.3"
+const REVISION := "1.4"
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 

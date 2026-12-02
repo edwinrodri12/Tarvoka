@@ -19,3 +19,6 @@ Se corrige el encastre ventral de la bodega para que las compuertas estén fuera
 
 ## V1.3 — destrucción y continuidad
 Derribo confirmado en partida: conserva únicamente la malla pública previa, elimina identidad seleccionable, caída temporizada con D4 cerrado, libera tras 2 s y conserva el reloj si el mapa se reconstruye; vuelve a comprobar visibilidad. Prueba de orden real, identidad de instancia, descenso, continuidad y liberación añadida. Auditoría matemática V1.2 de blob 89db0ced36ee8bc094c5ed0405239884098172a6: 57 lofts, cero aristas incorrectas o facetas degeneradas; 2.002 fases de puertas sin inversión; 988/1308/1676 triángulos (estimados, no FPS). Sin cambios geométricos en V1.3. El entorno local carece de Godot y DNS externo; CI sigue siendo la puerta para aprobación e integración principal.
+
+## V1.4 — inspección adaptable
+Visor común: panel A08 propio, frente/trasera/laterales/superior/inferior, giro 360° cancelable, encuadre de AABB reales ajustado al aspecto del viewport, luz ventral de inspección aislada, restitución de cámara al cambiar de unidad/edificio. Prueba programada de siete encuadres, límites de ocupación y cancelación. Etiquetas de versión derivadas de REVISION. Sin modificar geometría ni reglas. La publicación WebGL permanece pendiente; no afirmar que la URL pública contiene A08.
