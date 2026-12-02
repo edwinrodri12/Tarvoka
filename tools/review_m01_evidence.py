@@ -286,6 +286,10 @@ def _smoke_rgb_samples(data, step=3):
                     pa, pb, pc = abs(p - left), abs(p - above), abs(p - corner)
                     predictor = left if pa <= pb and pa <= pc else above if pb <= pc else corner
                 row[i] = (row[i] + predictor) & 255
+        # The native proof uses an opaque viewport. RGB differences hidden
+        # behind transparent RGBA pixels are not visible framebuffer evidence.
+        if channels == 4:
+            need(all(alpha == 255 for alpha in row[3::4]), 'smoke proof framebuffer is not opaque')
         if y % step == 0:
             pixels.extend(tuple(row[x * channels:x * channels + 3]) for x in range(0, width, step))
         previous = row
