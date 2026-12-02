@@ -262,6 +262,8 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_front_plates_v86(model,role,hero):
         return false
+    if not _refine_logistic_pack_v94(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -1508,4 +1510,89 @@ static func _refine_medic_front_plates_v86(model: Node3D,role: String,hero: bool
     if not _fit_medical_mark_v42(horizontal,backing,Vector2.ZERO,Vector2(0.048,0.016),false):
         return false
     model.set_meta(MEDIC_FRONT_PLATES_V86,3)
+    return true
+
+# V94: replace the three existing flat logistic rear markers with
+# watertight surface-fitted meshes. No new nodes, no change to LOD8,
+# no changes to tactical stats or the medical V93 snapshot.
+const LOGISTIC_PACK_V94 := "tarvoka_logistic_pack_fit_v94"
+const LOGISTIC_PACK_NAMES_V94 := ["V4_EtiquetaLogistica","V9_CargaCincha_-1","V9_CargaCincha_1"]
+
+static func _logistic_quad_v94(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3)->void:
+    for vertex in [a,b,c,a,c,d]:
+        tool.add_vertex(vertex)
+
+static func _logistic_pack_grid_v94(pack: MeshInstance3D,target: MeshInstance3D,
+        xs: PackedFloat32Array,ys: PackedFloat32Array)->ArrayMesh:
+    var nx: int=xs.size()
+    var ny: int=ys.size()
+    if nx<2 or ny<2:
+        return null
+    var into_target: Transform3D=target.transform.affine_inverse()*pack.transform
+    var outer:=PackedVector3Array()
+    var inner:=PackedVector3Array()
+    for y in ys:
+        for x in xs:
+            var rear: float=Sculpt.kit_rear_surface(pack.mesh,x,y)
+            if not is_finite(rear):
+                return null
+            outer.append(into_target*Vector3(x,y,rear+0.012))
+            inner.append(into_target*Vector3(x,y,rear-0.006))
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # Godot clockwise winding viewed from the positive Z rear.
+    for j in range(ny-1):
+        for i in range(nx-1):
+            var a: int=j*nx+i
+            var b: int=a+nx
+            var c: int=b+1
+            var d: int=a+1
+            _logistic_quad_v94(tool,outer[a],outer[b],outer[c],outer[d])
+            _logistic_quad_v94(tool,inner[a],inner[d],inner[c],inner[b])
+    var border:=PackedInt32Array()
+    for j in range(ny):
+        border.append(j*nx)
+    for i in range(1,nx):
+        border.append((ny-1)*nx+i)
+    for j in range(ny-2,-1,-1):
+        border.append(j*nx+nx-1)
+    for i in range(nx-2,0,-1):
+        border.append(i)
+    for k in range(border.size()):
+        var a: int=border[k]
+        var b: int=border[(k+1)%border.size()]
+        _logistic_quad_v94(tool,outer[a],inner[a],inner[b],outer[b])
+    tool.generate_normals()
+    return tool.commit()
+
+static func _refine_logistic_pack_v94(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_logistic" or not hero:
+        return true
+    var pack: MeshInstance3D=_node(model,"V4_BolsaSuministros") as MeshInstance3D
+    if pack==null or not pack.mesh is ArrayMesh or not pack.visible:
+        return false
+    var parts: Array[MeshInstance3D]=[]
+    var meshes: Array[ArrayMesh]=[]
+    for index in range(LOGISTIC_PACK_NAMES_V94.size()):
+        var part: MeshInstance3D=_node(model,LOGISTIC_PACK_NAMES_V94[index]) as MeshInstance3D
+        if part==null or not part.mesh is BoxMesh or part.mesh.get_faces().size()!=36 or part.get_parent()!=pack.get_parent() or part.material_override==null:
+            return false
+        # Badge lies below the existing upper flap; straps bypass both
+        # latches and flap laterally. Exact faction material is retained.
+        var xs:=PackedFloat32Array([-0.165,-0.08,0,0.08,0.165])
+        var ys:=PackedFloat32Array([-0.015,0.04,0.105])
+        if index>0:
+            var x: float=-0.22 if index==1 else 0.22
+            xs=PackedFloat32Array([x-0.020,x,x+0.020])
+            ys=PackedFloat32Array([-0.225,-0.17,-0.13,-0.07,0.02,0.11,0.18,0.225])
+        var mesh: ArrayMesh=_logistic_pack_grid_v94(pack,part,xs,ys)
+        if mesh==null or mesh.get_faces().size()!=(168 if index==0 else 276):
+            return false
+        parts.append(part)
+        meshes.append(mesh)
+    # Commit all three only after every projection succeeds.
+    for index in range(parts.size()):
+        parts[index].mesh=meshes[index]
+        parts[index].set_meta(LOGISTIC_PACK_V94,true)
+    model.set_meta(LOGISTIC_PACK_V94,3)
     return true
