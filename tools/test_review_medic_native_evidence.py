@@ -90,7 +90,7 @@ class AttentionComparisonTest(unittest.TestCase):
 
     def test_reject_wrong_revision(self):
         with self.assertRaisesRegex(ValueError, 'unsupported'):
-            audit.compare((self.a, self.states), (self.b, self.states), 'V93')
+            audit.compare((self.a, self.states), (self.b, self.states), 'V94')
 
 
 class FaceComparisonTest(unittest.TestCase):
@@ -160,6 +160,44 @@ class EarComparisonTest(FaceComparisonTest):
 
     def test_exact_face_delta(self):
         self.assertEqual(self.check()['equal_resource_values'],936)
+
+
+class EarClearanceComparisonTest(EarComparisonTest):
+    def setUp(self):
+        super().setUp()
+        self.old = dict(self.new)
+        self.new = dict(self.old, **{'medic.png':'clearance-face'})
+        self.new.update({n:'new-'+n for n in audit.CLEARANCE_PHASES})
+        self.states = dict(self.after)
+        self.after = {k:tuple(v+d for v,d in zip(row,(-348,-3,-3,-3,0,0)))
+                      if k.startswith('infantry_medic:') and k.endswith(':13') else row
+                      for k,row in self.states.items()}
+
+    def check(self, other=None):
+        return audit.compare((self.old,self.states,self.lineups),
+                             (self.new,self.after,self.lineups if other is None else other), 'V93')
+
+    def test_exact_face_delta(self):
+        result = self.check()
+        self.assertEqual(result['equal_resource_values'],928)
+        self.assertEqual((result['baseline_frames'],result['candidate_frames']), (317,321))
+        self.assertEqual(set(result['added_phases']),audit.CLEARANCE_PHASES)
+        self.assertTrue(result['formation_checked'])
+
+    def test_reject_no_legacy_removal(self):
+        self.after['infantry_medic:0:13'] = self.states['infantry_medic:0:13']
+        with self.assertRaisesRegex(ValueError, 'face resource delta'):
+            self.check()
+
+    def test_reject_duplicate_clearance_control(self):
+        self.new['v93_medic_clear_ear_-1.png'] = self.new['v93_medic_legacy_occlusion_-1.png']
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            self.check()
+
+    def test_reject_missing_legacy_control(self):
+        del self.new['v93_medic_legacy_occlusion_1.png']
+        with self.assertRaisesRegex(ValueError, 'historical'):
+            self.check()
 
 
 if __name__ == '__main__':
