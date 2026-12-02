@@ -12,3 +12,6 @@ El Estudio 3D único ya se publicó con los cuatro modelos (run 45306126869). Es
 
 ## Reanudación 2026-12-02
 Se recupera el PR #693 sobre main `3abfea8` (clima V21 integrado, optimización IA/LOS y combate conservadas). Se adaptan los cinco sitios de previsión de IA, los golpes y contraataques con copias superficiales optimizadas y la visión por diamante. Sin modificar balance ni activar HUD. Pendiente CI y servicios.
+
+### Servicios tácticos V1.1
+Se añade `CampServices.gd` y el contrato opcional `BattleSession.end_turn(state, camp_service_policy)`; no hay activación estándar. Solo la unidad terrestre aliada viva que ocupa el campamento recibe servicio; suministros usan el precio de munición/combustible existente y la recarga parcial asequible; médico solo identidades de infantería con HP máximo conocido y perfil interno explícito. Un servicio por campamento por turno, sin modificar ingresos ni producción, no afecta unidades cercanas o enemigas. Los valores médicos de prueba 2 PV/40 créditos son fixtures, no tabla comercial aprobada. Pruebas de ocupación, coste, saldo limitado, turno y guardado. Pendiente CI, perfiles jugables restantes, destrucción, HUD/IA y visuales reales de batalla. No se introduce una nueva clase de edificio.

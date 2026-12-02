@@ -12,6 +12,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
+const CampServices = preload("res://scripts/core/CampServices.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
 static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false) -> Dictionary:
@@ -101,10 +102,12 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
         Opening.record(action["state"])
     return action
 
-static func end_turn(state: Dictionary) -> Dictionary:
+static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
     if not _active(state):
         return {"valid": false, "state": state.duplicate(true)}
     var next: Dictionary = Logistics.apply_turn_upkeep(state)
+    if next.has("camps") and CampServices.valid_policy(camp_service_policy):
+        next=CampServices.apply_end_turn(next,camp_service_policy)
     # Fuel attrition can destroy the last platform of a faction.
     next["winner"] = Turns.winner(next["units"])
     if int(next["winner"]) != -1:

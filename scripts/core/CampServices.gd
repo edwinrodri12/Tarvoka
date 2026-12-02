@@ -1,0 +1,83 @@
+extends RefCounted
+class_name TarvokaCampServices
+
+# Explicit scenario policy, never supplied by a client/UI order.
+# No production defaults for medical rates; the normal skirmish does not
+# activate camps until profiles and HUD are approved. Supply rates reuse
+# the existing paid logistics tariff, including its affordable partial fill.
+const Camps = preload("res://scripts/core/CampTactics.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+
+# Explicit infantry roster; zero fuel alone is NOT sufficient (e.g. legacy
+# artillery). Engineer and assault are the current playable identities.
+const INFANTRY := ["line","assault","engineer","infantry_commando",
+    "infantry_sniper","infantry_engineer","infantry_logistic","infantry_medic"]
+
+static func valid_policy(policy: Dictionary) -> bool:
+    return policy.size()==2 and policy.get("medical_hp") is int and policy.get("medical_cost") is int and int(policy["medical_hp"])>0 and int(policy["medical_hp"])<=Camps.MAX_HP and int(policy["medical_cost"])>0 and int(policy["medical_cost"])<=Camps.MAX_CREDITS
+
+static func _maximum_hp(unit: Dictionary) -> int:
+    var role: String=str(unit.get("role",""))
+    if Roles.PROFILES.has(role):
+        return int(Roles.PROFILES[role]["hp"])
+    if Arsenal.valid(role):
+        return int(Arsenal.profile(role)["hp"])
+    return 0
+
+static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy: Dictionary) -> Dictionary:
+    var invalid := {"valid":false}
+    if not valid_policy(policy) or not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state.get("terrain",[])):
+        return invalid
+    if not camp in state.get("camps",[]) or not unit in state.get("units",[]):
+        return invalid
+    var side: int=int(state.get("faction",-1))
+    if side not in [0,1] or int(state.get("winner",-1))!=-1:
+        return invalid
+    if int(camp.get("owner",-1))!=side or int(unit.get("faction",-1))!=side or int(unit.get("hp",0))<=0:
+        return invalid
+    if camp.get("pos")!=unit.get("pos") or Domains.domain(unit)!=Domains.GROUND:
+        return invalid
+    var credits: int=int(state["economy"]["credits"][side])
+    match str(camp["kind"]):
+        "suministros":
+            if not bool(state["economy"].get("modern",false)) or not unit.has("ammo") or not Logistics.valid_unit(unit):
+                return invalid
+            var supply: Dictionary=Logistics._calculate_quote(unit,credits,"camp","",1000,1000)
+            if not supply.get("valid",false):
+                return invalid
+            return {"valid":true,"cost":int(supply["cost"]),"ammo":int(supply["ammo"]),"fuel":int(supply["fuel"]),"hp":0}
+        "medico":
+            if str(unit.get("role","")) not in INFANTRY or credits<int(policy["medical_cost"]):
+                return invalid
+            var healed: int=mini(int(policy["medical_hp"]),_maximum_hp(unit)-int(unit["hp"]))
+            if healed<=0:
+                return invalid
+            return {"valid":true,"cost":int(policy["medical_cost"]),"ammo":0,"fuel":0,"hp":healed}
+    return invalid
+
+# Exactly one service per friendly occupied camp per completed turn.
+# Apply against the evolving detached state so credits cannot be overspent.
+# No surrounding units, aircraft overhead, enemies, income or production.
+static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
+    if not valid_policy(policy) or not state.has("camps") or not Camps.valid(state):
+        return state
+    var next: Dictionary=state.duplicate(true)
+    for camp in next["camps"]:
+        for unit in next.get("units",[]):
+            if not unit is Dictionary:
+                continue
+            var service: Dictionary=quote(next,camp,unit,policy)
+            if not service.get("valid",false):
+                continue
+            next["economy"]["credits"][int(next["faction"])]-=int(service["cost"])
+            unit["hp"]=int(unit["hp"])+int(service["hp"])
+            if unit.has("ammo"):
+                unit["ammo"]=int(unit["ammo"])+int(service["ammo"])
+            if unit.has("fuel"):
+                unit["fuel"]=int(unit["fuel"])+int(service["fuel"])
+            break
+    return next

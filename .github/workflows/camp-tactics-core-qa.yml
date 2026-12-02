@@ -5,11 +5,13 @@ on:
     paths:
       - 'scripts/core/**'
       - 'tests/test_camp_tactics_core.gd'
+      - 'tests/test_camp_services.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
   pull_request:
     paths:
       - 'scripts/core/**'
       - 'tests/test_camp_tactics_core.gd'
+      - 'tests/test_camp_services.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
   workflow_dispatch:
 permissions:
@@ -26,10 +28,18 @@ jobs:
           curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify exact checkout and import
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee /tmp/tarvoka-source.log
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then test "$(cat /tmp/tarvoka-source.log)" = "$GITHUB_SHA"; fi
+          rm -f scripts/ui/BastionStudioAdapter.gd scripts/ui/CivilianCityStudioAdapter.gd
+          timeout 140s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-import.log; then exit 1; fi
       - name: Native deterministic camp rules and legacy checks
         run: |
           set -euo pipefail
-          for test in camp_tactics_core battle_session save_codec logistics rules; do
+          for test in camp_tactics_core camp_services battle_session save_codec logistics rules; do
             timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
             grep -F 'PASS ' "/tmp/tarvoka-${test}.log"
