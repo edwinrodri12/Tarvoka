@@ -43,9 +43,18 @@ func _check_biome(value: String,dims: Vector2i,
     assert(int(stats["biome_extra_batches"])<=2)
     assert(int(stats["terrain_blend_palette_samples"])<=(dims.x+1)*(dims.y+1))
     assert(model.get_meta("public_cells").size()==dims.x*dims.y)
+    var public: Dictionary = model.get_meta("public_cells")
+    var weather_geometry: Dictionary = Terrain.weather_geometry(public)
+    var observed: int = 0
+    for tile in public.values():
+        if bool(tile.get("details",false)):
+            observed += 1
+    assert(weather_geometry["origins"].size()==observed)
+    if value in [Biomes.DESERT,Biomes.URBAN] and not fog:
+        assert(int(stats["biome_detail_tiles"])>0)
+        assert(model.get_node_or_null("DunasArena3D" if value==Biomes.DESERT else "PavimentoUrbano3D")!=null)
     assert(model.find_child("Unidad3D_F",true,false)!=null)
     if fog:
-        var public: Dictionary = model.get_meta("public_cells")
         for cell in public:
             var exposed: Dictionary = public[cell]
             if not bool(exposed["seen"]):

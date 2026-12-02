@@ -1169,7 +1169,7 @@ static func weather_geometry(cells: Dictionary) -> Dictionary:
             continue
         var corners: PackedFloat32Array = _corners(cells,cell)
         var h: float = CELL*0.5
-        var lift: float = 0.052
+        var lift: float = ROAD_LIFT+0.024 if kind=="road" else 0.052
         var nw: Vector3 = Vector3(at.x-h,corners[0]+lift,at.z-h)
         var ne: Vector3 = Vector3(at.x+h,corners[1]+lift,at.z-h)
         var se: Vector3 = Vector3(at.x+h,corners[2]+lift,at.z+h)

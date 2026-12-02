@@ -16,3 +16,7 @@ Validación prevista: ampliar test V20 conservando su marcador de CI, test V19, 
 
 ## Tercer bloque: un único visor
 El Estudio publicado principal incorpora una nueva categoría BIOMAS Y CLIMA 3D mediante un adaptador aditivo sobre el catálogo de campamentos, usando exactamente BattleTerrain3D y BattleWeather3D del snapshot de publicación. Conserva el mismo SubViewport y cámara, vuelve a las categorías de unidades y edificios y no añade órdenes ni recursos al estado de partida. Se mantiene /batalla/ V19 como ruta histórica. Prueba real de cambio entre categorías y los seis biomas incorporada a Pages. Estado: código en rama, pendiente CI y publicación verificadas.
+
+## Auditoría estática final de esta ejecución
+- Prueba Web situada después de import Godot, no antes. Se preserva visibilidad previa de controles aunque pertenezcan a varias listas; sustitución de malla sin punteros a nodos eliminados. La capa húmeda/nieve queda sobre asfalto y marcas viales.
+- Prueba ampliada de orígenes visibles en los tamaños/biomas ya cubiertos por V20, existencia de geometría desierto/urbano, opacidad de cobertura y movimiento efectivo de partículas. No se ha ejecutado localmente: el entorno no contiene Godot y Git directo no resuelve github.com. Consultar los checks exactos del PR #1033 y corregir cualquier fallo antes de integrar. Revisar capturas de Web y Android; la prueba física queda para la fase final del juego.

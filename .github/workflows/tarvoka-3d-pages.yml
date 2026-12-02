@@ -1602,17 +1602,6 @@ jobs:
           assert source.count(key)==1
           PY
           grep -F 'limits/spatial_indexer/threaded_cull_minimum_instances=1000000' project.godot
-      - name: Native QA for the six biomes in the unified Studio
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -s tests/test_weather_biome_studio.gd ]; then
-            timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
-              /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-driver opengl3 --audio-driver Dummy \
-              --script res://tests/test_weather_biome_studio.gd 2>&1 | tee /tmp/v21-studio.log
-            if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-studio.log; then exit 1; fi
-            grep -q 'PASS TARVOKA_V21_SHARED_STUDIO:' /tmp/v21-studio.log
-          fi
       - name: Export native Godot 3D browser studio
         shell: bash
         env:
@@ -1628,6 +1617,14 @@ jobs:
             exit 1
           fi
           test -d .godot/imported
+          # Test V21 after the editor import, before other shared Studio QA.
+          if [ -s tests/test_weather_biome_studio.gd ]; then
+            timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-driver opengl3 --audio-driver Dummy \
+              --script res://tests/test_weather_biome_studio.gd 2>&1 | tee /tmp/v21-studio.log
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' /tmp/v21-studio.log; then exit 1; fi
+            grep -q 'PASS TARVOKA_V21_SHARED_STUDIO:' /tmp/v21-studio.log
+          fi
           # Verify real selectable camp meshes in the existing seven-building
           # studio BEFORE expensive G15/G16/tank art checks and Web export.
           mkdir -p build/qa/camps-shared-studio

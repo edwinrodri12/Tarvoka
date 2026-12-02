@@ -78,7 +78,8 @@ func _switch_category(index: int) -> void:
             widget.hide()
     for widget in [faction_picker,faction_view_grid,faction_view_label,building_controls]:
         if is_instance_valid(widget):
-            _biome_saved_visibility[widget]=widget.visible
+            if not _biome_saved_visibility.has(widget):
+                _biome_saved_visibility[widget]=widget.visible
             widget.hide()
     if hq_ground != null:
         hq_ground.hide()
@@ -136,6 +137,7 @@ func _v21_rebuild() -> void:
     if is_instance_valid(model_root):
         preview.remove_child(model_root)
         model_root.queue_free()
+        model_root=null
     var biome: String=V21Biomes.from_index(_biome_choice.selected)
     var mode: String=V21Weather.TYPES[_climate_choice.selected]
     var state: Dictionary={"terrain":V21Scenarios.terrain(2),"units":[],"faction":0,"winner":-1}
