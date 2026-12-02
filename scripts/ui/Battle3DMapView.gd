@@ -520,28 +520,52 @@ func _rotate_camera() -> void:
     _yaw = fposmod(_yaw+PI*0.25,TAU)
     _refresh_camera()
 
+# Selection is a public presentation hint, not authority to inspect an
+# opponent's coordinates. This also protects detached replay callers.
+static func _friendly_selection(state: Dictionary, selected_id: String, viewer: int) -> String:
+    if selected_id.is_empty() or viewer not in [0,1]:
+        return ""
+    for unit in state.get("units",[]):
+        if unit is Dictionary and str(unit.get("id","")) == selected_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
+            return selected_id
+    return ""
+
 func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
+    var friendly_id: String = _friendly_selection(state,selected_id,_viewing_side)
+    if not friendly_id.is_empty():
+        for unit in state.get("units",[]):
+            if unit is Dictionary and str(unit.get("id","")) == friendly_id:
+                return unit["pos"]
     for unit in state.get("units",[]):
-        if str(unit.get("id",""))==selected_id and int(unit.get("hp",0))>0:
-            return unit["pos"]
-    for unit in state.get("units",[]):
-        if int(unit.get("faction",-1))==_viewing_side and int(unit.get("hp",0))>0:
+        if unit is Dictionary and int(unit.get("faction",-1)) == _viewing_side and int(unit.get("hp",0)) > 0:
             return unit["pos"]
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
         low_power: bool = false, show_ranges: bool = true) -> bool:
+    # Reject malformed terrain before changing the currently displayed scene.
+    # Avoid holding two complete maps in memory during ordinary rebuilds.
+    var terrain: Variant = state.get("terrain",[])
+    if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
+        return false
     _viewing_side = viewer if viewer in [0,1] else 0
+    var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
     _live_board = null
     _apply_3d_shadow_budget(not low_power)
     _order_quote.clear()
-    if _scene != null:
+    # These nodes are owned by the old scene; never retain freed handles.
+    _cursor = null
+    _ranges_node = null
+    if is_instance_valid(_scene):
         _scene.free()
-        _scene = null
-    var model: Node3D = Terrain.build(state,selected_id,_viewing_side)
+    _scene = null
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side)
     if model == null:
+        _selected_cell = Vector2i(-1,-1)
+        _dims = Vector2i.ZERO
+        close_view()
         return false
     _scene = model
     var visual_biome: String = Biomes.from_state(state)
@@ -557,7 +581,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         if child is WorldEnvironment and child.environment != null:
             child.environment.background_color = background
     _state_snapshot = state.duplicate(true)
-    _selected_hint_unit_id = selected_id
+    _selected_hint_unit_id = public_selection
     _ranges_visible = show_ranges
     _reset_gesture()
     preview.add_child(_scene)
@@ -576,7 +600,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     # cities and cutting off the tactical battlefield on open.
     _refresh_camera()
     _selected_cell = Vector2i(-1,-1)
-    inspect_cell(_focus_for_selected(state,selected_id),false)
+    inspect_cell(_focus_for_selected(state,public_selection),false)
     _refresh_ranges()
     _update_order_ui()
     var statistics: Dictionary = model.get_meta("render_stats")
