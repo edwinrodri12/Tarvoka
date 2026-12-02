@@ -424,6 +424,24 @@ class NativeEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'PNG hash mismatch'):
             audit.smoke_proof(self.smoke_zip(lambda files,report:files.update({'hidden.png':make_png(900,650,11)})),'1.21')
 
+    def test_smoke_proof_rejects_disjoint_animation(self):
+        # Each half has enough changed pixels to satisfy the old aggregate
+        # checks. Only the left half contains the isolated smoke effect.
+        def split_png(left, right):
+            row = b'\x00' + bytes([left])*1350 + bytes([right])*1350
+            return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB',900,650,8,2,0,0,0)) + chunk(b'IDAT',zlib.compress(row*650)) + chunk(b'IEND',b'')
+        def localized(files, report, unrelated):
+            values = {'phase0.png': (40,10), 'phase025.png': (40,50) if unrelated else (50,10),
+                      'hidden.png': (10,10), 'opaque.png': (100,10)}
+            for name, (left,right) in values.items():
+                files[name] = split_png(left,right)
+                report['hashes'][name] = hashlib.sha256(files[name]).hexdigest()
+            report['counts'] = dict(animated=32550,affected=32550,partial=32550)
+        good = audit.smoke_proof(self.smoke_zip(lambda f,r:localized(f,r,False)), '1.21')
+        self.assertEqual(good['animated_in_smoke'],32550)
+        with self.assertRaisesRegex(ValueError,'animation outside smoke footprint'):
+            audit.smoke_proof(self.smoke_zip(lambda f,r:localized(f,r,True)), '1.21')
+
     def test_smoke_png_filters(self):
         # Explicitly encode two nonconstant RGB scanlines for every PNG filter.
         def paeth(a,b,c):
