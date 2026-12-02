@@ -425,29 +425,48 @@ class NativeEvidenceTest(unittest.TestCase):
             audit.smoke_proof(self.smoke_zip(lambda files,report:files.update({'hidden.png':make_png(900,650,11)})),'1.21')
 
     def test_smoke_png_filters(self):
-        # Explicitly encode two nonconstant RGB scanlines for every PNG filter.
+        # Encode nonconstant rows with all five PNG filters, both RGB and RGBA.
+        # Compute expected RGB independently from the unfiltered source.
         def paeth(a,b,c):
             p=a+b-c
             return min((a,b,c),key=lambda v:abs(p-v))
         width,height=900,650
-        row=bytes(i%251 for i in range(width*3))
-        for kind in range(5):
-            previous=bytes(len(row))
-            raw=bytearray()
-            for y in range(2):
-                raw.append(kind)
-                for i,value in enumerate(row):
-                    left=row[i-3] if i>=3 else 0
-                    up=previous[i]
-                    corner=previous[i-3] if i>=3 else 0
-                    predictor=(0,left,up,(left+up)//2,paeth(left,up,corner))[kind]
-                    raw.append((value-predictor)&255)
-                previous=row
-            raw.extend(raw[width*3+1:]*(height-2))
-            data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
-            pixels=audit._smoke_rgb_samples(data)
-            expected=[tuple(row[x*3:x*3+3]) for x in range(0,width,3)]*217
-            self.assertEqual(pixels,expected)
+        for channels in (3,4):
+            rows=[bytes(255 if channels==4 and i%channels==3 else (i+17*y)%251
+                        for i in range(width*channels)) for y in range(3)]
+            for kind in range(5):
+                with self.subTest(channels=channels,filter=kind):
+                    previous=bytes(width*channels)
+                    raw=bytearray()
+                    for row in rows:
+                        raw.append(kind)
+                        for i,value in enumerate(row):
+                            left=row[i-channels] if i>=channels else 0
+                            up=previous[i]
+                            corner=previous[i-channels] if i>=channels else 0
+                            predictor=(0,left,up,(left+up)//2,paeth(left,up,corner))[kind]
+                            raw.append((value-predictor)&255)
+                        previous=row
+                    # Remaining rows use filter 0; keep row 0 and row 3 distinct.
+                    raw.extend((b'\x00'+rows[2])*(height-3))
+                    data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,2 if channels==3 else 6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+                    pixels=audit._smoke_rgb_samples(data)
+                    expected=[tuple(rows[0][x*channels:x*channels+3]) for x in range(0,width,3)]
+                    expected += [tuple(rows[2][x*channels:x*channels+3]) for x in range(0,width,3)]*216
+                    self.assertEqual(pixels,expected)
+
+    def test_smoke_proof_rejects_nonopaque_rgba(self):
+        # Even one invisible pixel, outside the stride-3 sampling grid, must
+        # not be accepted as an opaque native framebuffer.
+        width,height=900,650
+        good=bytes((40,50,60,255))*width
+        bad=bytearray(good)
+        bad[7]=0
+        raw=(b'\x00'+good)+(b'\x00'+bad)+(b'\x00'+good)*(height-2)
+        data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+        self.assertEqual(audit.png_size(data),(width,height))
+        with self.assertRaisesRegex(ValueError,'framebuffer is not opaque'):
+            audit._smoke_rgb_samples(data)
 
     def live_zip(self, mutate=None, identical=False, ambient=False):
         path = Path(self.tmp.name) / 'live.zip'
