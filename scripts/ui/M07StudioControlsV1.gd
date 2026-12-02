@@ -17,6 +17,7 @@ var _action: String="idle"
 var _phase: float=0.0
 var _ambient: float=0.0
 var _playing: bool=false
+var _queued_action: String=""
 var _impact_kind: String=""
 var _impact_phase: float=0.0
 
@@ -91,6 +92,9 @@ func attach_model(model: Node3D) -> bool:
 func detach_model() -> void:
     _model=null
     _playing=false
+    _queued_action=""
+    _impact_kind=""
+    _impact_phase=0.0
 
 func select_damage(stage: int) -> void:
     if stage<0 or stage>4:
@@ -100,6 +104,7 @@ func select_damage(stage: int) -> void:
     _phase=0.5 if stage==4 else 0.0
     _ambient=0.0
     _playing=false
+    _queued_action=""
     _impact_kind=""
     _impact_phase=0.0
     if damage_picker!=null:
@@ -110,6 +115,7 @@ func select_damage(stage: int) -> void:
 func play_action(action: String) -> void:
     if not is_instance_valid(_model) or action not in ["move","deploy","recover","sink"]:
         return
+    _queued_action=""
     if action=="sink":
         select_damage(4)
         _phase=0.0
@@ -119,6 +125,15 @@ func play_action(action: String) -> void:
         var deployed: float=clampf(float(_model.get_meta("m07_ramp_phase",0.0)),0.0,1.0)
         _phase=deployed if action=="deploy" else 1.0-deployed
     else:
+        var deployed: float=clampf(float(_model.get_meta("m07_ramp_phase",0.0)),0.0,1.0)
+        if deployed>0.0:
+            # Navigation starts only after the visible bow gate closes.
+            _queued_action="move"
+            _action="recover"
+            _phase=1.0-deployed
+            _playing=true
+            _apply_pose()
+            return
         _phase=0.0
     _action=action
     _playing=true
@@ -126,6 +141,11 @@ func play_action(action: String) -> void:
 
 func stop() -> void:
     _playing=false
+    _queued_action=""
+    if not _impact_kind.is_empty() and is_instance_valid(_model):
+        Art.pose_impact(_model,_impact_kind,1.0)
+    _impact_kind=""
+    _impact_phase=0.0
     if _action=="move":
         _action="idle"
         _phase=0.0
@@ -147,7 +167,9 @@ func _apply_pose() -> void:
         Art.pose(_model,_action,_phase)
 
 func _process(delta: float) -> void:
-    if not is_visible_in_tree() or not is_instance_valid(_model) or not is_finite(delta) or delta<=0.0:
+    # Camera/technical tabs hide the panel, not its attached preview.
+    # The host calls detach_model on an actual unit/category change.
+    if not is_instance_valid(_model) or not is_finite(delta) or delta<=0.0:
         return
     if _playing:
         if _action=="move":
@@ -156,6 +178,12 @@ func _process(delta: float) -> void:
             _phase=minf(1.0,_phase+delta*(0.42 if _action=="sink" else 0.75))
             _playing=_phase<1.0
         _apply_pose()
+        if not _playing and _action=="recover" and _queued_action=="move":
+            _queued_action=""
+            _action="move"
+            _phase=0.0
+            _playing=true
+            _apply_pose()
     if _stage in [2,3]:
         _ambient=fposmod(_ambient+delta*0.65,1.0)
         Art.animate_damage(_model,_ambient)
