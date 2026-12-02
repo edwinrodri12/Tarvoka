@@ -138,6 +138,18 @@ func _run() -> void:
     assert(hud.order_title.text.contains("MOVER"))
     assert(hud.end_turn_button.disabled)
     assert(main.board.state == baseline)
+    # Reject a malformed attempted replacement without invalidating a
+    # real pending order, live board link, camera, or scene.
+    var pending_scene_id: int = view._scene.get_instance_id()
+    var pending_quote: Dictionary = view._order_quote.duplicate(true)
+    var pending_command: Dictionary = main.board.pending_order.duplicate(true)
+    assert(not view.open_from_state({"terrain":[]},str(chosen["id"]),1))
+    assert(view.visible and view._immersive_mode and view._live_board == main.board)
+    assert(view._scene.get_instance_id() == pending_scene_id)
+    assert(view._order_quote == pending_quote)
+    assert(main.board.pending_order == pending_command)
+    assert(view._look_at.is_equal_approx(before_preview_camera))
+    assert(main.board.state == baseline)
     # On-map X cancels only the preview, preserves unit selection and turn.
     hud.order_cancel.pressed.emit()
     assert(view._cursor.material_override.albedo_color ==
@@ -309,6 +321,13 @@ func _run() -> void:
     # through the selection cursor or range hint, even if given its ID.
     main.board.new_game(0,false,true)
     var fog_state: Dictionary = main.board.state.duplicate(true)
+    # Both faction identities are checked independently of whose turn it is.
+    for viewer in [0,1]:
+        assert(view._friendly_selection(fog_state,"",viewer) == "")
+        assert(view._friendly_selection(fog_state,"unknown-id",viewer) == "")
+        for item in fog_state["units"]:
+            var expected_id: String = str(item["id"]) if int(item["faction"]) == viewer and int(item["hp"]) > 0 else ""
+            assert(view._friendly_selection(fog_state,str(item["id"]),viewer) == expected_id)
     var hidden_enemy: Dictionary = {}
     for item in fog_state["units"]:
         if int(item.get("faction",-1)) == 1 and not Visibility.is_unit_visible(fog_state,0,str(item.get("id",""))):
