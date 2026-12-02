@@ -320,8 +320,10 @@ def smoke_proof(path, revision, expected_sha=None, *, expected_source=None):
             need(hashlib.sha256(data).hexdigest() == manifest[name], 'smoke proof PNG hash mismatch: '+name)
             samples.append(_smoke_rgb_samples(data))
     counts = {'animated':0,'affected':0,'partial':0}
+    animated_in_smoke = 0
     for soft, moved, bg, opaque in zip(*samples):
-        if sum(abs(a-b) for a,b in zip(soft,moved)) > 0.025*255:
+        animated = sum(abs(a-b) for a,b in zip(soft,moved)) > 0.025*255
+        if animated:
             counts['animated'] += 1
         blended = tuple(a-b for a,b in zip(soft,bg))
         if sum(map(abs,blended)) > 0.06*255:
@@ -329,15 +331,20 @@ def smoke_proof(path, revision, expected_sha=None, *, expected_source=None):
         full = tuple(a-b for a,b in zip(opaque,bg))
         full2 = sum(v*v for v in full)
         blend2 = sum(v*v for v in blended)
+        # The forced-opaque reference identifies the actual projected smoke
+        # footprint; unrelated animated pixels elsewhere cannot prove smoke motion.
+        if animated and full2 > (0.08*255)**2:
+            animated_in_smoke += 1
         if full2 > (0.08*255)**2 and blend2 > (0.02*255)**2 and 10000*blend2 < 7225*full2 and sum(a*b for a,b in zip(blended,full)) > 0:
             counts['partial'] += 1
     need(counts['animated'] > 20 and counts['affected'] > 30 and counts['partial'] > 30, 'smoke proof lacks real pixel changes or partial blending')
+    need(animated_in_smoke > 20, 'smoke proof animation outside smoke footprint')
     declared = report['counts']
     need(isinstance(declared,dict) and set(declared) == set(counts) and all(type(v) is int and 0 <= v <= len(samples[0]) for v in declared.values()), 'invalid smoke proof counts')
     # Native Color arithmetic uses float32; permit a tiny boundary rounding
     # tolerance only for pixels lying exactly on the blend ratio threshold.
     need(all(abs(declared[k]-v) <= (2 if k == 'partial' else 0) for k,v in counts.items()), 'smoke proof pixel counts mismatch')
-    return {'sha256':digest,'revision':revision,'source_commit':source,'screenshots':4,'sampled_pixels':len(samples[0]),'counts':counts}
+    return {'sha256':digest,'revision':revision,'source_commit':source,'screenshots':4,'sampled_pixels':len(samples[0]),'counts':counts,'animated_in_smoke':animated_in_smoke}
 
 
 def studio(path, revision, expected_sha=None):
