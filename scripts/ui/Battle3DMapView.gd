@@ -456,10 +456,10 @@ func _sync_viewport_size() -> void:
 # Reapply both sides of the preference, including a reopened view and
 # standalone preview. A one-way disable used to leave shadows off forever.
 func _sync_3d_display_budget() -> void:
-    if not is_instance_valid(_sun):
-        return
-    var shadows: bool = not is_instance_valid(_live_board) or not bool(_live_board.get("battery_saver"))
-    if _sun.shadow_enabled == shadows:
+    _apply_3d_shadow_budget(not is_instance_valid(_live_board) or not bool(_live_board.get("battery_saver")))
+
+func _apply_3d_shadow_budget(shadows: bool) -> void:
+    if not is_instance_valid(_sun) or _sun.shadow_enabled == shadows:
         return
     _sun.shadow_enabled = shadows
     if _immersive_mode and immersive_hud != null and immersive_hud.radar != null:
@@ -529,12 +529,13 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
             return unit["pos"]
     return Vector2i(_dims.x/2,_dims.y/2)
 
-func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0) -> bool:
+func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
+        low_power: bool = false) -> bool:
     _viewing_side = viewer if viewer in [0,1] else 0
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
     _live_board = null
-    _sync_3d_display_budget()
+    _apply_3d_shadow_budget(not low_power)
     _order_quote.clear()
     if _scene != null:
         _scene.free()
@@ -600,7 +601,7 @@ func open_from_board(board: Control) -> bool:
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer):
+    if not open_from_state(state,str(board.get("selected_id")),viewer,bool(board.get("battery_saver"))):
         return false
     _live_board = board
     # Fullscreen map-first mode is exclusive to a live game, never to a
