@@ -10,8 +10,6 @@ const Rules=preload("res://scripts/core/Rules.gd")
 const Domains=preload("res://scripts/core/Domains.gd")
 const Turns=preload("res://scripts/core/Turns.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
-const Roles=preload("res://scripts/core/UnitRoles.gd")
-const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const Actions=preload("res://scripts/core/BattleActions.gd")
 
 # Decisions read only the already filtered observation. The authoritative
@@ -94,6 +92,20 @@ static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:
                     if Rules.inside(cell,terrain) and not visible.has(cell) and Visibility._clear_los(terrain,pos,cell):
                         return true
         "suministros","medico":
+            # A camp is only useful if its existing service can be paid
+            # after construction. Own credits and scenario rules are public
+            # to this side; never read enemy stock or invent a tariff.
+            var economy:Dictionary=knowledge.get("economy",{})
+            var credits:Array=economy.get("credits",[])
+            if credits.size()!=2:
+                return false
+            var profile:Dictionary=knowledge[Camps.RULES_FIELD]["construction"][kind]
+            var remaining:int=int(credits[side])-int(profile["cost"])
+            if remaining<0 or (kind=="suministros" and not bool(economy.get("modern",false))):
+                return false
+            var policy:Dictionary=knowledge[Camps.RULES_FIELD]["medical"]
+            if kind=="medico" and remaining<int(policy["medical_cost"]):
+                return false
             # At least one depleted allied ground unit must be on or beside
             # this prospective service cell. The real service still requires
             # occupying it at the end of a friendly turn.
@@ -104,11 +116,11 @@ static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:
                 if absi(at.x-pos.x)+absi(at.y-pos.y)>1:
                     continue
                 var role:String=str(ally.get("role",""))
-                if kind=="suministros" and ally.has("ammo"):
-                    if int(ally["ammo"])<Logistics.ammo_capacity(role) or int(ally.get("fuel",0))<Logistics.fuel_capacity(role):
+                if kind=="suministros" and ally.has("ammo") and Logistics.valid_unit(ally):
+                    var supply:Dictionary=Logistics._calculate_quote(ally,remaining,"camp","",1000,1000)
+                    if supply.get("valid",false):
                         return true
                 if kind=="medico" and role in Services.INFANTRY:
-                    var hp:int=int(Roles.PROFILES[role]["hp"]) if Roles.PROFILES.has(role) else int(Arsenal.profile(role).get("hp",0))
-                    if int(ally["hp"])<hp:
+                    if int(ally["hp"])<Services._maximum_hp(ally):
                         return true
     return false
