@@ -433,12 +433,18 @@ func stage_compared_destination(cell: Vector2i) -> bool:
     queue_redraw()
     return true
 
+# Single-player keeps the human side during enemy animation; local play
+# exposes only the active human faction's battlefield information.
+func presentation_viewer(snapshot: Dictionary = {}) -> int:
+    var current: Dictionary = state if snapshot.is_empty() else snapshot
+    return 0 if ai_enabled else clampi(int(current.get("faction",0)),0,1)
+
 func _draw() -> void:
     if iso_enabled:
         IsoRenderer.draw_board(self,state,selected_id,selected_factory_pos,
             pending_order,combat_effects,iso_zoom,iso_pan,motion_effects,art_phase,unit_headings,battery_saver,
             inspected_enemy_id,site_overlay_snapshots(),inspected_cell,threat_preview(),
-            comparison_cells(),weather_visual_previous,weather_blend)
+            comparison_cells(),weather_visual_previous,weather_blend,presentation_viewer())
         _draw_campaign_markers()
         AlertPainter.draw_iso(self,alert_marker_snapshots(),size,
             iso_zoom,iso_pan,map_dimensions(),battery_saver)
@@ -447,8 +453,9 @@ func _draw() -> void:
     var origin := _board_origin()
     var font := ThemeDB.fallback_font
     var fog: bool = ReviewVisibility.fog_active(state)
-    var visible: Dictionary = Visibility.visible_cells(state, 0) if fog else {}
-    var explored: Dictionary = Visibility.explored_cells(state, 0) if fog else {}
+    var viewer: int = presentation_viewer()
+    var visible: Dictionary = Visibility.visible_cells(state, viewer) if fog else {}
+    var explored: Dictionary = Visibility.explored_cells(state, viewer) if fog else {}
     var dimensions: Vector2i = map_dimensions()
     var visual_biome: String = Winter.from_state(state)
     for y in range(dimensions.y):
@@ -587,7 +594,7 @@ func _draw() -> void:
         if int(unit.get("hp",0)) <= 0:
             continue
         var cell: Vector2i = unit["pos"]
-        if fog and int(unit.get("faction", -1)) != 0 and not visible.has(cell):
+        if fog and int(unit.get("faction", -1)) != viewer and not visible.has(cell):
             continue
         var airborne: bool = Domains.domain(unit) == Domains.AIR
         var seaborne: bool = Domains.domain(unit) == Domains.NAVAL
@@ -624,7 +631,7 @@ func _draw() -> void:
             draw_string(font, role_pos, Roles.symbol(str(unit["role"])), HORIZONTAL_ALIGNMENT_LEFT, -1, int(max(11.0, tile * 0.19)), Color(1.0, 0.94, 0.65))
         # Own-unit warnings only: do not reveal hidden enemy supplies through fog.
         # Red means empty and amber means critically low. M=ammo, F=fuel.
-        if is_player and unit.has("ammo") and tile >= 36.0:
+        if int(unit["faction"]) == viewer and unit.has("ammo") and tile >= 36.0:
             var supply_role: String = str(unit.get("role", ""))
             var ammo_max: int = Logistics.ammo_capacity(supply_role)
             var fuel_max: int = Logistics.fuel_capacity(supply_role)
@@ -659,7 +666,7 @@ func _draw() -> void:
     # A question mark is deliberately NOT a unit: no HP, target preview,
     # hitbox or legal attack is created from historical sightings.
     if fog:
-        var stale_contacts: Dictionary = Visibility.last_known_contacts(state, 0)
+        var stale_contacts: Dictionary = Visibility.last_known_contacts(state, viewer)
         for enemy_id in stale_contacts:
             var old_cell: Vector2i = stale_contacts[enemy_id]
             var ghost_center: Vector2 = origin + (Vector2(old_cell) + Vector2(0.5, 0.5)) * tile
@@ -779,11 +786,12 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
             break
     if old.is_empty() or current.is_empty() or old["pos"] == current["pos"]:
         return
-    if int(old.get("faction",-1)) != 0:
+    var viewer: int = presentation_viewer(before)
+    if int(old.get("faction",-1)) != viewer:
         # Do not animate a hidden enemy path; both endpoints must be known.
-        if Visibility.enabled(before) and not Visibility.visible_cells(before,0).has(old["pos"]):
+        if Visibility.enabled(before) and not Visibility.visible_cells(before,viewer).has(old["pos"]):
             return
-        if Visibility.enabled(after) and not Visibility.visible_cells(after,0).has(current["pos"]):
+        if Visibility.enabled(after) and not Visibility.visible_cells(after,viewer).has(current["pos"]):
             return
     for i in range(motion_effects.size()-1,-1,-1):
         if str(motion_effects[i]["id"]) == unit_id:
@@ -817,7 +825,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     if target.x < 0 or not target_was_alive:
         return
     # Enemy fire must never expose positions or origins hidden from the human.
-    var visible: Dictionary = Visibility.visible_cells(before, 0) if Visibility.enabled(before) else {}
+    var visible: Dictionary = Visibility.visible_cells(before, presentation_viewer(before)) if Visibility.enabled(before) else {}
     if Visibility.enabled(before) and not visible.has(target):
         return
     if Visibility.enabled(before) and not visible.has(shot_from):
@@ -1062,11 +1070,11 @@ func selected_unit_summary() -> String:
     return TacticalHints.unit_summary(state, selected_id)
 
 func enemy_inspection_hints() -> Dictionary:
-    return TacticalHints.inspect_enemy(state, inspected_enemy_id, 0)
+    return TacticalHints.inspect_enemy(state, inspected_enemy_id, presentation_viewer())
 
 func _inspect_enemy(enemy: Dictionary) -> void:
     var enemy_id: String = str(enemy.get("id",""))
-    if not bool(TacticalHints.inspect_enemy(state,enemy_id,0).get("valid",false)):
+    if not bool(TacticalHints.inspect_enemy(state,enemy_id,presentation_viewer()).get("valid",false)):
         return
     inspected_enemy_id = enemy_id
     selected_id = ""
@@ -1230,11 +1238,12 @@ func _tap(point: Vector2) -> void:
             return
     inspected_cell = cell # Any revealed tile may show contextual info.
     var target: Dictionary = {}
-    var visible: Dictionary = Visibility.visible_cells(state, 0) if Visibility.enabled(state) else {}
+    var viewer: int = presentation_viewer()
+    var visible: Dictionary = Visibility.visible_cells(state, viewer) if Visibility.enabled(state) else {}
     var units_here: Array = []
     for unit in state["units"]:
         if int(unit.get("hp",0)) > 0 and unit["pos"] == cell:
-            if Visibility.enabled(state) and int(unit.get("faction", -1)) != 0 and not visible.has(cell):
+            if Visibility.enabled(state) and int(unit.get("faction", -1)) != viewer and not visible.has(cell):
                 continue
             units_here.append(unit)
     # A selected anti-air unit must attack the legally targetable aircraft,
@@ -1354,6 +1363,13 @@ func finish_turn() -> void:
     if not result.get("valid", false):
         return
     state = result["state"]
+    # Hotseat changes the viewer. Transient effects from the old human
+    # must not disclose hidden paths, shots or headings to the next one.
+    if not ai_enabled and int(previous["faction"]) != int(state["faction"]):
+        motion_effects.clear()
+        combat_effects.clear()
+        unit_headings.clear()
+        inspected_cell = Vector2i(-1,-1)
     tactical_phase_completed.emit(int(previous["faction"]))
     selected_id = ""
     inspected_enemy_id = ""
