@@ -8,6 +8,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 const BUILDERS := {
     "engineer": "defensivo",
@@ -149,15 +150,18 @@ static func deployment_quote(state: Dictionary, builder_id: String, kind: String
         profile=authoritative
     if not _valid_profile(kind,profile):
         return denied
-    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+    if not state.get("terrain") is Array:
         return denied
     var side: Variant = state.get("faction", -1)
-    if side not in [0, 1] or int(state.get("winner", -1)) != -1 or not state.get("units") is Array:
+    if not side is int or side not in [0, 1] or int(state.get("winner", -1)) != -1 or not state.get("units") is Array:
         return denied
     var economy: Variant = state.get("economy", {})
-    if not economy is Dictionary or not economy.get("credits") is Array or economy["credits"].size() != 2:
+    # A balance alone is not an authoritative economy. Reuse the same
+    # structural validator as scenario configuration and paid services;
+    # it also validates terrain, so no separate full map scan is needed here.
+    if not economy is Dictionary or not Economy.valid(economy, state["terrain"]):
         return denied
-    if not economy["credits"][side] is int or economy["credits"][side] < profile["cost"]:
+    if economy["credits"][side] < profile["cost"]:
         return denied
     var builder: Dictionary = {}
     var matching: int = 0
