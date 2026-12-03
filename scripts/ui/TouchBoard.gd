@@ -32,6 +32,7 @@ const ThreatData = preload("res://scripts/ui/ThreatAwarenessData.gd")
 const ThreatPainter = preload("res://scripts/ui/ThreatAwarenessPainter.gd")
 const ComparisonPainter = preload("res://scripts/ui/DestinationComparisonPainter.gd")
 const SiteOverlayPainter = preload("res://scripts/ui/SiteOverlayPainter.gd")
+const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
 const CommandArt = preload("res://scripts/ui/CommandCityArtV14.gd")
 const IsoProjection = preload("res://scripts/ui/IsoProjection.gd")
 const IsoRenderer = preload("res://scripts/ui/IsoRenderer.gd")
@@ -651,6 +652,7 @@ func _draw() -> void:
             draw_string(font, badge_rect.position + Vector2(tile * 0.04, tile * 0.17),
                 "HP %d" % int(unit["hp"]), HORIZONTAL_ALIGNMENT_LEFT, -1,
                 int(max(10.0, tile * 0.16)), health_tint)
+    CampOverlay.draw_classic(self,CampOverlay.snapshots(state,0,visible),state,origin,tile)
     # Visual attention indicators are drawn after troops, above the tile,
     # with no new touch hitboxes or tactical commands.
     AlertPainter.draw_classic(self,alert_marker_snapshots(),tile,origin,battery_saver)
@@ -669,12 +671,14 @@ func _draw() -> void:
     if pending_order.has("cell"):
         var preview_cell: Vector2i = pending_order["cell"]
         var preview_pos: Vector2 = origin + Vector2(preview_cell) * tile
-        var preview_attack: bool = str(pending_order.get("kind","")) == "attack"
+        var preview_kind:String=str(pending_order.get("kind",""))
+        var preview_attack: bool = preview_kind in ["attack","attack_camp"]
+        var preview_label:String="CONF. CAMP" if preview_kind=="deploy_camp" else "CONF. ATQ C" if preview_kind=="attack_camp" else "CONF. ATQ" if preview_attack else "CONF. MOV"
         var preview_color := Color("#FF746C") if preview_attack else Color("#FFE451")
         draw_rect(Rect2(preview_pos, Vector2.ONE * tile), preview_color, false, maxf(2.0,tile*0.06))
         if tile >= 32.0:
             draw_string(font,preview_pos+Vector2(tile*0.05,tile*0.21),
-                "CONF. ATQ" if preview_attack else "CONF. MOV",
+                preview_label,
                 HORIZONTAL_ALIGNMENT_LEFT,-1,clampi(int(tile*0.14),10,18),preview_color)
     # Put expected damage above the enemy tile, after units are drawn so it stays readable.
     for destination in hints["attacks"]:
@@ -930,6 +934,40 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
         return
     _commit_order(order)
 
+# A separate contextual command preserves ordinary tile taps and never
+# silently converts a move or unit attack into a structural attack.
+static func _is_camp_order(order:Dictionary) -> bool:
+    return str(order.get("kind","")) in ["deploy_camp","attack_camp"]
+
+func contextual_camp_intent() -> Dictionary:
+    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or _is_camp_order(pending_order) or (ai_enabled and int(state.get("faction",-1))!=0):
+        return {}
+    if not Rules.inside(inspected_cell,state.get("terrain",[])):
+        return {}
+    return TacticalHints.camp_intent(state,selected_id,inspected_cell)
+
+func prepare_contextual_camp() -> bool:
+    if contextual_camp_intent().is_empty():
+        return false
+    return prepare_camp_order(inspected_cell)
+
+# A camp order can only be prepared through an explicit command. Unlike
+# normal touch movement/attack, a repeated preview never executes it.
+func prepare_camp_order(cell:Vector2i) -> bool:
+    if campaign_locked or _ai_running or not require_order_confirmation or (ai_enabled and int(state.get("faction",-1))!=0):
+        return false
+    var intent: Dictionary=TacticalHints.camp_intent(state,selected_id,cell)
+    if intent.is_empty():
+        return false
+    pending_order={"kind":intent["kind"],"unit_id":selected_id,"cell":cell,"target_id":intent["target_id"]}
+    var details: Dictionary=intent["details"]
+    if intent["kind"]=="deploy_camp":
+        message="Construir campamento %s: -%d créditos. Confirma la orden." % [intent["target_id"],int(details["cost"])]
+    else:
+        message="Atacar campamento %s: -%d PV estructurales. Confirma la orden." % [intent["target_id"],int(details["damage"])]
+    queue_redraw()
+    return true
+
 func _commit_order(order: Dictionary) -> bool:
     if campaign_locked or _ai_running:
         return false
@@ -959,6 +997,12 @@ func _commit_order(order: Dictionary) -> bool:
             message = "Destino ya no disponible."
             return false
         result = Session.move(state, unit_id, cell)
+    elif kind in ["deploy_camp","attack_camp"]:
+        var intent: Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
+        if intent.is_empty() or intent.get("kind")!=kind or intent.get("target_id")!=enemy_id:
+            message="Campamento u orden ya no disponible."
+            return false
+        result=Session.deploy_camp(state,unit_id,enemy_id) if kind=="deploy_camp" else Session.attack_camp(state,unit_id,cell)
     else:
         message = "Orden no valida."
         return false
@@ -982,12 +1026,21 @@ func _commit_order(order: Dictionary) -> bool:
         # Keep the mover selected if an enemy is now within its attack range.
         # Fog observations were refreshed by Session.move, so the list is fair.
         var follow_up: Dictionary = TacticalHints.for_unit(state, unit_id)
-        if not follow_up["attacks"].is_empty():
+        var camp_follow: bool=state.has("camp_rules") and (
+            not TacticalHints.camp_intent(state,unit_id,cell).is_empty() or
+            not TacticalHints.camp_targets(state,unit_id).is_empty())
+        if not follow_up["attacks"].is_empty() or camp_follow:
             selected_id = unit_id
-            message = "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
+            message = "Movimiento completado. Selecciona una orden de campamento o un objetivo rojo." if camp_follow else "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
         else:
             selected_id = ""
             message = "Movimiento completado. Sin objetivos visibles en alcance."
+    elif kind=="deploy_camp":
+        selected_id=""
+        message="Campamento %s desplegado." % str(result["camp_kind"])
+    elif kind=="attack_camp":
+        selected_id=""
+        message="Campamento %s: -%d PV%s." % [str(result["camp_kind"]),int(result["damage"])," · destruido" if result["destroyed"] else ""]
     else:
         selected_id = ""
         var outgoing: int = int(result.get("damage",0))
@@ -1220,6 +1273,9 @@ func _tap(point: Vector2) -> void:
     var cell: Vector2i = screen_cell(point)
     if cell.x < 0 or cell.y < 0:
         return
+    if _is_camp_order(pending_order):
+        message="Confirma o cancela primero la orden de campamento."
+        return
     # Compare mode is an explicit safety tool: taps only add/remove LEGAL
     # movement candidates, never fire weapons or commit an order.
     if compare_mode:
@@ -1301,6 +1357,11 @@ func _tap(point: Vector2) -> void:
         if legal_attack:
             inspected_enemy_id = ""
             _request_order(cell,target)
+        elif not contextual_camp_intent().is_empty():
+            # A visible structure can be targetable even if its occupant is not.
+            inspected_enemy_id=""
+            pending_order.clear()
+            message="Campamento hostil: usa la orden estructural explícita."
         else:
             _inspect_enemy(target)
     elif not selected_id.is_empty():
@@ -1417,7 +1478,7 @@ func _begin_ai_turn() -> bool:
     _ai_actions_left = (state.get("units", []) as Array).size() * 2
     if state.has("economy"):
         _ai_actions_left += state["economy"]["sites"].size()
-    _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0}
+    _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
     _ai_delay = 0.0
     _ai_last_action_observable = false
     _ai_running = true
@@ -1434,6 +1495,11 @@ static func _ai_action_observable(before: Dictionary, result: Dictionary) -> boo
     if kind == "attack":
         var defender: String = str(result.get("defender_id",""))
         return not defender.is_empty() and Visibility.is_unit_visible(before,0,defender)
+    if kind in ["deploy_camp","attack_camp"]:
+        var camp_cell:Variant=result.get("camp_pos")
+        if not camp_cell is Vector2i:
+            return false
+        return Visibility.visible_cells(before,0).has(camp_cell) or Visibility.visible_cells(after,0).has(camp_cell)
     if kind == "move" or kind == "resupply":
         var uid: String = str(result.get("unit_id",""))
         return not uid.is_empty() and (Visibility.is_unit_visible(before,0,uid) or Visibility.is_unit_visible(after,0,uid))
@@ -1482,7 +1548,11 @@ func _complete_ai_turn() -> void:
         last_enemy_turn_report += " %d refuerzos producidos." % produced
     if resupplied > 0:
         last_enemy_turn_report += " %d reabastecimientos." % resupplied
-    if movements + attacks + produced + resupplied == 0:
+    var camps_built:int=int(_ai_counts.get("deploy_camp",0))
+    var camps_attacked:int=int(_ai_counts.get("attack_camp",0))
+    if camps_built+camps_attacked>0:
+        last_enemy_turn_report+=" %d campamentos construidos, %d atacados." % [camps_built,camps_attacked]
+    if movements + attacks + produced + resupplied + camps_built + camps_attacked == 0:
         last_enemy_turn_report = "Turno enemigo: sin acciones disponibles."
     if Visibility.enabled(state):
         # Never disclose enemy production, hidden orders or even absence of orders.

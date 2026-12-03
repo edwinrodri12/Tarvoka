@@ -11,6 +11,9 @@ const BattleActions = preload("res://scripts/core/BattleActions.gd")
 const TerrainTactics = preload("res://scripts/core/TerrainTactics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
+const CampCombat = preload("res://scripts/core/CampCombat.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
+const CampServices = preload("res://scripts/core/CampServices.gd")
 
 # UI-only advisory information. All calculations use the same movement and
 # combat rules as actual actions; this module never mutates the battle state.
@@ -76,6 +79,7 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     var attacks: Dictionary = {}
     if not Logistics.can_fire(unit):
         return {"moves": moves, "attacks": attacks}
+    var observed: Dictionary=Visibility.observed_state(state,faction)
     for enemy in units:
         if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
             continue
@@ -84,7 +88,7 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
             continue
         if not Turns.in_attack_range(unit, enemy):
             continue
-        var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),Visibility.observed_state(state,faction)["units"])
+        var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),observed["units"],observed.get("camps",[]))
         if result.get("valid", false):
             attacks[enemy_pos] = {
                 "id": str(enemy["id"]), "damage": int(result["damage"]),
@@ -95,6 +99,68 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
                 "defeated": bool(result["defeated"])
             }
     return {"moves": moves, "attacks": attacks}
+
+# Explicit scenario-only camp order. A regular tap retains the existing
+# unit/movement target; callers must choose this separate intent.
+static func camp_intent(state:Dictionary,unit_id:String,cell:Vector2i) -> Dictionary:
+    if not state.has(Camps.RULES_FIELD) or not Camps.valid(state) or not Opening.can_order(state) or int(state.get("winner",-1))!=-1:
+        return {}
+    var side: int=int(state.get("faction",-1))
+    if side not in [0,1]:
+        return {}
+    for unit in state.get("units",[]):
+        if not unit is Dictionary or str(unit.get("id",""))!=unit_id:
+            continue
+        if not Turns.can_act(unit,side):
+            return {}
+        if unit.get("pos")==cell:
+            var kind: String=Camps.kind_for(str(unit.get("role","")))
+            if kind.is_empty():
+                return {}
+            var quote: Dictionary=Camps.deployment_quote(state,unit_id,kind)
+            if not quote.get("valid",false):
+                return {}
+            return {"kind":"deploy_camp","unit_id":unit_id,"cell":cell,"target_id":kind,
+                "details":{"cost":int(quote["cost"])}}
+        var quote: Dictionary=CampCombat.quote(state,unit_id,cell)
+        if quote.get("valid",false):
+            return {"kind":"attack_camp","unit_id":unit_id,"cell":cell,"target_id":str(quote["camp_kind"]),"details":quote}
+        return {}
+    return {}
+
+# Only the active player's own occupying unit receives a private service
+# forecast. Enemy previews and normal battles remain unchanged.
+static func camp_service_summary(state:Dictionary,unit_id:String,viewer:int) -> String:
+    if viewer not in [0,1] or int(state.get("faction",-1))!=viewer or not state.has(Camps.RULES_FIELD) or not Camps.valid(state):
+        return ""
+    var plan:Dictionary=CampServices.plan_services(state,viewer,state[Camps.RULES_FIELD]["medical"])
+    var service:Dictionary=plan["quotes"].get(unit_id,{})
+    if service.is_empty():
+        return ""
+    var additions:PackedStringArray=[]
+    if int(service["hp"])>0:
+        additions.append("+%d PV" % int(service["hp"]))
+    if int(service["ammo"])>0:
+        additions.append("+%d mun." % int(service["ammo"]))
+    if int(service["fuel"])>0:
+        additions.append("+%d comb." % int(service["fuel"]))
+    return "Fin de turno: %s · %d cr." % [", ".join(additions),int(service["cost"])]
+
+# Separate structure selector, preserving the legacy moves/attacks schema.
+# Only actual legal visible hostile camp targets appear. No hidden targets,
+# no substitution of an occupied camp for the ordinary unit target.
+static func camp_targets(state:Dictionary,unit_id:String) -> Dictionary:
+    var targets: Dictionary={}
+    if not state.get("camps",[]) is Array:
+        return targets
+    for camp in state.get("camps",[]):
+        if not camp is Dictionary or not camp.get("pos") is Vector2i:
+            continue
+        var cell: Vector2i=camp["pos"]
+        var quote: Dictionary=CampCombat.quote(state,unit_id,cell)
+        if quote.get("valid",false):
+            targets[cell]=quote
+    return targets
 
 # Display-only union of the weapon footprint from every available legal
 # movement endpoint plus the current cell. Attack remains a SEPARATE action:
@@ -276,6 +342,9 @@ static func unit_summary(state: Dictionary, unit_id: String) -> String:
                 damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
                     " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
             text += " | Danio estimado " + ", ".join(damages)
+        var camp_service:String=camp_service_summary(state,unit_id,int(state.get("faction",-1)))
+        if not camp_service.is_empty():
+            text += "\n" + camp_service
         return text
     return "Unidad no disponible."
 

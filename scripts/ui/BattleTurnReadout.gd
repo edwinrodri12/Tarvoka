@@ -63,7 +63,8 @@ static func snapshot(state: Dictionary, selected_id: String,
         result["tint"] = GOLD
         result["state"] = "opening_finished"
     elif not pending.is_empty():
-        var order_type: String = "ATAQUE" if str(pending.get("kind","")) == "attack" else "MOVIMIENTO"
+        var kind:String=str(pending.get("kind",""))
+        var order_type:String=str({"attack":"ATAQUE","move":"MOVIMIENTO","deploy_camp":"CONSTRUCCIÓN","attack_camp":"ATAQUE ESTRUCTURAL"}.get(kind,"ORDEN"))
         result["detail"] = "%s SIN CONFIRMAR · Confirma o cancela." % order_type
         result["tint"] = GOLD
         result["state"] = "pending"
