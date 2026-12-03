@@ -997,6 +997,47 @@ func _medic_preview_report()->Dictionary:
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
+# Read-only evidence from the real sniper mesh tree, not a URL or label.
+func _sniper_preview_report()->Dictionary:
+    if _role!="infantry_sniper" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return {}
+    var crown: MeshInstance3D=model_root.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+    var lens: MeshInstance3D=model_root.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+    var frame: MeshInstance3D=model_root.find_child("V95_SniperOpticsFrame",true,false) as MeshInstance3D
+    var crown_vertices: int=0
+    if crown!=null and crown.mesh is ArrayMesh and crown.is_visible_in_tree():
+        crown_vertices=crown.mesh.get_faces().size()
+    var optics: bool=lens!=null and lens.mesh!=null and lens.is_visible_in_tree() and frame!=null and frame.mesh is ArrayMesh and frame.is_visible_in_tree()
+    var lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
+    var isolated: bool=bool(model_root.get_meta("tarvoka_sniper_studio_preview_v97",false))
+    var rounded: bool=bool(model_root.get_meta("tarvoka_sniper_rounded_crown_v97",false))
+    var visible: int=0
+    var transparent: Array[String]=[]
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if not part.is_visible_in_tree() or part.mesh==null:
+            continue
+        visible+=1
+        for surface in range(part.mesh.get_surface_count()):
+            var mat: Material=part.get_active_material(surface)
+            if mat is StandardMaterial3D:
+                var pbr: StandardMaterial3D=mat as StandardMaterial3D
+                if pbr.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or pbr.albedo_color.a<0.999:
+                    transparent.append(str(part.name))
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var rect: Rect2=get_viewport().get_visible_rect()
+        if rect.size.x>0.0 and rect.size.y>0.0:
+            var transform_2d: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(transform_2d*Vector2.ZERO-rect.position)/rect.size
+            var last: Vector2=(transform_2d*model_holder.size-rect.position)/rect.size
+            holder=[first.x,first.y,last.x,last.y]
+    var verified: bool=isolated and rounded and lod==13 and crown_vertices==2112 and optics
+    return {"role":_role,"revision":"V97-review" if verified else "unverified","review_only":isolated,
+        "lod":lod,"crown_vertices":crown_vertices,"optics":optics,"visible_meshes":visible,
+        "transparent_meshes":transparent,"native_viewport":model_root.get_parent()==preview,
+        "holder_normalized":holder}
+
 func _medic_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
@@ -1005,6 +1046,7 @@ func _medic_web_entry_report()->void:
     # A stale medical receipt must never survive selecting a different model,
     # a building, the historical V1, or the tactical LOD8.
     JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
+    JavaScriptBridge.eval("window.__tarvokaSniperEntry="+JSON.stringify(_sniper_preview_report()),true)
 
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
