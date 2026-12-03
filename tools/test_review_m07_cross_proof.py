@@ -31,7 +31,7 @@ class CrossProofTests(unittest.TestCase):
                      for f, l, d in itertools.product(range(-1, 8), (6, 8, 13), range(5))]
         self.workload = dict(schema=1, revision='1.4', states=self.rows)
         self.native.update({f'fixture-{i}.png': f'not-render-{i}'.encode() for i in range(16)})
-        self.proof = dict(candidate_head=HEAD, revision='1.4', art_sha256=sha(self.native[ART]),
+        self.proof = dict(schema=1, states=135, candidate_head=HEAD, revision='1.4', art_sha256=sha(self.native[ART]),
                           controls_sha256=sha(self.native[CONTROLS]),
                           png_sha256={n: sha(v) for n, v in self.native.items() if n.endswith('.png')})
         self.manifest = dict(source_commit=HEAD, m07='V1.4', m07_entry='?unidad=m07',
@@ -128,6 +128,28 @@ class CrossProofTests(unittest.TestCase):
     def test_duplicate_browser_case(self):
         self.report[-1] = dict(self.report[0])
         self.rejects('unexpected browser case')
+
+    def test_missing_browser_error_report(self):
+        self.report[0].pop('errors')
+        self.rejects('not the exact shared model')
+
+    def test_missing_bundle_hash(self):
+        self.manifest.pop('bundle_sha256')
+        for row in self.report:
+            row.pop('bundle_sha256')
+        self.rejects('invalid WebGL bundle hash')
+
+    def test_boolean_native_damage_state(self):
+        self.rows[0]['damage'] = False
+        self.rejects('invalid native state inventory')
+
+    def test_boolean_browser_damage_state(self):
+        self.report[0]['stage'] = False
+        self.rejects('unexpected browser case')
+
+    def test_inconsistent_native_proof_state_count(self):
+        self.proof['states'] = 134
+        self.rejects('invalid native proof schema or state count')
 
     def test_workload_hash(self):
         self.proof['workload_sha256'] = '0'*64
