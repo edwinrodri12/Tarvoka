@@ -12,6 +12,7 @@ const Visibility=preload("res://scripts/core/Visibility.gd")
 const Opening=preload("res://scripts/core/OpeningBalance.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
 const Rules=preload("res://scripts/core/Rules.gd")
+const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 
 # Internal read-only context: validation and unit lookup occur once per
 # query, regardless of how many camps are being evaluated. No shared
@@ -19,16 +20,21 @@ const Rules=preload("res://scripts/core/Rules.gd")
 static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary:
     if not state.has("camps") or not Camps.valid(state) or not state.get("units") is Array or not Opening.can_order(state):
         return {}
-    var side:int=int(state.get("faction",-1))
-    if side not in [0,1] or int(state.get("winner",-1))!=-1:
+    if not state.get("faction") is int or state["faction"] not in [0,1] or not state.get("winner",-1) is int or state.get("winner",-1)!=-1:
         return {}
+    # Legacy battles omit economy; a present economy must be authoritative.
+    if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
+        return {}
+    var side:int=state["faction"]
     var attacker:Dictionary={}
     var matching:int=0
     for unit in state["units"]:
-        if unit is Dictionary and unit.get("id","")==attacker_id:
+        if not unit is Dictionary:
+            return {}
+        if unit.get("id","")==attacker_id:
             attacker=unit
             matching+=1
-    if matching!=1 or attacker_id.is_empty() or not Turns.can_act(attacker,side) or not Logistics.can_fire(attacker) or int(attacker.get("attack",0))<=0:
+    if matching!=1 or attacker_id.is_empty() or not Turns.can_act(attacker,side) or not Logistics.valid_unit(attacker) or not Logistics.can_fire(attacker) or int(attacker.get("attack",0))<=0:
         return {}
     if not attacker.get("pos") is Vector2i or not Rules.inside(attacker["pos"],state["terrain"]):
         return {}
