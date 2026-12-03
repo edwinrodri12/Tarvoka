@@ -135,6 +135,7 @@ var _minimap_preference := false
 var end_button: Button
 var cancel_button: Button
 var confirm_button: Button
+var sidebar_camp_button: Button
 var new_game_dialog: ConfirmationDialog
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
@@ -624,9 +625,16 @@ func _ready() -> void:
     confirm_button.add_theme_font_size_override("font_size", 20)
     confirm_button.pressed.connect(_confirm_order)
     panel.add_child(confirm_button)
+    sidebar_camp_button=Button.new()
+    sidebar_camp_button.name="OrdenCampamentoClasico"
+    sidebar_camp_button.custom_minimum_size.y=48
+    sidebar_camp_button.pressed.connect(_prepare_contextual_camp)
+    panel.add_child(sidebar_camp_button)
+    sidebar_camp_button.hide()
     # Prevent accidental turn endings: confirm/cancel the pending order first.
     panel.move_child(confirm_button, end_button.get_index())
     panel.move_child(cancel_button, end_button.get_index())
+    panel.move_child(sidebar_camp_button,confirm_button.get_index())
     # Keep action buttons on-screen before the longer legend on small devices.
     panel.move_child(legend, end_button.get_index() + 1)
 
@@ -1064,7 +1072,7 @@ func _polish_battle_sidebar(panel: VBoxContainer, heading: Label, camera_row: HB
     orders_title.text = "ACCIONES DISPONIBLES"
     GameUiTheme.section(orders_title)
     orders.add_child(orders_title)
-    for widget in [confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
+    for widget in [sidebar_camp_button,confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
         widget.reparent(orders,false)
     GameUiTheme.emphasize(confirm_button,"success")
     GameUiTheme.emphasize(end_button,"danger")
@@ -1479,6 +1487,8 @@ func _build_battle_hud() -> void:
     immersive_battle_hud.expand_requested.connect(_toggle_battle_hud)
     immersive_battle_hud.objectives_requested.connect(_open_objectives_radar)
     immersive_battle_hud.cancel_order_requested.connect(_cancel_prepared_order)
+    immersive_battle_hud.camp_action_requested.connect(_prepare_contextual_camp)
+    immersive_battle_hud.camp_confirm_requested.connect(_confirm_order)
     immersive_battle_hud.end_turn_requested.connect(_end_turn)
     immersive_battle_hud.zoom_requested.connect(
         func(step: int): board.change_view_zoom(step))
@@ -1671,6 +1681,7 @@ func _process(_delta: float) -> void:
         unit_summary_refresh_count += 1
         if immersive_battle_hud != null:
             immersive_battle_hud.refresh_from_board()
+        _refresh_camp_controls()
         var readout: Dictionary = TurnReadout.snapshot(
             board.state,board.selected_id,board.pending_order,board.ai_enabled)
         var climate: String = Weather.from_state(board.state)
@@ -1874,16 +1885,17 @@ func _process(_delta: float) -> void:
     produce_button.visible = board.state.has("economy")
     if board.state.has("economy"):
         var economy: Dictionary = board.state["economy"]
-        var blue_city_count := 0
-        var blue_factory_count := 0
+        var economy_viewer: int = _radar_viewer()
+        var own_city_count := 0
+        var own_factory_count := 0
         for site in economy["sites"]:
-            if int(site["owner"]) == 0:
+            if int(site["owner"]) == economy_viewer:
                 if site["kind"] == "city":
-                    blue_city_count += 1
+                    own_city_count += 1
                 else:
-                    blue_factory_count += 1
+                    own_factory_count += 1
         _update_text(economy_status, "RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
-            int(economy["credits"][0]), blue_city_count, Economy.income_for(economy,0), blue_factory_count
+            int(economy["credits"][economy_viewer]), own_city_count, Economy.income_for(economy,economy_viewer), own_factory_count
         ])
         _refresh_production_catalog()
         var site: Dictionary = Economy.site_at(economy,board.selected_factory_pos)
@@ -2239,6 +2251,28 @@ func _reroll_map_seed() -> void:
         next = (next % Scenarios.MAX_SEED) + 1
     map_seed_picker.value = next
     scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+
+func _refresh_camp_controls() -> void:
+    var intent:Dictionary=board.contextual_camp_intent()
+    var buttons:Array=[sidebar_camp_button]
+    if immersive_battle_hud!=null:
+        buttons.append(immersive_battle_hud.camp_action_button)
+    for button in buttons:
+        if button==null:
+            continue
+        button.visible=not intent.is_empty()
+        if intent.is_empty():
+            continue
+        var construction:bool=intent["kind"]=="deploy_camp"
+        button.text="Construir camp." if construction else "Atacar camp."
+        var detail:Dictionary=intent["details"]
+        button.tooltip_text=("%s · %d créditos" % [intent["target_id"],int(detail["cost"])]) if construction else ("%s · -%d PV" % [intent["target_id"],int(detail["damage"])])
+
+func _prepare_contextual_camp() -> void:
+    if board==null or not board.prepare_contextual_camp():
+        return
+    _unit_summary_cache_key=-1
+    _process(0.0)
 
 func _cancel_selection() -> void:
     board.cancel_selection()

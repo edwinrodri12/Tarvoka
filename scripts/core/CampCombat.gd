@@ -1,0 +1,111 @@
+extends RefCounted
+class_name TarvokaCampCombat
+
+# Experimental explicit structural target. Reuses legal range, target domain,
+# ammunition, existing terrain modifiers and combat damage; no new unit stats.
+const Camps=preload("res://scripts/core/CampTactics.gd")
+const Combat=preload("res://scripts/core/Combat.gd")
+const Terrain=preload("res://scripts/core/TerrainTactics.gd")
+const Actions=preload("res://scripts/core/BattleActions.gd")
+const Turns=preload("res://scripts/core/Turns.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
+const Opening=preload("res://scripts/core/OpeningBalance.gd")
+const Logistics=preload("res://scripts/core/Logistics.gd")
+const Rules=preload("res://scripts/core/Rules.gd")
+
+# Internal read-only context: validation and unit lookup occur once per
+# query, regardless of how many camps are being evaluated. No shared
+# reference escapes through the public scalar quote dictionaries.
+static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary:
+    if not state.has("camps") or not Camps.valid(state) or not state.get("units") is Array or not Opening.can_order(state):
+        return {}
+    var side:int=int(state.get("faction",-1))
+    if side not in [0,1] or int(state.get("winner",-1))!=-1:
+        return {}
+    var attacker:Dictionary={}
+    var matching:int=0
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id","")==attacker_id:
+            attacker=unit
+            matching+=1
+    if matching!=1 or attacker_id.is_empty() or not Turns.can_act(attacker,side) or not Logistics.can_fire(attacker) or int(attacker.get("attack",0))<=0:
+        return {}
+    if not attacker.get("pos") is Vector2i or not Rules.inside(attacker["pos"],state["terrain"]):
+        return {}
+    var fog:bool=Visibility.enabled(state)
+    return {"attacker":attacker,"side":side,"fog":fog,
+        "visible":Visibility.visible_cells(state,side) if fog else {}}
+
+static func _quote_target(state:Dictionary,context:Dictionary,camp:Dictionary) -> Dictionary:
+    var denied:Dictionary={"valid":false}
+    var cell:Vector2i=camp["pos"]
+    if int(camp["owner"])==int(context["side"]) or (context["fog"] and not context["visible"].has(cell)):
+        return denied
+    var attacker:Dictionary=context["attacker"]
+    # Camp is a structure, not a combat unit. No retaliation or flank.
+    var target:Dictionary={"pos":cell,"domain":"ground","faction":camp["owner"],"hp":camp["hp"]}
+    if not Turns.in_attack_range(attacker,target):
+        return denied
+    var effects:Dictionary=Terrain.modifiers(attacker,target,state["terrain"],state.get("economy",{}))
+    var damage:int=mini(int(camp["hp"]),Combat.damage(
+        maxi(0,int(attacker["attack"])+int(effects["attack_bonus"])),0,int(effects["defense_cover"])))
+    if damage<=0:
+        return denied
+    return {"valid":true,"damage":damage,"camp_kind":camp["kind"],
+        "camp_pos":cell,"remaining_hp":int(camp["hp"])-damage,
+        "destroyed":damage==int(camp["hp"]),"counter_damage":0}
+
+static func quote(state:Dictionary,attacker_id:String,cell:Vector2i) -> Dictionary:
+    var context:Dictionary=_attacker_context(state,attacker_id)
+    if context.is_empty():
+        return {"valid":false}
+    for camp in state["camps"]:
+        if camp["pos"]==cell:
+            return _quote_target(state,context,camp)
+    return {"valid":false}
+
+# Batch public legal targets, preserving authoritative camp order and
+# applying exactly the same visibility and damage rules as single quote.
+static func quotes(state:Dictionary,attacker_id:String) -> Dictionary:
+    var targets:Dictionary={}
+    if not state.get("camps",[]) is Array or state.get("camps",[]).is_empty():
+        return targets
+    var context:Dictionary=_attacker_context(state,attacker_id)
+    if context.is_empty():
+        return targets
+    for camp in state["camps"]:
+        var result:Dictionary=_quote_target(state,context,camp)
+        if result.get("valid",false):
+            targets[camp["pos"]]=result
+    return targets
+
+static func attack(state:Dictionary,attacker_id:String,cell:Vector2i) -> Dictionary:
+    var result: Dictionary=quote(state,attacker_id,cell)
+    if not result.get("valid",false):
+        return {"valid":false,"state":state.duplicate(true)}
+    var next: Dictionary=state.duplicate(true)
+    for index in range(next["camps"].size()):
+        var camp: Dictionary=next["camps"][index]
+        if camp["pos"]!=cell:
+            continue
+        if result["destroyed"]:
+            next["camps"].remove_at(index)
+        else:
+            camp["hp"]=result["remaining_hp"]
+        break
+    for unit in next["units"]:
+        if unit.get("id","")!=attacker_id:
+            continue
+        Logistics.consume_attack(unit)
+        unit["acted"]=true
+        if str(unit.get("role","")) in Actions.ONE_WAY_ROLES:
+            unit["hp"]=0
+            result["consumed_unit_id"]=attacker_id
+        break
+    next["winner"]=Turns.winner(next["units"])
+    Opening.record(next)
+    if Visibility.enabled(next):
+        next=Visibility.update_exploration(next)
+    result["attacker_id"]=attacker_id
+    result["state"]=next
+    return result

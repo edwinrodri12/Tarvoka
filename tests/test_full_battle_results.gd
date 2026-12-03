@@ -3,6 +3,7 @@ extends SceneTree
 const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
+const Iso = preload("res://scripts/ui/IsoRenderer.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -101,6 +102,75 @@ func _run() -> void:
     assert(Report.field_summary(changed_hidden,1) == Report.field_summary(red_snapshot,1))
     assert(Report.field_summary(red_snapshot,0).contains("AZUL: unidades 1"))
     assert(Report.field_summary(red_snapshot,-1).is_empty())
+    # Distinct army sizes make the renderer's perspective observable.
+    var renderer_units: Array = hidden_units.duplicate(true)
+    var second_red: Dictionary = renderer_units[1].duplicate(true)
+    second_red["id"] = "Y"
+    second_red["pos"] = Vector2i(8,6)
+    renderer_units.append(second_red)
+    board.state = Session.start(renderer_units,terrain,1,true,false,true)
+    board.state["economy"]["credits"] = [123,987]
+    board.set_isometric(false)
+    board.reset_view_camera()
+    var renderer_state: Dictionary = board.state.duplicate(true)
+    screen._process(0.0)
+    assert(board.presentation_viewer() == 1)
+    assert(screen.economy_status.text.contains("987 creditos"))
+    assert(not screen.economy_status.text.contains("123 creditos"))
+    assert(board.frame_player_force())
+    var red_pan: Vector2 = board.view_pan
+    board.state["units"][0]["pos"] = Vector2i(2,3)
+    assert(board.frame_player_force())
+    assert(board.view_pan.is_equal_approx(red_pan))
+    board.state = renderer_state.duplicate(true)
+    board.reset_view_camera()
+    var hidden_point: Vector2 = board._board_origin()+Vector2(1.5,2.5)*board._cell_size()
+    var own_point: Vector2 = board._board_origin()+Vector2(8.5,5.5)*board._cell_size()
+    board._tap(hidden_point)
+    assert(board.inspected_enemy_id.is_empty() and board.selected_id.is_empty())
+    board._tap(own_point)
+    assert(board.selected_id == "X")
+    assert(board.state == renderer_state)
+    board.set_isometric(true)
+    board.queue_redraw()
+    await process_frame
+    await process_frame
+    assert(int(Iso.last_frame_stats.get("units_drawn",-1)) == 2)
+    # Turn handoff discards the previous player's transient private effects.
+    board.motion_effects.append({"id":"X","from":Vector2i(8,4),"to":Vector2i(8,5),"elapsed":0.0})
+    board.combat_effects.append({"origin":Vector2i(8,5),"target":Vector2i(8,4),"elapsed":0.0})
+    board.unit_headings["X"] = Vector2i(0,1)
+    board.finish_turn()
+    assert(board.presentation_viewer() == 0)
+    assert(board.motion_effects.is_empty() and board.combat_effects.is_empty())
+    assert(board.unit_headings.is_empty() and board.inspected_cell == Vector2i(-1,-1))
+    assert(board.selected_id.is_empty() and board.inspected_enemy_id.is_empty())
+    await process_frame
+    await process_frame
+    assert(int(Iso.last_frame_stats.get("units_drawn",-1)) == 1)
+    screen._process(0.0)
+    assert(screen.economy_status.text.contains("creditos"))
+    # An observed blue unit is inspectable by red, unlike the hidden blue
+    # unit above. Red's own unit must never be treated as enemy intel.
+    var adjacent_units: Array = hidden_units.duplicate(true)
+    adjacent_units[0]["pos"] = Vector2i(7,5)
+    board.state = Session.start(adjacent_units,terrain,1,true)
+    board.set_isometric(false)
+    board.reset_view_camera()
+    board._tap(board._board_origin()+Vector2(7.5,5.5)*board._cell_size())
+    assert(board.inspected_enemy_id == "A")
+    assert(board.enemy_inspection_hints().get("valid",false))
+    assert(board.enemy_inspection_hints().get("id","") == "A")
+    board._inspect_enemy(adjacent_units[1])
+    assert(board.inspected_enemy_id == "A")
+    board.set_isometric(true)
+    board.queue_redraw()
+    await process_frame
+    await process_frame
+    assert(int(Iso.last_frame_stats.get("units_drawn",-1)) == 2)
+    assert(board.enemy_inspection_hints().get("valid",false))
+    print("PASS hotseat render privacy: red selection, own economy, rendered armies and clean handoff")
+
     # Red wins with a real confirmed attack while it is the active side.
     var hotseat_units: Array = defeat_units.duplicate(true)
     board.state = Session.start(hotseat_units,terrain,1,false)
