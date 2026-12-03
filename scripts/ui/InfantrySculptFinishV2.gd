@@ -1383,8 +1383,9 @@ static func _refine_head_and_armor(model: Node3D, hero: bool) -> bool:
             Vector3(0.267,0.505,0.265),Vector3(0.185,0.585,0.185),
             Vector3(0.073,0.635,0.075)]:
         profile.append(Vector3(ring.x*width,ring.y*height,ring.z*depth))
-    # V92: a smoother medical crown with the same longitudinal profile.
-    var helmet_sides: int=32 if hero and role=="infantry_medic" else sides
+    # V96: give the detailed sniper the same smooth crown density as the
+    # medical reference, keeping its distinct role proportions and LOD8.
+    var helmet_sides: int=32 if hero and role in ["infantry_medic","infantry_sniper"] else sides
     if not _resculpt(model,"V2_CascoEsferoideCerrado",profile,Vector3(0,0,0.016),helmet_sides):
         return false
     var helmet: MeshInstance3D=_find(model,"V2_CascoEsferoideCerrado") as MeshInstance3D
@@ -1421,6 +1422,7 @@ static func _refine_head_and_armor(model: Node3D, hero: bool) -> bool:
     return true
 
 const SCULPT_V8 := "tarvoka_infantry_integrated_face_v8"
+const SNIPER_FACE_V96 := "tarvoka_sniper_integrated_jaw_v96"
 
 # Native V7 renders exposed the two spherical cheeks and a rectangular
 # brow above the visor. Replace these with a continuous protective lower
@@ -1472,6 +1474,22 @@ static func _refine_face_and_profile(model: Node3D,hero: bool) -> bool:
             Vector3(0.196,0.118,0.106),Vector3(0.193,0.174,0.088),
             Vector3(0.175,0.222,0.066)],sides,PackedFloat32Array([0.038,0.012,0,0,0.009]),0.76)
         mask.set_meta("tarvoka_medic_jaw_v92",true)
+    elif hero and role=="infantry_sniper":
+        # Taper into the existing neck and embed the upper edge under the
+        # shell. No second floating mask, no medical light or face clone.
+        mask.mesh=_organic_mesh([
+            Vector3(0.083,0.036,0.045),Vector3(0.124,0.065,0.070),
+            Vector3(0.161,0.106,0.092),Vector3(0.177,0.151,0.095),
+            Vector3(0.165,0.198,0.084),Vector3(0.136,0.218,0.055)],
+            24,PackedFloat32Array([0.041,0.017,0.0,-0.005,0.006,0.017]),0.72)
+        mask_color=Color("#38463c")
+        var legacy_chin: MeshInstance3D=_find(model,"Barbiquejo") as MeshInstance3D
+        if legacy_chin==null or legacy_chin.get_parent()!=mask.get_parent():
+            return false
+        legacy_chin.hide()
+        legacy_chin.set_meta("tarvoka_sniper_legacy_chin_hidden_v96",true)
+        mask.set_meta(SNIPER_FACE_V96,true)
+        model.set_meta(SNIPER_FACE_V96,true)
     mask.material_override=_coat(mask_color,0.02,0.84)
     for side in [-1,1]:
         _hide(model,"V2_Mejilla_%d"%side)

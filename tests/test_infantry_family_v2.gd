@@ -1920,6 +1920,31 @@ func _run() -> void:
                                         check(Infantry.set_damage(model,3) and Models.pose_model(role,model,"idle",0.0) and v95_frame.material_override==v95_palette[3],"V95 frame damage uses real D3 material")
                                         Models.restore_model_pose(role,model)
                                         check(v95_frame.material_override==v95_palette[0],"V95 exact clean frame restored")
+                        var v96_expected: bool=premium and role=="infantry_sniper"
+                        var v96_jaw: MeshInstance3D=model.find_child("V2_ProteccionBarbilla",true,false) as MeshInstance3D
+                        var v96_crown: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                        var v96_legacy: MeshInstance3D=model.find_child("Barbiquejo",true,false) as MeshInstance3D
+                        check(bool(model.get_meta(Finish.SNIPER_FACE_V96,false))==v96_expected,"V96 detailed sniper only")
+                        check(v96_jaw!=null and bool(v96_jaw.get_meta(Finish.SNIPER_FACE_V96,false))==v96_expected,"V96 jaw identity isolation")
+                        if v96_expected:
+                            check(v96_crown!=null and v96_crown.mesh.get_faces().size()==1344 and closed_solid(v96_crown.mesh),"V96 32-sector closed sniper crown")
+                            check(v96_jaw!=null and v96_jaw.mesh.get_faces().size()==864 and closed_solid(v96_jaw.mesh),"V96 six-ring tapered closed jaw")
+                            check(v96_legacy!=null and not v96_legacy.visible and bool(v96_legacy.get_meta("tarvoka_sniper_legacy_chin_hidden_v96",false)),"V96 redundant legacy strap hidden, not deleted")
+                            if v96_crown!=null and v96_jaw!=null:
+                                check(v96_jaw.get_parent()==v96_crown.get_parent(),"V96 jaw follows same head rig")
+                                check(is_equal_approx(v96_jaw.mesh.get_aabb().end.y,0.218) and v96_jaw.mesh.get_aabb().size.x<0.36,"V96 narrow taper")
+                                for v96_y in [0.12,0.151,0.18]:
+                                    var jaw_z: float=Finish.boot_front_surface_v32(v96_jaw.mesh,0.0,v96_y)+v96_jaw.position.z
+                                    var shell_z: float=Finish.boot_front_surface_v32(v96_crown.mesh,0.0,v96_y)+v96_crown.position.z
+                                    check(is_finite(jaw_z) and is_finite(shell_z) and shell_z-jaw_z>0.005,"V96 jaw has a visible lower mask")
+                                var jaw_top: float=Finish.boot_front_surface_v32(v96_jaw.mesh,0.0,0.198)+v96_jaw.position.z
+                                var shell_top: float=Finish.boot_front_surface_v32(v96_crown.mesh,0.0,0.198)+v96_crown.position.z
+                                check(is_finite(jaw_top) and is_finite(shell_top) and jaw_top>shell_top,"V96 upper jaw edge embeds behind shell")
+                            for v96_stage in [3,4,0]:
+                                check(Infantry.set_damage(model,v96_stage) and Models.pose_model(role,model,"idle",0.0),"V96 damage pose")
+                                check(v96_legacy!=null and not v96_legacy.visible,"V96 redundant strap never returns during damage")
+                        elif v96_legacy!=null:
+                            check(not v96_legacy.has_meta("tarvoka_sniper_legacy_chin_hidden_v96"),"V96 preserves non-sniper and tactical historical strap")
                         var v91_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Finish.MEDIC_FACE_V91,0))==(8 if v91_expected else 0),"V91 face restricted to detailed medical model")
                         var v91_triangles: int=0
@@ -2848,6 +2873,18 @@ func _run() -> void:
                                 check(Infantry.set_damage(hero,3) and Models.pose_model(role,hero,"idle",0.0),"V95 worn face capture")
                                 await save_frame(view,"v95_sniper_optics_d3")
                                 Models.restore_model_pose(role,hero)
+                            if v95_head!=null:
+                                var v96_center: Vector3=v95_head.to_global(Vector3(0,0.24,0))
+                                camera.size=0.78
+                                for v96_view in ["front","left","right","rear"]:
+                                    var v96_offset: Vector3=Vector3(0,0.02,-2.4)
+                                    match v96_view:
+                                        "left": v96_offset=Vector3(-2.6,0.02,-0.2)
+                                        "right": v96_offset=Vector3(2.6,0.02,-0.2)
+                                        "rear": v96_offset=Vector3(0,0.02,2.4)
+                                    camera.position=v96_center+hero.global_transform.basis*v96_offset
+                                    camera.look_at(v96_center,Vector3.UP)
+                                    await save_frame(view,"v96_sniper_head_"+v96_view)
                             camera.transform=v95_saved_camera
                             camera.size=v95_saved_size
                         # Close views of actual extremities rather than
@@ -3147,7 +3184,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==325,"325 real 3D comparison / tactical frames (321 baseline + 4 V95 sniper macros)")
+    check(rendered==329,"329 real 3D comparison / tactical frames (325 baseline + 4 V96 head macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -3169,5 +3206,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 325 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 329 true PNG")
         quit(0)
