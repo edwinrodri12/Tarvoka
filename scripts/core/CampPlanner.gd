@@ -161,6 +161,32 @@ static func service_reservation(knowledge:Dictionary,side:int) -> Dictionary:
         return {"cost":0,"occupants":{},"quotes":{}}
     return Services.plan_services(knowledge,side,knowledge[Camps.RULES_FIELD]["medical"])
 
+# A newly occupied earlier camp may spend MORE than the unreserved
+# balance because the real service order follows the camp array. Check
+# the actual projected sequential bill, not just a quote capped by that
+# balance. Existing service commitments must survive this optional move.
+static func _preserves_service_reservation(knowledge:Dictionary,side:int,candidate:Dictionary,reservation:Dictionary) -> bool:
+    if reservation["quotes"].is_empty():
+        return true
+    var projected:Dictionary=knowledge.duplicate(false)
+    var units:Array=knowledge["units"].duplicate(false)
+    var found:bool=false
+    for index in range(units.size()):
+        if units[index].get("id")==candidate.get("id"):
+            units[index]=candidate
+            found=true
+            break
+    if not found:
+        return false
+    projected["units"]=units
+    var after:Dictionary=service_reservation(projected,side)
+    if not after["quotes"].has(str(candidate["id"])):
+        return false
+    for uid in reservation["quotes"]:
+        if after["quotes"].get(uid,{})!=reservation["quotes"][uid]:
+            return false
+    return true
+
 # Only one-turn, safe, visible service destinations. No speculative paths
 # to hidden cells, no teleportation or change to normal movement budgets.
 static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Array,side:int) -> Dictionary:
@@ -220,6 +246,8 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
                     threatened=true
                     break
             if threatened or cost>=best_cost:
+                continue
+            if not _preserves_service_reservation(knowledge,side,candidate,reservation):
                 continue
             best_cost=cost
             best={"unit_id":str(unit["id"]),"destination":cell}
