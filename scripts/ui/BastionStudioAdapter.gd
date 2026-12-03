@@ -2348,6 +2348,8 @@ func _infantry_review_edition() -> String:
         return "V1"
     if _role=="infantry_medic" and is_instance_valid(model_root):
         return str(_medic_preview_report().get("revision","unverified"))
+    if _role=="infantry_sniper" and is_instance_valid(model_root) and bool(model_root.get_meta("tarvoka_sniper_studio_preview_v97",false)) and bool(model_root.get_meta("tarvoka_sniper_rounded_crown_v97",false)):
+        return "V97 · revisión"
     if _role=="infantry_engineer" and model_root!=null:
         if EngineerDorsalV12.is_visible(model_root):
             if EngineerOuterV17.has_model(model_root) and bool(

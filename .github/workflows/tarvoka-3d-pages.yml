@@ -28,6 +28,7 @@ on:
       - "scripts/ui/G16*.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
       - "scripts/ui/MedicStudio*Review.gd"
+      - "scripts/ui/SniperStudio*Review.gd"
       - "scripts/ui/G13MobileAirDefenseV1.gd"
       - "scripts/ui/G13MaterialRealismV53.gd"
       - "scripts/ui/G13RubberSculptV54.gd"
@@ -269,6 +270,7 @@ on:
       # Independently validate the Engineer's original shared Godot Studio.
       - "scripts/ui/BastionStudioAdapter.gd"
       - "scripts/ui/MedicStudio*Review.gd"
+      - "scripts/ui/SniperStudio*Review.gd"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
       - "scripts/ui/InfantryEngineerPremiumV8.gd"
@@ -419,6 +421,11 @@ jobs:
             test -s "hq-android-v15/scripts/ui/$medic_part"
             cp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
             cmp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
+          done
+          for sniper_part in SniperStudioSculptReview.gd SniperStudioKitReview.gd; do
+            test -s "hq-android-v15/scripts/ui/$sniper_part"
+            cp "hq-android-v15/scripts/ui/$sniper_part" "scripts/ui/$sniper_part"
+            cmp "hq-android-v15/scripts/ui/$sniper_part" "scripts/ui/$sniper_part"
           done
           test -s scripts/ui/InfantryFamilyV1.gd
           test -s scripts/ui/InfantrySculptFinishV2.gd
@@ -2981,6 +2988,10 @@ jobs:
               'medic_preview_revision': 'V93',
               'medic_head_link': 1,
               'medic_art_source_commit': '310bed947d0b20b91951818fde4dd42991e74c9d',
+              'sniper_art_source_commit': '0102a47546dab72246665d44c3a7bc64655f648b',
+              'sniper_preview_revision': 'V97-review',
+              'sniper_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/SniperStudioSculptReview.gd').read_bytes()).hexdigest(),
+              'sniper_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/SniperStudioKitReview.gd').read_bytes()).hexdigest(),
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,

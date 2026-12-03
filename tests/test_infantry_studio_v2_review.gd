@@ -4,6 +4,7 @@ extends SceneTree
 # buttons must swap real Godot meshes inside the existing SubViewport.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const MedicalArt=preload("res://scripts/ui/MedicStudioSculptReview.gd")
+const NativeInfantry=preload("res://scripts/ui/InfantryFamilyV1.gd")
 const Roster=preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Specialist=preload("res://scripts/ui/InfantryVariantsV4.gd")
 const EngineerV6=preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
@@ -176,6 +177,25 @@ func _run() -> void:
             role+" restores real improved V2 sculpt")
         must(v2!=null and v2.get_parent()==original_preview,
             role+" V2 comparison remains in same 3D viewport")
+        if role=="infantry_sniper":
+            must(bool(v2.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)) and bool(v2.get_meta("tarvoka_sniper_rounded_crown_v97",false)) and str(studio.call("_infantry_review_edition"))=="V97 · revisión","V97 real isolated sniper edition")
+            var sniper_crown: MeshInstance3D=v2.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+            var sniper_lens: MeshInstance3D=v2.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+            var sniper_frame: MeshInstance3D=v2.find_child("V95_SniperOpticsFrame",true,false) as MeshInstance3D
+            must(sniper_crown!=null and sniper_crown.mesh.get_faces().size()==2112 and sniper_frame!=null and sniper_lens!=null,"V97 native crown and optical hardware")
+            if sniper_lens!=null:
+                var stages: Array=sniper_lens.get_meta("tarvoka_infantry_v7_stage_materials",[])
+                must(stages.size()==5,"V97 reversible optical material palette")
+                if stages.size()==5:
+                    must(NativeInfantry.set_damage(v2,3) and Models.pose_model(role,v2,"idle",0.0) and sniper_lens.material_override==stages[3],"V97 damage routes to actual isolated sculpt")
+                    Models.restore_model_pose(role,v2)
+                    must(sniper_lens.material_override==stages[0],"V97 restore routes to isolated sculpt")
+            must(Models.pose_model(role,v2,"run",0.5),"V97 native run uses isolated sculpt")
+            Models.restore_model_pose(role,v2)
+            var battle_sniper: Node3D=Models.build(role,0,true,13)
+            must(battle_sniper!=null and not battle_sniper.has_meta(Models.SNIPER_STUDIO_PREVIEW) and battle_sniper.find_child("V95_SniperOpticsFrame",true,false)==null,"V97 never selected by gameplay constructor")
+            if battle_sniper!=null:
+                battle_sniper.free()
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
             must(str(medical.get("revision",""))=="V93" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
@@ -547,6 +567,8 @@ func _run() -> void:
             role+" LOD8 shares SAME live unit/building 3D viewport")
         must(view_camera!=null and view_camera.size>7.0,
             role+" tactical distance preview actually moves camera out")
+        if role=="infantry_sniper":
+            must(not low.has_meta(Models.SNIPER_STUDIO_PREVIEW) and low.find_child("V95_SniperOpticsFrame",true,false)==null,"V97 LOD8 does not inherit premium geometry")
         if role=="infantry_medic":
             var low_receipt: Dictionary=studio.call("_medic_preview_report")
             must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0 and int(low_receipt.get("load_harness",-1))==0 and int(low_receipt.get("case_protection",-1))==0 and int(low_receipt.get("shoulder_plates",-1))==0 and int(low_receipt.get("shoulder_rims",-1))==0 and int(low_receipt.get("sleeve_clearance",-1))==0 and int(low_receipt.get("tucked_sleeves",-1))==0 and int(low_receipt.get("continuous_seams",-1))==0 and int(low_receipt.get("dorsal_badge",-1))==0 and int(low_receipt.get("pack_closure",-1))==0 and int(low_receipt.get("waist_bevel",-1))==0 and int(low_receipt.get("strap_identifiers",-1))==0 and int(low_receipt.get("front_plates",-1))==0 and not bool(low_receipt.get("service_stance",true)) and not bool(low_receipt.get("service_lowered",true)) and not bool(low_receipt.get("service_attention",true)) and not bool(low_receipt.get("service_focused",true)) and int(low_receipt.get("face_parts",-1))==0 and int(low_receipt.get("ear_rings",-1))==0 and int(low_receipt.get("legacy_clearance",-1))==0 and not bool(low_receipt.get("jaw_integrated",true)) and not bool(low_receipt.get("smooth_helmet",true)),"medical tactical comparison does not falsely claim V86 detail")
@@ -588,6 +610,8 @@ func _run() -> void:
         must(original_mat!=null and original_mat.albedo_color.is_equal_approx(
             Models.faction_paint_color(0)),
             role+" hero colors restore exactly after switching factions")
+        if role=="infantry_sniper":
+            must(bool(final_soldier.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)) and final_soldier.find_child("V95_SniperOpticsFrame",true,false)!=null,"V97 restoration after LOD/faction switching")
         if role=="infantry_medic":
             var active: Dictionary=studio.call("_medic_preview_report")
             must(active.get("revision","")=="V93" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
