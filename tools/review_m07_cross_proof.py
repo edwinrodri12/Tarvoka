@@ -34,6 +34,8 @@ def audit(native_path, web_path, candidate, diagnostic=False):
         manifest = read_json(web, 'studio-version.json')
         need(manifest.get('source_commit') == candidate, 'WebGL candidate mismatch')
         need(manifest.get('m07_entry') == '?unidad=m07', 'not the shared M07 entry')
+        bundle = manifest.get('bundle_sha256')
+        need(isinstance(bundle, str) and bool(re.fullmatch('[a-f0-9]{64}', bundle)), 'invalid WebGL bundle hash')
         revision = manifest.get('m07', '')
         need(bool(re.fullmatch(r'V\d+\.\d+', revision)), 'invalid M07 revision')
         art = sha(web.read('M07LandingShipV1.gd'))
@@ -46,7 +48,7 @@ def audit(native_path, web_path, candidate, diagnostic=False):
         index = {}
         for row in rows:
             key = (row['faction'], row['lod'], row['damage'])
-            need(key in keys and key not in index, 'invalid native state inventory')
+            need(all(type(v) is int for v in key) and key in keys and key not in index, 'invalid native state inventory')
             need(all(type(row.get(k)) is int and row[k]>0 for k in ('allocated_meshes','allocated_triangles','visible_meshes','visible_triangles')), 'invalid native counts')
             need(row['visible_meshes'] <= row['allocated_meshes'] and row['visible_triangles'] <= row['allocated_triangles'], 'native visibility exceeds allocation')
             index[key] = row
@@ -59,6 +61,7 @@ def audit(native_path, web_path, candidate, diagnostic=False):
         need(proof_present or diagnostic, 'native approval proof absent; use diagnostic only for historical incomplete run')
         if proof_present:
             proof = read_json(native, 'native-proof.json')
+            need(proof.get('schema') == 1 and proof.get('states') == len(index), 'invalid native proof schema or state count')
             need(proof.get('candidate_head') == candidate and proof.get('revision') == revision[1:], 'native proof candidate mismatch')
             need(proof.get('art_sha256') == art and proof.get('controls_sha256') == controls, 'native and WebGL sources differ')
             need(sha(native.read('M07LandingShipV1.gd')) == art and sha(native.read('M07StudioControlsV1.gd')) == controls, 'native archived source mismatch')
@@ -73,11 +76,11 @@ def audit(native_path, web_path, candidate, diagnostic=False):
         seen = set()
         for row in report:
             case = (row['width'], row['height'], row['stage'])
-            need(case in expected and case not in seen, 'unexpected browser case')
+            need(all(type(v) is int for v in case) and case in expected and case not in seen, 'unexpected browser case')
             seen.add(case)
             need(row.get('source_commit') == candidate and row.get('art_sha256') == art and row.get('controls_sha256') == controls and row.get('bundle_sha256') == manifest.get('bundle_sha256'), 'browser case source mismatch')
             info = row['info']
-            need(not row.get('errors') and info.get('role') == 'm07_landing' and info.get('revision') == revision[1:] and info.get('stage') == case[2] and info.get('lod') == 13 and info.get('same_selector') is True and info.get('same_viewport') is True, 'browser case is not the exact shared model')
+            need(row.get('errors') == [] and info.get('role') == 'm07_landing' and info.get('revision') == revision[1:] and info.get('stage') == case[2] and info.get('lod') == 13 and info.get('same_selector') is True and info.get('same_viewport') is True, 'browser case is not the exact shared model')
             ref = index[0,13,case[2]]
             need(info.get('triangles') == ref['visible_triangles'] and info.get('visible_meshes') == ref['visible_meshes'], 'native/WebGL geometry parity mismatch')
             name = f'm07-{case[0]}-D{case[2]}.png'

@@ -1802,7 +1802,7 @@ func _process(_delta: float) -> void:
         compact_info_body.visible = not compact_dossier.visible and not context_visible
         if objectives_panel != null and objectives_panel.visible:
             objectives_panel.refresh_from_state(board.state,_radar_viewer(),board.ai_enabled)
-        var field_text: String = BattleReport.field_summary(board.state)
+        var field_text: String = BattleReport.field_summary(board.state,_radar_viewer())
         if board.state.has("opening"):
             var remaining_orders: int = int(board.state["opening"]["limit"]) - int(board.state["opening"]["used"])
             field_text += "\nAPERTURA EQUILIBRADA: %d/%d ordenes restantes. Despues, turnos normales." % [remaining_orders,int(board.state["opening"]["limit"])]
@@ -1907,15 +1907,16 @@ func _process(_delta: float) -> void:
     confirm_button.text = "Ver resultados" if winner != -1 else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden"))
     result_banner.visible = winner != -1
     # A defeat must not appear inside the same green victory panel.
-    var result_tint := Color(0.44, 0.14, 0.16) if winner == 1 else Color(0.10, 0.32, 0.20)
+    var victory: bool = winner == _radar_viewer()
+    var result_tint := Color(0.44, 0.14, 0.16) if not victory else Color(0.10, 0.32, 0.20)
     if _result_style.bg_color != result_tint:
         _result_style.bg_color = result_tint
-    if winner == 0:
+    if winner in [0,1] and victory:
         _update_text(result_title, "VICTORIA")
         var victory_mode := "Control territorial asegurado." if _is_relay_win(winner) else "Objetivo cumplido."
         _update_text(result_detail, victory_mode + "\n" + _battle_summary() + "\nPuedes comenzar otra partida.")
         _update_text(status_label, "Batalla terminada")
-    elif winner == 1:
+    elif winner in [0,1]:
         _update_text(result_title, "DERROTA")
         var defeat_mode := "El enemigo alcanzo la senal territorial." if _is_relay_win(winner) else "Tu ejercito fue derrotado."
         _update_text(result_detail, defeat_mode + "\n" + _battle_summary() + "\nIntenta una estrategia diferente.")
@@ -1986,7 +1987,7 @@ func _is_relay_win(winner: int) -> bool:
     return int(objective["scores"][winner]) >= int(objective["target"])
 
 func _battle_summary() -> String:
-    return BattleReport.terminal_summary(board.state)
+    return BattleReport.terminal_summary(board.state,_radar_viewer())
 
 func _update_text(label: Label, content: String) -> void:
     if label.text != content:
