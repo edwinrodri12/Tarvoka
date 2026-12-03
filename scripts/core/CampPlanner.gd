@@ -29,12 +29,17 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
     # Existing unit combat and survival actions ran before this planner.
     # Prefer removing a visible hostile structure, otherwise useful damage.
     for unit in friends:
-        if not Turns.can_act(unit,side) or not Logistics.can_fire(unit):
+        if not Turns.can_act(unit,side) or not Logistics.can_fire(unit) or int(unit.get("attack",0))<=0:
             continue
         for camp in knowledge.get("camps",[]):
             if not camp is Dictionary or int(camp.get("owner",-1))!=1-side:
                 continue
             var cell:Vector2i=camp["pos"]
+            # Reject impossible public targets before the authoritative quote
+            # (which validates the map and current visibility).
+            var target:Dictionary={"pos":cell,"domain":"ground","faction":camp["owner"],"hp":camp["hp"]}
+            if not Turns.in_attack_range(unit,target):
+                continue
             var quote:Dictionary=Combat.quote(state,str(unit["id"]),cell)
             if not quote.get("valid",false):
                 continue
@@ -63,13 +68,18 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
     if credits.size()!=2:
         return idle
     var available:int=int(credits[side])-int(service_reservation(knowledge,side)["cost"])
+    if available<=0:
+        return idle
     for unit in friends:
         if not Turns.can_act(unit,side) or Domains.domain(unit)!=Domains.GROUND:
             continue
         var kind:String=Camps.kind_for(str(unit.get("role","")))
         if kind.is_empty() or int(knowledge[Camps.RULES_FIELD]["construction"][kind]["cost"])>available:
             continue
-        if not _useful(kind,unit,knowledge,enemies,side):
+        if not _useful(kind,unit,knowledge,enemies,side,available):
+            continue
+        # Rejected candidate builders must not allocate a detached battle.
+        if not Camps.deployment_quote(state,str(unit["id"]),kind).get("valid",false):
             continue
         var built:Dictionary=Session.deploy_camp(state,str(unit["id"]),kind)
         if built.get("valid",false):
@@ -78,7 +88,7 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
             return built
     return idle
 
-static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:Array,side:int) -> bool:
+static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:Array,side:int,available:int=-1) -> bool:
     var pos:Vector2i=builder["pos"]
     match kind:
         "defensivo":
@@ -110,7 +120,8 @@ static func _useful(kind:String,builder:Dictionary,knowledge:Dictionary,enemies:
             if credits.size()!=2:
                 return false
             var profile:Dictionary=knowledge[Camps.RULES_FIELD]["construction"][kind]
-            var remaining:int=int(credits[side])-int(service_reservation(knowledge,side)["cost"])-int(profile["cost"])
+            var budget:int=available if available>=0 else int(credits[side])-int(service_reservation(knowledge,side)["cost"])
+            var remaining:int=budget-int(profile["cost"])
             if remaining<0 or (kind=="suministros" and not bool(economy.get("modern",false))):
                 return false
             var policy:Dictionary=knowledge[Camps.RULES_FIELD]["medical"]
@@ -195,8 +206,7 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
             var candidate:Dictionary=unit.duplicate()
             candidate["pos"]=cell
             var cost:int=int(reachable[cell])
-            if candidate.has("fuel"):
-                candidate["fuel"]=maxi(0,int(candidate["fuel"])-cost)
+            Logistics.consume_move(candidate,cost)
             if not _service_available(str(camp["kind"]),candidate,knowledge,available):
                 continue
             var threatened:bool=false
