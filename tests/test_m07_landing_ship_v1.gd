@@ -92,11 +92,11 @@ func check_hull(model: Node3D) -> void:
             var hatch:=model.get_node("Buque/Registro_%d_%d"%[side,n]) as MeshInstance3D
             var z_min: float=hatch.get_aabb().position.z
             var z_max: float=hatch.get_aabb().end.z
-            var sections: int=1
+            var expected_center: float=Art.HATCH_CENTERS[n*2 if not model.has_node("Buque/RemateBorda_%d"%side) else n]
+            check(is_equal_approx(z_min,expected_center-Art.HATCH_HALF_WIDTH) and is_equal_approx(z_max,expected_center+Art.HATCH_HALF_WIDTH),"Hatch occupies its assigned planar section")
             for station in Art.SIDE_Z:
-                if float(station)>z_min+0.00001 and float(station)<z_max-0.00001:
-                    sections+=1
-            check_closed(hatch,sections*8+4,0.0002)
+                check(float(station)<z_min-0.001 or float(station)>z_max+0.001,"Hatch stays away from hull chine")
+            check_closed(hatch,12,0.0002)
             _check_side_contact(hatch,side,0.004,0.018)
 
 func _check_side_contact(part: MeshInstance3D, side: int, offset: float, thickness: float) -> void:
@@ -104,7 +104,8 @@ func _check_side_contact(part: MeshInstance3D, side: int, offset: float, thickne
         var vertex: Vector3=part.transform*local
         var outer: float=Art.side_outer(vertex.z)+offset
         var signed_x: float=vertex.x*float(side)
-        check(is_equal_approx(signed_x,outer) or is_equal_approx(signed_x,outer-thickness),"Profile follows exact outer/inner surface: "+str(part.name))
+        var error: float=minf(absf(signed_x-outer),absf(signed_x-(outer-thickness)))
+        check(error<=0.00001,"Profile follows exact outer/inner surface: %s z=%.9f x=%.9f outer=%.9f error=%.9f"%[part.name,vertex.z,signed_x,outer,error])
 
 func check_variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
