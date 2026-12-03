@@ -11,6 +11,10 @@ on:
       - 'tests/test_camp_ai.gd'
       - 'tests/test_save_codec.gd'
       - 'tests/test_camp_order_hud.gd'
+      - 'tests/test_camp_map_overlays.gd'
+      - 'scripts/ui/CampMapOverlay.gd'
+      - 'scripts/ui/IsoRenderer.gd'
+      - 'scripts/ui/BattleMinimap.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Battle3DOrders.gd'
       - 'scripts/ui/Battle3DMapView.gd'
@@ -28,6 +32,10 @@ on:
       - 'tests/test_camp_ai.gd'
       - 'tests/test_save_codec.gd'
       - 'tests/test_camp_order_hud.gd'
+      - 'tests/test_camp_map_overlays.gd'
+      - 'scripts/ui/CampMapOverlay.gd'
+      - 'scripts/ui/IsoRenderer.gd'
+      - 'scripts/ui/BattleMinimap.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Battle3DOrders.gd'
       - 'scripts/ui/Battle3DMapView.gd'
@@ -79,7 +87,7 @@ jobs:
       - name: Real 3D HUD opt-in camp commands and standard HUD regression
         run: |
           set -euo pipefail
-          for test in camp_order_hud immersive_battle_3d_hud; do
+          for test in camp_order_hud immersive_battle_3d_hud camp_map_overlays; do
             timeout 150s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 \
               /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
               --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
@@ -94,6 +102,8 @@ jobs:
             test -s "/tmp/tarvoka-${test}.log"
           done
           test -s artifacts/tarvoka_native_camps_v1.png
+          test -s artifacts/tarvoka_camps_classic_radar.png
+          test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
         if: always()
         uses: actions/upload-artifact@v4
@@ -102,4 +112,6 @@ jobs:
           path: |
             /tmp/tarvoka-*.log
             artifacts/tarvoka_native_camps_v1.png
+            artifacts/tarvoka_camps_classic_radar.png
+            artifacts/tarvoka_camps_iso_radar.png
           if-no-files-found: warn
