@@ -87,12 +87,12 @@ jobs:
           set -euo pipefail
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m07_landing_ship_v1.gd 2>&1 | tee /tmp/m07.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/m07.log; then exit 1; fi
-          grep -F 'PASS M07 V1.4: 27 variants, 135 budget states and sixteen rendered views' /tmp/m07.log
+          grep -F 'PASS M07 V1.5: 27 variants, 135 budget states and sixteen rendered views' /tmp/m07.log
           proof=build/qa/m07-v1
           cp scripts/ui/M07LandingShipV1.gd "$proof/M07LandingShipV1.gd"
           cp scripts/ui/M07StudioControlsV1.gd "$proof/M07StudioControlsV1.gd"
           cp tools/review_m07_evidence.py tools/review_m01_evidence.py "$proof/"
-          python3 -B "$proof/review_m07_evidence.py" "$proof" --revision 1.4 \
+          python3 -B "$proof/review_m07_evidence.py" "$proof" --revision 1.5 \
             --checkout "$(git rev-parse HEAD)" --head "$CANDIDATE_HEAD" \
             --art "$proof/M07LandingShipV1.gd" --controls "$proof/M07StudioControlsV1.gd"
 
@@ -115,6 +115,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m07-v14-native
+          name: tarvoka-m07-v15-native
           path: build/qa/m07-v1/
           if-no-files-found: warn

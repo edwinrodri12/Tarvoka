@@ -194,6 +194,20 @@ func check_variant(faction: int, lod: int) -> int:
     var plume := smoke.get_node("NubeContinua") as MeshInstance3D
     check_closed(plume,192 if lod>=13 else 128,0.01)
     check(smoke.get_child_count()==1,"One continuous smoke volume")
+    var plume_arrays: Array=plume.mesh.surface_get_arrays(0)
+    var plume_colors: PackedColorArray=plume_arrays[Mesh.ARRAY_COLOR]
+    var plume_vertices: PackedVector3Array=plume_arrays[Mesh.ARRAY_VERTEX]
+    check(plume_colors.size()==plume_vertices.size(),"Smoke gradient per vertex")
+    var smoke_material:=plume.material_override as StandardMaterial3D
+    check(smoke_material!=null and smoke_material.vertex_color_use_as_albedo,"Smoke gradient enabled")
+    var low: float=1.0
+    var high: float=0.0
+    for color in plume_colors:
+        check(is_equal_approx(color.a,1.0),"Smoke remains opaque")
+        low=minf(low,color.get_luminance())
+        high=maxf(high,color.get_luminance())
+    check(high-low>0.15,"Visible charcoal to ash variation")
+    check(plume.get_aabb().size.y<=1.051 and plume.get_aabb().size.z<0.60,"Smoke height and drift envelope")
     var flame := fire.get_node("Llama_0") as MeshInstance3D
     var plume_origin: Vector3=smoke.position
     var flame_origin: Vector3=fire.position+flame.position
@@ -214,11 +228,19 @@ func check_variant(faction: int, lod: int) -> int:
     check(Art.set_damage(model,0) and not fire.visible and not smoke.visible and not debris.visible and not impacts.visible,"Healthy visual reset")
     check(Art.set_damage(model,1) and not fire.visible and (fx.get_node("Marca_1") as Node3D).visible,"Light damage")
     check(Art.set_damage(model,2) and fire.visible and smoke.visible and not debris.visible,"Medium damage")
+    var flame_foot: Vector3=flame.transform*Vector3(0,-0.125,0)
     check(Art.animate_damage(model,0.25),"Ambient damage")
     var animated: Vector3=fire.scale
-    check(Art.animate_damage(model,1.25) and animated.is_equal_approx(fire.scale),"Periodic damage loop")
-    check(not Art.animate_damage(model,NAN) and animated.is_equal_approx(fire.scale),"Reject invalid FX phase")
+    var flame_scale: Vector3=flame.scale
+    var plume_scale: Vector3=smoke.scale
+    var plume_rotation: Vector3=smoke.rotation
+    var other_flame:=fire.get_node("Llama_1") as MeshInstance3D
+    check(not flame_scale.is_equal_approx(other_flame.scale),"Staggered flame flicker")
+    check((flame.transform*Vector3(0,-0.125,0)).is_equal_approx(flame_foot),"Flicker keeps rotated flame foot anchored")
+    check(Art.animate_damage(model,1.25) and animated.is_equal_approx(fire.scale) and flame_scale.is_equal_approx(flame.scale) and plume_scale.is_equal_approx(smoke.scale) and plume_rotation.is_equal_approx(smoke.rotation),"Periodic damage loop")
+    check(not Art.animate_damage(model,NAN) and animated.is_equal_approx(fire.scale) and flame_scale.is_equal_approx(flame.scale) and plume_rotation.is_equal_approx(smoke.rotation),"Reject invalid FX phase")
     check(Art.set_damage(model,3) and debris.visible and fire.scale.y>1.0,"Critical damage")
+    check(flame.scale==Vector3.ONE and is_equal_approx(flame.position.y,0.10) and smoke.rotation==Vector3.ZERO,"Damage change resets staggered FX")
     check(not Art.set_damage(model,5) and int(model.get_meta("m07_damage"))==3,"Reject invalid damage")
     Art.pose(model,"move",0.25)
     check(Art.set_damage(model,4,0.5) and hull.visible and hull.position.y<0.0,"Partial sinking")
@@ -527,5 +549,5 @@ func _run() -> void:
             check(image.save_png(folder+"/m07_impact_%s.png"%kind)==OK,"Saved impact")
     view.queue_free()
     if failures==0:
-        print("PASS M07 V1.4: 27 variants, 135 budget states and sixteen rendered views")
+        print("PASS M07 V1.5: 27 variants, 135 budget states and sixteen rendered views")
     quit(0 if failures==0 else 1)
