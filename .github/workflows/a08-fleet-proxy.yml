@@ -1,0 +1,48 @@
+name: TARVOKA A08 fleet Android rendering proxy
+on:
+  workflow_dispatch:
+  push:
+    branches: ['qa/a08-fleet-density-20261202']
+    paths:
+      - 'tests/benchmark_a08_fleet_android_proxy.gd'
+      - '.github/workflows/a08-fleet-proxy.yml'
+permissions:
+  contents: read
+jobs:
+  fleet:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import exact candidate resources
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-fleet-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-fleet-import.log; then exit 1; fi
+      - name: Benchmark actual public battle renderer, not isolated concept meshes
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/benchmark_a08_fleet_android_proxy.gd 2>&1 | tee /tmp/a08-fleet.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-fleet.log; then exit 1; fi
+          grep -F 'PASS A08 FLEET ANDROID PROXY:' /tmp/a08-fleet.log
+          test -s build/qa/a08-fleet/manifest.json
+          test "$(find build/qa/a08-fleet -maxdepth 1 -name '*.png' | wc -l)" -eq 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-fleet-rendering-proxy
+          path: |
+            build/qa/a08-fleet/
+            /tmp/a08-fleet.log
+            /tmp/a08-fleet-import.log
+          if-no-files-found: warn
+          retention-days: 14
