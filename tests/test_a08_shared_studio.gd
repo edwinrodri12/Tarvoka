@@ -34,6 +34,8 @@ func _run() -> void:
     var model := studio.get("model_root") as Node3D
     check(Art.has_model(model) and factions.visible and damage.visible,"native model and controls")
     check(studio.call("_studio_role_from_link_key","a08")=="bomber","deep link")
+    var evidence: Dictionary=studio.call("_a08_entry_evidence")
+    check(evidence.get("role")=="bomber" and evidence.get("revision")==Art.REVISION and bool(evidence.get("same_selector")) and int(evidence.get("factions",0))==8,"native evidence from actual selector")
     factions.select(6)
     factions.item_selected.emit(6)
     check(int(model.get_meta("a08_faction"))==6,"real faction selector")

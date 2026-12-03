@@ -397,6 +397,8 @@ func _ready() -> void:
         _a02_web_entry_report.call_deferred()
     if launch_role=="fighter":
         _fighter_queue_web_report()
+    if launch_role=="bomber":
+        _a08_web_entry_report.call_deferred()
 
 # A07 publication evidence comes from the loaded native model, never the
 # HTML link label. The same read-only report can be checked in native QA.
@@ -7305,6 +7307,7 @@ func _a08_rebuild(lod: int,stage: int) -> void:
         model_root.queue_free()
     model_root=replacement
     _a08_lod=lod
+    _a08_web_entry_report.call_deferred()
     _a08_stop_spin()
     preview.add_child(model_root)
     model_root.rotation_degrees.y=_yaw
@@ -7432,3 +7435,36 @@ func _a08_spin_done(art: Node3D) -> void:
     _a08_spin=null
     if _role=="bomber" and is_instance_valid(art) and art==model_root:
         _a08_camera_update()
+
+# Runtime receipt from the actual shared native viewport, not HTML claims.
+func _a08_entry_evidence() -> Dictionary:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
+        return {}
+    var meshes: int=0
+    var triangles: int=0
+    var transparent: int=0
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3.0)
+        var mat:=part.material_override as StandardMaterial3D
+        if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+            transparent+=1
+    var bounds: Rect2=_fighter_projected_bounds()
+    var aspect: float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
+    var h: float=camera.size/maxf(0.15,aspect) if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var actions: Array[String]=[]
+    for spec in _studio_animation_specs(_role):
+        if spec.has("action"):
+            actions.append(str(spec["action"]))
+    return {"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
+
+func _a08_web_entry_report() -> void:
+    if not OS.has_feature("web"):
+        return
+    await get_tree().process_frame
+    await get_tree().process_frame
+    if _role=="bomber":
+        JavaScriptBridge.eval("window.__tarvokaA08Entry="+JSON.stringify(_a08_entry_evidence()),true)

@@ -7,6 +7,9 @@ on:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
+      - "scripts/ui/A08BomberV1.gd"
+      - "tests/test_a08_shared_studio.gd"
+      - "tools/check_a08_shared_webgl.cjs"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt"
@@ -246,6 +249,9 @@ on:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
+      - "scripts/ui/A08BomberV1.gd"
+      - "tests/test_a08_shared_studio.gd"
+      - "tools/check_a08_shared_webgl.cjs"
       - "tests/test_a02_fpv_art_v1.gd"
       - "tests/test_a02_fpv_shared_studio_v16.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
@@ -332,6 +338,8 @@ jobs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
+      a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
+      a08_source_sha256: ${{ steps.studio_identity.outputs.a08_source_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -371,6 +379,14 @@ jobs:
             if [ ! -s "hq-android-v15/scripts/ui/${item}" ]; then echo "::error::Missing combined Studio file: ${item}"; exit 1; fi
             cp "hq-android-v15/scripts/ui/${item}" "scripts/ui/${item}"
           done
+          # A08 must come from the identical source as its shared factory.
+          if grep -Fq "res://scripts/ui/A08BomberV1.gd" scripts/ui/UnitModels3D.gd; then
+            test -s hq-android-v15/scripts/ui/A08BomberV1.gd
+            cp hq-android-v15/scripts/ui/A08BomberV1.gd scripts/ui/
+            cmp -s hq-android-v15/scripts/ui/A08BomberV1.gd scripts/ui/A08BomberV1.gd
+            test -s hq-android-v15/tests/test_a08_shared_studio.gd
+            cp hq-android-v15/tests/test_a08_shared_studio.gd tests/
+          fi
           # Keep the M01 live-battle dependency in the same snapshot as the
           # overlaid BattleTerrain3D. Older release snapshots may not use it.
           if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
@@ -1626,6 +1642,11 @@ jobs:
             exit 1
           fi
           test -d .godot/imported
+          if [ -s scripts/ui/A08BomberV1.gd ]; then
+            timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio-pages.log; then exit 1; fi
+            grep -F 'PASS A08 shared Studio' /tmp/a08-studio-pages.log
+          fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
             timeout --signal=TERM --kill-after=5s 180s xvfb-run -a -s "-screen 0 1280x800x24" \
@@ -3002,6 +3023,12 @@ jobs:
               assert fighter_revision, 'A07 revision missing from native factory'
               info['a07'] = 'V' + fighter_revision.group(1).decode() + ' EN REVISION'
               info['a07_source_sha256'] = hashlib.sha256(model_source).hexdigest()
+          bomber_source = Path('scripts/ui/A08BomberV1.gd')
+          if bomber_source.is_file():
+              bomber_revision = re.search(rb'const REVISION := "([0-9.]+)"', bomber_source.read_bytes())
+              assert bomber_revision, 'Missing A08 revision'
+              info['a08'] = 'V' + bomber_revision.group(1).decode() + ' EN REVISION'
+              info['a08_source_sha256'] = hashlib.sha256(bomber_source.read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -3016,6 +3043,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
               + ' · <a style="color:inherit" href="?unidad=medico&amp;vista=casco" aria-label="Acercamiento de la cabeza del médico">Casco médico</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
@@ -3026,7 +3054,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','m01'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','m01'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -3059,6 +3087,8 @@ jobs:
               output.write('patrol_revision=' + info['patrol'] + '\n')
               output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
+              output.write('a08_edition=' + info.get('a08', '') + '\n')
+              output.write('a08_source_sha256=' + info.get('a08_source_sha256', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -3641,6 +3671,26 @@ jobs:
           JS
           node build/qa/a07-browser/check-a07.cjs
           cp build/web/studio-version.json build/qa/a07-browser/studio-version.json
+      - name: Verify A08 in the same native WebGL Studio
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
+          mkdir -p build/qa/a08-browser
+          python3 -m http.server 8129 --directory build/web > /tmp/a08-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node hq-android-v15/tools/check_a08_shared_webgl.cjs
+      - name: Archive A08 shared native and browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-shared-studio-webgl
+          path: |
+            build/qa/a08-browser/
+            build/qa/a08-v1/a08-shared-studio.png
+            /tmp/a08-studio-pages.log
+          if-no-files-found: warn
       - name: Archive real A07 unified WebGL proof
         if: always()
         uses: actions/upload-artifact@v4
@@ -3710,6 +3760,8 @@ jobs:
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
           EXPECTED_A07: ${{ needs.build.outputs.a07_edition }}
           EXPECTED_A07_SOURCE: ${{ needs.build.outputs.a07_source_sha256 }}
+          EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
+          EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -3728,6 +3780,8 @@ jobs:
           digest = os.environ['EXPECTED_BUNDLE']
           a07 = os.environ['EXPECTED_A07']
           a07_source = os.environ['EXPECTED_A07_SOURCE']
+          a08 = os.environ['EXPECTED_A08']
+          a08_source = os.environ['EXPECTED_A08_SOURCE']
           medic = os.environ['EXPECTED_MEDIC']
           assert re.fullmatch(r'V[0-9]+', medic)
           medic_sculpt = os.environ['EXPECTED_MEDIC_SCULPT']
@@ -3778,6 +3832,9 @@ jobs:
                       assert manifest.get('a07_source_sha256') == a07_source, 'Public A07 geometry source differs'
                       assert 'href="?unidad=a07"' in page, 'Missing public A07 entry link'
                       assert manifest['a07'] in page, 'Public A07 version watermark mismatch'
+                  if a08:
+                      assert manifest.get('a08') == a08 and manifest.get('a08_source_sha256') == a08_source
+                      assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
                       for chunk in iter(lambda: response.read(1024 * 1024), b''):

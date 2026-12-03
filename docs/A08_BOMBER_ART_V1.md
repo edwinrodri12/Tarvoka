@@ -25,3 +25,6 @@ Visor común: panel A08 propio, frente/trasera/laterales/superior/inferior, giro
 
 ## V1.5 — reparación visual y QA
 V1.4: CI 46954388427 confirmó 27 variantes y 20 renders, falló la unicidad global de hashes; Android 46954407272 success. Se refuerzan marcas dorsales, fuego e impacto; 22 capturas y 33 comparaciones de píxeles entre estados consecutivos, impacto y facciones. Se conservan siete commits concurrentes de main. QA V1.5 pendiente.
+
+## Publicación unificada V1.5
+Pages 46954407717 falló por A08BomberV1.gd omitido en el overlay. Se copia modelo y test del mismo snapshot, añade enlace a08 al menú compacto y manifiesto, prueba Studio nativo antes de exportación y Chromium desktop/móvil, hash en verificación pública. Sin visor separado. Candidato sin publicación hasta CI y merge seguro.
