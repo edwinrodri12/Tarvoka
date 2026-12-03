@@ -136,6 +136,29 @@ func _run() -> void:
     assert(not main.results_scrim.visible)
     main._process(0.0)
     assert(not main.results_panel.visible) # Do not reopen every frame.
+    # Real save/restore of the identical finished match starts a new
+    # results lifecycle. Failed restores retain the dismissed presentation.
+    var terminal_path := "user://tarvoka_results_reopen_ci.json"
+    var missing_path := "user://tarvoka_results_missing_ci.json"
+    for suffix in ["",".bak",".tmp"]:
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(terminal_path+suffix))
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(missing_path+suffix))
+    assert(main.board.save_game(terminal_path))
+    var old_signature: int = main._results_seen_signature
+    assert(not main._load_game(missing_path))
+    main._process(0.0)
+    assert(main._results_seen_signature == old_signature)
+    assert(not main.results_panel.visible and main.board.state == terminal)
+    assert(main._load_game(terminal_path))
+    assert(main._results_seen_signature == -1)
+    assert(main.board.state == terminal)
+    main._process(0.0)
+    assert(main.results_panel.visible and main.results_scrim.visible)
+    main.results_panel.map_requested.emit()
+    main._process(0.0)
+    assert(not main.results_panel.visible)
+    for suffix in ["",".bak",".tmp"]:
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(terminal_path+suffix))
     main.compact_confirm.pressed.emit()
     assert(main.results_panel.visible)
     assert(main.board.state == terminal)
