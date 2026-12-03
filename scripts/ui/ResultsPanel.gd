@@ -18,6 +18,13 @@ var result_columns: BoxContainer
 var stats_scroll: ScrollContainer
 var identity_scroll: ScrollContainer
 var action_buttons: HBoxContainer
+var _body_stack: VBoxContainer
+var _statistics_stack: VBoxContainer
+var _statistics_heading: Label
+var _statistics_divider: HSeparator
+var _panel_style: StyleBoxFlat
+var _identity_style: StyleBoxFlat
+var _statistics_style: StyleBoxFlat
 var _side_labels: Array[String] = ["AZUL","ROJO"]
 var _side_tints: Array[Color] = [Color("#82C5FF"),Color("#FF9D96")]
 var hint_label: Label
@@ -32,6 +39,7 @@ func _ready() -> void:
     panel_style.content_margin_right = 17
     panel_style.content_margin_top = 18
     panel_style.content_margin_bottom = 18
+    _panel_style = panel_style
     add_theme_stylebox_override("panel",panel_style)
 
     var main := VBoxContainer.new()
@@ -39,6 +47,7 @@ func _ready() -> void:
     main.size_flags_vertical = Control.SIZE_EXPAND_FILL
     main.add_theme_constant_override("separation",10)
     add_child(main)
+    _body_stack = main
     # Landscape screen: winner and approved commander portraits remain visible
     # at left while the truthful recorded statistics scroll independently at
     # right. Both sides share the same battle state, never fabricated data.
@@ -52,8 +61,8 @@ func _ready() -> void:
     var identity_card := PanelContainer.new()
     identity_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     identity_card.size_flags_stretch_ratio = 0.98
-    identity_card.add_theme_stylebox_override("panel",GameUiTheme.box_style(
-        Color("#10283A"),GameUiTheme.EDGE,8,10))
+    _identity_style = GameUiTheme.box_style(Color("#10283A"),GameUiTheme.EDGE,8,10)
+    identity_card.add_theme_stylebox_override("panel",_identity_style)
     result_columns.add_child(identity_card)
     # Keep the outcome/commander content independently scrollable only
     # when its natural minimum height would compete with the fixed actions.
@@ -82,16 +91,18 @@ func _ready() -> void:
     var statistics_card := PanelContainer.new()
     statistics_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     statistics_card.size_flags_stretch_ratio = 1.02
-    statistics_card.add_theme_stylebox_override("panel",GameUiTheme.box_style(
-        Color("#0D2232"),GameUiTheme.EDGE_BRIGHT,8,9))
+    _statistics_style = GameUiTheme.box_style(Color("#0D2232"),GameUiTheme.EDGE_BRIGHT,8,9)
+    statistics_card.add_theme_stylebox_override("panel",_statistics_style)
     result_columns.add_child(statistics_card)
     var statistics_stack := VBoxContainer.new()
     statistics_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
     statistics_stack.add_theme_constant_override("separation",7)
     statistics_card.add_child(statistics_stack)
-    statistics_stack.add_child(_label("BALANCE DE FUERZAS",16,GameUiTheme.GOLD))
-    var divider := HSeparator.new()
-    statistics_stack.add_child(divider)
+    _statistics_stack = statistics_stack
+    _statistics_heading = _label("BALANCE DE FUERZAS",16,GameUiTheme.GOLD)
+    statistics_stack.add_child(_statistics_heading)
+    _statistics_divider = HSeparator.new()
+    statistics_stack.add_child(_statistics_divider)
     stats_scroll = ScrollContainer.new()
     stats_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     stats_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -137,8 +148,8 @@ func _reflow() -> void:
     var size_rect: Vector2 = get_viewport_rect().size
     var portrait: bool = size_rect.y > size_rect.x
     var landscape_compact: bool = not portrait and size_rect.y < 570.0
+    var very_short: bool = size_rect.y < 450.0
     if identity_scroll != null:
-        var very_short: bool = size_rect.y < 450.0
         identity_scroll.vertical_scroll_mode = (
             ScrollContainer.SCROLL_MODE_AUTO if very_short
             else ScrollContainer.SCROLL_MODE_DISABLED)
@@ -146,6 +157,24 @@ func _reflow() -> void:
             identity_scroll.scroll_vertical = 0
     if result_columns != null:
         result_columns.vertical = portrait
+    # Reserve the body height for actual metrics, not static decoration.
+    # The original fixed caption and header consumed the scroll viewport.
+    if _panel_style != null:
+        _panel_style.content_margin_top = 8 if very_short else 18
+        _panel_style.content_margin_bottom = 8 if very_short else 18
+        _panel_style.content_margin_left = 9 if very_short else 17
+        _panel_style.content_margin_right = 9 if very_short else 17
+        _identity_style.content_margin_top = 5 if very_short else 10
+        _identity_style.content_margin_bottom = 5 if very_short else 10
+        _statistics_style.content_margin_top = 5 if very_short else 9
+        _statistics_style.content_margin_bottom = 5 if very_short else 9
+        _body_stack.add_theme_constant_override("separation",6 if very_short else 10)
+        _statistics_stack.add_theme_constant_override("separation",4 if very_short else 7)
+        _statistics_heading.visible = not very_short
+        _statistics_divider.visible = not very_short
+        hint_label.visible = not very_short
+        stats_scroll.custom_minimum_size.y = 44.0
+        identity_scroll.custom_minimum_size.y = 44.0
     set_anchor(SIDE_LEFT,0.04 if portrait else (0.04 if landscape_compact else 0.10))
     set_anchor(SIDE_RIGHT,0.96 if portrait else (0.96 if landscape_compact else 0.90))
     offset_left = 0
@@ -169,8 +198,8 @@ func _reflow() -> void:
         offset_top = -panel_height*0.5
         offset_bottom = panel_height*0.5
     else:
-        set_anchor(SIDE_TOP,0.07)
-        set_anchor(SIDE_BOTTOM,0.92)
+        set_anchor(SIDE_TOP,0.025 if very_short else 0.07)
+        set_anchor(SIDE_BOTTOM,0.975 if very_short else 0.92)
         offset_top = 0
         offset_bottom = 0
 
