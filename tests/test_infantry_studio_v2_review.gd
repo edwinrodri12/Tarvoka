@@ -225,12 +225,13 @@ func _run() -> void:
                 paused_work.custom_step(0.575)
                 studio.call("_on_faction",5)
                 must(studio.get("_infantry_tween")==null and not paused_work.is_running() and not paused_work.custom_step(0.0),"logistic paused service stopped immediately by faction rebuild")
-                await process_frame
-                await process_frame
-                must(not paused_work.is_valid(),"logistic killed service removed by SceneTree")
                 var recolored_logistic: Node3D=studio.get("model_root") as Node3D
                 var recolored_report: Dictionary=studio.call("_logistic_preview_report")
                 must(recolored_logistic!=v2 and recolored_report.get("faction",-1)==5 and bool(recolored_report.get("faction_paint_valid",false)),"logistic faction rebuild uses correct new physical model")
+                # Compare the replaced node before the queued free is processed.
+                await process_frame
+                await process_frame
+                must(not paused_work.is_valid(),"logistic killed service removed by SceneTree")
                 studio.call("_on_faction",0)
                 v2=studio.get("model_root") as Node3D
                 studio.call("_infantry_play","work")
