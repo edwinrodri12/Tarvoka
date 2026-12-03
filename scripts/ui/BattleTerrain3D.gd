@@ -50,6 +50,213 @@ const COLORS := {
 # Post-confirmation visual playback for existing, public A07 aircraft.
 # Nested here so the Pages publisher copies the driver with the actual
 # tactical renderer; there is no separate model or rules dependency.
+# A08 independent cosmetic controller. Only public models already present in the
+# rebuilt battle tree may be animated; no state, AI or hidden actors are read.
+class BomberActions extends Node:
+    const Art=preload("res://scripts/ui/A08BomberV1.gd")
+    var _active: Dictionary={}
+    var _hits: Dictionary={}
+    var _damaged: Array[Node3D]=[]
+    var _clock: float=0.0
+    var _pending: float=0.0
+
+    func _ready() -> void:
+        for child in get_parent().get_children():
+            if child is Node3D and Art.has_model(child) and Art.stage(child)>=2:
+                _damaged.append(child as Node3D)
+        _refresh()
+
+    func _public(id: String) -> Node3D:
+        if id.is_empty() or get_parent()==null:
+            return null
+        var actor:=get_parent().get_node_or_null("Unidad3D_"+id) as Node3D
+        if not Art.has_model(actor) or actor.is_queued_for_deletion() or actor.get_meta("visual_layer","")!="air" or Art.stage(actor)>=4:
+            return null
+        return actor
+
+    func active() -> bool:
+        return not _active.is_empty() and is_instance_valid(_active.get("actor"))
+
+    func impact_active() -> bool:
+        return not _hits.is_empty()
+
+    func _refresh() -> void:
+        set_process(active() or impact_active() or not _damaged.is_empty())
+
+    func play(id: String,kind: String,origin: Vector3,heading: Vector2i=Vector2i.ZERO) -> bool:
+        if kind not in ["move","attack"] or not origin.is_finite():
+            return false
+        var actor:=_public(id)
+        if actor==null:
+            return false
+        _finish()
+        if kind=="move" and origin.distance_to(actor.position)<0.005:
+            return false
+        _active={"actor":actor,"kind":kind,"origin":origin,"dest":actor.position,"rot":actor.rotation,"time":0.0}
+        if heading!=Vector2i.ZERO:
+            actor.rotation.y=atan2(-float(heading.x),-float(heading.y))
+        actor.set_meta("tarvoka_a08_live_action",kind)
+        advance(0.0)
+        return true
+
+    func queue_impact(id: String,delay: float=0.22) -> bool:
+        var actor:=_public(id)
+        if actor==null or not is_finite(delay):
+            return false
+        var key: int=actor.get_instance_id()
+        if _hits.has(key):
+            return false
+        _hits[key]={"actor":actor,"time":-maxf(0.0,delay)}
+        _refresh()
+        return true
+
+    func _finish() -> void:
+        if active():
+            var actor: Node3D=_active["actor"]
+            actor.position=_active["dest"]
+            actor.rotation=_active["rot"]
+            actor.remove_meta("tarvoka_a08_live_action")
+            Art.pose(actor,"idle",0.0,Art.stage(actor))
+        _active.clear()
+
+    func advance(delta: float) -> void:
+        if not is_finite(delta) or delta<0.0:
+            return
+        var primary_id: int=0
+        var consumed: float=0.0
+        if active():
+            var actor: Node3D=_active["actor"]
+            primary_id=actor.get_instance_id()
+            var kind: String=_active["kind"]
+            var duration: float=0.85 if kind=="move" else 1.10
+            consumed=minf(delta,maxf(0.0,duration-float(_active["time"])))
+            _active["time"]=float(_active["time"])+delta
+            var t: float=clampf(float(_active["time"])/duration,0.0,1.0)
+            if kind=="move":
+                var origin: Vector3=_active["origin"]
+                var dest: Vector3=_active["dest"]
+                actor.position=origin.lerp(dest,t*t*(3.0-2.0*t))+Vector3(0,0.15*sin(PI*t),0)
+            Art.pose(actor,kind,t,Art.stage(actor))
+            if t>=1.0:
+                _finish()
+        elif not _active.is_empty():
+            _active.clear()
+        for key in _hits.keys():
+            var hit: Dictionary=_hits[key]
+            if not is_instance_valid(hit.get("actor")):
+                _hits.erase(key)
+                continue
+            var actor: Node3D=hit["actor"]
+            if actor.is_queued_for_deletion():
+                _hits.erase(key)
+                continue
+            var step: float=delta
+            if int(key)==primary_id:
+                if active():
+                    continue
+                step=maxf(0.0,delta-consumed)
+            hit["time"]=float(hit["time"])+step
+            var elapsed: float=hit["time"]
+            if elapsed>=0.48:
+                Art.pose(actor,"idle",0.0,Art.stage(actor))
+                actor.remove_meta("tarvoka_a08_live_hit")
+                _hits.erase(key)
+            elif elapsed>=0.0:
+                actor.set_meta("tarvoka_a08_live_hit",true)
+                Art.pose(actor,"impact",maxf(0.01,elapsed/0.48),Art.stage(actor))
+        _refresh()
+
+    func _process(delta: float) -> void:
+        advance(delta)
+        _clock+=maxf(delta,0.0)
+        _pending+=maxf(delta,0.0)
+        if _pending>=0.125:
+            _pending=fposmod(_pending,0.125)
+            for i in range(_damaged.size()-1,-1,-1):
+                var actor: Node3D=_damaged[i]
+                if not is_instance_valid(actor) or actor.is_queued_for_deletion() or Art.stage(actor)<2:
+                    _damaged.remove_at(i)
+                elif not actor.has_meta("tarvoka_a08_live_action") and not actor.has_meta("tarvoka_a08_live_hit"):
+                    Art.ambient(actor,_clock)
+            _refresh()
+
+# A defeated, previously public A08 is retained only as a short-lived FX.
+# This root owns its meshes; it has no selectable unit or tactical state.
+class BomberWrecks extends Node3D:
+    const Art=preload("res://scripts/ui/A08BomberV1.gd")
+    const DELAY: float=0.22
+    const FALL: float=1.2
+    const LIFE: float=2.0
+    var _entries: Array[Dictionary]=[]
+
+    func count() -> int:
+        return _entries.size()
+
+    func adopt(record: Dictionary,ground_y: float) -> bool:
+        var actor:=record.get("model") as Node3D
+        if not Art.has_model(actor) or actor.get_parent()!=null or not is_finite(ground_y):
+            return false
+        var origin: Vector3=record.get("origin",Vector3.ZERO)
+        var elapsed: float=float(record.get("elapsed",0.0))
+        if not origin.is_finite() or not is_finite(elapsed) or elapsed<0.0 or elapsed>=LIFE:
+            return false
+        actor.name="A08_Wreck_%d"%actor.get_instance_id()
+        for key in ["cell","faction","selected","visual_layer","tarvoka_a08_live_action","tarvoka_a08_live_hit"]:
+            actor.remove_meta(key)
+        actor.set_meta("tarvoka_a08_crash_visual_only",true)
+        add_child(actor)
+        record["ground_y"]=ground_y
+        record["elapsed"]=elapsed
+        _entries.append(record)
+        _apply(record)
+        set_process(true)
+        return true
+
+    func _apply(record: Dictionary) -> void:
+        var actor: Node3D=record["model"]
+        var elapsed: float=record["elapsed"]
+        var origin: Vector3=record["origin"]
+        var t: float=clampf((elapsed-DELAY)/FALL,0.0,1.0)
+        var target:=Vector3(origin.x,float(record["ground_y"]),origin.z)
+        actor.visible=elapsed>=DELAY
+        actor.position=origin.lerp(target,t*t)
+        Art.pose(actor,"destroy",t,4)
+        if t>=1.0:
+            Art.ambient(actor,elapsed)
+
+    func advance(delta: float) -> void:
+        if not is_finite(delta) or delta<0.0:
+            return
+        for i in range(_entries.size()-1,-1,-1):
+            var record: Dictionary=_entries[i]
+            var actor: Node3D=record["model"]
+            if not is_instance_valid(actor):
+                _entries.remove_at(i)
+                continue
+            record["elapsed"]=float(record["elapsed"])+delta
+            if float(record["elapsed"])>=LIFE:
+                actor.queue_free()
+                _entries.remove_at(i)
+            else:
+                _apply(record)
+        if _entries.is_empty():
+            set_process(false)
+            queue_free()
+
+    func take_for_refresh() -> Array[Dictionary]:
+        var carried: Array[Dictionary]=[]
+        for record in _entries:
+            var actor: Node3D=record["model"]
+            if is_instance_valid(actor) and actor.get_parent()==self and not actor.is_queued_for_deletion():
+                remove_child(actor)
+                carried.append(record)
+        _entries.clear()
+        set_process(false)
+        return carried
+
+    func _process(delta: float) -> void:
+        advance(delta)
+
 class FighterActions extends Node:
     const Art=preload("res://scripts/ui/UnitModels3D.gd")
     const MOVE_TIME: float=0.85
@@ -1084,6 +1291,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var patrol_primitive_reused: int=0
     var fighter_visible := 0
     var fighter_lod8 := 0
+    var bomber_lod8 := 0
+    var bomber_visible := 0
     var hidden_enemies := 0
     var player: int = viewer
     for unit in state.get("units",[]):
@@ -1125,6 +1334,21 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var hp_a07: int=int(unit.get("hp",0))
                 var damage_a07: int=0 if hp_a07>=8 else (1 if hp_a07>=5 else (2 if hp_a07>=3 else 3))
                 Models.set_fighter_damage(model,damage_a07)
+        elif role=="bomber":
+            var bomber_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if bomber_faction<0:
+                bomber_faction=faction
+            var bomber_lod: int=8 if bomber_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build("bomber",bomber_faction,true,bomber_lod)
+            if model!=null:
+                bomber_visible+=1
+                if bomber_lod==8:
+                    bomber_lod8+=1
+                model.scale=Vector3.ONE*0.50
+                var bomber_hp: int=int(unit.get("hp",0))
+                var bomber_stage: int=0 if bomber_hp>=9 else (1 if bomber_hp>=6 else (2 if bomber_hp>=3 else 3))
+                Models.A08Art.pose(model,"idle",0.0,bomber_stage)
+                Models.A08Art.batch_tactical(model)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
@@ -1224,6 +1448,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "patrol_primitive_unique":patrol_primitives.size(),
         "patrol_primitive_reused":patrol_primitive_reused,
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
+        "bomber_visible":bomber_visible,"bomber_lod8":bomber_lod8,
         "hidden_enemies":hidden_enemies}
 
 # Build only from already-sanitized public cells. One conforming overlay
@@ -1487,6 +1712,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
         counters["g13_v70_visual_actions"] = true
     else:
         counters["g13_v70_visual_actions"] = false
+    if int(counters["units"].get("bomber_visible",0))>0:
+        var bomber_actions:=BomberActions.new()
+        bomber_actions.name="A08_AccionesBatalla"
+        scene.add_child(bomber_actions)
+        counters["a08_visual_actions"]=true
+    else:
+        counters["a08_visual_actions"]=false
     if int(counters["units"].get("fighter_visible",0))>0:
         var fighter_actions:=FighterActions.new()
         fighter_actions.name="A07_AccionesBatalla"

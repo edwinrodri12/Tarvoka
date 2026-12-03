@@ -936,6 +936,19 @@ func _confirm_3d_order() -> void:
     var command_id: String=str(order.get("unit_id",""))
     var a07_pre_hp: Dictionary={}
     var a07_public_models: Dictionary={}
+    var a08_pre_hp: Dictionary={}
+    var a08_public_models: Dictionary={}
+    if str(order.get("kind",""))=="attack" and _scene!=null:
+        for unit in _state_snapshot.get("units",[]):
+            if not unit is Dictionary or str(unit.get("role",""))!="bomber":
+                continue
+            var id: String=str(unit.get("id",""))
+            if id.is_empty() or id not in [command_id,str(order.get("target_id",""))]:
+                continue
+            var public_model:=_scene.find_child("Unidad3D_"+id,false,false) as Node3D
+            if public_model!=null and public_model.has_meta("a08_revision"):
+                a08_pre_hp[id]=int(unit.get("hp",0))
+                a08_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
     if str(order.get("kind",""))=="attack" and _scene!=null:
         var target_id: String=str(order.get("target_id",""))
         for unit in _state_snapshot.get("units",[]):
@@ -951,10 +964,12 @@ func _confirm_3d_order() -> void:
             if public_model!=null and public_model.has_meta("fighter_art_revision"):
                 a07_pre_hp[id]=int(unit.get("hp",0))
                 a07_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
-    if str(order.get("kind","")) in ["move","attack"]:
+    var order_kind: String=str(order.get("kind",""))
+    if order_kind in ["move","attack","attack_camp"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol","bomber"]) and (
+                    order_kind!="attack_camp" or str(item.get("role",""))=="bomber") and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
                 var is_patrol: bool=str(item.get("role",""))=="patrol"
@@ -962,9 +977,10 @@ func _confirm_3d_order() -> void:
                 var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
                 var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
                     0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
-                if str(item.get("role",""))=="fighter":
+                if str(item.get("role","")) in ["fighter","bomber"]:
                     var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
-                    if aircraft==null or not aircraft.has_meta("fighter_art_revision"):
+                    var marker: String="a08_revision" if str(item.get("role",""))=="bomber" else "fighter_art_revision"
+                    if aircraft==null or not aircraft.has_meta(marker):
                         break
                     # Take the authoritative old cell altitude, not a transient pose.
                     origin_world=Terrain.world_at(item["pos"])+Vector3(
@@ -973,7 +989,7 @@ func _confirm_3d_order() -> void:
                     "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
                     "role":str(item.get("role","")),
-                    "kind":str(order.get("kind","")),
+                    "kind":"attack" if order_kind=="attack_camp" else order_kind,
                     "before":item.get("pos",Vector2i.ZERO),
                     "from_world":origin_world,
                     "target":order.get("cell",Vector2i.ZERO),
@@ -988,7 +1004,13 @@ func _confirm_3d_order() -> void:
     var patrol_wrecks: Array[Node3D]=[]
     var patrol_hits: Array[Dictionary]=[]
     var carried_patrol_wrecks: Array[Dictionary]=[]
+    var a08_wrecks: Array[Dictionary]=[]
+    if is_instance_valid(before_scene):
+        var old_a08:=before_scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+        if old_a08!=null:
+            a08_wrecks=old_a08.take_for_refresh()
     if committed:
+        a08_wrecks.append_array(_take_a08_confirmed_wrecks(a08_public_models,a08_pre_hp))
         wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
         var after: Dictionary=_current_state()
         patrol_hits=_confirmed_patrol_hits(order,before_scene,_order_quote.get("state",{}),after)
@@ -1000,6 +1022,7 @@ func _confirm_3d_order() -> void:
     _order_quote.clear()
     _refresh_from_board()
     _adopt_a07_public_wrecks(wrecks)
+    _adopt_a08_public_wrecks(a08_wrecks)
     _show_defeated_patrols(patrol_wrecks)
     _resume_patrol_wrecks(carried_patrol_wrecks)
     if _live_board == null:
@@ -1027,6 +1050,8 @@ func _confirm_3d_order() -> void:
                     action_name="A07_AccionesBatalla"
                 elif str(visual["role"])=="patrol":
                     action_name="M01_AccionesBatalla"
+                elif str(visual["role"])=="bomber":
+                    action_name="A08_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]
@@ -1044,6 +1069,16 @@ func _confirm_3d_order() -> void:
             if patrol_controller!=null:
                 for hit in patrol_hits:
                     patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))
+        if not a08_pre_hp.is_empty() and _scene!=null:
+            var bomber_actions: Node=_scene.get_node_or_null("A08_AccionesBatalla")
+            if bomber_actions!=null:
+                for unit in _current_state().get("units",[]):
+                    if not unit is Dictionary:
+                        continue
+                    var id: String=str(unit.get("id",""))
+                    var hp: int=int(unit.get("hp",0))
+                    if a08_pre_hp.has(id) and hp>0 and hp<int(a08_pre_hp[id]):
+                        bomber_actions.call("queue_impact",id,0.22)
         if not a07_pre_hp.is_empty() and _scene!=null:
             var fighter_actions: Node=_scene.get_node_or_null("A07_AccionesBatalla")
             if fighter_actions!=null:
@@ -1107,6 +1142,47 @@ func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
         if not bool(driver.call("adopt",aircraft,record["origin"],ground_y,0.25)):
             aircraft.free()
     if driver!=null and int(driver.call("count"))==0:
+        driver.queue_free()
+
+# A08 uses the same strict public-before/public-after rule as A07. A wreck
+# never replaces or recreates an authoritative unit, even across refreshes.
+func _take_a08_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) -> Array[Dictionary]:
+    var wrecks: Array[Dictionary]=[]
+    if _scene==null:
+        return wrecks
+    for unit in _current_state().get("units",[]):
+        if not unit is Dictionary:
+            continue
+        var id: String=str(unit.get("id",""))
+        if not public_models.has(id) or int(pre_hp.get(id,0))<=0 or int(unit.get("hp",0))>0:
+            continue
+        var record: Dictionary=public_models[id]
+        var aircraft: Node3D=record["model"]
+        var cell: Vector2i=record["cell"]
+        if not is_instance_valid(aircraft) or aircraft.get_parent()!=_scene or not _cells.has(cell):
+            continue
+        var origin: Vector3=Terrain.world_at(cell)+Vector3(0,Terrain.height_at(_cells,cell)+2.45,0)
+        _scene.remove_child(aircraft)
+        wrecks.append({"model":aircraft,"cell":cell,"origin":origin,"elapsed":0.0})
+    return wrecks
+
+func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
+    var driver: Terrain.BomberWrecks
+    for record in wrecks:
+        var aircraft: Node3D=record["model"]
+        if not is_instance_valid(aircraft):
+            continue
+        var cell: Vector2i=record["cell"]
+        if _scene==null or _live_board==null or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+            aircraft.free()
+            continue
+        if driver==null:
+            driver=Terrain.BomberWrecks.new()
+            driver.name="A08_CrashEffects"
+            _scene.add_child(driver)
+        if not driver.adopt(record,Terrain.height_at(_cells,cell)+0.23):
+            aircraft.free()
+    if driver!=null and driver.count()==0:
         driver.queue_free()
 
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
