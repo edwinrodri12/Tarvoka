@@ -934,6 +934,23 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
         return
     _commit_order(order)
 
+# A separate contextual command preserves ordinary tile taps and never
+# silently converts a move or unit attack into a structural attack.
+static func _is_camp_order(order:Dictionary) -> bool:
+    return str(order.get("kind","")) in ["deploy_camp","attack_camp"]
+
+func contextual_camp_intent() -> Dictionary:
+    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or _is_camp_order(pending_order) or (ai_enabled and int(state.get("faction",-1))!=0):
+        return {}
+    if not Rules.inside(inspected_cell,state.get("terrain",[])):
+        return {}
+    return TacticalHints.camp_intent(state,selected_id,inspected_cell)
+
+func prepare_contextual_camp() -> bool:
+    if contextual_camp_intent().is_empty():
+        return false
+    return prepare_camp_order(inspected_cell)
+
 # A camp order can only be prepared through an explicit command. Unlike
 # normal touch movement/attack, a repeated preview never executes it.
 func prepare_camp_order(cell:Vector2i) -> bool:
@@ -1256,6 +1273,9 @@ func _tap(point: Vector2) -> void:
     var cell: Vector2i = screen_cell(point)
     if cell.x < 0 or cell.y < 0:
         return
+    if _is_camp_order(pending_order):
+        message="Confirma o cancela primero la orden de campamento."
+        return
     # Compare mode is an explicit safety tool: taps only add/remove LEGAL
     # movement candidates, never fire weapons or commit an order.
     if compare_mode:
@@ -1337,6 +1357,11 @@ func _tap(point: Vector2) -> void:
         if legal_attack:
             inspected_enemy_id = ""
             _request_order(cell,target)
+        elif not contextual_camp_intent().is_empty():
+            # A visible structure can be targetable even if its occupant is not.
+            inspected_enemy_id=""
+            pending_order.clear()
+            message="Campamento hostil: usa la orden estructural explícita."
         else:
             _inspect_enemy(target)
     elif not selected_id.is_empty():
