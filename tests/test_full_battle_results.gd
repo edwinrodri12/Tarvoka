@@ -117,6 +117,13 @@ func _run() -> void:
     assert(board.presentation_viewer() == 1)
     assert(screen.economy_status.text.contains("987 creditos"))
     assert(not screen.economy_status.text.contains("123 creditos"))
+    assert(board.frame_player_force())
+    var red_pan: Vector2 = board.view_pan
+    board.state["units"][0]["pos"] = Vector2i(2,3)
+    assert(board.frame_player_force())
+    assert(board.view_pan.is_equal_approx(red_pan))
+    board.state = renderer_state.duplicate(true)
+    board.reset_view_camera()
     var hidden_point: Vector2 = board._board_origin()+Vector2(1.5,2.5)*board._cell_size()
     var own_point: Vector2 = board._board_origin()+Vector2(8.5,5.5)*board._cell_size()
     board._tap(hidden_point)
