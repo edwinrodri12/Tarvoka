@@ -32,6 +32,7 @@ const ThreatData = preload("res://scripts/ui/ThreatAwarenessData.gd")
 const ThreatPainter = preload("res://scripts/ui/ThreatAwarenessPainter.gd")
 const ComparisonPainter = preload("res://scripts/ui/DestinationComparisonPainter.gd")
 const SiteOverlayPainter = preload("res://scripts/ui/SiteOverlayPainter.gd")
+const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
 const CommandArt = preload("res://scripts/ui/CommandCityArtV14.gd")
 const IsoProjection = preload("res://scripts/ui/IsoProjection.gd")
 const IsoRenderer = preload("res://scripts/ui/IsoRenderer.gd")
@@ -651,6 +652,7 @@ func _draw() -> void:
             draw_string(font, badge_rect.position + Vector2(tile * 0.04, tile * 0.17),
                 "HP %d" % int(unit["hp"]), HORIZONTAL_ALIGNMENT_LEFT, -1,
                 int(max(10.0, tile * 0.16)), health_tint)
+    CampOverlay.draw_classic(self,CampOverlay.snapshots(state,0,visible),state,origin,tile)
     # Visual attention indicators are drawn after troops, above the tile,
     # with no new touch hitboxes or tactical commands.
     AlertPainter.draw_classic(self,alert_marker_snapshots(),tile,origin,battery_saver)
@@ -669,12 +671,14 @@ func _draw() -> void:
     if pending_order.has("cell"):
         var preview_cell: Vector2i = pending_order["cell"]
         var preview_pos: Vector2 = origin + Vector2(preview_cell) * tile
-        var preview_attack: bool = str(pending_order.get("kind","")) == "attack"
+        var preview_kind:String=str(pending_order.get("kind",""))
+        var preview_attack: bool = preview_kind in ["attack","attack_camp"]
+        var preview_label:String="CONF. CAMP" if preview_kind=="deploy_camp" else "CONF. ATQ C" if preview_kind=="attack_camp" else "CONF. ATQ" if preview_attack else "CONF. MOV"
         var preview_color := Color("#FF746C") if preview_attack else Color("#FFE451")
         draw_rect(Rect2(preview_pos, Vector2.ONE * tile), preview_color, false, maxf(2.0,tile*0.06))
         if tile >= 32.0:
             draw_string(font,preview_pos+Vector2(tile*0.05,tile*0.21),
-                "CONF. ATQ" if preview_attack else "CONF. MOV",
+                preview_label,
                 HORIZONTAL_ALIGNMENT_LEFT,-1,clampi(int(tile*0.14),10,18),preview_color)
     # Put expected damage above the enemy tile, after units are drawn so it stays readable.
     for destination in hints["attacks"]:
