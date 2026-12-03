@@ -766,6 +766,14 @@ jobs:
           test -s hq-android-v15/tools/audit_destroyer_evidence.py
           cp hq-android-v15/tools/audit_destroyer_evidence.py /tmp/tarvoka_audit_destroyer_evidence.py
           # The overlay checkout is removed before browser validation.
+          # Keep the exact A08 browser auditor before the overlay is deleted.
+          if [ -s scripts/ui/A08BomberV1.gd ]; then
+            test -s hq-android-v15/tools/check_a08_shared_webgl.cjs
+            cp hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
+            cmp -s hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
+            sha256sum /tmp/tarvoka-check-a08.cjs > /tmp/tarvoka-a08-auditor.sha256
+            sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
+          fi
           # Preserve exact M01 proof sources alongside the other QA helper.
           cp hq-android-v15/tools/check_m01_studio.cjs /tmp/tarvoka-check-m01.cjs
           cp hq-android-v15/tools/review_m01_evidence.py /tmp/tarvoka-review-m01.py
@@ -2963,6 +2971,10 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c /tmp/tarvoka-engineer-source.sha256
+          if [ -s scripts/ui/A08BomberV1.gd ]; then
+            sha256sum -c /tmp/tarvoka-a08-model.sha256
+            sha256sum -c /tmp/tarvoka-a08-auditor.sha256
+          fi
           if test -s /tmp/tarvoka-patrol-actions.sha256; then
             sha256sum -c /tmp/tarvoka-patrol-actions.sha256
           fi
@@ -3680,7 +3692,24 @@ jobs:
           python3 -m http.server 8129 --directory build/web > /tmp/a08-browser-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          node hq-android-v15/tools/check_a08_shared_webgl.cjs
+          test -s /tmp/tarvoka-check-a08.cjs
+          sha256sum -c /tmp/tarvoka-a08-auditor.sha256
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8129/studio-version.json -o /dev/null
+          cp /tmp/tarvoka-check-a08.cjs build/qa/a08-browser/check-a08.cjs
+          cp build/web/studio-version.json build/qa/a08-browser/studio-version.json
+          node build/qa/a08-browser/check-a08.cjs
+      - name: Preserve exact A08 browser replay for public deployment
+        if: steps.studio_identity.outputs.a08_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-webgl-replay
+          path: build/qa/a08-browser/
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive A08 shared native and browser evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -3901,6 +3930,37 @@ jobs:
         with:
           name: tarvoka-a07-public-studio-confirmation
           path: /tmp/a07-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact A08 WebGL test used before deployment
+        if: needs.build.outputs.a08_edition != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-a08-webgl-replay
+          path: /tmp/a08-tested
+      - name: Confirm A08 opens in the actual public all-unit Studio
+        id: a08_public
+        if: needs.build.outputs.a08_edition != ''
+        shell: bash
+        env:
+          A08_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          A08_MANIFEST: /tmp/a08-tested/studio-version.json
+          A08_EVIDENCE_DIR: /tmp/a08-public-evidence
+          EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
+          EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/a08-tested/check-a08.cjs
+          test -s "$A08_MANIFEST"
+          node /tmp/a08-tested/check-a08.cjs
+      - name: Archive actual PUBLIC A08 desktop and mobile evidence
+        if: always() && steps.a08_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-public-studio-confirmation
+          path: /tmp/a08-public-evidence/
           if-no-files-found: error
           retention-days: 14
 
