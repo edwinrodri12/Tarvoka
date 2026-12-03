@@ -764,6 +764,14 @@ jobs:
             cmp -s hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
             cp hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
           fi
+          # Preserve exact logistic browser QA before deleting the overlay checkout.
+          mkdir -p /tmp/tarvoka-logistic-qa
+          for qa_file in check_logistic_webgl.cjs logistic_webgl_pixels.cjs test_logistic_webgl_pixels.cjs; do
+            test -s "hq-android-v15/tools/$qa_file"
+            cp "hq-android-v15/tools/$qa_file" "/tmp/tarvoka-logistic-qa/$qa_file"
+            cmp "hq-android-v15/tools/$qa_file" "/tmp/tarvoka-logistic-qa/$qa_file"
+          done
+          (cd /tmp/tarvoka-logistic-qa && sha256sum *.cjs > source.sha256)
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -3251,13 +3259,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/logistic-browser
           cp build/web/studio-version.json build/qa/logistic-browser/studio-version.json
-          # The publisher starts from a historical HQ checkout. Run the exact
-          # logistic QA sources from the same candidate as the model and manifest.
-          for qa_file in check_logistic_webgl.cjs logistic_webgl_pixels.cjs test_logistic_webgl_pixels.cjs; do
-            test -s "hq-android-v15/tools/$qa_file"
-            cp "hq-android-v15/tools/$qa_file" "build/qa/logistic-browser/$qa_file"
-            cmp "hq-android-v15/tools/$qa_file" "build/qa/logistic-browser/$qa_file"
-          done
+          # Reuse the exact QA sources preserved before overlay checkout cleanup.
+          cp /tmp/tarvoka-logistic-qa/*.cjs /tmp/tarvoka-logistic-qa/source.sha256 build/qa/logistic-browser/
+          (cd build/qa/logistic-browser && sha256sum -c source.sha256)
           node --test build/qa/logistic-browser/test_logistic_webgl_pixels.cjs
           python3 -m http.server 8129 --directory build/web >/tmp/logistic-browser-http.log 2>&1 &
           server=$!
