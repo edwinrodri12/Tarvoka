@@ -472,6 +472,23 @@ func _run() -> void:
     assert(focus_events.is_empty())
     assert(main.board.view_pan == Vector2.ZERO and main.board.iso_pan == Vector2.ZERO)
     assert(main.board.state == saved_state)
+    # Invalid setup must preserve the live scene; a confirmed replacement
+    # releases it without emitting the previous map's inspection focus.
+    main._open_battle_3d()
+    assert(view.visible)
+    assert(view.inspect_cell(Vector2i(8,5),false))
+    var setup_scene: int = view._scene.get_instance_id()
+    main.roster_picker.select(0)
+    main.economy_picker.select(1)
+    main._confirm_new_game()
+    assert(view.visible and view._scene.get_instance_id() == setup_scene)
+    assert(main.board.state == saved_state and focus_events.is_empty())
+    main.economy_picker.select(0)
+    main._confirm_new_game()
+    assert(not view.visible and view._live_board == null)
+    assert(focus_events.is_empty())
+    assert(int(main.board.state.get("winner",-1)) == -1)
+    assert(main.board.view_pan == Vector2.ZERO and main.board.iso_pan == Vector2.ZERO)
     for suffix in ["",".bak",".tmp"]:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(load_path+suffix))
     print("PASS 3D replacement: rejected load preserves scene, successful restore suppresses stale focus")
