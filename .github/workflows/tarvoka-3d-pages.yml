@@ -3247,6 +3247,84 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node build/qa/medic-browser/check-medic.cjs
+      - name: Verify actual V97 sniper on desktop and landscape mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/sniper-browser
+          cp build/web/studio-version.json build/qa/sniper-browser/studio-version.json
+          python3 -m http.server 8129 --directory build/web > /tmp/sniper-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          cat > build/qa/sniper-browser/check-sniper.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          const crypto=require('node:crypto');
+          const out='build/qa/sniper-browser';
+          const manifest=JSON.parse(fs.readFileSync(out+'/studio-version.json','utf8'));
+          function digest(file){return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');}
+          (async()=>{
+            if(manifest.sniper_preview_revision!=='V97-review'||
+              manifest.sniper_preview_sculpt_sha256!==digest('scripts/ui/SniperStudioSculptReview.gd')||
+              manifest.sniper_preview_kit_sha256!==digest('scripts/ui/SniperStudioKitReview.gd'))
+              throw Error('Missing or mismatched exact sniper source manifest');
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            try {
+              for(const [name,alias,width,height,mobile] of [['desktop','francotirador',1280,720,false],['landscape-mobile','sniper',844,390,true]]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+                const url=new URL('http://127.0.0.1:8129/');
+                url.searchParams.set('unidad',alias);
+                url.searchParams.set('rev',manifest.source_commit);
+                await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaSniperEntry?.role==='infantry_sniper',null,{timeout:180000});
+                const info=await page.evaluate(()=>window.__tarvokaSniperEntry);
+                if(info.revision!==manifest.sniper_preview_revision||!info.review_only||info.lod!==13||
+                  info.crown_vertices!==2112||!info.optics||!info.native_viewport||info.visible_meshes<100||
+                  !Array.isArray(info.transparent_meshes)||info.transparent_meshes.length)
+                  throw Error('Wrong actual sniper model '+JSON.stringify(info));
+                const canvas=await page.locator('#canvas').boundingBox();
+                const holder=info.holder_normalized;
+                if(!canvas||!Array.isArray(holder)||holder.length!==4||!holder.every(Number.isFinite))
+                  throw Error('Missing native viewport holder');
+                const [a,b,c,d]=holder;
+                const x0=Math.ceil(canvas.x+canvas.width*a),y0=Math.ceil(canvas.y+canvas.height*b);
+                const x1=Math.floor(canvas.x+canvas.width*c),y1=Math.floor(canvas.y+canvas.height*d);
+                const menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
+                await page.waitForTimeout(500);
+                const screenshot=await page.screenshot({path:out+'/'+name+'.png'});
+                const image=PNG.sync.read(screenshot);
+                if(image.width!==width||image.height!==height||x0<0||y0<0||x1>width||y1>height||x1-x0<120||y1-y0<120)
+                  throw Error('Invalid or clipped viewport rectangle');
+                let pixels=0,background=0,foreground=0;
+                for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+                  if(menu&&x>=menu.x-4&&x<=menu.x+menu.width+4&&y>=menu.y-4&&y<=menu.y+menu.height+4)continue;
+                  const i=(y*image.width+x)*4;
+                  const delta=Math.abs(image.data[i]-20)+Math.abs(image.data[i+1]-35)+Math.abs(image.data[i+2]-45);
+                  pixels++;if(delta<=12)background++;if(delta>40)foreground++;
+                }
+                const proof={rect:[x0,y0,x1,y1],background_ratio:background/Math.max(1,pixels),foreground_ratio:foreground/Math.max(1,pixels)};
+                fs.writeFileSync(out+'/'+name+'.json',JSON.stringify({info,proof,errors,source_commit:manifest.source_commit},null,2));
+                if(errors.length||proof.background_ratio<0.10||proof.foreground_ratio<0.005)
+                  throw Error('Blank or failed sniper WebGL canvas '+JSON.stringify({proof,errors}));
+                console.log('PASS ACTUAL SNIPER WEBGL',name,info.crown_vertices,info.visible_meshes);
+                await page.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node build/qa/sniper-browser/check-sniper.cjs
+      - name: Archive actual V97 sniper browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sniper-v97-webgl-evidence
+          path: build/qa/sniper-browser/
+          if-no-files-found: warn
       - name: Independently verify actual medical PNGs and native bundle before deployment
         shell: bash
         env:
