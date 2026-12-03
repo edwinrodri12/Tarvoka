@@ -61,7 +61,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
         combat_effects: Array, zoom: float, pan: Vector2, motion_effects: Array = [], phase: float = 0.0,
         unit_headings: Dictionary = {}, battery_saver: bool = false, inspected_enemy_id: String = "",
         site_markers: Array = [], inspected_cell: Vector2i = Vector2i(-1,-1),
-        threat_preview: Dictionary = {}, compared_cells: Array[Vector2i] = [], weather_before: String = "clear", weather_blend: float = 1.0) -> void:
+        threat_preview: Dictionary = {}, compared_cells: Array[Vector2i] = [], weather_before: String = "clear", weather_blend: float = 1.0, viewer: int = 0) -> void:
     if not state.has("terrain") or not Rules.valid_terrain(state["terrain"]):
         return
     var dims: Vector2i = Rules.map_size(state["terrain"])
@@ -71,8 +71,9 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
     var hh: float = hw * 0.5
     var font: Font = ThemeDB.fallback_font
     var fog: bool = ReviewVisibility.fog_active(state)
-    var visible: Dictionary = Visibility.visible_cells(state, 0) if fog else {}
-    var explored: Dictionary = Visibility.explored_cells(state, 0) if fog else {}
+    viewer = clampi(viewer,0,1)
+    var visible: Dictionary = Visibility.visible_cells(state, viewer) if fog else {}
+    var explored: Dictionary = Visibility.explored_cells(state, viewer) if fog else {}
     var detail: int = VisualBudget.detail_level(hw,battery_saver)
     var visual_biome: String = Winter.from_state(state)
     var bounds: Rect2i = VisualBudget.visible_grid_bounds(canvas.size,zoom,pan,dims)
@@ -176,7 +177,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
 
     # Read-only enemy inspection and friendly move+weapon envelopes. Orange
     # marks a possible shot AFTER a separate legal move, never an instant shot.
-    var inspection: Dictionary = TacticalHints.inspect_enemy(state,inspected_enemy_id,0)
+    var inspection: Dictionary = TacticalHints.inspect_enemy(state,inspected_enemy_id,viewer)
     for cell in inspection.get("moves",{}):
         if not bounds.has_point(cell):
             continue
@@ -237,7 +238,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
         var cell: Vector2i = unit["pos"]
         if not bounds.has_point(cell):
             continue
-        var own: bool = int(unit["faction"]) == 0
+        var own: bool = int(unit["faction"]) == viewer
         if fog and not own and not visible.has(cell):
             continue
         units_drawn += 1
@@ -295,7 +296,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
             UnitArt.draw_unit(canvas, role, c, radius, face, phase)
         else:
             # Compatibility fallback ONLY for pre-role tutorial soldiers.
-            if own:
+            if int(unit["faction"]) == 0:
                 canvas.draw_circle(c, radius, face)
             else:
                 canvas.draw_rect(Rect2(c-Vector2.ONE*radius,Vector2.ONE*(radius*2.0)),face)
@@ -327,7 +328,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
 
     last_frame_stats["units_drawn"] = units_drawn
     if fog:
-        var stale_contacts: Dictionary = Visibility.last_known_contacts(state, 0)
+        var stale_contacts: Dictionary = Visibility.last_known_contacts(state, viewer)
         for enemy_id in stale_contacts:
             var old_cell: Vector2i = stale_contacts[enemy_id]
             if not bounds.has_point(old_cell):
@@ -336,7 +337,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
             canvas.draw_arc(c, hw * 0.23, 0, TAU, 24, Color("#F0C86D"), maxf(1.0, hw * 0.035))
             canvas.draw_string(font, c + Vector2(-hw * 0.10, hh * 0.19), "?",
                 HORIZONTAL_ALIGNMENT_LEFT, -1, int(maxf(13.0, hw * 0.34)), Color("#F2DF90"))
-    for marker in CampOverlay.snapshots(state,0,visible):
+    for marker in CampOverlay.snapshots(state,viewer,visible):
         var camp_cell:Vector2i=marker["pos"]
         if bounds.has_point(camp_cell):
             CampOverlay.draw_iso_marker(canvas,marker,state,_center(camp_cell,canvas,zoom,pan,dims),hw)

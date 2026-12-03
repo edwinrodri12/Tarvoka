@@ -1885,16 +1885,17 @@ func _process(_delta: float) -> void:
     produce_button.visible = board.state.has("economy")
     if board.state.has("economy"):
         var economy: Dictionary = board.state["economy"]
-        var blue_city_count := 0
-        var blue_factory_count := 0
+        var economy_viewer: int = _radar_viewer()
+        var own_city_count := 0
+        var own_factory_count := 0
         for site in economy["sites"]:
-            if int(site["owner"]) == 0:
+            if int(site["owner"]) == economy_viewer:
                 if site["kind"] == "city":
-                    blue_city_count += 1
+                    own_city_count += 1
                 else:
-                    blue_factory_count += 1
+                    own_factory_count += 1
         _update_text(economy_status, "RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
-            int(economy["credits"][0]), blue_city_count, Economy.income_for(economy,0), blue_factory_count
+            int(economy["credits"][economy_viewer]), own_city_count, Economy.income_for(economy,economy_viewer), own_factory_count
         ])
         _refresh_production_catalog()
         var site: Dictionary = Economy.site_at(economy,board.selected_factory_pos)
