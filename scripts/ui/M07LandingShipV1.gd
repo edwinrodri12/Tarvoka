@@ -555,7 +555,9 @@ static func _flicker_flames(fire: Node3D,t: float,active: bool) -> void:
         var flame:=fire.get_child(i) as MeshInstance3D
         var h: float=1.0+0.18*sin(t+2.1*i) if active else 1.0
         flame.scale=Vector3(1.0,h,1.0)
-        flame.position.y=0.10+0.125*(h-1.0)
+        var angle: float=flame.rotation.z
+        var axis:=Vector3(-sin(angle),cos(angle),0.0)
+        flame.position=Vector3(0.075*i,0.10,0.035*i)+axis*(0.125*(h-1.0))
 
 
 static func _build_impacts(hull: Node3D, detail: int) -> void:
