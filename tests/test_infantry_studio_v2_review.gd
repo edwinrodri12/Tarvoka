@@ -212,7 +212,11 @@ func _run() -> void:
             if paused_orbit!=null:
                 paused_orbit.pause()
                 studio.call("_logistic_entry_rear")
-                must(not paused_orbit.is_valid() and studio.get("infantry_360_tween")==null,"logistic paused orbit retired by rear view")
+                # Godot 4.3 kill() marks a Tween dead immediately, but SceneTree clears valid on its next processing pass.
+                must(studio.get("infantry_360_tween")==null and not paused_orbit.is_running() and not paused_orbit.custom_step(0.0),"logistic paused orbit stopped immediately by rear view")
+                await process_frame
+                await process_frame
+                must(not paused_orbit.is_valid(),"logistic killed orbit removed by SceneTree")
             studio.call("_infantry_play","work")
             var paused_work: Tween=studio.get("_infantry_tween") as Tween
             must(paused_work!=null and paused_work.is_running(),"logistic actual service starts")
@@ -220,7 +224,10 @@ func _run() -> void:
                 paused_work.pause()
                 paused_work.custom_step(0.575)
                 studio.call("_on_faction",5)
-                must(not paused_work.is_valid() and studio.get("_infantry_tween")==null,"logistic paused service retired by faction rebuild")
+                must(studio.get("_infantry_tween")==null and not paused_work.is_running() and not paused_work.custom_step(0.0),"logistic paused service stopped immediately by faction rebuild")
+                await process_frame
+                await process_frame
+                must(not paused_work.is_valid(),"logistic killed service removed by SceneTree")
                 var recolored_logistic: Node3D=studio.get("model_root") as Node3D
                 var recolored_report: Dictionary=studio.call("_logistic_preview_report")
                 must(recolored_logistic!=v2 and recolored_report.get("faction",-1)==5 and bool(recolored_report.get("faction_paint_valid",false)),"logistic faction rebuild uses correct new physical model")
