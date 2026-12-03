@@ -17,7 +17,8 @@ static func load_config(mobile: bool = false, path: String = FILE_PATH) -> Dicti
     var config := ConfigFile.new()
     if config.load(path) != OK:
         return values
-    if int(config.get_value("display","version",-1)) != VERSION:
+    var version: Variant = config.get_value("display","version",-1)
+    if not (version is int) or version != VERSION:
         return values
     for key in FIELDS:
         if not config.has_section_key("display",key):
