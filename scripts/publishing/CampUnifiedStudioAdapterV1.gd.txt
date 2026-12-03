@@ -647,7 +647,7 @@ func _update_details() -> void:
         if detail_label!=null:
             detail_label.text="M07 · Buque de desembarco · %d mallas reales"%NavalArt.inspect_meshes(model_root)
         if status_label!=null:
-            status_label.text="Modelo nativo V1.4 · candidato visual; transporte táctico no habilitado"
+            status_label.text="Modelo nativo V%s · candidato visual; transporte táctico no habilitado"%str(model_root.get_meta("m07_art_revision","?"))
         return
     if _role.begins_with("camp_") and model_root != null:
         var faction: int = int(model_root.get_meta("visual_faction", -1))
@@ -1359,6 +1359,8 @@ func _m07_rebuild(faction: int, detail: int) -> void:
         previous.queue_free()
     model_root=next
     preview.add_child(model_root)
+    if role_picker!=null and _m07_index>=0 and _m07_index<role_picker.item_count:
+        role_picker.set_item_text(_m07_index,"M07 · Buque de desembarco · V%s EN REVISIÓN"%str(model_root.get_meta("m07_art_revision","?")))
     model_root.rotation_degrees.y=_yaw
     _m07_capture_frame_points()
     m07_controls.attach_model(model_root)
@@ -1392,7 +1394,7 @@ func _m07_sync() -> void:
         if studio_animation_panel!=null:
             studio_animation_panel.hide()
         if studio_overview_label!=null:
-            studio_overview_label.text="M07 · Buque de desembarco · V1.5 en revisión"
+            studio_overview_label.text="M07 · Buque de desembarco · V%s en revisión"%str(model_root.get_meta("m07_art_revision","?")) if is_instance_valid(model_root) else "M07 · Buque de desembarco · en revisión"
         if faction_picker!=null:
             if not _destroyer_generic_faction_hidden:
                 _destroyer_generic_faction_previous=faction_picker.visible
