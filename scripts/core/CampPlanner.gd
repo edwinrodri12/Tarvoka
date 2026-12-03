@@ -31,16 +31,21 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
     for unit in friends:
         if not Turns.can_act(unit,side) or not Logistics.can_fire(unit) or int(unit.get("attack",0))<=0:
             continue
+        var legal_quotes:Dictionary={}
+        var quoted:bool=false
         for camp in knowledge.get("camps",[]):
             if not camp is Dictionary or int(camp.get("owner",-1))!=1-side:
                 continue
             var cell:Vector2i=camp["pos"]
-            # Reject impossible public targets before the authoritative quote
-            # (which validates the map and current visibility).
+            # Preserve observation-only ordering and defer the shared
+            # authoritative scan until a public target is in range.
             var target:Dictionary={"pos":cell,"domain":"ground","faction":camp["owner"],"hp":camp["hp"]}
             if not Turns.in_attack_range(unit,target):
                 continue
-            var quote:Dictionary=Combat.quote(state,str(unit["id"]),cell)
+            if not quoted:
+                legal_quotes=Combat.quotes(state,str(unit["id"]))
+                quoted=true
+            var quote:Dictionary=legal_quotes.get(cell,{})
             if not quote.get("valid",false):
                 continue
             if str(unit.get("role","")) in Actions.ONE_WAY_ROLES and not quote["destroyed"]:
