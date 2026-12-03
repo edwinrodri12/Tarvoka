@@ -207,6 +207,51 @@ func _initialize()->void:
     completed=Services.apply_end_turn(budget,_rules()["medical"])
     assert(completed["economy"]["credits"][0]==0)
     assert(completed["units"][1]["hp"]==budget["units"][1]["hp"]+2)
+    # A new occupant in an earlier supply camp must not take the 40 credits
+    # already reserved for the wounded unit in a later medical camp.
+    # The former capped quote incorrectly allowed this move with 60 credits:
+    # the real supply bill (two rounds plus fuel from travel) exceeds 20.
+    var priority:Dictionary=budget.duplicate(true)
+    priority["units"][0]["pos"]=Vector2i(3,3)
+    priority["units"][0]["acted"]=false
+    priority["economy"]["credits"][0]=60
+    assert(Camps.valid(priority))
+    var priority_before:Dictionary=priority.duplicate(true)
+    view=Observe.for_faction(priority,0)
+    reserved=Planner.service_reservation(view,0)
+    assert(reserved["cost"]==40 and reserved["occupants"].has("wounded"))
+    var forced:Dictionary=Session.move(priority,"supply",Vector2i(3,2))
+    assert(forced["valid"])
+    var forced_plan:Dictionary=Services.plan_services(forced["state"],0,_rules()["medical"])
+    assert(not forced_plan["quotes"].has("wounded"))
+    assert(not Planner.step(priority,view,[view["units"][0],view["units"][1]],[view["units"][2]])["valid"])
+    assert(priority==priority_before)
+    # With the medical camp first, the same move is legal: the tank can
+    # receive a partial refill without reducing the earlier commitment.
+    var reversed:Dictionary=priority.duplicate(true)
+    reversed["camps"].reverse()
+    view=Observe.for_faction(reversed,0)
+    var reversed_before:Dictionary=view.duplicate(true)
+    var safe_travel:Dictionary=Planner.step(reversed,view,[view["units"][0],view["units"][1]],[view["units"][2]])
+    assert(safe_travel["valid"] and safe_travel["reason"]=="camp_service")
+    assert(safe_travel["destination"]==Vector2i(3,2))
+    var safe_plan:Dictionary=Services.plan_services(safe_travel["state"],0,_rules()["medical"])
+    assert(safe_plan["quotes"]["wounded"]==reserved["quotes"]["wounded"])
+    assert(safe_plan["quotes"]["supply"]["cost"]==20)
+    assert(view==reversed_before)
+    # More credits also allow the original camp order with a full service.
+    var funded:Dictionary=priority.duplicate(true)
+    funded["economy"]["credits"][0]=100
+    view=Observe.for_faction(funded,0)
+    safe_travel=Planner.step(funded,view,[view["units"][0],view["units"][1]],[view["units"][2]])
+    assert(safe_travel["valid"] and safe_travel["reason"]=="camp_service")
+    safe_plan=Services.plan_services(safe_travel["state"],0,_rules()["medical"])
+    assert(safe_plan["quotes"]["wounded"]==reserved["quotes"]["wounded"])
+    assert(safe_plan["quotes"]["supply"]["ammo"]==2)
+    var paid:Dictionary=Services.apply_end_turn(safe_travel["state"],_rules()["medical"])
+    assert(paid["units"][1]["hp"]==funded["units"][1]["hp"]+2)
+    assert(paid["economy"]["credits"][0]==100-safe_plan["cost"])
+    print("PASS camp AI reservation: earlier refill cannot displace committed later service")
     # A legacy recruitment with exactly its cost must be refused when
     # the medical bill would otherwise be lost.
     var recruit:Dictionary=Session.start([
