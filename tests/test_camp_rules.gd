@@ -1,0 +1,110 @@
+extends SceneTree
+const Session=preload("res://scripts/core/BattleSession.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Camps=preload("res://scripts/core/CampTactics.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Services=preload("res://scripts/core/CampServices.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
+
+func _initialize() -> void:
+    var map: Array=[]
+    for y in range(8):
+        var row: Array=[]
+        row.resize(10)
+        row.fill("plain")
+        map.append(row)
+    var state: Dictionary=Session.start([
+        Roles.make_unit("eng",0,Vector2i(3,2),"engineer"),
+        Roles.make_unit("guard",0,Vector2i(4,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"tank")
+    ],map,0,true,false,true,true,false,"rain",true)
+    var original: Dictionary=state.duplicate(true)
+    # Fixture only; no commercial construction/service values selected.
+    var rules: Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},
+        "medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    assert(Camps.valid_rules(rules))
+    assert(not Session.configure_camps(state,{})["valid"])
+    var configured: Dictionary=Session.configure_camps(state,rules)
+    assert(configured["valid"] and state==original)
+    var next: Dictionary=configured["state"]
+    assert(Codec.decode(Codec.encode(next))==next)
+    var changed: Dictionary=rules.duplicate(true)
+    changed["construction"]["defensivo"]["cost"]=1
+    assert(not Session.configure_camps(next,changed)["valid"])
+    assert(not Session.deploy_camp(next,"eng","defensivo",changed["construction"]["defensivo"])["valid"])
+    # Read-only construction quote must agree with the real deployment and
+    # never hand the HUD a mutable reference into the battle.
+    var before_quote: Dictionary=next.duplicate(true)
+    var quote: Dictionary=Camps.deployment_quote(next,"eng","defensivo")
+    assert(quote["valid"] and quote["cost"]==80 and quote["hp"]==7)
+    assert(quote["camp_pos"]==Vector2i(3,2) and quote["owner"]==0 and quote["vision"]==0)
+    assert(not quote.has("state"))
+    assert(Hints.camp_intent(next,"eng",Vector2i(3,2))["details"]["cost"]==80)
+    quote["cost"]=1
+    quote["hp"]=999
+    assert(next==before_quote)
+    var cases: Array=[next.duplicate(true),next.duplicate(true),next.duplicate(true),
+        next.duplicate(true),next.duplicate(true),next.duplicate(true)]
+    cases[0]["economy"]["credits"][0]=79
+    cases[1]["units"][0]["acted"]=true
+    cases[2]["faction"]=1
+    cases[3]["camps"]=[{"kind":"defensivo","owner":0,"pos":Vector2i(3,2),"hp":7,"max_hp":7,"vision":0}]
+    cases[4]["units"].append(cases[4]["units"][0].duplicate(true))
+    cases[5]["winner"]=1
+    for candidate in cases:
+        var snapshot: Dictionary=candidate.duplicate(true)
+        var rejected_quote: Dictionary=Camps.deployment_quote(candidate,"eng","defensivo")
+        var rejected_action: Dictionary=Camps.deploy(candidate,"eng","defensivo")
+        assert(not rejected_quote["valid"] and not rejected_quote.has("state"))
+        assert(not rejected_action["valid"] and rejected_action["state"]==snapshot)
+        assert(candidate==snapshot)
+        rejected_action["state"]["economy"]["credits"][0]=123456
+        assert(candidate==snapshot)
+    assert(not Camps.deployment_quote(next,"eng","defensivo",changed["construction"]["defensivo"])["valid"])
+    assert(next==before_quote)
+    var result: Dictionary=Session.deploy_camp(next,"eng","defensivo")
+    assert(result["valid"] and next==before_quote)
+    next=result["state"]
+    assert(next["camps"][0]["hp"]==7)
+    assert(next["economy"]["credits"][0]==state["economy"]["credits"][0]-80)
+    # A configured scenario restores services automatically after save/load.
+    next["camps"].append({"kind":"medico","owner":0,"pos":Vector2i(4,2),"hp":5,"max_hp":5,"vision":0})
+    next["units"][1]["hp"]=7
+    assert(Camps.valid(next))
+    var saved: Dictionary=Codec.decode(Codec.encode(next))
+    assert(saved==next)
+    assert(not Session.end_turn(saved,{"medical_hp":9,"medical_cost":1})["valid"])
+    var forged:Dictionary={"medical_hp":9,"medical_cost":1}
+    assert(not Services.quote(saved,saved["camps"][1],saved["units"][1],forged)["valid"])
+    assert(Services.apply_end_turn(saved,forged)==saved)
+    var expected:Dictionary=Services.quote(saved,saved["camps"][1],saved["units"][1],rules["medical"])
+    assert(expected["valid"] and expected["cost"]==40 and expected["hp"]==2)
+    var forecast_before:Dictionary=saved.duplicate(true)
+    var plan:Dictionary=Services.plan_services(saved,0,rules["medical"])
+    assert(plan["cost"]==40 and plan["quotes"]["guard"]["hp"]==2)
+    assert(Hints.camp_service_summary(saved,"guard",0)=="Fin de turno: +2 PV · 40 cr.")
+    assert(Hints.camp_service_summary(saved,"guard",1).is_empty())
+    assert(Hints.camp_service_summary(saved,"foe",0).is_empty())
+    assert(Hints.camp_service_summary(saved,"eng",0).is_empty())
+    assert(Hints.camp_service_summary(original,"guard",0).is_empty())
+    assert(saved==forecast_before)
+    var ended: Dictionary=Session.end_turn(saved)
+    assert(ended["valid"] and ended["state"]["units"][1]["hp"]==9)
+    assert(ended["state"]["economy"]["credits"][0]==saved["economy"]["credits"][0]-40)
+    assert(ended["state"]["weather_cycle"]["remaining"]==saved["weather_cycle"]["remaining"]-1)
+    var corrupted: Dictionary=next.duplicate(true)
+    corrupted["camps"][0]["max_hp"]=9
+    assert(Codec.encode(corrupted).is_empty())
+    corrupted=next.duplicate(true)
+    corrupted[Camps.RULES_FIELD]["construction"]["medico"]["cost"]=0
+    assert(Codec.encode(corrupted).is_empty())
+    var raw: Dictionary=JSON.parse_string(Codec.encode(next))
+    raw[Camps.RULES_FIELD]["medical"]["medical_hp"]=1.5
+    assert(Codec.decode(JSON.stringify(raw)).is_empty())
+    assert(Codec.decode(Codec.encode(original))==original)
+    print("PASS camp rules: scenario authority, immutable profiles, paid deployment, saved services and legacy weather")
+    quit(0)
