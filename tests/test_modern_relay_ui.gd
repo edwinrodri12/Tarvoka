@@ -34,7 +34,18 @@ func _run() -> void:
     board.state = finish["state"]
     screen._process(0.0)
     assert(label.visible and not label.text.contains("pendiente de respuesta"))
+    # Fair-round scoring resolves on the responder's turn. Blue wins,
+    # but red is still the active local player and must see a defeat.
+    assert(int(board.state["faction"]) == 1)
+    assert(screen.get("result_title").text == "DERROTA")
+    assert(screen.results_panel.title_label.text.contains("DERROTA"))
+    assert(screen.results_panel._data["winner"] == 0)
+    # Single-player still reports the same authoritative outcome for blue.
+    board.ai_enabled = true
+    screen._process(0.0)
     assert(screen.get("result_title").text == "VICTORIA")
+    board.ai_enabled = false
+    assert(board.state == finish["state"])
 
     var other: Dictionary = Roles.make_unit("Z",1,Vector2i(5,5),"line")
     var tied: Dictionary = Session.start([blue,other],field,0,false,true,true,true)

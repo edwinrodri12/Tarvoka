@@ -2,6 +2,7 @@ extends SceneTree
 
 const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
+const Report = preload("res://scripts/ui/BattleReport.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -76,6 +77,48 @@ func _run() -> void:
     assert(banner.visible and title.text == "DERROTA")
     for suffix in ["", ".bak", ".tmp"]:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path + suffix))
+    # Hotseat uses the active human side, not the fixed single-player side.
+    board.ai_enabled = false
+    board.autosave_enabled = false
+    board.new_game()
+    screen._process(0.0)
+    var hidden_units := [
+        {"id":"A","faction":0,"hp":3,"pos":Vector2i(1,2),
+            "move_points":3,"attack":4,"defense":0,"cover":0,"acted":false,"vision":1},
+        {"id":"X","faction":1,"hp":9,"pos":Vector2i(8,5),
+            "move_points":3,"attack":7,"defense":0,"cover":0,"acted":false,"vision":1}
+    ]
+    board.state = Session.start(hidden_units,terrain,1,true)
+    var red_snapshot: Dictionary = board.state.duplicate(true)
+    screen._process(0.0)
+    var red_summary: String = screen.battlefield_status.text
+    assert(red_summary.contains("ROJO: unidades 1") and red_summary.contains("HP 9"))
+    assert(red_summary.contains("Contactos enemigos visibles: 0"))
+    assert(not red_summary.contains("HP 3"))
+    assert(board.state == red_snapshot)
+    var changed_hidden: Dictionary = red_snapshot.duplicate(true)
+    changed_hidden["units"][0]["hp"] = 1
+    assert(Report.field_summary(changed_hidden,1) == Report.field_summary(red_snapshot,1))
+    assert(Report.field_summary(red_snapshot,0).contains("AZUL: unidades 1"))
+    assert(Report.field_summary(red_snapshot,-1).is_empty())
+    # Red wins with a real confirmed attack while it is the active side.
+    var hotseat_units: Array = defeat_units.duplicate(true)
+    board.state = Session.start(hotseat_units,terrain,1,false)
+    board.selected_id = "X"
+    board._request_order(Vector2i(1,2),hotseat_units[0])
+    assert(not board.pending_order.is_empty())
+    assert(board.confirm_pending_order())
+    assert(int(board.state["winner"]) == 1)
+    var red_terminal: Dictionary = board.state.duplicate(true)
+    screen._process(0.0)
+    assert(banner.visible and title.text == "VICTORIA")
+    assert(result_style.bg_color.g > result_style.bg_color.r)
+    assert(screen.results_panel.title_label.text.contains("VICTORIA"))
+    assert(detail.text.contains("Aliadas: 1 activas, 0 bajas"))
+    assert(detail.text.contains("Enemigas: 0 activas, 1 bajas"))
+    assert(board.state == red_terminal)
+    print("PASS hotseat perspective: own HP, hidden contact privacy and real red victory")
+
     var auto_path := "user://tarvoka_autosave_v1.json"
     for suffix in ["", ".bak", ".tmp"]:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(auto_path + suffix))
