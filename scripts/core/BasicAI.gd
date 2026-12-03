@@ -16,6 +16,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
+const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -63,7 +64,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             # Use the same exchange model as the combat action, but assume
             # the visible enemy MAY still have ammo/reaction. Never inspect
             # its private stock or readiness to make a planning decision.
-            var preview: Dictionary = BattleActions.public_preview_exchange(unit, enemy, knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+            var preview: Dictionary = BattleActions.public_preview_exchange(unit, enemy, knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
             # A legal zero-damage strike is not a useful tactical order.
             # Keep the action and ammunition for movement, supply or a real hit.
             if not preview.get("valid", false) or int(preview["damage"]) <= 0:
@@ -99,7 +100,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                 continue
             # Match the actual strike, including cover and terrain. A one-use
             # platform cannot afford to rank targets using bare base stats.
-            var impact: Dictionary = BattleActions.public_preview_exchange(ally,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+            var impact: Dictionary = BattleActions.public_preview_exchange(ally,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
             # A one-use platform must never consume itself for zero damage.
             if not impact.get("valid", false) or int(impact["damage"]) <= 0:
                 continue
@@ -230,6 +231,11 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied)
     if urban_action.get("valid", false):
         return urban_action
+    if state.has("camp_rules"):
+        var camp_order:Dictionary=CampPlanner.step(state,knowledge,friends,enemies)
+        if camp_order.get("valid",false):
+            return camp_order
+        CampPlanner.hold_service_occupants(knowledge,friends,faction)
     var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
     if reinforcement.get("valid", false):
         return reinforcement
@@ -425,6 +431,7 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
     for role in ["line","scout","piercer","bulwark","artillery"]:
         priorities.append(role)
     # Identical rejected purchases cannot become legal until state changes.
+    var reserved:int=int(CampPlanner.service_reservation(knowledge,faction)["cost"])
     var unique_priorities: Array[String] = []
     for role in priorities:
         if not unique_priorities.has(role):
@@ -434,6 +441,8 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
             continue
         var factory: Vector2i = site["pos"]
         for role in unique_priorities:
+            if reserved>0 and int(knowledge["economy"]["credits"][faction])-Economy.cost(role)<reserved:
+                continue
             # Legality and actual funds are independently rechecked in the
             # authoritative state. No enemy treasury or hidden site owner read.
             if Economy.can_purchase(state, factory, role):
@@ -458,6 +467,7 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
         observed_air = observed_air or Domains.domain(enemy) == Domains.AIR
         observed_armor = observed_armor or str(enemy.get("role","")) in ["tank","bulwark","ifv"]
     var strategy: Dictionary = SupplyStrategy.assess(knowledge, faction)
+    var reserved:int=int(CampPlanner.service_reservation(knowledge,faction)["cost"])
     var priorities := {
         "factory":["scout","assault","engineer","line","logistics"],
         "armor_plant":["piercer","tank","bulwark","ifv","apc"],
@@ -490,6 +500,8 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
             if not candidates.has(role):
                 candidates.append(role)
         for role in candidates:
+            if reserved>0 and int(knowledge["economy"]["credits"][faction])-Economy.cost(role)<reserved:
+                continue
             if not SupplyStrategy.can_spend_on_recruitment(state, faction, role, Economy.cost(role), strategy):
                 continue
             if not Economy.can_purchase(state, site["pos"], role):
@@ -620,7 +632,7 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
                 attacker["pos"] = cell
                 if not Turns.in_attack_range(attacker, enemy):
                     continue
-                var simulated: Dictionary = BattleActions.public_preview_exchange(attacker,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+                var simulated: Dictionary = BattleActions.public_preview_exchange(attacker,enemy,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
                 if not simulated.get("valid",false) or not simulated.get("defeated",false):
                     continue
                 var score: int = 100000 + int(enemy.get("attack", 0)) * 10 - int(reachable[cell])
@@ -671,7 +683,7 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
             var threat: Dictionary = enemy.duplicate(true)
             if threat.has("ammo"):
                 threat["ammo"] = 1
-            var incoming: Dictionary = BattleActions.public_preview_exchange(threat,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+            var incoming: Dictionary = BattleActions.public_preview_exchange(threat,ally,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
             if incoming.get("valid", false) and incoming.get("defeated", false):
                 threatened = true
                 break
@@ -702,7 +714,7 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
                 # (including terrain/flanks) without private enemy stock.
                 var threat: Dictionary = enemy.duplicate(true)
                 threat.erase("ammo")
-                var forecast: Dictionary = BattleActions.public_preview_exchange(threat,hypothetical,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"])
+                var forecast: Dictionary = BattleActions.public_preview_exchange(threat,hypothetical,knowledge["terrain"],knowledge.get("economy",{}),knowledge["units"],knowledge.get("camps",[]))
                 if forecast.get("valid",false) and int(forecast["damage"]) > 0:
                     in_enemy_range = true
                     break
