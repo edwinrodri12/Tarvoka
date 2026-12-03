@@ -6,9 +6,13 @@ Separate native PNG decoding and successful CI are still required.
 import argparse
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 from zipfile import ZipFile
+from urllib.parse import parse_qs, urlsplit
+
+from review_m01_evidence import png_size
 
 
 def need(condition, message):
@@ -22,6 +26,44 @@ def sha(data):
 
 def read_json(archive, name):
     return json.loads(archive.read(name))
+
+
+def check_browser_contract(row, case, candidate):
+    """Independently replay the browser's framing and control assertions."""
+    width, height, stage = case
+    info = row['info']
+    integers = {'factions': 9, 'damage_states': 5, 'lod_states': 3,
+                'unexpected_alpha': 0}
+    need(all(type(info.get(k)) is int and info[k] == v for k, v in integers.items()),
+         'browser selector inventory or alpha mismatch')
+    need(all(info.get(k) is True for k in ('controls_visible', 'controls_in_quick_panel',
+         'generic_animation_hidden', 'generic_faction_hidden', 'water_visible')),
+         'browser controls not mounted in shared studio')
+    need(info.get('visible_smoke') is (stage == 3) and info.get('visible_fire') is (stage == 3),
+         'browser damage effect mismatch')
+    panel = info.get('compact_panel')
+    need(isinstance(panel, dict) and panel.get('state_row') is True and
+         type(panel.get('quick_actions')) is int and panel['quick_actions'] == 2,
+         'browser compact panel mismatch')
+    def finite(value):
+        return type(value) in (int, float) and math.isfinite(value)
+    touch, visible = panel.get('min_touch_height'), panel.get('min_visible_ratio')
+    need(finite(touch) and touch >= 44 and finite(visible) and 0.97 <= visible <= 1,
+         'browser touch target or visibility mismatch')
+    vw, vh = info.get('viewport_width'), info.get('viewport_height')
+    need(type(vw) is int and type(vh) is int and 0 < vw <= width and 0 < vh <= height and
+         type(info.get('frame_points')) is int and info['frame_points'] > 0,
+         'browser viewport or frame points mismatch')
+    w, h, x, y = (info.get(k) for k in ('width_ratio', 'height_ratio', 'center_x', 'center_y'))
+    need(all(finite(v) for v in (w, h, x, y)) and 0 < w <= 0.98 and 0 < h <= 0.98 and
+         max(w, h) >= 0.4 and 0 <= x-w/2 <= x+w/2 <= 1 and 0 <= y-h/2 <= y+h/2 <= 1,
+         'browser framing clipped or undersized')
+    url = urlsplit(row.get('url', ''))
+    query = parse_qs(url.query, keep_blank_values=True)
+    alias = 'm07' if width == 1280 else 'landing_ship'
+    need(url.scheme in ('http', 'https') and bool(url.netloc) and
+         query == {'unidad': [alias], 'rev': [candidate], 'dano': [str(stage)]},
+         'browser entry URL mismatch')
 
 
 def audit(native_path, web_path, candidate, diagnostic=False):
@@ -73,6 +115,7 @@ def audit(native_path, web_path, candidate, diagnostic=False):
         need(len(report)==4, 'expected four browser cases')
         expected = {(1280,720,0),(1280,720,3),(844,390,0),(844,390,3)}
         counts = []
+        frame_hashes = {}
         seen = set()
         for row in report:
             case = (row['width'], row['height'], row['stage'])
@@ -81,12 +124,20 @@ def audit(native_path, web_path, candidate, diagnostic=False):
             need(row.get('source_commit') == candidate and row.get('art_sha256') == art and row.get('controls_sha256') == controls and row.get('bundle_sha256') == manifest.get('bundle_sha256'), 'browser case source mismatch')
             info = row['info']
             need(row.get('errors') == [] and info.get('role') == 'm07_landing' and info.get('revision') == revision[1:] and info.get('stage') == case[2] and info.get('lod') == 13 and info.get('same_selector') is True and info.get('same_viewport') is True, 'browser case is not the exact shared model')
+            check_browser_contract(row, case, candidate)
             ref = index[0,13,case[2]]
             need(info.get('triangles') == ref['visible_triangles'] and info.get('visible_meshes') == ref['visible_meshes'], 'native/WebGL geometry parity mismatch')
             name = f'm07-{case[0]}-D{case[2]}.png'
-            need(sha(web.read(name)) == row.get('png_sha256'), 'browser screenshot hash mismatch')
+            frame = web.read(name)
+            digest = sha(frame)
+            need(digest == row.get('png_sha256'), 'browser screenshot hash mismatch')
+            need(png_size(frame) == case[:2], 'browser screenshot dimensions mismatch')
+            frame_hashes[case] = digest
             counts.append({'width':case[0],'height':case[1],'damage':case[2],'triangles':info['triangles'],'meshes':info['visible_meshes']})
         need(seen == expected, 'missing browser case')
+        for width, height in ((1280, 720), (844, 390)):
+            need(frame_hashes[width,height,0] != frame_hashes[width,height,3],
+                 'browser damage screenshots identical')
         return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'art_sha256':art,'controls_sha256':controls}
 
 
