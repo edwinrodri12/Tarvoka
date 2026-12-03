@@ -34,6 +34,7 @@ on:
       - "scripts/ui/G16*.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
       - "scripts/ui/MedicStudio*Review.gd"
+      - "scripts/ui/SniperStudio*Review.gd"
       - "scripts/ui/G13MobileAirDefenseV1.gd"
       - "scripts/ui/G13MaterialRealismV53.gd"
       - "scripts/ui/G13RubberSculptV54.gd"
@@ -284,6 +285,7 @@ on:
       # Independently validate the Engineer's original shared Godot Studio.
       - "scripts/ui/BastionStudioAdapter.gd"
       - "scripts/ui/MedicStudio*Review.gd"
+      - "scripts/ui/SniperStudio*Review.gd"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
       - "scripts/ui/InfantryEngineerPremiumV8.gd"
@@ -353,6 +355,10 @@ jobs:
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
       medic_kit_sha: ${{ steps.studio_identity.outputs.medic_kit_sha }}
+      sniper_revision: ${{ steps.studio_identity.outputs.sniper_revision }}
+      sniper_art_source: ${{ steps.studio_identity.outputs.sniper_art_source }}
+      sniper_sculpt_sha: ${{ steps.studio_identity.outputs.sniper_sculpt_sha }}
+      sniper_kit_sha: ${{ steps.studio_identity.outputs.sniper_kit_sha }}
       studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
       patrol_source_sha256: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
       m07_edition: ${{ steps.studio_identity.outputs.m07_edition }}
@@ -447,6 +453,11 @@ jobs:
             test -s "hq-android-v15/scripts/ui/$medic_part"
             cp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
             cmp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
+          done
+          for sniper_part in SniperStudioSculptReview.gd SniperStudioKitReview.gd; do
+            test -s "hq-android-v15/scripts/ui/$sniper_part"
+            cp "hq-android-v15/scripts/ui/$sniper_part" "scripts/ui/$sniper_part"
+            cmp "hq-android-v15/scripts/ui/$sniper_part" "scripts/ui/$sniper_part"
           done
           test -s scripts/ui/InfantryFamilyV1.gd
           test -s scripts/ui/InfantrySculptFinishV2.gd
@@ -3043,6 +3054,10 @@ jobs:
               'medic_preview_revision': 'V93',
               'medic_head_link': 1,
               'medic_art_source_commit': '310bed947d0b20b91951818fde4dd42991e74c9d',
+              'sniper_art_source_commit': '0102a47546dab72246665d44c3a7bc64655f648b',
+              'sniper_preview_revision': 'V97-review',
+              'sniper_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/SniperStudioSculptReview.gd').read_bytes()).hexdigest(),
+              'sniper_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/SniperStudioKitReview.gd').read_bytes()).hexdigest(),
               'medic_preview_sculpt_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioSculptReview.gd').read_bytes()).hexdigest(),
               'medic_preview_kit_sha256': hashlib.sha256(Path('scripts/ui/MedicStudioKitReview.gd').read_bytes()).hexdigest(),
               'engineer': 'G05 ' + revision,
@@ -3102,6 +3117,7 @@ jobs:
               + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
               + ' · <a style="color:inherit" href="?unidad=medico&amp;vista=casco" aria-label="Acercamiento de la cabeza del médico">Casco médico</a>'
+              + ' · <a style="color:inherit" href="?unidad=francotirador" aria-label="Revisar francotirador V97 en el mismo visor">Francotirador V97 · revisión</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
           # On A02 and destroyer inspection URLs the floating navigation obscures
@@ -3110,7 +3126,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','m01','m07','landing_ship'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','m01','m07','landing_ship','francotirador','sniper','infantry_sniper'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -3152,6 +3168,10 @@ jobs:
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
               output.write('medic_kit_sha=' + info['medic_preview_kit_sha256'] + '\n')
+              output.write('sniper_revision=' + info['sniper_preview_revision'] + '\n')
+              output.write('sniper_art_source=' + info['sniper_art_source_commit'] + '\n')
+              output.write('sniper_sculpt_sha=' + info['sniper_preview_sculpt_sha256'] + '\n')
+              output.write('sniper_kit_sha=' + info['sniper_preview_kit_sha256'] + '\n')
           print('Verified shared Studio export source:', info['engineer'], commit, 'A07:', info.get('a07', 'not included'))
           PY
 
@@ -3322,6 +3342,124 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node build/qa/medic-browser/check-medic.cjs
+      - name: Verify actual V97 sniper on desktop and landscape mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/sniper-browser
+          cp build/web/studio-version.json build/qa/sniper-browser/studio-version.json
+          python3 -m http.server 8129 --directory build/web > /tmp/sniper-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          cat > build/qa/sniper-browser/check-sniper.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          const crypto=require('node:crypto');
+          const base=process.env.SNIPER_STUDIO_BASE||'http://127.0.0.1:8129/';
+          const publicRun=Boolean(process.env.SNIPER_STUDIO_BASE);
+          const out=process.env.SNIPER_EVIDENCE_DIR||'build/qa/sniper-browser';
+          const manifestPath=process.env.SNIPER_MANIFEST||out+'/studio-version.json';
+          const manifest=JSON.parse(fs.readFileSync(manifestPath,'utf8'));
+          fs.mkdirSync(out,{recursive:true});
+          function digest(file){return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');}
+          (async()=>{
+            const hex40=/^[a-f0-9]{40}$/,hex64=/^[a-f0-9]{64}$/;
+            if(manifest.sniper_preview_revision!=='V97-review'||
+              !hex40.test(manifest.source_commit)||!hex40.test(manifest.sniper_art_source_commit)||
+              !hex64.test(manifest.bundle_sha256)||!hex64.test(manifest.sniper_preview_sculpt_sha256)||
+              !hex64.test(manifest.sniper_preview_kit_sha256))
+              throw Error('Missing exact sniper source identity');
+            if(publicRun){
+              const expected={source_commit:process.env.EXPECTED_SOURCE,bundle_sha256:process.env.EXPECTED_BUNDLE,
+                sniper_preview_revision:process.env.EXPECTED_SNIPER_REVISION,sniper_art_source_commit:process.env.EXPECTED_SNIPER_PIN,
+                sniper_preview_sculpt_sha256:process.env.EXPECTED_SNIPER_SCULPT,sniper_preview_kit_sha256:process.env.EXPECTED_SNIPER_KIT};
+              const url=new URL('studio-version.json',base);
+              url.searchParams.set('rev',manifest.source_commit);
+              url.searchParams.set('qa','sniper-public');
+              const response=await fetch(url,{cache:'no-store',headers:{'Cache-Control':'no-cache'}});
+              if(!response.ok)throw Error('Public sniper manifest HTTP '+response.status);
+              const served=await response.json();
+              for(const key of Object.keys(expected)){
+                if(!expected[key]||manifest[key]!==expected[key]||served[key]!==expected[key])
+                  throw Error('Public sniper identity mismatch: '+key);
+              }
+              fs.writeFileSync(out+'/studio-version.json',JSON.stringify(served,null,2));
+            }else if(manifest.sniper_preview_sculpt_sha256!==digest('scripts/ui/SniperStudioSculptReview.gd')||
+              manifest.sniper_preview_kit_sha256!==digest('scripts/ui/SniperStudioKitReview.gd'))
+              throw Error('Missing or mismatched exact sniper source manifest');
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            try {
+              for(const [name,alias,width,height,mobile] of [['desktop','francotirador',1280,720,false],['landscape-mobile','sniper',844,390,true]]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+                let info=null;
+                try{
+                const url=new URL(base);
+                url.searchParams.set('unidad',alias);
+                url.searchParams.set('rev',manifest.source_commit);
+                await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+                await page.waitForFunction(()=>window.__tarvokaSniperEntry?.role==='infantry_sniper',null,{timeout:180000});
+                info=await page.evaluate(()=>window.__tarvokaSniperEntry);
+                if(info.revision!==manifest.sniper_preview_revision||!info.review_only||info.lod!==13||
+                  info.crown_vertices!==2112||!info.optics||!info.native_viewport||info.visible_meshes<100||
+                  !Array.isArray(info.transparent_meshes)||info.transparent_meshes.length)
+                  throw Error('Wrong actual sniper model '+JSON.stringify(info));
+                const canvas=await page.locator('#canvas').boundingBox();
+                const holder=info.holder_normalized;
+                if(!canvas||!Array.isArray(holder)||holder.length!==4||!holder.every(Number.isFinite))
+                  throw Error('Missing native viewport holder');
+                const [a,b,c,d]=holder;
+                const x0=Math.ceil(canvas.x+canvas.width*a),y0=Math.ceil(canvas.y+canvas.height*b);
+                const x1=Math.floor(canvas.x+canvas.width*c),y1=Math.floor(canvas.y+canvas.height*d);
+                const menuLocator=page.locator('#tarvoka-a02-compact-nav');
+                const linkCount=await page.locator('a[href="?unidad=francotirador"]').count();
+                if(await menuLocator.count()!==1||linkCount!==1)throw Error('Missing compact sniper navigation or direct link');
+                const menu=await menuLocator.boundingBox({timeout:5000});
+                if(!menu)throw Error('Compact sniper menu has no visible bounds');
+                await page.waitForTimeout(500);
+                const screenshot=await page.screenshot({path:out+'/'+name+'.png'});
+                const image=PNG.sync.read(screenshot);
+                if(image.width!==width||image.height!==height||x0<0||y0<0||x1>width||y1>height||x1-x0<120||y1-y0<120)
+                  throw Error('Invalid or clipped viewport rectangle');
+                const framing=info.framing;
+                if(!framing||framing.focus!=='general'||!['width_ratio','height_ratio','center_x_ratio','center_y_ratio'].every(k=>Number.isFinite(framing[k]))||Math.abs(framing.center_x_ratio)+framing.width_ratio/2>0.43||Math.abs(framing.center_y_ratio)+framing.height_ratio/2>0.41)
+                  throw Error('Sniper actual mesh projection clipped or off center '+JSON.stringify(framing));
+                let pixels=0,background=0,foreground=0,edgePixels=0,edgeForeground=0;
+                const edgeMargin=Math.max(2,Math.floor((y1-y0)*0.02));
+                for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+                  if(menu&&x>=menu.x-4&&x<=menu.x+menu.width+4&&y>=menu.y-4&&y<=menu.y+menu.height+4)continue;
+                  const i=(y*image.width+x)*4;
+                  const delta=Math.abs(image.data[i]-20)+Math.abs(image.data[i+1]-35)+Math.abs(image.data[i+2]-45);
+                  pixels++;if(delta<=12)background++;if(delta>40)foreground++;
+                  if(y<y0+edgeMargin||y>=y1-edgeMargin){edgePixels++;if(delta>40)edgeForeground++;}
+                }
+                const proof={rect:[x0,y0,x1,y1],background_ratio:background/Math.max(1,pixels),foreground_ratio:foreground/Math.max(1,pixels),edge_foreground_ratio:edgeForeground/Math.max(1,edgePixels)};
+                fs.writeFileSync(out+'/'+name+'.json',JSON.stringify({info,proof,errors,linkCount,public:publicRun,source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256},null,2));
+                if(errors.length||proof.background_ratio<0.10||proof.foreground_ratio<0.005||proof.edge_foreground_ratio>0.001)
+                  throw Error('Blank or failed sniper WebGL canvas '+JSON.stringify({proof,errors}));
+                console.log('PASS ACTUAL SNIPER WEBGL',name,info.crown_vertices,info.visible_meshes);
+                }catch(e){
+                  // Preserve useful evidence even when navigation or model validation fails.
+                  try{await page.screenshot({path:out+'/failure-'+name+'.png',timeout:15000});}catch(captureError){errors.push('Screenshot: '+String(captureError));}
+                  fs.writeFileSync(out+'/failure-'+name+'.json',JSON.stringify({name,alias,info,errors,error:String(e),source_commit:manifest.source_commit,public:publicRun},null,2));
+                  throw e;
+                }finally{await page.close();}
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node build/qa/sniper-browser/check-sniper.cjs
+      - name: Archive actual V97 sniper browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sniper-v97-webgl-evidence
+          path: build/qa/sniper-browser/
+          if-no-files-found: warn
       - name: Independently verify actual medical PNGs and native bundle before deployment
         shell: bash
         env:
@@ -3912,6 +4050,10 @@ jobs:
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
+          EXPECTED_SNIPER_REVISION: ${{ needs.build.outputs.sniper_revision }}
+          EXPECTED_SNIPER_PIN: ${{ needs.build.outputs.sniper_art_source }}
+          EXPECTED_SNIPER_SCULPT: ${{ needs.build.outputs.sniper_sculpt_sha }}
+          EXPECTED_SNIPER_KIT: ${{ needs.build.outputs.sniper_kit_sha }}
           EXPECTED_PATROL: ${{ needs.build.outputs.studio_patrol }}
           EXPECTED_M07: ${{ needs.build.outputs.m07_edition }}
           EXPECTED_M07_SOURCE: ${{ needs.build.outputs.m07_source_sha256 }}
@@ -3938,6 +4080,14 @@ jobs:
           medic_kit = os.environ['EXPECTED_MEDIC_KIT']
           assert re.fullmatch('[a-f0-9]{64}', medic_sculpt)
           assert re.fullmatch('[a-f0-9]{64}', medic_kit)
+          sniper_expected = {'sniper_preview_revision': os.environ['EXPECTED_SNIPER_REVISION'],
+              'sniper_art_source_commit': os.environ['EXPECTED_SNIPER_PIN'],
+              'sniper_preview_sculpt_sha256': os.environ['EXPECTED_SNIPER_SCULPT'],
+              'sniper_preview_kit_sha256': os.environ['EXPECTED_SNIPER_KIT']}
+          assert sniper_expected['sniper_preview_revision'] == 'V97-review'
+          assert re.fullmatch('[a-f0-9]{40}', sniper_expected['sniper_art_source_commit'])
+          for key in ('sniper_preview_sculpt_sha256', 'sniper_preview_kit_sha256'):
+              assert re.fullmatch('[a-f0-9]{64}', sniper_expected[key])
           if a07:
               assert re.fullmatch(r'V[0-9.]+ EN REVISION', a07)
               assert re.fullmatch('[a-f0-9]{64}', a07_source)
@@ -3969,11 +4119,14 @@ jobs:
                   assert manifest['medic_preview_revision'] == medic, 'Public medical revision stale'
                   assert manifest['medic_preview_sculpt_sha256'] == medic_sculpt, 'Public medical sculpt differs'
                   assert manifest['medic_preview_kit_sha256'] == medic_kit, 'Public medical kit differs'
+                  for key, expected in sniper_expected.items():
+                      assert manifest.get(key) == expected, 'Public sniper identity differs: ' + key
                   with fetch('index.html', attempt) as response:
                       page = response.read().decode('utf-8')
                   assert source[:12] in page and 'tarvoka-engineer-build' in page
                   assert 'href="?unidad=a02"' in page, 'Missing public A02 entry link'
                   assert 'href="?unidad=medico"' in page and ('Médico ' + medic) in page, 'Missing public medical link or edition'
+                  assert 'href="?unidad=francotirador"' in page and 'Francotirador V97 · revisión' in page, 'Missing public sniper link or review label'
                   assert manifest['destroyer'] == 'V1.36', 'Missing destroyer version'
                   assert re.fullmatch('[a-f0-9]{64}', manifest['destroyer_source_sha256'])
                   assert 'href="?unidad=destroyer"' in page, 'Missing public destroyer entry link'
@@ -4066,6 +4219,41 @@ jobs:
         with:
           name: tarvoka-medic-public-studio-confirmation
           path: /tmp/medic-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact V97 sniper browser test from verified build
+        uses: actions/download-artifact@v4
+        with:
+          name: sniper-v97-webgl-evidence
+          path: /tmp/sniper-tested
+      - name: Confirm V97 sniper opens in the actual public all-unit Studio
+        id: sniper_public
+        shell: bash
+        env:
+          SNIPER_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          SNIPER_MANIFEST: /tmp/sniper-tested/studio-version.json
+          SNIPER_EVIDENCE_DIR: /tmp/sniper-public-evidence
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_SNIPER_REVISION: ${{ needs.build.outputs.sniper_revision }}
+          EXPECTED_SNIPER_PIN: ${{ needs.build.outputs.sniper_art_source }}
+          EXPECTED_SNIPER_SCULPT: ${{ needs.build.outputs.sniper_sculpt_sha }}
+          EXPECTED_SNIPER_KIT: ${{ needs.build.outputs.sniper_kit_sha }}
+        run: |
+          set -euo pipefail
+          test -s /tmp/sniper-tested/check-sniper.cjs
+          test -s "$SNIPER_MANIFEST"
+          test -s /tmp/sniper-tested/desktop.png
+          test -s /tmp/sniper-tested/landscape-mobile.png
+          npm install --no-save playwright-core pngjs
+          node /tmp/sniper-tested/check-sniper.cjs
+      - name: Archive actual PUBLIC V97 sniper desktop and mobile evidence
+        if: always() && steps.sniper_public.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-sniper-v97-public-studio-confirmation
+          path: /tmp/sniper-public-evidence/
           if-no-files-found: error
           retention-days: 14
 

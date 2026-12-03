@@ -308,6 +308,8 @@ var infantry_review_lod: int = 13
 var _infantry_helmet_focus: bool = false
 var _medic_camera_owned: bool = false
 var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
+var _sniper_camera_owned: bool = false
+var _sniper_camera_saved: Transform3D = Transform3D.IDENTITY
 
 
 func _ready() -> void:
@@ -1011,6 +1013,47 @@ func _medic_preview_report()->Dictionary:
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
+# Read-only evidence from the real sniper mesh tree, not a URL or label.
+func _sniper_preview_report()->Dictionary:
+    if _role!="infantry_sniper" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return {}
+    var crown: MeshInstance3D=model_root.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+    var lens: MeshInstance3D=model_root.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+    var frame: MeshInstance3D=model_root.find_child("V95_SniperOpticsFrame",true,false) as MeshInstance3D
+    var crown_vertices: int=0
+    if crown!=null and crown.mesh is ArrayMesh and crown.is_visible_in_tree():
+        crown_vertices=crown.mesh.get_faces().size()
+    var optics: bool=lens!=null and lens.mesh!=null and lens.is_visible_in_tree() and frame!=null and frame.mesh is ArrayMesh and frame.is_visible_in_tree()
+    var lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
+    var isolated: bool=bool(model_root.get_meta("tarvoka_sniper_studio_preview_v97",false))
+    var rounded: bool=bool(model_root.get_meta("tarvoka_sniper_rounded_crown_v97",false))
+    var visible: int=0
+    var transparent: Array[String]=[]
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if not part.is_visible_in_tree() or part.mesh==null:
+            continue
+        visible+=1
+        for surface in range(part.mesh.get_surface_count()):
+            var mat: Material=part.get_active_material(surface)
+            if mat is StandardMaterial3D:
+                var pbr: StandardMaterial3D=mat as StandardMaterial3D
+                if pbr.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or pbr.albedo_color.a<0.999:
+                    transparent.append(str(part.name))
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var rect: Rect2=get_viewport().get_visible_rect()
+        if rect.size.x>0.0 and rect.size.y>0.0:
+            var transform_2d: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(transform_2d*Vector2.ZERO-rect.position)/rect.size
+            var last: Vector2=(transform_2d*model_holder.size-rect.position)/rect.size
+            holder=[first.x,first.y,last.x,last.y]
+    var verified: bool=isolated and rounded and lod==13 and crown_vertices==2112 and optics
+    return {"role":_role,"revision":"V97-review" if verified else "unverified","review_only":isolated,
+        "lod":lod,"crown_vertices":crown_vertices,"optics":optics,"visible_meshes":visible,
+        "transparent_meshes":transparent,"native_viewport":model_root.get_parent()==preview,
+        "holder_normalized":holder,"framing":_sniper_framing_evidence()}
+
 func _medic_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
@@ -1019,6 +1062,7 @@ func _medic_web_entry_report()->void:
     # A stale medical receipt must never survive selecting a different model,
     # a building, the historical V1, or the tactical LOD8.
     JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
+    JavaScriptBridge.eval("window.__tarvokaSniperEntry="+JSON.stringify(_sniper_preview_report()),true)
 
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
@@ -2378,7 +2422,7 @@ func _infantry_review_focus(closeup: bool) -> void:
         return
     if closeup and infantry_review_lod!=13:
         _infantry_review_lod(13)
-    if _role=="infantry_medic":
+    if _role in ["infantry_medic","infantry_sniper"]:
         _medic_cancel_spin()
     _infantry_helmet_focus=closeup
     _update_camera()
@@ -2394,6 +2438,8 @@ func _infantry_review_edition() -> String:
         return "V1"
     if _role=="infantry_medic" and is_instance_valid(model_root):
         return str(_medic_preview_report().get("revision","unverified"))
+    if _role=="infantry_sniper" and is_instance_valid(model_root) and bool(model_root.get_meta("tarvoka_sniper_studio_preview_v97",false)) and bool(model_root.get_meta("tarvoka_sniper_rounded_crown_v97",false)):
+        return "V97 · revisión"
     if _role=="infantry_engineer" and model_root!=null:
         if EngineerDorsalV12.is_visible(model_root):
             if EngineerOuterV17.has_model(model_root) and bool(
@@ -2540,7 +2586,7 @@ func _engineer_v17_compare(refined: bool) -> void:
 func _infantry_review_look(yaw: float, perspective: String) -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
-    if _role=="infantry_medic":
+    if _role in ["infantry_medic","infantry_sniper"]:
         _medic_cancel_spin()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
@@ -2570,17 +2616,55 @@ func _medic_spin_done() -> void:
     infantry_360_tween=null
     _update_camera()
 
+# The sniper owns its actual mesh, not the next selection in the shared Studio.
+func _sniper_cancel_pose()->void:
+    if _infantry_tween!=null and _infantry_tween.is_valid():
+        _infantry_tween.kill()
+    _infantry_tween=null
+
+func _sniper_cancel_motion()->void:
+    _medic_cancel_spin()
+    _sniper_cancel_pose()
+
+func _sniper_motion_owned(art: Node3D)->bool:
+    return _role=="infantry_sniper" and is_instance_valid(art) and art==model_root and category_picker!=null and category_picker.selected==0
+
+func _sniper_spin_tick(angle: float,art: Node3D)->void:
+    if _sniper_motion_owned(art):
+        _infantry_review_spin_tick(angle)
+
+func _sniper_spin_done(art: Node3D)->void:
+    if _sniper_motion_owned(art):
+        infantry_360_tween=null
+        _update_camera()
+
+func _sniper_pose_tick(t: float,kind: String,art: Node3D)->void:
+    if _sniper_motion_owned(art):
+        P06Models.pose_model("infantry_sniper",art,kind,t,Vector2i(0,-1))
+
+func _sniper_pose_done(art: Node3D)->void:
+    if _sniper_motion_owned(art):
+        _infantry_tween=null
+
 func _infantry_review_spin() -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_camera_fit(true)
+    elif _role=="infantry_sniper":
+        _medic_cancel_spin()
+        _sniper_camera_fit(true)
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     infantry_360_tween=create_tween()
-    infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
-        _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
+    if _role=="infantry_sniper":
+        var sniper_art: Node3D=model_root
+        infantry_360_tween.tween_method(Callable(self,"_sniper_spin_tick").bind(sniper_art),_yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
+        infantry_360_tween.tween_callback(Callable(self,"_sniper_spin_done").bind(sniper_art))
+    else:
+        infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
+            _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
     if _role=="infantry_medic":
         infantry_360_tween.tween_callback(Callable(self,"_medic_spin_done"))
         if OS.has_feature("web"):
@@ -2668,6 +2752,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
+    elif _role=="infantry_sniper":
+        _sniper_cancel_motion()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2792,6 +2878,8 @@ func _infantry_play(kind: String) -> void:
         _medic_cancel_spin()
         _medic_cancel_service_animation()
         _update_camera()
+    elif _role=="infantry_sniper":
+        _sniper_cancel_pose()
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
         _engineer_v6_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2801,6 +2889,10 @@ func _infantry_play(kind: String) -> void:
         var medical_art: Node3D=model_root
         _infantry_tween.tween_method(Callable(self,"_medic_pose_tick").bind(kind,medical_art),0.0,1.0,1.15)
         _infantry_tween.tween_callback(Callable(self,"_medic_service_animation_done").bind(medical_art))
+    elif _role=="infantry_sniper":
+        var sniper_art: Node3D=model_root
+        _infantry_tween.tween_method(Callable(self,"_sniper_pose_tick").bind(kind,sniper_art),0.0,1.0,1.15)
+        _infantry_tween.tween_callback(Callable(self,"_sniper_pose_done").bind(sniper_art))
     else:
         _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),0.0,1.0,1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
@@ -2811,10 +2903,10 @@ func _rotate(degrees: float) -> void:
         _a08_stop_spin()
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role=="infantry_medic":
+    elif _role in ["infantry_medic","infantry_sniper"]:
         _medic_cancel_spin()
     super._rotate(degrees)
-    if _role in ["fighter","infantry_medic","bomber"]:
+    if _role in ["fighter","infantry_medic","infantry_sniper","bomber"]:
         _update_camera()
 
 func _fighter_stop_spin() -> void:
@@ -2921,7 +3013,7 @@ func _fighter_viewport_resized() -> void:
         _a08_camera_update()
     if _role=="fighter" and is_instance_valid(model_root):
         _fighter_camera_update()
-    elif _role=="infantry_medic" and _medic_camera_owned and is_instance_valid(model_root):
+    elif (_role=="infantry_medic" and _medic_camera_owned or _role=="infantry_sniper" and _sniper_camera_owned) and is_instance_valid(model_root):
         _update_camera()
 
 # Full-body and helmet inspections use the actual visible meshes. During
@@ -2995,6 +3087,44 @@ func _medic_framing_evidence() -> Dictionary:
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
         "holder_normalized":holder,
         "focus":"helmet" if _infantry_helmet_focus else "general","zoom":_zoom,"camera_size":camera.size}
+
+func _sniper_camera_release()->void:
+    if _sniper_camera_owned and is_instance_valid(camera):
+        camera.global_transform=_sniper_camera_saved
+    _sniper_camera_owned=false
+
+func _sniper_camera_fit(orbit: bool=false)->void:
+    if not _sniper_camera_owned or not is_instance_valid(camera) or not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.y<=0:
+        return
+    var target: Vector3=model_root.global_position+Vector3(0,1.10,0)
+    if _infantry_helmet_focus:
+        var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+        if head!=null:
+            target=head.global_position
+    camera.global_position=target+Vector3(5.3,2.0,-6.3)
+    camera.look_at(target,Vector3.UP)
+    var bounds: Rect2=_medic_projected_bounds(orbit)
+    if not bounds.has_area():
+        return
+    var center: Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect: float=maxf(0.15,float(preview.size.x)/float(preview.size.y))
+    camera.size=_fighter_fit_full_view(aspect,bounds)/maxf(0.35,_zoom)
+    if infantry_review_lod==8:
+        camera.size=maxf(camera.size,8.0)
+
+func _sniper_framing_evidence()->Dictionary:
+    if not _sniper_camera_owned or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.y<=0 or camera.size<=0.0:
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    if aspect<=0.0:
+        return {}
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var bounds: Rect2=_medic_projected_bounds()
+    if not bounds.has_area():
+        return {}
+    return {"focus":"helmet" if _infantry_helmet_focus else "general","width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,"center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height}
 
 func _medic_camera_release() -> void:
     if _medic_camera_owned and is_instance_valid(camera):
@@ -3226,13 +3356,15 @@ func _studio_quick_stop() -> void:
         if _role=="infantry_medic":
             _medic_cancel_spin()
             _medic_cancel_service_animation()
+        elif _role=="infantry_sniper":
+            _sniper_cancel_motion()
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
         if _infantry_tween!=null and _infantry_tween.is_running():
             _infantry_tween.kill()
         if model_root!=null:
             P06Models.restore_model_pose(_role,model_root)
-        if _role=="infantry_medic":
+        if _role in ["infantry_medic","infantry_sniper"]:
             _update_camera()
             _medic_web_entry_report.call_deferred()
     elif _role=="logistics_mobile":
@@ -5786,6 +5918,10 @@ func _update_camera() -> void:
         _medic_camera_fit(infantry_360_tween!=null and infantry_360_tween.is_running())
         if OS.has_feature("web"):
             _medic_web_entry_report.call_deferred()
+    elif _role=="infantry_sniper" and _sniper_camera_owned:
+        _sniper_camera_fit(infantry_360_tween!=null and infantry_360_tween.is_running())
+        if OS.has_feature("web"):
+            _medic_web_entry_report.call_deferred()
     elif (model_root!=null and camera!=null and InfantryV1.supports(_role) and
             infantry_review_lod==13):
         if _infantry_helmet_focus:
@@ -5949,6 +6085,8 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    if _role=="infantry_sniper":
+        _sniper_cancel_motion()
     _a08_stop()
     _a08_stop_spin()
     if role!="bomber":
@@ -5960,6 +6098,8 @@ func _display_role(role: String) -> void:
         _medic_cancel_service_animation()
     _fighter_preview_stop()
     _fighter_stop_spin()
+    if role!="infantry_sniper":
+        _sniper_camera_release()
     if role!="infantry_medic":
         _medic_camera_release()
     if role!="fighter":
@@ -5971,6 +6111,9 @@ func _display_role(role: String) -> void:
     if role=="infantry_medic" and not _medic_camera_owned and is_instance_valid(camera):
         _medic_camera_saved=camera.global_transform
         _medic_camera_owned=true
+    if role=="infantry_sniper" and not _sniper_camera_owned and is_instance_valid(camera):
+        _sniper_camera_saved=camera.global_transform
+        _sniper_camera_owned=true
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -6273,6 +6416,9 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    if _role=="infantry_sniper":
+        _sniper_cancel_motion()
+        _sniper_camera_release()
     _a08_stop()
     _a08_stop_spin()
     if index!=0:
@@ -6451,6 +6597,8 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _role=="infantry_sniper":
+        _sniper_cancel_pose()
     if _role=="bomber":
         _a08_stop()
         if A08PreviewArt.pose(model_root,"idle",0.0,stage):

@@ -24,6 +24,9 @@ const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
 const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
 const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v74"
+const SniperStudioSculpt = preload("res://scripts/ui/SniperStudioSculptReview.gd")
+const SniperStudioKit = preload("res://scripts/ui/SniperStudioKitReview.gd")
+const SNIPER_STUDIO_PREVIEW := "tarvoka_sniper_studio_preview_v97"
 const InfantryEngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const InfantryEngineerV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const InfantryEngineerV7 = preload("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
@@ -5366,6 +5369,15 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
 # Review the native, validated medical V74 mesh in the same shared Studio.
 # Never selected by build(), and never by the tactical map or gameplay.
 static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
+    if role=="infantry_sniper" and lod==13:
+        var sniper:=Node3D.new()
+        sniper.name="Modelo3D_infantry_sniper"
+        var sniper_paint: Color=faction_paint_color(faction)
+        if not InfantryFamily.build(sniper,role,sniper_paint,true) or not SniperStudioSculpt.apply(sniper,sniper_paint,true) or not SniperStudioKit.apply(sniper,role,sniper_paint,true):
+            sniper.free()
+            return null
+        sniper.set_meta(SNIPER_STUDIO_PREVIEW,true)
+        return sniper
     if role!="infantry_medic":
         return build(role,faction,true,lod)
     if lod not in [8,13]:
@@ -5387,6 +5399,9 @@ static func pose_model(role: String, model: Node3D, kind: String,
         if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
             var base_kind: String="move" if kind=="run" else kind
             return InfantryFamily.pose(model,base_kind,progress,target_heading) and MedicStudioSculpt.pose(model,kind,progress)
+        if role=="infantry_sniper" and bool(model.get_meta(SNIPER_STUDIO_PREVIEW,false)):
+            var sniper_kind: String="move" if kind=="run" else kind
+            return InfantryFamily.pose(model,sniper_kind,progress,target_heading) and SniperStudioSculpt.pose(model,kind,progress)
         var posed: bool=InfantryFamily.pose(model,kind,progress,target_heading)
         if posed and InfantryFinishV2.has_model(model):
             InfantryFinishV2.pose(model,kind,progress)
@@ -5470,6 +5485,9 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
         InfantryFamily.restore(model)
         if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
             MedicStudioSculpt.restore(model)
+            return
+        if role=="infantry_sniper" and bool(model.get_meta(SNIPER_STUDIO_PREVIEW,false)):
+            SniperStudioSculpt.restore(model)
             return
         if InfantryFinishV2.has_model(model):
             InfantryFinishV2.restore(model)
