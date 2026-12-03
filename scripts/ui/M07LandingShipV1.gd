@@ -14,6 +14,9 @@ const ACCENT := Color("#d2ad58")
 const HULL_LOWER := Color("#34434e")
 const SIDE_Z := [-1.36,-1.05,-0.65,0.66,0.765]
 const SIDE_X := [0.70,0.80,0.85,0.85,0.82]
+# Access panels must be fitted on one flat hull section, not folded over chines.
+const HATCH_CENTERS := [-1.205,-0.85,-0.45,0.02,0.48]
+const HATCH_HALF_WIDTH: float=0.10
 
 # Meshes contain only immutable geometry. Node transforms, visibility and
 # material overrides remain per instance; no faction or damage in cache keys.
@@ -302,8 +305,8 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
             _box(gate,"Travesano_%d"%n,Vector3(0,0.05,-0.10-0.12*n),Vector3(0.86,0.025,0.035),dark)
         for side in [-1,1]:
             for n in range(3 if detail<13 else 5):
-                var z: float = -1.08+1.60*float(n)/float(2 if detail<13 else 4)
-                _side_band(hull,"Registro_%d_%d"%[side,n],side,0.54,0.12,0.018,0.004,dark,z-0.10,z+0.10)
+                var z: float=HATCH_CENTERS[n*2 if detail<13 else n]
+                _side_band(hull,"Registro_%d_%d"%[side,n],side,0.54,0.12,0.018,0.004,dark,z-HATCH_HALF_WIDTH,z+HATCH_HALF_WIDTH)
         for n in range(2):
             _box(hull,"Ventilacion_%d"%n,Vector3(-0.48,0.965,0.82+0.28*n),Vector3(0.19,0.10,0.20),steel)
     if detail>=13:
