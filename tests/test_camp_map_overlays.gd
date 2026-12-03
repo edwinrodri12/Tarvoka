@@ -40,6 +40,12 @@ func _changed_pixels(before:Image,after:Image,center:Vector2,radius:int)->int:
                 changed+=1
     return changed
 
+func _marker_center(board:Control,cell:Vector2i,is_iso:bool)->Vector2:
+    if is_iso:
+        var half:float=Iso.half_width(board.size,board.iso_zoom,Vector2i(10,8))
+        return Iso.center(cell,board.size,board.iso_zoom,board.iso_pan,Vector2i(10,8))+Vector2(half*0.62,0)
+    return board._board_origin()+(Vector2(cell)+Vector2(0.8,0.8))*board._cell_size()
+
 func _run()->void:
     var state:Dictionary=Session.start([
         Roles.make_unit("guard",0,Vector2i(3,2),"line"),
@@ -125,6 +131,55 @@ func _run()->void:
         assert(_changed_pixels(iso_bare,iso_rendered,iso_center,10)>3,"Isometric camp badge missing")
         assert(iso_rendered.save_png("res://artifacts/tarvoka_camps_iso_radar.png")==OK)
         assert(board.state==original)
+        # Real rendering regression for the merged hotseat viewer. A marker
+        # must use the same viewer as terrain, units and the radar. Flat
+        # terrain plus non-recon camps keeps sight unchanged by the fixture.
+        var plain_map:Array=[]
+        for y in range(8):
+            var row:Array=[]
+            row.resize(10)
+            row.fill("plain")
+            plain_map.append(row)
+        var blue_cell:=Vector2i(2,2)
+        var red_cell:=Vector2i(7,5)
+        var hotseat:Dictionary=Session.start([
+            Roles.make_unit("blue",0,Vector2i(1,1),"line"),
+            Roles.make_unit("red",1,Vector2i(8,6),"line")
+        ],plain_map,1,true)
+        hotseat["camps"]=[_camp("suministros",blue_cell,0),_camp("medico",red_cell,1)]
+        assert(Camps.valid(hotseat))
+        hotseat=Visibility.update_exploration(hotseat)
+        for viewer in [0,1]:
+            var own:Vector2i=blue_cell if viewer==0 else red_cell
+            var hostile:Vector2i=red_cell if viewer==0 else blue_cell
+            var sight:Dictionary=Visibility.visible_cells(hotseat,viewer)
+            assert(sight.has(own) and not sight.has(hostile))
+            var public_markers:Dictionary=_positions(Overlay.snapshots(hotseat,viewer,sight))
+            assert(public_markers.size()==1 and public_markers.get(own,-1)==viewer)
+        for is_iso in [false,true]:
+            board.set_isometric(is_iso)
+            for mode in [{"ai":false,"turn":0,"viewer":0},{"ai":false,"turn":1,"viewer":1},{"ai":true,"turn":1,"viewer":0}]:
+                var scene:Dictionary=hotseat.duplicate(true)
+                scene["faction"]=mode["turn"]
+                board.ai_enabled=mode["ai"]
+                var expected:int=int(mode["viewer"])
+                var own:Vector2i=blue_cell if expected==0 else red_cell
+                var hostile:Vector2i=red_cell if expected==0 else blue_cell
+                var without:Dictionary=scene.duplicate(true)
+                without.erase("camps")
+                board.state=without
+                board.queue_redraw()
+                radar.queue_redraw()
+                var no_markers:Image=await _capture(view)
+                board.state=scene
+                board.queue_redraw()
+                radar.queue_redraw()
+                var markers:Image=await _capture(view)
+                var own_center:Vector2=_marker_center(board,own,is_iso)
+                var hidden_center:Vector2=_marker_center(board,hostile,is_iso)
+                assert(_changed_pixels(no_markers,markers,own_center,10)>3,"Active viewer's camp missing")
+                assert(_changed_pixels(no_markers,markers,hidden_center,10)<=2,"Hidden opposing camp rendered")
+                assert(board.state==scene)
         view.queue_free()
         await process_frame
     print("PASS camp map overlays: public snapshot, no stale enemy, classic/iso/radar, no gameplay changes")
