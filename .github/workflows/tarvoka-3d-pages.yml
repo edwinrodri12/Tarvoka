@@ -3383,16 +3383,21 @@ jobs:
                 const image=PNG.sync.read(screenshot);
                 if(image.width!==width||image.height!==height||x0<0||y0<0||x1>width||y1>height||x1-x0<120||y1-y0<120)
                   throw Error('Invalid or clipped viewport rectangle');
-                let pixels=0,background=0,foreground=0;
+                const framing=info.framing;
+                if(!framing||framing.focus!=='general'||!['width_ratio','height_ratio','center_x_ratio','center_y_ratio'].every(k=>Number.isFinite(framing[k]))||Math.abs(framing.center_x_ratio)+framing.width_ratio/2>0.43||Math.abs(framing.center_y_ratio)+framing.height_ratio/2>0.41)
+                  throw Error('Sniper actual mesh projection clipped or off center '+JSON.stringify(framing));
+                let pixels=0,background=0,foreground=0,edgePixels=0,edgeForeground=0;
+                const edgeMargin=Math.max(2,Math.floor((y1-y0)*0.02));
                 for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
                   if(menu&&x>=menu.x-4&&x<=menu.x+menu.width+4&&y>=menu.y-4&&y<=menu.y+menu.height+4)continue;
                   const i=(y*image.width+x)*4;
                   const delta=Math.abs(image.data[i]-20)+Math.abs(image.data[i+1]-35)+Math.abs(image.data[i+2]-45);
                   pixels++;if(delta<=12)background++;if(delta>40)foreground++;
+                  if(y<y0+edgeMargin||y>=y1-edgeMargin){edgePixels++;if(delta>40)edgeForeground++;}
                 }
-                const proof={rect:[x0,y0,x1,y1],background_ratio:background/Math.max(1,pixels),foreground_ratio:foreground/Math.max(1,pixels)};
+                const proof={rect:[x0,y0,x1,y1],background_ratio:background/Math.max(1,pixels),foreground_ratio:foreground/Math.max(1,pixels),edge_foreground_ratio:edgeForeground/Math.max(1,edgePixels)};
                 fs.writeFileSync(out+'/'+name+'.json',JSON.stringify({info,proof,errors,linkCount,public:publicRun,source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256},null,2));
-                if(errors.length||proof.background_ratio<0.10||proof.foreground_ratio<0.005)
+                if(errors.length||proof.background_ratio<0.10||proof.foreground_ratio<0.005||proof.edge_foreground_ratio>0.001)
                   throw Error('Blank or failed sniper WebGL canvas '+JSON.stringify({proof,errors}));
                 console.log('PASS ACTUAL SNIPER WEBGL',name,info.crown_vertices,info.visible_meshes);
                 }catch(e){
