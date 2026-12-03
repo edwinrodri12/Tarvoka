@@ -5,6 +5,8 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
 
 func _camp(kind:String,cell:Vector2i,side:int=0) -> Dictionary:
     return {"kind":kind,"pos":cell,"owner":side,"hp":5,"max_hp":5,"vision":0}
@@ -74,6 +76,59 @@ func _test_symmetric_forecast(map:Array,policy:Dictionary)->void:
                 assert(Services.plan_services(state,side,policy)==by_budget[budget])
     print("PASS camp services symmetric forecast: 36 budgets, air layers, hostile occupancy and exact spend")
 
+# The HUD must use an actual payable forecast, whereas the AI may
+# legitimately plan from a filtered view with a masked opposing treasury.
+func _test_authoritative_forecast(map:Array,policy:Dictionary)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},"medical":policy}
+    for side in [0,1]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("patient",side,Vector2i(3,2),"line"),
+            Roles.make_unit("enemy",1-side,Vector2i(8,6),"line")
+        ],map,side,true,false,true,true)
+        state=Session.configure_camps(state,rules)["state"]
+        state["camps"]=[_camp("medico",Vector2i(3,2),side)]
+        state["units"][0]["hp"]-=2
+        state["economy"]["credits"][side]=40
+        var before:Dictionary=state.duplicate(true)
+        var plan:Dictionary=Services.authoritative_plan(state,side,policy)
+        assert(plan["cost"]==40 and plan==Services.plan_services(state,side,policy))
+        assert(Hints.camp_service_summary(state,"patient",side)=="Fin de turno: +2 PV · 40 cr.")
+        assert(Hints.camp_service_summary(state,"patient",1-side).is_empty())
+        var applied:Dictionary=Services.apply_end_turn(state,policy)
+        assert(applied["economy"]["credits"][side]==0 and applied["units"][0]["hp"]==10)
+        assert(state==before)
+        var observed:Dictionary=Visibility.observed_state(state,side)
+        assert(observed["economy"]["credits"][1-side]==-1)
+        assert(Services.plan_services(observed,side,policy)==plan)
+        assert(Services.authoritative_plan(observed,side,policy)["quotes"].is_empty())
+        assert(Hints.camp_service_summary(observed,"patient",side).is_empty())
+        var invalid_cases:Array=[state.duplicate(true),state.duplicate(true),
+            state.duplicate(true),state.duplicate(true),state.duplicate(true)]
+        invalid_cases[0]["economy"].erase("sites")
+        invalid_cases[1]["economy"]["credits"][1-side]=-1
+        invalid_cases[2]["economy"]["credits"][side]=100001
+        invalid_cases[3]["economy"]["sites"].append(invalid_cases[3]["economy"]["sites"][0].duplicate(true))
+        invalid_cases[4]["winner"]=side
+        for invalid_state in invalid_cases:
+            var snapshot:Dictionary=invalid_state.duplicate(true)
+            assert(Services.authoritative_plan(invalid_state,side,policy)["quotes"].is_empty())
+            assert(Hints.camp_service_summary(invalid_state,"patient",side).is_empty())
+            assert(not Services.quote(invalid_state,invalid_state["camps"][0],invalid_state["units"][0],policy)["valid"])
+            assert(Services.apply_end_turn(invalid_state,policy)==snapshot)
+            assert(invalid_state==snapshot)
+        var malformed:Dictionary=state.duplicate(true)
+        malformed[Camps.RULES_FIELD]["medical"]=null
+        assert(Hints.camp_service_summary(malformed,"patient",side).is_empty())
+        var forged:Dictionary={"medical_hp":9,"medical_cost":1}
+        assert(Services.authoritative_plan(state,side,forged)["quotes"].is_empty())
+        assert(Services.authoritative_plan(state,1-side,policy)["quotes"].is_empty())
+        assert(state==before)
+    print("PASS camp service authority: payable HUD, masked AI view and malformed economies")
+
 func _initialize() -> void:
     var map: Array=[]
     for y in range(8):
@@ -136,5 +191,6 @@ func _initialize() -> void:
     var invalid: Dictionary=Services.apply_end_turn(state,{})
     assert(invalid==original)
     _test_symmetric_forecast(map,policy)
+    _test_authoritative_forecast(map,policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
