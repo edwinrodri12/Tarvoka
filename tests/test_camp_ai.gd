@@ -43,6 +43,18 @@ func _initialize()->void:
     assert(act["valid"] and act["action"]=="attack_camp" and act["destroyed"])
     assert(act["state"]["camps"].is_empty() and state==baseline)
     assert(act["state"]["units"][0]["acted"])
+    # A visible but unreachable structure listed first must not mask a
+    # legal structure attack. This also exercises the public range filter.
+    var ranged:Dictionary=state.duplicate(true)
+    ranged["fog_enabled"]=false
+    ranged["camps"].push_front({"kind":"defensivo","owner":1,"pos":Vector2i(7,6),"hp":7,"max_hp":7,"vision":0})
+    assert(Camps.valid(ranged))
+    var ranged_before:Dictionary=ranged.duplicate(true)
+    var ranged_view:Dictionary=Observe.for_faction(ranged,0)
+    var ranged_action:Dictionary=Planner.step(ranged,ranged_view,[ranged_view["units"][0]],[ranged_view["units"][1]])
+    assert(ranged_action["valid"] and ranged_action["action"]=="attack_camp")
+    assert(ranged_action["camp_pos"]==Vector2i(4,2) and ranged_action["destroyed"])
+    assert(ranged_action["state"]["camps"].size()==1 and ranged==ranged_before)
     # No visible camp means no structure attack; hidden camp placement is
     # indistinguishable in the AI observation.
     var hidden:Dictionary=state.duplicate(true)
@@ -68,6 +80,17 @@ func _initialize()->void:
     assert(deployment["state"]["camps"][0]["kind"]=="defensivo")
     assert(deployment["state"]["economy"]["credits"][0]==defense["economy"]["credits"][0]-80)
     assert(not defense.has("camps"))
+    # Reject a useful but occupied builder without blocking a second legal
+    # builder; the real state and camp occupancy remain authoritative.
+    var multiple:Dictionary=defense.duplicate(true)
+    multiple["units"].append(Roles.make_unit("eng2",0,Vector2i(4,3),"engineer"))
+    multiple["camps"]=[{"kind":"defensivo","owner":0,"pos":Vector2i(3,2),"hp":7,"max_hp":7,"vision":0}]
+    assert(Camps.valid(multiple))
+    var multiple_before:Dictionary=multiple.duplicate(true)
+    var multiple_view:Dictionary=Observe.for_faction(multiple,0)
+    var fallback:Dictionary=Planner.step(multiple,multiple_view,[multiple_view["units"][0],multiple_view["units"][2]],[multiple_view["units"][1]])
+    assert(fallback["valid"] and fallback["action"]=="deploy_camp" and fallback["unit_id"]=="eng2")
+    assert(fallback["state"]["camps"].size()==2 and multiple==multiple_before)
     var no_policy:Dictionary=defense.duplicate(true)
     no_policy.erase(Camps.RULES_FIELD)
     assert(not Planner.step(no_policy,info,[info["units"][0]],[info["units"][1]])["valid"])
@@ -91,6 +114,8 @@ func _initialize()->void:
     assert(not Planner._useful("suministros",builder,support,[],0))
     support["economy"]["credits"][0]=build_price+Logistics.MIN_SERVICE_PRICE
     assert(Planner._useful("suministros",builder,support,[],0))
+    assert(Planner._useful("suministros",builder,support,[],0,build_price+Logistics.MIN_SERVICE_PRICE))
+    assert(not Planner._useful("suministros",builder,support,[],0,build_price+Logistics.MIN_SERVICE_PRICE-1))
     # At the minimum fee only one of two missing rounds is affordable.
     var partial:Dictionary=Logistics._calculate_quote(support["units"][1],Logistics.MIN_SERVICE_PRICE,"camp","",1000,1000)
     assert(partial["valid"] and partial["ammo"]==1 and partial["cost"]==Logistics.MIN_SERVICE_PRICE)
