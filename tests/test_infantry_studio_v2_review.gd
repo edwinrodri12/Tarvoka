@@ -201,6 +201,44 @@ func _run() -> void:
             must(battle_sniper!=null and not battle_sniper.has_meta(Models.SNIPER_STUDIO_PREVIEW) and battle_sniper.find_child("V95_SniperOpticsFrame",true,false)==null,"V97 never selected by gameplay constructor")
             if battle_sniper!=null:
                 battle_sniper.free()
+            # Godot 4.3 clears killed Tween validity on SceneTree processing, not kill().
+            studio.call("_infantry_review_spin")
+            var sniper_orbit: Tween=studio.get("infantry_360_tween") as Tween
+            must(sniper_orbit!=null and sniper_orbit.is_running(),"sniper native orbit starts")
+            if sniper_orbit!=null:
+                sniper_orbit.pause()
+                studio.call("_infantry_review_look",90.0,"perfil")
+                must(studio.get("infantry_360_tween")==null and not sniper_orbit.is_running() and not sniper_orbit.custom_step(0.0),"sniper paused orbit killed by manual angle")
+                await process_frame
+                await process_frame
+                must(not sniper_orbit.is_valid() and is_equal_approx(v2.rotation_degrees.y,90.0),"sniper retired orbit cannot overwrite manual angle")
+            studio.call("_infantry_play","run")
+            var sniper_run: Tween=studio.get("_infantry_tween") as Tween
+            must(sniper_run!=null and sniper_run.is_running(),"sniper native run starts")
+            if sniper_run!=null:
+                sniper_run.pause()
+                sniper_run.custom_step(0.4)
+                studio.call("_on_faction",5)
+                must(studio.get("_infantry_tween")==null and not sniper_run.is_running() and not sniper_run.custom_step(0.0),"sniper paused run killed by faction rebuild")
+                var replacement_sniper: Node3D=studio.get("model_root") as Node3D
+                must(replacement_sniper!=v2 and bool(replacement_sniper.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)),"sniper faction rebuild retains V97 mesh")
+                await process_frame
+                await process_frame
+                must(not sniper_run.is_valid(),"sniper killed run cleared by SceneTree")
+                studio.call("_on_faction",0)
+                v2=studio.get("model_root") as Node3D
+            studio.call("_infantry_play","run")
+            var sniper_lod_run: Tween=studio.get("_infantry_tween") as Tween
+            if sniper_lod_run!=null:
+                sniper_lod_run.pause()
+                studio.call("_infantry_review_lod",8)
+                must(studio.get("_infantry_tween")==null and not sniper_lod_run.custom_step(0.0),"sniper paused run killed by LOD change")
+                await process_frame
+                await process_frame
+                must(not sniper_lod_run.is_valid(),"sniper LOD change removes old run")
+                studio.call("_infantry_review_lod",13)
+                v2=studio.get("model_root") as Node3D
+            must(bool(v2.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)),"sniper motion checks preserve V97")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
             must(str(medical.get("revision",""))=="V93" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
@@ -890,6 +928,21 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,0.0),
             role+" rear view")
+    studio.call("_display_role","infantry_sniper")
+    studio.call("_infantry_review_spin")
+    studio.call("_infantry_play","run")
+    var sniper_category_orbit: Tween=studio.get("infantry_360_tween") as Tween
+    var sniper_category_run: Tween=studio.get("_infantry_tween") as Tween
+    must(sniper_category_orbit!=null and sniper_category_run!=null,"sniper orbit and run before category change")
+    if sniper_category_orbit!=null and sniper_category_run!=null:
+        sniper_category_orbit.pause()
+        sniper_category_run.pause()
+        studio.call("_studio_jump_category",1)
+        must(studio.get("infantry_360_tween")==null and studio.get("_infantry_tween")==null and not sniper_category_orbit.custom_step(0.0) and not sniper_category_run.custom_step(0.0),"sniper category change immediately kills both motions")
+        await process_frame
+        await process_frame
+        must(not sniper_category_orbit.is_valid() and not sniper_category_run.is_valid() and (studio.call("_sniper_preview_report") as Dictionary).is_empty(),"sniper category exit clears retired motions and receipt")
+        studio.call("_studio_jump_category",0)
     studio.call("_display_role","infantry_medic")
     studio.call("_infantry_review_spin")
     var category_spin: Tween=studio.get("infantry_360_tween") as Tween
