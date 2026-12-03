@@ -2265,6 +2265,7 @@ func _refresh_production_catalog() -> void:
 # Central navigation is an independent non-destructive overlay. It never
 # changes saved battle rules, campaign ownership, or confirmation semantics.
 func _show_home_menu() -> void:
+    _close_live_3d_for_navigation()
     _pending_visual_factions.clear()
     if faction_selector != null:
         faction_selector.hide()
@@ -2308,6 +2309,7 @@ func _continue_from_home() -> void:
         _set_compact_hud(true)
 
 func _prepare_skirmish() -> void:
+    _close_live_3d_for_navigation()
     _close_results_screen()
     home_menu.hide()
     story_chapter_menu.hide()
@@ -2501,9 +2503,17 @@ func _close_results_screen() -> void:
     if results_scrim != null:
         results_scrim.hide()
 
+func _close_live_3d_for_navigation() -> void:
+    if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
+        battle_3d_view.close_view()
+
 func _open_results_screen() -> void:
     if results_panel == null or not bool(ResultsData.report(board.state).get("valid",false)):
         return
+    # A confirmed final 3D attack rebuilds and raises its viewport before
+    # Main observes the winner. Release that modal before showing results,
+    # just as end-turn and asynchronous AI completion already do.
+    _close_live_3d_for_navigation()
     if objectives_panel != null and objectives_panel.visible:
         _close_objectives_radar()
     command_menu.hide()
