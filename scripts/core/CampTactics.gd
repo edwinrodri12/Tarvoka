@@ -7,6 +7,7 @@ class_name TarvokaCampTactics
 const Rules = preload("res://scripts/core/Rules.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const Opening = preload("res://scripts/core/OpeningBalance.gd")
 
 const BUILDERS := {
     "engineer": "defensivo",
@@ -138,7 +139,8 @@ static func _valid_profile(kind: String, profile: Dictionary) -> bool:
 static func deployment_quote(state: Dictionary, builder_id: String, kind: String,
         profile: Dictionary = {}) -> Dictionary:
     var denied := {"valid": false}
-    if not valid(state):
+    # Match BattleSession and structural combat before offering a build.
+    if not Opening.can_order(state) or not valid(state):
         return denied
     if state.has(RULES_FIELD):
         var authoritative: Dictionary=state[RULES_FIELD]["construction"].get(kind,{})
