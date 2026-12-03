@@ -141,14 +141,71 @@ def audit(native_path, web_path, candidate, diagnostic=False):
         return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'art_sha256':art,'controls_sha256':controls}
 
 
+def audit_public(native_path, web_path, public_path, candidate):
+    """Verify archived public replay against the exact pre-deployment bundle.
+
+    The browser CI must still succeed; this does not contact the live site.
+    Animated damage captures may differ between runs, unlike identity/counts.
+    """
+    result = audit(native_path, web_path, candidate)
+    with ZipFile(web_path) as web, ZipFile(public_path) as public:
+        manifest = read_json(web, 'studio-version.json')
+        expected = {(r['width'], r['height'], r['stage']): r for r in read_json(web, 'report.json')}
+        names = public.namelist()
+        expected_names = {'report.json'} | {f'm07-{w}-D{d}.png' for w, h, d in expected}
+        need(len(names) == len(set(names)) and set(names) == expected_names,
+             'invalid public archive inventory')
+        need(public.testzip() is None, 'public archive CRC failure')
+        report = read_json(public, 'report.json')
+        need(isinstance(report, list) and len(report) == len(expected), 'wrong public browser case count')
+        seen, hashes, cases = set(), {}, []
+        for row in report:
+            case = (row['width'], row['height'], row['stage'])
+            need(all(type(v) is int for v in case) and case in expected and case not in seen,
+                 'unexpected public browser case')
+            seen.add(case)
+            url = urlsplit(row.get('url', ''))
+            need((url.scheme, url.netloc, url.path, url.fragment) ==
+                 ('https', 'edwinrodri12.github.io', '/Tarvoka/', ''), 'not the official public studio URL')
+            previous = expected[case]
+            need(all(row.get(k) == previous[k] for k in ('source_commit', 'bundle_sha256',
+                 'art_sha256', 'controls_sha256')), 'public replay identity mismatch')
+            need(row.get('errors') == [], 'public replay browser errors')
+            check_browser_contract(row, case, candidate)
+            info = row['info']
+            stable = ('role', 'revision', 'stage', 'lod', 'same_selector', 'same_viewport',
+                      'triangles', 'visible_meshes')
+            need(all(type(info.get(k)) is type(previous['info'][k]) and
+                     info[k] == previous['info'][k] for k in stable), 'public replay model parity mismatch')
+            w, h, d = case
+            frame = public.read(f'm07-{w}-D{d}.png')
+            digest = sha(frame)
+            need(digest == row.get('png_sha256'), 'public screenshot hash mismatch')
+            need(png_size(frame) == (w, h), 'public screenshot dimensions mismatch')
+            hashes[case] = digest
+            cases.append({'width': w, 'height': h, 'damage': d, 'url': row['url'],
+                          'triangles': info['triangles'], 'meshes': info['visible_meshes'],
+                          'png_sha256': digest, 'same_png_as_predeploy': digest == previous['png_sha256']})
+        need(seen == set(expected), 'missing public browser case')
+        for w, h in ((1280, 720), (844, 390)):
+            need(hashes[w,h,0] != hashes[w,h,3], 'public damage screenshots identical')
+    result.update(mode='public-cross-proof', bundle_sha256=manifest['bundle_sha256'],
+                  public_archive_sha256=sha(Path(public_path).read_bytes()), public_cases=cases)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('native', type=Path)
     parser.add_argument('webgl', type=Path)
     parser.add_argument('--candidate', required=True)
     parser.add_argument('--diagnostic', action='store_true')
+    parser.add_argument('--public', type=Path, help='exact post-deployment public replay ZIP')
     args = parser.parse_args()
-    print(json.dumps(audit(args.native,args.webgl,args.candidate,args.diagnostic), indent=2))
+    if args.public and args.diagnostic:
+        parser.error('--public requires strict native proof, not --diagnostic')
+    result = audit_public(args.native, args.webgl, args.public, args.candidate) if args.public else audit(args.native, args.webgl, args.candidate, args.diagnostic)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == '__main__':

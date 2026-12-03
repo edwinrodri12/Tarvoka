@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from review_m07_cross_proof import audit, sha
+from review_m07_cross_proof import audit, audit_public, sha
 
 HEAD = 'a' * 40
 ART = 'M07LandingShipV1.gd'
@@ -224,6 +224,61 @@ class CrossProofTests(unittest.TestCase):
     def test_wrong_alpha(self):
         self.report[0]['info']['unexpected_alpha'] = 1
         self.rejects('browser selector inventory or alpha mismatch')
+
+    def run_public(self, mutate=None):
+        self.run_audit()
+        report = json.loads(encoded(self.report))
+        frames = {n: data for n, data in self.web.items() if n.endswith('.png')}
+        for row in report:
+            row['url'] = row['url'].replace('http://127.0.0.1:8127/', 'https://edwinrodri12.github.io/Tarvoka/')
+        if mutate:
+            mutate(report, frames)
+        path = self.web_path.with_name('public.zip')
+        with ZipFile(path, 'w') as archive:
+            archive.writestr('report.json', encoded(report))
+            for name, data in frames.items():
+                archive.writestr(name, data)
+        return audit_public(self.native_path, self.web_path, path, HEAD)
+
+    def rejects_public(self, message, mutate):
+        with self.assertRaisesRegex(ValueError, message):
+            self.run_public(mutate)
+
+    def test_public_valid(self):
+        result = self.run_public()
+        self.assertEqual(result['mode'], 'public-cross-proof')
+        self.assertEqual(len(result['public_cases']), 4)
+
+    def test_public_animation_can_differ(self):
+        def change(report, frames):
+            frames['m07-1280-D3.png'] = fixture_png(1280, 720, 4)
+            report[1]['png_sha256'] = sha(frames['m07-1280-D3.png'])
+        result = self.run_public(change)
+        self.assertFalse(result['public_cases'][1]['same_png_as_predeploy'])
+
+    def test_public_localhost_not_public(self):
+        self.rejects_public('not the official public studio URL', lambda r, f: r[0].update(url=self.report[0]['url']))
+
+    def test_public_wrong_path(self):
+        self.rejects_public('not the official public studio URL', lambda r, f: r[0].update(url=r[0]['url'].replace('/Tarvoka/', '/other/')))
+
+    def test_public_stale_bundle(self):
+        self.rejects_public('public replay identity mismatch', lambda r, f: r[0].update(bundle_sha256='c'*64))
+
+    def test_public_bad_geometry(self):
+        self.rejects_public('public replay model parity mismatch', lambda r, f: r[0]['info'].update(triangles=1))
+
+    def test_public_errors(self):
+        self.rejects_public('public replay browser errors', lambda r, f: r[0].update(errors=['error']))
+
+    def test_public_corrupt_frame(self):
+        self.rejects_public('public screenshot hash mismatch', lambda r, f: f.update({'m07-1280-D0.png': b'changed'}))
+
+    def test_public_missing_frame(self):
+        self.rejects_public('invalid public archive inventory', lambda r, f: f.pop('m07-1280-D0.png'))
+
+    def test_public_duplicate_case(self):
+        self.rejects_public('unexpected public browser case', lambda r, f: r.__setitem__(3, dict(r[0])))
 
     def test_workload_hash(self):
         self.proof['workload_sha256'] = '0'*64
