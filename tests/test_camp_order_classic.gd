@@ -12,6 +12,63 @@ func _initialize()->void:
 func _tap(board:Control,cell:Vector2i)->void:
     board._tap(board._board_origin()+(Vector2(cell)+Vector2(0.5,0.5))*board._cell_size())
 
+# A prepared order is not a permission token. Revalidate the real state
+# when confirmation is pressed, even if the selected cell did not change.
+func _check_stale_orders(board:Control,build_state:Dictionary,attack_state:Dictionary)->void:
+    var committed:Array=[]
+    var listener:Callable=func(event:Dictionary): committed.append(event)
+    board.tactical_action_committed.connect(listener)
+    for reason in ["credits","acted","turn"]:
+        board.state=build_state.duplicate(true)
+        board.selected_id="eng"
+        assert(board.prepare_camp_order(Vector2i(3,2)))
+        match reason:
+            "credits":
+                board.state["economy"]["credits"][0]=79
+            "acted":
+                board.state["units"][0]["acted"]=true
+            "turn":
+                board.state=Session.end_turn(board.state)["state"]
+        var snapshot:Dictionary=board.state.duplicate(true)
+        assert(not board.confirm_pending_order())
+        assert(board.pending_order.is_empty() and board.state==snapshot)
+        assert(committed.is_empty())
+    for reason in ["removed","replaced","friendly","ammo","acted","selection"]:
+        board.state=attack_state.duplicate(true)
+        board.selected_id="guard"
+        assert(board.prepare_camp_order(Vector2i(4,2)))
+        match reason:
+            "removed":
+                board.state["camps"].remove_at(0)
+            "replaced":
+                var camp:Dictionary=board.state["camps"][0]
+                camp["kind"]="medico"
+                camp["hp"]=5
+                camp["max_hp"]=5
+            "friendly":
+                board.state["camps"][0]["owner"]=0
+            "ammo":
+                board.state["units"][1]["ammo"]=0
+            "acted":
+                board.state["units"][1]["acted"]=true
+            "selection":
+                board.selected_id="eng"
+        var snapshot:Dictionary=board.state.duplicate(true)
+        assert(not board.confirm_pending_order())
+        assert(board.pending_order.is_empty() and board.state==snapshot)
+        assert(committed.is_empty())
+    board.state=attack_state.duplicate(true)
+    board.selected_id="guard"
+    assert(board.prepare_camp_order(Vector2i(4,2)))
+    assert(board.confirm_pending_order())
+    assert(committed.size()==1 and committed[0]["kind"]=="attack_camp")
+    assert(board.pending_order.is_empty())
+    assert(board.state["units"][2]["hp"]==attack_state["units"][2]["hp"])
+    assert(board.state["camps"][0]["hp"]<attack_state["camps"][0]["hp"])
+    assert(Codec.decode(Codec.encode(board.state))==board.state)
+    board.tactical_action_committed.disconnect(listener)
+    print("PASS camp stale orders: nine changed previews rejected, no events or spending, valid retry")
+
 func _run()->void:
     var main:Control=load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
@@ -81,6 +138,7 @@ func _run()->void:
     assert(board.state["camps"][0]["hp"]<pre_hit["camps"][0]["hp"])
     assert(board.pending_order.is_empty() and not hud.camp_confirm_button.visible)
     assert(Codec.decode(Codec.encode(board.state))==board.state)
+    _check_stale_orders(board,before,pre_hit)
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
