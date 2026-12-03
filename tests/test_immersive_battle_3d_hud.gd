@@ -447,6 +447,35 @@ func _run() -> void:
     assert(not main.results_panel.visible and main.board.state == finished_match)
     print("PASS terminal 3D navigation: real victory, foreground released, read-only review, new battle and home")
 
+    # Closing an old 3D scene after a successful load must not recenter
+    # the restored 2D battlefield on an unrelated old inspection cell.
+    main.home_menu.hide()
+    main.board.new_game(0,false,true)
+    var load_path := "user://tarvoka_3d_replace_ci.json"
+    var rejected_path := "user://tarvoka_3d_replace_missing_ci.json"
+    for suffix in ["",".bak",".tmp"]:
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(load_path+suffix))
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(rejected_path+suffix))
+    assert(main.board.save_game(load_path))
+    var saved_state: Dictionary = main.board.state.duplicate(true)
+    main._open_battle_3d()
+    assert(view.visible)
+    assert(view.inspect_cell(Vector2i(8,5),false))
+    var old_scene: int = view._scene.get_instance_id()
+    assert(not main._load_game(rejected_path))
+    assert(view.visible and view._scene.get_instance_id() == old_scene)
+    assert(main.board.state == saved_state)
+    var focus_events: Array[Vector2i] = []
+    view.focus_requested.connect(func(cell: Vector2i): focus_events.append(cell))
+    assert(main._load_game(load_path))
+    assert(not view.visible and view._live_board == null)
+    assert(focus_events.is_empty())
+    assert(main.board.view_pan == Vector2.ZERO and main.board.iso_pan == Vector2.ZERO)
+    assert(main.board.state == saved_state)
+    for suffix in ["",".bak",".tmp"]:
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(load_path+suffix))
+    print("PASS 3D replacement: rejected load preserves scene, successful restore suppresses stale focus")
+
     view.queue_free()
     main.board.autosave_enabled = false
     main.queue_free()
