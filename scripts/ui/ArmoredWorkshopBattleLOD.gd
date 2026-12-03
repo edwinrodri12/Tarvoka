@@ -22,7 +22,7 @@ var peak_step_ms:float=0.0
 func register(root:Node3D) -> bool:
     if root==null or not is_instance_valid(root):
         return false
-    if str(root.get_meta("site_kind",""))!=Workshop.SITE_KIND:
+    if not Workshop.supports_site_kind(str(root.get_meta("site_kind",""))):
         return false
     if root not in _sites:
         _sites.append(root)

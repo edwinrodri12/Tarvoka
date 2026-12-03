@@ -803,7 +803,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         var owner: int = int(site["owner"]) if visible else -1
         # A hidden workshop is explored geometry only, never a live feed
         # of enemy upgrades or fresh damage inflicted behind the fog.
-        if not visible and str(site["kind"]) in ["armor_plant","airbase","shipyard","drone_center"]:
+        if not visible and str(site["kind"]) in ["armor_plant","artillery_depot","airbase","shipyard","drone_center"]:
             site["visual_damage_stage"]=0
             site.erase("visual_level")
         # Real civil V4 district, identical to the shared Art Studio.
@@ -851,19 +851,18 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 parent.add_child(barracks)
                 drawn+=1
                 continue
-        # Existing modern armor_plant sites already manufacture armored
-        # units. Replace ONLY their generic render cube with approved
-        # workshop art; keep all game production, capture, saving and supply.
-        if str(site["kind"])=="armor_plant":
+        # Existing armor and artillery producers share the approved workshop
+        # art, not production rules. Keep their original game/save identity.
+        if ArmoredWorkshop.supports_site_kind(str(site["kind"])):
             var workshop:Node3D=ArmoredWorkshop.build_site(
                 state,site,owner)
             if workshop!=null:
-                workshop.name="Instalacion3D_armor_plant_%d_%d" % [
-                    cell.x,cell.y]
+                workshop.name="Instalacion3D_%s_%d_%d" % [
+                    str(site["kind"]),cell.x,cell.y]
                 workshop.position=world_at(cell)+Vector3(
                     0,height_at(cells,cell)+0.07,0)
                 workshop.set_meta("owner_public",owner)
-                workshop.set_meta("kind","armor_plant")
+                workshop.set_meta("kind",str(site["kind"]))
                 workshop.set_meta("battle_cell",cell)
                 parent.add_child(workshop)
                 drawn+=1
@@ -1304,8 +1303,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
     workshop_lod.name="TallerBlindadosLOD_Camara"
     var workshop_count:int=0
     for placed in scene.get_children():
-        if placed is Node3D and str(placed.get_meta(
-                "site_kind",""))=="armor_plant":
+        if placed is Node3D and ArmoredWorkshop.supports_site_kind(str(placed.get_meta("site_kind",""))):
             if workshop_lod.register(placed as Node3D):
                 workshop_count+=1
     if workshop_count>0:
