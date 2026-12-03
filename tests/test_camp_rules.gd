@@ -66,6 +66,45 @@ func _initialize() -> void:
         assert(candidate==snapshot)
     assert(not Camps.deployment_quote(next,"eng","defensivo",changed["construction"]["defensivo"])["valid"])
     assert(next==before_quote)
+    # The direct quote, real action and HUD must reject malformed economic
+    # snapshots even when the active faction has more than enough credits.
+    var invalid_economies:Array=[]
+    invalid_economies.append({"credits":[2500,2500]})
+    for field in ["sites","turn","next_unit"]:
+        var missing_field:Dictionary=next["economy"].duplicate(true)
+        missing_field.erase(field)
+        invalid_economies.append(missing_field)
+    var bad_owner:Dictionary=next["economy"].duplicate(true)
+    bad_owner["sites"][0]["owner"]=9
+    invalid_economies.append(bad_owner)
+    var bad_credit:Dictionary=next["economy"].duplicate(true)
+    bad_credit["credits"][1]=-1
+    invalid_economies.append(bad_credit)
+    var excessive:Dictionary=next["economy"].duplicate(true)
+    excessive["credits"][0]=100001
+    invalid_economies.append(excessive)
+    var duplicate_site:Dictionary=next["economy"].duplicate(true)
+    duplicate_site["sites"].append(duplicate_site["sites"][0].duplicate(true))
+    invalid_economies.append(duplicate_site)
+    for invalid_economy in invalid_economies:
+        var invalid_state:Dictionary=next.duplicate(true)
+        invalid_state["economy"]=invalid_economy
+        var unchanged:Dictionary=invalid_state.duplicate(true)
+        assert(Codec.encode(invalid_state).is_empty())
+        assert(not Camps.deployment_quote(invalid_state,"eng","defensivo")["valid"])
+        assert(Hints.camp_intent(invalid_state,"eng",Vector2i(3,2)).is_empty())
+        var rejected:Dictionary=Session.deploy_camp(invalid_state,"eng","defensivo")
+        assert(not rejected["valid"] and rejected["state"]==unchanged)
+        rejected["state"]["economy"]["credits"][0]=0
+        assert(invalid_state==unchanged)
+    # An exact, legal balance still authorizes the same construction.
+    var exact:Dictionary=next.duplicate(true)
+    exact["economy"]["credits"][0]=80
+    assert(Camps.deployment_quote(exact,"eng","defensivo")["valid"])
+    var exact_build:Dictionary=Session.deploy_camp(exact,"eng","defensivo")
+    assert(exact_build["valid"] and exact_build["state"]["economy"]["credits"][0]==0)
+    assert(Codec.decode(Codec.encode(exact_build["state"]))==exact_build["state"])
+    print("PASS camp economy authority: eight malformed snapshots rejected, exact payment preserved")
     # Opening budget is authoritative for quotes as well as the action.
     # Two initial friendly units permit two opening orders.
     var opening_state:Dictionary=next.duplicate(true)
