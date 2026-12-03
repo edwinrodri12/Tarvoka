@@ -1367,10 +1367,16 @@ func finish_turn() -> void:
     # Hotseat changes the viewer. Transient effects from the old human
     # must not disclose hidden paths, shots or headings to the next one.
     if not ai_enabled and int(previous["faction"]) != int(state["faction"]):
+        _reset_battle_interaction()
+        compare_mode = false
+        compare_candidates.clear()
         motion_effects.clear()
         combat_effects.clear()
         unit_headings.clear()
         inspected_cell = Vector2i(-1,-1)
+        # Do not carry a camera centered on a hidden force across players.
+        if not frame_small_map():
+            frame_player_force()
     tactical_phase_completed.emit(int(previous["faction"]))
     selected_id = ""
     inspected_enemy_id = ""
