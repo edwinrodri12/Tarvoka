@@ -1306,7 +1306,7 @@ func _m07_create_controls() -> void:
     if role_picker==null or studio_quick_panel==null or studio_animation_panel==null or m07_controls!=null:
         return
     _m07_index=role_picker.item_count
-    role_picker.add_item("M07 · Buque de desembarco · V1.4 EN REVISIÓN")
+    role_picker.add_item("M07 · Buque de desembarco · V1.5 EN REVISIÓN")
     role_picker.set_item_metadata(_m07_index,M07_STUDIO_ROLE)
     m07_controls=LandingControls.new()
     studio_quick_panel.add_child(m07_controls)
@@ -1392,7 +1392,7 @@ func _m07_sync() -> void:
         if studio_animation_panel!=null:
             studio_animation_panel.hide()
         if studio_overview_label!=null:
-            studio_overview_label.text="M07 · Buque de desembarco · V1.4 en revisión"
+            studio_overview_label.text="M07 · Buque de desembarco · V1.5 en revisión"
         if faction_picker!=null:
             if not _destroyer_generic_faction_hidden:
                 _destroyer_generic_faction_previous=faction_picker.visible

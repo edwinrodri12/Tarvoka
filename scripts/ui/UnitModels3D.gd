@@ -4,8 +4,9 @@ class_name TarvokaUnitModels3D
 # First actual editable 3D geometry for TARVOKA. These eight models are native
 # Godot MeshInstance3D trees, NOT SVG sprites or AI-rendered concept images.
 # Tuned to existing approved category silhouettes; no tactical stats live here.
-const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol"]
+const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol","bomber"]
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
+const A08Art = preload("res://scripts/ui/A08BomberV1.gd")
 const TankSurface = preload("res://scripts/ui/TankSurface3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
@@ -205,7 +206,7 @@ const PREVIEW_FRAME := {
     "infantry_commando":3.15,"apc":3.55,"tank":3.75,
     "mlrs":4.05,"attack_heli":4.60,"fighter":4.65,"destroyer":5.10,
     "aa_mobile":3.85,"mobile_aa":3.85,"ew_mobile":4.45,
-    "logistics_mobile":5.0,"uav_recon":3.65,"fpv":2.85
+    "logistics_mobile":5.0,"uav_recon":3.65,"fpv":2.85,"bomber":5.5
 }
 
 # G13 art-only LOD selection. Public to studio/stress harnesses, not combat.
@@ -664,6 +665,8 @@ static func faction_paint_color(faction: int) -> Color:
     return Color("#364955").lerp(source,0.86) if faction >= 0 and faction < VisualStyle.FACTIONS.size() else ARMOR
 
 static func apply_faction_palette(model: Node3D, faction: int) -> int:
+    if A08Art.has_model(model):
+        return 1 if A08Art.repaint(model,faction) else 0
     # Independently generated models receive independent StandardMaterial3D
     # instances; recoloring a tank cannot modify any other unit.
     if model == null or faction < -1 or faction >= VisualStyle.FACTIONS.size():
@@ -4786,6 +4789,8 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
 static func build(role: String, faction: int = -1, finish_enabled: bool = true, art_level: int = 10) -> Node3D:
     if not supports(role):
         return null
+    if role=="bomber":
+        return A08Art.build(faction,art_level)
     var imported: Node3D = _imported_model(role)
     if imported != null:
         if role == "tank":
@@ -5442,6 +5447,9 @@ static func pose_model(role: String, model: Node3D, kind: String,
             if kind == "sink" or kind == "destroy":
                 return set_destroyer_damage(model,4,progress)
             return pose_destroyer(model,kind,progress,target_heading)
+        "bomber":
+            var action: String="impact" if kind in ["hit","hit_bullet","hit_explosive","damage"] else ("attack" if kind in ["attack_ground","attack_air"] else kind)
+            return A08Art.pose(model,action,progress,A08Art.stage(model))
         "fighter":
             return pose_fighter(model,kind,progress)
         "uav_recon":
@@ -5511,6 +5519,8 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
             pose_patrol(model,"idle",0.0)
         "destroyer":
             restore_destroyer_pose(model)
+        "bomber":
+            A08Art.pose(model,"idle",0.0,A08Art.stage(model))
         "fighter":
             pose_fighter(model,"idle",0.0)
         "uav_recon":

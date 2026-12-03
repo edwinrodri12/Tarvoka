@@ -9,6 +9,7 @@ const Scenarios=preload("res://scripts/core/Scenarios.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
 const Iso=preload("res://scripts/ui/IsoProjection.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize()->void:
     call_deferred("_run")
@@ -45,6 +46,91 @@ func _marker_center(board:Control,cell:Vector2i,is_iso:bool)->Vector2:
         var half:float=Iso.half_width(board.size,board.iso_zoom,Vector2i(10,8))
         return Iso.center(cell,board.size,board.iso_zoom,board.iso_pan,Vector2i(10,8))+Vector2(half*0.62,0)
     return board._board_origin()+(Vector2(cell)+Vector2(0.8,0.8))*board._cell_size()
+
+# Exercise the real radar cache across legal movement, turn handoff,
+# structural destruction and save restoration. Explored cells must never
+# turn the cached live camp marker into a stale enemy contact.
+func _check_radar_lifecycle(board:Control,radar:Control,view:SubViewport,map:Array)->void:
+    var cell:=Vector2i(4,2)
+    var state:Dictionary=Session.start([
+        Roles.make_unit("scout_blue",0,Vector2i(3,2),"line"),
+        Roles.make_unit("guard_red",1,Vector2i(8,6),"line")
+    ],map,0,true)
+    state["camps"]=[_camp("defensivo",cell,1)]
+    state=Visibility.update_exploration(state)
+    assert(Camps.valid(state))
+    var initial:Dictionary=state.duplicate(true)
+    var save_text:String=Codec.encode(state)
+    assert(not save_text.is_empty())
+    board.ai_enabled=false
+    board.set_isometric(false)
+    board.state=state
+    board.queue_redraw()
+    radar.queue_redraw()
+    await _capture(view)
+    assert(_positions(radar.cached_snapshot["camps"]).has(cell))
+    var built:int=radar.cache_rebuild_count
+    var reused:int=radar.cache_reuse_count
+    radar.queue_redraw()
+    await _capture(view)
+    assert(radar.cache_rebuild_count==built and radar.cache_reuse_count>reused)
+    # Move exactly three tiles; the enemy camp remains explored, but
+    # is now outside the living scout's radius.
+    var moved:Dictionary=Session.move(state,"scout_blue",Vector2i(0,2))
+    assert(moved["valid"])
+    var hidden_state:Dictionary=moved["state"]
+    assert(not Visibility.visible_cells(hidden_state,0).has(cell))
+    assert(Visibility.explored_cells(hidden_state,0).has(cell))
+    board.state=hidden_state
+    board.queue_redraw()
+    radar.queue_redraw()
+    await _capture(view)
+    assert(radar.cache_rebuild_count>built and radar.cached_snapshot["camps"].is_empty())
+    built=radar.cache_rebuild_count
+    # Hand off to Red. Its own structure must appear even without a unit
+    # nearby, then disappear again for Blue, with the same radar instance.
+    var red:Dictionary=Session.end_turn(hidden_state)
+    assert(red["valid"] and red["state"]["faction"]==1)
+    board.state=red["state"]
+    board.queue_redraw()
+    radar.queue_redraw()
+    await _capture(view)
+    assert(radar.cache_rebuild_count>built and _positions(radar.cached_snapshot["camps"]).has(cell))
+    built=radar.cache_rebuild_count
+    var blue:Dictionary=Session.end_turn(red["state"])
+    assert(blue["valid"] and blue["state"]["faction"]==0)
+    board.state=blue["state"]
+    board.queue_redraw()
+    radar.queue_redraw()
+    await _capture(view)
+    assert(radar.cache_rebuild_count>built and radar.cached_snapshot["camps"].is_empty())
+    var returned:Dictionary=Session.move(blue["state"],"scout_blue",Vector2i(3,2))
+    assert(returned["valid"])
+    board.state=returned["state"]
+    board.queue_redraw()
+    radar.queue_redraw()
+    await _capture(view)
+    assert(_positions(radar.cached_snapshot["camps"]).has(cell))
+    var shot:Dictionary=Session.attack_camp(returned["state"],"scout_blue",cell)
+    assert(shot["valid"] and shot["destroyed"])
+    built=radar.cache_rebuild_count
+    board.state=shot["state"]
+    board.queue_redraw()
+    radar.queue_redraw()
+    await _capture(view)
+    assert(radar.cache_rebuild_count>built and radar.cached_snapshot["camps"].is_empty())
+    # Loading the earlier save restores the actual marker instead of
+    # reusing the destroyed state. No mutation of the saved source.
+    var restored:Dictionary=Codec.decode(save_text)
+    assert(restored==initial and state==initial)
+    built=radar.cache_rebuild_count
+    board.state=restored
+    board.queue_redraw()
+    radar.queue_redraw()
+    await _capture(view)
+    assert(radar.cache_rebuild_count>built and _positions(radar.cached_snapshot["camps"]).has(cell))
+    assert(board.state==initial)
+    print("PASS camp radar lifecycle: cache reuse, movement fog, hotseat, destruction and save restoration")
 
 func _run()->void:
     var state:Dictionary=Session.start([
@@ -180,6 +266,7 @@ func _run()->void:
                 assert(_changed_pixels(no_markers,markers,own_center,10)>3,"Active viewer's camp missing")
                 assert(_changed_pixels(no_markers,markers,hidden_center,10)<=2,"Hidden opposing camp rendered")
                 assert(board.state==scene)
+        await _check_radar_lifecycle(board,radar,view,plain_map)
         view.queue_free()
         await process_frame
     print("PASS camp map overlays: public snapshot, no stale enemy, classic/iso/radar, no gameplay changes")

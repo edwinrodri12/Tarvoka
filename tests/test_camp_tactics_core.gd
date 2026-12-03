@@ -80,5 +80,70 @@ func _initialize() -> void:
     assert(not Visibility.observed_state(recon, 1)["camps"].has(recon["camps"][1]))
     recon = Visibility.update_exploration(recon)
     assert(Codec.decode(Codec.encode(recon)) == recon)
+    # The cap is per faction, not global; legal positions must not overlap
+    # urban sites, relay objectives, impassable terrain or another camp.
+    _check_placement_limits(map, profile)
     print("PASS camps tactical core: specialist action, paid deployment, save, defensive combat, fog")
     quit(0)
+
+
+func _check_placement_limits(map: Array, profile: Dictionary) -> void:
+    var roster: Array = []
+    var cells: Array = [
+        [Vector2i(1,1),Vector2i(2,2),Vector2i(3,2),Vector2i(1,3)],
+        [Vector2i(8,1),Vector2i(7,2),Vector2i(6,2),Vector2i(8,3)]
+    ]
+    for side in [0,1]:
+        for index in range(4):
+            roster.append(Roles.make_unit("eng%d_%d" % [side,index],side,cells[side][index],"engineer"))
+    var state: Dictionary = Session.start(roster,map,0,false,true,true,true)
+    assert(state.has("control") and state.has("economy"))
+    var original: Dictionary = state.duplicate(true)
+    # The builder may legally stand on a city or relay but cannot build over it.
+    for blocked_cell in [Vector2i(2,1),Vector2i(4,2)]:
+        var blocked: Dictionary = state.duplicate(true)
+        blocked["units"][0]["pos"] = blocked_cell
+        var before: Dictionary = blocked.duplicate(true)
+        assert(not Camps.deployment_quote(blocked,"eng0_0","defensivo",profile)["valid"])
+        assert(not Session.deploy_camp(blocked,"eng0_0","defensivo",profile)["valid"])
+        assert(blocked == before)
+    var flooded: Dictionary = state.duplicate(true)
+    flooded["terrain"][1][1] = "water"
+    assert(not Camps.deployment_quote(flooded,"eng0_0","defensivo",profile)["valid"])
+    assert(not Session.deploy_camp(flooded,"eng0_0","defensivo",profile)["valid"])
+    assert(state == original)
+    for side in [0,1]:
+        assert(state["faction"] == side)
+        var credits: int = state["economy"]["credits"][side]
+        var opposing_credits: int = state["economy"]["credits"][1-side]
+        for index in range(Camps.MAX_PER_SIDE):
+            var id: String = "eng%d_%d" % [side,index]
+            var quote: Dictionary = Camps.deployment_quote(state,id,"defensivo",profile)
+            assert(quote["valid"] and quote["owner"] == side)
+            var built: Dictionary = Session.deploy_camp(state,id,"defensivo",profile)
+            assert(built["valid"])
+            state = built["state"]
+            assert(Camps.valid(state))
+        var before_cap: Dictionary = state.duplicate(true)
+        var fourth: String = "eng%d_3" % side
+        assert(not Camps.deployment_quote(state,fourth,"defensivo",profile)["valid"])
+        assert(not Session.deploy_camp(state,fourth,"defensivo",profile)["valid"])
+        assert(state == before_cap and not state["units"][side*4+3]["acted"])
+        assert(state["economy"]["credits"][side] == credits-Camps.MAX_PER_SIDE*int(profile["cost"]))
+        assert(state["economy"]["credits"][1-side] == opposing_credits)
+        assert(Codec.decode(Codec.encode(state)) == state)
+        if side == 0:
+            state = Session.end_turn(state)["state"]
+    assert(state["camps"].size() == Camps.MAX_PER_SIDE*2)
+    # Removing a structure frees only its owner's slot. The other side
+    # remains capped even when there is space in the overall camp array.
+    state["camps"].remove_at(0)
+    assert(Camps.valid(state))
+    assert(not Camps.deployment_quote(state,"eng1_3","defensivo",profile)["valid"])
+    state = Session.end_turn(state)["state"]
+    assert(state["faction"] == 0)
+    assert(Camps.deployment_quote(state,"eng0_3","defensivo",profile)["valid"])
+    var rebuilt: Dictionary = Session.deploy_camp(state,"eng0_3","defensivo",profile)
+    assert(rebuilt["valid"] and rebuilt["state"]["camps"].size() == Camps.MAX_PER_SIDE*2)
+    assert(Codec.decode(Codec.encode(rebuilt["state"])) == rebuilt["state"])
+    print("PASS camp placement: reserved cells, terrain, three per faction, independent freed slot")

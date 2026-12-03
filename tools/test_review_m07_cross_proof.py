@@ -1,6 +1,8 @@
 """Regression fixtures for the M07 cross-proof gate, not render evidence."""
 import itertools
 import json
+import struct
+import zlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +17,17 @@ CONTROLS = 'M07StudioControlsV1.gd'
 
 def encoded(value):
     return json.dumps(value, sort_keys=True).encode()
+
+
+def fixture_png(width, height, stage):
+    """Valid, small compressed RGB fixture; never evidence of a real render."""
+    def chunk(kind, data):
+        return (struct.pack('>I', len(data)) + kind + data +
+                struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
+    raw = (b'\x00' + bytes((stage, 31, 127)) * width) * height
+    return (b'\x89PNG\r\n\x1a\n' +
+            chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
 
 class CrossProofTests(unittest.TestCase):
@@ -40,13 +53,23 @@ class CrossProofTests(unittest.TestCase):
         self.report = []
         for (w, h), d in itertools.product(((1280, 720), (844, 390)), (0, 3)):
             name = f'm07-{w}-D{d}.png'
-            self.web[name] = name.encode()
+            self.web[name] = fixture_png(w, h, d)
+            alias = "m07" if w == 1280 else "landing_ship"
             self.report.append(dict(width=w, height=h, stage=d, source_commit=HEAD,
+                                    url=f"http://127.0.0.1:8127/?unidad={alias}&rev={HEAD}&dano={d}",
                                     art_sha256=self.proof['art_sha256'], controls_sha256=self.proof['controls_sha256'],
                                     bundle_sha256=self.manifest['bundle_sha256'], png_sha256=sha(self.web[name]), errors=[],
                                     info=dict(role='m07_landing', revision='1.4', stage=d, lod=13,
                                               same_selector=True, same_viewport=True, triangles=1364+d*100,
-                                              visible_meshes=74+d)))
+                                              visible_meshes=74+d, factions=9, damage_states=5,
+                                              lod_states=3, unexpected_alpha=0, controls_visible=True,
+                                              controls_in_quick_panel=True, generic_animation_hidden=True,
+                                              generic_faction_hidden=True, water_visible=True,
+                                              visible_smoke=d == 3, visible_fire=d == 3,
+                                              compact_panel=dict(state_row=True, quick_actions=2,
+                                                  min_touch_height=44, min_visible_ratio=1),
+                                              viewport_width=w, viewport_height=h, frame_points=42,
+                                              width_ratio=0.6, height_ratio=0.5, center_x=0.5, center_y=0.5)))
 
     def run_audit(self, *, diagnostic=False, omit_proof=False, refresh_workload_hash=True):
         self.native['workload.json'] = encoded(self.workload)
@@ -150,6 +173,57 @@ class CrossProofTests(unittest.TestCase):
     def test_inconsistent_native_proof_state_count(self):
         self.proof['states'] = 134
         self.rejects('invalid native proof schema or state count')
+
+    def test_rehashed_invalid_png(self):
+        self.web['m07-1280-D0.png'] = b'not a PNG'
+        self.report[0]['png_sha256'] = sha(self.web['m07-1280-D0.png'])
+        self.rejects('invalid PNG header')
+
+    def test_rehashed_wrong_dimensions(self):
+        self.web['m07-1280-D0.png'] = fixture_png(32, 32, 0)
+        self.report[0]['png_sha256'] = sha(self.web['m07-1280-D0.png'])
+        self.rejects('browser screenshot dimensions mismatch')
+
+    def test_rehashed_identical_damage(self):
+        self.web['m07-1280-D3.png'] = self.web['m07-1280-D0.png']
+        self.report[1]['png_sha256'] = self.report[0]['png_sha256']
+        self.rejects('browser damage screenshots identical')
+
+    def test_wrong_alias(self):
+        self.report[2]['url'] = self.report[2]['url'].replace('landing_ship', 'm07')
+        self.rejects('browser entry URL mismatch')
+
+    def test_duplicate_url_stage(self):
+        self.report[0]['url'] += '&dano=0'
+        self.rejects('browser entry URL mismatch')
+
+    def test_small_touch_target(self):
+        self.report[0]['info']['compact_panel']['min_touch_height'] = 43
+        self.rejects('browser touch target or visibility mismatch')
+
+    def test_invisible_control(self):
+        self.report[0]['info']['controls_visible'] = False
+        self.rejects('browser controls not mounted')
+
+    def test_wrong_smoke_state(self):
+        self.report[1]['info']['visible_smoke'] = False
+        self.rejects('browser damage effect mismatch')
+
+    def test_clipped_frame(self):
+        self.report[0]['info']['center_y'] = 0.95
+        self.rejects('browser framing clipped or undersized')
+
+    def test_nonfinite_frame(self):
+        self.report[0]['info']['width_ratio'] = float('nan')
+        self.rejects('browser framing clipped or undersized')
+
+    def test_oversized_viewport(self):
+        self.report[0]['info']['viewport_width'] = 1281
+        self.rejects('browser viewport or frame points mismatch')
+
+    def test_wrong_alpha(self):
+        self.report[0]['info']['unexpected_alpha'] = 1
+        self.rejects('browser selector inventory or alpha mismatch')
 
     def test_workload_hash(self):
         self.proof['workload_sha256'] = '0'*64

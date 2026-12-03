@@ -883,7 +883,7 @@ func _run() -> void:
         await _frames(3)
         landing_panel.set_process(false)
         var landing: Node3D=studio.get("model_root") as Node3D
-        _check(landing!=null and landing.has_meta("m07_art_revision") and str(landing.get_meta("m07_art_revision"))=="1.4","Exact native M07 V1.4 selected")
+        _check(landing!=null and landing.has_meta("m07_art_revision") and str(landing.get_meta("m07_art_revision"))=="1.5","Exact native M07 V1.5 selected")
         _check(landing_panel.is_visible_in_tree() and not generic_animation.visible and not generic_faction.visible,"M07 controls replace generic animation controls")
         _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M07 uses original viewport and camera")
         _check(destroyer_water!=null and destroyer_water.visible,"M07 shared inspection water")

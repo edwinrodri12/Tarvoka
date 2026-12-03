@@ -66,6 +66,25 @@ func _initialize() -> void:
         assert(candidate==snapshot)
     assert(not Camps.deployment_quote(next,"eng","defensivo",changed["construction"]["defensivo"])["valid"])
     assert(next==before_quote)
+    # Opening budget is authoritative for quotes as well as the action.
+    # Two initial friendly units permit two opening orders.
+    var opening_state:Dictionary=next.duplicate(true)
+    opening_state["opening"]={"starter":0,"limit":2,"used":1}
+    var opening_before:Dictionary=opening_state.duplicate(true)
+    assert(Camps.deployment_quote(opening_state,"eng","defensivo")["valid"])
+    assert(not Hints.camp_intent(opening_state,"eng",Vector2i(3,2)).is_empty())
+    var last_order:Dictionary=Session.deploy_camp(opening_state,"eng","defensivo")
+    assert(last_order["valid"] and last_order["state"]["opening"]["used"]==2)
+    assert(opening_state==opening_before)
+    for opening in [{"starter":0,"limit":2,"used":2},{"starter":1,"limit":2,"used":0},{"starter":0,"limit":0,"used":0}]:
+        var closed:Dictionary=next.duplicate(true)
+        closed["opening"]=opening
+        var closed_before:Dictionary=closed.duplicate(true)
+        assert(not Camps.deployment_quote(closed,"eng","defensivo")["valid"])
+        assert(not Camps.deploy(closed,"eng","defensivo")["valid"])
+        assert(not Session.deploy_camp(closed,"eng","defensivo")["valid"])
+        assert(Hints.camp_intent(closed,"eng",Vector2i(3,2)).is_empty())
+        assert(closed==closed_before)
     var result: Dictionary=Session.deploy_camp(next,"eng","defensivo")
     assert(result["valid"] and next==before_quote)
     next=result["state"]
