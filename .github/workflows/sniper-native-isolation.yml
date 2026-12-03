@@ -1,0 +1,74 @@
+name: TARVOKA sniper V95 same-process isolation
+on:
+  push:
+    branches: [qa/sniper-v95-native-isolation-20261202]
+    paths:
+      - 'tools/sniper_native_isolation.gd.txt'
+      - '.github/workflows/sniper-native-isolation.yml'
+  pull_request:
+    paths:
+      - 'tools/sniper_native_isolation.gd.txt'
+      - '.github/workflows/sniper-native-isolation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  same-process:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - name: Prepare exact V93 baseline and V95 candidate layers
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 310bed947d0b20b91951818fde4dd42991e74c9d
+          git diff --exit-code 310bed947d0b20b91951818fde4dd42991e74c9d HEAD -- scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantryVariantsV4.gd
+          python3 - <<'PY'
+          import pathlib, subprocess
+          baseline = '310bed947d0b20b91951818fde4dd42991e74c9d'
+          def read(name):
+              return subprocess.check_output(['git','show',f'{baseline}:scripts/ui/{name}'])
+          def once(data, before, after):
+              assert data.count(before) == 1
+              return data.replace(before, after)
+          path = pathlib.Path('scripts/ui')
+          finish = once(read('InfantrySculptFinishV2.gd'),b'class_name TarvokaInfantrySculptFinishV2',b'class_name TarvokaSniperIsolationBaselineFinish')
+          kit = once(read('InfantryVariantsV4.gd'),b'class_name TarvokaInfantryVariantsV4',b'class_name TarvokaSniperIsolationBaselineKit')
+          kit = once(kit,b'preload("res://scripts/ui/InfantrySculptFinishV2.gd")',b'preload("res://scripts/ui/SniperIsolationBaselineFinish.gd")')
+          (path/'SniperIsolationBaselineFinish.gd').write_bytes(finish)
+          (path/'SniperIsolationBaselineKit.gd').write_bytes(kit)
+          PY
+          cp tools/sniper_native_isolation.gd.txt tests/test_sniper_native_isolation.gd
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/sniper-published-adapter.gd
+          fi
+      - name: Install Godot 4.3 and software GL
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import and compare real mesh/material/pose state
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/sniper-isolation
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/sniper-isolation/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/sniper-isolation/import.log; then exit 1; fi
+          timeout --signal=TERM --kill-after=5s 600s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sniper_native_isolation.gd 2>&1 | tee build/qa/sniper-isolation/comparison.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/sniper-isolation/comparison.log; then exit 1; fi
+          grep -Fq 'PASS SNIPER ISOLATION: 160 configurations, 1600 exact same-process comparisons, 152 unchanged, 8 optical-only' build/qa/sniper-isolation/comparison.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-sniper-same-process-isolation
+          path: build/qa/sniper-isolation/
+          if-no-files-found: warn
+          retention-days: 14
