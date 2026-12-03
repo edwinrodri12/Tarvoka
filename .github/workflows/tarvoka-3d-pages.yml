@@ -24,6 +24,9 @@ on:
       - "scripts/ui/CampModels3DV1.gd"
       - ".github/workflows/tarvoka-3d-pages.yml"
       - "scripts/ui/UnitModels3D.gd"
+      - "scripts/ui/M07LandingShipV1.gd"
+      - "scripts/ui/M07StudioControlsV1.gd"
+      - "tools/check_m07_studio.cjs"
       - "scripts/ui/G15*.gd"
       - "scripts/ui/G16*.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
@@ -183,6 +186,9 @@ on:
       - "scripts/ui/BattleTerrain3D.gd"
       - "scripts/ui/BastionDamage3D.gd"
       - "scripts/ui/UnitModels3D.gd"
+      - "scripts/ui/M07LandingShipV1.gd"
+      - "scripts/ui/M07StudioControlsV1.gd"
+      - "tools/check_m07_studio.cjs"
       - "tests/test_g11_final_lock_g13_v1.gd"
       - "tests/test_g13_native_v1_capture.gd"
       - "tests/test_g13_studio_web_v1.gd"
@@ -242,6 +248,9 @@ on:
     paths:
       # Native model-only revisions must exercise the real shared browser viewer.
       - "scripts/ui/UnitModels3D.gd"
+      - "scripts/ui/M07LandingShipV1.gd"
+      - "scripts/ui/M07StudioControlsV1.gd"
+      - "tools/check_m07_studio.cjs"
       - "tests/test_a07_fighter_shared_studio.gd"
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
@@ -320,7 +329,7 @@ concurrency:
   # deployment, and the city preview's workflow_run follows native success.
   # Preserve the dedicated city V16 publish slot and ignored-check isolation.
   group: >-
-    ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202') && 'tarvoka-approved-buildings-preview' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202') && 'tarvoka-weather-v21-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
+    ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202') && 'tarvoka-m07-manual-preview' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202') && 'tarvoka-approved-buildings-preview' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/feat/weather-biomes-v21-20261202') && 'tarvoka-weather-v21-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-medical-v3-20261125') && 'tarvoka-medical-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-defense-v3-20261125') && 'tarvoka-defense-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-recon-v3-20261124') && 'tarvoka-recon-v3-preview' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-pr' || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') && 'tarvoka-supply-v4-preview' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-limb-proportions-20261125' && 'tarvoka-engineer-v17-limb-proportions-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v17-continuous-outer-armor-20261123' && 'tarvoka-engineer-v17-shared-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-pr' || github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' && 'tarvoka-four-camps-rebased-push' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-v13-tail-gimbal-surface-polish-20261123' && 'tarvoka-a01-v13-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-v11-aerodynamic-body-and-conformal-paint-20261122' && 'tarvoka-a01-v12-unique-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/hq-v24-live-shared-pages-integration-20261121' && 'tarvoka-hq-v24-actual-pages-check' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v11-integrated-hq-v24-20261121' && 'tarvoka-engineer-v11-hq24-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/engineer-v10-anatomic-arms-workhand-20261121' && 'tarvoka-engineer-v10-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/infantry-engineer-v6-360-hinge-continuity-20261121' && 'tarvoka-engineer-v6-hinge-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/a01-recon-uav-v1-studio-20261120' && 'tarvoka-a01-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120' && 'tarvoka-infantry-six-camps-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' && 'tarvoka-infantry-v3-tactical-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' && 'tarvoka-infantry-v2-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v6-consolidated-service-hardware-20261120' && 'tarvoka-g16-v6-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v5-materials-glazing-damage-20261120' && 'tarvoka-g16-v5-native-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v4-body-sculpt-wreck-studio-20261119' && 'tarvoka-g16-v4-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g16-v1-armored-logistics-studio-20261119' && 'tarvoka-g16-v3-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/g15-v11-wheel-sidewall-cab-360-20261119' && 'tarvoka-g15-v11-pages-review' || github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/g15-v11b-physical-contour-closure-20261119' && 'tarvoka-g15-v11b-pages-review' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') && 'tarvoka-city-v16-native-publish' || github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && 'tarvoka-pages-ignored-checks' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'art(infantry): integrate Engineer V11') && 'tarvoka-engineer-v11-hq24-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(workshop-pages):') && 'tarvoka-workshop-auto-lod-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-pages):') && 'tarvoka-g16-v3-verified-main-publish' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v4-pages):') && 'tarvoka-g16-v4-verified-main-deploy' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(g16-v5-pages):') && 'tarvoka-g16-v5-verified-main-publish' || (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && 'tarvoka-native-studio-main-publish' || github.event_name == 'pull_request' && format('tarvoka-native-studio-pr-{0}', github.event.pull_request.number) || 'tarvoka-native-3d-studio-build' }}
   cancel-in-progress: false
 
 jobs:
@@ -338,6 +347,9 @@ jobs:
       medic_kit_sha: ${{ steps.studio_identity.outputs.medic_kit_sha }}
       studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
       patrol_source_sha256: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
+      m07_edition: ${{ steps.studio_identity.outputs.m07_edition }}
+      m07_source_sha256: ${{ steps.studio_identity.outputs.m07_source_sha256 }}
+      m07_controls_sha256: ${{ steps.studio_identity.outputs.m07_controls_sha256 }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -347,7 +359,7 @@ jobs:
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202' || github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || (github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202') || github.ref == 'refs/heads/fix/approved-buildings-retire-power-20261202' || github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123' || github.ref == 'refs/heads/art/camp-supply-v4-20261124' || github.ref == 'refs/heads/art/camp-recon-v3-20261124' || github.ref == 'refs/heads/art/camp-defense-v3-20261125' || github.ref == 'refs/heads/art/camp-medical-v3-20261125' || github.ref == 'refs/heads/art/destroyer-hull-v1-20261125') && github.sha || 'main' }}
           path: hq-android-v15
           persist-credentials: false
       - name: Include V15 source PNGs in the HQ 3D showroom before import
@@ -723,6 +735,18 @@ jobs:
             fi
             cp "hq-android-v15/scripts/ui/$camp_file.gd" "scripts/ui/$camp_file.gd"
           done
+          # M07 is a review-only entry, assembled from the exact same source
+          # snapshot as the shared adapter; older snapshots may omit it.
+          if grep -Fq 'res://scripts/ui/M07LandingShipV1.gd' hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt; then
+            for m07_part in M07LandingShipV1.gd M07StudioControlsV1.gd; do
+              test -s "hq-android-v15/scripts/ui/$m07_part"
+              cp "hq-android-v15/scripts/ui/$m07_part" "scripts/ui/$m07_part"
+              cmp -s "hq-android-v15/scripts/ui/$m07_part" "scripts/ui/$m07_part"
+            done
+            test -s hq-android-v15/tools/check_m07_studio.cjs
+            cp hq-android-v15/tools/check_m07_studio.cjs /tmp/tarvoka-check-m07.cjs
+            echo 'PASS M07 shared Studio dependencies match source'
+          fi
           test -s hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt
           cp hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt \
             scripts/ui/CampUnifiedStudioAdapterV1.gd
@@ -742,8 +766,13 @@ jobs:
           # Preserve provenance BEFORE removing the temporary main checkout.
           cmp scripts/ui/InfantryEngineerOuterArmorV17.gd hq-android-v15/scripts/ui/InfantryEngineerOuterArmorV17.gd
           git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-studio-source-sha
-          if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
+          if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
+          fi
+          if [[ "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" ]]; then
+            test -s /tmp/tarvoka-check-m07.cjs
+            test -s scripts/ui/M07LandingShipV1.gd
+            test -s scripts/ui/M07StudioControlsV1.gd
           fi
           sha256sum scripts/ui/InfantryEngineerOuterArmorV17.gd > /tmp/tarvoka-engineer-source.sha256
           # Preserve the exact candidate auditor outside the legacy export tree.
@@ -3005,6 +3034,17 @@ jobs:
               assert fighter_revision, 'A07 revision missing from native factory'
               info['a07'] = 'V' + fighter_revision.group(1).decode() + ' EN REVISION'
               info['a07_source_sha256'] = hashlib.sha256(model_source).hexdigest()
+          landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
+          if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
+              landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()
+              landing_controls = Path('scripts/ui/M07StudioControlsV1.gd').read_bytes()
+              landing_versions = re.findall(rb'root\.set_meta\("m07_art_revision","([0-9]+\.[0-9]+)"\)', landing_art)
+              assert len(landing_versions) == 1, 'Ambiguous native M07 source revision'
+              info['m07'] = 'V' + landing_versions[0].decode()
+              info['m07_entry'] = '?unidad=m07'
+              info['m07_status'] = 'EN REVISION'
+              info['m07_source_sha256'] = hashlib.sha256(landing_art).hexdigest()
+              info['m07_controls_sha256'] = hashlib.sha256(landing_controls).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -3018,6 +3058,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=a02" aria-label="Revisar A02 FPV en el mismo visor">A02 FPV</a>'
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
+              + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info['m07']) + '</a>' if 'm07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
               + ' · <a style="color:inherit" href="?unidad=medico&amp;vista=casco" aria-label="Acercamiento de la cabeza del médico">Casco médico</a>'
@@ -3029,7 +3070,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','m01'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','medico','infantry_medic','m01','m07','landing_ship'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -3061,6 +3102,9 @@ jobs:
               output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
               output.write('patrol_revision=' + info['patrol'] + '\n')
               output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
+              output.write('m07_edition=' + info.get('m07', '') + '\n')
+              output.write('m07_source_sha256=' + info.get('m07_source_sha256', '') + '\n')
+              output.write('m07_controls_sha256=' + info.get('m07_controls_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
@@ -3464,6 +3508,44 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Verify M07 in the actual shared WebGL Studio
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          if ! test -s /tmp/tarvoka-check-m07.cjs; then
+            echo 'M07 not present in historical source snapshot'
+            exit 0
+          fi
+          mkdir -p build/qa/m07-browser
+          cp /tmp/tarvoka-check-m07.cjs build/qa/m07-browser/check-m07.cjs
+          node --check build/qa/m07-browser/check-m07.cjs
+          python3 -m http.server 8127 --directory build/web > /tmp/m07-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node build/qa/m07-browser/check-m07.cjs
+          cp build/web/studio-version.json build/qa/m07-browser/studio-version.json
+          cp scripts/ui/M07LandingShipV1.gd build/qa/m07-browser/M07LandingShipV1.gd
+          cp scripts/ui/M07StudioControlsV1.gd build/qa/m07-browser/M07StudioControlsV1.gd
+      - name: Archive M07 candidate native WebGL evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m07-shared-studio-browser
+          path: build/qa/m07-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Archive verified M07 review bundle without public deployment
+        if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/m07-v13-studio-20261202') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202')
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m07-unified-web-preview
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify A07 is the actual native fighter in unified WebGL
         shell: bash
         run: |
@@ -3750,6 +3832,9 @@ jobs:
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
           EXPECTED_PATROL: ${{ needs.build.outputs.studio_patrol }}
+          EXPECTED_M07: ${{ needs.build.outputs.m07_edition }}
+          EXPECTED_M07_SOURCE: ${{ needs.build.outputs.m07_source_sha256 }}
+          EXPECTED_M07_CONTROLS: ${{ needs.build.outputs.m07_controls_sha256 }}
           EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
         run: |
           set -euo pipefail
@@ -3773,6 +3858,13 @@ jobs:
           if a07:
               assert re.fullmatch(r'V[0-9.]+ EN REVISION', a07)
               assert re.fullmatch('[a-f0-9]{64}', a07_source)
+          m07 = os.environ['EXPECTED_M07']
+          m07_source = os.environ['EXPECTED_M07_SOURCE']
+          m07_controls = os.environ['EXPECTED_M07_CONTROLS']
+          if m07:
+              assert re.fullmatch(r'V[0-9]+\.[0-9]+', m07)
+              assert re.fullmatch('[a-f0-9]{64}', m07_source)
+              assert re.fullmatch('[a-f0-9]{64}', m07_controls)
           patrol = os.environ['EXPECTED_PATROL']
           patrol_source = os.environ['EXPECTED_PATROL_SOURCE']
           assert re.fullmatch('[a-f0-9]{64}', patrol_source)
@@ -3808,6 +3900,12 @@ jobs:
                   assert manifest['patrol_status'] == 'EN REVISION'
                   assert manifest['patrol_source_sha256'] == patrol_source, 'Public M01 model source differs'
                   assert 'M01 Patrullero ' + patrol in page, 'Wrong visible M01 label'
+                  if m07:
+                      assert manifest.get('m07') == m07 and manifest.get('m07_entry') == '?unidad=m07'
+                      assert manifest.get('m07_status') == 'EN REVISION'
+                      assert manifest.get('m07_source_sha256') == m07_source
+                      assert manifest.get('m07_controls_sha256') == m07_controls
+                      assert 'href="?unidad=m07"' in page and ('M07 Desembarco ' + m07) in page
                   assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
                   if a07:
                       assert manifest.get('a07') == a07, 'Expected A07 edition missing or stale'
@@ -3911,6 +4009,40 @@ jobs:
         with:
           name: tarvoka-a07-public-studio-confirmation
           path: /tmp/a07-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M07 WebGL test and model sources used before deployment
+        if: needs.build.outputs.m07_edition != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m07-shared-studio-browser
+          path: /tmp/m07-tested
+      - name: Confirm M07 D0 and D3 in actual public all-unit Studio
+        if: needs.build.outputs.m07_edition != ''
+        shell: bash
+        env:
+          EXPECTED_M07: ${{ needs.build.outputs.m07_edition }}
+          EXPECTED_M07_SOURCE: ${{ needs.build.outputs.m07_source_sha256 }}
+          EXPECTED_M07_CONTROLS: ${{ needs.build.outputs.m07_controls_sha256 }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          M07_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M07_MANIFEST: /tmp/m07-tested/studio-version.json
+          M07_ART_SOURCE: /tmp/m07-tested/M07LandingShipV1.gd
+          M07_CONTROLS_SOURCE: /tmp/m07-tested/M07StudioControlsV1.gd
+          M07_EVIDENCE_DIR: /tmp/m07-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m07-tested/check-m07.cjs
+          node /tmp/m07-tested/check-m07.cjs
+      - name: Archive actual PUBLIC M07 desktop and mobile evidence
+        if: always() && needs.build.outputs.m07_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m07-public-studio-confirmation
+          path: /tmp/m07-public-evidence/
           if-no-files-found: error
           retention-days: 14
 

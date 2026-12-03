@@ -159,3 +159,8 @@ Tras la integración y revisión visual de V14, el principal aspecto restante ex
 **Integración:** sobre la cadena V12.3→V13→V14→V15→V16, `UnitModels3D.gd` activa V17 en el Ingeniero G05 jugable y en el Estudio 3D nativo. `BastionStudioAdapter.gd` añade comparación reversible `V16 · coraza anterior / V17 · blindaje anatómico` sobre las mallas originales, conservando los anteriores comparadores y las animaciones del escudo y del arma. Las reglas, daño, capturas, IA, materiales de facción, colisiones y estadísticas no cambian.
 
 **Puertas de calidad:** `tests/test_engineer_v17_outer_armor.gd` valida 8 facciones × LOD8 y LOD13, topología hermética/orientación de normales, posición de los indicadores de facción, articulaciones, ausencia de nuevos nodos y diez imágenes renderizadas por Godot desde cinco cámaras antes/después. Además se exigen CI del G05 en mapa, UI y exportación web del Estudio compartido. Hasta pasar esas verificaciones y revisar las capturas, V17 queda en revisión, sin publicación ni APK.
+
+
+## Enlaces directos de las seis identidades (candidato de navegación)
+
+Se amplía la lista fija de `?unidad=` del único Studio: `guardia`, `comando`, `francotirador`, `ingeniero`, `logistico`, `medico`. Los identificadores de rol y alias definidos se resuelven sin permitir rutas de recursos ni código. `logistica` sigue abriendo el vehículo G16, distinto del logístico de infantería. Las seis unidades conservan sus callbacks y esculturas existentes; no implica que el candidato V95 del francotirador esté publicado ni que los especialistas sean jugables. QA agrega pruebas de alias, espacios/mayúsculas/acentos, identidad y entradas desconocidas. Pendiente Godot/WebGL del candidato; no reiniciar las pruebas del selector #1062.

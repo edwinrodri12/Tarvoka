@@ -1017,9 +1017,18 @@ func _studio_role_from_link_key(value:String) -> String:
             return "fpv"
         "a07", "fighter", "caza":
             return "fighter"
+        "guardia", "line", "infanteria", "infantería":
+            return "line"
+        "comando", "fs24", "fs-24", "infantry_commando":
+            return "infantry_commando"
+        "francotirador", "sniper", "infantry_sniper":
+            return "infantry_sniper"
         "g05", "ingeniero", "infantry_engineer":
             return "infantry_engineer"
-        "medico", "infantry_medic":
+        # Preserve the existing 'logistica' link for the G16 vehicle.
+        "logistico", "logístico", "infantry_logistic":
+            return "infantry_logistic"
+        "medico", "médico", "infantry_medic":
             return "infantry_medic"
         _:
             return "apc"
