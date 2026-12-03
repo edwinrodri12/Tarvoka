@@ -14,6 +14,7 @@ const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
 const AlertPainter = preload("res://scripts/ui/TacticalAlertPainter.gd")
 const ThreatPainter = preload("res://scripts/ui/ThreatAwarenessPainter.gd")
 const ComparisonPainter = preload("res://scripts/ui/DestinationComparisonPainter.gd")
+const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
 
 var board: Control = null
 var last_state_hash := -1
@@ -119,6 +120,8 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
             result["nodes"].append({"pos":cell,"owner":owner})
     # The alert feed uses only friendly units and sight-approved site markers.
     # This snapshot is cached alongside terrain, never on camera panning.
+    if state.has("camps"):
+        result["camps"]=CampOverlay.snapshots(state,viewer,visible)
     result["alerts"] = TacticalAlerts.build(state,viewer,vs_ai).get("markers",[])
     return result
 
@@ -276,6 +279,7 @@ func _draw() -> void:
         if owner in [0,1]:
             tint = data["side_colors"][owner]
         draw_circle(pos,maxf(1.4,minf(tile.x,tile.y)*0.25),tint)
+    CampOverlay.draw_radar(self,data.get("camps",[]),state,bounds,dims)
     for unit in data["units"]:
         var pos: Vector2 = bounds.position+(Vector2(unit["pos"])+Vector2(0.5,0.5))*tile
         var faction: int = int(unit["faction"])
