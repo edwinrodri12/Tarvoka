@@ -150,17 +150,7 @@ static func camp_service_summary(state:Dictionary,unit_id:String,viewer:int) -> 
 # Only actual legal visible hostile camp targets appear. No hidden targets,
 # no substitution of an occupied camp for the ordinary unit target.
 static func camp_targets(state:Dictionary,unit_id:String) -> Dictionary:
-    var targets: Dictionary={}
-    if not state.get("camps",[]) is Array:
-        return targets
-    for camp in state.get("camps",[]):
-        if not camp is Dictionary or not camp.get("pos") is Vector2i:
-            continue
-        var cell: Vector2i=camp["pos"]
-        var quote: Dictionary=CampCombat.quote(state,unit_id,cell)
-        if quote.get("valid",false):
-            targets[cell]=quote
-    return targets
+    return CampCombat.quotes(state,unit_id)
 
 # Display-only union of the weapon footprint from every available legal
 # movement endpoint plus the current cell. Attack remains a SEPARATE action:
