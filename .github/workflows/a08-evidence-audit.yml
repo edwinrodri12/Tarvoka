@@ -1,0 +1,83 @@
+name: TARVOKA A08 independent archive identity audit
+on:
+  push:
+    branches: ['qa/a08-independent-public-proof-20261203']
+    paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
+  pull_request:
+    paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
+  workflow_dispatch:
+    inputs:
+      native_run:
+        description: 'Successful A08 native QA run ID'
+        required: true
+        type: string
+      browser_run:
+        description: 'Successful Studio publishing workflow run ID (predeploy evidence)'
+        required: true
+        type: string
+      include_public:
+        description: 'Require public WebGL evidence from the same publishing run'
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install PNG verifier and run negative tests
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 tools/test_review_a08_evidence.py
+      # PR checks never depend on historical artifacts with finite retention.
+      # The branch push reproduces the initial accepted evidence; manual runs
+      # can audit any current native/browser pair and require public proof.
+      - name: Reopen exact original native and WebGL artifacts
+        if: github.event_name != 'pull_request'
+        env:
+          NATIVE_RUN: ${{ inputs.native_run || '47036754270' }}
+          BROWSER_RUN: ${{ inputs.browser_run || '47033672477' }}
+          INCLUDE_PUBLIC: ${{ inputs.include_public || false }}
+        run: |
+          set -euo pipefail
+          [[ "$NATIVE_RUN" =~ ^[0-9]+$ && "$BROWSER_RUN" =~ ^[0-9]+$ ]]
+          mkdir -p /tmp/a08-audit/native /tmp/a08-audit/browser build/qa/a08-independent
+          native_meta=$(gh run view "$NATIVE_RUN" --json headSha,conclusion,workflowName)
+          browser_meta=$(gh run view "$BROWSER_RUN" --json headSha,conclusion,workflowName)
+          test "$(jq -r .conclusion <<< "$native_meta")" = success
+          test "$(jq -r .conclusion <<< "$browser_meta")" = success
+          test "$(jq -r .workflowName <<< "$native_meta")" = "TARVOKA A08 tactical bomber native QA"
+          test "$(jq -r .workflowName <<< "$browser_meta")" = "Publish TARVOKA native 3D art studio"
+          native_sha=$(jq -r .headSha <<< "$native_meta")
+          source_sha=$(jq -r .headSha <<< "$browser_meta")
+          [[ "$native_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          gh run download "$NATIVE_RUN" -n tarvoka-a08-v1-native -D /tmp/a08-audit/native
+          gh run download "$BROWSER_RUN" -n tarvoka-a08-webgl-replay -D /tmp/a08-audit/browser
+          git show "$source_sha:scripts/ui/A08BomberV1.gd" >/tmp/a08-audit/model.gd
+          git show "$native_sha:scripts/ui/A08BomberV1.gd" >/tmp/a08-audit/main-model.gd
+          cmp /tmp/a08-audit/model.gd /tmp/a08-audit/main-model.gd
+          extra=()
+          if [[ "$INCLUDE_PUBLIC" == true ]]; then
+            gh run download "$BROWSER_RUN" -n tarvoka-a08-public-studio-confirmation -D /tmp/a08-audit/public
+            extra=(--public /tmp/a08-audit/public)
+          fi
+          /usr/bin/python3 tools/review_a08_evidence.py --native /tmp/a08-audit/native --browser /tmp/a08-audit/browser --model /tmp/a08-audit/model.gd --source "$source_sha" "${extra[@]}" --out build/qa/a08-independent/receipt.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: tarvoka-a08-independent-archive-audit
+          path: build/qa/a08-independent/receipt.json
+          if-no-files-found: error
+          retention-days: 14
