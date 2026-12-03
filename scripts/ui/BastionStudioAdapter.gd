@@ -1176,15 +1176,28 @@ func _install_unified_studio_navigation() -> void:
     infantry_six_panel.add_theme_constant_override("separation",6)
     studio_camera_panel.add_child(infantry_six_panel)
     _title(infantry_six_panel,"INFANTERÍA · SEIS UNIDADES DEFINIDAS",13)
-    _add_paired(infantry_six_panel,"Guardia básica",
+    # Keep the six approved identities readable in the compact sidebar.
+    # Full role/camp names remain available in tooltips and the active readout.
+    _add_paired(infantry_six_panel,"Guardia",
         func(): _display_role("line"),
-        "Comando especial",func(): _display_role("infantry_commando"))
-    _add_paired(infantry_six_panel,"Francotirador · Recon.",
+        "Comando",func(): _display_role("infantry_commando"))
+    _add_paired(infantry_six_panel,"Francotirador",
         func(): _display_role("infantry_sniper"),
-        "Ingeniero · Defensa",func(): _display_role("infantry_engineer"))
-    _add_paired(infantry_six_panel,"Logístico · Suministros",
+        "Ingeniero",func(): _display_role("infantry_engineer"))
+    _add_paired(infantry_six_panel,"Logístico",
         func(): _display_role("infantry_logistic"),
-        "Médico · Curación",func(): _display_role("infantry_medic"))
+        "Médico",func(): _display_role("infantry_medic"))
+    var infantry_tooltips: Dictionary={
+        "Guardia":"Guardia básica",
+        "Comando":"Comando de Operaciones Especiales (FS-24)",
+        "Francotirador":"Francotirador · Campamento de reconocimiento",
+        "Ingeniero":"Ingeniero · Campamento defensivo",
+        "Logístico":"Logístico de infantería · Campamento de suministros",
+        "Médico":"Médico de combate · Campamento médico"}
+    for item in infantry_six_panel.find_children("*","Button",true,false):
+        var infantry_button: Button=item as Button
+        infantry_button.tooltip_text=str(infantry_tooltips.get(infantry_button.text,""))
+        infantry_button.clip_text=true
     infantry_six_panel.visible=false
     a01_360_panel=VBoxContainer.new()
     a01_360_panel.name="A01V10_InspeccionFisicaMismoVisor"

@@ -69,9 +69,32 @@ func _run() -> void:
     must(entry_model!=null and OuterV17.has_model(entry_model) and
         str(studio.call("_infantry_review_edition"))=="V17",
         "public Engineer entry resolves to actual current V17 geometry")
+    var short_labels: Dictionary={"line":"Guardia","infantry_commando":"Comando",
+        "infantry_sniper":"Francotirador","infantry_engineer":"Ingeniero",
+        "infantry_logistic":"Logístico","infantry_medic":"Médico"}
+    var selector: VBoxContainer=studio.get("infantry_six_panel") as VBoxContainer
     for role in UNITS:
-        studio.call("_display_role",role)
+        # Exercise the actual compact selector, not only its target method.
+        var target: Button=null
+        if selector!=null:
+            for item in selector.find_children("*","Button",true,false):
+                var candidate: Button=item as Button
+                if candidate.text==str(short_labels[role]):
+                    target=candidate
+        must(target!=null,role+" has a readable compact navigation button")
+        if target!=null:
+            must(target.is_visible_in_tree() and not target.tooltip_text.is_empty(),
+                role+" selector preserves the full role description")
+            target.pressed.emit()
+        else:
+            studio.call("_display_role",role)
         await process_frame
+        must(str(studio.get("_role"))==role,role+" compact selector opens the correct model")
+        if target!=null:
+            var label_width: float=target.get_theme_font("font").get_string_size(
+                target.text,HORIZONTAL_ALIGNMENT_LEFT,-1,target.get_theme_font_size("font_size")).x
+            var padding_width: float=target.get_theme_stylebox("normal").get_minimum_size().x
+            must(label_width+padding_width<=target.size.x+1.0,role+" compact button fits without clipping")
         var mesh: Node3D=studio.get("model_root") as Node3D
         must(mesh!=null and bool(mesh.get_meta(
             "tarvoka_infantry_sculpt_finish_v2",false)),
