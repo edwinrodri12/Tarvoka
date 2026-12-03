@@ -7,6 +7,7 @@ const Codec=preload("res://scripts/core/SaveCodec.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
 const Hints=preload("res://scripts/core/TacticalHints.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
+const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 
 func _camp(kind:String,cell:Vector2i,side:int=0) -> Dictionary:
     return {"kind":kind,"pos":cell,"owner":side,"hp":5,"max_hp":5,"vision":0}
@@ -129,6 +130,64 @@ func _test_authoritative_forecast(map:Array,policy:Dictionary)->void:
         assert(state==before)
     print("PASS camp service authority: payable HUD, masked AI view and malformed economies")
 
+# Verify the complete Session transition, not only the isolated service
+# operation: own bill precedes opposing income, aircraft upkeep is separate,
+# and a restored mid-match save must produce the identical second turn.
+func _test_full_turn_ledger(map:Array,policy:Dictionary)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},"medical":policy}
+    var state:Dictionary=Session.start([
+        Roles.make_unit("blue_patient",0,Vector2i(3,2),"line"),
+        Roles.make_unit("red_patient",1,Vector2i(6,2),"line"),
+        Roles.make_unit("blue_air",0,Vector2i(3,2),"fighter"),
+        Roles.make_unit("red_air",1,Vector2i(6,2),"fighter")
+    ],map,0,true,false,true,true)
+    state=Session.configure_camps(state,rules)["state"]
+    state["camps"]=[_camp("medico",Vector2i(3,2),0),_camp("medico",Vector2i(6,2),1)]
+    state["units"][0]["hp"]-=3
+    state["units"][1]["hp"]-=3
+    state["units"][2]["fuel"]=0
+    state["units"][3]["fuel"]=1
+    state["economy"]["credits"]=[40,0]
+    assert(Codec.decode(Codec.encode(state))==state)
+    var blue_income:int=Economy.income_for(state["economy"],0)
+    var red_income:int=Economy.income_for(state["economy"],1)
+    assert(blue_income>0 and red_income>=40)
+    var original:Dictionary=state.duplicate(true)
+    var blue_plan:Dictionary=Services.authoritative_plan(state,0,policy)
+    assert(blue_plan["cost"]==40 and blue_plan["quotes"].has("blue_patient"))
+    assert(Hints.camp_service_summary(state,"red_patient",1).is_empty())
+    var blue_end:Dictionary=Session.end_turn(state)
+    assert(blue_end["valid"] and state==original)
+    var red:Dictionary=blue_end["state"]
+    assert(red["faction"]==1 and red["winner"]==-1)
+    assert(red["economy"]["credits"]==[0,red_income])
+    assert(red["units"][0]["hp"]==9 and red["units"][1]["hp"]==7)
+    assert(red["units"][2]["hp"]==state["units"][2]["hp"]-Logistics.STRANDING_DAMAGE)
+    assert(red["units"][3]["fuel"]==1)
+    assert(red["economy"]["turn"]==state["economy"]["turn"]+1)
+    var restored:Dictionary=Codec.decode(Codec.encode(red))
+    assert(restored==red)
+    var red_plan:Dictionary=Services.authoritative_plan(restored,1,policy)
+    assert(red_plan["cost"]==40 and red_plan["quotes"].has("red_patient"))
+    assert(Hints.camp_service_summary(restored,"red_patient",1)=="Fin de turno: +2 PV · 40 cr.")
+    var red_end:Dictionary=Session.end_turn(restored)
+    assert(red_end["valid"] and red_end==Session.end_turn(red))
+    var blue:Dictionary=red_end["state"]
+    assert(blue["faction"]==0 and blue["winner"]==-1)
+    assert(blue["economy"]["credits"]==[blue_income,red_income-40])
+    assert(blue["units"][0]["hp"]==9 and blue["units"][1]["hp"]==9)
+    assert(blue["units"][2]["hp"]==red["units"][2]["hp"])
+    assert(blue["units"][3]["fuel"]==0 and blue["units"][3]["hp"]==red["units"][3]["hp"])
+    assert(blue["economy"]["turn"]==state["economy"]["turn"]+2)
+    assert(blue["camps"]==state["camps"])
+    assert(Codec.decode(Codec.encode(blue))==blue)
+    assert(state==original and restored==red)
+    print("PASS camp full turn ledger: exact bills, opposing income, air upkeep and deterministic resume")
+
 func _initialize() -> void:
     var map: Array=[]
     for y in range(8):
@@ -192,5 +251,6 @@ func _initialize() -> void:
     assert(invalid==original)
     _test_symmetric_forecast(map,policy)
     _test_authoritative_forecast(map,policy)
+    _test_full_turn_ledger(map,policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
