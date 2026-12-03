@@ -43,6 +43,8 @@ var _look_at := Vector3.ZERO
 var _yaw: float = PI*0.25
 var _camera_size: float = 28.0
 var _state_snapshot: Dictionary = {}
+# Per-view invalidation, independent of the Main HUD cache and prior match.
+var _live_sync_key: Variant = null
 var _viewing_side: int = 0
 var _selected_hint_unit_id: String = ""
 var _ranges_node: Node3D = null
@@ -373,6 +375,28 @@ func _set_immersive_mode(enabled: bool) -> void:
     _three_d_shortcuts.visible = enabled
     call_deferred("_sync_viewport_size")
 
+# Reuse the Main summary hash, but invalidate it per live view opening.
+# Hidden enemy actions never trigger expensive visible scene rebuilds.
+func sync_live_battle(sync_key: int) -> void:
+    if not visible or not is_instance_valid(_live_board):
+        return
+    if _live_sync_key == sync_key:
+        return
+    _live_sync_key = sync_key
+    var current: Dictionary = _current_state()
+    if current != _state_snapshot:
+        if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
+            return
+        if int(current.get("winner",-1)) != -1:
+            close_view()
+            return
+        _drop_3d_quote()
+        _refresh_from_board(true)
+        return
+    _sync_immersive_hud()
+    if immersive_hud != null and immersive_hud.radar != null:
+        immersive_hud.radar.queue_redraw()
+
 func _sync_immersive_hud() -> void:
     if immersive_hud == null or not _immersive_mode or _live_board == null:
         return
@@ -491,31 +515,60 @@ func _rotate_camera() -> void:
     _yaw = fposmod(_yaw+PI*0.25,TAU)
     _refresh_camera()
 
+static func _friendly_selection(state: Dictionary, selected_id: String, viewer: int) -> String:
+    if selected_id.is_empty() or viewer not in [0,1]:
+        return ""
+    for unit in state.get("units",[]):
+        if unit is Dictionary and str(unit.get("id","")) == selected_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
+            return selected_id
+    return ""
+
 func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
+    var friendly_id: String = _friendly_selection(state,selected_id,_viewing_side)
+    if not friendly_id.is_empty():
+        for unit in state.get("units",[]):
+            if unit is Dictionary and str(unit.get("id","")) == friendly_id:
+                return unit["pos"]
     for unit in state.get("units",[]):
-        if str(unit.get("id",""))==selected_id and int(unit.get("hp",0))>0:
-            return unit["pos"]
-    for unit in state.get("units",[]):
-        if int(unit.get("faction",-1))==_viewing_side and int(unit.get("hp",0))>0:
+        if unit is Dictionary and int(unit.get("faction",-1)) == _viewing_side and int(unit.get("hp",0)) > 0:
             return unit["pos"]
     return Vector2i(_dims.x/2,_dims.y/2)
 
-func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0) -> bool:
+func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
+        show_ranges: bool = true) -> bool:
+    # Reject invalid maps before modifying any displayed scene or pending order.
+    var terrain: Variant = state.get("terrain",[])
+    if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
+        return false
+    # A valid detached preview must not orphan a live pending order either.
+    if is_instance_valid(_live_board):
+        var pending: Variant = _live_board.get("pending_order")
+        if pending is Dictionary and not pending.is_empty():
+            return false
     var weather_mode: String = WeatherRules.from_state(state)
     var initial := Vector2(1.0 if weather_mode==WeatherRules.RAIN else 0.0,
         1.0 if weather_mode==WeatherRules.SNOW else 0.0)
     if is_instance_valid(_climate) and _live_board != null:
         initial = _climate.weights()
     _viewing_side = viewer if viewer in [0,1] else 0
+    var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
     _live_board = null
+    _live_sync_key = null
     _order_quote.clear()
-    if _scene != null:
+    # All four handles belong to the old scene. Preserve only climate weights.
+    _climate = null
+    _cursor = null
+    _ranges_node = null
+    if is_instance_valid(_scene):
         _scene.free()
-        _scene = null
-    var model: Node3D = Terrain.build(state,selected_id,_viewing_side)
+    _scene = null
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side)
     if model == null:
+        _selected_cell = Vector2i(-1,-1)
+        _dims = Vector2i.ZERO
+        close_view()
         return false
     _scene = model
     var visual_biome: String = Biomes.from_state(state)
@@ -535,8 +588,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         if child is WorldEnvironment and child.environment != null:
             child.environment.background_color = background
     _state_snapshot = state.duplicate(true)
-    _selected_hint_unit_id = selected_id
-    _ranges_visible = true
+    _selected_hint_unit_id = public_selection
+    _ranges_visible = show_ranges
     _reset_gesture()
     preview.add_child(_scene)
     city_perf_probe.set_recording(false)
@@ -570,7 +623,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     # cities and cutting off the tactical battlefield on open.
     _refresh_camera()
     _selected_cell = Vector2i(-1,-1)
-    inspect_cell(_focus_for_selected(state,selected_id),false)
+    inspect_cell(_focus_for_selected(state,public_selection),false)
     _refresh_ranges()
     _update_order_ui()
     var statistics: Dictionary = model.get_meta("render_stats")
@@ -588,16 +641,21 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     return true
 
-func open_from_board(board: Control) -> bool:
-    if board == null:
+func open_from_board(board: Control, show_ranges: bool = true) -> bool:
+    if not is_instance_valid(board):
+        return false
+    # Resolve 2D orders in their originating view; they have no 3D quote.
+    var pending: Variant = board.get("pending_order")
+    if pending is Dictionary and not pending.is_empty():
         return false
     var state: Variant = board.get("state")
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer):
+    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges):
         return false
     _live_board = board
+    _live_sync_key = null
     # Fullscreen map-first mode is exclusive to a live game, never to a
     # detached 3D studio preview (where execution must remain impossible).
     _set_immersive_mode(true)
@@ -716,6 +774,8 @@ func tap_battle_cell(cell: Vector2i) -> bool:
         return false
     if _live_board == null:
         return inspect_cell(cell)
+    if bool(_live_board.get("_ai_running")):
+        return false
     if _current_state() != _state_snapshot:
         _drop_3d_quote()
         _refresh_from_board()
@@ -1102,7 +1162,7 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
     if driver!=null and driver.count()==0:
         driver.queue_free()
 
-func _refresh_from_board() -> void:
+func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
     var board: Control = _live_board
@@ -1110,13 +1170,31 @@ func _refresh_from_board() -> void:
     var azimuth: float = _yaw
     var zoom: float = _camera_size
     var selected_cell: Vector2i = _selected_cell
-    if not open_from_board(board):
+    # A scene rebuild normally resets all input. During an automatic enemy
+    # update keep only the physical camera gesture, never a pending tap.
+    var held_points: Dictionary = _touch_points.duplicate() if preserve_camera_gesture else {}
+    var held_mouse: bool = preserve_camera_gesture and _mouse_down
+    var held_mouse_pos: Vector2 = _mouse_last
+    # Preserve the user's tactical-overlay choice on automatic and manual
+    # scene refresh; a completely new opening still uses the default.
+    if not open_from_board(board,_ranges_visible):
         close_view()
         return
     _look_at = focus
     _yaw = azimuth
     _camera_size = zoom
     _refresh_camera()
+    if preserve_camera_gesture:
+        _touch_points = held_points
+        _touch_suppressed = not held_points.is_empty()
+        if held_points.size() >= 2:
+            _begin_pinch()
+        elif held_points.size() == 1:
+            _touch_origin = held_points.values()[0]
+        _mouse_down = held_mouse
+        _mouse_dragged = held_mouse
+        _mouse_start = held_mouse_pos
+        _mouse_last = held_mouse_pos
     if _cells.has(selected_cell):
         inspect_cell(selected_cell,false)
     _update_order_ui()
@@ -1385,5 +1463,6 @@ func close_view() -> void:
         focus_requested.emit(_selected_cell)
     _selected_cell = Vector2i(-1,-1)
     _live_board = null
+    _live_sync_key = null
     _order_quote.clear()
     _update_order_ui()
