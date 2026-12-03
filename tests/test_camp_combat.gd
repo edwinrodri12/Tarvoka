@@ -36,6 +36,41 @@ func _initialize() -> void:
     assert(not Session.attack_camp(state,"missing",target)["valid"])
     var targets: Dictionary=Hints.camp_targets(state,"guard")
     assert(targets.size()==1 and targets.has(target))
+    # Batch and single-target quotes must agree across all actual cells,
+    # including friendly, hidden and out-of-range camps.
+    assert(targets==Combat.quotes(state,"guard"))
+    for y in range(8):
+        for x in range(10):
+            var cell:=Vector2i(x,y)
+            var single:Dictionary=Combat.quote(state,"guard",cell)
+            assert(targets.has(cell)==bool(single.get("valid",false)))
+            if targets.has(cell):
+                assert(targets[cell]==single)
+    var altered:Dictionary=Combat.quotes(state,"guard")
+    altered[target]["damage"]=999
+    assert(Combat.quotes(state,"guard")==targets and state==original)
+    assert(Combat.quotes(state,"missing").is_empty())
+    assert(Combat.quotes(state,"foe").is_empty())
+    var duplicate:Dictionary=state.duplicate(true)
+    duplicate["units"].append(duplicate["units"][0].duplicate(true))
+    assert(Combat.quotes(duplicate,"guard").is_empty())
+    var malformed:Dictionary=state.duplicate(true)
+    malformed["camps"][0]["hp"]=999
+    assert(Combat.quotes(malformed,"guard").is_empty())
+    var no_camps:Dictionary=state.duplicate(true)
+    no_camps["camps"]=[]
+    assert(Combat.quotes(no_camps,"guard").is_empty())
+    # Two legal targets in a single call preserve camp order and damage.
+    var two:Dictionary=state.duplicate(true)
+    two["camps"].append(_camp("medico",Vector2i(2,2),1,4))
+    assert(Camps.valid(two))
+    var both:Dictionary=Combat.quotes(two,"guard")
+    assert(both.size()==2 and both.keys()==[target,Vector2i(2,2)])
+    assert(both[target]==Combat.quote(two,"guard",target))
+    assert(both[Vector2i(2,2)]==Combat.quote(two,"guard",Vector2i(2,2)))
+    var terminal:Dictionary=state.duplicate(true)
+    terminal["winner"]=0
+    assert(Combat.quotes(terminal,"guard").is_empty())
     var quote: Dictionary=Combat.quote(state,"guard",target)
     assert(quote["valid"] and quote["damage"]==5 and quote["remaining_hp"]==2)
     var shot: Dictionary=Session.attack_camp(state,"guard",target)
