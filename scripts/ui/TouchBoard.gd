@@ -289,10 +289,11 @@ func frame_small_map() -> bool:
 func frame_player_force() -> bool:
     if size.x < 10.0 or size.y < 10.0 or not state.has("units"):
         return false
+    var viewer: int = presentation_viewer()
     var count := 0
     var location := Vector2.ZERO
     for unit in state["units"]:
-        if not unit is Dictionary or int(unit.get("faction",-1)) != 0 or int(unit.get("hp",0)) <= 0:
+        if not unit is Dictionary or int(unit.get("faction",-1)) != viewer or int(unit.get("hp",0)) <= 0:
             continue
         if not unit.get("pos",null) is Vector2i:
             continue
