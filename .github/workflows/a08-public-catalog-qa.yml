@@ -1,0 +1,44 @@
+name: TARVOKA A08 public catalog verification
+on:
+  push:
+    branches: ['qa/a08-public-selector-20261203']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reopen exact deployed native and browser evidence
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          mkdir -p /tmp/a08-public-proof/{native,browser,public} build/qa/a08-public-selector
+          test "$(gh run view 47036754444 --json conclusion,headSha --jq '.conclusion + ":" + .headSha')" = "success:4608d546b62977a990b4253f8b2707e1b059d53f"
+          gh run download 47036754270 -n tarvoka-a08-v1-native -D /tmp/a08-public-proof/native
+          gh run download 47036754444 -n tarvoka-a08-webgl-replay -D /tmp/a08-public-proof/browser
+          gh run download 47036754444 -n tarvoka-a08-public-studio-confirmation -D /tmp/a08-public-proof/public
+          git show 4608d546b62977a990b4253f8b2707e1b059d53f:scripts/ui/A08BomberV1.gd >/tmp/a08-public-proof/model.gd
+          /usr/bin/python3 tools/review_a08_evidence.py --native /tmp/a08-public-proof/native --browser /tmp/a08-public-proof/browser --public /tmp/a08-public-proof/public --model /tmp/a08-public-proof/model.gd --source 4608d546b62977a990b4253f8b2707e1b059d53f --out build/qa/a08-public-selector/public-archive-receipt.json
+      - name: Verify selection through the real public catalog without a deep link
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          node tools/check_a08_public_catalog.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-public-catalog-verification
+          path: build/qa/a08-public-selector/
+          if-no-files-found: error
+          retention-days: 14
