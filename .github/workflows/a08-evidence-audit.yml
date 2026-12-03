@@ -1,0 +1,47 @@
+name: TARVOKA A08 independent archive identity audit
+on:
+  push:
+    branches: ['qa/a08-independent-public-proof-20261203']
+    paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
+  pull_request:
+    paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install PNG verifier and run negative tests
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 tools/test_review_a08_evidence.py
+      - name: Reopen exact original native and WebGL artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/a08-audit/native /tmp/a08-audit/browser build/qa/a08-independent
+          test "$(gh run view 47036754270 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "4608d546b62977a990b4253f8b2707e1b059d53f:success"
+          test "$(gh run view 47033672477 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "4cadd5eb58e204733c4683e8748f1491529f1ba9:success"
+          gh run download 47036754270 -n tarvoka-a08-v1-native -D /tmp/a08-audit/native
+          gh run download 47033672477 -n tarvoka-a08-webgl-replay -D /tmp/a08-audit/browser
+          git show 4cadd5eb58e204733c4683e8748f1491529f1ba9:scripts/ui/A08BomberV1.gd >/tmp/a08-audit/model.gd
+          git show 4608d546b62977a990b4253f8b2707e1b059d53f:scripts/ui/A08BomberV1.gd >/tmp/a08-audit/main-model.gd
+          cmp /tmp/a08-audit/model.gd /tmp/a08-audit/main-model.gd
+          /usr/bin/python3 tools/review_a08_evidence.py --native /tmp/a08-audit/native --browser /tmp/a08-audit/browser --model /tmp/a08-audit/model.gd --source 4cadd5eb58e204733c4683e8748f1491529f1ba9 --out build/qa/a08-independent/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-independent-archive-audit
+          path: build/qa/a08-independent/receipt.json
+          if-no-files-found: error
+          retention-days: 14
