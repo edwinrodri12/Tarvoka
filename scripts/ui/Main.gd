@@ -2132,6 +2132,12 @@ func _save_game() -> void:
 
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
     if board.load_game(path):
+        # A successful restore is a new presentation lifecycle even when
+        # the saved terminal state is identical to a previously seen match.
+        # Rejected loads must not disturb the current results or renderer.
+        _close_live_3d_for_navigation()
+        _close_results_screen()
+        _results_seen_signature = -1
         scenario_picker.select(board.current_scenario_id)
         biome_picker.select(Winter.index_for(board.state))
         var grid: Vector2i = board.map_dimensions()
@@ -2194,6 +2200,7 @@ func _confirm_new_game() -> void:
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
         Winter.from_index(biome_picker.get_selected_id()))
+    _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
     if skirmish_setup != null and skirmish_setup.visible:
