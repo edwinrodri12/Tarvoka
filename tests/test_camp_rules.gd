@@ -36,8 +36,38 @@ func _initialize() -> void:
     changed["construction"]["defensivo"]["cost"]=1
     assert(not Session.configure_camps(next,changed)["valid"])
     assert(not Session.deploy_camp(next,"eng","defensivo",changed["construction"]["defensivo"])["valid"])
+    # Read-only construction quote must agree with the real deployment and
+    # never hand the HUD a mutable reference into the battle.
+    var before_quote: Dictionary=next.duplicate(true)
+    var quote: Dictionary=Camps.deployment_quote(next,"eng","defensivo")
+    assert(quote["valid"] and quote["cost"]==80 and quote["hp"]==7)
+    assert(quote["camp_pos"]==Vector2i(3,2) and quote["owner"]==0 and quote["vision"]==0)
+    assert(not quote.has("state"))
+    assert(Hints.camp_intent(next,"eng",Vector2i(3,2))["details"]["cost"]==80)
+    quote["cost"]=1
+    quote["hp"]=999
+    assert(next==before_quote)
+    var cases: Array=[next.duplicate(true),next.duplicate(true),next.duplicate(true),
+        next.duplicate(true),next.duplicate(true),next.duplicate(true)]
+    cases[0]["economy"]["credits"][0]=79
+    cases[1]["units"][0]["acted"]=true
+    cases[2]["faction"]=1
+    cases[3]["camps"]=[{"kind":"defensivo","owner":0,"pos":Vector2i(3,2),"hp":7,"max_hp":7,"vision":0}]
+    cases[4]["units"].append(cases[4]["units"][0].duplicate(true))
+    cases[5]["winner"]=1
+    for candidate in cases:
+        var snapshot: Dictionary=candidate.duplicate(true)
+        var rejected_quote: Dictionary=Camps.deployment_quote(candidate,"eng","defensivo")
+        var rejected_action: Dictionary=Camps.deploy(candidate,"eng","defensivo")
+        assert(not rejected_quote["valid"] and not rejected_quote.has("state"))
+        assert(not rejected_action["valid"] and rejected_action["state"]==snapshot)
+        assert(candidate==snapshot)
+        rejected_action["state"]["economy"]["credits"][0]=123456
+        assert(candidate==snapshot)
+    assert(not Camps.deployment_quote(next,"eng","defensivo",changed["construction"]["defensivo"])["valid"])
+    assert(next==before_quote)
     var result: Dictionary=Session.deploy_camp(next,"eng","defensivo")
-    assert(result["valid"])
+    assert(result["valid"] and next==before_quote)
     next=result["state"]
     assert(next["camps"][0]["hp"]==7)
     assert(next["economy"]["credits"][0]==state["economy"]["credits"][0]-80)
