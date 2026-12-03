@@ -1348,6 +1348,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var bomber_hp: int=int(unit.get("hp",0))
                 var bomber_stage: int=0 if bomber_hp>=9 else (1 if bomber_hp>=6 else (2 if bomber_hp>=3 else 3))
                 Models.A08Art.pose(model,"idle",0.0,bomber_stage)
+                Models.A08Art.batch_tactical(model)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))

@@ -1,6 +1,14 @@
 name: TARVOKA A08 and camp combined integration QA
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'tests/test_a08_camp_actions.gd'
+      - 'tests/benchmark_a08_tactical_batches.gd'
+      - '.github/workflows/a08-camp-integration-qa.yml'
   push:
     branches: ['qa/a08-camp-actions-20261202']
     paths:
