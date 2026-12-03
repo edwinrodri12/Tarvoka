@@ -1437,7 +1437,7 @@ func _on_viewport_input(event: InputEvent) -> void:
         _mouse_last = event.position
         accept_event()
 
-func close_view() -> void:
+func close_view(restore_map_focus: bool = true) -> void:
     _drop_3d_quote()
     if unit_detail_panel != null:
         unit_detail_panel.hide()
@@ -1459,7 +1459,7 @@ func close_view() -> void:
     _state_snapshot = {}
     _selected_hint_unit_id = ""
     _reset_gesture()
-    if _selected_cell.x >= 0:
+    if restore_map_focus and _selected_cell.x >= 0:
         focus_requested.emit(_selected_cell)
     _selected_cell = Vector2i(-1,-1)
     _live_board = null

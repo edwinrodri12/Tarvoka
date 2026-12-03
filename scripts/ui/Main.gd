@@ -2132,6 +2132,12 @@ func _save_game() -> void:
 
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
     if board.load_game(path):
+        # A successful restore is a new presentation lifecycle even when
+        # the saved terminal state is identical to a previously seen match.
+        # Rejected loads must not disturb the current results or renderer.
+        _close_live_3d_for_navigation(false)
+        _close_results_screen()
+        _results_seen_signature = -1
         scenario_picker.select(board.current_scenario_id)
         biome_picker.select(Winter.index_for(board.state))
         var grid: Vector2i = board.map_dimensions()
@@ -2182,18 +2188,20 @@ func _new_game() -> void:
         new_game_dialog.popup_centered()
 
 func _confirm_new_game() -> void:
-    _close_results_screen()
     if roster_picker.get_selected_id() == 2:
         economy_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
         board.message = "La economia requiere formacion experimental."
         return
+    _close_live_3d_for_navigation(false)
+    _close_results_screen()
     var seed: int = int(map_seed_picker.value) if scenario_picker.get_selected_id() == Scenarios.RANDOM_SCENARIO_ID else 0
     var next_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else (Identity.from_state(board.state) if board.state.has(Identity.STATE_FIELD) else {})
     board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
         Winter.from_index(biome_picker.get_selected_id()))
+    _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
     if skirmish_setup != null and skirmish_setup.visible:
@@ -2265,6 +2273,7 @@ func _refresh_production_catalog() -> void:
 # Central navigation is an independent non-destructive overlay. It never
 # changes saved battle rules, campaign ownership, or confirmation semantics.
 func _show_home_menu() -> void:
+    _close_live_3d_for_navigation()
     _pending_visual_factions.clear()
     if faction_selector != null:
         faction_selector.hide()
@@ -2308,6 +2317,7 @@ func _continue_from_home() -> void:
         _set_compact_hud(true)
 
 func _prepare_skirmish() -> void:
+    _close_live_3d_for_navigation()
     _close_results_screen()
     home_menu.hide()
     story_chapter_menu.hide()
@@ -2501,9 +2511,17 @@ func _close_results_screen() -> void:
     if results_scrim != null:
         results_scrim.hide()
 
+func _close_live_3d_for_navigation(restore_map_focus: bool = true) -> void:
+    if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
+        battle_3d_view.close_view(restore_map_focus)
+
 func _open_results_screen() -> void:
     if results_panel == null or not bool(ResultsData.report(board.state).get("valid",false)):
         return
+    # A confirmed final 3D attack rebuilds and raises its viewport before
+    # Main observes the winner. Release that modal before showing results,
+    # just as end-turn and asynchronous AI completion already do.
+    _close_live_3d_for_navigation()
     if objectives_panel != null and objectives_panel.visible:
         _close_objectives_radar()
     command_menu.hide()
