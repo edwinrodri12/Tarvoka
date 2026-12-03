@@ -23,6 +23,11 @@ func _initialize() -> void:
     restored["units"][0]["hp"] = 1
     assert(state["units"][0]["hp"] == 10)
     assert(Codec.decode("not json").is_empty())
+    assert(Codec.decode("").is_empty())
+    assert(Codec.decode("{\"version\":").is_empty())
+    assert(Codec.decode("null").is_empty())
+    assert(Codec.decode("[]").is_empty())
+    assert(Codec.decode(raw) == state) # failed imports never poison valid saves
     assert(Codec.decode('{"version":999}').is_empty())
     var corrupted: Dictionary = JSON.parse_string(raw)
     corrupted["units"][0]["pos"] = [10, 0]

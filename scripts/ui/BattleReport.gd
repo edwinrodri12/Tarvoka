@@ -105,6 +105,15 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
     var cell = pending.get("cell", null)
     if unit_id.is_empty() or not (cell is Vector2i):
         return "Orden invalida. Cancela la seleccion."
+    var kind:String=str(pending.get("kind",""))
+    if kind in ["deploy_camp","attack_camp"]:
+        var intent:Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
+        if intent.is_empty() or intent.get("kind")!=kind or intent.get("target_id")!=pending.get("target_id"):
+            return "Orden de campamento no disponible. Cancela la selección."
+        var details:Dictionary=intent["details"]
+        if kind=="deploy_camp":
+            return "CONSTRUCCIÓN PREPARADA: %s · %d créditos. Confirma o cancela." % [intent["target_id"],int(details["cost"])]
+        return "ATAQUE ESTRUCTURAL PREPARADO: %s · -%d PV previstos. Confirma o cancela." % [intent["target_id"],int(details["damage"])]
     var hints: Dictionary = TacticalHints.for_unit(state, unit_id)
     if str(pending.get("kind", "")) == "attack":
         if not hints["attacks"].has(cell):
