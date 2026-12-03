@@ -228,6 +228,7 @@ func check_variant(faction: int, lod: int) -> int:
     check(Art.set_damage(model,0) and not fire.visible and not smoke.visible and not debris.visible and not impacts.visible,"Healthy visual reset")
     check(Art.set_damage(model,1) and not fire.visible and (fx.get_node("Marca_1") as Node3D).visible,"Light damage")
     check(Art.set_damage(model,2) and fire.visible and smoke.visible and not debris.visible,"Medium damage")
+    var flame_foot: Vector3=flame.transform*Vector3(0,-0.125,0)
     check(Art.animate_damage(model,0.25),"Ambient damage")
     var animated: Vector3=fire.scale
     var flame_scale: Vector3=flame.scale
@@ -235,7 +236,7 @@ func check_variant(faction: int, lod: int) -> int:
     var plume_rotation: Vector3=smoke.rotation
     var other_flame:=fire.get_node("Llama_1") as MeshInstance3D
     check(not flame_scale.is_equal_approx(other_flame.scale),"Staggered flame flicker")
-    check(is_equal_approx(flame.position.y-0.125*flame.scale.y,-0.025),"Flicker keeps flame foot anchored")
+    check((flame.transform*Vector3(0,-0.125,0)).is_equal_approx(flame_foot),"Flicker keeps rotated flame foot anchored")
     check(Art.animate_damage(model,1.25) and animated.is_equal_approx(fire.scale) and flame_scale.is_equal_approx(flame.scale) and plume_scale.is_equal_approx(smoke.scale) and plume_rotation.is_equal_approx(smoke.rotation),"Periodic damage loop")
     check(not Art.animate_damage(model,NAN) and animated.is_equal_approx(fire.scale) and flame_scale.is_equal_approx(flame.scale) and plume_rotation.is_equal_approx(smoke.rotation),"Reject invalid FX phase")
     check(Art.set_damage(model,3) and debris.visible and fire.scale.y>1.0,"Critical damage")
