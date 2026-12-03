@@ -61,6 +61,24 @@ func _run() -> void:
         str(studio.call("_studio_role_from_link_key","a01"))=="uav_recon" and
         str(studio.call("_studio_role_from_link_key","unknown"))=="apc",
         "existing safe public review routes and fallback preserved")
+    var public_links: Dictionary={
+        "line":["guardia","line","infanteria"," INFANTERÍA "],
+        "infantry_commando":["comando","FS24","fs-24","infantry_commando"],
+        "infantry_sniper":["francotirador","sniper","infantry_sniper"],
+        "infantry_engineer":["ingeniero","g05","infantry_engineer"],
+        "infantry_logistic":["logistico"," LOGÍSTICO ","infantry_logistic"],
+        "infantry_medic":["medico"," MÉDICO ","infantry_medic"]}
+    must(public_links.size()==6,"public links cover exactly the approved six infantry roles")
+    for linked_role in public_links:
+        for key in public_links[linked_role]:
+            must(str(studio.call("_studio_role_from_link_key",key))==linked_role,
+                "public infantry allowlist resolves "+key)
+    for vehicle_key in ["logistica","logistica_6x6","g16","logistics_mobile"]:
+        must(str(studio.call("_studio_role_from_link_key",vehicle_key))=="logistics_mobile",
+            "existing G16 vehicle link stays distinct from infantry logistics")
+    for invalid_key in ["../infantry_sniper","res://scripts/ui/InfantryFamilyV1.gd","infantry_sniper?extra=1",""]:
+        must(str(studio.call("_studio_role_from_link_key",invalid_key))=="apc",
+            "unrecognized input retains safe Bastion fallback")
     must(not bool(studio.call("_studio_apply_medical_entry_view","casco")),"helmet link cannot change a non-medical model")
     var entry_role: String=str(studio.call("_studio_role_from_link_key","ingeniero"))
     studio.call("_display_role",entry_role)

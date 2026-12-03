@@ -62,6 +62,7 @@ var objectives_panel: Control
 var results_panel: Control
 var results_scrim: ColorRect
 var _results_seen_signature := -1
+var _startup_navigation_pending := false
 var objectives_scrim: ColorRect
 var objectives_button: Button
 var compact_objectives_button: Button
@@ -980,8 +981,10 @@ func _ready() -> void:
     call_deferred("_frame_camera_after_layout")
     if get_tree().has_meta("tarvoka_return_to_story"):
         get_tree().remove_meta("tarvoka_return_to_story")
+        _startup_navigation_pending = true
         call_deferred("_open_story_selector")
     elif OS.has_feature("mobile"):
+        _startup_navigation_pending = true
         call_deferred("_show_home_menu")
     set_process(true)
     _process(0.0)
@@ -1960,9 +1963,21 @@ func _process(_delta: float) -> void:
         else:
             var signature: int = hash([winner,board.state.get("units",[]),
                 board.state.get("economy",{}),board.state.get("control",{})])
-            if signature != _results_seen_signature:
+            if signature != _results_seen_signature and not _terminal_results_blocked():
                 _results_seen_signature = signature
                 _open_results_screen()
+
+# A completed enemy turn must not interrupt a home/settings/setup task.
+# Leave the signature unseen until returning to the actual battlefield.
+func _terminal_results_blocked() -> bool:
+    if _startup_navigation_pending:
+        return true
+    for screen in [home_menu,home_settings_menu,home_credits_menu,
+            story_chapter_menu,saved_matches_menu,skirmish_setup,
+            faction_selector,unit_art_gallery]:
+        if is_instance_valid(screen) and screen.visible:
+            return true
+    return is_instance_valid(new_game_dialog) and new_game_dialog.visible
 
 func _is_relay_win(winner: int) -> bool:
     if winner not in [0, 1] or not board.state.has("control"):
@@ -2273,6 +2288,7 @@ func _refresh_production_catalog() -> void:
 # Central navigation is an independent non-destructive overlay. It never
 # changes saved battle rules, campaign ownership, or confirmation semantics.
 func _show_home_menu() -> void:
+    _startup_navigation_pending = false
     _close_live_3d_for_navigation()
     _pending_visual_factions.clear()
     if faction_selector != null:
@@ -2711,6 +2727,7 @@ func _open_unit_art_gallery() -> void:
         _reveal_screen(unit_art_gallery)
 
 func _open_story_selector() -> void:
+    _startup_navigation_pending = false
     # The 50-chapter overview is presentation-only; it cannot spend a turn,
     # replace an autosave or start an unimplemented chapter.
     home_menu.hide()
