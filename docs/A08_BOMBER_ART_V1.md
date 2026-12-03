@@ -28,3 +28,6 @@ V1.4: CI 46954388427 confirmó 27 variantes y 20 renders, falló la unicidad glo
 
 ## Publicación unificada V1.5
 Pages 46954407717 falló por A08BomberV1.gd omitido en el overlay. Se copia modelo y test del mismo snapshot, añade enlace a08 al menú compacto y manifiesto, prueba Studio nativo antes de exportación y Chromium desktop/móvil, hash en verificación pública. Sin visor separado. Candidato sin publicación hasta CI y merge seguro.
+
+## Auditoría visual V1.4 y reconciliación preparada
+Archivo CI 15648989340 descargado y SHA256 verificado c38be9004f6d419a752a95c21f08b3ad85a13b2f2b7a47f5f601c4b890f3e99f. Inspección de 20 PNG auténticos: D1 idéntico a view_5, D2 idéntico a D3; ocho facciones distintas. Geometría inicial claramente básica, fuselaje facetado, plano inferior oscuro, motor y bodega poco definidos. V1.5 ya corrige visibilidad de daños, pendiente CI. Se preparó reconciliación sobre main 4e604f17 con nueve commits del taller, aplicando los hunks A08 sin reemplazar cambios de edificios. Rama independiente de preparación para no cancelar la QA V1.5.
