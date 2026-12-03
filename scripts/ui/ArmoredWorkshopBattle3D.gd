@@ -12,6 +12,12 @@ const ART_VERSION:int=2
 const CELL_MODEL_SCALE:float=0.099
 const CHILD_NAME:String="TallerBlindados3DReal"
 const SITE_KIND:String="armor_plant"
+const ARTILLERY_SITE_KIND:String="artillery_depot"
+
+# Both existing producers use approved workshop art; the authoritative
+# site kind remains distinct for production, capture and saved games.
+static func supports_site_kind(kind:String) -> bool:
+    return kind in [SITE_KIND,ARTILLERY_SITE_KIND]
 
 static func tier_for_site(site:Dictionary) -> int:
     return clampi(int(site.get("visual_level",1)),1,3)
@@ -58,13 +64,15 @@ static func build(level:int,faction:int,damage:int,
 
 static func build_site(state:Dictionary,site:Dictionary,
         public_owner:int) -> Node3D:
-    if str(site.get("kind",""))!=SITE_KIND:
+    var kind:String=str(site.get("kind",""))
+    if not supports_site_kind(kind):
         return null
     var level:int=tier_for_site(site)
     var damage:int=damage_for_site(site)
     var faction:int=faction_for_owner(state,public_owner)
     var result:Node3D=build(level,faction,damage)
     if result!=null:
+        result.set_meta("site_kind",kind)
         result.set_meta("public_owner",public_owner)
         result.set_meta("workshop_visual_state_from_site",true)
         result.set_meta("workshop_no_supply_duplication",true)
@@ -75,7 +83,7 @@ static func set_runtime_detail(site_node:Node3D,profile:int) -> bool:
         return false
     if profile not in [Mobile.PROFILE_TACTICAL,Mobile.PROFILE_DISTANT]:
         return false
-    if str(site_node.get_meta("site_kind",""))!=SITE_KIND or \
+    if not supports_site_kind(str(site_node.get_meta("site_kind",""))) or \
             int(site_node.get_meta("approved_art_version",0))!=ART_VERSION:
         return false
     if int(site_node.get_meta("workshop_lod_profile",-1))==profile:

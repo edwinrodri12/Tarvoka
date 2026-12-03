@@ -294,6 +294,16 @@ func _run() -> void:
     assert(compact_radar.cache_rebuild_count == rebuilds)
     assert(compact_radar.cache_reuse_count > reuses)
     assert(camera.state == screen_before)
+    # Live 3D rebuilds repeatedly reattach the same authoritative board.
+    # Rebinding must not discard unchanged terrain.
+    reuses = compact_radar.cache_reuse_count
+    var old_texture: Texture2D = compact_radar.terrain_texture
+    compact_radar.set_board(camera)
+    await process_frame
+    await process_frame
+    assert(compact_radar.cache_rebuild_count == rebuilds)
+    assert(compact_radar.cache_reuse_count > reuses)
+    assert(compact_radar.terrain_texture == old_texture)
     # Battery saver changes optional alert markers, not terrain or battle.
     reuses = compact_radar.cache_reuse_count
     camera.set_battery_saver(not camera.battery_saver)

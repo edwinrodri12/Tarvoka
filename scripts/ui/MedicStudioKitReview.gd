@@ -254,6 +254,14 @@ static func apply(model: Node3D, role: String, faction_color: Color,
         return false
     if not _refine_medic_shoulders_v77(model,role,hero):
         return false
+    if not _refine_medic_dorsal_v82(model,role,hero):
+        return false
+    if not _refine_medic_pack_closure_v83(model,role,hero):
+        return false
+    if not _refine_medic_strap_identifiers_v85(model,role,hero):
+        return false
+    if not _refine_medic_front_plates_v86(model,role,hero):
+        return false
     # Dedicated optic colors stay distinct from the common helmet visor.
     # Reuse the existing closed lens meshes and their exact mount positions.
     if role=="infantry_commando":
@@ -607,6 +615,7 @@ static func _refine_medical_front_v44(model: Node3D,role: String,hero: bool)->bo
     return true
 
 const MEDIC_V64 := "tarvoka_medic_case_finish_v64"
+const MEDIC_SEAMS_V81 := "tarvoka_medic_continuous_seams_v81"
 
 # High-detail medic only: two closed, surface-fitted seams on the
 # original medical case, plus a compact wrapped sterile roll. Keep
@@ -619,30 +628,60 @@ static func _refine_medic_v64(model: Node3D,role: String,hero: bool)->bool:
     if bag==null or bag.mesh==null or roll==null or not roll.mesh is CylinderMesh:
         return false
     var seam_material: StandardMaterial3D=_mat(Color("#304d42"),0.02,0.83)
-    var source: ArrayMesh=Sculpt._organic_mesh([
-        Vector3(0.009,-0.169,0.002),
-        Vector3(0.014,-0.144,0.004),
-        Vector3(0.014,0.144,0.004),
-        Vector3(0.009,0.169,0.002)],12,PackedFloat32Array(),0.50)
-    var vertices: PackedVector3Array=source.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+    # V81: preserve the two original seam nodes and 96 triangles each.
+    # Eight longitudinal stations follow the real curved case, replacing
+    # V64's long chord that buried the thin seam across the center.
+    var stations: Array[float]=[-0.169,-0.147,-0.10,-0.035,0.035,0.10,0.147,0.169]
     for side in [-1,1]:
         var tool:=SurfaceTool.new()
         tool.begin(Mesh.PRIMITIVE_TRIANGLES)
         var samples: Dictionary={}
-        for point in vertices:
-            var xy:=Vector2(point.x+float(side)*0.175,point.y)
-            if not samples.has(xy):
-                samples[xy]=Sculpt.kit_rear_surface(bag.mesh,xy.x,xy.y)
-            var rear: float=samples[xy]
-            if not is_finite(rear):
-                return false
-            tool.add_vertex(Vector3(xy.x,xy.y,rear+point.z))
+        var rings: Array[PackedVector3Array]=[]
+        for row in range(stations.size()):
+            var y: float=stations[row]
+            var end_ring: bool=row==0 or row==stations.size()-1
+            var w: float=0.009 if end_ring else 0.014
+            var high: float=0.009 if end_ring else 0.012
+            var contour: Array[Vector2]=[Vector2(-w,-0.004),Vector2(w,-0.004),
+                Vector2(w,0.006),Vector2(w*0.65,high),Vector2(-w*0.65,high),Vector2(-w,0.006)]
+            var ring:=PackedVector3Array()
+            for point in contour:
+                var xy:=Vector2(float(side)*0.175+point.x,y)
+                if not samples.has(xy):
+                    samples[xy]=Sculpt.kit_rear_surface(bag.mesh,xy.x,xy.y)
+                var rear: float=samples[xy]
+                if not is_finite(rear):
+                    return false
+                ring.append(Vector3(xy.x,xy.y,rear+point.y))
+            rings.append(ring)
+        for row in range(rings.size()-1):
+            for i in range(6):
+                var j: int=(i+1)%6
+                for vertex in [rings[row][i],rings[row][j],rings[row+1][i],
+                        rings[row][j],rings[row+1][j],rings[row+1][i]]:
+                    tool.add_vertex(vertex)
+        var low_y: float=stations[0]
+        var top_y: float=stations[-1]
+        var x: float=float(side)*0.175
+        var low_z: float=Sculpt.kit_rear_surface(bag.mesh,x,low_y)
+        var top_z: float=Sculpt.kit_rear_surface(bag.mesh,x,top_y)
+        if not is_finite(low_z) or not is_finite(top_z):
+            return false
+        samples[Vector2(x,low_y)]=low_z
+        samples[Vector2(x,top_y)]=top_z
+        var low:=Vector3(x,low_y,low_z+0.003)
+        var top:=Vector3(x,top_y,top_z+0.003)
+        for i in range(6):
+            var j: int=(i+1)%6
+            for vertex in [low,rings[0][j],rings[0][i],top,rings[-1][i],rings[-1][j]]:
+                tool.add_vertex(vertex)
         tool.generate_normals()
         var seam:=MeshInstance3D.new()
         seam.name="V64_MedicalCaseSeam_%d"%side
         seam.mesh=tool.commit()
         seam.material_override=seam_material
         seam.set_meta("tarvoka_v64_surface_samples",samples.size())
+        seam.set_meta("tarvoka_v81_continuous_seam",true)
         bag.add_child(seam)
     # The former uniform white cylinder gains shaped caps and two
     # dark retaining bands. The original pivot/size envelope stays fixed.
@@ -664,6 +703,7 @@ static func _refine_medic_v64(model: Node3D,role: String,hero: bool)->bool:
         band.material_override=band_material
         roll.add_child(band)
     model.set_meta(MEDIC_V64,4)
+    model.set_meta(MEDIC_SEAMS_V81,2)
     return true
 
 const MEDIC_SERVICE_V65 := "tarvoka_medic_service_finish_v65"
@@ -697,6 +737,7 @@ static func _refine_medic_service_v65(model: Node3D,role: String,hero: bool)->bo
     return true
 
 const MEDIC_WAIST_V66 := "tarvoka_medic_waist_pouch_v66"
+const MEDIC_WAIST_V84 := "tarvoka_medic_waist_bevel_v84"
 
 # Sample the actual outward (+X) face of the right hip medical pouch.
 # All coordinates are local to its existing closed mesh.
@@ -718,38 +759,67 @@ static func _refine_medic_waist_v66(model: Node3D,role: String,hero: bool)->bool
     var pouch: MeshInstance3D=_node(model,"V4_BotiquinCintura") as MeshInstance3D
     if pouch==null or pouch.mesh==null:
         return false
+    # V84: retain the original two reliefs, 96 triangles each. Eight
+    # stations across the outward face replace long chords of the old
+    # organic mesh; beveled exposed faces follow the actual pouch shell.
     var specs: Array[Dictionary]=[
-        {"name":"V66_MedicHipFlap","center":0.060,"w":0.075,"h":0.026,"depth":0.006,"color":Color("#3e6250")},
-        {"name":"V66_MedicHipLatch","center":0.012,"w":0.022,"h":0.019,"depth":0.007,"color":Color("#263c35")}]
+        {"name":"V66_MedicHipFlap","center":0.062,"w":0.078,"h":0.022,"depth":0.009,"color":Color("#365348")},
+        {"name":"V66_MedicHipLatch","center":0.012,"w":0.025,"h":0.019,"depth":0.010,"color":Color("#263c35")}]
+    var stations: Array[float]=[-1.0,-0.78,-0.48,-0.16,0.16,0.48,0.78,1.0]
     for spec in specs:
         var w: float=spec["w"]
         var h: float=spec["h"]
         var depth: float=spec["depth"]
         var center: float=spec["center"]
-        var source: ArrayMesh=Sculpt._organic_mesh([
-            Vector3(w*0.72,-h,depth*0.65),Vector3(w,-h*0.62,depth),
-            Vector3(w,h*0.62,depth),Vector3(w*0.72,h,depth*0.65)],
-            12,PackedFloat32Array(),0.50)
         var tool:=SurfaceTool.new()
         tool.begin(Mesh.PRIMITIVE_TRIANGLES)
         var samples: Dictionary={}
-        for point in source.get_faces():
-            var yz:=Vector2(point.y+center,-point.x)
-            if not samples.has(yz):
-                samples[yz]=medic_waist_surface_v66(pouch.mesh,yz.x,yz.y)
-            var surface: float=samples[yz]
-            if not is_finite(surface):
-                return false
-            # Rotate +Z into +X, preserving the source mesh winding.
-            tool.add_vertex(Vector3(surface+point.z+0.001,yz.x,yz.y))
+        var rings: Array[PackedVector3Array]=[]
+        for row in range(stations.size()):
+            var z: float=w*stations[row]
+            var end_ring: bool=row==0 or row==stations.size()-1
+            var q: float=h*(0.58 if end_ring else (0.94 if row==1 or row==6 else 1.0))
+            var high: float=depth*(0.75 if end_ring else 1.0)
+            var contour: Array[Vector2]=[Vector2(-q,-0.004),Vector2(q,-0.004),
+                Vector2(q,0.0045),Vector2(q*0.65,high),Vector2(-q*0.65,high),Vector2(-q,0.0045)]
+            var ring:=PackedVector3Array()
+            for point in contour:
+                var yz:=Vector2(center+point.x,z)
+                if not samples.has(yz):
+                    samples[yz]=medic_waist_surface_v66(pouch.mesh,yz.x,yz.y)
+                var surface: float=samples[yz]
+                if not is_finite(surface):
+                    return false
+                ring.append(Vector3(surface+point.y,yz.x,yz.y))
+            rings.append(ring)
+        for row in range(rings.size()-1):
+            for i in range(6):
+                var j: int=(i+1)%6
+                for vertex in [rings[row][i],rings[row][j],rings[row+1][i],
+                        rings[row][j],rings[row+1][j],rings[row+1][i]]:
+                    tool.add_vertex(vertex)
+        var low_x: float=medic_waist_surface_v66(pouch.mesh,center,-w)
+        var top_x: float=medic_waist_surface_v66(pouch.mesh,center,w)
+        if not is_finite(low_x) or not is_finite(top_x):
+            return false
+        samples[Vector2(center,-w)]=low_x
+        samples[Vector2(center,w)]=top_x
+        var low:=Vector3(low_x+0.003,center,-w)
+        var top:=Vector3(top_x+0.003,center,w)
+        for i in range(6):
+            var j: int=(i+1)%6
+            for vertex in [low,rings[0][j],rings[0][i],top,rings[-1][i],rings[-1][j]]:
+                tool.add_vertex(vertex)
         tool.generate_normals()
         var detail:=MeshInstance3D.new()
         detail.name=str(spec["name"])
         detail.mesh=tool.commit()
         detail.material_override=_mat(spec["color"],0.02,0.85)
         detail.set_meta("tarvoka_v66_samples",samples.size())
+        detail.set_meta("tarvoka_v84_waist_bevel",true)
         pouch.add_child(detail)
     model.set_meta(MEDIC_WAIST_V66,2)
+    model.set_meta(MEDIC_WAIST_V84,2)
     return true
 
 const MEDIC_HELMET_V67 := "tarvoka_medic_helmet_identity_v67"
@@ -1016,10 +1086,26 @@ const MEDIC_SHOULDERS_V77 := "tarvoka_medic_shoulders_v77"
 # V78 uses identical 192 triangles per plate, but a regular projected
 # outline and buried back avoid the V77 coarse faces clipping the shoulder.
 const MEDIC_SHOULDERS_V78 := "tarvoka_medic_shoulders_v78"
+const MEDIC_SHOULDERS_V79 := "tarvoka_medic_shoulders_v79"
 
-static func _medic_shoulder_point_v78(shell: MeshInstance3D,face: int,xy: Vector2,depth: float,samples: Dictionary)->Vector3:
+# V79: the actual closed textile sleeve can extend farther back than
+# the shoulder shell. Project onto their combined outward envelope in
+# shoulder-local coordinates, not merely onto the ceramic base.
+static func _medic_shoulder_point_v78(shell: MeshInstance3D,sleeve_faces: PackedVector3Array,face: int,xy: Vector2,depth: float,samples: Dictionary,sleeve_support: Dictionary)->Vector3:
     if not samples.has(xy):
-        samples[xy]=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
+        var outer_surface: float=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y) if face<0 else Sculpt.kit_rear_surface(shell.mesh,xy.x,xy.y)
+        if not is_finite(outer_surface):
+            return Vector3.INF
+        var origin:=Vector3(xy.x,xy.y,float(face))
+        var direction:=Vector3(0,0,-float(face))
+        for i in range(0,sleeve_faces.size(),3):
+            var hit: Variant=Geometry3D.ray_intersects_triangle(origin,direction,sleeve_faces[i],sleeve_faces[i+1],sleeve_faces[i+2])
+            if hit is Vector3:
+                var z: float=(hit as Vector3).z
+                if float(face)*z>float(face)*outer_surface:
+                    outer_surface=z
+                    sleeve_support[xy]=true
+        samples[xy]=outer_surface
     var surface: float=samples[xy]
     if not is_finite(surface):
         return Vector3.INF
@@ -1042,14 +1128,20 @@ static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->
     var center:=Vector2(0,-0.015)
     for side in [-1,1]:
         var shell: MeshInstance3D=_node(model,"Hombrera_%d"%side) as MeshInstance3D
-        if shell==null or shell.mesh==null:
+        var sleeve: MeshInstance3D=_node(model,"V2_MangaCerrada_%d"%side) as MeshInstance3D
+        if shell==null or shell.mesh==null or sleeve==null or sleeve.mesh==null or shell.get_parent()!=sleeve.get_parent():
             return false
+        var sleeve_faces: PackedVector3Array=sleeve.mesh.get_faces()
+        var to_shell: Transform3D=shell.transform.affine_inverse()*sleeve.transform
+        for i in range(sleeve_faces.size()):
+            sleeve_faces[i]=to_shell*sleeve_faces[i]
         for face in [-1,1]:
             var samples: Dictionary={}
+            var sleeve_support: Dictionary={}
             var top: Array[PackedVector3Array]=[]
             var bottom: Array[PackedVector3Array]=[]
-            var top_center: Vector3=_medic_shoulder_point_v78(shell,face,center,0.021,samples)
-            var bottom_center: Vector3=_medic_shoulder_point_v78(shell,face,center,-0.006,samples)
+            var top_center: Vector3=_medic_shoulder_point_v78(shell,sleeve_faces,face,center,0.021,samples,sleeve_support)
+            var bottom_center: Vector3=_medic_shoulder_point_v78(shell,sleeve_faces,face,center,-0.006,samples,sleeve_support)
             if not top_center.is_finite() or not bottom_center.is_finite():
                 return false
             for row in range(3):
@@ -1059,8 +1151,8 @@ static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->
                 var lower:=PackedVector3Array()
                 for unit in outline:
                     var xy: Vector2=center+unit*Vector2(0.091,0.065)*radius
-                    var up: Vector3=_medic_shoulder_point_v78(shell,face,xy,depth,samples)
-                    var down: Vector3=_medic_shoulder_point_v78(shell,face,xy,-0.006,samples)
+                    var up: Vector3=_medic_shoulder_point_v78(shell,sleeve_faces,face,xy,depth,samples,sleeve_support)
+                    var down: Vector3=_medic_shoulder_point_v78(shell,sleeve_faces,face,xy,-0.006,samples,sleeve_support)
                     if not up.is_finite() or not down.is_finite():
                         return false
                     upper.append(up)
@@ -1087,9 +1179,12 @@ static func _refine_medic_shoulders_v77(model: Node3D,role: String,hero: bool)->
             plate.material_override=ceramic
             plate.set_meta("tarvoka_v77_samples",samples.size())
             plate.set_meta("tarvoka_v78_rim",true)
+            plate.set_meta("tarvoka_v79_sleeve_samples",sleeve_support.size())
+            plate.set_meta("tarvoka_v79_envelope",true)
             shell.add_child(plate)
     model.set_meta(MEDIC_SHOULDERS_V77,4)
     model.set_meta(MEDIC_SHOULDERS_V78,4)
+    model.set_meta(MEDIC_SHOULDERS_V79,4)
     return true
 
 const KIT_V20 := "tarvoka_infantry_specialist_accessories_v20"
@@ -1138,3 +1233,279 @@ static func _refine_v20_accessories(model: Node3D,role: String,hero: bool) -> bo
 
 static func has_model(model: Node3D, role: String) -> bool:
     return model!=null and supports(role) and str(model.get_meta(FLAG,""))==role
+
+# V82: seat the existing exact-color dorsal identifier on the real
+# rounded backpack, instead of retaining the detached flat plate.
+# Offset to the clear side of the medical case, not in front of its cross.
+# Twelve perimeter stations, two layers and two caps: 48 triangles,
+# unchanged node, pivot, material and tactical LOD.
+const MEDIC_DORSAL_V82 := "tarvoka_medic_dorsal_badge_v82"
+
+static func _refine_medic_dorsal_v82(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var pack: MeshInstance3D=_node(model,"V2_MochilaOrganica") as MeshInstance3D
+    var badge: MeshInstance3D=_node(model,"V2_FaccionMochilaDorsal") as MeshInstance3D
+    var medical_case: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if pack==null or badge==null or medical_case==null or pack.mesh==null or medical_case.mesh==null or not badge.mesh is ArrayMesh or badge.get_parent()!=pack.get_parent() or medical_case.get_parent()!=pack.get_parent():
+        return false
+    if badge.mesh.get_faces().size()!=144 or badge.material_override==null:
+        return false
+    var center:=Vector2(0.102,0.145)
+    var outline: Array[Vector2]=[
+        Vector2(-0.072,0.050),Vector2(0,0.050),Vector2(0.072,0.050),
+        Vector2(0.107,0.036),Vector2(0.116,0),Vector2(0.107,-0.036),
+        Vector2(0.072,-0.050),Vector2(0,-0.050),Vector2(-0.072,-0.050),
+        Vector2(-0.107,-0.036),Vector2(-0.116,0),Vector2(-0.107,0.036)]
+    var layers: Array[PackedVector3Array]=[]
+    var samples: Dictionary={}
+    var into_badge: Transform3D=badge.transform.affine_inverse()*pack.transform
+    var into_case: Transform3D=medical_case.transform.affine_inverse()*pack.transform
+    for layer in range(2):
+        var ring:=PackedVector3Array()
+        var shrink: float=1.0 if layer==0 else 0.94
+        var depth: float=0.015 if layer==0 else -0.006
+        for point in outline:
+            var xy: Vector2=center+point*shrink
+            var rear: float=Sculpt.kit_rear_surface(pack.mesh,xy.x,xy.y)
+            if not is_finite(rear):
+                return false
+            samples[xy]=rear
+            var surface_point:=Vector3(xy.x,xy.y,rear+depth)
+            if (into_case*surface_point).x<=medical_case.mesh.get_aabb().end.x+0.01:
+                return false
+            ring.append(into_badge*surface_point)
+        layers.append(ring)
+    var central_rear: float=Sculpt.kit_rear_surface(pack.mesh,center.x,center.y)
+    if not is_finite(central_rear):
+        return false
+    samples[center]=central_rear
+    var front_center: Vector3=into_badge*Vector3(center.x,center.y,central_rear+0.015)
+    var back_center: Vector3=into_badge*Vector3(center.x,center.y,central_rear-0.006)
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(outline.size()):
+        var j: int=(i+1)%outline.size()
+        for v in [layers[0][i],layers[1][i],layers[0][j],
+                layers[0][j],layers[1][i],layers[1][j],
+                front_center,layers[0][i],layers[0][j],
+                back_center,layers[1][j],layers[1][i]]:
+            tool.add_vertex(v)
+    tool.generate_normals()
+    badge.mesh=tool.commit()
+    badge.set_meta("tarvoka_v82_dorsal_samples",samples.size())
+    badge.set_meta(MEDIC_DORSAL_V82,true)
+    model.set_meta(MEDIC_DORSAL_V82,1)
+    return true
+
+# V83: conform the existing six-ring V30 backpack closure. Its previous
+# back face was fully separated from the rounded backpack. Reproject
+# every triangle onto the real shell with the original local relief.
+# Preserve 192 triangles, original node/transform, staged PBR and paint.
+const MEDIC_PACK_CLOSURE_V83 := "tarvoka_medic_pack_closure_v83"
+
+static func _refine_medic_pack_closure_v83(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var pack: MeshInstance3D=_node(model,"V2_MochilaOrganica") as MeshInstance3D
+    var closure: MeshInstance3D=_node(model,"V2_CierreMochila") as MeshInstance3D
+    var medical_case: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if pack==null or closure==null or medical_case==null or pack.mesh==null or medical_case.mesh==null or not closure.mesh is ArrayMesh or closure.get_parent()!=pack.get_parent() or medical_case.get_parent()!=pack.get_parent():
+        return false
+    if closure.mesh.get_faces().size()!=576 or not closure.has_meta("tarvoka_v30_original_bounds") or not closure.has_meta(Sculpt.STAGE_MATS):
+        return false
+    var from_closure: Transform3D=pack.transform.affine_inverse()*closure.transform
+    var into_closure: Transform3D=closure.transform.affine_inverse()*pack.transform
+    var into_case: Transform3D=medical_case.transform.affine_inverse()*pack.transform
+    var z_center: float=closure.mesh.get_aabb().get_center().z
+    var points: PackedVector3Array=closure.mesh.get_faces()
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in points:
+        var local: Vector3=from_closure*point
+        var xy:=Vector2(local.x+0.10,local.y)
+        if not samples.has(xy):
+            samples[xy]=Sculpt.kit_rear_surface(pack.mesh,xy.x,xy.y)
+        var rear: float=samples[xy]
+        if not is_finite(rear):
+            return false
+        var projected:=Vector3(xy.x,xy.y,rear+point.z-z_center+0.004)
+        if (into_case*projected).x<=medical_case.mesh.get_aabb().end.x+0.02:
+            return false
+        tool.add_vertex(into_closure*projected)
+    tool.generate_normals()
+    closure.mesh=tool.commit()
+    closure.set_meta(MEDIC_PACK_CLOSURE_V83,true)
+    closure.set_meta("tarvoka_v83_closure_samples",samples.size())
+    model.set_meta(MEDIC_PACK_CLOSURE_V83,1)
+    return true
+
+# V85: the two original flat faction tabs extend past the exposed fabric
+# straps. Keep their exact paint, original pivots and 12 triangles each;
+# fit a narrower closed rectangle to the unobstructed V30 strap surface.
+const MEDIC_STRAP_IDS_V85 := "tarvoka_medic_strap_identifiers_v85"
+
+static func _refine_medic_strap_identifiers_v85(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var pack: MeshInstance3D=_node(model,"V2_MochilaOrganica") as MeshInstance3D
+    var medical_case: MeshInstance3D=_node(model,"V4_KitMedicoVerde") as MeshInstance3D
+    if pack==null or medical_case==null or pack.mesh==null or medical_case.mesh==null:
+        return false
+    for side in [-1,1]:
+        var strap: MeshInstance3D=_node(model,"V2_CinchaPortaequipo_%d"%side) as MeshInstance3D
+        var badge: MeshInstance3D=_node(model,"V2_FaccionCincha_%d"%side) as MeshInstance3D
+        if strap==null or badge==null or not strap.mesh is ArrayMesh or not badge.mesh is BoxMesh or badge.material_override==null or strap.get_parent()!=badge.get_parent() or pack.get_parent()!=badge.get_parent() or medical_case.get_parent()!=badge.get_parent():
+            return false
+        if strap.mesh.get_faces().size()!=576 or badge.mesh.get_faces().size()!=36:
+            return false
+        var x: float=float(side)*0.282
+        # These positions are in the common torso, not the rotated strap.
+        var outline: Array[Vector2]=[Vector2(x-0.011,0.267),Vector2(x+0.011,0.267),
+            Vector2(x+0.011,0.209),Vector2(x-0.011,0.209)]
+        var to_strap: Transform3D=strap.transform.affine_inverse()
+        var to_badge: Transform3D=badge.transform.affine_inverse()
+        var to_pack: Transform3D=pack.transform.affine_inverse()
+        var to_case: Transform3D=medical_case.transform.affine_inverse()
+        var layers: Array[PackedVector3Array]=[]
+        for depth in [0.006,-0.004]:
+            var ring:=PackedVector3Array()
+            for xy in outline:
+                var local: Vector3=to_strap*Vector3(xy.x,xy.y,0)
+                var rear: float=Sculpt.kit_rear_surface(strap.mesh,local.x,local.y)
+                if not is_finite(rear):
+                    return false
+                var torso: Vector3=strap.transform*Vector3(local.x,local.y,rear+float(depth))
+                var pack_point: Vector3=to_pack*torso
+                if is_finite(Sculpt.kit_rear_surface(pack.mesh,pack_point.x,pack_point.y)) or (to_case*torso).y<=medical_case.mesh.get_aabb().end.y+0.008:
+                    return false
+                ring.append(to_badge*torso)
+            layers.append(ring)
+        var front: PackedVector3Array=layers[0]
+        var back: PackedVector3Array=layers[1]
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for i in range(4):
+            var j: int=(i+1)%4
+            for v in [front[i],back[i],front[j],front[j],back[i],back[j]]:
+                tool.add_vertex(v)
+        for v in [front[0],front[1],front[2],front[0],front[2],front[3],
+                back[0],back[2],back[1],back[0],back[3],back[2]]:
+            tool.add_vertex(v)
+        tool.generate_normals()
+        badge.mesh=tool.commit()
+        badge.set_meta(MEDIC_STRAP_IDS_V85,true)
+        badge.set_meta("tarvoka_v85_strap_surface",str(strap.name))
+    model.set_meta(MEDIC_STRAP_IDS_V85,2)
+    return true
+
+
+# V86: fit the two original faction plates and existing medical backing
+# as a compact, physically seated front assembly. Retain exact paint,
+# original plate pivots, closed topology, white cross and tactical LOD.
+const MEDIC_FRONT_PLATES_V86 := "tarvoka_medic_front_plates_v86"
+
+static func _medic_front_plate_v86(target: MeshInstance3D,shell: MeshInstance3D,
+        center: Vector2,outline: Array[Vector2],outer: float,inner: float,fan: bool)->bool:
+    if target==null or shell==null or target.get_parent()!=shell.get_parent() or shell.mesh==null:
+        return false
+    var into_target: Transform3D=target.transform.affine_inverse()*shell.transform
+    var front:=PackedVector3Array()
+    var back:=PackedVector3Array()
+    for point in outline:
+        var xy: Vector2=center+point
+        var surface: float=Sculpt.boot_front_surface_v32(shell.mesh,xy.x,xy.y)
+        if not is_finite(surface):
+            return false
+        front.append(into_target*Vector3(xy.x,xy.y,surface-outer))
+        back.append(into_target*Vector3(xy.x,xy.y,surface+inner))
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # CCW XY contour corresponds to Godot clockwise winding on -Z.
+    for i in range(outline.size()):
+        var j: int=(i+1)%outline.size()
+        for vertex in [front[i],back[i],front[j],front[j],back[i],back[j]]:
+            tool.add_vertex(vertex)
+    if fan:
+        var central: float=Sculpt.boot_front_surface_v32(shell.mesh,center.x,center.y)
+        if not is_finite(central):
+            return false
+        var front_center: Vector3=into_target*Vector3(center.x,center.y,central-outer)
+        var back_center: Vector3=into_target*Vector3(center.x,center.y,central+inner)
+        for i in range(outline.size()):
+            var j: int=(i+1)%outline.size()
+            for vertex in [front_center,front[i],front[j],back_center,back[j],back[i]]:
+                tool.add_vertex(vertex)
+    else:
+        if outline.size()!=4:
+            return false
+        for vertex in [front[0],front[1],front[2],front[0],front[2],front[3],
+                back[0],back[2],back[1],back[0],back[3],back[2]]:
+            tool.add_vertex(vertex)
+    tool.generate_normals()
+    target.mesh=tool.commit()
+    target.set_meta(MEDIC_FRONT_PLATES_V86,true)
+    target.set_meta("tarvoka_v86_front_surface",str(shell.name))
+    return true
+
+static func _refine_medic_front_plates_v86(model: Node3D,role: String,hero: bool)->bool:
+    if role!="infantry_medic" or not hero:
+        return true
+    var chest: MeshInstance3D=_node(model,"V2_CorazaPectoralHermetica") as MeshInstance3D
+    var base_badge: MeshInstance3D=_node(model,"V2_FaccionPechoArticulada") as MeshInstance3D
+    var medical_badge: MeshInstance3D=_node(model,"V4_InsigniaMedicaFaccion") as MeshInstance3D
+    var backing: MeshInstance3D=_node(model,"V44_MedicalBacking") as MeshInstance3D
+    var vertical: MeshInstance3D=_node(model,"V9_MedicalFrontVertical") as MeshInstance3D
+    var horizontal: MeshInstance3D=_node(model,"V9_MedicalFrontHorizontal") as MeshInstance3D
+    if chest==null or base_badge==null or medical_badge==null or backing==null or vertical==null or horizontal==null:
+        return false
+    if not base_badge.mesh is ArrayMesh or not medical_badge.mesh is BoxMesh or not backing.mesh is ArrayMesh:
+        return false
+    if base_badge.mesh.get_faces().size()!=144 or medical_badge.mesh.get_faces().size()!=36 or backing.mesh.get_faces().size()!=384:
+        return false
+    if backing.get_parent()!=medical_badge.get_parent() or not backing.scale.is_equal_approx(Vector3.ONE):
+        return false
+    var local_center: Vector3=chest.transform.affine_inverse()*medical_badge.position
+    var outline: Array[Vector2]=[Vector2(0.11,0.070),Vector2(0,0.070),Vector2(-0.11,0.070),
+        Vector2(-0.171,0.05),Vector2(-0.185,0),Vector2(-0.171,-0.05),
+        Vector2(-0.11,-0.070),Vector2(0,-0.070),Vector2(0.11,-0.070),
+        Vector2(0.171,-0.05),Vector2(0.185,0),Vector2(0.171,0.05)]
+    if not _medic_front_plate_v86(base_badge,chest,Vector2(local_center.x,local_center.y),outline,0.012,0.006,true):
+        return false
+    var badge_center: Vector3=base_badge.transform.affine_inverse()*medical_badge.position
+    var rectangle: Array[Vector2]=[Vector2(0.105,0.059),Vector2(-0.105,0.059),
+        Vector2(-0.105,-0.059),Vector2(0.105,-0.059)]
+    if not _medic_front_plate_v86(medical_badge,base_badge,Vector2(badge_center.x,badge_center.y),rectangle,0.016,0.008,false):
+        return false
+    # Reproject the original V44 relief on the smaller fitted plate.
+    # Preserve the original V44 contact contract and regenerate both
+    # existing white cross bars from the actual backing surface.
+    var center_front: float=Sculpt.boot_front_surface_v32(medical_badge.mesh,0.0,0.0)
+    if not is_finite(center_front):
+        return false
+    var old_points: PackedVector3Array=backing.mesh.get_faces()
+    var tool:=SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var samples: Dictionary={}
+    for point in old_points:
+        var xy:=Vector2(point.x,point.y)
+        if not samples.has(xy):
+            samples[xy]=Sculpt.boot_front_surface_v32(medical_badge.mesh,xy.x,xy.y)
+        var surface: float=samples[xy]
+        if not is_finite(surface):
+            return false
+        tool.add_vertex(Vector3(point.x,point.y,point.z+surface-center_front))
+    tool.generate_normals()
+    backing.mesh=tool.commit()
+    backing.position=medical_badge.transform*Vector3(0,0,center_front+0.0015)
+    backing.rotation=medical_badge.rotation
+    backing.set_meta("tarvoka_v44_contact",Vector3(0,0,center_front))
+    backing.set_meta(MEDIC_FRONT_PLATES_V86,true)
+    backing.set_meta("tarvoka_v86_front_surface",str(medical_badge.name))
+    if not _fit_medical_mark_v42(vertical,backing,Vector2.ZERO,Vector2(0.017,0.041),false):
+        return false
+    if not _fit_medical_mark_v42(horizontal,backing,Vector2.ZERO,Vector2(0.048,0.016),false):
+        return false
+    model.set_meta(MEDIC_FRONT_PLATES_V86,3)
+    return true

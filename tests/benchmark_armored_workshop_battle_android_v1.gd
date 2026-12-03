@@ -2,7 +2,7 @@ extends SceneTree
 
 # Real modern BattleTerrain3D plus a clearly isolated visual-density lab.
 # Godot 4.3 / Linux Mesa OpenGL, NOT measurements from Android hardware.
-# The two economy armor_plant sites are REAL; additional workshop models
+# The four existing armor/artillery sites are REAL; additional workshop models
 # are visual-only clones, never inserted into the game state/economy.
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Workshop=preload("res://scripts/ui/ArmoredWorkshopBattle3D.gd")
@@ -14,7 +14,7 @@ const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 const Probe=preload("res://scripts/ui/City3DPerfProbeV7.gd")
 const OUT="res://artifacts/workshop_battle_android_v1"
 const CASES=[
-    {"id":"10x8_real_2","dims":Vector2i(10,8),"count":2},
+    {"id":"10x8_real_4","dims":Vector2i(10,8),"count":4},
     {"id":"24x18_visual_8","dims":Vector2i(24,18),"count":8},
     {"id":"24x18_visual_24","dims":Vector2i(24,18),"count":24},
     {"id":"24x18_visual_48","dims":Vector2i(24,18),"count":48}
@@ -59,15 +59,16 @@ func _setup() -> void:
 func _real_sites(state:Dictionary,scene:Node3D) -> Array[Node3D]:
     var sites:Array[Node3D]=[]
     for site in state["economy"]["sites"]:
-        if str(site.get("kind",""))!="armor_plant":
+        var kind:String=str(site.get("kind",""))
+        if not Workshop.supports_site_kind(kind):
             continue
         var pos:Vector2i=site["pos"]
-        var name:String="Instalacion3D_armor_plant_%d_%d" % [pos.x,pos.y]
+        var name:String="Instalacion3D_%s_%d_%d" % [kind,pos.x,pos.y]
         var root_site:Node3D=scene.find_child(name,true,false) as Node3D
         assert(root_site!=null,"Real armor_plant not rendered")
         assert(int(root_site.get_meta("approved_art_version",0))==2)
         sites.append(root_site)
-    assert(sites.size()==2,"Modern starting economy needs two actual workshops")
+    assert(sites.size()==4,"Both pairs of existing producers must be rendered")
     return sites
 
 func _add_visual_density(scene:Node3D,driver:Node,
@@ -175,7 +176,8 @@ func _run_case(spec:Dictionary) -> Dictionary:
     var driver:Node=scene.get_node_or_null("TallerBlindadosLOD_Camara")
     assert(driver!=null)
     var sites:Array[Node3D]=_real_sites(state,scene)
-    var synthetic:int=int(spec["count"])-2
+    var real_count:int=sites.size()
+    var synthetic:int=int(spec["count"])-real_count
     if synthetic>0:
         sites.append_array(_add_visual_density(scene,driver,synthetic))
     assert(sites.size()==int(spec["count"]))
@@ -209,7 +211,7 @@ func _run_case(spec:Dictionary) -> Dictionary:
             assert(sites[k].position.is_equal_approx(positions[k]))
         assert(state==original,
             "Pure visual LOD changes must not edit state, economy or units")
-    # Show the full playable map with two original, real armor producers,
+    # Show the full playable map with four original armor/artillery producers,
     # plus stress-only visual models when this is a synthetic density case.
     # Exactly the same optional FPS overlay that players open on Android.
     # Test its live, non-mutating workshop statistics on the actual scene.
@@ -238,7 +240,7 @@ func _run_case(spec:Dictionary) -> Dictionary:
         "Every workshop must return to distant profile without changing root")
     var record:Dictionary={
         "case":str(spec["id"]),"dims":"%dx%d" % [dims.x,dims.y],
-        "real_economy_workshops":2,"additional_visual_only":synthetic,
+        "real_economy_workshops":real_count,"additional_visual_only":synthetic,
         "rendered_workshops":total,
         "battle_build_cpu_ms":snappedf(build_ms,0.01),
         "batches_after_return_far":batches,
@@ -267,14 +269,14 @@ func _run() -> void:
         "frame_samples_per_phase":FRAME_SAMPLES,
         "view_resolution":"960x540",
         "base_game_modifications":false,
-        "synthetic_note":"Only TWO workshop sites belong to actual economy; 8/24/48 are visual density stress, not normal gameplay",
+        "synthetic_note":"Four existing armor/artillery sites belong to actual economy; 8/24/48 are total visual density stress, not normal gameplay",
         "cases":rows}
     var output:=FileAccess.open(OUT+"/manifest.json",FileAccess.WRITE)
     assert(output!=null)
     output.store_string(JSON.stringify(manifest,"  "))
     output.close()
     assert(rows.size()==4)
-    print("PASS WORKSHOP BATTLE ANDROID PROXY: 2 real, 8/24/48 visual models;",
+    print("PASS WORKSHOP BATTLE ANDROID PROXY: 4 real, 8/24/48 visual models;",
         " budget <=1 LOD model per step, native frames, gameplay unchanged")
     viewport.queue_free()
     quit(0)
