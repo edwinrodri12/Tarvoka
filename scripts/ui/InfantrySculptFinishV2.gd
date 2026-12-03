@@ -565,6 +565,7 @@ static func _refine_helmet_attachments_v45(model: Node3D,hero: bool)->bool:
     return true
 
 const HELMET_FRONT_V46 := "tarvoka_infantry_helmet_front_v46"
+const SNIPER_OPTICS_V95 := "tarvoka_sniper_conformal_optics_v95"
 
 # Closed, thin frontal relief on the actual shell. The projected X/Y
 # shape is intentionally narrow near the crown, with no optic changes.
@@ -635,6 +636,23 @@ static func _refine_helmet_front_v46(model: Node3D,hero: bool)->bool:
             return false
         lens.set_meta("tarvoka_v71_conformal_optics",true)
         model.set_meta("tarvoka_medic_optics_v71",2)
+    elif str(model.get_meta("tarvoka_infantry_role",""))=="infantry_sniper":
+        # V95: slim reconnaissance lens seated on the existing sniper shell.
+        # Unlike the medic, keep the muted role-specific glass, no emission,
+        # preserve the entire original jaw and the weapon-mounted optic.
+        var sniper_lens: MeshInstance3D=_find(model,"V2_VisorOpacoPBR") as MeshInstance3D
+        if sniper_lens==null or sniper_lens.get_parent()!=shell.get_parent():
+            return false
+        var sniper_frame:=MeshInstance3D.new()
+        sniper_frame.name="V95_SniperOpticsFrame"
+        sniper_frame.material_override=_coat(Color("#343e35"),0.12,0.62)
+        shell.get_parent().add_child(sniper_frame)
+        if not _fit_helmet_front_v46(sniper_frame,shell,0.266,0.213,0.059,0.017,0.008):
+            return false
+        if not _fit_helmet_front_v46(sniper_lens,shell,0.266,0.192,0.046,0.026,0.014):
+            return false
+        sniper_lens.set_meta("tarvoka_v95_conformal_optics",true)
+        model.set_meta(SNIPER_OPTICS_V95,2)
     model.set_meta(HELMET_FRONT_V46,2)
     return true
 
@@ -1974,7 +1992,7 @@ static func _finish_kind(label: String) -> String:
         return "rubber"
     if label=="V2_VisorOpacoPBR" or label=="V4_CristalPrecision" or label.begins_with("V4_CristalNV_"):
         return "optic"
-    if label.begins_with("V77_ArmorShoulder") or label.begins_with("V76_MedicCaseRail") or label.begins_with("V75_MedicHarnessBuckle") or label.begins_with("V74_MedicKneeCap") or label=="V71_MedicOpticsFrame" or label.begins_with("V70_MedicCaseLatch") or label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
+    if label.begins_with("V77_ArmorShoulder") or label.begins_with("V76_MedicCaseRail") or label.begins_with("V75_MedicHarnessBuckle") or label.begins_with("V74_MedicKneeCap") or label in ["V71_MedicOpticsFrame","V95_SniperOpticsFrame"] or label.begins_with("V70_MedicCaseLatch") or label.begins_with("V69_Armor") or label.begins_with("V32_Armor") or label.begins_with("V16_Armor") or label.begins_with("V2_CostillaArmadura"):
         return "armor"
     if label.begins_with("V17_Fabric") or label.begins_with("V64_MedicalCaseSeam_") or label.begins_with("V64_MedicalRollBand_") or label in ["V4_VendaEsteril","V66_MedicHipFlap"]:
         return "fabric"

@@ -1878,6 +1878,48 @@ func _run() -> void:
                                         v71_inner=v71_inner or v71_delta< -0.001
                                         v71_outer=v71_outer or v71_delta>0.001
                                     check(v71_fit and v71_inner and v71_outer,"V71 every real optical vertex fitted to shell")
+                        var v95_expected: bool=premium and role=="infantry_sniper"
+                        var v95_frame: MeshInstance3D=model.find_child("V95_SniperOpticsFrame",true,false) as MeshInstance3D
+                        var v95_lens: MeshInstance3D=model.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+                        check((v95_frame!=null)==v95_expected and int(model.get_meta(Finish.SNIPER_OPTICS_V95,0))==(2 if v95_expected else 0),"V95 optics isolated to detailed sniper")
+                        check(v95_lens!=null and bool(v95_lens.get_meta("tarvoka_v95_conformal_optics",false))==v95_expected,"V95 real lens identity")
+                        if v95_expected and v95_frame!=null and v95_lens!=null:
+                            var v95_shell: MeshInstance3D=model.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+                            check(v95_shell!=null and v95_frame.mesh!=null and v95_lens.mesh!=null,"V95 real helmet and optical geometry")
+                            if v95_shell!=null and v95_frame.mesh!=null and v95_lens.mesh!=null:
+                                check(v95_frame.get_parent()==v95_shell.get_parent() and v95_lens.get_parent()==v95_shell.get_parent(),"V95 both optical meshes share actual head rig")
+                                check(v95_frame.mesh.get_aabb().size.x>v95_lens.mesh.get_aabb().size.x and v95_frame.mesh.get_aabb().size.y>v95_lens.mesh.get_aabb().size.y,"V95 frame surrounds narrow reconnaissance lens")
+                                for v95_part in [v95_frame,v95_lens]:
+                                    check(v95_part.mesh.get_faces().size()==576 and closed_solid(v95_part.mesh) and v95_part.has_meta(Finish.STAGE_MATS),"V95 each closed optic has 192 triangles and staged PBR")
+                                    var v95_cache: Dictionary={}
+                                    var v95_fit: bool=true
+                                    var v95_inner: bool=false
+                                    var v95_outer: bool=false
+                                    var v95_relative: Transform3D=v95_shell.transform.affine_inverse()*v95_part.transform
+                                    for v95_vertex in v95_part.mesh.get_faces():
+                                        var v95_local: Vector3=v95_relative*v95_vertex
+                                        var v95_key:=Vector2(v95_local.x,v95_local.y)
+                                        if not v95_cache.has(v95_key):
+                                            v95_cache[v95_key]=Finish.boot_front_surface_v32(v95_shell.mesh,v95_key.x,v95_key.y)
+                                        var v95_delta: float=float(v95_cache[v95_key])-v95_local.z
+                                        v95_fit=v95_fit and is_finite(v95_delta) and absf(v95_delta)<=0.041
+                                        v95_inner=v95_inner or v95_delta< -0.001
+                                        v95_outer=v95_outer or v95_delta>0.001
+                                    check(v95_fit and v95_inner and v95_outer,"V95 every optic vertex follows actual helmet surface")
+                                for v95_y in [0.241,0.266,0.291]:
+                                    for v95_x in [-0.12,0.0,0.12]:
+                                        var v95_glass_z: float=Finish.boot_front_surface_v32(v95_lens.mesh,v95_x,v95_y)
+                                        var v95_frame_z: float=Finish.boot_front_surface_v32(v95_frame.mesh,v95_x,v95_y)
+                                        check(is_finite(v95_glass_z) and is_finite(v95_frame_z) and v95_frame_z-v95_glass_z>0.007,"V95 nine true frontal lens samples visible ahead of frame")
+                                var v95_glass: StandardMaterial3D=v95_lens.material_override as StandardMaterial3D
+                                check(v95_glass!=null and not v95_glass.emission_enabled and v95_glass.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"V95 muted opaque sniper identity, no medical glow")
+                                if v95_frame.has_meta(Finish.STAGE_MATS):
+                                    var v95_palette: Array=v95_frame.get_meta(Finish.STAGE_MATS)
+                                    check(v95_palette.size()==5,"V95 five physical frame material states")
+                                    if v95_palette.size()==5:
+                                        check(Infantry.set_damage(model,3) and Models.pose_model(role,model,"idle",0.0) and v95_frame.material_override==v95_palette[3],"V95 frame damage uses real D3 material")
+                                        Models.restore_model_pose(role,model)
+                                        check(v95_frame.material_override==v95_palette[0],"V95 exact clean frame restored")
                         var v91_expected: bool=premium and role=="infantry_medic"
                         check(int(model.get_meta(Finish.MEDIC_FACE_V91,0))==(8 if v91_expected else 0),"V91 face restricted to detailed medical model")
                         var v91_triangles: int=0
@@ -2789,6 +2831,25 @@ func _run() -> void:
                             "V18 worn lens capture")
                         await save_frame(view,"v18_%s_optic_d3"%role)
                         Models.restore_model_pose(role,hero)
+                        if role=="infantry_sniper":
+                            var v95_saved_camera: Transform3D=camera.transform
+                            var v95_saved_size: float=camera.size
+                            var v95_head: Node3D=hero.find_child("CabezaRig",true,false) as Node3D
+                            check(v95_head!=null,"V95 actual sniper head macro")
+                            if v95_head!=null:
+                                var v95_center: Vector3=v95_head.to_global(Vector3(0,0.29,0))
+                                camera.size=0.78
+                                for v95_side in [0,-1,1]:
+                                    camera.position=v95_center+hero.global_transform.basis*Vector3(float(v95_side)*1.8,0.02,-2.4)
+                                    camera.look_at(v95_center,Vector3.UP)
+                                    await save_frame(view,"v95_sniper_optics_%d"%v95_side)
+                                camera.position=v95_center+hero.global_transform.basis*Vector3(0,0.02,-2.4)
+                                camera.look_at(v95_center,Vector3.UP)
+                                check(Infantry.set_damage(hero,3) and Models.pose_model(role,hero,"idle",0.0),"V95 worn face capture")
+                                await save_frame(view,"v95_sniper_optics_d3")
+                                Models.restore_model_pose(role,hero)
+                            camera.transform=v95_saved_camera
+                            camera.size=v95_saved_size
                         # Close views of actual extremities rather than
                         # another wide full-body screenshot.
                         hero.rotation_degrees.y=140
@@ -3086,7 +3147,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==321,"321 real 3D comparison / tactical frames (317 baseline + 4 V93 clearance/control macros)")
+    check(rendered==325,"325 real 3D comparison / tactical frames (321 baseline + 4 V95 sniper macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -3108,5 +3169,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 321 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 325 true PNG")
         quit(0)
