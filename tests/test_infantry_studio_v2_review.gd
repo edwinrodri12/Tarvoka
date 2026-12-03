@@ -95,6 +95,28 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,180.0),
             role+" actual front camera transform")
+        if role=="infantry_medic":
+            # Real WebGL captures showed missing curved-arrow glyphs on both
+            # devices. The compact text replacements must still call the
+            # original camera actions, without replacing the active model.
+            var common_camera: VBoxContainer=studio.get("studio_camera_panel") as VBoxContainer
+            var left_button: Button=null
+            var right_button: Button=null
+            if common_camera!=null:
+                for item in common_camera.find_children("*","Button",true,false):
+                    var rotation_button: Button=item as Button
+                    if rotation_button.text=="Izq. 45°":
+                        left_button=rotation_button
+                    elif rotation_button.text=="Der. 45°":
+                        right_button=rotation_button
+            must(left_button!=null and right_button!=null,"readable camera rotation labels")
+            if left_button!=null and right_button!=null:
+                must(left_button.is_visible_in_tree() and right_button.is_visible_in_tree(),"both real camera buttons visible")
+                left_button.pressed.emit()
+                must(is_equal_approx(float(studio.get("_yaw")),135.0) and is_equal_approx(mesh.rotation_degrees.y,135.0),"left button rotates native medic -45 degrees")
+                right_button.pressed.emit()
+                must(is_equal_approx(float(studio.get("_yaw")),180.0) and is_equal_approx(mesh.rotation_degrees.y,180.0),"right button restores native medic +45 degrees")
+                must(studio.get("model_root")==mesh and mesh.get_parent()==original_preview,"camera labels never replace the selected model")
         studio.call("_infantry_review_version",false)
         var v1: Node3D=studio.get("model_root") as Node3D
         must(v1!=null and bool(v1.get_meta(

@@ -207,7 +207,11 @@ def evidence(path, revision, source_commit, art_commit, *, manifest=None, hashes
         if bundle is not None:
             need(file_digest(bundle) == manifest['bundle_sha256'], 'bundle SHA-256 mismatch')
         head_contract = manifest.get('medic_head_link')
-        need(head_contract is None or (type(head_contract) is int and head_contract==1 and int(revision[1:])>=92), 'invalid medical head-link contract')
+        if revision in ('V92', 'V93'):
+            need(type(head_contract) is int and head_contract == 1,
+                 'missing or invalid mandatory medical head-link contract')
+        else:
+            need(head_contract is None, 'invalid medical head-link contract')
         expected_views = dict(VIEWS, **HEAD_VIEWS) if head_contract else VIEWS
         need((set(names) & head_required) == (head_required if head_contract else set()), 'missing or unversioned head-link evidence')
         views = {}

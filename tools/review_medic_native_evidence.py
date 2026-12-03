@@ -33,6 +33,13 @@ FIELDS = ('visible_triangles', 'visible_meshes', 'visible_surfaces',
           'active_material_resources', 'active_albedo_normal_textures',
           'decoded_texture_bytes')
 KEYS = {f'{r}:{f}:{lod}' for r in ROLES for f in range(8) for lod in (8, 13)}
+TACTICAL = {f'v3_tactical_{r}_f0.png' for r in ROLES}
+V1_PREFIX = 'infantry-v1/'
+V1_NAMES = {f'infantry_{r}_f0.png' for r in ROLES} | {f'infantry_line_f{f}.png' for f in range(1, 8)}
+V1_MEDIC = 'infantry_infantry_medic_f0.png'
+# The V1-named harness uses Models.build(..., true, 13), i.e. the
+# current detailed sculpt, not the historic V1-only viewer toggle.
+V1_HEAD_ROI = (348, 160, 452, 213)
 
 
 def outside_lineup_digest(data, rect):
@@ -63,6 +70,41 @@ def opaque_rgb(row, bpp):
     rgb = bytearray(len(row)//4*3)
     rgb[0::3], rgb[1::3], rgb[2::3] = row[0::4], row[1::4], row[2::4]
     return rgb
+
+
+def v1_frames(path):
+    """Read all 17 current-constructor frames from the V1-named harness."""
+    with zipfile.ZipFile(path) as z:
+        infos = [i for i in z.infolist() if i.filename.startswith(V1_PREFIX) and i.filename.endswith('.png')]
+        names = [i.filename[len(V1_PREFIX):] for i in infos]
+        need(len(names) == len(V1_NAMES) and set(names) == V1_NAMES, 'wrong V1 harness frame set')
+        result = {}
+        for name, info in zip(names, infos):
+            need(0 < info.file_size <= 16*1024*1024, 'invalid V1 harness PNG entry')
+            data = z.read(info)
+            need(png_size(data) == (800, 640), 'wrong V1 harness PNG dimensions')
+            result[name] = data
+        return result
+
+
+def compare_v1_scope(old, new):
+    """Permit the medical head change only, in the current-build harness."""
+    need(set(old) == set(new) == V1_NAMES, 'wrong V1 harness frame set')
+    need(all(old[n] == new[n] for n in V1_NAMES - {V1_MEDIC}), 'non-medical V1 harness PNG changed')
+    x0, y0, x1, y1 = V1_HEAD_ROI
+    need(png_size(old[V1_MEDIC]) == png_size(new[V1_MEDIC]) == (800, 640), 'wrong V1 harness PNG dimensions')
+    changed = 0
+    for y, (left, right) in enumerate(zip(png_rows(old[V1_MEDIC]), png_rows(new[V1_MEDIC]), strict=True)):
+        a, b = opaque_rgb(*left), opaque_rgb(*right)
+        if y0 <= y < y1:
+            need(a[:x0*3] == b[:x0*3] and a[x1*3:] == b[x1*3:], 'V1 harness change outside medical head')
+            changed += sum(a[i:i+3] != b[i:i+3] for i in range(x0*3, x1*3, 3))
+        else:
+            need(a == b, 'V1 harness change outside medical head')
+    need(changed > 0, 'V1 harness medical head unchanged')
+    return {'frames': len(V1_NAMES), 'identical_nonmedical_pngs': len(V1_NAMES)-1,
+            'medical_head_changed_pixels': changed, 'medical_head_roi': list(V1_HEAD_ROI),
+            'historic_v1_viewer_certified': False}
 
 
 def clearance_pair(clear, blocked, side):
@@ -167,6 +209,9 @@ def compare(old, new, revision='V87'):
         else:
             need(before == after, f'native resource regression: {key}')
         equal_values += sum(x==y for x,y in zip(before,after))
+    if revision == 'V93':
+        need(TACTICAL <= set(a) and TACTICAL <= set(b), 'missing tactical LOD8 PNGs')
+        need(all(a[n] == b[n] for n in TACTICAL), 'tactical LOD8 PNG changed')
     changed = sorted(n for n in a if a[n] != b[n])
     medical = [n for n in changed if 'medic' in n]
     formation = [n for n in changed if n in LINEUPS]
@@ -180,6 +225,7 @@ def compare(old, new, revision='V87'):
             'added_phases':sorted(phases), 'changed_medical_pngs':medical,
             'changed_formation_pngs':formation, 'formation_checked':revision in MASKS,
             'configurations':len(states_a), 'equal_resource_values':equal_values,
+            'identical_tactical_pngs':len(TACTICAL) if revision == 'V93' else None,
             'timing_compared':False, 'art_approved':False}
 
 
@@ -190,7 +236,10 @@ def main():
     ap.add_argument('--revision', choices=REVISIONS, default='V87')
     a = ap.parse_args()
     old_count, new_count, _ = REVISIONS[a.revision]
-    print(json.dumps(compare(archive(a.baseline, old_count, a.revision), archive(a.candidate, new_count, a.revision), a.revision), indent=2, allow_nan=False))
+    result = compare(archive(a.baseline, old_count, a.revision), archive(a.candidate, new_count, a.revision), a.revision)
+    if a.revision == 'V93':
+        result['current_build_v1_harness'] = compare_v1_scope(v1_frames(a.baseline), v1_frames(a.candidate))
+    print(json.dumps(result, indent=2, allow_nan=False))
 
 
 if __name__ == '__main__':

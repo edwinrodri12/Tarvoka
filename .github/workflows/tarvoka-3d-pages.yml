@@ -753,6 +753,9 @@ jobs:
           # Preserve exact M01 proof sources alongside the other QA helper.
           cp hq-android-v15/tools/check_m01_studio.cjs /tmp/tarvoka-check-m01.cjs
           cp hq-android-v15/tools/review_m01_evidence.py /tmp/tarvoka-review-m01.py
+          # Keep the same source's independent medical auditor for real browser evidence.
+          mkdir -p /tmp/tarvoka-medic-audit
+          cp hq-android-v15/tools/review_medic_evidence.py hq-android-v15/tools/review_m01_evidence.py /tmp/tarvoka-medic-audit/
           # V21 inspection uses the same actual terrain already copied above.
           if [ -s hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt ]; then
             cp hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt scripts/ui/WeatherBiomeStudioAdapter.gd
@@ -3233,6 +3236,39 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node build/qa/medic-browser/check-medic.cjs
+      - name: Independently verify actual medical PNGs and native bundle before deployment
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_MEDIC: ${{ steps.studio_identity.outputs.medic_revision }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/medic-audit
+          cp /tmp/tarvoka-medic-audit/*.py build/qa/medic-audit/
+          python3 -m zipfile -c /tmp/medic-webgl-verified.zip build/qa/medic-browser/*
+          python3 -B - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, 'build/qa/medic-audit')
+          from review_medic_evidence import evidence, file_digest, parse
+          manifest = parse(Path('build/qa/medic-browser/studio-version.json').read_bytes())
+          hashes = {
+              'medic_preview_sculpt_sha256': file_digest('scripts/ui/MedicStudioSculptReview.gd'),
+              'medic_preview_kit_sha256': file_digest('scripts/ui/MedicStudioKitReview.gd'),
+          }
+          result = evidence('/tmp/medic-webgl-verified.zip', os.environ['EXPECTED_MEDIC'],
+                            os.environ['EXPECTED_SOURCE'], manifest['medic_art_source_commit'],
+                            manifest=manifest, hashes=hashes, bundle='build/web/index.pck')
+          Path('build/qa/medic-audit/receipt.json').write_text(json.dumps(result, indent=2, allow_nan=False))
+          print('PASS INDEPENDENT MEDIC WEBGL:', json.dumps(result))
+          PY
+      - name: Preserve independent medical auditor and exact pre-deploy receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-medic-independent-audit
+          path: build/qa/medic-audit/
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive exact medical WebGL proof and reusable test
         if: always()
         uses: actions/upload-artifact@v4
@@ -3797,6 +3833,11 @@ jobs:
         with:
           name: tarvoka-medic-shared-studio-browser
           path: /tmp/medic-tested
+      - name: Retrieve exact independent medical auditor from tested build
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-medic-independent-audit
+          path: /tmp/medic-audit
       - name: Confirm medical model opens in the actual public all-unit Studio
         shell: bash
         env:
@@ -3809,6 +3850,32 @@ jobs:
           test -s /tmp/medic-tested/check-medic.cjs
           test -s "$MEDIC_MANIFEST"
           node /tmp/medic-tested/check-medic.cjs
+          python3 -m zipfile -c /tmp/medic-tested.zip /tmp/medic-tested/*
+          python3 -m zipfile -c /tmp/medic-public.zip /tmp/medic-public-evidence/*
+          python3 -B - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, '/tmp/medic-audit')
+          from review_medic_evidence import evidence, need, parse
+          manifest = parse(Path(os.environ['MEDIC_MANIFEST']).read_bytes())
+          prior = parse(Path('/tmp/medic-audit/receipt.json').read_bytes())
+          need(prior['manifest'] == manifest and prior['bundle_checked'] is True
+               and prior['snapshot_checked'] is True, 'pre-deploy medical receipt mismatch')
+          args = (manifest['medic_preview_revision'], manifest['source_commit'], manifest['medic_art_source_commit'])
+          hashes = {key: manifest[key] for key in ('medic_preview_sculpt_sha256', 'medic_preview_kit_sha256')}
+          before = evidence('/tmp/medic-tested.zip', *args, manifest=manifest, hashes=hashes)
+          need(before['views'] == prior['views'], 'pre-deploy medical views changed after upload')
+          public = evidence('/tmp/medic-public.zip', *args, manifest=manifest, hashes=hashes)
+          Path('/tmp/medic-audit/public-receipt.json').write_text(json.dumps(public, indent=2, allow_nan=False))
+          print('PASS INDEPENDENT PUBLIC MEDIC WEBGL:', json.dumps(public))
+          PY
+      - name: Archive independent public medical proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-medic-public-independent-audit
+          path: /tmp/medic-audit/public-receipt.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive actual PUBLIC medical desktop and mobile evidence
         if: always()
         uses: actions/upload-artifact@v4
