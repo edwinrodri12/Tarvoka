@@ -4304,6 +4304,7 @@ jobs:
           LOGISTIC_EVIDENCE_DIR: /tmp/logistic-public-evidence
         run: |
           set -euo pipefail
+          (cd /tmp/logistic-tested && sha256sum -c source.sha256)
           node --test /tmp/logistic-tested/test_logistic_webgl_pixels.cjs
           node /tmp/logistic-tested/check_logistic_webgl.cjs
       - name: Archive actual public logistic evidence
