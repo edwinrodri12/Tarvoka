@@ -1392,7 +1392,7 @@ func finish_turn() -> void:
             last_economy_report = "Capturas de faccion %d: %d ciudades, %d talleres." % [int(previous["faction"])+1,captured_cities,captured_factories]
     message = "Turno de faccion " + str(state["faction"] + 1)
     if state.has("control"):
-        message = "Reles: " + _relay_turn_report(previous, state, 0)
+        message = "Reles: " + _relay_turn_report(previous, state, presentation_viewer(previous))
     if int(state.get("winner", -1)) != -1:
         message = "Victoria de faccion %d." % (int(state["winner"]) + 1)
     if ai_enabled and int(state["faction"]) == 1:
