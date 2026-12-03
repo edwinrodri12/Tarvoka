@@ -248,7 +248,7 @@ static func _deck_surface() -> ImageTexture:
 static func build(faction: int=-1, detail: int=8) -> Node3D:
     var root := Node3D.new()
     root.name = "Modelo3D_M07"
-    root.set_meta("m07_art_revision","1.4")
+    root.set_meta("m07_art_revision","1.5")
     root.set_meta("m07_lod",detail)
     var hull := _group(root,"Buque")
     var paint: Color = Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -393,22 +393,23 @@ static func pose(root: Node3D, action: String, phase: float) -> bool:
     return true
 
 
-# Contiguous irregular plume rather than disconnected primitive smoke balls.
-# Small closed rings, smooth normals, no transparent material or extra texture.
+# V1.5: lobed, wind-curved smoke with an opaque charcoal-to-ash gradient.
+# Same closed-ring topology and vertex budget; no texture, alpha or extra nodes.
 static func _plume_mesh(sides: int) -> ArrayMesh:
     if _plumes.has(sides):
         return _plumes[sides] as ArrayMesh
     var heights: Array[float]=[0.0,0.10,0.24,0.40,0.58,0.78,0.94,1.05]
-    var widths: Array[float]=[0.045,0.085,0.125,0.165,0.19,0.23,0.17,0.055]
+    var widths: Array[float]=[0.045,0.085,0.135,0.112,0.18,0.155,0.20,0.065]
     var rings: Array[PackedVector3Array]=[]
     var centers: Array[Vector3]=[]
     for i in range(heights.size()):
-        var center:=Vector3(0.08*heights[i],heights[i],0.12*heights[i]*heights[i])
+        var h: float=heights[i]
+        var center:=Vector3(0.075*h+0.045*sin(6.0*h)*h,h,0.25*h*h)
         centers.append(center)
         var ring:=PackedVector3Array()
         for j in range(sides):
-            var a: float=TAU*float(j)/float(sides)
-            var radius: float=widths[i]*(1.0+0.12*sin(3.0*a+0.83*i)+0.06*cos(2.0*a-0.61*i))
+            var a: float=TAU*float(j)/float(sides)+0.12*sin(1.2*i)
+            var radius: float=widths[i]*(1.0+0.18*sin(3.0*a+0.83*i)+0.08*cos(2.0*a-0.61*i))
             ring.append(center+Vector3(cos(a)*radius,0.0,sin(a)*radius))
         rings.append(ring)
     var tool:=SurfaceTool.new()
@@ -422,16 +423,31 @@ static func _plume_mesh(sides: int) -> ArrayMesh:
             var c: Vector3=rings[i+1][k]
             var d: Vector3=rings[i+1][j]
             var outward: Vector3=(a+b+c+d-centers[i]*2.0-centers[i+1]*2.0)*0.25
-            _face(tool,a,b,c,outward)
-            _face(tool,a,c,d,outward)
+            _plume_face(tool,a,b,c,outward)
+            _plume_face(tool,a,c,d,outward)
     for i in [0,rings.size()-1]:
         for j in range(sides):
-            _face(tool,centers[i],rings[i][j],rings[i][(j+1)%sides],Vector3.DOWN if i==0 else Vector3.UP)
+            _plume_face(tool,centers[i],rings[i][j],rings[i][(j+1)%sides],Vector3.DOWN if i==0 else Vector3.UP)
     tool.generate_normals()
     tool.index()
     var mesh: ArrayMesh=tool.commit()
     _plumes[sides]=mesh
     return mesh
+
+static func _plume_vertex(tool: SurfaceTool,v: Vector3) -> void:
+    var base: Color=Color("#30343a").lerp(Color("#737b83"),smoothstep(0.0,1.05,v.y))
+    var variation: float=0.5+0.5*sin(10.0*v.x+7.0*v.z+12.0*v.y)
+    tool.set_color(base.lerp(base.lightened(0.12),variation))
+    tool.add_vertex(v)
+
+static func _plume_face(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,outward: Vector3) -> void:
+    _plume_vertex(tool,a)
+    if (b-a).cross(c-a).dot(outward)>0.0:
+        _plume_vertex(tool,c)
+        _plume_vertex(tool,b)
+    else:
+        _plume_vertex(tool,b)
+        _plume_vertex(tool,c)
 
 static func _effect_shape(key: String) -> Mesh:
     if _effect_meshes.has(key):
@@ -463,7 +479,8 @@ static func _build_damage(hull: Node3D, detail: int) -> void:
     ember.emission_enabled=true
     ember.emission=Color("#f49a3f")
     ember.emission_energy_multiplier=0.75
-    var smoke := _mat(Color("#59616a"),0.99,0.0)
+    var smoke := _mat(Color.WHITE,0.99,0.0)
+    smoke.vertex_color_use_as_albedo=true
     for side in [-1,1]:
         _box(fx,"Marca_%d"%side,Vector3(float(side)*0.86,0.64,0.12),Vector3(0.022,0.17,0.27),scar)
     var fire := _group(fx,"Fuego",Vector3(-0.48,0.94,0.91))
@@ -492,7 +509,9 @@ static func set_damage(root: Node3D, stage: int, sink_phase: float=0.0) -> bool:
     (fx.get_node("Humo") as Node3D).visible=stage in [2,3]
     (fx.get_node("Restos") as Node3D).visible=stage>=3
     var severity: float=1.25 if stage==3 else 1.0
-    (fx.get_node("Fuego") as Node3D).scale=Vector3(1.0,severity,1.0)
+    var fire:=fx.get_node("Fuego") as Node3D
+    fire.scale=Vector3(1.0,severity,1.0)
+    _flicker_flames(fire,0.0,false)
     (fx.get_node("Humo") as Node3D).scale=Vector3(1.0,severity,1.0)
     (fx.get_node("Humo") as Node3D).rotation=Vector3.ZERO
     if stage==4:
@@ -522,10 +541,21 @@ static func animate_damage(root: Node3D, phase: float) -> bool:
     var t: float=fposmod(phase,1.0)*TAU
     var fx := root.get_node("Buque/Dano") as Node3D
     var severity: float=1.0 if stage==2 else 1.25
-    (fx.get_node("Fuego") as Node3D).scale=Vector3(1.0,severity*(1.0+0.13*sin(t)),1.0)
-    (fx.get_node("Humo") as Node3D).scale=Vector3(1.0,severity*(1.0+0.10*cos(t)),1.0)
-    (fx.get_node("Humo") as Node3D).rotation.z=0.06*sin(t)
+    var fire:=fx.get_node("Fuego") as Node3D
+    fire.scale=Vector3(1.0,severity*(1.0+0.13*sin(t)),1.0)
+    _flicker_flames(fire,t,true)
+    var plume:=fx.get_node("Humo") as Node3D
+    plume.scale=Vector3(1.0+0.04*sin(t),severity*(1.0+0.10*cos(t)),1.0-0.04*sin(t))
+    plume.rotation=Vector3(0.04*cos(t),0.0,0.06*sin(t))
     return true
+
+static func _flicker_flames(fire: Node3D,t: float,active: bool) -> void:
+    # Staggered flicker; keep the bottom of each cone at its original height.
+    for i in range(fire.get_child_count()):
+        var flame:=fire.get_child(i) as MeshInstance3D
+        var h: float=1.0+0.18*sin(t+2.1*i) if active else 1.0
+        flame.scale=Vector3(1.0,h,1.0)
+        flame.position.y=0.10+0.125*(h-1.0)
 
 
 static func _build_impacts(hull: Node3D, detail: int) -> void:
