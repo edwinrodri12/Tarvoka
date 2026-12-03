@@ -1646,7 +1646,7 @@ func _process(_delta: float) -> void:
     # The previous implementation recalculated Dijkstra movement ranges on
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
-    var summary_key: int = hash([board.state, board.ai_enabled, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
+    var summary_key: int = hash([board.state, board.ai_enabled, board._ai_running, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
         board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
     if minimap_key != _minimap_view_key:
@@ -1658,6 +1658,10 @@ func _process(_delta: float) -> void:
         # state hash or rebuilding terrain solely because the camera moved.
         if immersive_battle_hud != null and immersive_battle_hud.radar != null:
             immersive_battle_hud.radar.queue_redraw()
+    # A newly opened 3D view owns its own invalidation key. Never rely on
+    # the previous match's Main summary cache to drive a live viewport.
+    if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
+        battle_3d_view.sync_live_battle(hash([summary_key,board.battery_saver]))
     if summary_key != _unit_summary_cache_key:
         _unit_summary_cache_key = summary_key
         _refresh_unit_detail()
@@ -2646,6 +2650,10 @@ func _toggle_battery_saver() -> void:
 func _open_battle_3d() -> void:
     # Lazy creation: a normal Android match pays no 3D GPU/memory cost.
     if board == null or board.state.is_empty():
+        return
+    if not board.pending_order.is_empty():
+        board.message = "Confirma o cancela la orden antes de abrir el mapa 3D."
+        board.queue_redraw()
         return
     if battle_3d_view == null or not is_instance_valid(battle_3d_view):
         battle_3d_view = BattleView3D.new()

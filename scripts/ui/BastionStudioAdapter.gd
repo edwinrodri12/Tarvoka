@@ -380,6 +380,8 @@ func _ready() -> void:
         var medical_view: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
         _studio_apply_medical_entry_view(str(medical_view))
     _refresh_unified_studio_navigation()
+    if OS.has_feature("web") and launch_role=="infantry_logistic":
+        _logistic_entry_rear()
     if OS.has_feature("web") and launch_role=="infantry_engineer":
         _engineer_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
@@ -998,6 +1000,96 @@ func _medic_preview_report()->Dictionary:
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
+# Read-only evidence from the live native viewport. No second viewer or
+# metadata-only screenshot certification. A non-logistic role clears it.
+func _logistic_preview_report()->Dictionary:
+    if _role!="infantry_logistic" or not is_instance_valid(model_root) or not is_instance_valid(preview) or not is_instance_valid(camera) or (category_picker!=null and category_picker.selected!=0):
+        return {}
+    var lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
+    var fitted: bool=LogisticPackReview.logistic_pack_visible_v94(model_root)
+    var badge: MeshInstance3D=model_root.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
+    var badge_mat: StandardMaterial3D=badge.material_override as StandardMaterial3D if badge!=null else null
+    var exact_paint: bool=fitted and badge_mat!=null and badge_mat.albedo_color.is_equal_approx(P06Models.faction_paint_color(_faction))
+    var count: int=0
+    var triangles: int=0
+    var transparent: Array[String]=[]
+    var visible: int=0
+    var pack: MeshInstance3D=model_root.find_child("V4_BolsaSuministros",true,false) as MeshInstance3D
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        visible+=1
+        for surface in range(part.mesh.get_surface_count()):
+            var mat: StandardMaterial3D=part.get_active_material(surface) as StandardMaterial3D
+            if mat!=null and (mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a<0.999):
+                transparent.append(str(part.name))
+        if fitted and str(part.name) in LogisticPackReview.LOGISTIC_PACK_NAMES_V94:
+            count+=1
+            triangles+=int(part.mesh.surface_get_array_len(0)/3)
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var root_rect: Rect2=get_viewport().get_visible_rect()
+        if root_rect.size.x>0 and root_rect.size.y>0:
+            var xf: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(xf*Vector2.ZERO-root_rect.position)/root_rect.size
+            var last: Vector2=(xf*model_holder.size-root_rect.position)/root_rect.size
+            holder=[first.x,first.y,last.x,last.y]
+    var rear: float=0.0
+    var box: Array[float]=[]
+    if is_instance_valid(pack) and preview.size.x>0 and preview.size.y>0:
+        rear=pack.global_transform.basis.z.normalized().dot(camera.global_transform.basis.z.normalized())
+        var low:=Vector2(INF,INF)
+        var high:=Vector2(-INF,-INF)
+        for i in range(8):
+            var p: Vector2=camera.unproject_position(pack.global_transform*pack.get_aabb().get_endpoint(i))/Vector2(preview.size)
+            low=low.min(p)
+            high=high.max(p)
+        box=[low.x,low.y,high.x,high.y]
+    return {"role":_role,"revision":_infantry_review_edition(),"lod":lod,"faction":_faction,
+        "review_only":bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)),
+        "native_viewport":model_root.get_parent()==preview,"physical_pack":fitted,"faction_paint_valid":exact_paint,
+        "pack_parts":count,"pack_triangles":triangles,"visible_meshes":visible,"transparent_meshes":transparent,
+        "rear_alignment":rear,"pack_rect":box,"holder_normalized":holder,
+        "viewport_width":preview.size.x,"viewport_height":preview.size.y}
+
+# Bind logistic inspection callbacks to the model that started them.
+# Paused tweens are valid even when is_running() is false.
+func _logistic_cancel_motion()->void:
+    _medic_cancel_spin()
+    if _infantry_tween!=null and _infantry_tween.is_valid():
+        _infantry_tween.kill()
+    _infantry_tween=null
+
+func _logistic_motion_owned(art: Node3D)->bool:
+    return _role=="infantry_logistic" and is_instance_valid(art) and art==model_root and category_picker!=null and category_picker.selected==0
+
+func _logistic_spin_tick(angle: float,art: Node3D)->void:
+    if _logistic_motion_owned(art):
+        _infantry_review_spin_tick(angle)
+
+func _logistic_spin_done(art: Node3D)->void:
+    if _logistic_motion_owned(art):
+        infantry_360_tween=null
+        _medic_web_entry_report.call_deferred()
+
+func _logistic_pose_tick(t: float,kind: String,art: Node3D)->void:
+    if _logistic_motion_owned(art):
+        P06Models.pose_model("infantry_logistic",art,kind,t,Vector2i(0,-1))
+
+func _logistic_motion_done(art: Node3D)->void:
+    if _logistic_motion_owned(art):
+        _infantry_tween=null
+        P06Models.pose_model("infantry_logistic",art,"idle",0.0,Vector2i(0,-1))
+        _medic_web_entry_report.call_deferred()
+
+func _logistic_entry_rear()->bool:
+    if _role!="infantry_logistic" or not is_instance_valid(model_root) or not is_instance_valid(camera):
+        return false
+    var eye: Vector3=camera.global_position-model_root.global_position
+    _infantry_review_look(rad_to_deg(atan2(eye.x,eye.z)),"espalda")
+    return true
+
 func _medic_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
@@ -1006,12 +1098,15 @@ func _medic_web_entry_report()->void:
     # A stale medical receipt must never survive selecting a different model,
     # a building, the historical V1, or the tactical LOD8.
     JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
+    JavaScriptBridge.eval("window.__tarvokaLogisticEntry="+JSON.stringify(_logistic_preview_report()),true)
 
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
     match value.strip_edges().to_lower():
         "g16", "logistics_mobile", "logistica", "logistica_6x6":
             return "logistics_mobile"
+        "logistico", "infantry_logistic":
+            return "infantry_logistic"
         "a01", "uav_recon", "dron_recon":
             return "uav_recon"
         "a02", "fpv":
@@ -2474,7 +2569,7 @@ func _engineer_v17_compare(refined: bool) -> void:
 func _infantry_review_look(yaw: float, perspective: String) -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
-    if _role=="infantry_medic":
+    if _role in ["infantry_medic","infantry_logistic"]:
         _medic_cancel_spin()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
@@ -2483,6 +2578,8 @@ func _infantry_review_look(yaw: float, perspective: String) -> void:
     _update_camera()
     status_label.text="Infantería %s · ángulo %s · mismo visor 3D" % [
         _infantry_review_edition(),perspective]
+    if _role=="infantry_logistic":
+        _medic_web_entry_report.call_deferred()
 
 func _infantry_review_spin_tick(angle: float) -> void:
     if model_root==null or not InfantryV1.supports(_role):
@@ -2510,11 +2607,19 @@ func _infantry_review_spin() -> void:
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_camera_fit(true)
+    elif _role=="infantry_logistic":
+        _logistic_cancel_motion()
+        P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     infantry_360_tween=create_tween()
-    infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
-        _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
+    if _role=="infantry_logistic":
+        var logistic_art: Node3D=model_root
+        infantry_360_tween.tween_method(Callable(self,"_logistic_spin_tick").bind(logistic_art),_yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
+        infantry_360_tween.tween_callback(Callable(self,"_logistic_spin_done").bind(logistic_art))
+    else:
+        infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
+            _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
     if _role=="infantry_medic":
         infantry_360_tween.tween_callback(Callable(self,"_medic_spin_done"))
         if OS.has_feature("web"):
@@ -2602,6 +2707,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
+    elif _role=="infantry_logistic":
+        _logistic_cancel_motion()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2636,7 +2743,7 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     infantry_review_lod=lod
     _update_camera()
     _update_details()
-    if _role=="infantry_medic":
+    if _role in ["infantry_medic","infantry_logistic"]:
         _refresh_unified_studio_navigation()
         _medic_web_entry_report.call_deferred()
     return true
@@ -2726,6 +2833,8 @@ func _infantry_play(kind: String) -> void:
         _medic_cancel_spin()
         _medic_cancel_service_animation()
         _update_camera()
+    elif _role=="infantry_logistic":
+        _logistic_cancel_motion()
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
         _engineer_v6_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2735,6 +2844,10 @@ func _infantry_play(kind: String) -> void:
         var medical_art: Node3D=model_root
         _infantry_tween.tween_method(Callable(self,"_medic_pose_tick").bind(kind,medical_art),0.0,1.0,1.15)
         _infantry_tween.tween_callback(Callable(self,"_medic_service_animation_done").bind(medical_art))
+    elif _role=="infantry_logistic":
+        var logistic_art: Node3D=model_root
+        _infantry_tween.tween_method(Callable(self,"_logistic_pose_tick").bind(kind,logistic_art),0.0,1.0,1.15)
+        _infantry_tween.tween_callback(Callable(self,"_logistic_motion_done").bind(logistic_art))
     else:
         _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),0.0,1.0,1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
@@ -2743,7 +2856,7 @@ func _infantry_play(kind: String) -> void:
 func _rotate(degrees: float) -> void:
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role=="infantry_medic":
+    elif _role in ["infantry_medic","infantry_logistic"]:
         _medic_cancel_spin()
     super._rotate(degrees)
     if _role in ["fighter","infantry_medic"]:
@@ -3146,6 +3259,8 @@ func _studio_quick_stop() -> void:
         if _role=="infantry_medic":
             _medic_cancel_spin()
             _medic_cancel_service_animation()
+        elif _role=="infantry_logistic":
+            _logistic_cancel_motion()
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
         if _infantry_tween!=null and _infantry_tween.is_running():
@@ -5687,6 +5802,8 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="infantry_logistic" and OS.has_feature("web"):
+        _medic_web_entry_report.call_deferred()
     if _role=="fighter":
         _fighter_camera_update()
     if _role=="fpv" and is_instance_valid(model_root) and camera!=null:
@@ -5858,6 +5975,8 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    if _role=="infantry_logistic":
+        _logistic_cancel_motion()
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -6174,6 +6293,8 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    if _role=="infantry_logistic":
+        _logistic_cancel_motion()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -6808,6 +6929,8 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _role=="infantry_logistic":
+        _logistic_cancel_motion()
     if _role=="fighter":
         _fighter_preview_stop()
         return

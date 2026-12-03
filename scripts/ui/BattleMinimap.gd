@@ -33,6 +33,11 @@ func _ready() -> void:
     tooltip_text = "Toca para centrar. Rojo: crítico; ámbar: atención/base; cian: disponible. No mueve unidades."
 
 func set_board(target: Control) -> void:
+    # Rebuilding a live 3D scene reattaches the same board. The state hash
+    # already covers all authoritative changes; avoid discarding its cache.
+    if is_instance_valid(board) and board == target:
+        queue_redraw()
+        return
     board = target
     last_state_hash = -1
     terrain_texture = null
