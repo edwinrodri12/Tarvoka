@@ -3251,8 +3251,14 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/logistic-browser
           cp build/web/studio-version.json build/qa/logistic-browser/studio-version.json
-          node --test tools/test_logistic_webgl_pixels.cjs
-          cp tools/check_logistic_webgl.cjs tools/logistic_webgl_pixels.cjs tools/test_logistic_webgl_pixels.cjs build/qa/logistic-browser/
+          # The publisher starts from a historical HQ checkout. Run the exact
+          # logistic QA sources from the same candidate as the model and manifest.
+          for qa_file in check_logistic_webgl.cjs logistic_webgl_pixels.cjs test_logistic_webgl_pixels.cjs; do
+            test -s "hq-android-v15/tools/$qa_file"
+            cp "hq-android-v15/tools/$qa_file" "build/qa/logistic-browser/$qa_file"
+            cmp "hq-android-v15/tools/$qa_file" "build/qa/logistic-browser/$qa_file"
+          done
+          node --test build/qa/logistic-browser/test_logistic_webgl_pixels.cjs
           python3 -m http.server 8129 --directory build/web >/tmp/logistic-browser-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
