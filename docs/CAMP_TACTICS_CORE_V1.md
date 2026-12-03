@@ -87,3 +87,9 @@ Se conecta `TacticalHints.camp_intent` a TouchBoard, el puente `Battle3DOrders`,
 - #1087 `4a26f76e`: candidato concurrente de preservación de reservas de servicio en IA; no modificar sus dos archivos reservados ni integrar antes de CI.
 - #1089 `83ff0e67`: nuevo candidato aislado de cupo de tres campamentos por facción, casillas reservadas, agua, persistencia y liberación del cupo del propietario. Pruebas aún no ejecutadas con resultado definitivo.
 - Reanudación: inspeccionar CI de main y #1085/#1087/#1089; los cambios de producción requieren validación combinada. No se han aprobado valores comerciales ni probado Android físico.
+
+### Integración V1.9.5 — 2026-12-03 UTC
+- #1089 integrado `d47d99c3`, 4/4 CI. Run 47031215452 contiene PASS camp placement; blob de pruebas fdfc3971 idéntico al candidato. Regresión conjunta de #1083/#1084 aprobada (47031064546 y 47031064465); el workflow G15 ajeno fue cancelado, no se declara aprobado.
+- #1085 `a24ac1c4` y #1087 `4a26f76e`: 6/6 workflows aprobados cada uno, incluidas reglas, campamentos, niebla, APK y benchmark A/B (72 muestras y seis hashes de estado exactos en cada run). No implica FPS físico ni benchmark específico de escenarios con campamentos.
+- Se preservó main 3d4a260f (incluye cambios concurrentes M07) en candidato combinado #1090 `420c80ed`: CampTactics, CampPlanner y sus dos pruebas coinciden byte por byte con los cuatro blobs aprobados. Diff de cuatro archivos, 95 inserciones/1 eliminación; CI conjunta 47033644233 y otros cinco workflows en cola al corte. No fusionar por separado los originales mientras se valida la combinación.
+- Reanudación: revisar #1090 y su SHA de checkout real, comparar main actualizado, integrar únicamente si la combinación supera CI; verificar los cuatro blobs resultantes y cerrar originales como sustituidos sin borrar ramas. Android físico, balance autorizado y perfiles de lanzamiento pendientes.
