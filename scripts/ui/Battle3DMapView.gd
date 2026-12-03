@@ -384,7 +384,8 @@ func sync_live_battle(sync_key: int) -> void:
         return
     _live_sync_key = sync_key
     var current: Dictionary = _current_state()
-    if current != _state_snapshot:
+    var viewer: int = 0 if bool(_live_board.get("ai_enabled")) else int(current.get("faction",0))
+    if current != _state_snapshot or viewer != _viewing_side:
         if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
             return
         if int(current.get("winner",-1)) != -1:
@@ -1092,6 +1093,14 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
     var board: Control = _live_board
+    var current: Dictionary = _current_state()
+    var next_viewer: int = 0 if bool(board.get("ai_enabled")) else int(current.get("faction",0))
+    # A different human must not inherit a private cursor, zoom or gesture.
+    # Keep the fresh opening's full-map camera and own-side selection.
+    if next_viewer != _viewing_side:
+        if not open_from_board(board,_ranges_visible):
+            close_view(false)
+        return
     var focus: Vector3 = _look_at
     var azimuth: float = _yaw
     var zoom: float = _camera_size
