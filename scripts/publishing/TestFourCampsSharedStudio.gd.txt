@@ -888,6 +888,12 @@ func _run() -> void:
         _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M07 uses original viewport and camera")
         _check(destroyer_water!=null and destroyer_water.visible,"M07 shared inspection water")
         if landing!=null and landing.has_meta("m07_art_revision"):
+            var landing_revision: String="V"+str(landing.get_meta("m07_art_revision"))
+            var landing_status: Label=studio.get("status_label") as Label
+            var landing_overview: Label=studio.get("studio_overview_label") as Label
+            _check(landing_status!=null and landing_status.text.begins_with("Modelo nativo "+landing_revision+" ·"),"M07 status uses loaded model revision")
+            _check(landing_overview!=null and landing_revision+" en revisión" in landing_overview.text,"M07 overview uses loaded model revision")
+            _check(landing_revision+" EN REVISIÓN" in units.get_item_text(landing_index),"M07 selector uses loaded model revision")
             _check_m07_frame(studio,"healthy")
             studio.call("_m07_rebuild",999,13)
             studio.call("_m07_rebuild",0,999)
