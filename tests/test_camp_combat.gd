@@ -135,5 +135,65 @@ func _initialize() -> void:
     assert(recon_hit["valid"] and recon_hit["destroyed"])
     assert(not Visibility.visible_cells(recon_hit["state"],1).has(seen))
     assert(Visibility.explored_cells(recon_hit["state"],1).has(seen))
+    _check_platform_domains(map)
     print("PASS camp combat: legal structural target, ammo, damage, destruction, fog and save")
     quit(0)
+
+
+# Existing disposable platforms must be consumed even when a camp survives.
+# A reusable aircraft must remain alive; a naval-only weapon cannot target
+# a ground structure. All use the actual roster and logistics contracts.
+func _check_platform_domains(map:Array) -> void:
+    var cell:=Vector2i(4,2)
+    for side in [0,1]:
+        for role in ["fpv","loitering"]:
+            for structure_hp in [1,50]:
+                var state:Dictionary=Session.start([
+                    Roles.make_unit("projectile",side,Vector2i(3,2),role),
+                    Roles.make_unit("opponent",1-side,cell,"line")
+                ],map,side,true,false,true,true,true)
+                state["camps"]=[_camp("defensivo",cell,1-side,structure_hp)]
+                state=Visibility.update_exploration(state)
+                assert(Camps.valid(state))
+                var before:Dictionary=state.duplicate(true)
+                var quote:Dictionary=Combat.quote(state,"projectile",cell)
+                assert(quote["valid"] and quote["destroyed"]==(structure_hp==1))
+                assert(Combat.quotes(state,"projectile")[cell]==quote)
+                var shot:Dictionary=Session.attack_camp(state,"projectile",cell)
+                assert(shot["valid"] and shot["counter_damage"]==0)
+                assert(shot["consumed_unit_id"]=="projectile")
+                var after:Dictionary=shot["state"]
+                assert(after["units"][0]["hp"]==0 and after["units"][0]["ammo"]==0)
+                assert(after["units"][0]["acted"] and after["units"][1]==before["units"][1])
+                assert(after["winner"]==1-side and state==before)
+                assert(after["camps"].is_empty()==quote["destroyed"])
+                if not quote["destroyed"]:
+                    assert(after["camps"][0]["hp"]==quote["remaining_hp"])
+                assert(Codec.decode(Codec.encode(after))==after)
+                assert(Combat.quotes(after,"projectile").is_empty())
+                assert(not Session.attack_camp(after,"projectile",cell)["valid"])
+                assert(not Session.end_turn(after)["valid"])
+    var reusable:Dictionary=Session.start([
+        Roles.make_unit("aircraft",0,Vector2i(3,2),"ucav"),
+        Roles.make_unit("opponent",1,cell,"line")
+    ],map,0,false,false,true,true)
+    reusable["camps"]=[_camp("medico",cell,1,50)]
+    var result:Dictionary=Session.attack_camp(reusable,"aircraft",cell)
+    assert(result["valid"] and not result.has("consumed_unit_id"))
+    assert(result["state"]["units"][0]["hp"]==reusable["units"][0]["hp"])
+    assert(result["state"]["units"][0]["ammo"]==reusable["units"][0]["ammo"]-1)
+    assert(result["state"]["winner"]==-1)
+    var sea:Array=map.duplicate(true)
+    sea[2][3]="water"
+    var naval:Dictionary=Session.start([
+        Roles.make_unit("boat",0,Vector2i(3,2),"usv"),
+        Roles.make_unit("opponent",1,cell,"line")
+    ],sea,0,false,false,true,true)
+    naval["camps"]=[_camp("defensivo",cell,1,1)]
+    var before_naval:Dictionary=naval.duplicate(true)
+    assert(Camps.valid(naval))
+    assert(not Combat.quote(naval,"boat",cell)["valid"])
+    assert(Combat.quotes(naval,"boat").is_empty())
+    assert(not Session.attack_camp(naval,"boat",cell)["valid"])
+    assert(naval==before_naval)
+    print("PASS camp platforms: disposable consumption, terminal save, reusable aircraft and naval domain")
