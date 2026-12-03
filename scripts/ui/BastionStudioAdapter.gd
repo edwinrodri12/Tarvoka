@@ -299,6 +299,8 @@ var infantry_review_lod: int = 13
 var _infantry_helmet_focus: bool = false
 var _medic_camera_owned: bool = false
 var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
+var _sniper_camera_owned: bool = false
+var _sniper_camera_saved: Transform3D = Transform3D.IDENTITY
 
 
 func _ready() -> void:
@@ -1036,7 +1038,7 @@ func _sniper_preview_report()->Dictionary:
     return {"role":_role,"revision":"V97-review" if verified else "unverified","review_only":isolated,
         "lod":lod,"crown_vertices":crown_vertices,"optics":optics,"visible_meshes":visible,
         "transparent_meshes":transparent,"native_viewport":model_root.get_parent()==preview,
-        "holder_normalized":holder}
+        "holder_normalized":holder,"framing":_sniper_framing_evidence()}
 
 func _medic_web_entry_report()->void:
     if not OS.has_feature("web"):
@@ -2374,7 +2376,7 @@ func _infantry_review_focus(closeup: bool) -> void:
         return
     if closeup and infantry_review_lod!=13:
         _infantry_review_lod(13)
-    if _role=="infantry_medic":
+    if _role in ["infantry_medic","infantry_sniper"]:
         _medic_cancel_spin()
     _infantry_helmet_focus=closeup
     _update_camera()
@@ -2588,6 +2590,7 @@ func _sniper_spin_tick(angle: float,art: Node3D)->void:
 func _sniper_spin_done(art: Node3D)->void:
     if _sniper_motion_owned(art):
         infantry_360_tween=null
+        _update_camera()
 
 func _sniper_pose_tick(t: float,kind: String,art: Node3D)->void:
     if _sniper_motion_owned(art):
@@ -2605,6 +2608,7 @@ func _infantry_review_spin() -> void:
         _medic_camera_fit(true)
     elif _role=="infantry_sniper":
         _medic_cancel_spin()
+        _sniper_camera_fit(true)
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     infantry_360_tween=create_tween()
@@ -2854,7 +2858,7 @@ func _rotate(degrees: float) -> void:
     elif _role in ["infantry_medic","infantry_sniper"]:
         _medic_cancel_spin()
     super._rotate(degrees)
-    if _role in ["fighter","infantry_medic"]:
+    if _role in ["fighter","infantry_medic","infantry_sniper"]:
         _update_camera()
 
 func _fighter_stop_spin() -> void:
@@ -2959,7 +2963,7 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
 func _fighter_viewport_resized() -> void:
     if _role=="fighter" and is_instance_valid(model_root):
         _fighter_camera_update()
-    elif _role=="infantry_medic" and _medic_camera_owned and is_instance_valid(model_root):
+    elif (_role=="infantry_medic" and _medic_camera_owned or _role=="infantry_sniper" and _sniper_camera_owned) and is_instance_valid(model_root):
         _update_camera()
 
 # Full-body and helmet inspections use the actual visible meshes. During
@@ -3033,6 +3037,44 @@ func _medic_framing_evidence() -> Dictionary:
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
         "holder_normalized":holder,
         "focus":"helmet" if _infantry_helmet_focus else "general","zoom":_zoom,"camera_size":camera.size}
+
+func _sniper_camera_release()->void:
+    if _sniper_camera_owned and is_instance_valid(camera):
+        camera.global_transform=_sniper_camera_saved
+    _sniper_camera_owned=false
+
+func _sniper_camera_fit(orbit: bool=false)->void:
+    if not _sniper_camera_owned or not is_instance_valid(camera) or not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.y<=0:
+        return
+    var target: Vector3=model_root.global_position+Vector3(0,1.10,0)
+    if _infantry_helmet_focus:
+        var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+        if head!=null:
+            target=head.global_position
+    camera.global_position=target+Vector3(5.3,2.0,-6.3)
+    camera.look_at(target,Vector3.UP)
+    var bounds: Rect2=_medic_projected_bounds(orbit)
+    if not bounds.has_area():
+        return
+    var center: Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect: float=maxf(0.15,float(preview.size.x)/float(preview.size.y))
+    camera.size=_fighter_fit_full_view(aspect,bounds)/maxf(0.35,_zoom)
+    if infantry_review_lod==8:
+        camera.size=maxf(camera.size,8.0)
+
+func _sniper_framing_evidence()->Dictionary:
+    if not _sniper_camera_owned or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.y<=0 or camera.size<=0.0:
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    if aspect<=0.0:
+        return {}
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var bounds: Rect2=_medic_projected_bounds()
+    if not bounds.has_area():
+        return {}
+    return {"focus":"helmet" if _infantry_helmet_focus else "general","width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,"center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height}
 
 func _medic_camera_release() -> void:
     if _medic_camera_owned and is_instance_valid(camera):
@@ -3262,7 +3304,7 @@ func _studio_quick_stop() -> void:
             _infantry_tween.kill()
         if model_root!=null:
             P06Models.restore_model_pose(_role,model_root)
-        if _role=="infantry_medic":
+        if _role in ["infantry_medic","infantry_sniper"]:
             _update_camera()
             _medic_web_entry_report.call_deferred()
     elif _role=="logistics_mobile":
@@ -5811,6 +5853,10 @@ func _update_camera() -> void:
         _medic_camera_fit(infantry_360_tween!=null and infantry_360_tween.is_running())
         if OS.has_feature("web"):
             _medic_web_entry_report.call_deferred()
+    elif _role=="infantry_sniper" and _sniper_camera_owned:
+        _sniper_camera_fit(infantry_360_tween!=null and infantry_360_tween.is_running())
+        if OS.has_feature("web"):
+            _medic_web_entry_report.call_deferred()
     elif (model_root!=null and camera!=null and InfantryV1.supports(_role) and
             infantry_review_lod==13):
         if _infantry_helmet_focus:
@@ -5975,6 +6021,8 @@ func _display_role(role: String) -> void:
         _medic_cancel_service_animation()
     _fighter_preview_stop()
     _fighter_stop_spin()
+    if role!="infantry_sniper":
+        _sniper_camera_release()
     if role!="infantry_medic":
         _medic_camera_release()
     if role!="fighter":
@@ -5986,6 +6034,9 @@ func _display_role(role: String) -> void:
     if role=="infantry_medic" and not _medic_camera_owned and is_instance_valid(camera):
         _medic_camera_saved=camera.global_transform
         _medic_camera_owned=true
+    if role=="infantry_sniper" and not _sniper_camera_owned and is_instance_valid(camera):
+        _sniper_camera_saved=camera.global_transform
+        _sniper_camera_owned=true
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -6288,6 +6339,7 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     if _role=="infantry_sniper":
         _sniper_cancel_motion()
+        _sniper_camera_release()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()

@@ -239,6 +239,29 @@ func _run() -> void:
                 studio.call("_infantry_review_lod",13)
                 v2=studio.get("model_root") as Node3D
             must(bool(v2.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)),"sniper motion checks preserve V97")
+            var sniper_window: Vector2i=root.size
+            for sniper_size in [Vector2i(1280,720),Vector2i(844,390)]:
+                root.size=sniper_size
+                await process_frame
+                await process_frame
+                studio.call("_infantry_review_focus",false)
+                for sniper_angle in [0.0,90.0,180.0,270.0]:
+                    studio.call("_infantry_review_look",sniper_angle,"general")
+                    var sniper_frame_receipt: Dictionary=studio.call("_sniper_framing_evidence")
+                    var sniper_right: float=absf(float(sniper_frame_receipt.get("center_x_ratio",1.0)))+float(sniper_frame_receipt.get("width_ratio",2.0))*0.5
+                    var sniper_top: float=absf(float(sniper_frame_receipt.get("center_y_ratio",1.0)))+float(sniper_frame_receipt.get("height_ratio",2.0))*0.5
+                    must(sniper_right<=0.43 and sniper_top<=0.41,"sniper actual full-body frame unclipped "+str([sniper_size,sniper_angle]))
+                studio.call("_sniper_camera_fit",true)
+                var sniper_camera: Camera3D=studio.get("camera") as Camera3D
+                var sniper_stable: Transform3D=sniper_camera.global_transform
+                for sniper_angle in range(0,360,15):
+                    studio.call("_infantry_review_spin_tick",float(sniper_angle))
+                    var sniper_sample: Dictionary=studio.call("_sniper_framing_evidence")
+                    must(absf(float(sniper_sample.get("center_x_ratio",1.0)))+float(sniper_sample.get("width_ratio",2.0))*0.5<=0.43 and absf(float(sniper_sample.get("center_y_ratio",1.0)))+float(sniper_sample.get("height_ratio",2.0))*0.5<=0.41 and sniper_camera.global_transform.is_equal_approx(sniper_stable),"sniper stable 360 envelope "+str([sniper_size,sniper_angle]))
+            root.size=sniper_window
+            await process_frame
+            await process_frame
+            studio.call("_infantry_review_look",-32.0,"general")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
             must(str(medical.get("revision",""))=="V93" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
@@ -941,7 +964,7 @@ func _run() -> void:
         must(studio.get("infantry_360_tween")==null and studio.get("_infantry_tween")==null and not sniper_category_orbit.custom_step(0.0) and not sniper_category_run.custom_step(0.0),"sniper category change immediately kills both motions")
         await process_frame
         await process_frame
-        must(not sniper_category_orbit.is_valid() and not sniper_category_run.is_valid() and (studio.call("_sniper_preview_report") as Dictionary).is_empty(),"sniper category exit clears retired motions and receipt")
+        must(not sniper_category_orbit.is_valid() and not sniper_category_run.is_valid() and (studio.call("_sniper_preview_report") as Dictionary).is_empty() and not bool(studio.get("_sniper_camera_owned")),"sniper category exit clears retired motions, camera and receipt")
         studio.call("_studio_jump_category",0)
     studio.call("_display_role","infantry_medic")
     studio.call("_infantry_review_spin")
