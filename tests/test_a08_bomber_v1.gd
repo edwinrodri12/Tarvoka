@@ -49,16 +49,21 @@ func variant(faction: int, lod: int) -> int:
             closed(mesh)
         triangles+=int(mesh.mesh.get_faces().size()/3.0)
     var body := model.get_node("Airframe") as Node3D
+    for name in ["DorsalSpine","NoseCap","Wing_1/LeadingEdgeArmor","Wing_1/DorsalShoulder","Nacelle_1/IntakeLip","Nacelle_1/OpaqueIntakeDepth","Nacelle_1/AftCowl"]:
+        check(body.has_node(name),"physical finish "+name)
+    check(body.has_node("Nacelle_1/ExhaustCollar")==(lod>=8),"LOD collar")
+    check(body.has_node("Wing_1/AccessCover")==(lod>=13),"LOD access cover")
     var smoke := model.get_node("Effects/Smoke") as Node3D
     var fire := model.get_node("Effects/Fire") as Node3D
     var flash := model.get_node("Effects/Impact") as Node3D
+    var flame_core := model.get_node("Effects/FireCore") as Node3D
     var door := body.get_node("Bay/Door_1") as Node3D
     var control := body.get_node("Wing_1/Control") as Node3D
     var outer := body.get_node("Wing_1/OuterWing") as Node3D
     var scar := body.get_node("Nacelle_1/Scorch") as Node3D
     for stage in range(5):
         check(Art.pose(model,"idle",0.0,stage),"damage stage")
-        check(smoke.visible==(stage>=2) and fire.visible==(stage>=3),"damage effect threshold")
+        check(smoke.visible==(stage>=2) and fire.visible==(stage>=3) and flame_core.visible==(stage>=3),"damage effect threshold")
         check(scar.visible==(stage>=1) and outer.visible==(stage<4),"physical damage progression")
     check(Art.pose(model,"attack",0.5,0) and absf(door.rotation.z)>0.8,"open bay")
     for side in [-1,1]:
@@ -115,7 +120,7 @@ func _run() -> void:
     view.add_child(light)
     var camera := Camera3D.new()
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-    camera.size=5.5
+    camera.size=4.45
     view.add_child(camera)
     camera.current=true
     var folder: String=ProjectSettings.globalize_path("res://build/qa/a08-v1")
@@ -143,7 +148,28 @@ func _run() -> void:
     await capture(view,folder+"/a08_impact_rest.png")
     Art.pose(model,"impact",0.3,1)
     await capture(view,folder+"/a08_impact.png")
+    # Close-up on genuine surfaces, not a separately built inspection model.
+    Art.pose(model,"idle",0.0,0)
+    camera.position=Vector3(2.5,1.8,-4.0)
+    camera.look_at(Vector3(0,0.13,-0.70))
+    camera.size=2.25
+    await capture(view,folder+"/a08_macro_nose.png")
+    camera.position=Vector3(2.6,1.5,4.0)
+    camera.look_at(Vector3(0,0.0,0.80))
+    camera.size=2.4
+    await capture(view,folder+"/a08_macro_engine.png")
+    camera.position=Vector3(0,-4.0,-0.7)
+    camera.look_at(Vector3(0,-0.27,0.12),Vector3.FORWARD)
+    camera.size=2.0
+    var under := DirectionalLight3D.new()
+    under.rotation_degrees=Vector3(65,25,0)
+    under.light_energy=0.8
+    view.add_child(under)
+    Art.pose(model,"attack",0.5,0)
+    await capture(view,folder+"/a08_macro_bay.png")
+    under.free()
     model.free()
+    camera.size=4.45
     camera.position=Vector3(4,4,-6)
     camera.look_at(Vector3.ZERO)
     for faction in range(8):
@@ -153,7 +179,7 @@ func _run() -> void:
         model.free()
     view.queue_free()
     if failures==0:
-        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 22 native renders")
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 25 native renders")
     quit(0 if failures==0 else 1)
 
 func capture(view: SubViewport, path: String) -> void:

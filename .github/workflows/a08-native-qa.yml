@@ -12,7 +12,7 @@ on:
       - 'tests/test_a08_bomber_v1.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
-    branches: [main, 'art/a08-bomber-v1-20261202']
+    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/UnitModels3D.gd'
@@ -58,7 +58,7 @@ jobs:
           from PIL import Image
           root = Path('build/qa/a08-v1')
           files = sorted(root.glob('*.png'))
-          expected = {f"a08_view_{i}.png" for i in range(6)} | {f"a08_damage_{i}.png" for i in range(5)} | {f"a08_faction_{i}.png" for i in range(8)} | {"a08_bay_open.png","a08_impact.png","a08_impact_rest.png"}
+          expected = {f"a08_view_{i}.png" for i in range(6)} | {f"a08_damage_{i}.png" for i in range(5)} | {f"a08_faction_{i}.png" for i in range(8)} | {"a08_bay_open.png","a08_impact.png","a08_impact_rest.png","a08_macro_nose.png","a08_macro_engine.png","a08_macro_bay.png"}
           assert {p.name for p in files} == expected, "incorrect image inventory"
           hashes = {}
           for path in files:

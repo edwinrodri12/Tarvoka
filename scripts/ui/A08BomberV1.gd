@@ -8,7 +8,7 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.5"
+const REVISION := "1.6"
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 
@@ -89,15 +89,16 @@ static func _face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, outside: 
         st.add_vertex(b)
         st.add_vertex(c)
 
-static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array], mat: Material) -> MeshInstance3D:
+static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array], mat: Material, smooth: bool=false) -> MeshInstance3D:
     # Share immutable geometry, never instance-specific material or transforms.
-    var key: String=var_to_str(rings)
+    var key: String=str(smooth)+":"+var_to_str(rings)
     var shared := _loft_cache.get(key) as ArrayMesh
     if shared!=null:
         return _mesh(parent,label,shared,mat)
     var st := SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
-    st.set_smooth_group(-1)
+    # Smooth only rounded sidewalls; preserve the physical lip at each cap.
+    st.set_smooth_group(0 if smooth else -1)
     var sides: int=rings[0].size()
     for i in range(rings.size()-1):
         var mid: Vector3=(_center(rings[i])+_center(rings[i+1]))*0.5
@@ -110,6 +111,7 @@ static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array
             var outward: Vector3=(a+b+c+d)*0.25-mid
             _face(st,a,b,c,outward)
             _face(st,a,c,d,outward)
+    st.set_smooth_group(-1)
     for end in [0,rings.size()-1]:
         var ring: PackedVector3Array=rings[end]
         var center: Vector3=_center(ring)
@@ -133,7 +135,9 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     root.set_meta("a08_damage",0)
     var body := _group(root,"Airframe")
     var paint: Color=Style.faction_color(faction) if faction>=0 and faction<8 else STEEL
-    var skin := _mat(STEEL,0.66,0.27)
+    var skin := _mat(Color("#61717e"),0.64,0.32)
+    var armor := _mat(Color("#465763"),0.66,0.32)
+    var graphite := _mat(Color("#374550"),0.76,0.22)
     var enamel := _mat(paint,0.52,0.24)
     root.set_meta("a08_enamel",enamel)
     root.set_meta("a08_faction",faction)
@@ -149,11 +153,20 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         _ring(-1.75,0.10,0.08,sides),_ring(-1.32,0.34,0.20,sides),
         _ring(-0.66,0.48,0.27,sides),_ring(0.34,0.56,0.28,sides),
         _ring(1.13,0.40,0.20,sides),_ring(1.50,0.18,0.11,sides)]
-    _loft(body,"Fuselage",hull,skin)
+    _loft(body,"Fuselage",hull,skin,true)
+    # Blended raised spine: inset into the main skin rather than a floating block.
+    var spine: Array[PackedVector3Array]=[
+        _ring(-0.48,0.12,0.035,sides,0.245),_ring(-0.17,0.22,0.065,sides,0.25),
+        _ring(0.59,0.24,0.068,sides,0.25),_ring(1.15,0.10,0.032,sides,0.17)]
+    _loft(body,"DorsalSpine",spine,armor,true)
+    var nose: Array[PackedVector3Array]=[
+        _ring(-1.754,0.092,0.074,sides),_ring(-1.53,0.231,0.151,sides),
+        _ring(-1.40,0.305,0.183,sides)]
+    _loft(body,"NoseCap",nose,graphite,true)
     var canopy: Array[PackedVector3Array]=[
         _ring(-1.43,0.095,0.025,sides,0.15),_ring(-1.10,0.22,0.10,sides,0.20),
         _ring(-0.72,0.22,0.105,sides,0.255),_ring(-0.47,0.095,0.04,sides,0.25)]
-    _loft(body,"OpaqueCanopy",canopy,glass)
+    _loft(body,"OpaqueCanopy",canopy,glass,true)
     for side in [-1,1]:
         var s: float=float(side)
         var wing := _group(body,"Wing_%d"%side,Vector3(s*0.27,0,0))
@@ -168,19 +181,51 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
             _wing_ring(s*1.47,0.04,0.97,0.058),
             _wing_ring(s*1.84,0.40,0.72,0.026)]
         _loft(wing,"OuterWing",tip,enamel)
+        # Closed leading-edge and dorsal panels make the faction wing readable
+        # without replacing the approved paint material or detaching in D4.
+        var leading: Array[PackedVector3Array]=[
+            _wing_ring(s*0.08,-0.87,-0.49,0.042,0.055),
+            _wing_ring(s*0.60,-0.45,-0.13,0.033,0.043),
+            _wing_ring(s*1.08,-0.17,0.04,0.023,0.031)]
+        _loft(wing,"LeadingEdgeArmor",leading,armor)
+        var shoulder: Array[PackedVector3Array]=[
+            _wing_ring(s*0.06,-0.52,0.83,0.035,0.125),
+            _wing_ring(s*0.38,-0.39,0.77,0.025,0.109),
+            _wing_ring(s*0.63,-0.20,0.60,0.017,0.090)]
+        _loft(wing,"DorsalShoulder",shoulder,skin)
         var fin := _group(body,"Fin_%d"%side,Vector3(s*0.43,0.12,0.84))
         var fin_rings: Array[PackedVector3Array]=[
             _ring(-0.12,0.075,0.18,8,0.10),_ring(0.26,0.061,0.31,8,0.22),
             _ring(0.55,0.034,0.17,8,0.18)]
-        _loft(fin,"FinShell",fin_rings,enamel)
+        _loft(fin,"FinShell",fin_rings,enamel,true)
+        var fin_root: Array[PackedVector3Array]=[
+            _ring(-0.17,0.115,0.060,8,0.02),_ring(0.20,0.117,0.075,8,0.05),
+            _ring(0.47,0.065,0.045,8,0.055)]
+        _loft(fin,"FinRootFairing",fin_root,armor,true)
         fin.rotation.z=-s*0.22
         var engine := _group(body,"Nacelle_%d"%side,Vector3(s*0.61,-0.10,0.18))
         var nacelle: Array[PackedVector3Array]=[
             _ring(-0.59,0.13,0.11,sides),_ring(-0.36,0.22,0.17,sides),
             _ring(0.55,0.23,0.17,sides),_ring(0.86,0.15,0.12,sides)]
-        _loft(engine,"EngineShell",nacelle,skin)
+        _loft(engine,"EngineShell",nacelle,skin,true)
+        var inlet_lip: Array[PackedVector3Array]=[
+            _ring(-0.625,0.10,0.08,sides),_ring(-0.58,0.15,0.115,sides),
+            _ring(-0.46,0.19,0.145,sides)]
+        _loft(engine,"IntakeLip",inlet_lip,armor,true)
+        var inlet_face: Array[PackedVector3Array]=[
+            _ring(-0.641,0.086,0.066,sides),_ring(-0.613,0.098,0.077,sides)]
+        _loft(engine,"OpaqueIntakeDepth",inlet_face,graphite,true)
+        var cowl: Array[PackedVector3Array]=[
+            _ring(0.48,0.235,0.176,sides),_ring(0.55,0.239,0.178,sides),
+            _ring(0.72,0.203,0.154,sides),_ring(0.81,0.167,0.131,sides)]
+        _loft(engine,"AftCowl",cowl,armor,true)
         var exhaust: Array[PackedVector3Array]=[_ring(0.82,0.135,0.105,sides),_ring(0.89,0.12,0.09,sides)]
-        _loft(engine,"RecessedExhaust",exhaust,dark)
+        _loft(engine,"RecessedExhaust",exhaust,dark,true)
+        if lod>=8:
+            var exhaust_rim: Array[PackedVector3Array]=[
+                _ring(0.80,0.17,0.13,sides),_ring(0.85,0.163,0.126,sides),
+                _ring(0.88,0.146,0.114,sides)]
+            _loft(engine,"ExhaustCollar",exhaust_rim,trim,true)
         var scar := _box(engine,"Scorch",Vector3(0.11,0.029,0.22),Vector3(s*0.12,0.143,0.20),soot)
         scar.rotation.z=-s*0.46
         scar.rotation.y=s*0.14
@@ -201,7 +246,11 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         if lod>=13:
             for j in range(3):
                 _box(engine,"ServiceInset%d"%j,Vector3(0.12,0.018,0.028),Vector3(0,0.16,0.04+float(j)*0.10),dark)
-            _box(body,"CanopyFrame_%d"%side,Vector3(0.035,0.045,0.37),Vector3(s*0.14,0.29,-0.83),trim)
+            _box(body,"CanopyFrame_%d"%side,Vector3(0.025,0.028,0.32),Vector3(s*0.14,0.286,-0.83),trim)
+            var access: Array[PackedVector3Array]=[
+                _wing_ring(s*0.48,-0.29,0.26,0.010,0.120),
+                _wing_ring(s*0.75,-0.11,0.33,0.010,0.093)]
+            _loft(wing,"AccessCover",access,graphite)
     # External closed fairing follows the lower fuselage, leaving the animated
     # doors outside the skin. The dark panel is a visual recess, not an open mesh.
     var bay := _group(body,"Bay",Vector3(0,-0.285,0.12))
@@ -214,6 +263,11 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         var s: float=float(side)
         var door := _group(bay,"Door_%d"%side,Vector3(s*0.30,-0.03,0))
         _box(door,"DoorShell",Vector3(0.30,0.055,0.78),Vector3(-s*0.15,0,0),enamel)
+    # Recess rails and a center structural spine remain visible when opened.
+    if lod>=8:
+        _box(bay,"CenterKeel",Vector3(0.045,0.050,0.68),Vector3(0,-0.024,0),trim)
+        for side in [-1,1]:
+            _box(bay,"InnerRail_%d"%side,Vector3(0.035,0.037,0.64),Vector3(float(side)*0.245,-0.023,0),armor)
     var effects := _group(root,"Effects")
     var smoke := _group(effects,"Smoke",Vector3(0.64,0.12,0.68))
     for j in range(2 if lod==6 else (4 if lod==8 else 6)):
@@ -223,7 +277,14 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         part.position=Vector3(float(j)*0.055,float(j)*0.085,float(j)*0.11)
     var flame: Array[PackedVector3Array]=[
         _ring(-0.10,0.10,0.09,8),_ring(0.03,0.13,0.10,8),_ring(0.25,0.025,0.025,8)]
-    _loft(effects,"Fire",flame,fire).position=Vector3(0.76,0.18,0.93)
+    _loft(effects,"Fire",flame,fire).position=Vector3(0.76,0.23,0.93)
+    var glow := _mat(Color("#ffd060"),0.69,0.0)
+    glow.emission_enabled=true
+    glow.emission=Color("#f99b2b")
+    glow.emission_energy_multiplier=0.8
+    var core: Array[PackedVector3Array]=[
+        _ring(-0.09,0.045,0.045,8),_ring(0.02,0.067,0.055,8),_ring(0.19,0.014,0.015,8)]
+    _loft(effects,"FireCore",core,glow).position=Vector3(0.76,0.32,0.99)
     var flash: Array[PackedVector3Array]=[
         _ring(-0.08,0.07,0.07,8),_ring(0,0.16,0.12,8),_ring(0.18,0.03,0.03,8)]
     _loft(effects,"Impact",flash,fire).position=Vector3(-0.86,0.23,0.23)
@@ -259,6 +320,7 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
     smoke.visible=damage>=2 or destroyed
     smoke.scale=Vector3.ONE*(1.0+0.18*sin(t*TAU) if smoke.visible else 1.0)
     (effects.get_node("Fire") as Node3D).visible=damage>=3 or destroyed
+    (effects.get_node("FireCore") as Node3D).visible=damage>=3 or destroyed
     (effects.get_node("Impact") as Node3D).visible=action=="impact" and t>0.0 and t<0.65
     return true
 

@@ -31,3 +31,6 @@ Pages 46954407717 falló por A08BomberV1.gd omitido en el overlay. Se copia mode
 
 ## Auditoría visual V1.4 y reconciliación preparada
 Archivo CI 15648989340 descargado y SHA256 verificado c38be9004f6d419a752a95c21f08b3ad85a13b2f2b7a47f5f601c4b890f3e99f. Inspección de 20 PNG auténticos: D1 idéntico a view_5, D2 idéntico a D3; ocho facciones distintas. Geometría inicial claramente básica, fuselaje facetado, plano inferior oscuro, motor y bodega poco definidos. V1.5 ya corrige visibilidad de daños, pendiente CI. Se preparó reconciliación sobre main 4e604f17 con nueve commits del taller, aplicando los hunks A08 sin reemplazar cambios de edificios. Rama independiente de preparación para no cancelar la QA V1.5.
+
+## V1.6 — refinamiento de escultura basado en renders reales
+Rama separada, sin cancelar V1.5. Suavizado selectivo en cascos redondeados con tapas duras; nariz y espina dorsal, placas de borde y hombro, raíces de deriva, labios de admisión y profundidad opaca, carenado y collar trasero, paneles de servicio y bodega con guías. Se conserva pigmento exacto de facción. Fuego bicapa más visible. Tres macros adicionales y encuadre de revisión mayor (25 PNG); verificación de presencia por LOD y topología. No se cambian reglas ni unidad A07. QA nativa necesaria para comprobar el resultado; no declarar acabado comercial.
