@@ -176,7 +176,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
 
     # Read-only enemy inspection and friendly move+weapon envelopes. Orange
     # marks a possible shot AFTER a separate legal move, never an instant shot.
-    var inspection: Dictionary = TacticalHints.inspect_enemy(state,inspected_enemy_id,0)
+    var inspection: Dictionary = TacticalHints.inspect_enemy(state,inspected_enemy_id,viewer)
     for cell in inspection.get("moves",{}):
         if not bounds.has_point(cell):
             continue
