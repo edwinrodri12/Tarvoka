@@ -1926,8 +1926,17 @@ func _run() -> void:
                         var v96_legacy: MeshInstance3D=model.find_child("Barbiquejo",true,false) as MeshInstance3D
                         check(bool(model.get_meta(Finish.SNIPER_FACE_V96,false))==v96_expected,"V96 detailed sniper only")
                         check(v96_jaw!=null and bool(v96_jaw.get_meta(Finish.SNIPER_FACE_V96,false))==v96_expected,"V96 jaw identity isolation")
+                        var v97_brow: MeshInstance3D=model.find_child("V2_BordeFrontalCasco",true,false) as MeshInstance3D
+                        check(bool(model.get_meta(Finish.SNIPER_CROWN_V97,false))==v96_expected,"V97 crown isolated to detailed sniper")
+                        check(v97_brow!=null and bool(v97_brow.get_meta("tarvoka_sniper_brow_v97",false))==v96_expected,"V97 protective brow isolated")
                         if v96_expected:
-                            check(v96_crown!=null and v96_crown.mesh.get_faces().size()==1344 and closed_solid(v96_crown.mesh),"V96 32-sector closed sniper crown")
+                            check(v96_crown!=null and v96_crown.mesh.get_faces().size()==2112 and closed_solid(v96_crown.mesh),"V97 eleven-ring 32-sector closed sniper crown")
+                            if v97_brow!=null and v95_lens!=null:
+                                check(closed_solid(v97_brow.mesh) and v97_brow.get_parent()==v95_lens.get_parent(),"V97 brow remains sealed on actual head")
+                                for v97_x in [-0.10,0.0,0.10]:
+                                    var brow_z: float=Finish.boot_front_surface_v32(v97_brow.mesh,v97_x,0.305)
+                                    var glass_z: float=Finish.boot_front_surface_v32(v95_lens.mesh,v97_x,0.305)
+                                    check(is_finite(brow_z) and is_finite(glass_z) and brow_z>glass_z,"V97 overlapping protective brow behind glass")
                             check(v96_jaw!=null and v96_jaw.mesh.get_faces().size()==864 and closed_solid(v96_jaw.mesh),"V96 six-ring tapered closed jaw")
                             check(v96_legacy!=null and not v96_legacy.visible and bool(v96_legacy.get_meta("tarvoka_sniper_legacy_chin_hidden_v96",false)),"V96 redundant legacy strap hidden, not deleted")
                             if v96_crown!=null and v96_jaw!=null:

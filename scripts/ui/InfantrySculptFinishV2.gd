@@ -614,7 +614,14 @@ static func _refine_helmet_front_v46(model: Node3D,hero: bool)->bool:
         return false
     # Protective brow overlaps the real shell at the original brow height.
     # It remains clear of the visor's center and retains its rubber material.
-    if not _fit_helmet_front_v46(brow,shell,0.337 if medic else 0.354,
+    var sniper: bool=str(model.get_meta("tarvoka_infantry_role",""))=="infantry_sniper"
+    if sniper:
+        # Shallow protective eyebrow overlaps the upper frame, behind
+        # its actual optical front surface; avoid the detached black bar.
+        if not _fit_helmet_front_v46(brow,shell,0.325,0.220,0.023,0.010,0.002):
+            return false
+        brow.set_meta("tarvoka_sniper_brow_v97",true)
+    elif not _fit_helmet_front_v46(brow,shell,0.337 if medic else 0.354,
             bounds.size.x*0.36,0.019 if medic else 0.031,0.013 if medic else 0.022,0.006 if medic else 0.009):
         return false
     # V71: the medical visor used to protrude as a separate rounded
@@ -1378,10 +1385,21 @@ static func _refine_head_and_armor(model: Node3D, hero: bool) -> bool:
         _:
             return false
     var profile: Array[Vector3]=[]
-    for ring in [Vector3(0.175,0.105,0.18),Vector3(0.239,0.165,0.236),
+    var base_profile: Array[Vector3]=[Vector3(0.175,0.105,0.18),Vector3(0.239,0.165,0.236),
+        Vector3(0.281,0.255,0.28),Vector3(0.290,0.39,0.292),
+        Vector3(0.267,0.505,0.265),Vector3(0.185,0.585,0.185),
+        Vector3(0.073,0.635,0.075)]
+    if hero and role=="infantry_sniper":
+        # Retain the lower four rings exactly: lens, jaw and ear seats
+        # remain on the proven surface. Round the crown, not the neck.
+        base_profile=[Vector3(0.175,0.105,0.18),Vector3(0.239,0.165,0.236),
             Vector3(0.281,0.255,0.28),Vector3(0.290,0.39,0.292),
-            Vector3(0.267,0.505,0.265),Vector3(0.185,0.585,0.185),
-            Vector3(0.073,0.635,0.075)]:
+            Vector3(0.284,0.445,0.284),Vector3(0.267,0.505,0.265),
+            Vector3(0.231,0.547,0.230),Vector3(0.185,0.585,0.185),
+            Vector3(0.137,0.608,0.138),Vector3(0.083,0.626,0.084),
+            Vector3(0.028,0.635,0.029)]
+        model.set_meta(SNIPER_CROWN_V97,true)
+    for ring in base_profile:
         profile.append(Vector3(ring.x*width,ring.y*height,ring.z*depth))
     # V96: give the detailed sniper the same smooth crown density as the
     # medical reference, keeping its distinct role proportions and LOD8.
@@ -1423,6 +1441,7 @@ static func _refine_head_and_armor(model: Node3D, hero: bool) -> bool:
 
 const SCULPT_V8 := "tarvoka_infantry_integrated_face_v8"
 const SNIPER_FACE_V96 := "tarvoka_sniper_integrated_jaw_v96"
+const SNIPER_CROWN_V97 := "tarvoka_sniper_rounded_crown_v97"
 
 # Native V7 renders exposed the two spherical cheeks and a rectangular
 # brow above the visor. Replace these with a continuous protective lower
