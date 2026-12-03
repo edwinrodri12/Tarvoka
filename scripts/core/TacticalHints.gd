@@ -117,11 +117,11 @@ static func camp_intent(state:Dictionary,unit_id:String,cell:Vector2i) -> Dictio
             var kind: String=Camps.kind_for(str(unit.get("role","")))
             if kind.is_empty():
                 return {}
-            var trial: Dictionary=Camps.deploy(state,unit_id,kind)
-            if not trial.get("valid",false):
+            var quote: Dictionary=Camps.deployment_quote(state,unit_id,kind)
+            if not quote.get("valid",false):
                 return {}
             return {"kind":"deploy_camp","unit_id":unit_id,"cell":cell,"target_id":kind,
-                "details":{"cost":int(state[Camps.RULES_FIELD]["construction"][kind]["cost"])}}
+                "details":{"cost":int(quote["cost"])}}
         var quote: Dictionary=CampCombat.quote(state,unit_id,cell)
         if quote.get("valid",false):
             return {"kind":"attack_camp","unit_id":unit_id,"cell":cell,"target_id":str(quote["camp_kind"]),"details":quote}
