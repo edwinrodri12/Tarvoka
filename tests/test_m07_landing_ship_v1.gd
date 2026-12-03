@@ -100,12 +100,35 @@ func check_hull(model: Node3D) -> void:
             _check_side_contact(hatch,side,0.004,0.018)
 
 func _check_side_contact(part: MeshInstance3D, side: int, offset: float, thickness: float) -> void:
+    # Godot 4.3 Mesh.get_faces() goes through TriangleMesh::create(),
+    # which snaps each coordinate to 0.0001. Measure the actual rendered
+    # surface arrays instead; the original 1e-5 contact gate stays intact.
+    # Keep get_faces() for topology checks and a separate collision audit.
+    check(part.mesh.get_surface_count()==1,"Side contact requires one actual render surface")
+    if part.mesh.get_surface_count()!=1:
+        return
+    var arrays: Array=part.mesh.surface_get_arrays(0)
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    check(vertices.size()>=3,"Side contact requires original vertices")
+    for local in vertices:
+        var vertex: Vector3=part.transform*local
+        var outer: float=Art.side_outer(vertex.z)+offset
+        var signed_x: float=vertex.x*float(side)
+        var error: float=minf(absf(signed_x-outer),absf(signed_x-(outer-thickness)))
+        check(error<=0.00001,"Exact render surface contact: %s z=%.9f x=%.9f outer=%.9f error=%.9f"%[part.name,vertex.z,signed_x,outer,error])
+    # Quantization can shift both x and z by at most 0.00005 each.
+    # Account for the steepest actual side-profile slope, plus the render
+    # tolerance. This does not replace or weaken the exact render check.
+    var max_slope: float=0.0
+    for i in range(1,Art.SIDE_Z.size()):
+        max_slope=maxf(max_slope,absf((Art.SIDE_X[i]-Art.SIDE_X[i-1])/(Art.SIDE_Z[i]-Art.SIDE_Z[i-1])))
+    var quantized_limit: float=0.00005*(1.0+max_slope)+0.00001
     for local in part.mesh.get_faces():
         var vertex: Vector3=part.transform*local
         var outer: float=Art.side_outer(vertex.z)+offset
         var signed_x: float=vertex.x*float(side)
         var error: float=minf(absf(signed_x-outer),absf(signed_x-(outer-thickness)))
-        check(error<=0.00001,"Profile follows exact outer/inner surface: %s z=%.9f x=%.9f outer=%.9f error=%.9f"%[part.name,vertex.z,signed_x,outer,error])
+        check(error<=quantized_limit,"Quantized collision surface contact: %s error=%.9f limit=%.9f"%[part.name,error,quantized_limit])
 
 func check_variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
