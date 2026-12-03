@@ -9,6 +9,67 @@ const Camps=preload("res://scripts/core/CampTactics.gd")
 func _camp(kind:String,cell:Vector2i,side:int=0) -> Dictionary:
     return {"kind":kind,"pos":cell,"owner":side,"hp":5,"max_hp":5,"vision":0}
 
+# Mirror the same valid fixture for both owners. Check every budget
+# boundary rather than only a full payment, and keep aerial occupants
+# ahead of their ground counterparts in the unit list.
+func _test_symmetric_forecast(map:Array,policy:Dictionary)->void:
+    var budgets:Array[int]=[0,1,19,20,21,29,30,39,40,41,59,60,61,79,80,81,100,120]
+    var by_budget:Dictionary={}
+    for side in [0,1]:
+        var other:int=1-side
+        var state:Dictionary=Session.start([
+            Roles.make_unit("air_supply",side,Vector2i(3,2),"fighter"),
+            Roles.make_unit("air_medical",side,Vector2i(6,2),"fighter"),
+            Roles.make_unit("ground_supply",side,Vector2i(3,2),"tank"),
+            Roles.make_unit("ground_medical",side,Vector2i(6,2),"line"),
+            Roles.make_unit("enemy_occupant",other,Vector2i(3,3),"line"),
+            Roles.make_unit("near",side,Vector2i(4,3),"line")
+        ],map,side,true,false,true,true)
+        state["camps"]=[_camp("suministros",Vector2i(3,2),side),
+            _camp("medico",Vector2i(6,2),side),_camp("medico",Vector2i(3,3),side)]
+        assert(Camps.valid(state))
+        state["units"][0]["ammo"]-=1
+        state["units"][0]["fuel"]-=2
+        state["units"][1]["hp"]-=2
+        state["units"][2]["ammo"]-=2
+        state["units"][2]["fuel"]-=4
+        state["units"][3]["hp"]-=3
+        state["units"][3]["acted"]=true
+        state["units"][4]["hp"]-=2
+        state["units"][5]["hp"]-=2
+        for budget in budgets:
+            state["economy"]["credits"][side]=budget
+            var before:Dictionary=state.duplicate(true)
+            var forecast:Dictionary=Services.plan_services(state,side,policy)
+            var next:Dictionary=Services.apply_end_turn(state,policy)
+            assert(state==before)
+            assert(forecast["cost"]<=budget)
+            assert(next["economy"]["credits"][side]==budget-forecast["cost"])
+            assert(next["economy"]["credits"][other]==before["economy"]["credits"][other])
+            assert(next["camps"]==before["camps"])
+            for index in range(before["units"].size()):
+                var unit:Dictionary=before["units"][index]
+                var expected:Dictionary=unit.duplicate(true)
+                var service:Dictionary=forecast["quotes"].get(unit["id"],{})
+                if not service.is_empty():
+                    assert(unit["id"] in ["ground_supply","ground_medical"])
+                    assert(forecast["occupants"].has(unit["id"]))
+                    expected["hp"]+=int(service["hp"])
+                    expected["ammo"]+=int(service["ammo"])
+                    expected["fuel"]+=int(service["fuel"])
+                assert(next["units"][index]==expected)
+            assert(forecast["quotes"].size()==forecast["occupants"].size())
+            assert(Codec.decode(Codec.encode(next))==next)
+            if side==0:
+                by_budget[budget]=forecast.duplicate(true)
+            else:
+                assert(forecast==by_budget[budget],"Camp forecast must be identical for both factions")
+            # Forecast is detached, even when caller edits a returned quote.
+            if forecast["quotes"].has("ground_supply"):
+                forecast["quotes"]["ground_supply"]["cost"]=9999
+                assert(Services.plan_services(state,side,policy)==by_budget[budget])
+    print("PASS camp services symmetric forecast: 36 budgets, air layers, hostile occupancy and exact spend")
+
 func _initialize() -> void:
     var map: Array=[]
     for y in range(8):
@@ -70,5 +131,6 @@ func _initialize() -> void:
     assert(not Services.quote(vehicle,vehicle["camps"][1],vehicle["units"][0],policy)["valid"])
     var invalid: Dictionary=Services.apply_end_turn(state,{})
     assert(invalid==original)
+    _test_symmetric_forecast(map,policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
