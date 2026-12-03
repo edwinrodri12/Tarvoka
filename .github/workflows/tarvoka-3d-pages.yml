@@ -3310,12 +3310,14 @@ jobs:
                 const errors=[];
                 page.on('pageerror',e=>errors.push(String(e)));
                 page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+                let info=null;
+                try{
                 const url=new URL(base);
                 url.searchParams.set('unidad',alias);
                 url.searchParams.set('rev',manifest.source_commit);
                 await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
                 await page.waitForFunction(()=>window.__tarvokaSniperEntry?.role==='infantry_sniper',null,{timeout:180000});
-                const info=await page.evaluate(()=>window.__tarvokaSniperEntry);
+                info=await page.evaluate(()=>window.__tarvokaSniperEntry);
                 if(info.revision!==manifest.sniper_preview_revision||!info.review_only||info.lod!==13||
                   info.crown_vertices!==2112||!info.optics||!info.native_viewport||info.visible_meshes<100||
                   !Array.isArray(info.transparent_meshes)||info.transparent_meshes.length)
@@ -3327,9 +3329,11 @@ jobs:
                 const [a,b,c,d]=holder;
                 const x0=Math.ceil(canvas.x+canvas.width*a),y0=Math.ceil(canvas.y+canvas.height*b);
                 const x1=Math.floor(canvas.x+canvas.width*c),y1=Math.floor(canvas.y+canvas.height*d);
-                const menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
+                const menuLocator=page.locator('#tarvoka-a02-compact-nav');
                 const linkCount=await page.locator('a[href="?unidad=francotirador"]').count();
-                if(!menu||linkCount<1)throw Error('Missing compact sniper navigation or direct link');
+                if(await menuLocator.count()!==1||linkCount!==1)throw Error('Missing compact sniper navigation or direct link');
+                const menu=await menuLocator.boundingBox({timeout:5000});
+                if(!menu)throw Error('Compact sniper menu has no visible bounds');
                 await page.waitForTimeout(500);
                 const screenshot=await page.screenshot({path:out+'/'+name+'.png'});
                 const image=PNG.sync.read(screenshot);
@@ -3347,7 +3351,12 @@ jobs:
                 if(errors.length||proof.background_ratio<0.10||proof.foreground_ratio<0.005)
                   throw Error('Blank or failed sniper WebGL canvas '+JSON.stringify({proof,errors}));
                 console.log('PASS ACTUAL SNIPER WEBGL',name,info.crown_vertices,info.visible_meshes);
-                await page.close();
+                }catch(e){
+                  // Preserve useful evidence even when navigation or model validation fails.
+                  try{await page.screenshot({path:out+'/failure-'+name+'.png',timeout:15000});}catch(captureError){errors.push('Screenshot: '+String(captureError));}
+                  fs.writeFileSync(out+'/failure-'+name+'.json',JSON.stringify({name,alias,info,errors,error:String(e),source_commit:manifest.source_commit,public:publicRun},null,2));
+                  throw e;
+                }finally{await page.close();}
               }
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
