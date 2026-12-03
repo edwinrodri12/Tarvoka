@@ -131,9 +131,12 @@ static func camp_intent(state:Dictionary,unit_id:String,cell:Vector2i) -> Dictio
 # Only the active player's own occupying unit receives a private service
 # forecast. Enemy previews and normal battles remain unchanged.
 static func camp_service_summary(state:Dictionary,unit_id:String,viewer:int) -> String:
-    if viewer not in [0,1] or int(state.get("faction",-1))!=viewer or not state.has(Camps.RULES_FIELD) or not Camps.valid(state):
+    if viewer not in [0,1] or not state.get(Camps.RULES_FIELD) is Dictionary:
         return ""
-    var plan:Dictionary=CampServices.plan_services(state,viewer,state[Camps.RULES_FIELD]["medical"])
+    var rules:Dictionary=state[Camps.RULES_FIELD]
+    if not rules.get("medical") is Dictionary:
+        return ""
+    var plan:Dictionary=CampServices.authoritative_plan(state,viewer,rules["medical"])
     var service:Dictionary=plan["quotes"].get(unit_id,{})
     if service.is_empty():
         return ""
