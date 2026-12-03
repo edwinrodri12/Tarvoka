@@ -1,0 +1,212 @@
+"""Check that M07 native and shared WebGL evidence describe the same candidate.
+
+Diagnostic mode is for incomplete historical runs only, never approval.
+Separate native PNG decoding and successful CI are still required.
+"""
+import argparse
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+from zipfile import ZipFile
+from urllib.parse import parse_qs, urlsplit
+
+from review_m01_evidence import png_size
+
+
+def need(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_json(archive, name):
+    return json.loads(archive.read(name))
+
+
+def check_browser_contract(row, case, candidate):
+    """Independently replay the browser's framing and control assertions."""
+    width, height, stage = case
+    info = row['info']
+    integers = {'factions': 9, 'damage_states': 5, 'lod_states': 3,
+                'unexpected_alpha': 0}
+    need(all(type(info.get(k)) is int and info[k] == v for k, v in integers.items()),
+         'browser selector inventory or alpha mismatch')
+    need(all(info.get(k) is True for k in ('controls_visible', 'controls_in_quick_panel',
+         'generic_animation_hidden', 'generic_faction_hidden', 'water_visible')),
+         'browser controls not mounted in shared studio')
+    need(info.get('visible_smoke') is (stage == 3) and info.get('visible_fire') is (stage == 3),
+         'browser damage effect mismatch')
+    panel = info.get('compact_panel')
+    need(isinstance(panel, dict) and panel.get('state_row') is True and
+         type(panel.get('quick_actions')) is int and panel['quick_actions'] == 2,
+         'browser compact panel mismatch')
+    def finite(value):
+        return type(value) in (int, float) and math.isfinite(value)
+    touch, visible = panel.get('min_touch_height'), panel.get('min_visible_ratio')
+    need(finite(touch) and touch >= 44 and finite(visible) and 0.97 <= visible <= 1,
+         'browser touch target or visibility mismatch')
+    vw, vh = info.get('viewport_width'), info.get('viewport_height')
+    need(type(vw) is int and type(vh) is int and 0 < vw <= width and 0 < vh <= height and
+         type(info.get('frame_points')) is int and info['frame_points'] > 0,
+         'browser viewport or frame points mismatch')
+    w, h, x, y = (info.get(k) for k in ('width_ratio', 'height_ratio', 'center_x', 'center_y'))
+    need(all(finite(v) for v in (w, h, x, y)) and 0 < w <= 0.98 and 0 < h <= 0.98 and
+         max(w, h) >= 0.4 and 0 <= x-w/2 <= x+w/2 <= 1 and 0 <= y-h/2 <= y+h/2 <= 1,
+         'browser framing clipped or undersized')
+    url = urlsplit(row.get('url', ''))
+    query = parse_qs(url.query, keep_blank_values=True)
+    alias = 'm07' if width == 1280 else 'landing_ship'
+    need(url.scheme in ('http', 'https') and bool(url.netloc) and
+         query == {'unidad': [alias], 'rev': [candidate], 'dano': [str(stage)]},
+         'browser entry URL mismatch')
+
+
+def audit(native_path, web_path, candidate, diagnostic=False):
+    need(bool(re.fullmatch('[a-f0-9]{40}', candidate)), 'invalid candidate SHA')
+    with ZipFile(native_path) as native, ZipFile(web_path) as web:
+        for archive in (native, web):
+            names = archive.namelist()
+            need(len(names) == len(set(names)), 'duplicate archive member')
+            need(archive.testzip() is None, 'archive CRC failure')
+        manifest = read_json(web, 'studio-version.json')
+        need(manifest.get('source_commit') == candidate, 'WebGL candidate mismatch')
+        need(manifest.get('m07_entry') == '?unidad=m07', 'not the shared M07 entry')
+        bundle = manifest.get('bundle_sha256')
+        need(isinstance(bundle, str) and bool(re.fullmatch('[a-f0-9]{64}', bundle)), 'invalid WebGL bundle hash')
+        revision = manifest.get('m07', '')
+        need(bool(re.fullmatch(r'V\d+\.\d+', revision)), 'invalid M07 revision')
+        art = sha(web.read('M07LandingShipV1.gd'))
+        controls = sha(web.read('M07StudioControlsV1.gd'))
+        need(art == manifest.get('m07_source_sha256') and controls == manifest.get('m07_controls_sha256'), 'WebGL source hash mismatch')
+        workload = read_json(native, 'workload.json')
+        need(workload.get('schema') == 1 and 'V'+workload.get('revision','') == revision, 'native revision mismatch')
+        rows = workload.get('states', [])
+        keys = {(f,l,d) for f in range(-1,8) for l in (6,8,13) for d in range(5)}
+        index = {}
+        for row in rows:
+            key = (row['faction'], row['lod'], row['damage'])
+            need(all(type(v) is int for v in key) and key in keys and key not in index, 'invalid native state inventory')
+            need(all(type(row.get(k)) is int and row[k]>0 for k in ('allocated_meshes','allocated_triangles','visible_meshes','visible_triangles')), 'invalid native counts')
+            need(row['visible_meshes'] <= row['allocated_meshes'] and row['visible_triangles'] <= row['allocated_triangles'], 'native visibility exceeds allocation')
+            index[key] = row
+        need(set(index) == keys, 'missing native states')
+        for l in (6,8,13):
+            for d in range(5):
+                ref = index[-1,l,d]
+                need(all(all(index[f,l,d][k] == ref[k] for k in ('allocated_meshes','allocated_triangles','visible_meshes','visible_triangles')) for f in range(8)), 'native faction parity mismatch')
+        proof_present = 'native-proof.json' in native.namelist()
+        need(proof_present or diagnostic, 'native approval proof absent; use diagnostic only for historical incomplete run')
+        if proof_present:
+            proof = read_json(native, 'native-proof.json')
+            need(proof.get('schema') == 1 and proof.get('states') == len(index), 'invalid native proof schema or state count')
+            need(proof.get('candidate_head') == candidate and proof.get('revision') == revision[1:], 'native proof candidate mismatch')
+            need(proof.get('art_sha256') == art and proof.get('controls_sha256') == controls, 'native and WebGL sources differ')
+            need(sha(native.read('M07LandingShipV1.gd')) == art and sha(native.read('M07StudioControlsV1.gd')) == controls, 'native archived source mismatch')
+            need(sha(native.read('workload.json')) == proof.get('workload_sha256'), 'native workload hash mismatch')
+            png_hashes = proof.get('png_sha256', {})
+            need(len(png_hashes) == 16 and set(png_hashes) == {n for n in native.namelist() if n.endswith('.png')}, 'native frame inventory mismatch')
+            need(all(sha(native.read(n)) == digest for n,digest in png_hashes.items()), 'native frame hash mismatch')
+        report = read_json(web, 'report.json')
+        need(len(report)==4, 'expected four browser cases')
+        expected = {(1280,720,0),(1280,720,3),(844,390,0),(844,390,3)}
+        counts = []
+        frame_hashes = {}
+        seen = set()
+        for row in report:
+            case = (row['width'], row['height'], row['stage'])
+            need(all(type(v) is int for v in case) and case in expected and case not in seen, 'unexpected browser case')
+            seen.add(case)
+            need(row.get('source_commit') == candidate and row.get('art_sha256') == art and row.get('controls_sha256') == controls and row.get('bundle_sha256') == manifest.get('bundle_sha256'), 'browser case source mismatch')
+            info = row['info']
+            need(row.get('errors') == [] and info.get('role') == 'm07_landing' and info.get('revision') == revision[1:] and info.get('stage') == case[2] and info.get('lod') == 13 and info.get('same_selector') is True and info.get('same_viewport') is True, 'browser case is not the exact shared model')
+            check_browser_contract(row, case, candidate)
+            ref = index[0,13,case[2]]
+            need(info.get('triangles') == ref['visible_triangles'] and info.get('visible_meshes') == ref['visible_meshes'], 'native/WebGL geometry parity mismatch')
+            name = f'm07-{case[0]}-D{case[2]}.png'
+            frame = web.read(name)
+            digest = sha(frame)
+            need(digest == row.get('png_sha256'), 'browser screenshot hash mismatch')
+            need(png_size(frame) == case[:2], 'browser screenshot dimensions mismatch')
+            frame_hashes[case] = digest
+            counts.append({'width':case[0],'height':case[1],'damage':case[2],'triangles':info['triangles'],'meshes':info['visible_meshes']})
+        need(seen == expected, 'missing browser case')
+        for width, height in ((1280, 720), (844, 390)):
+            need(frame_hashes[width,height,0] != frame_hashes[width,height,3],
+                 'browser damage screenshots identical')
+        return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'art_sha256':art,'controls_sha256':controls}
+
+
+def audit_public(native_path, web_path, public_path, candidate):
+    """Verify archived public replay against the exact pre-deployment bundle.
+
+    The browser CI must still succeed; this does not contact the live site.
+    Animated damage captures may differ between runs, unlike identity/counts.
+    """
+    result = audit(native_path, web_path, candidate)
+    with ZipFile(web_path) as web, ZipFile(public_path) as public:
+        manifest = read_json(web, 'studio-version.json')
+        expected = {(r['width'], r['height'], r['stage']): r for r in read_json(web, 'report.json')}
+        names = public.namelist()
+        expected_names = {'report.json'} | {f'm07-{w}-D{d}.png' for w, h, d in expected}
+        need(len(names) == len(set(names)) and set(names) == expected_names,
+             'invalid public archive inventory')
+        need(public.testzip() is None, 'public archive CRC failure')
+        report = read_json(public, 'report.json')
+        need(isinstance(report, list) and len(report) == len(expected), 'wrong public browser case count')
+        seen, hashes, cases = set(), {}, []
+        for row in report:
+            case = (row['width'], row['height'], row['stage'])
+            need(all(type(v) is int for v in case) and case in expected and case not in seen,
+                 'unexpected public browser case')
+            seen.add(case)
+            url = urlsplit(row.get('url', ''))
+            need((url.scheme, url.netloc, url.path, url.fragment) ==
+                 ('https', 'edwinrodri12.github.io', '/Tarvoka/', ''), 'not the official public studio URL')
+            previous = expected[case]
+            need(all(row.get(k) == previous[k] for k in ('source_commit', 'bundle_sha256',
+                 'art_sha256', 'controls_sha256')), 'public replay identity mismatch')
+            need(row.get('errors') == [], 'public replay browser errors')
+            check_browser_contract(row, case, candidate)
+            info = row['info']
+            stable = ('role', 'revision', 'stage', 'lod', 'same_selector', 'same_viewport',
+                      'triangles', 'visible_meshes')
+            need(all(type(info.get(k)) is type(previous['info'][k]) and
+                     info[k] == previous['info'][k] for k in stable), 'public replay model parity mismatch')
+            w, h, d = case
+            frame = public.read(f'm07-{w}-D{d}.png')
+            digest = sha(frame)
+            need(digest == row.get('png_sha256'), 'public screenshot hash mismatch')
+            need(png_size(frame) == (w, h), 'public screenshot dimensions mismatch')
+            hashes[case] = digest
+            cases.append({'width': w, 'height': h, 'damage': d, 'url': row['url'],
+                          'triangles': info['triangles'], 'meshes': info['visible_meshes'],
+                          'png_sha256': digest, 'same_png_as_predeploy': digest == previous['png_sha256']})
+        need(seen == set(expected), 'missing public browser case')
+        for w, h in ((1280, 720), (844, 390)):
+            need(hashes[w,h,0] != hashes[w,h,3], 'public damage screenshots identical')
+    result.update(mode='public-cross-proof', bundle_sha256=manifest['bundle_sha256'],
+                  public_archive_sha256=sha(Path(public_path).read_bytes()), public_cases=cases)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('native', type=Path)
+    parser.add_argument('webgl', type=Path)
+    parser.add_argument('--candidate', required=True)
+    parser.add_argument('--diagnostic', action='store_true')
+    parser.add_argument('--public', type=Path, help='exact post-deployment public replay ZIP')
+    args = parser.parse_args()
+    if args.public and args.diagnostic:
+        parser.error('--public requires strict native proof, not --diagnostic')
+    result = audit_public(args.native, args.webgl, args.public, args.candidate) if args.public else audit(args.native, args.webgl, args.candidate, args.diagnostic)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == '__main__':
+    main()

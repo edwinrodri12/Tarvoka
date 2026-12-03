@@ -38,7 +38,9 @@ static func operational_snapshot(state: Dictionary, viewer: int) -> Dictionary:
 
 # Presentation-only statistics. This never changes battle state or save data.
 # During fog, do not disclose unseen enemies or their total surviving HP.
-static func field_summary(state: Dictionary) -> String:
+static func field_summary(state: Dictionary, viewer: int = 0) -> String:
+    if viewer not in [0,1]:
+        return ""
     var allies := 0
     var can_move := 0
     var can_attack := 0
@@ -46,11 +48,11 @@ static func field_summary(state: Dictionary) -> String:
     var enemies := 0
     var contacts := 0
     var fog: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state, 0) if fog else {}
+    var visible: Dictionary = Visibility.visible_cells(state, viewer) if fog else {}
     for unit in state.get("units", []):
         if not (unit is Dictionary) or int(unit.get("hp", 0)) <= 0:
             continue
-        if int(unit.get("faction", -1)) == 0:
+        if int(unit.get("faction", -1)) == viewer:
             allies += 1
             ally_hp += int(unit["hp"])
             # Relocation no longer spends the attack. Count these
@@ -59,16 +61,18 @@ static func field_summary(state: Dictionary) -> String:
                 can_attack += 1
                 if not bool(unit.get("moved", false)):
                     can_move += 1
-        elif int(unit.get("faction", -1)) == 1:
+        elif int(unit.get("faction", -1)) == 1-viewer:
             enemies += 1
             if not fog or visible.has(unit.get("pos", Vector2i(-1, -1))):
                 contacts += 1
-    var friendly := "AZUL: unidades %d | mover %d | atacar %d | HP %d" % [allies, can_move, can_attack, ally_hp]
+    var friendly := "%s: unidades %d | mover %d | atacar %d | HP %d" % ["AZUL" if viewer == 0 else "ROJO",allies, can_move, can_attack, ally_hp]
     if fog:
         return friendly + "\nContactos enemigos visibles: %d (otros pueden estar ocultos)" % contacts
-    return friendly + "\nROJO: %d unidades activas" % enemies
+    return friendly + "\n%s: %d unidades activas" % ["ROJO" if viewer == 0 else "AZUL",enemies]
 
-static func terminal_summary(state: Dictionary) -> String:
+static func terminal_summary(state: Dictionary, viewer: int = 0) -> String:
+    if viewer not in [0,1]:
+        return ""
     var alive := [0, 0]
     var losses := [0, 0]
     var hp := [0, 0]
@@ -84,9 +88,9 @@ static func terminal_summary(state: Dictionary) -> String:
         else:
             losses[faction] += 1
     var report := "Aliadas: %d activas, %d bajas. Enemigas: %d activas, %d bajas." % [
-        alive[0], losses[0], alive[1], losses[1]
+        alive[viewer], losses[viewer], alive[1-viewer], losses[1-viewer]
     ]
-    report += "\nHP restante: aliadas %d | enemigas %d." % [hp[0], hp[1]]
+    report += "\nHP restante: aliadas %d | enemigas %d." % [hp[viewer], hp[1-viewer]]
     if state.has("control"):
         var objective: Dictionary = state["control"]
         report += "\nSenal final: Azul %d | Rojo %d (meta %d)." % [
@@ -101,6 +105,15 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
     var cell = pending.get("cell", null)
     if unit_id.is_empty() or not (cell is Vector2i):
         return "Orden invalida. Cancela la seleccion."
+    var kind:String=str(pending.get("kind",""))
+    if kind in ["deploy_camp","attack_camp"]:
+        var intent:Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
+        if intent.is_empty() or intent.get("kind")!=kind or intent.get("target_id")!=pending.get("target_id"):
+            return "Orden de campamento no disponible. Cancela la selección."
+        var details:Dictionary=intent["details"]
+        if kind=="deploy_camp":
+            return "CONSTRUCCIÓN PREPARADA: %s · %d créditos. Confirma o cancela." % [intent["target_id"],int(details["cost"])]
+        return "ATAQUE ESTRUCTURAL PREPARADO: %s · -%d PV previstos. Confirma o cancela." % [intent["target_id"],int(details["damage"])]
     var hints: Dictionary = TacticalHints.for_unit(state, unit_id)
     if str(pending.get("kind", "")) == "attack":
         if not hints["attacks"].has(cell):

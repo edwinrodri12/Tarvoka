@@ -4,8 +4,9 @@ class_name TarvokaUnitModels3D
 # First actual editable 3D geometry for TARVOKA. These eight models are native
 # Godot MeshInstance3D trees, NOT SVG sprites or AI-rendered concept images.
 # Tuned to existing approved category silhouettes; no tactical stats live here.
-const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol"]
+const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol","bomber"]
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
+const A08Art = preload("res://scripts/ui/A08BomberV1.gd")
 const TankSurface = preload("res://scripts/ui/TankSurface3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
@@ -24,6 +25,9 @@ const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
 const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v74"
 const LOGISTIC_STUDIO_PREVIEW := "tarvoka_logistic_studio_preview_v94"
+const SniperStudioSculpt = preload("res://scripts/ui/SniperStudioSculptReview.gd")
+const SniperStudioKit = preload("res://scripts/ui/SniperStudioKitReview.gd")
+const SNIPER_STUDIO_PREVIEW := "tarvoka_sniper_studio_preview_v97"
 const InfantryEngineerV5 = preload("res://scripts/ui/InfantryEngineerSilhouetteV5.gd")
 const InfantryEngineerV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const InfantryEngineerV7 = preload("res://scripts/ui/InfantryEngineerCompletenessV7.gd")
@@ -203,7 +207,7 @@ const PREVIEW_FRAME := {
     "infantry_commando":3.15,"apc":3.55,"tank":3.75,
     "mlrs":4.05,"attack_heli":4.60,"fighter":4.65,"destroyer":5.10,
     "aa_mobile":3.85,"mobile_aa":3.85,"ew_mobile":4.45,
-    "logistics_mobile":5.0,"uav_recon":3.65,"fpv":2.85
+    "logistics_mobile":5.0,"uav_recon":3.65,"fpv":2.85,"bomber":5.5
 }
 
 # G13 art-only LOD selection. Public to studio/stress harnesses, not combat.
@@ -662,6 +666,8 @@ static func faction_paint_color(faction: int) -> Color:
     return Color("#364955").lerp(source,0.86) if faction >= 0 and faction < VisualStyle.FACTIONS.size() else ARMOR
 
 static func apply_faction_palette(model: Node3D, faction: int) -> int:
+    if A08Art.has_model(model):
+        return 1 if A08Art.repaint(model,faction) else 0
     # Independently generated models receive independent StandardMaterial3D
     # instances; recoloring a tank cannot modify any other unit.
     if model == null or faction < -1 or faction >= VisualStyle.FACTIONS.size():
@@ -4784,6 +4790,8 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
 static func build(role: String, faction: int = -1, finish_enabled: bool = true, art_level: int = 10) -> Node3D:
     if not supports(role):
         return null
+    if role=="bomber":
+        return A08Art.build(faction,art_level)
     var imported: Node3D = _imported_model(role)
     if imported != null:
         if role == "tank":
@@ -5359,9 +5367,18 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
             BastionDamage.prepare(model)
     return model
 
-# Isolated V93/V94 art snapshots in the same shared Studio, never build().
-# The existing logistic LOD8 remains exactly the tactical model.
+# Review the native, validated medical V74 mesh in the same shared Studio.
+# Never selected by build(), and never by the tactical map or gameplay.
 static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
+    if role=="infantry_sniper" and lod==13:
+        var sniper:=Node3D.new()
+        sniper.name="Modelo3D_infantry_sniper"
+        var sniper_paint: Color=faction_paint_color(faction)
+        if not InfantryFamily.build(sniper,role,sniper_paint,true) or not SniperStudioSculpt.apply(sniper,sniper_paint,true) or not SniperStudioKit.apply(sniper,role,sniper_paint,true):
+            sniper.free()
+            return null
+        sniper.set_meta(SNIPER_STUDIO_PREVIEW,true)
+        return sniper
     if role not in ["infantry_medic","infantry_logistic"]:
         return build(role,faction,true,lod)
     if lod not in [8,13]:
@@ -5394,6 +5411,9 @@ static func pose_model(role: String, model: Node3D, kind: String,
             return InfantryFamily.pose(model,base_kind,progress,target_heading) and MedicStudioSculpt.pose(model,kind,progress)
         if role=="infantry_logistic" and bool(model.get_meta(LOGISTIC_STUDIO_PREVIEW,false)):
             return InfantryFamily.pose(model,"move" if kind=="run" else kind,progress,target_heading) and MedicStudioSculpt.pose(model,kind,progress)
+        if role=="infantry_sniper" and bool(model.get_meta(SNIPER_STUDIO_PREVIEW,false)):
+            var sniper_kind: String="move" if kind=="run" else kind
+            return InfantryFamily.pose(model,sniper_kind,progress,target_heading) and SniperStudioSculpt.pose(model,kind,progress)
         var posed: bool=InfantryFamily.pose(model,kind,progress,target_heading)
         if posed and InfantryFinishV2.has_model(model):
             InfantryFinishV2.pose(model,kind,progress)
@@ -5439,6 +5459,9 @@ static func pose_model(role: String, model: Node3D, kind: String,
             if kind == "sink" or kind == "destroy":
                 return set_destroyer_damage(model,4,progress)
             return pose_destroyer(model,kind,progress,target_heading)
+        "bomber":
+            var action: String="impact" if kind in ["hit","hit_bullet","hit_explosive","damage"] else ("attack" if kind in ["attack_ground","attack_air"] else kind)
+            return A08Art.pose(model,action,progress,A08Art.stage(model))
         "fighter":
             return pose_fighter(model,kind,progress)
         "uav_recon":
@@ -5478,6 +5501,9 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
         if role=="infantry_logistic" and bool(model.get_meta(LOGISTIC_STUDIO_PREVIEW,false)):
             MedicStudioSculpt.restore(model)
             return
+        if role=="infantry_sniper" and bool(model.get_meta(SNIPER_STUDIO_PREVIEW,false)):
+            SniperStudioSculpt.restore(model)
+            return
         if InfantryFinishV2.has_model(model):
             InfantryFinishV2.restore(model)
         if role=="infantry_engineer" and InfantryEngineerV6.has_model(model):
@@ -5508,6 +5534,8 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
             pose_patrol(model,"idle",0.0)
         "destroyer":
             restore_destroyer_pose(model)
+        "bomber":
+            A08Art.pose(model,"idle",0.0,A08Art.stage(model))
         "fighter":
             pose_fighter(model,"idle",0.0)
         "uav_recon":

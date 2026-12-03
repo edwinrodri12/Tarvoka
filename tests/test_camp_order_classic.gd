@@ -1,0 +1,145 @@
+extends SceneTree
+const Session=preload("res://scripts/core/BattleSession.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Scenarios=preload("res://scripts/core/Scenarios.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Report=preload("res://scripts/ui/BattleReport.gd")
+const TurnReadout=preload("res://scripts/ui/BattleTurnReadout.gd")
+
+func _initialize()->void:
+    call_deferred("_run")
+
+func _tap(board:Control,cell:Vector2i)->void:
+    board._tap(board._board_origin()+(Vector2(cell)+Vector2(0.5,0.5))*board._cell_size())
+
+# A prepared order is not a permission token. Revalidate the real state
+# when confirmation is pressed, even if the selected cell did not change.
+func _check_stale_orders(board:Control,build_state:Dictionary,attack_state:Dictionary)->void:
+    var committed:Array=[]
+    var listener:Callable=func(event:Dictionary): committed.append(event)
+    board.tactical_action_committed.connect(listener)
+    for reason in ["credits","acted","turn"]:
+        board.state=build_state.duplicate(true)
+        board.selected_id="eng"
+        assert(board.prepare_camp_order(Vector2i(3,2)))
+        match reason:
+            "credits":
+                board.state["economy"]["credits"][0]=79
+            "acted":
+                board.state["units"][0]["acted"]=true
+            "turn":
+                board.state=Session.end_turn(board.state)["state"]
+        var snapshot:Dictionary=board.state.duplicate(true)
+        assert(not board.confirm_pending_order())
+        assert(board.pending_order.is_empty() and board.state==snapshot)
+        assert(committed.is_empty())
+    for reason in ["removed","replaced","friendly","ammo","acted","selection"]:
+        board.state=attack_state.duplicate(true)
+        board.selected_id="guard"
+        assert(board.prepare_camp_order(Vector2i(4,2)))
+        match reason:
+            "removed":
+                board.state["camps"].remove_at(0)
+            "replaced":
+                var camp:Dictionary=board.state["camps"][0]
+                camp["kind"]="medico"
+                camp["hp"]=5
+                camp["max_hp"]=5
+            "friendly":
+                board.state["camps"][0]["owner"]=0
+            "ammo":
+                board.state["units"][1]["ammo"]=0
+            "acted":
+                board.state["units"][1]["acted"]=true
+            "selection":
+                board.selected_id="eng"
+        var snapshot:Dictionary=board.state.duplicate(true)
+        assert(not board.confirm_pending_order())
+        assert(board.pending_order.is_empty() and board.state==snapshot)
+        assert(committed.is_empty())
+    board.state=attack_state.duplicate(true)
+    board.selected_id="guard"
+    assert(board.prepare_camp_order(Vector2i(4,2)))
+    assert(board.confirm_pending_order())
+    assert(committed.size()==1 and committed[0]["kind"]=="attack_camp")
+    assert(board.pending_order.is_empty())
+    assert(board.state["units"][2]["hp"]==attack_state["units"][2]["hp"])
+    assert(board.state["camps"][0]["hp"]<attack_state["camps"][0]["hp"])
+    assert(Codec.decode(Codec.encode(board.state))==board.state)
+    board.tactical_action_committed.disconnect(listener)
+    print("PASS camp stale orders: nine changed previews rejected, no events or spending, valid retry")
+
+func _run()->void:
+    var main:Control=load("res://scenes/Main.tscn").instantiate()
+    root.add_child(main)
+    await process_frame
+    main._continue_from_home()
+    main._set_compact_hud(true)
+    var board:Control=main.board
+    board.ai_enabled=false
+    board.autosave_enabled=false
+    board.require_order_confirmation=true
+    board.set_isometric(false)
+    var state:Dictionary=Session.start([
+        Roles.make_unit("eng",0,Vector2i(3,2),"engineer"),
+        Roles.make_unit("guard",0,Vector2i(4,3),"line"),
+        Roles.make_unit("enemy",1,Vector2i(4,2),"engineer"),
+        Roles.make_unit("other",1,Vector2i(8,6),"tank")
+    ],Scenarios.terrain(0),0,false,false,true,true)
+    board.state=state
+    await process_frame
+    _tap(board,Vector2i(3,2))
+    main._process(0.0)
+    var hud:Control=main.immersive_battle_hud
+    assert(board.selected_id=="eng" and not hud.camp_action_button.visible)
+    assert(not main.sidebar_camp_button.visible)
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    board.state=Session.configure_camps(state,rules)["state"]
+    board.state["camps"]=[{"kind":"defensivo","owner":1,"pos":Vector2i(4,2),"hp":7,"max_hp":7,"vision":0}]
+    main._process(0.0)
+    assert(hud.camp_action_button.visible and main.sidebar_camp_button.visible)
+    var before:Dictionary=board.state.duplicate(true)
+    hud.camp_action_button.pressed.emit()
+    assert(board.pending_order["kind"]=="deploy_camp")
+    assert(hud.camp_confirm_button.visible and not hud.camp_action_button.visible)
+    assert(Report.pending_preview(board.state,board.pending_order).contains("80 créditos"))
+    assert(TurnReadout.snapshot(board.state,board.selected_id,board.pending_order,false)["detail"].contains("CONSTRUCCIÓN"))
+    var staged:Dictionary=board.pending_order.duplicate(true)
+    _tap(board,Vector2i(3,2))
+    _tap(board,Vector2i(4,2))
+    assert(board.pending_order==staged and board.state==before)
+    hud.order_cancel.pressed.emit()
+    main._process(0.0)
+    assert(board.pending_order.is_empty() and board.state==before)
+    assert(hud.camp_action_button.visible)
+    hud.camp_action_button.pressed.emit()
+    hud.camp_confirm_button.pressed.emit()
+    main._process(0.0)
+    assert(board.pending_order.is_empty() and board.state["camps"].size()==2)
+    assert(board.state["economy"]["credits"][0]==before["economy"]["credits"][0]-80)
+    _tap(board,Vector2i(4,3))
+    _tap(board,Vector2i(4,2))
+    main._process(0.0)
+    assert(board.pending_order["kind"]=="attack")
+    assert(hud.camp_action_button.visible)
+    var pre_hit:Dictionary=board.state.duplicate(true)
+    hud.camp_action_button.pressed.emit()
+    assert(board.pending_order["kind"]=="attack_camp")
+    assert(Report.pending_preview(board.state,board.pending_order).contains("ATAQUE ESTRUCTURAL"))
+    assert(TurnReadout.snapshot(board.state,board.selected_id,board.pending_order,false)["detail"].contains("ATAQUE ESTRUCTURAL"))
+    _tap(board,Vector2i(4,2))
+    assert(board.state==pre_hit and board.pending_order["kind"]=="attack_camp")
+    hud.camp_confirm_button.pressed.emit()
+    main._process(0.0)
+    assert(board.state["units"][2]["hp"]==pre_hit["units"][2]["hp"])
+    assert(board.state["camps"][0]["hp"]<pre_hit["camps"][0]["hp"])
+    assert(board.pending_order.is_empty() and not hud.camp_confirm_button.visible)
+    assert(Codec.decode(Codec.encode(board.state))==board.state)
+    _check_stale_orders(board,before,pre_hit)
+    main.queue_free()
+    await process_frame
+    print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
+    quit(0)

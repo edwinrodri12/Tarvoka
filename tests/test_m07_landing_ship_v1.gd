@@ -2,7 +2,12 @@ extends SceneTree
 
 const Art = preload("res://scripts/ui/M07LandingShipV1.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Studio = preload("res://scripts/ui/M07StudioControlsV1.gd")
 var failures: int=0
+var workload: Array[Dictionary]=[]
+var geometry_by_lod: Dictionary={}
+var geometry_resources: Dictionary={}
+var geometry_instances: int=0
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -15,10 +20,9 @@ func check(value: bool, label: String) -> void:
 func _key(v: Vector3) -> String:
     return "%d,%d,%d"%[roundi(v.x*100000.0),roundi(v.y*100000.0),roundi(v.z*100000.0)]
 
-func check_hull(model: Node3D) -> void:
-    var part := model.get_node("Buque/CascoBiselado") as MeshInstance3D
+func check_closed(part: MeshInstance3D, expected_triangles: int, min_volume: float) -> void:
     var faces: PackedVector3Array=part.mesh.get_faces()
-    check(faces.size()==92*3,"Expected hull triangles")
+    check(faces.size()==expected_triangles*3,"Expected triangles: "+str(part.name))
     var edges: Dictionary={}
     var volume: float=0.0
     for i in range(0,faces.size(),3):
@@ -35,9 +39,96 @@ func check_hull(model: Node3D) -> void:
             var counts: Vector2i=edges.get(key,Vector2i.ZERO)
             edges[key]=counts+Vector2i(1,orientation)
     for counts in edges.values():
-        check(counts==Vector2i(2,0),"Closed consistently oriented hull")
-    check(volume < -1.0,"Outward clockwise hull volume")
+        check(counts==Vector2i(2,0),"Closed consistently oriented "+str(part.name))
+    check(volume < -min_volume,"Outward clockwise volume: "+str(part.name))
+
+func check_hull(model: Node3D) -> void:
+    var part := model.get_node("Buque/CascoBiselado") as MeshInstance3D
+    check(part!=null and part.mesh!=null and part.mesh.get_surface_count()==1,"Hull surface exists before reading attributes")
+    if part==null or part.mesh==null or part.mesh.get_surface_count()!=1:
+        return
+    check_closed(part,92,1.0)
+    var colors: PackedColorArray=part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+    var hull_mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+    check(colors.size()==part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size(),"Hull color per vertex")
+    check(hull_mat.vertex_color_use_as_albedo,"Hull lower finish enabled")
+    var dark_seen: bool=false
+    var steel_seen: bool=false
+    for color in colors:
+        dark_seen=dark_seen or color.is_equal_approx(Art.HULL_LOWER)
+        steel_seen=steel_seen or color.is_equal_approx(Art.STEEL)
+    check(dark_seen and steel_seen,"Hull lower and upper color zones")
     check(part.get_aabb().size.z>3.0 and part.get_aabb().size.x>1.8,"Broad transport footprint")
+    for label in ["BloquePopa","Puente","TechoPuente"]:
+        check_closed(model.get_node("Buque/"+label) as MeshInstance3D,28,0.01)
+    var bridge := model.get_node("Buque/Puente") as MeshInstance3D
+    var limits: AABB=bridge.get_aabb()
+    for n in range(3):
+        var pane := model.get_node("Buque/CristalFrontal_%d"%n) as MeshInstance3D
+        var bounds: AABB=pane.get_aabb()
+        check(absf(pane.position.x-bridge.position.x)+bounds.size.x*0.5<=limits.size.x*0.5-0.045,"Glass fits unchamfered front")
+        check(pane.position.z+bounds.end.z>=bridge.position.z+limits.position.z,"Front glazing contacts bridge")
+    for side in [-1,1]:
+        var wall := model.get_node("Buque/Borda_%d"%side) as MeshInstance3D
+        var shoulder := model.get_node("Buque/HombroProa_%d"%side) as MeshInstance3D
+        check(wall.position.y+wall.get_aabb().position.y<0.46,"Sidewall grounded on hull")
+        check(shoulder.position.y+shoulder.get_aabb().position.y<0.46,"Bow shoulder grounded")
+        check_closed(wall,36,0.10)
+        var band:=model.get_node("Buque/BandaFaccion_%d"%side) as MeshInstance3D
+        check_closed(band,36,0.003)
+        _check_side_contact(wall,side,0.0,0.18)
+        _check_side_contact(band,side,0.010,0.018)
+        var aft:=model.get_node("Buque/CristalPopa_%d"%side) as MeshInstance3D
+        check(aft.position.z+aft.get_aabb().position.z<=bridge.position.z+limits.end.z,"Aft glazing contacts bridge")
+        check(absf(aft.position.x-bridge.position.x)+aft.get_aabb().size.x*0.5<=limits.size.x*0.5-0.045,"Aft glazing inside flat face")
+        if model.has_node("Buque/RemateBorda_%d"%side):
+            var cap:=model.get_node("Buque/RemateBorda_%d"%side) as MeshInstance3D
+            check_closed(cap,36,0.006)
+            _check_side_contact(cap,side,-0.010,0.16)
+            check(cap.position.y+cap.get_aabb().position.y<wall.position.y+wall.get_aabb().end.y,"Top trim embedded")
+        for n in range(5):
+            if not model.has_node("Buque/Registro_%d_%d"%[side,n]):
+                continue
+            var hatch:=model.get_node("Buque/Registro_%d_%d"%[side,n]) as MeshInstance3D
+            var z_min: float=hatch.get_aabb().position.z
+            var z_max: float=hatch.get_aabb().end.z
+            var expected_center: float=Art.HATCH_CENTERS[n*2 if not model.has_node("Buque/RemateBorda_%d"%side) else n]
+            check(is_equal_approx(z_min,expected_center-Art.HATCH_HALF_WIDTH) and is_equal_approx(z_max,expected_center+Art.HATCH_HALF_WIDTH),"Hatch occupies its assigned planar section")
+            for station in Art.SIDE_Z:
+                check(float(station)<z_min-0.001 or float(station)>z_max+0.001,"Hatch stays away from hull chine")
+            check_closed(hatch,12,0.0002)
+            _check_side_contact(hatch,side,0.004,0.018)
+
+func _check_side_contact(part: MeshInstance3D, side: int, offset: float, thickness: float) -> void:
+    # Godot 4.3 Mesh.get_faces() goes through TriangleMesh::create(),
+    # which snaps each coordinate to 0.0001. Measure the actual rendered
+    # surface arrays instead; the original 1e-5 contact gate stays intact.
+    # Keep get_faces() for topology checks and a separate collision audit.
+    check(part.mesh.get_surface_count()==1,"Side contact requires one actual render surface")
+    if part.mesh.get_surface_count()!=1:
+        return
+    var arrays: Array=part.mesh.surface_get_arrays(0)
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    check(vertices.size()>=3,"Side contact requires original vertices")
+    for local in vertices:
+        var vertex: Vector3=part.transform*local
+        var outer: float=Art.side_outer(vertex.z)+offset
+        var signed_x: float=vertex.x*float(side)
+        var error: float=minf(absf(signed_x-outer),absf(signed_x-(outer-thickness)))
+        check(error<=0.00001,"Exact render surface contact: %s z=%.9f x=%.9f outer=%.9f error=%.9f"%[part.name,vertex.z,signed_x,outer,error])
+    # Quantization can shift both x and z by at most 0.00005 each.
+    # Account for the steepest actual side-profile slope, plus the render
+    # tolerance. This does not replace or weaken the exact render check.
+    var max_slope: float=0.0
+    for i in range(1,Art.SIDE_Z.size()):
+        max_slope=maxf(max_slope,absf((Art.SIDE_X[i]-Art.SIDE_X[i-1])/(Art.SIDE_Z[i]-Art.SIDE_Z[i-1])))
+    var quantized_limit: float=0.00005*(1.0+max_slope)+0.00001
+    for local in part.mesh.get_faces():
+        var vertex: Vector3=part.transform*local
+        var outer: float=Art.side_outer(vertex.z)+offset
+        var signed_x: float=vertex.x*float(side)
+        var error: float=minf(absf(signed_x-outer),absf(signed_x-(outer-thickness)))
+        check(error<=quantized_limit,"Quantized collision surface contact: %s error=%.9f limit=%.9f"%[part.name,error,quantized_limit])
 
 func check_variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
@@ -46,6 +137,11 @@ func check_variant(faction: int, lod: int) -> int:
     var mat := paint.material_override as StandardMaterial3D
     check(mat.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Art.STEEL),"Faction paint")
     var ramp := model.get_node("Buque/Rampa") as Node3D
+    var badge:=ramp.get_node("IdentidadProa") as MeshInstance3D
+    var badge_mat:=badge.material_override as StandardMaterial3D
+    check(badge_mat.albedo_color.is_equal_approx(mat.albedo_color),"Bow identity matches side faction")
+    var plate_for_badge:=ramp.get_node("Plataforma") as MeshInstance3D
+    check(badge.position.y+badge.get_aabb().end.y>plate_for_badge.position.y+plate_for_badge.get_aabb().position.y,"Bow identity grounded on underside")
     check(is_equal_approx(ramp.rotation.x,PI*0.5),"Closed ramp")
     check(Art.pose(model,"deploy",0.5),"Ramp midpoint")
     check(is_equal_approx(ramp.rotation.x,PI*0.25),"Midpoint rotation")
@@ -54,26 +150,288 @@ func check_variant(faction: int, lod: int) -> int:
     check(not Art.pose(model,"deploy",NAN) and is_zero_approx(ramp.rotation.x),"Invalid phase unchanged")
     check(Art.pose(model,"recover",1.0) and is_equal_approx(ramp.rotation.x,PI*0.5),"Recover ramp")
     check(Art.pose(model,"move",0.25),"Move pose")
-    check((model.get_node("Estela") as Node3D).visible,"Visible wake during motion")
-    var prop := model.get_node("Buque/Propulsor_1") as Node3D
+    var wake:=model.get_node("Estela") as Node3D
+    check(wake.visible and wake.scale.z>1.0,"Visible flowing wake during motion")
+    for phase in [0.0,1.0]:
+        check(Art.pose(model,"move",phase) and wake.visible and wake.scale.is_equal_approx(Vector3.ONE),"Wake remains visible at loop seam")
+    Art.pose(model,"move",0.25)
+    var wake_shape:=wake.get_node("Espuma_1") as MeshInstance3D
+    check(wake_shape.mesh.get_faces().size()==24,"Curved wake geometry")
+    var support := model.get_node("Buque/Propulsor_1") as Node3D
+    var prop := support.get_node("Rotor") as Node3D
+    check(support.rotation==Vector3.ZERO,"Fixed propulsion support")
     check(is_equal_approx(prop.rotation.z,PI*0.5),"Propulsion pose")
     Art.pose(model,"idle",0.0)
-    check(not (model.get_node("Estela") as Node3D).visible and is_zero_approx(prop.rotation.z),"Idle reset")
+    check(not wake.visible and wake.scale==Vector3.ONE and is_zero_approx(prop.rotation.z),"Idle reset")
+    var deck := model.get_node("Buque/CubiertaCarga") as MeshInstance3D
+    var plate := ramp.get_node("Plataforma") as MeshInstance3D
+    for side in [-1,1]:
+        var guide:=model.get_node("Buque/GuiaCarga_%d"%side) as MeshInstance3D
+        check(guide.position.y+guide.get_aabb().position.y<deck.position.y+deck.get_aabb().end.y,"Cargo guide seated on deck")
+    if lod>=8:
+        var stern:=model.get_node("Buque/BloquePopa") as MeshInstance3D
+        for i in range(2):
+            var vent:=model.get_node("Buque/Ventilacion_%d"%i) as MeshInstance3D
+            check(vent.position.y+vent.get_aabb().position.y<stern.position.y+stern.get_aabb().end.y,"Vent seated on stern superstructure")
+    var deck_mat := deck.material_override as StandardMaterial3D
+    var plate_mat := plate.material_override as StandardMaterial3D
+    if lod>=8:
+        check(deck_mat.albedo_texture!=null and deck_mat.albedo_texture==plate_mat.albedo_texture,"Shared anti-slip texture")
+        check(deck_mat.albedo_texture.get_width()==64 and deck_mat.albedo_texture.get_height()==64,"Compact texture")
+        check(deck_mat.uv1_triplanar and plate_mat.uv1_triplanar,"Projected finish")
+    else:
+        check(deck_mat.albedo_texture==null and plate_mat.albedo_texture==null,"Tactical untextured finish")
+    Art.pose(model,"deploy",1.0)
+    var deck_bounds: AABB=deck.get_aabb()
+    var plate_bounds: AABB=plate.get_aabb()
+    check(is_equal_approx(deck.position.y+deck_bounds.end.y,ramp.position.y+plate.position.y+plate_bounds.end.y),"Ramp tread flush with deck")
+    check(is_equal_approx(deck.position.z+deck_bounds.position.z,ramp.position.z+plate.position.z+plate_bounds.end.z),"Ramp meets deck with no gap")
+    var hull := model.get_node("Buque") as Node3D
+    var fx := hull.get_node("Dano") as Node3D
+    var fire := fx.get_node("Fuego") as Node3D
+    var smoke := fx.get_node("Humo") as Node3D
+    var debris := fx.get_node("Restos") as Node3D
+    var plume := smoke.get_node("NubeContinua") as MeshInstance3D
+    check_closed(plume,192 if lod>=13 else 128,0.01)
+    check(smoke.get_child_count()==1,"One continuous smoke volume")
+    var plume_arrays: Array=plume.mesh.surface_get_arrays(0)
+    var plume_colors: PackedColorArray=plume_arrays[Mesh.ARRAY_COLOR]
+    var plume_vertices: PackedVector3Array=plume_arrays[Mesh.ARRAY_VERTEX]
+    check(plume_colors.size()==plume_vertices.size(),"Smoke gradient per vertex")
+    var smoke_material:=plume.material_override as StandardMaterial3D
+    check(smoke_material!=null and smoke_material.vertex_color_use_as_albedo,"Smoke gradient enabled")
+    var low: float=1.0
+    var high: float=0.0
+    for color in plume_colors:
+        check(is_equal_approx(color.a,1.0),"Smoke remains opaque")
+        low=minf(low,color.get_luminance())
+        high=maxf(high,color.get_luminance())
+    check(high-low>0.15,"Visible charcoal to ash variation")
+    check(plume.get_aabb().size.y<=1.051 and plume.get_aabb().size.z<0.60,"Smoke height and drift envelope")
+    var flame := fire.get_node("Llama_0") as MeshInstance3D
+    var plume_origin: Vector3=smoke.position
+    var flame_origin: Vector3=fire.position+flame.position
+    check(plume_origin.y>=flame_origin.y-0.12 and plume_origin.y<=flame_origin.y+0.12,"Plume base meets flame elevation")
+    var impacts := hull.get_node("Impactos") as Node3D
+    var spark := impacts.get_node("Destello") as Node3D
+    var burst := impacts.get_node("Explosion") as Node3D
+    var core := impacts.get_node("Nucleo") as Node3D
+    var allocated: int=model.find_children("*","MeshInstance3D",true,false).size()
+    check(Art.pose_impact(model,"bullet",0.1,-1) and impacts.visible and spark.visible and not core.visible and not burst.visible,"Bullet impact visual")
+    check(impacts.position.x<0.0,"Port impact")
+    check(Art.pose_impact(model,"bullet",0.35,-1) and not impacts.visible,"Short impact fully deactivated")
+    check(Art.pose_impact(model,"explosive",0.15,1) and impacts.visible and core.visible and burst.visible,"Explosive impact visual")
+    check(impacts.position.x>0.0,"Starboard impact")
+    check(not Art.pose_impact(model,"unknown",0.1) and not Art.pose_impact(model,"bullet",NAN),"Invalid impacts rejected")
+    check(Art.pose_impact(model,"explosive",1.0) and not impacts.visible,"Impact completes")
+    check(Art.pose_impact(model,"bullet",0.1) and model.find_children("*","MeshInstance3D",true,false).size()==allocated,"Impact reuses allocation")
+    check(Art.set_damage(model,0) and not fire.visible and not smoke.visible and not debris.visible and not impacts.visible,"Healthy visual reset")
+    check(Art.set_damage(model,1) and not fire.visible and (fx.get_node("Marca_1") as Node3D).visible,"Light damage")
+    check(Art.set_damage(model,2) and fire.visible and smoke.visible and not debris.visible,"Medium damage")
+    var flame_foot: Vector3=flame.transform*Vector3(0,-0.125,0)
+    check(Art.animate_damage(model,0.25),"Ambient damage")
+    var animated: Vector3=fire.scale
+    var flame_scale: Vector3=flame.scale
+    var plume_scale: Vector3=smoke.scale
+    var plume_rotation: Vector3=smoke.rotation
+    var other_flame:=fire.get_node("Llama_1") as MeshInstance3D
+    check(not flame_scale.is_equal_approx(other_flame.scale),"Staggered flame flicker")
+    check((flame.transform*Vector3(0,-0.125,0)).is_equal_approx(flame_foot),"Flicker keeps rotated flame foot anchored")
+    check(Art.animate_damage(model,1.25) and animated.is_equal_approx(fire.scale) and flame_scale.is_equal_approx(flame.scale) and plume_scale.is_equal_approx(smoke.scale) and plume_rotation.is_equal_approx(smoke.rotation),"Periodic damage loop")
+    check(not Art.animate_damage(model,NAN) and animated.is_equal_approx(fire.scale) and flame_scale.is_equal_approx(flame.scale) and plume_rotation.is_equal_approx(smoke.rotation),"Reject invalid FX phase")
+    check(Art.set_damage(model,3) and debris.visible and fire.scale.y>1.0,"Critical damage")
+    check(flame.scale==Vector3.ONE and is_equal_approx(flame.position.y,0.10) and smoke.rotation==Vector3.ZERO,"Damage change resets staggered FX")
+    check(not Art.set_damage(model,5) and int(model.get_meta("m07_damage"))==3,"Reject invalid damage")
+    Art.pose(model,"move",0.25)
+    check(Art.set_damage(model,4,0.5) and hull.visible and hull.position.y<0.0,"Partial sinking")
+    check(not wake.visible and wake.scale==Vector3.ONE,"Sinking clears navigation wake")
+    check(not Art.pose(model,"move",0.5) and not Art.animate_damage(model,0.5) and not Art.pose_impact(model,"bullet",0.1),"Sinking disables ambient, motion and impacts")
+    check(Art.set_damage(model,4,1.0) and not hull.visible,"Complete sinking")
+    check(Art.set_damage(model,0) and hull.visible and hull.position==Vector3.ZERO and hull.rotation==Vector3.ZERO and not fire.visible and not smoke.visible and not debris.visible,"Repair resets sinking")
     var triangles: int=0
+    var variant_resources: Array[int]=[]
     for item in model.find_children("*","MeshInstance3D",true,false):
         var part := item as MeshInstance3D
         var surface := part.material_override as StandardMaterial3D
+        check(part.mesh!=null and part.mesh.get_surface_count()>0 and not part.mesh.get_faces().is_empty(),"Every allocated mesh has actual geometry: "+str(part.name))
         check(surface!=null and surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"Opaque material")
-        triangles+=part.mesh.get_faces().size()/3
+        triangles+=int(part.mesh.get_faces().size()/3)
+        var mesh_id: int=part.mesh.get_instance_id()
+        variant_resources.append(mesh_id)
+        geometry_resources[mesh_id]=true
+        geometry_instances+=1
+    if faction==-1:
+        geometry_by_lod[lod]=variant_resources
+    else:
+        check(geometry_by_lod[lod]==variant_resources,"Every faction reuses identical LOD geometry resources")
+    _record_workload(model,faction,lod,triangles)
     model.free()
     return triangles
 
+func _local_visible(part: Node3D, model: Node3D) -> bool:
+    var ancestor: Node=part
+    while ancestor!=null:
+        if ancestor is Node3D and not (ancestor as Node3D).visible:
+            return false
+        if ancestor==model:
+            return true
+        ancestor=ancestor.get_parent()
+    return false
+
+func _record_workload(model: Node3D,faction: int,lod: int,total: int) -> void:
+    var parts: Array[Node]=model.find_children("*","MeshInstance3D",true,false)
+    var counts: Dictionary={}
+    for item in parts:
+        var part:=item as MeshInstance3D
+        counts[part]=int(part.mesh.get_faces().size()/3)
+    var previous: int=0
+    for stage in range(5):
+        Art.set_damage(model,stage,0.5 if stage==4 else 0.0)
+        var visible_meshes: int=0
+        var visible_triangles: int=0
+        for item in parts:
+            var part:=item as MeshInstance3D
+            if _local_visible(part,model):
+                visible_meshes+=1
+                visible_triangles+=int(counts[part])
+        check(visible_triangles>0 and visible_triangles<=total,"Visible budget within allocation")
+        if stage in [1,2,3]:
+            check(visible_triangles>previous,"Damage adds visible geometry")
+        workload.append({"faction":faction,"lod":lod,"damage":stage,
+            "allocated_meshes":parts.size(),"allocated_triangles":total,
+            "visible_meshes":visible_meshes,"visible_triangles":visible_triangles})
+        previous=visible_triangles
+    Art.set_damage(model,4,1.0)
+    for item in parts:
+        check(not _local_visible(item as MeshInstance3D,model),"Complete sinking hides every mesh")
+    Art.set_damage(model,0)
+
+# Independent instances must not share animation state or visibility.
+func check_instance_isolation() -> void:
+    var first: Node3D=Art.build(0,13)
+    var second: Node3D=Art.build(1,13)
+    Art.set_damage(first,3)
+    Art.animate_damage(first,0.25)
+    Art.pose_impact(first,"explosive",0.15)
+    check(int(second.get_meta("m07_damage"))==0 and not (second.get_node("Buque/Dano/Humo") as Node3D).visible and not (second.get_node("Buque/Impactos") as Node3D).visible,"Instance FX isolation")
+    first.free()
+    second.free()
+
+func changed_pixels(before: Image, after: Image) -> int:
+    if before==null or after==null or before.is_empty() or after.is_empty() or before.get_size()!=after.get_size():
+        return 0
+    var changed: int=0
+    for y in range(0,before.get_height(),2):
+        for x in range(0,before.get_width(),2):
+            var a: Color=before.get_pixel(x,y)
+            var b: Color=after.get_pixel(x,y)
+            if absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)>0.05:
+                changed+=1
+    return changed
+
+func check_studio_controls() -> void:
+    var panel:=Studio.new()
+    root.add_child(panel)
+    check(panel.faction_picker.item_count==9 and panel.lod_picker.item_count==3 and panel.damage_picker.item_count==5,"Studio selector inventory")
+    for item in panel.find_children("*","BaseButton",true,false):
+        check((item as BaseButton).custom_minimum_size.y>=44.0,"Mobile touch target")
+    var requests: Array[Vector2i]=[]
+    panel.rebuild_requested.connect(func(faction: int,lod: int): requests.append(Vector2i(faction,lod)))
+    panel.faction_picker.select(2)
+    panel.faction_picker.item_selected.emit(2)
+    check(requests.size()==1 and requests[0]==Vector2i(1,13),"Studio selector signal")
+    panel.lod_picker.select(-1)
+    panel.call("_selector_changed",-1)
+    check(requests.size()==1,"Deselected LOD cannot emit rebuild")
+    panel.lod_picker.select(2)
+    var first: Node3D=Art.build(0,13)
+    var second: Node3D=Art.build(1,8)
+    check(panel.attach_model(first),"Attach initial model")
+    panel.select_damage(3)
+    panel.play_action("deploy")
+    panel.hide()
+    panel._process(0.5)
+    panel.show()
+    var deployed: float=float(first.get_meta("m07_ramp_phase"))
+    check(deployed>0.0 and deployed<1.0,"Animation continues during camera tab")
+    var smoke_scale: Vector3=(first.get_node("Buque/Dano/Humo") as Node3D).scale
+    panel.stop()
+    check(panel.attach_model(second),"Attach replacement model")
+    check(is_equal_approx(float(second.get_meta("m07_ramp_phase")),deployed),"Ramp continuity after faction/LOD switch")
+    check(int(second.get_meta("m07_damage"))==3 and (second.get_node("Buque/Dano/Humo") as Node3D).scale.is_equal_approx(smoke_scale),"Damage phase continuity after rebuild")
+    panel.play_action("recover")
+    check(is_equal_approx(float(second.get_meta("m07_ramp_phase")),deployed),"Reverse ramp without jump")
+    panel._process(2.0)
+    check(is_zero_approx(float(second.get_meta("m07_ramp_phase"))),"Recover completes")
+    panel.play_action("deploy")
+    panel._process(2.0)
+    panel.play_action("move")
+    check(is_equal_approx(float(second.get_meta("m07_ramp_phase")),1.0) and not (second.get_node("Estela") as Node3D).visible,"Navigation first closes deployed ramp")
+    panel._process(2.0)
+    check(is_zero_approx(float(second.get_meta("m07_ramp_phase"))),"Navigation gate closed")
+    panel._process(0.25)
+    check((second.get_node("Estela") as Node3D).visible,"Navigation follows closed gate")
+    panel.play_impact("bullet")
+    panel._process(0.05)
+    panel.stop()
+    check(not (second.get_node("Estela") as Node3D).visible and not (second.get_node("Buque/Impactos") as Node3D).visible,"Stop clears wake and transient impact")
+    panel.play_impact("bullet")
+    panel._process(0.20)
+    check(str(panel.get("_impact_kind")).is_empty() and not (second.get_node("Buque/Impactos") as Node3D).visible,"Expired short impact releases update state")
+    panel.play_impact("explosive")
+    panel._process(0.15)
+    check((second.get_node("Buque/Impactos") as Node3D).visible,"Studio impact")
+    panel.play_action("sink")
+    panel._process(1.0)
+    var sink_phase: float=float(second.get_meta("m07_sink_phase"))
+    check(sink_phase>0.0 and sink_phase<1.0,"Studio progressive sink")
+    panel.stop()
+    check(panel.attach_model(first) and is_equal_approx(float(first.get_meta("m07_sink_phase")),sink_phase),"Sink continuity after rebuild")
+    panel.select_damage(0)
+    check(int(first.get_meta("m07_damage"))==0 and (first.get_node("Buque") as Node3D).visible,"Studio repair")
+    panel.detach_model()
+    first.free()
+    second.free()
+    panel.free()
+
+func check_mesh_cache_isolation() -> void:
+    var first: Node3D=Art.build(0,13)
+    var second: Node3D=Art.build(1,13)
+    var first_parts: Array[Node]=first.find_children("*","MeshInstance3D",true,false)
+    var second_parts: Array[Node]=second.find_children("*","MeshInstance3D",true,false)
+    check(first_parts.size()==second_parts.size(),"Cache preserves model inventory")
+    for i in range(mini(first_parts.size(),second_parts.size())):
+        var a:=first_parts[i] as MeshInstance3D
+        var b:=second_parts[i] as MeshInstance3D
+        check(a.name==b.name and a.mesh==b.mesh and a!=b,"Only mesh resources shared between instances")
+        check(a.material_override!=b.material_override,"Instance material overrides stay independent")
+    var a_paint:=first.get_node("Buque/BandaFaccion_1") as MeshInstance3D
+    var b_paint:=second.get_node("Buque/BandaFaccion_1") as MeshInstance3D
+    var color: Color=(b_paint.material_override as StandardMaterial3D).albedo_color
+    (a_paint.material_override as StandardMaterial3D).albedo_color=Color.MAGENTA
+    check((b_paint.material_override as StandardMaterial3D).albedo_color==color,"Changing one faction material cannot change another")
+    Art.set_damage(first,4,1.0)
+    check((second.get_node("Buque") as Node3D).visible,"Shared geometry cannot propagate sinking")
+    first.free()
+    second.free()
+
 func _run() -> void:
+    var invalid_faction: Node3D=Art.build(999,6)
+    var initial_hull:=invalid_faction.get_node("Buque/CascoBiselado") as MeshInstance3D
+    check(initial_hull!=null and initial_hull.mesh!=null and initial_hull.mesh.get_surface_count()==1 and initial_hull.mesh.get_faces().size()==276,"First cold-cache hull has all 92 faces")
+    var fallback:=invalid_faction.get_node("Buque/BandaFaccion_1") as MeshInstance3D
+    check((fallback.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL),"Invalid faction uses neutral safely")
+    invalid_faction.free()
+    check_instance_isolation()
+    check_mesh_cache_isolation()
+    check_studio_controls()
     for faction in range(-1,8):
         var low: int=check_variant(faction,6)
         var medium: int=check_variant(faction,8)
         var inspection: int=check_variant(faction,13)
-        check(low<medium and medium<inspection and inspection<3000,"Ordered bounded triangle budgets")
+        check(low<medium and medium<inspection and inspection<4500,"Ordered bounded triangle budgets")
+    check(geometry_resources.size()>0 and geometry_resources.size()*3<geometry_instances,"Meaningful geometry resource reuse across 27 variants")
+    print("M07 GEOMETRY CACHE: ",geometry_resources.size()," unique resources for ",geometry_instances," mesh instances")
     var view := SubViewport.new()
     view.size=Vector2i(900,650)
     view.own_world_3d=true
@@ -102,6 +460,12 @@ func _run() -> void:
     view.add_child(model)
     var folder: String=ProjectSettings.globalize_path("res://build/qa/m07-v1")
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"Capture directory")
+    var budget_file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
+    check(budget_file!=null,"Write workload evidence")
+    if budget_file!=null:
+        budget_file.store_string(JSON.stringify({"schema":1,"revision":str(model.get_meta("m07_art_revision")),"states":workload,
+            "geometry_cache":{"unique_resources":geometry_resources.size(),"mesh_instances":geometry_instances}}, "  "))
+        budget_file.close()
     for angle in range(4):
         var yaw: float=PI*0.25+TAU*float(angle)/4.0
         camera.position=Vector3(sin(yaw)*5.0,3.2,cos(yaw)*5.0)
@@ -114,8 +478,27 @@ func _run() -> void:
         check(image!=null and not image.is_empty(),"Rendered inspection view")
         if image!=null and not image.is_empty():
             check(image.save_png(folder+"/m07_view_%d.png"%angle)==OK,"Saved view")
+    # Failed CI frames proved D3 plume crossed the top edge at size 4.1.
+    # Keep the same camera for all comparison states, including partial sink.
     camera.position=Vector3(3.7,3.2,-5.0)
-    camera.look_at(Vector3(0,0.5,-0.2))
+    camera.size=4.8
+    camera.look_at(Vector3(0,0.80,-0.2))
+    Art.set_damage(model,0)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var clean: Image=view.get_texture().get_image()
+    check(clean!=null and not clean.is_empty(),"Rendered reference")
+    if clean!=null and not clean.is_empty():
+        check(clean.save_png(folder+"/m07_clean.png")==OK,"Saved reference")
+    Art.pose(model,"move",0.25)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var moving: Image=view.get_texture().get_image()
+    check(changed_pixels(clean,moving)>8,"Actual navigation framebuffer changes")
+    if moving!=null and not moving.is_empty():
+        check(moving.save_png(folder+"/m07_move.png")==OK,"Saved navigation")
     for phase in [0.5,1.0]:
         Art.pose(model,"deploy",phase)
         await process_frame
@@ -124,8 +507,47 @@ func _run() -> void:
         var image: Image=view.get_texture().get_image()
         check(image!=null and not image.is_empty(),"Rendered ramp")
         if image!=null and not image.is_empty():
+            check(changed_pixels(clean,image)>8,"Actual ramp framebuffer changes")
             check(image.save_png(folder+"/m07_ramp_%d.png"%roundi(phase*100.0))==OK,"Saved ramp")
+    for stage in [1,2,3,4]:
+        Art.set_damage(model,stage,0.5 if stage==4 else 0.0)
+        if stage in [2,3]:
+            Art.animate_damage(model,0.25)
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var image: Image=view.get_texture().get_image()
+        check(image!=null and not image.is_empty(),"Rendered damage")
+        if image!=null and not image.is_empty():
+            check(changed_pixels(clean,image)>8,"Actual damage framebuffer changes")
+            check(image.save_png(folder+"/m07_damage_%d.png"%stage)==OK,"Saved damage")
+    Art.set_damage(model,4,1.0)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var sunk: Image=view.get_texture().get_image()
+    check(changed_pixels(clean,sunk)>100,"Actual complete sinking framebuffer changes")
+    if sunk!=null and not sunk.is_empty():
+        check(sunk.save_png(folder+"/m07_sunk.png")==OK,"Saved complete sinking")
+    Art.set_damage(model,0)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var repaired: Image=view.get_texture().get_image()
+    check(repaired!=null and not repaired.is_empty() and changed_pixels(clean,repaired)<=8,"Repair restores actual reference pixels")
+    if repaired!=null and not repaired.is_empty():
+        check(repaired.save_png(folder+"/m07_repaired.png")==OK,"Saved repair")
+    for kind in ["bullet","explosive"]:
+        Art.pose_impact(model,kind,0.15,1)
+        await process_frame
+        await process_frame
+        await RenderingServer.frame_post_draw
+        var image: Image=view.get_texture().get_image()
+        check(image!=null and not image.is_empty(),"Rendered impact")
+        if image!=null and not image.is_empty():
+            check(changed_pixels(clean,image)>8,"Actual framebuffer changes for "+kind)
+            check(image.save_png(folder+"/m07_impact_%s.png"%kind)==OK,"Saved impact")
     view.queue_free()
     if failures==0:
-        print("PASS M07 V1.0: 27 variants and six rendered views")
+        print("PASS M07 V1.5: 27 variants, 135 budget states and sixteen rendered views")
     quit(0 if failures==0 else 1)

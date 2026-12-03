@@ -14,7 +14,7 @@ const FUNCTIONS := {
     "city":"Centro urbano. Su control proporciona ingresos a cada nuevo turno del propietario.",
     "factory":"Produce infantería y unidades básicas, según el catálogo de la partida.",
     "armor_plant":"Taller de Blindados. Produce vehículos blindados y tanques; las mejoras y daños N1–N3/D0–D4 son visuales.",
-    "artillery_depot":"Produce artillería, lanzacohetes y defensa antiaérea.",
+    "artillery_depot":"Especialidad de artillería del Taller de Blindados. Produce artillería, lanzacohetes y defensa antiaérea; conserva su catálogo propio.",
     "drone_center":"Produce drones y plataformas aéreas ligeras.",
     "airbase":"Permite producir unidades aéreas y helicópteros.",
     "shipyard":"Instalación naval: produce barcos y unidades marítimas."
@@ -178,7 +178,7 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     owner_label.text = "PROPIETARIO: %s%s" % [
         owner_text,("  ·  "+owner_name) if known and not owner_name.is_empty() else ""]
     owner_label.add_theme_color_override("font_color",accent)
-    category_label.text = "TIPO  ·  "+kind.replace("_"," ").to_upper()
+    category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else kind.replace("_"," ").to_upper())
     function_label.text = str(FUNCTIONS.get(kind,"Instalación estratégica del mapa."))
     income_label.visible = kind=="city"
     income_label.text = "INGRESOS: +%d créditos/turno" % int(data.get("income",0))

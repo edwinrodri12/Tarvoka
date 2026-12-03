@@ -1,0 +1,199 @@
+extends SceneTree
+const Session=preload("res://scripts/core/BattleSession.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Camps=preload("res://scripts/core/CampTactics.gd")
+const Combat=preload("res://scripts/core/CampCombat.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
+
+func _camp(kind:String,pos:Vector2i,owner:int,hp:int,vision:int=0) -> Dictionary:
+    return {"kind":kind,"pos":pos,"owner":owner,"hp":hp,"max_hp":hp,"vision":vision}
+
+func _initialize() -> void:
+    var map: Array=[]
+    for y in range(8):
+        var row: Array=[]
+        row.resize(10)
+        row.fill("plain")
+        map.append(row)
+    var state: Dictionary=Session.start([
+        Roles.make_unit("guard",0,Vector2i(3,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(4,2),"engineer"),
+        Roles.make_unit("other",1,Vector2i(8,7),"line")
+    ],map,0,true,false,true,true)
+    var target:=Vector2i(4,2)
+    var distant:=Vector2i(7,6)
+    state["camps"]=[_camp("defensivo",target,1,7),
+        _camp("reconocimiento",distant,1,2,2),
+        _camp("medico",Vector2i(3,3),0,5)]
+    assert(Camps.valid(state))
+    state=Visibility.update_exploration(state)
+    var original: Dictionary=state.duplicate(true)
+    assert(not Session.attack_camp(state,"guard",Vector2i(3,3))["valid"])
+    assert(not Session.attack_camp(state,"guard",distant)["valid"])
+    assert(not Session.attack_camp(state,"foe",Vector2i(3,3))["valid"])
+    assert(not Session.attack_camp(state,"missing",target)["valid"])
+    var targets: Dictionary=Hints.camp_targets(state,"guard")
+    assert(targets.size()==1 and targets.has(target))
+    # Batch and single-target quotes must agree across all actual cells,
+    # including friendly, hidden and out-of-range camps.
+    assert(targets==Combat.quotes(state,"guard"))
+    for y in range(8):
+        for x in range(10):
+            var cell:=Vector2i(x,y)
+            var single:Dictionary=Combat.quote(state,"guard",cell)
+            assert(targets.has(cell)==bool(single.get("valid",false)))
+            if targets.has(cell):
+                assert(targets[cell]==single)
+    var altered:Dictionary=Combat.quotes(state,"guard")
+    altered[target]["damage"]=999
+    assert(Combat.quotes(state,"guard")==targets and state==original)
+    assert(Combat.quotes(state,"missing").is_empty())
+    assert(Combat.quotes(state,"foe").is_empty())
+    var duplicate:Dictionary=state.duplicate(true)
+    duplicate["units"].append(duplicate["units"][0].duplicate(true))
+    assert(Combat.quotes(duplicate,"guard").is_empty())
+    var malformed:Dictionary=state.duplicate(true)
+    malformed["camps"][0]["hp"]=999
+    assert(Combat.quotes(malformed,"guard").is_empty())
+    var no_camps:Dictionary=state.duplicate(true)
+    no_camps["camps"]=[]
+    assert(Combat.quotes(no_camps,"guard").is_empty())
+    # Two legal targets in a single call preserve camp order and damage.
+    var two:Dictionary=state.duplicate(true)
+    two["camps"].append(_camp("medico",Vector2i(2,2),1,4))
+    assert(Camps.valid(two))
+    var both:Dictionary=Combat.quotes(two,"guard")
+    assert(both.size()==2 and both.keys()==[target,Vector2i(2,2)])
+    assert(both[target]==Combat.quote(two,"guard",target))
+    assert(both[Vector2i(2,2)]==Combat.quote(two,"guard",Vector2i(2,2)))
+    var terminal:Dictionary=state.duplicate(true)
+    terminal["winner"]=0
+    assert(Combat.quotes(terminal,"guard").is_empty())
+    var quote: Dictionary=Combat.quote(state,"guard",target)
+    assert(quote["valid"] and quote["damage"]==5 and quote["remaining_hp"]==2)
+    # A restored state must derive quotes anew, preserving ordering and
+    # scalar values without sharing mutable results with the original.
+    var restored_two:Dictionary=Codec.decode(Codec.encode(two))
+    assert(restored_two==two)
+    var restored_quotes:Dictionary=Combat.quotes(restored_two,"guard")
+    assert(restored_quotes==both and restored_quotes.keys()==both.keys())
+    restored_quotes[target]["damage"]=-1
+    assert(Combat.quotes(restored_two,"guard")==both and restored_two==two)
+    var shot: Dictionary=Session.attack_camp(state,"guard",target)
+    assert(shot["valid"] and not shot["destroyed"])
+    var next: Dictionary=shot["state"]
+    assert(next["units"][0]["ammo"]==state["units"][0]["ammo"]-1)
+    assert(next["units"][0]["acted"])
+    assert(next["units"][1]==state["units"][1])
+    assert(next["camps"][0]["hp"]==2)
+    assert(next["economy"]==state["economy"] and state==original)
+    assert(not Session.attack_camp(next,"guard",target)["valid"])
+    assert(Codec.decode(Codec.encode(next))==next)
+    # New friendly turn permits one more shot; no structural counterattack.
+    next=Session.end_turn(next)["state"]
+    next=Session.end_turn(next)["state"]
+    # A previously exhausted attacker becomes eligible after a full
+    # turn cycle. Persistence must preserve the reduced structure HP.
+    var restored_next:Dictionary=Codec.decode(Codec.encode(next))
+    assert(restored_next==next)
+    var renewed:Dictionary=Combat.quotes(restored_next,"guard")
+    assert(renewed.has(target) and renewed[target]==Combat.quote(restored_next,"guard",target))
+    assert(renewed[target]["remaining_hp"]==0)
+    assert(Combat.quotes(restored_next,"foe").is_empty())
+    var dead: Dictionary=Session.attack_camp(next,"guard",target)
+    assert(dead["valid"] and dead["destroyed"] and dead["counter_damage"]==0)
+    assert(dead["state"]["camps"].size()==2 and Camps.valid(dead["state"]))
+    assert(Camps.defensive_cover(dead["state"]["units"][0],dead["state"]["units"][1],dead["state"]["camps"])==0)
+    assert(dead["state"]["units"][1]["hp"]==state["units"][1]["hp"])
+    assert(Codec.decode(Codec.encode(dead["state"]))==dead["state"])
+    # Destruction cannot leave an actionable cached quote after loading.
+    var restored_dead:Dictionary=Codec.decode(Codec.encode(dead["state"]))
+    assert(restored_dead==dead["state"])
+    assert(not Combat.quotes(restored_dead,"guard").has(target))
+    assert(not Combat.quote(restored_dead,"guard",target)["valid"])
+    var enemy_turn:Dictionary=Session.end_turn(restored_dead)["state"]
+    assert(enemy_turn["faction"]==1)
+    assert(Combat.quotes(enemy_turn,"guard").is_empty())
+    assert(not Combat.quote(enemy_turn,"guard",target)["valid"])
+    assert(state==original)
+    var empty_ammo: Dictionary=state.duplicate(true)
+    empty_ammo["units"][0]["ammo"]=0
+    assert(Hints.camp_targets(empty_ammo,"guard").is_empty())
+    # Destruction of a recon camp removes current vision, but not legitimately
+    # explored cells. The attack itself does not create a new unit or income.
+    var recon: Dictionary=Session.start([
+        Roles.make_unit("guard",0,Vector2i(4,5),"line"),
+        Roles.make_unit("other",1,Vector2i(9,7),"line")
+    ],map,0,true,false,true,true)
+    recon["camps"]=[_camp("reconocimiento",Vector2i(5,5),1,2,2)]
+    recon=Visibility.update_exploration(recon)
+    var seen:=Vector2i(3,5)
+    assert(Visibility.visible_cells(recon,1).has(seen))
+    var recon_hit: Dictionary=Session.attack_camp(recon,"guard",Vector2i(5,5))
+    assert(recon_hit["valid"] and recon_hit["destroyed"])
+    assert(not Visibility.visible_cells(recon_hit["state"],1).has(seen))
+    assert(Visibility.explored_cells(recon_hit["state"],1).has(seen))
+    _check_platform_domains(map)
+    print("PASS camp combat: legal structural target, ammo, damage, destruction, fog and save")
+    quit(0)
+
+
+# Existing disposable platforms must be consumed even when a camp survives.
+# A reusable aircraft must remain alive; a naval-only weapon cannot target
+# a ground structure. All use the actual roster and logistics contracts.
+func _check_platform_domains(map:Array) -> void:
+    var cell:=Vector2i(4,2)
+    for side in [0,1]:
+        for role in ["fpv","loitering"]:
+            for structure_hp in [1,50]:
+                var state:Dictionary=Session.start([
+                    Roles.make_unit("projectile",side,Vector2i(3,2),role),
+                    Roles.make_unit("opponent",1-side,cell,"line")
+                ],map,side,true,false,true,true,true)
+                state["camps"]=[_camp("defensivo",cell,1-side,structure_hp)]
+                state=Visibility.update_exploration(state)
+                assert(Camps.valid(state))
+                var before:Dictionary=state.duplicate(true)
+                var quote:Dictionary=Combat.quote(state,"projectile",cell)
+                assert(quote["valid"] and quote["destroyed"]==(structure_hp==1))
+                assert(Combat.quotes(state,"projectile")[cell]==quote)
+                var shot:Dictionary=Session.attack_camp(state,"projectile",cell)
+                assert(shot["valid"] and shot["counter_damage"]==0)
+                assert(shot["consumed_unit_id"]=="projectile")
+                var after:Dictionary=shot["state"]
+                assert(after["units"][0]["hp"]==0 and after["units"][0]["ammo"]==0)
+                assert(after["units"][0]["acted"] and after["units"][1]==before["units"][1])
+                assert(after["winner"]==1-side and state==before)
+                assert(after["camps"].is_empty()==quote["destroyed"])
+                if not quote["destroyed"]:
+                    assert(after["camps"][0]["hp"]==quote["remaining_hp"])
+                assert(Codec.decode(Codec.encode(after))==after)
+                assert(Combat.quotes(after,"projectile").is_empty())
+                assert(not Session.attack_camp(after,"projectile",cell)["valid"])
+                assert(not Session.end_turn(after)["valid"])
+    var reusable:Dictionary=Session.start([
+        Roles.make_unit("aircraft",0,Vector2i(3,2),"ucav"),
+        Roles.make_unit("opponent",1,cell,"line")
+    ],map,0,false,false,true,true)
+    reusable["camps"]=[_camp("medico",cell,1,50)]
+    var result:Dictionary=Session.attack_camp(reusable,"aircraft",cell)
+    assert(result["valid"] and not result.has("consumed_unit_id"))
+    assert(result["state"]["units"][0]["hp"]==reusable["units"][0]["hp"])
+    assert(result["state"]["units"][0]["ammo"]==reusable["units"][0]["ammo"]-1)
+    assert(result["state"]["winner"]==-1)
+    var sea:Array=map.duplicate(true)
+    sea[2][3]="water"
+    var naval:Dictionary=Session.start([
+        Roles.make_unit("boat",0,Vector2i(3,2),"usv"),
+        Roles.make_unit("opponent",1,cell,"line")
+    ],sea,0,false,false,true,true)
+    naval["camps"]=[_camp("defensivo",cell,1,1)]
+    var before_naval:Dictionary=naval.duplicate(true)
+    assert(Camps.valid(naval))
+    assert(not Combat.quote(naval,"boat",cell)["valid"])
+    assert(Combat.quotes(naval,"boat").is_empty())
+    assert(not Session.attack_camp(naval,"boat",cell)["valid"])
+    assert(naval==before_naval)
+    print("PASS camp platforms: disposable consumption, terminal save, reusable aircraft and naval domain")

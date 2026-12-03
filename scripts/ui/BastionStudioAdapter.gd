@@ -225,6 +225,15 @@ var g13_android_probe: Node = null
 var _g13_v4_tween: Tween
 var _g15_tween: Tween
 var _g16_tween: Tween
+const A08PreviewArt=preload("res://scripts/ui/A08BomberV1.gd")
+var _a08_tween: Tween
+var _a08_lod: int=13
+var _a08_camera_owned: bool=false
+var _a08_saved_camera: Transform3D=Transform3D.IDENTITY
+var _a08_focus: String="general"
+var _a08_spin: Tween
+var _a08_fill: DirectionalLight3D
+var a08_360_panel: VBoxContainer
 var _fighter_preview_tween: Tween = null
 var _fighter_review_lod: int = 13
 var _fighter_review_focus: String = "general"
@@ -300,6 +309,8 @@ var infantry_review_lod: int = 13
 var _infantry_helmet_focus: bool = false
 var _medic_camera_owned: bool = false
 var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
+var _sniper_camera_owned: bool = false
+var _sniper_camera_saved: Transform3D = Transform3D.IDENTITY
 
 
 func _ready() -> void:
@@ -333,6 +344,9 @@ func _ready() -> void:
             role_picker.add_item(P06Models.ROLES[role_picker.item_count])
         role_picker.set_item_text(recon_index,
             "A01 · Dron de reconocimiento · V30 FINAL")
+    var bomber_index: int=P06Models.ROLES.find("bomber")
+    if bomber_index>=0 and role_picker!=null:
+        role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s EN REVISIÓN"%A08PreviewArt.REVISION)
     var fighter_index: int=P06Models.ROLES.find("fighter")
     if fighter_index>=0 and role_picker!=null:
         role_picker.set_item_text(fighter_index,("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION))
@@ -388,6 +402,8 @@ func _ready() -> void:
         _a02_web_entry_report.call_deferred()
     if launch_role=="fighter":
         _fighter_queue_web_report()
+    if launch_role=="bomber":
+        _a08_web_entry_report.call_deferred()
 
 # A07 publication evidence comes from the loaded native model, never the
 # HTML link label. The same read-only report can be checked in native QA.
@@ -1000,6 +1016,7 @@ func _medic_preview_report()->Dictionary:
         "review_only":isolated,"pieces":pieces,"curved_helmet_parts":curved,"visible_meshes":visible,"transparent_meshes":transparent,
         "native_viewport":model_root.get_parent()==preview,"lod":actual_lod,"faction":_faction,"damage":InfantryV1.damage_stage(model_root)}
 
+# Read-only evidence from the real sniper mesh tree, not a URL or label.
 # Read-only evidence from the live native viewport. No second viewer or
 # metadata-only screenshot certification. A non-logistic role clears it.
 func _logistic_preview_report()->Dictionary:
@@ -1090,6 +1107,46 @@ func _logistic_entry_rear()->bool:
     _infantry_review_look(rad_to_deg(atan2(eye.x,eye.z)),"espalda")
     return true
 
+func _sniper_preview_report()->Dictionary:
+    if _role!="infantry_sniper" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return {}
+    var crown: MeshInstance3D=model_root.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+    var lens: MeshInstance3D=model_root.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+    var frame: MeshInstance3D=model_root.find_child("V95_SniperOpticsFrame",true,false) as MeshInstance3D
+    var crown_vertices: int=0
+    if crown!=null and crown.mesh is ArrayMesh and crown.is_visible_in_tree():
+        crown_vertices=crown.mesh.get_faces().size()
+    var optics: bool=lens!=null and lens.mesh!=null and lens.is_visible_in_tree() and frame!=null and frame.mesh is ArrayMesh and frame.is_visible_in_tree()
+    var lod: int=int(model_root.get_meta("tarvoka_infantry_lod",0))
+    var isolated: bool=bool(model_root.get_meta("tarvoka_sniper_studio_preview_v97",false))
+    var rounded: bool=bool(model_root.get_meta("tarvoka_sniper_rounded_crown_v97",false))
+    var visible: int=0
+    var transparent: Array[String]=[]
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if not part.is_visible_in_tree() or part.mesh==null:
+            continue
+        visible+=1
+        for surface in range(part.mesh.get_surface_count()):
+            var mat: Material=part.get_active_material(surface)
+            if mat is StandardMaterial3D:
+                var pbr: StandardMaterial3D=mat as StandardMaterial3D
+                if pbr.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or pbr.albedo_color.a<0.999:
+                    transparent.append(str(part.name))
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var rect: Rect2=get_viewport().get_visible_rect()
+        if rect.size.x>0.0 and rect.size.y>0.0:
+            var transform_2d: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(transform_2d*Vector2.ZERO-rect.position)/rect.size
+            var last: Vector2=(transform_2d*model_holder.size-rect.position)/rect.size
+            holder=[first.x,first.y,last.x,last.y]
+    var verified: bool=isolated and rounded and lod==13 and crown_vertices==2112 and optics
+    return {"role":_role,"revision":"V97-review" if verified else "unverified","review_only":isolated,
+        "lod":lod,"crown_vertices":crown_vertices,"optics":optics,"visible_meshes":visible,
+        "transparent_meshes":transparent,"native_viewport":model_root.get_parent()==preview,
+        "holder_normalized":holder,"framing":_sniper_framing_evidence()}
+
 func _medic_web_entry_report()->void:
     if not OS.has_feature("web"):
         return
@@ -1099,6 +1156,7 @@ func _medic_web_entry_report()->void:
     # a building, the historical V1, or the tactical LOD8.
     JavaScriptBridge.eval("window.__tarvokaMedicEntry="+JSON.stringify(report),true)
     JavaScriptBridge.eval("window.__tarvokaLogisticEntry="+JSON.stringify(_logistic_preview_report()),true)
+    JavaScriptBridge.eval("window.__tarvokaSniperEntry="+JSON.stringify(_sniper_preview_report()),true)
 
 func _studio_role_from_link_key(value:String) -> String:
     # Fixed allowlist: URL text never controls a scene or resource path.
@@ -1113,9 +1171,20 @@ func _studio_role_from_link_key(value:String) -> String:
             return "fpv"
         "a07", "fighter", "caza":
             return "fighter"
+        "a08", "bomber", "bombardero":
+            return "bomber"
+        "guardia", "line", "infanteria", "infantería":
+            return "line"
+        "comando", "fs24", "fs-24", "infantry_commando":
+            return "infantry_commando"
+        "francotirador", "sniper", "infantry_sniper":
+            return "infantry_sniper"
         "g05", "ingeniero", "infantry_engineer":
             return "infantry_engineer"
-        "medico", "infantry_medic":
+        # Preserve the existing 'logistica' link for the G16 vehicle.
+        "logistico", "logístico", "infantry_logistic":
+            return "infantry_logistic"
+        "medico", "médico", "infantry_medic":
             return "infantry_medic"
         _:
             return "apc"
@@ -1205,8 +1274,9 @@ func _install_unified_studio_navigation() -> void:
     studio_camera_panel=VBoxContainer.new()
     studio_camera_panel.add_theme_constant_override("separation",6)
     studio_quick_panel.add_child(studio_camera_panel)
-    _add_paired(studio_camera_panel,"↶ 45°",func(): _rotate(-45.0),
-        "45° ↷",func(): _rotate(45.0))
+    # Use compact words rather than unsupported curved-arrow glyphs in WebGL.
+    _add_paired(studio_camera_panel,"Izq. 45°",func(): _rotate(-45.0),
+        "Der. 45°",func(): _rotate(45.0))
     _add_paired(studio_camera_panel,"Alejar",func(): _change_zoom(-1),
         "Acercar",func(): _change_zoom(1))
     _button(studio_camera_panel,"Restablecer cámara",_studio_review_reset_camera)
@@ -1234,6 +1304,15 @@ func _install_unified_studio_navigation() -> void:
     _add_paired(fighter_360_panel,"Giro 360°",_fighter_review_spin,
         "Vista completa",func(): _fighter_review_look("general"))
     fighter_360_panel.hide()
+    a08_360_panel=VBoxContainer.new()
+    a08_360_panel.name="A08_InspeccionNativa360"
+    studio_camera_panel.add_child(a08_360_panel)
+    _title(a08_360_panel,"A08 · INSPECCIÓN FÍSICA",13)
+    _add_paired(a08_360_panel,"Frente",func(): _a08_look("front"),"Trasera",func(): _a08_look("rear"))
+    _add_paired(a08_360_panel,"Izquierda",func(): _a08_look("left"),"Derecha",func(): _a08_look("right"))
+    _add_paired(a08_360_panel,"Superior",func(): _a08_look("top"),"Inferior",func(): _a08_look("bottom"))
+    _add_paired(a08_360_panel,"Giro 360°",_a08_spin_start,"Vista completa",func(): _a08_look("general"))
+    a08_360_panel.hide()
     a02_360_panel=VBoxContainer.new()
     a02_360_panel.name="A02_InspeccionV16_3"
     a02_360_panel.add_theme_constant_override("separation",6)
@@ -1271,15 +1350,28 @@ func _install_unified_studio_navigation() -> void:
     infantry_six_panel.add_theme_constant_override("separation",6)
     studio_camera_panel.add_child(infantry_six_panel)
     _title(infantry_six_panel,"INFANTERÍA · SEIS UNIDADES DEFINIDAS",13)
-    _add_paired(infantry_six_panel,"Guardia básica",
+    # Keep the six approved identities readable in the compact sidebar.
+    # Full role/camp names remain available in tooltips and the active readout.
+    _add_paired(infantry_six_panel,"Guardia",
         func(): _display_role("line"),
-        "Comando especial",func(): _display_role("infantry_commando"))
-    _add_paired(infantry_six_panel,"Francotirador · Recon.",
+        "Comando",func(): _display_role("infantry_commando"))
+    _add_paired(infantry_six_panel,"Francotirador",
         func(): _display_role("infantry_sniper"),
-        "Ingeniero · Defensa",func(): _display_role("infantry_engineer"))
-    _add_paired(infantry_six_panel,"Logístico · Suministros",
+        "Ingeniero",func(): _display_role("infantry_engineer"))
+    _add_paired(infantry_six_panel,"Logístico",
         func(): _display_role("infantry_logistic"),
-        "Médico · Curación",func(): _display_role("infantry_medic"))
+        "Médico",func(): _display_role("infantry_medic"))
+    var infantry_tooltips: Dictionary={
+        "Guardia":"Guardia básica",
+        "Comando":"Comando de Operaciones Especiales (FS-24)",
+        "Francotirador":"Francotirador · Campamento de reconocimiento",
+        "Ingeniero":"Ingeniero · Campamento defensivo",
+        "Logístico":"Logístico de infantería · Campamento de suministros",
+        "Médico":"Médico de combate · Campamento médico"}
+    for item in infantry_six_panel.find_children("*","Button",true,false):
+        var infantry_button: Button=item as Button
+        infantry_button.tooltip_text=str(infantry_tooltips.get(infantry_button.text,""))
+        infantry_button.clip_text=true
     infantry_six_panel.visible=false
     a01_360_panel=VBoxContainer.new()
     a01_360_panel.name="A01V10_InspeccionFisicaMismoVisor"
@@ -1538,6 +1630,21 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
         ])
         return actions
     match role:
+        "bomber":
+            return [
+                {"group":"A08 · MODELO NATIVO EN REVISIÓN"},
+                {"title":"Vuelo y alabeo","action":"a08_move"},
+                {"title":"Abrir bodega y recuperar","action":"a08_attack"},
+                {"title":"Reacción a impacto","action":"a08_impact"},
+                {"title":"LOD6 · flota","action":"a08_lod6"},
+                {"title":"LOD8 · Android","action":"a08_lod8"},
+                {"title":"LOD13 · detalle","action":"a08_lod13"},
+                {"title":"D0 · intacto","action":"damage_0"},
+                {"title":"D1 · marcas","action":"damage_1"},
+                {"title":"D2 · humo","action":"damage_2"},
+                {"title":"D3 · incendio","action":"damage_3"},
+                {"title":"D4 · caída y ala rota","action":"damage_4"},
+                {"title":"Detener","action":"stop"}]
         "fighter":
             return [
                 {"group":"A07 V%s · VUELO Y REVISIÓN 3D"%P06Models.FIGHTER_CANDIDATE_REVISION},
@@ -1814,6 +1921,10 @@ func _studio_run_animation(action: String) -> void:
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
         return
     match action:
+        "a08_move","a08_attack","a08_impact":
+            _a08_play(action.trim_prefix("a08_"))
+        "a08_lod6","a08_lod8","a08_lod13":
+            _a08_rebuild(int(action.trim_prefix("a08_lod")),A08PreviewArt.stage(model_root))
         "fighter_move","fighter_attack","fighter_hit","fighter_hit_explosive":
             if _role=="fighter":
                 _fighter_preview_play(action.trim_prefix("fighter_"))
@@ -2210,6 +2321,8 @@ func _studio_g11_turn_done(art: Node3D) -> void:
 # Reset the original Godot camera AND any specialized G16 close-up.
 # Otherwise the shared "Restablecer cámara" button did not exit hose view.
 func _studio_review_reset_camera() -> void:
+    if _role=="bomber":
+        _a08_look("general")
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _infantry_helmet_focus=false
@@ -2405,7 +2518,7 @@ func _infantry_review_focus(closeup: bool) -> void:
         return
     if closeup and infantry_review_lod!=13:
         _infantry_review_lod(13)
-    if _role=="infantry_medic":
+    if _role in ["infantry_medic","infantry_sniper"]:
         _medic_cancel_spin()
     _infantry_helmet_focus=closeup
     _update_camera()
@@ -2423,6 +2536,8 @@ func _infantry_review_edition() -> String:
         return str(_medic_preview_report().get("revision","unverified"))
     if _role=="infantry_logistic" and is_instance_valid(model_root) and bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)):
         return "V94.5" if LogisticPackReview.logistic_pack_visible_v94(model_root) else "unverified"
+    if _role=="infantry_sniper" and is_instance_valid(model_root) and bool(model_root.get_meta("tarvoka_sniper_studio_preview_v97",false)) and bool(model_root.get_meta("tarvoka_sniper_rounded_crown_v97",false)):
+        return "V97 · revisión"
     if _role=="infantry_engineer" and model_root!=null:
         if EngineerDorsalV12.is_visible(model_root):
             if EngineerOuterV17.has_model(model_root) and bool(
@@ -2569,7 +2684,7 @@ func _engineer_v17_compare(refined: bool) -> void:
 func _infantry_review_look(yaw: float, perspective: String) -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
-    if _role in ["infantry_medic","infantry_logistic"]:
+    if _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
         _medic_cancel_spin()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
@@ -2601,6 +2716,36 @@ func _medic_spin_done() -> void:
     infantry_360_tween=null
     _update_camera()
 
+# The sniper owns its actual mesh, not the next selection in the shared Studio.
+func _sniper_cancel_pose()->void:
+    if _infantry_tween!=null and _infantry_tween.is_valid():
+        _infantry_tween.kill()
+    _infantry_tween=null
+
+func _sniper_cancel_motion()->void:
+    _medic_cancel_spin()
+    _sniper_cancel_pose()
+
+func _sniper_motion_owned(art: Node3D)->bool:
+    return _role=="infantry_sniper" and is_instance_valid(art) and art==model_root and category_picker!=null and category_picker.selected==0
+
+func _sniper_spin_tick(angle: float,art: Node3D)->void:
+    if _sniper_motion_owned(art):
+        _infantry_review_spin_tick(angle)
+
+func _sniper_spin_done(art: Node3D)->void:
+    if _sniper_motion_owned(art):
+        infantry_360_tween=null
+        _update_camera()
+
+func _sniper_pose_tick(t: float,kind: String,art: Node3D)->void:
+    if _sniper_motion_owned(art):
+        P06Models.pose_model("infantry_sniper",art,kind,t,Vector2i(0,-1))
+
+func _sniper_pose_done(art: Node3D)->void:
+    if _sniper_motion_owned(art):
+        _infantry_tween=null
+
 func _infantry_review_spin() -> void:
     if model_root==null or not InfantryV1.supports(_role):
         return
@@ -2610,6 +2755,9 @@ func _infantry_review_spin() -> void:
     elif _role=="infantry_logistic":
         _logistic_cancel_motion()
         P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
+    elif _role=="infantry_sniper":
+        _medic_cancel_spin()
+        _sniper_camera_fit(true)
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     infantry_360_tween=create_tween()
@@ -2617,6 +2765,10 @@ func _infantry_review_spin() -> void:
         var logistic_art: Node3D=model_root
         infantry_360_tween.tween_method(Callable(self,"_logistic_spin_tick").bind(logistic_art),_yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
         infantry_360_tween.tween_callback(Callable(self,"_logistic_spin_done").bind(logistic_art))
+    elif _role=="infantry_sniper":
+        var sniper_art: Node3D=model_root
+        infantry_360_tween.tween_method(Callable(self,"_sniper_spin_tick").bind(sniper_art),_yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
+        infantry_360_tween.tween_callback(Callable(self,"_sniper_spin_done").bind(sniper_art))
     else:
         infantry_360_tween.tween_method(Callable(self,"_infantry_review_spin_tick"),
             _yaw,_yaw+360.0,6.0).set_trans(Tween.TRANS_LINEAR)
@@ -2709,6 +2861,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _medic_cancel_service_animation()
     elif _role=="infantry_logistic":
         _logistic_cancel_motion()
+    elif _role=="infantry_sniper":
+        _sniper_cancel_motion()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2835,6 +2989,8 @@ func _infantry_play(kind: String) -> void:
         _update_camera()
     elif _role=="infantry_logistic":
         _logistic_cancel_motion()
+    elif _role=="infantry_sniper":
+        _sniper_cancel_pose()
     if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
         _engineer_v6_tween.kill()
     if _infantry_tween!=null and _infantry_tween.is_running():
@@ -2848,18 +3004,24 @@ func _infantry_play(kind: String) -> void:
         var logistic_art: Node3D=model_root
         _infantry_tween.tween_method(Callable(self,"_logistic_pose_tick").bind(kind,logistic_art),0.0,1.0,1.15)
         _infantry_tween.tween_callback(Callable(self,"_logistic_motion_done").bind(logistic_art))
+    elif _role=="infantry_sniper":
+        var sniper_art: Node3D=model_root
+        _infantry_tween.tween_method(Callable(self,"_sniper_pose_tick").bind(kind,sniper_art),0.0,1.0,1.15)
+        _infantry_tween.tween_callback(Callable(self,"_sniper_pose_done").bind(sniper_art))
     else:
         _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),0.0,1.0,1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
         "3D "+_infantry_review_edition()]
 
 func _rotate(degrees: float) -> void:
+    if _role=="bomber":
+        _a08_stop_spin()
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role in ["infantry_medic","infantry_logistic"]:
+    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
         _medic_cancel_spin()
     super._rotate(degrees)
-    if _role in ["fighter","infantry_medic"]:
+    if _role in ["fighter","infantry_medic","infantry_sniper","bomber"]:
         _update_camera()
 
 func _fighter_stop_spin() -> void:
@@ -2962,9 +3124,11 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     return maxf(1.0,height*(safe_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))
 
 func _fighter_viewport_resized() -> void:
+    if _role=="bomber":
+        _a08_camera_update()
     if _role=="fighter" and is_instance_valid(model_root):
         _fighter_camera_update()
-    elif _role=="infantry_medic" and _medic_camera_owned and is_instance_valid(model_root):
+    elif (_role=="infantry_medic" and _medic_camera_owned or _role=="infantry_sniper" and _sniper_camera_owned) and is_instance_valid(model_root):
         _update_camera()
 
 # Full-body and helmet inspections use the actual visible meshes. During
@@ -3038,6 +3202,44 @@ func _medic_framing_evidence() -> Dictionary:
         "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
         "holder_normalized":holder,
         "focus":"helmet" if _infantry_helmet_focus else "general","zoom":_zoom,"camera_size":camera.size}
+
+func _sniper_camera_release()->void:
+    if _sniper_camera_owned and is_instance_valid(camera):
+        camera.global_transform=_sniper_camera_saved
+    _sniper_camera_owned=false
+
+func _sniper_camera_fit(orbit: bool=false)->void:
+    if not _sniper_camera_owned or not is_instance_valid(camera) or not is_instance_valid(model_root) or not is_instance_valid(preview) or preview.size.y<=0:
+        return
+    var target: Vector3=model_root.global_position+Vector3(0,1.10,0)
+    if _infantry_helmet_focus:
+        var head: Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+        if head!=null:
+            target=head.global_position
+    camera.global_position=target+Vector3(5.3,2.0,-6.3)
+    camera.look_at(target,Vector3.UP)
+    var bounds: Rect2=_medic_projected_bounds(orbit)
+    if not bounds.has_area():
+        return
+    var center: Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect: float=maxf(0.15,float(preview.size.x)/float(preview.size.y))
+    camera.size=_fighter_fit_full_view(aspect,bounds)/maxf(0.35,_zoom)
+    if infantry_review_lod==8:
+        camera.size=maxf(camera.size,8.0)
+
+func _sniper_framing_evidence()->Dictionary:
+    if not _sniper_camera_owned or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.y<=0 or camera.size<=0.0:
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    if aspect<=0.0:
+        return {}
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var bounds: Rect2=_medic_projected_bounds()
+    if not bounds.has_area():
+        return {}
+    return {"focus":"helmet" if _infantry_helmet_focus else "general","width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,"center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height}
 
 func _medic_camera_release() -> void:
     if _medic_camera_owned and is_instance_valid(camera):
@@ -3200,6 +3402,13 @@ func _studio_quick_action(kind: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
     match _role:
+        "bomber":
+            if kind in ["attack_air","attack_ground","attack"]:
+                _a08_play("attack")
+            elif kind in ["hit","hit_bullet","hit_explosive"]:
+                _a08_play("impact")
+            elif kind=="move":
+                _a08_play("move")
         "fighter":
             _fighter_preview_play(kind)
         "line","scout","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando":
@@ -3244,6 +3453,9 @@ func _studio_quick_action(kind: String) -> void:
             status_label.text="Este modelo no tiene animación propia implementada."
 
 func _studio_quick_stop() -> void:
+    if _role=="bomber":
+        _a08_stop()
+        return
     if _role=="fighter":
         _fighter_preview_stop()
     elif _role=="fpv":
@@ -3261,13 +3473,15 @@ func _studio_quick_stop() -> void:
             _medic_cancel_service_animation()
         elif _role=="infantry_logistic":
             _logistic_cancel_motion()
+        elif _role=="infantry_sniper":
+            _sniper_cancel_motion()
         if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
             _engineer_v6_tween.kill()
         if _infantry_tween!=null and _infantry_tween.is_running():
             _infantry_tween.kill()
         if model_root!=null:
             P06Models.restore_model_pose(_role,model_root)
-        if _role=="infantry_medic":
+        if _role in ["infantry_medic","infantry_sniper"]:
             _update_camera()
             _medic_web_entry_report.call_deferred()
     elif _role=="logistics_mobile":
@@ -3319,6 +3533,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
+            "bomber": label="A08 · Bombardero táctico · V%s EN REVISIÓN"%A08PreviewArt.REVISION
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
             "ew_mobile": label="G15 · Guerra electrónica · V11 (neumáticos, óptica y electrónica 3D)"
@@ -3362,6 +3577,8 @@ func _refresh_unified_studio_navigation() -> void:
         g16_360_panel.visible=not building and _role=="logistics_mobile"
     if fighter_360_panel!=null:
         fighter_360_panel.visible=not building and _role=="fighter"
+    if a08_360_panel!=null:
+        a08_360_panel.visible=not building and _role=="bomber"
     if a02_360_panel!=null:
         a02_360_panel.visible=not building and _role=="fpv"
     if a01_360_panel!=null:
@@ -5804,6 +6021,8 @@ func _update_camera() -> void:
     super._update_camera()
     if _role=="infantry_logistic" and OS.has_feature("web"):
         _medic_web_entry_report.call_deferred()
+    if _role=="bomber":
+        _a08_camera_update()
     if _role=="fighter":
         _fighter_camera_update()
     if _role=="fpv" and is_instance_valid(model_root) and camera!=null:
@@ -5816,6 +6035,10 @@ func _update_camera() -> void:
     _a02_sync_inspection_fill()
     if _role=="infantry_medic" and _medic_camera_owned:
         _medic_camera_fit(infantry_360_tween!=null and infantry_360_tween.is_running())
+        if OS.has_feature("web"):
+            _medic_web_entry_report.call_deferred()
+    elif _role=="infantry_sniper" and _sniper_camera_owned:
+        _sniper_camera_fit(infantry_360_tween!=null and infantry_360_tween.is_running())
         if OS.has_feature("web"):
             _medic_web_entry_report.call_deferred()
     elif (model_root!=null and camera!=null and InfantryV1.supports(_role) and
@@ -5952,6 +6175,12 @@ func _sync_p06_controls() -> void:
     if _role=="aa_mobile" and damage_picker!=null:
         damage_picker.visible=false
         faction_picker.visible=true
+    if _role=="bomber" and damage_picker!=null:
+        damage_picker.visible=true
+        faction_picker.visible=true
+        for i in range(5):
+            damage_picker.set_item_text(i,["D0 · intacto","D1 · marcas","D2 · humo","D3 · incendio","D4 · ala rota"][i])
+        damage_picker.select(A08PreviewArt.stage(model_root))
     if _role=="fighter" and damage_picker!=null:
         damage_picker.visible=true
         faction_picker.visible=true
@@ -5977,11 +6206,21 @@ func _stage_p06() -> int:
 func _display_role(role: String) -> void:
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
+    if _role=="infantry_sniper":
+        _sniper_cancel_motion()
+    _a08_stop()
+    _a08_stop_spin()
+    if role!="bomber":
+        _a08_release_camera()
+    elif _role!="bomber":
+        _a08_focus="general"
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
     _fighter_preview_stop()
     _fighter_stop_spin()
+    if role!="infantry_sniper":
+        _sniper_camera_release()
     if role!="infantry_medic":
         _medic_camera_release()
     if role!="fighter":
@@ -5993,6 +6232,9 @@ func _display_role(role: String) -> void:
     if role=="infantry_medic" and not _medic_camera_owned and is_instance_valid(camera):
         _medic_camera_saved=camera.global_transform
         _medic_camera_owned=true
+    if role=="infantry_sniper" and not _sniper_camera_owned and is_instance_valid(camera):
+        _sniper_camera_saved=camera.global_transform
+        _sniper_camera_owned=true
     _a02_hide_inspection_fill()
     _a02_review_stop()
     _a02_review_focus="general"
@@ -6042,6 +6284,8 @@ func _display_role(role: String) -> void:
     if not _g13_reflection_saved_v53.is_empty():
         _g13_v53_set_reflections(false)
     super._display_role(role)
+    if role=="bomber":
+        _a08_rebuild(_a08_lod,0)
     if role=="fighter":
         if model_root!=null:
             preview.remove_child(model_root)
@@ -6295,6 +6539,13 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
+    if _role=="infantry_sniper":
+        _sniper_cancel_motion()
+        _sniper_camera_release()
+    _a08_stop()
+    _a08_stop_spin()
+    if index!=0:
+        _a08_release_camera()
     if index in [0,1] and _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -6323,6 +6574,12 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _role=="bomber":
+        if A08PreviewArt.repaint(model_root,index):
+            _faction=index
+            faction_picker.select(index)
+            _update_details()
+        return
     if _role=="fighter":
         if index<0 or index>=Factions.FACTIONS.size() or not is_instance_valid(model_root):
             return
@@ -6463,6 +6720,16 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _role=="infantry_sniper":
+        _sniper_cancel_pose()
+    if _role=="bomber":
+        _a08_stop()
+        if A08PreviewArt.pose(model_root,"idle",0.0,stage):
+            damage_picker.select(stage)
+            _update_details()
+            if stage==4:
+                _a08_play("destroy")
+        return
     if _role=="fighter":
         _fighter_preview_stop()
         if P06Models.set_fighter_damage(model_root,stage):
@@ -6931,6 +7198,9 @@ func _play(kind: String) -> void:
 func _stop_animation() -> void:
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
+    if _role=="bomber":
+        _a08_stop()
+        return
     if _role=="fighter":
         _fighter_preview_stop()
         return
@@ -7058,6 +7328,10 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _role=="bomber" and A08PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
+        detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
+        status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
+        return
     if _role=="fighter" and model_root!=null and detail_label!=null and status_label!=null:
         if fighter_lod_readout!=null:
             fighter_lod_readout.text="Calidad activa: LOD%d · %s"%[_fighter_review_lod,_fighter_review_focus]
@@ -7308,3 +7582,185 @@ func _g16_v4_done(art:Node3D)->void:
     else:
         G16SculptV4.pose_wreck(art,1.0)
     status_label.text="G16 V5 · destrucción 4/4 finalizada; Reparar restaura el modelo"
+
+# A08 controls use the original viewport, unit picker and lifecycle.
+func _a08_stop() -> void:
+    if _a08_tween!=null:
+        _a08_tween.kill()
+        _a08_tween=null
+    if _role=="bomber" and A08PreviewArt.has_model(model_root):
+        A08PreviewArt.pose(model_root,"idle",0.0,A08PreviewArt.stage(model_root))
+
+func _a08_rebuild(lod: int,stage: int) -> void:
+    if _role!="bomber" or lod not in [6,8,13]:
+        return
+    _a08_stop()
+    var replacement: Node3D=P06Models.build("bomber",_faction,true,lod)
+    if not A08PreviewArt.has_model(replacement):
+        return
+    if model_root!=null:
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=replacement
+    _a08_lod=lod
+    _a08_web_entry_report.call_deferred()
+    _a08_stop_spin()
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y=_yaw
+    A08PreviewArt.pose(model_root,"idle",0.0,stage)
+    _sync_p06_controls()
+    _update_camera()
+    _update_details()
+
+func _a08_play(kind: String) -> void:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or kind not in ["move","attack","impact","destroy"]:
+        return
+    _a08_stop()
+    var art: Node3D=model_root
+    var stage: int=A08PreviewArt.stage(art)
+    if stage==4 and kind!="destroy":
+        return
+    _a08_tween=create_tween()
+    _a08_tween.tween_method(Callable(self,"_a08_tick").bind(art,kind,stage),0.0,1.0,1.35 if kind=="destroy" else 0.9)
+    _a08_tween.tween_callback(Callable(self,"_a08_done").bind(art))
+
+func _a08_tick(t: float,art: Node3D,kind: String,stage: int) -> void:
+    if _role=="bomber" and is_instance_valid(art) and art==model_root:
+        A08PreviewArt.pose(art,kind,t,stage)
+
+func _a08_done(art: Node3D) -> void:
+    _a08_tween=null
+    if _role=="bomber" and is_instance_valid(art) and art==model_root:
+        A08PreviewArt.pose(art,"idle",0.0,A08PreviewArt.stage(art))
+        _update_details()
+
+func _a08_stop_spin() -> void:
+    if _a08_spin!=null:
+        _a08_spin.kill()
+    _a08_spin=null
+
+func _a08_release_camera() -> void:
+    _a08_stop_spin()
+    if is_instance_valid(_a08_fill):
+        _a08_fill.hide()
+    if _a08_camera_owned and is_instance_valid(camera):
+        camera.global_transform=_a08_saved_camera
+    _a08_camera_owned=false
+    _a08_focus="general"
+
+func _a08_look(focus: String) -> void:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or focus not in ["general","front","rear","left","right","top","bottom"]:
+        return
+    _a08_stop_spin()
+    _a08_focus=focus
+    _yaw=-32.0 if focus=="general" else 0.0
+    _zoom=1.0
+    model_root.rotation_degrees.y=_yaw
+    _a08_camera_update()
+
+func _a08_camera_update(conservative: bool=false) -> void:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or not is_instance_valid(camera) or not is_instance_valid(preview):
+        return
+    if not _a08_camera_owned:
+        _a08_saved_camera=camera.global_transform
+        _a08_camera_owned=true
+    var target: Vector3=model_root.global_position
+    var offset:=Vector3(5.3,4.2,-6.3)
+    var up:=Vector3.UP
+    match _a08_focus:
+        "front": offset=Vector3(0,0,-7)
+        "rear": offset=Vector3(0,0,7)
+        "left": offset=Vector3(-7,0,0)
+        "right": offset=Vector3(7,0,0)
+        "top":
+            offset=Vector3(0,7,0)
+            up=Vector3.FORWARD
+        "bottom":
+            offset=Vector3(0,-7,0)
+            up=Vector3.BACK
+    camera.global_position=target+offset
+    camera.look_at(target,up)
+    # Reuse the pure projection helper: it reads any active visible mesh,
+    # not A07 metadata, and never changes the fighter's camera state.
+    var bounds: Rect2=_fighter_projected_bounds()
+    var aspect: float=maxf(0.15,float(preview.size.x)/maxf(1.0,float(preview.size.y)))
+    var height: float=5.7
+    if conservative or (_a08_spin!=null and _a08_spin.is_running()):
+        var radius: float=0.0
+        for node in model_root.find_children("*","MeshInstance3D",true,false):
+            var part:=node as MeshInstance3D
+            if part==null or not part.is_visible_in_tree() or part.mesh==null:
+                continue
+            for corner in range(8):
+                radius=maxf(radius,(part.global_transform*part.get_aabb().get_endpoint(corner)).distance_to(target))
+        height=maxf(2.0*radius/0.78,2.0*radius/(0.82*aspect))
+    elif bounds.has_area():
+        var center: Vector2=bounds.get_center()
+        camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+        height=maxf(bounds.size.y/0.78,bounds.size.x/(0.82*aspect))
+    camera.size=maxf(0.8,height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.65,_zoom))
+    if _a08_focus=="bottom":
+        if not is_instance_valid(_a08_fill):
+            _a08_fill=DirectionalLight3D.new()
+            _a08_fill.name="A08_VentralInspectionFill"
+            _a08_fill.light_energy=0.65
+            _a08_fill.rotation_degrees=Vector3(65,25,0)
+            preview.add_child(_a08_fill)
+        _a08_fill.show()
+    elif is_instance_valid(_a08_fill):
+        _a08_fill.hide()
+
+func _a08_spin_start() -> void:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root):
+        return
+    _a08_stop_spin()
+    _a08_focus="general"
+    _zoom=1.0
+    _a08_camera_update(true)
+    var art: Node3D=model_root
+    _a08_spin=create_tween()
+    _a08_spin.tween_method(Callable(self,"_a08_spin_tick").bind(art),_yaw,_yaw+360.0,5.0)
+    _a08_spin.tween_callback(Callable(self,"_a08_spin_done").bind(art))
+
+func _a08_spin_tick(yaw: float,art: Node3D) -> void:
+    if _role=="bomber" and is_instance_valid(art) and art==model_root:
+        _yaw=fposmod(yaw,360.0)
+        art.rotation_degrees.y=_yaw
+
+func _a08_spin_done(art: Node3D) -> void:
+    _a08_spin=null
+    if _role=="bomber" and is_instance_valid(art) and art==model_root:
+        _a08_camera_update()
+
+# Runtime receipt from the actual shared native viewport, not HTML claims.
+func _a08_entry_evidence() -> Dictionary:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or category_picker==null or category_picker.selected!=0:
+        return {}
+    var meshes: int=0
+    var triangles: int=0
+    var transparent: int=0
+    for node in model_root.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3.0)
+        var mat:=part.material_override as StandardMaterial3D
+        if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+            transparent+=1
+    var bounds: Rect2=_fighter_projected_bounds()
+    var aspect: float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
+    var h: float=camera.size/maxf(0.15,aspect) if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var actions: Array[String]=[]
+    for spec in _studio_animation_specs(_role):
+        if spec.has("action"):
+            actions.append(str(spec["action"]))
+    return {"role":_role,"revision":str(model_root.get_meta("a08_revision","")),"same_selector":role_picker.selected==P06Models.ROLES.find("bomber"),"lod":int(model_root.get_meta("a08_lod",0)),"stage":A08PreviewArt.stage(model_root),"factions":faction_picker.item_count,"damage_states":damage_picker.item_count,"visible_meshes":meshes,"triangles":triangles,"transparent":transparent,"actions":actions,"width_ratio":bounds.size.x/maxf(0.001,h*aspect),"height_ratio":bounds.size.y/maxf(0.001,h)}
+
+func _a08_web_entry_report() -> void:
+    if not OS.has_feature("web"):
+        return
+    await get_tree().process_frame
+    await get_tree().process_frame
+    if _role=="bomber":
+        JavaScriptBridge.eval("window.__tarvokaA08Entry="+JSON.stringify(_a08_entry_evidence()),true)

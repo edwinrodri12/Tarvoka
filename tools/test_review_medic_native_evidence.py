@@ -1,6 +1,9 @@
 import struct
+import tempfile
 import unittest
+import zipfile
 import zlib
+from pathlib import Path
 
 import review_medic_native_evidence as audit
 
@@ -170,6 +173,12 @@ class EarClearanceComparisonTest(EarComparisonTest):
         self.old = dict(self.new)
         self.new = dict(self.old, **{'medic.png':'clearance-face'})
         self.new.update({n:'new-'+n for n in audit.CLEARANCE_PHASES})
+        # Preserve the exact historical frame count while including all
+        # ten tactical renders that the V93 comparison now requires.
+        for index, name in enumerate(sorted(audit.TACTICAL)):
+            value = self.old.pop(f'other_{index+1}.png')
+            self.new.pop(f'other_{index+1}.png')
+            self.old[name] = self.new[name] = value
         self.states = dict(self.after)
         self.after = {k:tuple(v+d for v,d in zip(row,(-348,-3,-3,-3,0,0)))
                       if k.startswith('infantry_medic:') and k.endswith(':13') else row
@@ -185,6 +194,21 @@ class EarClearanceComparisonTest(EarComparisonTest):
         self.assertEqual((result['baseline_frames'],result['candidate_frames']), (317,321))
         self.assertEqual(set(result['added_phases']),audit.CLEARANCE_PHASES)
         self.assertTrue(result['formation_checked'])
+
+    def test_tactical_pixels_remain_exact(self):
+        self.assertEqual(self.check()['identical_tactical_pngs'], 10)
+
+    def test_reject_tactical_medic_pixel_change(self):
+        self.new['v3_tactical_infantry_medic_f0.png'] = 'changed-medic-tactical'
+        with self.assertRaisesRegex(ValueError, 'tactical LOD8 PNG changed'):
+            self.check()
+
+    def test_reject_missing_tactical_history_even_with_correct_count(self):
+        name = 'v3_tactical_infantry_medic_f0.png'
+        for frames in (self.old, self.new):
+            frames['replacement.png'] = frames.pop(name)
+        with self.assertRaisesRegex(ValueError, 'missing tactical LOD8'):
+            self.check()
 
     def test_reject_no_legacy_removal(self):
         self.after['infantry_medic:0:13'] = self.states['infantry_medic:0:13']
@@ -264,6 +288,66 @@ class ClearanceMacroTest(unittest.TestCase):
     def test_reject_invalid_profile(self):
         with self.assertRaisesRegex(ValueError,'invalid clearance profile'):
             audit.clearance_pair(clearance_png(),clearance_png(block=True), 0)
+
+
+def v1_png(changes=(), *, transparent=False):
+    def chunk(kind, data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+    rows = [bytearray(bytes((20,35,45,255))*800) for _ in range(640)]
+    for x,y in changes:
+        rows[y][x*4:x*4+4] = bytes((70,190,210,0 if transparent else 255))
+    ihdr = struct.pack('>IIBBBBB',800,640,8,6,0,0,0)
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',ihdr)+chunk(b'IDAT',zlib.compress(b''.join(b'\0'+r for r in rows)))+chunk(b'IEND',b'')
+
+
+class V1ScopeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = v1_png()
+        cls.medical = v1_png(((356,168),(443,204)))
+
+    def setUp(self):
+        self.old = dict.fromkeys(audit.V1_NAMES,self.base)
+        self.new = dict(self.old, **{audit.V1_MEDIC:self.medical})
+
+    def test_current_build_head_only(self):
+        result = audit.compare_v1_scope(self.old,self.new)
+        self.assertEqual(result['frames'],17)
+        self.assertEqual(result['identical_nonmedical_pngs'],16)
+        self.assertEqual(result['medical_head_changed_pixels'],2)
+        self.assertFalse(result['historic_v1_viewer_certified'])
+
+    def test_reject_other_role(self):
+        self.new['infantry_line_f0.png'] = self.medical
+        with self.assertRaisesRegex(ValueError,'non-medical V1'):
+            audit.compare_v1_scope(self.old,self.new)
+
+    def test_reject_outside_head(self):
+        self.new[audit.V1_MEDIC] = v1_png(((356,168),(347,168)))
+        with self.assertRaisesRegex(ValueError,'outside medical head'):
+            audit.compare_v1_scope(self.old,self.new)
+
+    def test_reject_transparent_head(self):
+        self.new[audit.V1_MEDIC] = v1_png(((356,168),),transparent=True)
+        with self.assertRaisesRegex(ValueError,'transparent'):
+            audit.compare_v1_scope(self.old,self.new)
+
+    def test_reject_unchanged_head(self):
+        self.new[audit.V1_MEDIC] = self.base
+        with self.assertRaisesRegex(ValueError,'medical head unchanged'):
+            audit.compare_v1_scope(self.old,self.new)
+
+    def test_read_exact_archive_set(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'frames.zip'
+            with zipfile.ZipFile(path,'w') as z:
+                for name, data in self.old.items():
+                    z.writestr(audit.V1_PREFIX+name,data)
+            self.assertEqual(audit.v1_frames(path),self.old)
+            with zipfile.ZipFile(path,'a') as z:
+                z.writestr(audit.V1_PREFIX+'unexpected.png',self.base)
+            with self.assertRaisesRegex(ValueError,'wrong V1 harness frame set'):
+                audit.v1_frames(path)
 
 
 if __name__ == '__main__':

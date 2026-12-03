@@ -1,0 +1,60 @@
+name: TARVOKA A08 and camp combined integration QA
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'tests/test_a08_camp_actions.gd'
+      - 'tests/benchmark_a08_tactical_batches.gd'
+      - '.github/workflows/a08-camp-integration-qa.yml'
+  push:
+    branches: ['qa/a08-camp-actions-20261202']
+    paths:
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'tests/test_a08_camp_actions.gd'
+      - '.github/workflows/a08-camp-integration-qa.yml'
+permissions:
+  contents: read
+jobs:
+  cross-qa:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 and native GL compatibility
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import exact combined source
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a08-camp
+          git rev-parse HEAD | tee build/qa/a08-camp/source.txt
+          test "$(cat build/qa/a08-camp/source.txt)" = "$GITHUB_SHA"
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a08-camp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-camp/import.log; then exit 1; fi
+      - name: A08 structure actions plus existing native regressions
+        run: |
+          set -euo pipefail
+          for script in a08_camp_actions a08_live_battle_actions a08_shared_studio camp_battle_3d camp_order_hud; do
+            timeout 180s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_${script}.gd" 2>&1 | tee "build/qa/a08-camp/${script}.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "build/qa/a08-camp/${script}.log"; then exit 1; fi
+            grep -E '^PASS([ :]|$)' "build/qa/a08-camp/${script}.log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-camp-integration
+          path: |
+            build/qa/a08-camp/
+            build/qa/a08-v1/a08-shared-studio.png
+            artifacts/tarvoka_native_camps_v1.png
+          if-no-files-found: warn
+          retention-days: 14

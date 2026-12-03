@@ -1,0 +1,196 @@
+extends SceneTree
+const Session=preload("res://scripts/core/BattleSession.gd")
+const Services=preload("res://scripts/core/CampServices.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Logistics=preload("res://scripts/core/Logistics.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Camps=preload("res://scripts/core/CampTactics.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
+
+func _camp(kind:String,cell:Vector2i,side:int=0) -> Dictionary:
+    return {"kind":kind,"pos":cell,"owner":side,"hp":5,"max_hp":5,"vision":0}
+
+# Mirror the same valid fixture for both owners. Check every budget
+# boundary rather than only a full payment, and keep aerial occupants
+# ahead of their ground counterparts in the unit list.
+func _test_symmetric_forecast(map:Array,policy:Dictionary)->void:
+    var budgets:Array[int]=[0,1,19,20,21,29,30,39,40,41,59,60,61,79,80,81,100,120]
+    var by_budget:Dictionary={}
+    for side in [0,1]:
+        var other:int=1-side
+        var state:Dictionary=Session.start([
+            Roles.make_unit("air_supply",side,Vector2i(3,2),"fighter"),
+            Roles.make_unit("air_medical",side,Vector2i(6,2),"fighter"),
+            Roles.make_unit("ground_supply",side,Vector2i(3,2),"tank"),
+            Roles.make_unit("ground_medical",side,Vector2i(6,2),"line"),
+            Roles.make_unit("enemy_occupant",other,Vector2i(3,3),"line"),
+            Roles.make_unit("near",side,Vector2i(4,3),"line")
+        ],map,side,true,false,true,true)
+        state["camps"]=[_camp("suministros",Vector2i(3,2),side),
+            _camp("medico",Vector2i(6,2),side),_camp("medico",Vector2i(3,3),side)]
+        assert(Camps.valid(state))
+        state["units"][0]["ammo"]-=1
+        state["units"][0]["fuel"]-=2
+        state["units"][1]["hp"]-=2
+        state["units"][2]["ammo"]-=2
+        state["units"][2]["fuel"]-=4
+        state["units"][3]["hp"]-=3
+        state["units"][3]["acted"]=true
+        state["units"][4]["hp"]-=2
+        state["units"][5]["hp"]-=2
+        for budget in budgets:
+            state["economy"]["credits"][side]=budget
+            var before:Dictionary=state.duplicate(true)
+            var forecast:Dictionary=Services.plan_services(state,side,policy)
+            var next:Dictionary=Services.apply_end_turn(state,policy)
+            assert(state==before)
+            assert(forecast["cost"]<=budget)
+            assert(next["economy"]["credits"][side]==budget-forecast["cost"])
+            assert(next["economy"]["credits"][other]==before["economy"]["credits"][other])
+            assert(next["camps"]==before["camps"])
+            for index in range(before["units"].size()):
+                var unit:Dictionary=before["units"][index]
+                var expected:Dictionary=unit.duplicate(true)
+                var service:Dictionary=forecast["quotes"].get(unit["id"],{})
+                if not service.is_empty():
+                    assert(unit["id"] in ["ground_supply","ground_medical"])
+                    assert(forecast["occupants"].has(unit["id"]))
+                    expected["hp"]+=int(service["hp"])
+                    if expected.has("ammo"):
+                        expected["ammo"]+=int(service["ammo"])
+                    if expected.has("fuel"):
+                        expected["fuel"]+=int(service["fuel"])
+                    else:
+                        assert(int(service["fuel"])==0)
+                assert(next["units"][index]==expected)
+            assert(forecast["quotes"].size()==forecast["occupants"].size())
+            assert(Codec.decode(Codec.encode(next))==next)
+            if side==0:
+                by_budget[budget]=forecast.duplicate(true)
+            else:
+                assert(forecast==by_budget[budget],"Camp forecast must be identical for both factions")
+            # Forecast is detached, even when caller edits a returned quote.
+            if forecast["quotes"].has("ground_supply"):
+                forecast["quotes"]["ground_supply"]["cost"]=9999
+                assert(Services.plan_services(state,side,policy)==by_budget[budget])
+    print("PASS camp services symmetric forecast: 36 budgets, air layers, hostile occupancy and exact spend")
+
+# The HUD must use an actual payable forecast, whereas the AI may
+# legitimately plan from a filtered view with a masked opposing treasury.
+func _test_authoritative_forecast(map:Array,policy:Dictionary)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},"medical":policy}
+    for side in [0,1]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("patient",side,Vector2i(3,2),"line"),
+            Roles.make_unit("enemy",1-side,Vector2i(8,6),"line")
+        ],map,side,true,false,true,true)
+        state=Session.configure_camps(state,rules)["state"]
+        state["camps"]=[_camp("medico",Vector2i(3,2),side)]
+        state["units"][0]["hp"]-=2
+        state["economy"]["credits"][side]=40
+        var before:Dictionary=state.duplicate(true)
+        var plan:Dictionary=Services.authoritative_plan(state,side,policy)
+        assert(plan["cost"]==40 and plan==Services.plan_services(state,side,policy))
+        assert(Hints.camp_service_summary(state,"patient",side)=="Fin de turno: +2 PV · 40 cr.")
+        assert(Hints.camp_service_summary(state,"patient",1-side).is_empty())
+        var applied:Dictionary=Services.apply_end_turn(state,policy)
+        assert(applied["economy"]["credits"][side]==0 and applied["units"][0]["hp"]==10)
+        assert(state==before)
+        var observed:Dictionary=Visibility.observed_state(state,side)
+        assert(observed["economy"]["credits"][1-side]==-1)
+        assert(Services.plan_services(observed,side,policy)==plan)
+        assert(Services.authoritative_plan(observed,side,policy)["quotes"].is_empty())
+        assert(Hints.camp_service_summary(observed,"patient",side).is_empty())
+        var invalid_cases:Array=[state.duplicate(true),state.duplicate(true),
+            state.duplicate(true),state.duplicate(true),state.duplicate(true)]
+        invalid_cases[0]["economy"].erase("sites")
+        invalid_cases[1]["economy"]["credits"][1-side]=-1
+        invalid_cases[2]["economy"]["credits"][side]=100001
+        invalid_cases[3]["economy"]["sites"].append(invalid_cases[3]["economy"]["sites"][0].duplicate(true))
+        invalid_cases[4]["winner"]=side
+        for invalid_state in invalid_cases:
+            var snapshot:Dictionary=invalid_state.duplicate(true)
+            assert(Services.authoritative_plan(invalid_state,side,policy)["quotes"].is_empty())
+            assert(Hints.camp_service_summary(invalid_state,"patient",side).is_empty())
+            assert(not Services.quote(invalid_state,invalid_state["camps"][0],invalid_state["units"][0],policy)["valid"])
+            assert(Services.apply_end_turn(invalid_state,policy)==snapshot)
+            assert(invalid_state==snapshot)
+        var malformed:Dictionary=state.duplicate(true)
+        malformed[Camps.RULES_FIELD]["medical"]=null
+        assert(Hints.camp_service_summary(malformed,"patient",side).is_empty())
+        var forged:Dictionary={"medical_hp":9,"medical_cost":1}
+        assert(Services.authoritative_plan(state,side,forged)["quotes"].is_empty())
+        assert(Services.authoritative_plan(state,1-side,policy)["quotes"].is_empty())
+        assert(state==before)
+    print("PASS camp service authority: payable HUD, masked AI view and malformed economies")
+
+func _initialize() -> void:
+    var map: Array=[]
+    for y in range(8):
+        var row: Array=[]
+        row.resize(10)
+        row.fill("plain")
+        map.append(row)
+    var units: Array=[
+        Roles.make_unit("tank",0,Vector2i(3,2),"tank"),
+        Roles.make_unit("guard",0,Vector2i(6,2),"line"),
+        Roles.make_unit("near",0,Vector2i(3,3),"line"),
+        Roles.make_unit("foe",1,Vector2i(7,5),"tank")
+    ]
+    var state: Dictionary=Session.start(units,map,0,false,false,true,true)
+    assert(state.has("economy"))
+    state["camps"]=[_camp("suministros",Vector2i(3,2)),_camp("medico",Vector2i(6,2))]
+    assert(Camps.valid(state))
+    state["units"][0]["ammo"]-=2
+    state["units"][0]["fuel"]-=4
+    state["units"][1]["hp"]-=3
+    state["units"][2]["ammo"]-=2
+    state["units"][2]["hp"]-=3
+    state["units"][1]["acted"]=true
+    var original: Dictionary=state.duplicate(true)
+    var policy: Dictionary={"medical_hp":2,"medical_cost":40}
+    assert(Services.valid_policy(policy))
+    assert(not Services.valid_policy({"medical_hp":0,"medical_cost":0}))
+    assert(not Services.quote(state,state["camps"][0],state["units"][2],policy)["valid"])
+    assert(not Services.quote(state,state["camps"][1],state["units"][0],policy)["valid"])
+    var result: Dictionary=Services.apply_end_turn(state,policy)
+    assert(state==original)
+    assert(result["units"][0]["ammo"]==Logistics.ammo_capacity("tank"))
+    assert(result["units"][0]["fuel"]==Logistics.fuel_capacity("tank"))
+    assert(result["units"][1]["hp"]==9)
+    assert(result["units"][2]==original["units"][2])
+    assert(result["economy"]["credits"][0]==original["economy"]["credits"][0]-80)
+    assert(result["economy"]["credits"][1]==original["economy"]["credits"][1])
+    assert(result["economy"]["sites"]==original["economy"]["sites"])
+    assert(Codec.decode(Codec.encode(result))==result)
+    var end: Dictionary=Session.end_turn(state,policy)
+    assert(end["valid"] and end["state"]["units"][1]["hp"]==9)
+    var legacy: Dictionary=Session.end_turn(state)
+    assert(legacy["state"]["units"][1]["hp"]==7)
+    assert(legacy["state"]["units"][0]["ammo"]==original["units"][0]["ammo"])
+    var poor: Dictionary=state.duplicate(true)
+    poor["economy"]["credits"][0]=20
+    var limited: Dictionary=Services.apply_end_turn(poor,policy)
+    assert(limited["economy"]["credits"][0]==0)
+    assert(limited["units"][0]["ammo"]==poor["units"][0]["ammo"]+1)
+    assert(limited["units"][0]["fuel"]==poor["units"][0]["fuel"]+2)
+    assert(limited["units"][1]["hp"]==7)
+    var enemy: Dictionary=state.duplicate(true)
+    enemy["camps"][0]["owner"]=1
+    assert(not Services.quote(enemy,enemy["camps"][0],enemy["units"][0],policy)["valid"])
+    var vehicle: Dictionary=state.duplicate(true)
+    vehicle["units"][0]["pos"]=Vector2i(6,2)
+    vehicle["units"][1]["pos"]=Vector2i(3,2)
+    vehicle["units"][0]["hp"]-=3
+    assert(not Services.quote(vehicle,vehicle["camps"][1],vehicle["units"][0],policy)["valid"])
+    var invalid: Dictionary=Services.apply_end_turn(state,{})
+    assert(invalid==original)
+    _test_symmetric_forecast(map,policy)
+    _test_authoritative_forecast(map,policy)
+    print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
+    quit(0)

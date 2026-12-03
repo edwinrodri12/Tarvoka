@@ -4,6 +4,7 @@ extends SceneTree
 # buttons must swap real Godot meshes inside the existing SubViewport.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const MedicalArt=preload("res://scripts/ui/MedicStudioSculptReview.gd")
+const NativeInfantry=preload("res://scripts/ui/InfantryFamilyV1.gd")
 const LogisticArt=preload("res://scripts/ui/MedicStudioKitReview.gd")
 const LogisticRig=preload("res://scripts/ui/InfantryFamilyV1.gd")
 const Roster=preload("res://scripts/ui/InfantryCampRosterV1.gd")
@@ -148,6 +149,24 @@ func _run() -> void:
         str(studio.call("_studio_role_from_link_key","a01"))=="uav_recon" and
         str(studio.call("_studio_role_from_link_key","unknown"))=="apc",
         "existing safe public review routes and fallback preserved")
+    var public_links: Dictionary={
+        "line":["guardia","line","infanteria"," INFANTERÍA "],
+        "infantry_commando":["comando","FS24","fs-24","infantry_commando"],
+        "infantry_sniper":["francotirador","sniper","infantry_sniper"],
+        "infantry_engineer":["ingeniero","g05","infantry_engineer"],
+        "infantry_logistic":["logistico"," LOGÍSTICO ","infantry_logistic"],
+        "infantry_medic":["medico"," MÉDICO ","infantry_medic"]}
+    must(public_links.size()==6,"public links cover exactly the approved six infantry roles")
+    for linked_role in public_links:
+        for key in public_links[linked_role]:
+            must(str(studio.call("_studio_role_from_link_key",key))==linked_role,
+                "public infantry allowlist resolves "+key)
+    for vehicle_key in ["logistica","logistica_6x6","g16","logistics_mobile"]:
+        must(str(studio.call("_studio_role_from_link_key",vehicle_key))=="logistics_mobile",
+            "existing G16 vehicle link stays distinct from infantry logistics")
+    for invalid_key in ["../infantry_sniper","res://scripts/ui/InfantryFamilyV1.gd","infantry_sniper?extra=1",""]:
+        must(str(studio.call("_studio_role_from_link_key",invalid_key))=="apc",
+            "unrecognized input retains safe Bastion fallback")
     must(not bool(studio.call("_studio_apply_medical_entry_view","casco")),"helmet link cannot change a non-medical model")
     var entry_role: String=str(studio.call("_studio_role_from_link_key","ingeniero"))
     studio.call("_display_role",entry_role)
@@ -156,9 +175,32 @@ func _run() -> void:
     must(entry_model!=null and OuterV17.has_model(entry_model) and
         str(studio.call("_infantry_review_edition"))=="V17",
         "public Engineer entry resolves to actual current V17 geometry")
+    var short_labels: Dictionary={"line":"Guardia","infantry_commando":"Comando",
+        "infantry_sniper":"Francotirador","infantry_engineer":"Ingeniero",
+        "infantry_logistic":"Logístico","infantry_medic":"Médico"}
+    var selector: VBoxContainer=studio.get("infantry_six_panel") as VBoxContainer
     for role in UNITS:
-        studio.call("_display_role",role)
+        # Exercise the actual compact selector, not only its target method.
+        var target: Button=null
+        if selector!=null:
+            for item in selector.find_children("*","Button",true,false):
+                var candidate: Button=item as Button
+                if candidate.text==str(short_labels[role]):
+                    target=candidate
+        must(target!=null,role+" has a readable compact navigation button")
+        if target!=null:
+            must(target.is_visible_in_tree() and not target.tooltip_text.is_empty(),
+                role+" selector preserves the full role description")
+            target.pressed.emit()
+        else:
+            studio.call("_display_role",role)
         await process_frame
+        must(str(studio.get("_role"))==role,role+" compact selector opens the correct model")
+        if target!=null:
+            var label_width: float=target.get_theme_font("font").get_string_size(
+                target.text,HORIZONTAL_ALIGNMENT_LEFT,-1,target.get_theme_font_size("font_size")).x
+            var padding_width: float=target.get_theme_stylebox("normal").get_minimum_size().x
+            must(label_width+padding_width<=target.size.x+1.0,role+" compact button fits without clipping")
         var mesh: Node3D=studio.get("model_root") as Node3D
         must(mesh!=null and bool(mesh.get_meta(
             "tarvoka_infantry_sculpt_finish_v2",false)),
@@ -182,6 +224,30 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,180.0),
             role+" actual front camera transform")
+        if role!="infantry_sniper":
+            must((studio.call("_sniper_preview_report") as Dictionary).is_empty(),"no stale sniper proof when another infantry role is active")
+        if role=="infantry_medic":
+            # Real WebGL captures showed missing curved-arrow glyphs on both
+            # devices. The compact text replacements must still call the
+            # original camera actions, without replacing the active model.
+            var common_camera: VBoxContainer=studio.get("studio_camera_panel") as VBoxContainer
+            var left_button: Button=null
+            var right_button: Button=null
+            if common_camera!=null:
+                for item in common_camera.find_children("*","Button",true,false):
+                    var rotation_button: Button=item as Button
+                    if rotation_button.text=="Izq. 45°":
+                        left_button=rotation_button
+                    elif rotation_button.text=="Der. 45°":
+                        right_button=rotation_button
+            must(left_button!=null and right_button!=null,"readable camera rotation labels")
+            if left_button!=null and right_button!=null:
+                must(left_button.is_visible_in_tree() and right_button.is_visible_in_tree(),"both real camera buttons visible")
+                left_button.pressed.emit()
+                must(is_equal_approx(float(studio.get("_yaw")),135.0) and is_equal_approx(mesh.rotation_degrees.y,135.0),"left button rotates native medic -45 degrees")
+                right_button.pressed.emit()
+                must(is_equal_approx(float(studio.get("_yaw")),180.0) and is_equal_approx(mesh.rotation_degrees.y,180.0),"right button restores native medic +45 degrees")
+                must(studio.get("model_root")==mesh and mesh.get_parent()==original_preview,"camera labels never replace the selected model")
         studio.call("_infantry_review_version",false)
         var v1: Node3D=studio.get("model_root") as Node3D
         must(v1!=null and bool(v1.get_meta(
@@ -256,6 +322,89 @@ func _run() -> void:
                 must(studio.call("_infantry_review_edition")=="unverified","substituted mesh cannot reuse verified receipt")
                 plate.mesh=original_mesh
                 must(studio.call("_infantry_review_edition")=="V94.5","restored exact mesh and anchor recover version")
+        if role=="infantry_sniper":
+            must(bool(v2.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)) and bool(v2.get_meta("tarvoka_sniper_rounded_crown_v97",false)) and str(studio.call("_infantry_review_edition"))=="V97 · revisión","V97 real isolated sniper edition")
+            var sniper_report: Dictionary=studio.call("_sniper_preview_report")
+            must(str(sniper_report.get("revision",""))=="V97-review" and int(sniper_report.get("crown_vertices",0))==2112 and bool(sniper_report.get("optics",false)) and bool(sniper_report.get("native_viewport",false)) and int(sniper_report.get("lod",0))==13,"browser evidence derives from actual V97 geometry")
+            must((sniper_report.get("transparent_meshes",[]) as Array).is_empty(),"browser evidence finds no unintended transparent sniper pieces")
+            var sniper_crown: MeshInstance3D=v2.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
+            var sniper_lens: MeshInstance3D=v2.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
+            var sniper_frame: MeshInstance3D=v2.find_child("V95_SniperOpticsFrame",true,false) as MeshInstance3D
+            must(sniper_crown!=null and sniper_crown.mesh.get_faces().size()==2112 and sniper_frame!=null and sniper_lens!=null,"V97 native crown and optical hardware")
+            if sniper_lens!=null:
+                var stages: Array=sniper_lens.get_meta("tarvoka_infantry_v7_stage_materials",[])
+                must(stages.size()==5,"V97 reversible optical material palette")
+                if stages.size()==5:
+                    must(NativeInfantry.set_damage(v2,3) and Models.pose_model(role,v2,"idle",0.0) and sniper_lens.material_override==stages[3],"V97 damage routes to actual isolated sculpt")
+                    Models.restore_model_pose(role,v2)
+                    must(sniper_lens.material_override==stages[0],"V97 restore routes to isolated sculpt")
+            must(Models.pose_model(role,v2,"run",0.5),"V97 native run uses isolated sculpt")
+            Models.restore_model_pose(role,v2)
+            var battle_sniper: Node3D=Models.build(role,0,true,13)
+            must(battle_sniper!=null and not battle_sniper.has_meta(Models.SNIPER_STUDIO_PREVIEW) and battle_sniper.find_child("V95_SniperOpticsFrame",true,false)==null,"V97 never selected by gameplay constructor")
+            if battle_sniper!=null:
+                battle_sniper.free()
+            # Godot 4.3 clears killed Tween validity on SceneTree processing, not kill().
+            studio.call("_infantry_review_spin")
+            var sniper_orbit: Tween=studio.get("infantry_360_tween") as Tween
+            must(sniper_orbit!=null and sniper_orbit.is_running(),"sniper native orbit starts")
+            if sniper_orbit!=null:
+                sniper_orbit.pause()
+                studio.call("_infantry_review_look",90.0,"perfil")
+                must(studio.get("infantry_360_tween")==null and not sniper_orbit.is_running() and not sniper_orbit.custom_step(0.0),"sniper paused orbit killed by manual angle")
+                await process_frame
+                await process_frame
+                must(not sniper_orbit.is_valid() and is_equal_approx(v2.rotation_degrees.y,90.0),"sniper retired orbit cannot overwrite manual angle")
+            studio.call("_infantry_play","run")
+            var sniper_run: Tween=studio.get("_infantry_tween") as Tween
+            must(sniper_run!=null and sniper_run.is_running(),"sniper native run starts")
+            if sniper_run!=null:
+                sniper_run.pause()
+                sniper_run.custom_step(0.4)
+                studio.call("_on_faction",5)
+                must(studio.get("_infantry_tween")==null and not sniper_run.is_running() and not sniper_run.custom_step(0.0),"sniper paused run killed by faction rebuild")
+                var replacement_sniper: Node3D=studio.get("model_root") as Node3D
+                must(replacement_sniper!=v2 and bool(replacement_sniper.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)),"sniper faction rebuild retains V97 mesh")
+                await process_frame
+                await process_frame
+                must(not sniper_run.is_valid(),"sniper killed run cleared by SceneTree")
+                studio.call("_on_faction",0)
+                v2=studio.get("model_root") as Node3D
+            studio.call("_infantry_play","run")
+            var sniper_lod_run: Tween=studio.get("_infantry_tween") as Tween
+            if sniper_lod_run!=null:
+                sniper_lod_run.pause()
+                studio.call("_infantry_review_lod",8)
+                must(studio.get("_infantry_tween")==null and not sniper_lod_run.custom_step(0.0),"sniper paused run killed by LOD change")
+                await process_frame
+                await process_frame
+                must(not sniper_lod_run.is_valid(),"sniper LOD change removes old run")
+                studio.call("_infantry_review_lod",13)
+                v2=studio.get("model_root") as Node3D
+            must(bool(v2.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)),"sniper motion checks preserve V97")
+            var sniper_window: Vector2i=root.size
+            for sniper_size in [Vector2i(1280,720),Vector2i(844,390)]:
+                root.size=sniper_size
+                await process_frame
+                await process_frame
+                studio.call("_infantry_review_focus",false)
+                for sniper_angle in [0.0,90.0,180.0,270.0]:
+                    studio.call("_infantry_review_look",sniper_angle,"general")
+                    var sniper_frame_receipt: Dictionary=studio.call("_sniper_framing_evidence")
+                    var sniper_right: float=absf(float(sniper_frame_receipt.get("center_x_ratio",1.0)))+float(sniper_frame_receipt.get("width_ratio",2.0))*0.5
+                    var sniper_top: float=absf(float(sniper_frame_receipt.get("center_y_ratio",1.0)))+float(sniper_frame_receipt.get("height_ratio",2.0))*0.5
+                    must(sniper_right<=0.43 and sniper_top<=0.41,"sniper actual full-body frame unclipped "+str([sniper_size,sniper_angle]))
+                studio.call("_sniper_camera_fit",true)
+                var sniper_camera: Camera3D=studio.get("camera") as Camera3D
+                var sniper_stable: Transform3D=sniper_camera.global_transform
+                for sniper_angle in range(0,360,15):
+                    studio.call("_infantry_review_spin_tick",float(sniper_angle))
+                    var sniper_sample: Dictionary=studio.call("_sniper_framing_evidence")
+                    must(absf(float(sniper_sample.get("center_x_ratio",1.0)))+float(sniper_sample.get("width_ratio",2.0))*0.5<=0.43 and absf(float(sniper_sample.get("center_y_ratio",1.0)))+float(sniper_sample.get("height_ratio",2.0))*0.5<=0.41 and sniper_camera.global_transform.is_equal_approx(sniper_stable),"sniper stable 360 envelope "+str([sniper_size,sniper_angle]))
+            root.size=sniper_window
+            await process_frame
+            await process_frame
+            studio.call("_infantry_review_look",-32.0,"general")
         if role=="infantry_medic":
             var medical: Dictionary=studio.call("_medic_preview_report")
             must(str(medical.get("revision",""))=="V93" and int(medical.get("pieces",0))==10 and int(medical.get("curved_helmet_parts",0))==2 and bool(medical.get("native_viewport",false)),
@@ -631,6 +780,10 @@ func _run() -> void:
             must(low!=null and not low.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not low.has_meta(LogisticArt.LOGISTIC_PACK_V94) and studio.call("_infantry_review_edition")=="V2","logistic LOD8 remains tactical and is labeled accurately")
             var low_logistic: Dictionary=studio.call("_logistic_preview_report")
             must(not bool(low_logistic.get("physical_pack",true)) and low_logistic.get("pack_parts",-1)==0 and low_logistic.get("lod",0)==8,"logistic receipt cannot falsely certify LOD8")
+        if role=="infantry_sniper":
+            must(not low.has_meta(Models.SNIPER_STUDIO_PREVIEW) and low.find_child("V95_SniperOpticsFrame",true,false)==null,"V97 LOD8 does not inherit premium geometry")
+            var low_report: Dictionary=studio.call("_sniper_preview_report")
+            must(str(low_report.get("revision",""))!="V97-review" and not bool(low_report.get("review_only",true)),"browser evidence cannot certify tactical LOD8 as V97")
         if role=="infantry_medic":
             var low_receipt: Dictionary=studio.call("_medic_preview_report")
             must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0 and int(low_receipt.get("load_harness",-1))==0 and int(low_receipt.get("case_protection",-1))==0 and int(low_receipt.get("shoulder_plates",-1))==0 and int(low_receipt.get("shoulder_rims",-1))==0 and int(low_receipt.get("sleeve_clearance",-1))==0 and int(low_receipt.get("tucked_sleeves",-1))==0 and int(low_receipt.get("continuous_seams",-1))==0 and int(low_receipt.get("dorsal_badge",-1))==0 and int(low_receipt.get("pack_closure",-1))==0 and int(low_receipt.get("waist_bevel",-1))==0 and int(low_receipt.get("strap_identifiers",-1))==0 and int(low_receipt.get("front_plates",-1))==0 and not bool(low_receipt.get("service_stance",true)) and not bool(low_receipt.get("service_lowered",true)) and not bool(low_receipt.get("service_attention",true)) and not bool(low_receipt.get("service_focused",true)) and int(low_receipt.get("face_parts",-1))==0 and int(low_receipt.get("ear_rings",-1))==0 and int(low_receipt.get("legacy_clearance",-1))==0 and not bool(low_receipt.get("jaw_integrated",true)) and not bool(low_receipt.get("smooth_helmet",true)),"medical tactical comparison does not falsely claim V86 detail")
@@ -674,6 +827,8 @@ func _run() -> void:
         must(original_mat!=null and original_mat.albedo_color.is_equal_approx(
             Models.faction_paint_color(0)),
             role+" hero colors restore exactly after switching factions")
+        if role=="infantry_sniper":
+            must(bool(final_soldier.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)) and final_soldier.find_child("V95_SniperOpticsFrame",true,false)!=null,"V97 restoration after LOD/faction switching")
         if role=="infantry_medic":
             var active: Dictionary=studio.call("_medic_preview_report")
             must(active.get("revision","")=="V93" and int(active.get("faction",-1))==0 and int(active.get("lod",0))==13,"medical active evidence tracks faction and LOD restoration")
@@ -954,8 +1109,23 @@ func _run() -> void:
         await process_frame
         must(not category_logistic.is_valid() and studio.get("infantry_360_tween")==null and (studio.call("_logistic_preview_report") as Dictionary).is_empty(),"logistic paused orbit cannot survive category change")
     studio.call("_studio_jump_category",0)
-    studio.call("_display_role","infantry_medic")
     must((studio.call("_logistic_preview_report") as Dictionary).is_empty(),"other role clears logistic receipt")
+    studio.call("_display_role","infantry_sniper")
+    studio.call("_infantry_review_spin")
+    studio.call("_infantry_play","run")
+    var sniper_category_orbit: Tween=studio.get("infantry_360_tween") as Tween
+    var sniper_category_run: Tween=studio.get("_infantry_tween") as Tween
+    must(sniper_category_orbit!=null and sniper_category_run!=null,"sniper orbit and run before category change")
+    if sniper_category_orbit!=null and sniper_category_run!=null:
+        sniper_category_orbit.pause()
+        sniper_category_run.pause()
+        studio.call("_studio_jump_category",1)
+        must(studio.get("infantry_360_tween")==null and studio.get("_infantry_tween")==null and not sniper_category_orbit.custom_step(0.0) and not sniper_category_run.custom_step(0.0),"sniper category change immediately kills both motions")
+        await process_frame
+        await process_frame
+        must(not sniper_category_orbit.is_valid() and not sniper_category_run.is_valid() and (studio.call("_sniper_preview_report") as Dictionary).is_empty() and not bool(studio.get("_sniper_camera_owned")),"sniper category exit clears retired motions, camera and receipt")
+        studio.call("_studio_jump_category",0)
+    studio.call("_display_role","infantry_medic")
     studio.call("_infantry_review_spin")
     var category_spin: Tween=studio.get("infantry_360_tween") as Tween
     studio.call("_studio_jump_category",1)
