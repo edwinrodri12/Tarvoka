@@ -140,8 +140,22 @@ func _run() -> void:
     board.motion_effects.append({"id":"X","from":Vector2i(8,4),"to":Vector2i(8,5),"elapsed":0.0})
     board.combat_effects.append({"origin":Vector2i(8,5),"target":Vector2i(8,4),"elapsed":0.0})
     board.unit_headings["X"] = Vector2i(0,1)
+    # A finger still held when the next human takes over may not select
+    # their units when it is finally released.
+    var old_finger := InputEventScreenTouch.new()
+    old_finger.index = 21
+    old_finger.pressed = true
+    old_finger.position = board.size*0.5
+    board._gui_input(old_finger)
+    assert(board._touch_points.has(21))
     board.finish_turn()
     assert(board.presentation_viewer() == 0)
+    assert(board._touch_points.is_empty() and not board.touch_active)
+    var new_turn: Dictionary = board.state.duplicate(true)
+    old_finger.pressed = false
+    board._gui_input(old_finger)
+    assert(board.state == new_turn)
+    assert(board.selected_id.is_empty() and board.pending_order.is_empty())
     assert(board.motion_effects.is_empty() and board.combat_effects.is_empty())
     assert(board.unit_headings.is_empty() and board.inspected_cell == Vector2i(-1,-1))
     assert(board.selected_id.is_empty() and board.inspected_enemy_id.is_empty())
