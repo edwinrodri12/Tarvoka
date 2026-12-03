@@ -81,8 +81,56 @@ func _run() -> void:
     board.selected_id="eng"
     hud.refresh_from_board()
     assert(not hud.unit_stats.text.contains("Fin de turno:"))
+    # Real disk restore is a lifecycle boundary for a live 3D camp order.
+    # Missing files must preserve the prepared order, but successful
+    # restores discard it without charging or applying it to the new state.
+    const Store=preload("res://scripts/core/SaveStore.gd")
+    var configured_path: String="user://camp_restore_configured_ci.json"
+    var legacy_path: String="user://camp_restore_legacy_ci.json"
+    var missing_path: String="user://camp_restore_missing_ci.json"
+    for path in [configured_path,legacy_path,missing_path]:
+        for suffix in ["",".bak",".tmp"]:
+            if FileAccess.file_exists(path+suffix):
+                assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))==OK)
+    assert(Store.save(before,configured_path,false))
+    assert(Store.save(state,legacy_path,false))
+    assert(main._load_game(configured_path))
+    assert(board.state==before and not view.visible)
+    assert(board.pending_order.is_empty() and board.selected_id.is_empty())
+    main._process(0.0)
+    main._open_battle_3d()
+    assert(view.visible and view.tap_battle_cell(Vector2i(3,2)))
+    assert(hud.camp_action_button.visible)
+    hud.camp_action_button.pressed.emit()
+    assert(board.pending_order.get("kind")=="deploy_camp")
+    var saved_order:Dictionary=board.pending_order.duplicate(true)
+    assert(not main._load_game(missing_path))
+    assert(view.visible and board.pending_order==saved_order and board.state==before)
+    # Restore a legacy match with no policy from a real file.
+    assert(main._load_game(legacy_path))
+    assert(not view.visible and board.state==state)
+    assert(board.pending_order.is_empty() and board.selected_id.is_empty())
+    assert(board.inspected_cell==Vector2i(-1,-1))
+    assert(not board.state.has("camp_rules"))
+    main._process(0.0)
+    main._open_battle_3d()
+    assert(view.visible and view.tap_battle_cell(Vector2i(3,2)))
+    assert(not hud.camp_action_button.visible and board.pending_order.is_empty())
+    # A subsequent load of the original configured match must re-enable
+    # camp orders and preserve the exact pre-construction balance.
+    assert(main._load_game(configured_path))
+    assert(not view.visible and board.state==before)
+    main._process(0.0)
+    main._open_battle_3d()
+    assert(view.visible and view.tap_battle_cell(Vector2i(3,2)))
+    assert(hud.camp_action_button.visible)
+    assert(board.state==before and board.pending_order.is_empty())
     view.close_view()
+    for path in [configured_path,legacy_path,missing_path]:
+        for suffix in ["",".bak",".tmp"]:
+            if FileAccess.file_exists(path+suffix):
+                assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))==OK)
     main.queue_free()
     await process_frame
-    print("PASS camp order HUD: opt-in real 3D, explicit confirmation, cancellation, separate structural target and save")
+    print("PASS camp order HUD: opt-in real 3D, explicit confirmation, cancellation, separate structural target, save and restore lifecycle")
     quit(0)
