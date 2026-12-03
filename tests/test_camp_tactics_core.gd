@@ -83,8 +83,70 @@ func _initialize() -> void:
     # The cap is per faction, not global; legal positions must not overlap
     # urban sites, relay objectives, impassable terrain or another camp.
     _check_placement_limits(map, profile)
+    _check_recon_contact_lifecycle(map)
     print("PASS camps tactical core: specialist action, paid deployment, save, defensive combat, fog")
     quit(0)
+
+
+# Recon is a living, faction-private source of sight. A destroyed camp
+# leaves only explored terrain and last-seen intelligence, not a target.
+# Mirror the fixture for both factions; the mountain must block the
+# intermediate ray, but never its own tile.
+func _check_recon_contact_lifecycle(flat_map:Array)->void:
+    for side in [0,1]:
+        var map:Array=flat_map.duplicate(true)
+        var center:=Vector2i(7 if side==0 else 2,5)
+        var mountain:=center+Vector2i(-1 if side==0 else 1,0)
+        var blocked:=center+Vector2i(-2 if side==0 else 2,0)
+        var boundary:=center+Vector2i(0,2)
+        var outside:=center+Vector2i(0,-3)
+        var attacker_cell:=center+Vector2i(0,-1)
+        var guard_cell:=Vector2i(1 if side==0 else 8,1)
+        map[mountain.y][mountain.x]="mountain"
+        var bare:Dictionary=Session.start([
+            Roles.make_unit("watch",side,guard_cell,"line"),
+            Roles.make_unit("raider",1-side,attacker_cell,"line")
+        ],map,1-side,true)
+        assert(not Visibility.visible_cells(bare,side).has(center))
+        assert(not Visibility.is_unit_visible(bare,side,"raider"))
+        var enemy_sight:Dictionary=Visibility.visible_cells(bare,1-side)
+        var recon:Dictionary=bare.duplicate(true)
+        recon["camps"]=[{"kind":"reconocimiento","owner":side,"pos":center,
+            "hp":1,"max_hp":1,"vision":2}]
+        assert(Camps.valid(recon))
+        recon=Visibility.update_exploration(recon)
+        var seen:Dictionary=Visibility.visible_cells(recon,side)
+        assert(seen.has(center) and seen.has(mountain) and seen.has(boundary))
+        assert(not seen.has(blocked) and not seen.has(outside))
+        assert(Visibility.visible_cells(recon,1-side)==enemy_sight)
+        assert(Visibility.is_unit_visible(recon,side,"raider"))
+        assert(Visibility.last_known_contacts(recon,side).is_empty())
+        assert(Visibility.observed_state(recon,side)["units"].size()==2)
+        assert(recon["contacts"][str(side)]["raider"]==attacker_cell)
+        assert(Codec.decode(Codec.encode(recon))==recon)
+        var before:Dictionary=recon.duplicate(true)
+        var shot:Dictionary=Session.attack_camp(recon,"raider",center)
+        assert(shot["valid"] and shot["destroyed"] and recon==before)
+        var after:Dictionary=shot["state"]
+        assert(after["camps"].is_empty())
+        assert(Visibility.visible_cells(after,side)==Visibility.visible_cells(bare,side))
+        assert(Visibility.explored_cells(after,side).has(boundary))
+        assert(Visibility.explored_cells(after,side).has(attacker_cell))
+        assert(not Visibility.is_unit_visible(after,side,"raider"))
+        assert(Visibility.last_known_contacts(after,side)=={"raider":attacker_cell})
+        var observed:Dictionary=Visibility.observed_state(after,side)
+        assert(observed["units"].size()==1 and observed["units"][0]["id"]=="watch")
+        assert(not observed.has("contacts") and not observed.has("explored"))
+        assert(observed["terrain"][mountain.y][mountain.x]=="mountain")
+        assert(observed["terrain"][blocked.y][blocked.x]=="water")
+        var restored:Dictionary=Codec.decode(Codec.encode(after))
+        assert(restored==after)
+        assert(Visibility.last_known_contacts(restored,side)=={"raider":attacker_cell})
+        var reply:Dictionary=Session.end_turn(restored)
+        assert(reply["valid"] and reply["state"]["faction"]==side)
+        assert(not Session.attack(reply["state"],"watch","raider")["valid"])
+        assert(Visibility.last_known_contacts(reply["state"],side)=={"raider":attacker_cell})
+    print("PASS camp recon lifecycle: mirrored sight, mountain occlusion, stale contact and save privacy")
 
 
 func _check_placement_limits(map: Array, profile: Dictionary) -> void:
