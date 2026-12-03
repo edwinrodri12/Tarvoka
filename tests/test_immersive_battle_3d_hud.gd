@@ -493,6 +493,38 @@ func _run() -> void:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(load_path+suffix))
     print("PASS 3D replacement: rejected load preserves scene, successful restore suppresses stale focus")
 
+    # In local play a new viewer must not inherit a private 3D camera,
+    # cursor or physical touch from the preceding player.
+    main.board.ai_enabled = false
+    main.board.new_game(0,false,true)
+    main._open_battle_3d()
+    assert(view.visible and view._viewing_side == 0)
+    assert(view.inspect_cell(Vector2i(1,2),true))
+    var old_focus: Vector3 = view._look_at
+    var old_cell: Vector2i = view._selected_cell
+    view._toggle_ranges()
+    var old_touch := InputEventScreenTouch.new()
+    old_touch.index = 31
+    old_touch.pressed = true
+    old_touch.position = view.holder.size*0.5
+    view._on_viewport_input(old_touch)
+    assert(view._touch_points.has(31))
+    view._end_turn_3d()
+    assert(main.board.state["faction"] == 1)
+    assert(view.visible and view._viewing_side == 1)
+    assert(view._state_snapshot == main.board.state)
+    assert(view._selected_cell != old_cell)
+    assert(not view._look_at.is_equal_approx(old_focus))
+    assert(view._touch_points.is_empty())
+    assert(not view._ranges_visible)
+    var red_handoff: Dictionary = main.board.state.duplicate(true)
+    old_touch.pressed = false
+    view._on_viewport_input(old_touch)
+    assert(main.board.state == red_handoff)
+    assert(main.board.selected_id.is_empty() and main.board.pending_order.is_empty())
+    view.close_view()
+    print("PASS private 3D hotseat handoff: new viewer, camera, cursor and ignored old release")
+
     view.queue_free()
     main.board.autosave_enabled = false
     main.queue_free()
