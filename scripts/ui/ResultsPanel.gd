@@ -20,6 +20,7 @@ var identity_scroll: ScrollContainer
 var action_buttons: HBoxContainer
 var _body_stack: VBoxContainer
 var _statistics_stack: VBoxContainer
+var _scroll_content: VBoxContainer
 var _statistics_heading: Label
 var _statistics_divider: HSeparator
 var _panel_style: StyleBoxFlat
@@ -107,10 +108,14 @@ func _ready() -> void:
     stats_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     stats_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     statistics_stack.add_child(stats_scroll)
+    _scroll_content = VBoxContainer.new()
+    _scroll_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _scroll_content.add_theme_constant_override("separation",6)
+    stats_scroll.add_child(_scroll_content)
     stats_column = VBoxContainer.new()
     stats_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     stats_column.add_theme_constant_override("separation",8)
-    stats_scroll.add_child(stats_column)
+    _scroll_content.add_child(stats_column)
     hint_label = _label("Datos registrados por el motor. No se inventan estadísticas.",12,Color("#9FB3C4"))
     statistics_stack.add_child(hint_label)
 
@@ -170,9 +175,7 @@ func _reflow() -> void:
         _statistics_style.content_margin_bottom = 5 if very_short else 9
         _body_stack.add_theme_constant_override("separation",6 if very_short else 10)
         _statistics_stack.add_theme_constant_override("separation",4 if very_short else 7)
-        _statistics_heading.visible = not very_short
-        _statistics_divider.visible = not very_short
-        hint_label.visible = not very_short
+        _place_statistics_chrome(very_short)
         stats_scroll.custom_minimum_size.y = 44.0
         identity_scroll.custom_minimum_size.y = 44.0
     set_anchor(SIDE_LEFT,0.04 if portrait else (0.04 if landscape_compact else 0.10))
@@ -202,6 +205,18 @@ func _reflow() -> void:
         set_anchor(SIDE_BOTTOM,0.975 if very_short else 0.92)
         offset_top = 0
         offset_bottom = 0
+
+# Text remains available at every size. On short screens it scrolls with
+# the metrics; on larger screens the original fixed header/footer return.
+func _place_statistics_chrome(compact: bool) -> void:
+    var target: VBoxContainer = _scroll_content if compact else _statistics_stack
+    if _statistics_heading.get_parent() != target:
+        _statistics_heading.reparent(target,false)
+        _statistics_divider.reparent(target,false)
+        hint_label.reparent(target,false)
+        target.move_child(_statistics_heading,0)
+        target.move_child(_statistics_divider,1)
+        target.move_child(hint_label,target.get_child_count()-1)
 
 func _line(label_text: String,blue: String,red: String) -> void:
     var panel := PanelContainer.new()
