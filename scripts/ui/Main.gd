@@ -1069,7 +1069,7 @@ func _polish_battle_sidebar(panel: VBoxContainer, heading: Label, camera_row: HB
     orders_title.text = "ACCIONES DISPONIBLES"
     GameUiTheme.section(orders_title)
     orders.add_child(orders_title)
-    for widget in [confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
+    for widget in [sidebar_camp_button,confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
         widget.reparent(orders,false)
     GameUiTheme.emphasize(confirm_button,"success")
     GameUiTheme.emphasize(end_button,"danger")
