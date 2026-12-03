@@ -8,13 +8,33 @@ on:
       - 'scripts/ui/Battle3DMapView.gd'
       - 'tests/test_a08_camp_actions.gd'
       - 'tests/benchmark_a08_tactical_batches.gd'
+      - 'scripts/core/CampCombat.gd'
+      - 'scripts/core/CampTactics.gd'
+      - 'scripts/core/TacticalHints.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
       - '.github/workflows/a08-tactical-batches.yml'
   push:
-    branches: ['qa/a08-tactical-batches-20261202']
+    branches: [main, 'qa/a08-tactical-batches-20261202', 'qa/a08-postmerge-regression-20261202']
     paths:
-      - 'tests/benchmark_a08_tactical_batches.gd'
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'tests/test_a08_camp_actions.gd'
+      - 'tests/benchmark_a08_tactical_batches.gd'
+      - 'scripts/core/CampCombat.gd'
+      - 'scripts/core/CampTactics.gd'
+      - 'scripts/core/TacticalHints.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
       - '.github/workflows/a08-tactical-batches.yml'
 permissions:
   contents: read
