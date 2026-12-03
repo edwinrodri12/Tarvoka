@@ -964,10 +964,12 @@ func _confirm_3d_order() -> void:
             if public_model!=null and public_model.has_meta("fighter_art_revision"):
                 a07_pre_hp[id]=int(unit.get("hp",0))
                 a07_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
-    if str(order.get("kind","")) in ["move","attack"]:
+    var order_kind: String=str(order.get("kind",""))
+    if order_kind in ["move","attack","attack_camp"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
                     str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol","bomber"]) and (
+                    order_kind!="attack_camp" or str(item.get("role",""))=="bomber") and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
                 var is_patrol: bool=str(item.get("role",""))=="patrol"
@@ -987,7 +989,7 @@ func _confirm_3d_order() -> void:
                     "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
                     "role":str(item.get("role","")),
-                    "kind":str(order.get("kind","")),
+                    "kind":"attack" if order_kind=="attack_camp" else order_kind,
                     "before":item.get("pos",Vector2i.ZERO),
                     "from_world":origin_world,
                     "target":order.get("cell",Vector2i.ZERO),
