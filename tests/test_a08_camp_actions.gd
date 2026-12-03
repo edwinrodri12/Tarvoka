@@ -115,6 +115,30 @@ func _run() -> void:
     check(scene.get_node_or_null("CampamentoTactico_reconocimiento_8_6")==null,"hidden camp absent from public renderer")
     check(Hints.camp_intent(board.state,"bomber",HIDDEN).is_empty(),"hidden camp not targetable")
     check(scene.get_node_or_null("CampamentoTactico_defensivo_4_2")!=null,"public camp retained")
+    # Existing distant hidden target also exceeds weapon range; use a second
+    # fixture at distance two, with a mountain blocking LOS. The same target
+    # must be legal without fog, proving the denial is caused by privacy.
+    var near:=Vector2i(5,2)
+    var blocked:Dictionary=fixture()
+    blocked["camps"][1]["pos"]=near
+    blocked["terrain"][2][4]="mountain"
+    check(Camps.valid(blocked),"within-range camp fixture valid")
+    check(Hints.camp_intent(blocked,"bomber",near).get("kind")=="attack_camp","within-range camp legal without fog")
+    blocked["fog_enabled"]=true
+    blocked=Visibility.update_exploration(blocked)
+    check(not Visibility.visible_cells(blocked,0).has(near),"mountain actually occludes target")
+    var public_before:Dictionary=blocked.duplicate(true)
+    check(Hints.camp_intent(blocked,"bomber",near).is_empty(),"in-range hidden camp quote denied")
+    var denied:Dictionary=Session.attack_camp(blocked,"bomber",near)
+    check(not denied.get("valid",false) and denied.get("state",{})==public_before,"in-range hidden camp attack denied without mutation")
+    board.state=blocked
+    check(Orders.select(board,"bomber") and bool(view.call("open_from_board",board)),"occluded scene opens")
+    scene=view.get("_scene") as Node3D
+    check(scene.get_node_or_null("CampamentoTactico_reconocimiento_5_2")==null,"occluded in-range camp absent from public renderer")
+    var forged:Dictionary={"kind":"attack_camp","unit_id":"bomber","target_id":"reconocimiento","cell":near}
+    check(not bool(view.call("_preview_3d_intent",forged)) and board.pending_order.is_empty() and board.state==public_before,"forged hidden structure order rejected")
+    actions=driver(view)
+    check(actions!=null and not bool(actions.call("active")),"no animation for rejected hidden order")
     view.queue_free()
     board.queue_free()
     await process_frame
