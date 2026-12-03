@@ -1109,8 +1109,9 @@ func _install_unified_studio_navigation() -> void:
     studio_camera_panel=VBoxContainer.new()
     studio_camera_panel.add_theme_constant_override("separation",6)
     studio_quick_panel.add_child(studio_camera_panel)
-    _add_paired(studio_camera_panel,"↶ 45°",func(): _rotate(-45.0),
-        "45° ↷",func(): _rotate(45.0))
+    # Use compact words rather than unsupported curved-arrow glyphs in WebGL.
+    _add_paired(studio_camera_panel,"Izq. 45°",func(): _rotate(-45.0),
+        "Der. 45°",func(): _rotate(45.0))
     _add_paired(studio_camera_panel,"Alejar",func(): _change_zoom(-1),
         "Acercar",func(): _change_zoom(1))
     _button(studio_camera_panel,"Restablecer cámara",_studio_review_reset_camera)
