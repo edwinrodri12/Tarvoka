@@ -135,9 +135,9 @@ static func _valid_profile(kind: String, profile: Dictionary) -> bool:
 # Caller supplies a scenario-owned profile, not a UI-provided price.
 # Building consumes the active specialist's action and credits, not the
 # specialist itself. Placement is exactly its current ground tile.
-static func deploy(state: Dictionary, builder_id: String, kind: String,
+static func deployment_quote(state: Dictionary, builder_id: String, kind: String,
         profile: Dictionary = {}) -> Dictionary:
-    var denied := {"valid": false, "state": state.duplicate(true)}
+    var denied := {"valid": false}
     if not valid(state):
         return denied
     if state.has(RULES_FIELD):
@@ -170,22 +170,44 @@ static func deploy(state: Dictionary, builder_id: String, kind: String,
     var pos: Variant = builder.get("pos", null)
     if not pos is Vector2i or not Rules.inside(pos, state["terrain"]) or _reserved(state, pos):
         return denied
-    var next: Dictionary = state.duplicate(true)
-    if not next.has("camps"):
-        next["camps"] = []
-    next["camps"].append({
+    # Only the camp array and top-level view are copied. Validation reads all
+    # shared terrain/economy/units without modifying them.
+    var entry: Dictionary = {
         "kind": kind, "owner": int(side), "pos": pos,
         "hp": int(profile["hp"]), "max_hp": int(profile["hp"]),
         "vision": int(profile.get("vision", 0))
-    })
-    if not valid(next):
+    }
+    var projected: Dictionary = state.duplicate(false)
+    var proposed: Array = state.get("camps", []).duplicate(false)
+    proposed.append(entry)
+    projected["camps"] = proposed
+    if not valid(projected):
         return denied
-    next["economy"]["credits"][side] -= int(profile["cost"])
+    return {"valid": true, "camp_pos": pos, "camp_kind": kind,
+        "cost": int(profile["cost"]), "hp": int(profile["hp"]),
+        "vision": int(profile.get("vision", 0)), "owner": int(side)}
+
+static func deploy(state: Dictionary, builder_id: String, kind: String,
+        profile: Dictionary = {}) -> Dictionary:
+    var quote: Dictionary = deployment_quote(state, builder_id, kind, profile)
+    # Preserve the detached result contract for both success and rejection.
+    var next: Dictionary = state.duplicate(true)
+    if not quote.get("valid", false):
+        return {"valid": false, "state": next}
+    var side: int = int(quote["owner"])
+    if not next.has("camps"):
+        next["camps"] = []
+    next["camps"].append({
+        "kind": kind, "owner": side, "pos": quote["camp_pos"],
+        "hp": int(quote["hp"]), "max_hp": int(quote["hp"]),
+        "vision": int(quote["vision"])
+    })
+    next["economy"]["credits"][side] -= int(quote["cost"])
     for unit in next["units"]:
-        if unit.get("id", "") == builder_id:
+        if unit is Dictionary and unit.get("id", "") == builder_id:
             unit["acted"] = true
             break
-    return {"valid": true, "state": next, "camp_pos": pos, "camp_kind": kind}
+    return {"valid": true, "state": next, "camp_pos": quote["camp_pos"], "camp_kind": kind}
 
 static func defensive_cover(attacker: Dictionary, defender: Dictionary, camps: Array) -> int:
     if Domains.domain(attacker) != Domains.GROUND or Domains.domain(defender) != Domains.GROUND:
