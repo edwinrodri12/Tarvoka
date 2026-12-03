@@ -55,8 +55,12 @@ func _test_symmetric_forecast(map:Array,policy:Dictionary)->void:
                     assert(unit["id"] in ["ground_supply","ground_medical"])
                     assert(forecast["occupants"].has(unit["id"]))
                     expected["hp"]+=int(service["hp"])
-                    expected["ammo"]+=int(service["ammo"])
-                    expected["fuel"]+=int(service["fuel"])
+                    if expected.has("ammo"):
+                        expected["ammo"]+=int(service["ammo"])
+                    if expected.has("fuel"):
+                        expected["fuel"]+=int(service["fuel"])
+                    else:
+                        assert(int(service["fuel"])==0)
                 assert(next["units"][index]==expected)
             assert(forecast["quotes"].size()==forecast["occupants"].size())
             assert(Codec.decode(Codec.encode(next))==next)
