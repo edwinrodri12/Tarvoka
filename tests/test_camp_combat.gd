@@ -73,6 +73,14 @@ func _initialize() -> void:
     assert(Combat.quotes(terminal,"guard").is_empty())
     var quote: Dictionary=Combat.quote(state,"guard",target)
     assert(quote["valid"] and quote["damage"]==5 and quote["remaining_hp"]==2)
+    # A restored state must derive quotes anew, preserving ordering and
+    # scalar values without sharing mutable results with the original.
+    var restored_two:Dictionary=Codec.decode(Codec.encode(two))
+    assert(restored_two==two)
+    var restored_quotes:Dictionary=Combat.quotes(restored_two,"guard")
+    assert(restored_quotes==both and restored_quotes.keys()==both.keys())
+    restored_quotes[target]["damage"]=-1
+    assert(Combat.quotes(restored_two,"guard")==both and restored_two==two)
     var shot: Dictionary=Session.attack_camp(state,"guard",target)
     assert(shot["valid"] and not shot["destroyed"])
     var next: Dictionary=shot["state"]
@@ -86,12 +94,30 @@ func _initialize() -> void:
     # New friendly turn permits one more shot; no structural counterattack.
     next=Session.end_turn(next)["state"]
     next=Session.end_turn(next)["state"]
+    # A previously exhausted attacker becomes eligible after a full
+    # turn cycle. Persistence must preserve the reduced structure HP.
+    var restored_next:Dictionary=Codec.decode(Codec.encode(next))
+    assert(restored_next==next)
+    var renewed:Dictionary=Combat.quotes(restored_next,"guard")
+    assert(renewed.has(target) and renewed[target]==Combat.quote(restored_next,"guard",target))
+    assert(renewed[target]["remaining_hp"]==0)
+    assert(Combat.quotes(restored_next,"foe").is_empty())
     var dead: Dictionary=Session.attack_camp(next,"guard",target)
     assert(dead["valid"] and dead["destroyed"] and dead["counter_damage"]==0)
     assert(dead["state"]["camps"].size()==2 and Camps.valid(dead["state"]))
     assert(Camps.defensive_cover(dead["state"]["units"][0],dead["state"]["units"][1],dead["state"]["camps"])==0)
     assert(dead["state"]["units"][1]["hp"]==state["units"][1]["hp"])
     assert(Codec.decode(Codec.encode(dead["state"]))==dead["state"])
+    # Destruction cannot leave an actionable cached quote after loading.
+    var restored_dead:Dictionary=Codec.decode(Codec.encode(dead["state"]))
+    assert(restored_dead==dead["state"])
+    assert(not Combat.quotes(restored_dead,"guard").has(target))
+    assert(not Combat.quote(restored_dead,"guard",target)["valid"])
+    var enemy_turn:Dictionary=Session.end_turn(restored_dead)["state"]
+    assert(enemy_turn["faction"]==1)
+    assert(Combat.quotes(enemy_turn,"guard").is_empty())
+    assert(not Combat.quote(enemy_turn,"guard",target)["valid"])
+    assert(state==original)
     var empty_ammo: Dictionary=state.duplicate(true)
     empty_ammo["units"][0]["ammo"]=0
     assert(Hints.camp_targets(empty_ammo,"guard").is_empty())
