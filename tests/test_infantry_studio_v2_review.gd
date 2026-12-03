@@ -137,6 +137,8 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,180.0),
             role+" actual front camera transform")
+        if role!="infantry_sniper":
+            must((studio.call("_sniper_preview_report") as Dictionary).is_empty(),"no stale sniper proof when another infantry role is active")
         if role=="infantry_medic":
             # Real WebGL captures showed missing curved-arrow glyphs on both
             # devices. The compact text replacements must still call the
@@ -179,6 +181,9 @@ func _run() -> void:
             role+" V2 comparison remains in same 3D viewport")
         if role=="infantry_sniper":
             must(bool(v2.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)) and bool(v2.get_meta("tarvoka_sniper_rounded_crown_v97",false)) and str(studio.call("_infantry_review_edition"))=="V97 · revisión","V97 real isolated sniper edition")
+            var sniper_report: Dictionary=studio.call("_sniper_preview_report")
+            must(str(sniper_report.get("revision",""))=="V97-review" and int(sniper_report.get("crown_vertices",0))==2112 and bool(sniper_report.get("optics",false)) and bool(sniper_report.get("native_viewport",false)) and int(sniper_report.get("lod",0))==13,"browser evidence derives from actual V97 geometry")
+            must((sniper_report.get("transparent_meshes",[]) as Array).is_empty(),"browser evidence finds no unintended transparent sniper pieces")
             var sniper_crown: MeshInstance3D=v2.find_child("V2_CascoEsferoideCerrado",true,false) as MeshInstance3D
             var sniper_lens: MeshInstance3D=v2.find_child("V2_VisorOpacoPBR",true,false) as MeshInstance3D
             var sniper_frame: MeshInstance3D=v2.find_child("V95_SniperOpticsFrame",true,false) as MeshInstance3D
@@ -569,6 +574,8 @@ func _run() -> void:
             role+" tactical distance preview actually moves camera out")
         if role=="infantry_sniper":
             must(not low.has_meta(Models.SNIPER_STUDIO_PREVIEW) and low.find_child("V95_SniperOpticsFrame",true,false)==null,"V97 LOD8 does not inherit premium geometry")
+            var low_report: Dictionary=studio.call("_sniper_preview_report")
+            must(str(low_report.get("revision",""))!="V97-review" and not bool(low_report.get("review_only",true)),"browser evidence cannot certify tactical LOD8 as V97")
         if role=="infantry_medic":
             var low_receipt: Dictionary=studio.call("_medic_preview_report")
             must(low_receipt.get("revision","")=="V2-LOD8" and int(low_receipt.get("lod",0))==8 and int(low_receipt.get("pieces",-1))==0 and int(low_receipt.get("load_harness",-1))==0 and int(low_receipt.get("case_protection",-1))==0 and int(low_receipt.get("shoulder_plates",-1))==0 and int(low_receipt.get("shoulder_rims",-1))==0 and int(low_receipt.get("sleeve_clearance",-1))==0 and int(low_receipt.get("tucked_sleeves",-1))==0 and int(low_receipt.get("continuous_seams",-1))==0 and int(low_receipt.get("dorsal_badge",-1))==0 and int(low_receipt.get("pack_closure",-1))==0 and int(low_receipt.get("waist_bevel",-1))==0 and int(low_receipt.get("strap_identifiers",-1))==0 and int(low_receipt.get("front_plates",-1))==0 and not bool(low_receipt.get("service_stance",true)) and not bool(low_receipt.get("service_lowered",true)) and not bool(low_receipt.get("service_attention",true)) and not bool(low_receipt.get("service_focused",true)) and int(low_receipt.get("face_parts",-1))==0 and int(low_receipt.get("ear_rings",-1))==0 and int(low_receipt.get("legacy_clearance",-1))==0 and not bool(low_receipt.get("jaw_integrated",true)) and not bool(low_receipt.get("smooth_helmet",true)),"medical tactical comparison does not falsely claim V86 detail")
