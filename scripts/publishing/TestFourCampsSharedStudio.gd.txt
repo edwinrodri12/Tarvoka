@@ -17,6 +17,15 @@ func _check(value: bool, what: String) -> void:
         issues += 1
         push_error("CAMP SHARED STUDIO: " + what)
 
+func _check_m07_frame(studio: Control, label: String) -> void:
+    var info: Dictionary=studio.call("_m07_entry_evidence")
+    var w: float=float(info.get("width_ratio",0.0))
+    var h: float=float(info.get("height_ratio",0.0))
+    var x: float=float(info.get("center_x",-1.0))
+    var y: float=float(info.get("center_y",-1.0))
+    _check(int(info.get("frame_points",0))>0 and w>0.0 and h>0.0 and maxf(w,h)>=0.4,"M07 meaningful frame "+label)
+    _check(x-w*0.5>=-0.001 and x+w*0.5<=1.001 and y-h*0.5>=-0.001 and y+h*0.5<=1.001,"M07 whole model within frame "+label)
+
 func _check_patrol_frame(studio: Control, label: String) -> void:
     var frame: Dictionary=studio.call("_patrol_framing_evidence")
     var w: float=float(frame.get("width_ratio",0.0))
@@ -863,11 +872,143 @@ func _run() -> void:
             patrol_lods.select(2)
             patrol_lods.item_selected.emit(2)
     _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M01 uses exact original viewport and camera")
+    var landing_panel: Control=studio.get("m07_controls") as Control
+    var landing_index: int=int(studio.get("_m07_index"))
+    _check(landing_panel!=null and landing_index>=0 and landing_index<units.item_count,"M07 review entry appended to original selector")
+    if landing_panel!=null and landing_index>=0 and landing_index<units.item_count:
+        _check(str(units.get_item_metadata(landing_index))=="m07_landing","M07 selector metadata")
+        units.select(landing_index)
+        units.item_selected.emit(landing_index)
+        studio.call("_studio_select_tab",0)
+        await _frames(3)
+        landing_panel.set_process(false)
+        var landing: Node3D=studio.get("model_root") as Node3D
+        _check(landing!=null and landing.has_meta("m07_art_revision") and str(landing.get_meta("m07_art_revision"))=="1.4","Exact native M07 V1.4 selected")
+        _check(landing_panel.is_visible_in_tree() and not generic_animation.visible and not generic_faction.visible,"M07 controls replace generic animation controls")
+        _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M07 uses original viewport and camera")
+        _check(destroyer_water!=null and destroyer_water.visible,"M07 shared inspection water")
+        if landing!=null and landing.has_meta("m07_art_revision"):
+            _check_m07_frame(studio,"healthy")
+            studio.call("_m07_rebuild",999,13)
+            studio.call("_m07_rebuild",0,999)
+            _check(studio.get("model_root")==landing,"M07 invalid selection cannot replace active model")
+            var holder: SubViewportContainer=studio.get("model_holder") as SubViewportContainer
+            var saved_size: Vector2i=original_viewport.size
+            var saved_stretch: bool=holder.stretch
+            holder.stretch=false
+            for dimensions in [Vector2i(960,360),Vector2i(360,640)]:
+                original_viewport.size=dimensions
+                await _frames(3)
+                _check(original_viewport.size==dimensions,"M07 real viewport resized")
+                _check_m07_frame(studio,"resized healthy")
+            original_viewport.size=saved_size
+            holder.stretch=saved_stretch
+            await _frames(3)
+            var static_camera: Transform3D=original_camera.global_transform
+            var static_size: float=original_camera.size
+            landing_panel.call("play_action","deploy")
+            landing_panel.call("_process",0.5)
+            _check(original_camera.global_transform.is_equal_approx(static_camera) and is_equal_approx(original_camera.size,static_size),"M07 ramp does not move camera")
+            _check_m07_frame(studio,"ramp midpoint")
+            landing_panel.call("stop")
+            var ramp_phase: float=float(landing.get_meta("m07_ramp_phase",0.0))
+            _check(ramp_phase>0.0 and ramp_phase<1.0,"M07 actual ramp animation")
+            var landing_faction: OptionButton=landing_panel.get("faction_picker") as OptionButton
+            landing_faction.select(2)
+            landing_faction.item_selected.emit(2)
+            landing=studio.get("model_root") as Node3D
+            _check(landing!=null and is_equal_approx(float(landing.get_meta("m07_ramp_phase",-1.0)),ramp_phase),"M07 faction change preserves ramp phase")
+            landing_panel.call("select_damage",3)
+            landing_panel.call("_process",0.25)
+            _check_m07_frame(studio,"critical")
+            studio.call("_rotate",90.0)
+            _check_m07_frame(studio,"rotated critical")
+            var sink_camera: Transform3D=original_camera.global_transform
+            var sink_size: float=original_camera.size
+            _check(int(landing.get_meta("m07_damage",-1))==3 and (landing.get_node("Buque/Dano/Humo") as Node3D).visible,"M07 actual critical damage")
+            landing_panel.call("play_impact","explosive")
+            landing_panel.call("_process",0.15)
+            _check((landing.get_node("Buque/Impactos") as Node3D).visible,"M07 impact preview active")
+            landing_panel.call("play_action","sink")
+            landing_panel.call("_process",1.0)
+            _check(float(landing.get_meta("m07_sink_phase",0.0))>0.0,"M07 native sinking advances")
+            _check(original_camera.global_transform.is_equal_approx(sink_camera) and is_equal_approx(original_camera.size,sink_size),"M07 sinking leaves camera anchored")
+            landing_panel.call("select_damage",0)
+            _check((landing.get_node("Buque") as Node3D).visible and int(landing.get_meta("m07_damage",-1))==0,"M07 repair restores model")
+        studio.call("_studio_select_tab",1)
+        _check(not landing_panel.visible,"M07 animation panel hidden in camera tab")
+        studio.call("_studio_select_tab",0)
+        _check(landing_panel.visible,"M07 animation panel restored in animation tab")
+        # If the concurrently integrated V21 weather adapter is present,
+        # use its original selector and verify the naval panel releases its model.
+        if category.item_count==3 and category.get_item_text(2)=="BIOMAS Y CLIMA 3D":
+            category.select(2)
+            category.item_selected.emit(2)
+            await _frames(3)
+            _check(bool(studio.get("_biome_active")) and str(studio.get("_role"))=="biome_v21","M07 to V21 weather uses original scene")
+            _check(not landing_panel.visible and landing_panel.get("_model")==null,"M07 releases model on biome entry")
+            _check(destroyer_water==null or not destroyer_water.visible,"M07 water does not leak into biome")
+            _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"Biome retains same viewport and camera")
+            var biome_model: Node3D=studio.get("model_root") as Node3D
+            studio.call("_m07_rebuild",0,13)
+            _check(studio.get("model_root")==biome_model,"M07 stale rebuild cannot replace biome")
+            category.select(0)
+            category.item_selected.emit(0)
+            units.select(landing_index)
+            units.item_selected.emit(landing_index)
+            await _frames(3)
+            var restored: Node3D=studio.get("model_root") as Node3D
+            _check(not bool(studio.get("_biome_active")) and restored!=null and restored.has_meta("m07_art_revision"),"M07 restores native model from biome")
+            _check(landing_panel.get("_model")==restored and landing_panel.visible,"M07 controls attach only to restored model")
+            _check(destroyer_water!=null and destroyer_water.visible,"M07 restores inspection water")
+        # Camera ownership is local to M07, including repeated exit.
+        _check(bool(studio.get("_m07_camera_owned")),"M07 owns camera during inspection")
+        var baseline: Transform3D=studio.get("_m07_saved_camera")
+        var baseline_size: float=float(studio.get("_m07_saved_size"))
+        var baseline_projection: int=int(studio.get("_m07_saved_projection"))
+        studio.call("_m07_leave")
+        _check(not bool(studio.get("_m07_camera_owned")),"M07 releases camera ownership")
+        _check(original_camera.global_transform.is_equal_approx(baseline) and is_equal_approx(original_camera.size,baseline_size) and original_camera.projection==baseline_projection,"M07 restores exact prior camera")
+        _check(destroyer_water==null or not destroyer_water.visible,"M07 immediately retires inspection water")
+        studio.call("_m07_leave")
+        _check(original_camera.global_transform.is_equal_approx(baseline),"M07 repeated camera release is idempotent")
+        # Exercise the V93 medic adapter as integrated by another agent.
+        # A paused tween is a lifecycle fixture, not a rendered service action.
+        studio.call("_display_role","infantry_medic")
+        await _frames(3)
+        _check(not landing_panel.visible and landing_panel.get("_model")==null,"M07 releases controls for medic")
+        _check(destroyer_water==null or not destroyer_water.visible,"M07 water stays hidden in medic")
+        _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"Medic retains shared viewport")
+        if studio.has_method("_medic_cancel_service_animation"):
+            var paused_service: Tween=studio.create_tween()
+            paused_service.tween_interval(10.0)
+            paused_service.pause()
+            studio.set("_infantry_tween",paused_service)
+            _check(paused_service.is_valid() and not paused_service.is_running(),"Medic paused service lifecycle fixture")
+            var m07_factions: OptionButton=landing_panel.get("faction_picker") as OptionButton
+            var m07_lods: OptionButton=landing_panel.get("lod_picker") as OptionButton
+            m07_factions.select(-1)
+            m07_lods.select(-1)
+            units.select(landing_index)
+            units.item_selected.emit(landing_index)
+            await _frames(3)
+            var reopened: Node3D=studio.get("model_root") as Node3D
+            _check(reopened!=null and reopened.has_meta("m07_art_revision"),"M07 reopens after medic")
+            _check(m07_factions.selected==0 and m07_lods.selected==2,"M07 restores valid neutral and inspection selectors")
+            _check(studio.get("_infantry_tween")==null and not paused_service.is_valid(),"Medic paused service retired on M07 entry")
+            _check(not bool(studio.get("_medic_camera_owned")),"Medic camera ownership released for M07")
+            _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M07 retains original viewport after medic")
+        landing_panel.set_process(true)
     studio.call("_display_role","tank")
+    _check(landing_panel==null or not landing_panel.visible,"M07 controls hidden for tank")
     await _frames(4)
     _check(patrol_controls==null or not patrol_controls.visible,"Patrol controls hidden for tank")
     _check(destroyer_controls == null or not destroyer_controls.visible,"Destroyer controls hidden for tank")
     _check(generic_animation.visible and generic_faction.visible,"Tank shared controls restored")
+    if landing_panel!=null:
+        var tank_before: Node3D=studio.get("model_root") as Node3D
+        studio.call("_m07_rebuild",0,13)
+        _check(studio.get("model_root")==tank_before and landing_panel.get("_model")==null,"M07 stale rebuild cannot replace tank")
     _check(destroyer_water == null or not destroyer_water.visible,"Water never leaks into tank inspection")
     _check(inspection_light == null or not inspection_light.visible,"Detail light never leaks into tank inspection")
     _check(lower_fill == null or not lower_fill.visible,"Lower inspection light never leaks into tank")
