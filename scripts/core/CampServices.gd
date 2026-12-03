@@ -28,11 +28,26 @@ static func _maximum_hp(unit: Dictionary) -> int:
         return int(Arsenal.profile(role)["hp"])
     return 0
 
+# UI and real service application receive the full authoritative state.
+# An AI observation is intentionally different (masked opposing treasury,
+# ownership and terrain); only the pure planner may accept that projection.
+static func _valid_authority(state:Dictionary,policy:Dictionary) -> bool:
+    if not valid_policy(policy) or not state.get("terrain") is Array or not state.get("units") is Array:
+        return false
+    if not state.get("faction") is int or state["faction"] not in [0,1] or int(state.get("winner",-1))!=-1:
+        return false
+    if not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state["terrain"]):
+        return false
+    return not state.has(Camps.RULES_FIELD) or policy==state[Camps.RULES_FIELD]["medical"]
+
+static func authoritative_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
+    if not _valid_authority(state,policy) or side!=state["faction"]:
+        return {"cost":0,"occupants":{},"quotes":{}}
+    return plan_services(state,side,policy)
+
 static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy: Dictionary) -> Dictionary:
     var invalid := {"valid":false}
-    if not valid_policy(policy) or not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state.get("terrain",[])):
-        return invalid
-    if state.has(Camps.RULES_FIELD) and policy!=state[Camps.RULES_FIELD]["medical"]:
+    if not _valid_authority(state,policy):
         return invalid
     if not camp in state.get("camps",[]) or not unit in state.get("units",[]):
         return invalid
@@ -107,9 +122,7 @@ static func plan_services(state:Dictionary,side:int,policy:Dictionary) -> Dictio
 # Apply against the evolving detached state so credits cannot be overspent.
 # No surrounding units, aircraft overhead, enemies, income or production.
 static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
-    if not valid_policy(policy) or not state.has("camps") or not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state.get("terrain",[])):
-        return state
-    if state.has(Camps.RULES_FIELD) and policy!=state[Camps.RULES_FIELD]["medical"]:
+    if not state.has("camps") or not _valid_authority(state,policy):
         return state
     var side:int=int(state.get("faction",-1))
     if side not in [0,1] or int(state.get("winner",-1))!=-1:
