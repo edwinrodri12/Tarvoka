@@ -500,7 +500,7 @@ func _run() -> void:
     main._open_battle_3d()
     assert(view.visible and view._viewing_side == 0)
     assert(view.inspect_cell(Vector2i(1,2),true))
-    var old_focus: Vector3 = view._look_at
+    var handoff_old_focus: Vector3 = view._look_at
     var old_cell: Vector2i = view._selected_cell
     view._toggle_ranges()
     var old_touch := InputEventScreenTouch.new()
@@ -514,7 +514,7 @@ func _run() -> void:
     assert(view.visible and view._viewing_side == 1)
     assert(view._state_snapshot == main.board.state)
     assert(view._selected_cell != old_cell)
-    assert(not view._look_at.is_equal_approx(old_focus))
+    assert(not view._look_at.is_equal_approx(handoff_old_focus))
     assert(view._touch_points.is_empty())
     assert(not view._ranges_visible)
     var red_handoff: Dictionary = main.board.state.duplicate(true)
