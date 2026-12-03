@@ -8,7 +8,7 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.4"
+const REVISION := "1.5"
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 
@@ -184,6 +184,8 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         var scar := _box(engine,"Scorch",Vector3(0.11,0.029,0.22),Vector3(s*0.12,0.143,0.20),soot)
         scar.rotation.z=-s*0.46
         scar.rotation.y=s*0.14
+        var wing_scar := _box(wing,"WingScorch",Vector3(0.19,0.028,0.31),Vector3(s*0.77,0.092,0.35),soot)
+        wing_scar.rotation.y=s*0.32
         var panel: Array[PackedVector3Array]=[
             _wing_ring(s*0.20,-0.36,0.69,0.012,0.124),
             _wing_ring(s*0.48,-0.13,0.63,0.011,0.105)]
@@ -221,10 +223,10 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         part.position=Vector3(float(j)*0.055,float(j)*0.085,float(j)*0.11)
     var flame: Array[PackedVector3Array]=[
         _ring(-0.10,0.10,0.09,8),_ring(0.03,0.13,0.10,8),_ring(0.25,0.025,0.025,8)]
-    _loft(effects,"Fire",flame,fire).position=Vector3(0.64,-0.02,0.72)
+    _loft(effects,"Fire",flame,fire).position=Vector3(0.76,0.18,0.93)
     var flash: Array[PackedVector3Array]=[
         _ring(-0.08,0.07,0.07,8),_ring(0,0.16,0.12,8),_ring(0.18,0.03,0.03,8)]
-    _loft(effects,"Impact",flash,fire).position=Vector3(-0.48,0.14,0.23)
+    _loft(effects,"Impact",flash,fire).position=Vector3(-0.86,0.23,0.23)
     pose(root,"idle",0.0,0)
     return root
 
@@ -249,6 +251,7 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
         control.visible=not (destroyed and side==1)
         control.rotation.x=0.20*sin(t*TAU) if action=="move" and not destroyed else 0.0
         (body.get_node("Nacelle_%d/Scorch"%side) as Node3D).visible=damage>=1 or destroyed
+        (wing.get_node("WingScorch") as Node3D).visible=damage>=1 or destroyed
         var door := body.get_node("Bay/Door_%d"%side) as Node3D
         door.rotation.z=s*0.98*sin(t*PI) if action=="attack" and not destroyed else 0.0
     effects.transform=body.transform

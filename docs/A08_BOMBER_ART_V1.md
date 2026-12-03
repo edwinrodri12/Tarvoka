@@ -22,3 +22,6 @@ Derribo confirmado en partida: conserva únicamente la malla pública previa, el
 
 ## V1.4 — inspección adaptable
 Visor común: panel A08 propio, frente/trasera/laterales/superior/inferior, giro 360° cancelable, encuadre de AABB reales ajustado al aspecto del viewport, luz ventral de inspección aislada, restitución de cámara al cambiar de unidad/edificio. Prueba programada de siete encuadres, límites de ocupación y cancelación. Etiquetas de versión derivadas de REVISION. Sin modificar geometría ni reglas. La publicación WebGL permanece pendiente; no afirmar que la URL pública contiene A08.
+
+## V1.5 — reparación visual y QA
+V1.4: CI 46954388427 confirmó 27 variantes y 20 renders, falló la unicidad global de hashes; Android 46954407272 success. Se refuerzan marcas dorsales, fuego e impacto; 22 capturas y 33 comparaciones de píxeles entre estados consecutivos, impacto y facciones. Se conservan siete commits concurrentes de main. QA V1.5 pendiente.

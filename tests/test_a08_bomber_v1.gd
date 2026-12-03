@@ -127,6 +127,9 @@ func _run() -> void:
         camera.position=Vector3(sin(yaw)*6.0,-3.8 if i==4 else (6.3 if i==5 else 3.4),cos(yaw)*6.0)
         camera.look_at(Vector3.ZERO)
         await capture(view,folder+"/a08_view_%d.png"%i)
+    camera.position=Vector3(4.4,5.0,5.0)
+    camera.look_at(Vector3.ZERO)
+    await capture(view,folder+"/a08_damage_0.png")
     for stage in [1,2,3,4]:
         Art.pose(model,"idle",0.35,stage)
         await capture(view,folder+"/a08_damage_%d.png"%stage)
@@ -134,6 +137,10 @@ func _run() -> void:
     camera.look_at(Vector3.ZERO)
     Art.pose(model,"attack",0.5,0)
     await capture(view,folder+"/a08_bay_open.png")
+    camera.position=Vector3(-4.0,4.0,-5.0)
+    camera.look_at(Vector3.ZERO)
+    Art.pose(model,"idle",0.0,1)
+    await capture(view,folder+"/a08_impact_rest.png")
     Art.pose(model,"impact",0.3,1)
     await capture(view,folder+"/a08_impact.png")
     model.free()
@@ -146,7 +153,7 @@ func _run() -> void:
         model.free()
     view.queue_free()
     if failures==0:
-        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 20 native renders")
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 22 native renders")
     quit(0 if failures==0 else 1)
 
 func capture(view: SubViewport, path: String) -> void:

@@ -58,7 +58,8 @@ jobs:
           from PIL import Image
           root = Path('build/qa/a08-v1')
           files = sorted(root.glob('*.png'))
-          assert len(files) == 20
+          expected = {f"a08_view_{i}.png" for i in range(6)} | {f"a08_damage_{i}.png" for i in range(5)} | {f"a08_faction_{i}.png" for i in range(8)} | {"a08_bay_open.png","a08_impact.png","a08_impact_rest.png"}
+          assert {p.name for p in files} == expected, "incorrect image inventory"
           hashes = {}
           for path in files:
               with Image.open(path) as im:
@@ -68,7 +69,18 @@ jobs:
                   count = sum(max(abs(a-b) for a,b in zip(px,bg)) > 12 for px in rgb.getdata())
                   assert count > 1200, path
               hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
-          assert len(set(hashes.values())) == 20
+          from PIL import ImageChops
+          def difference(a,b):
+              with Image.open(root/a) as x, Image.open(root/b) as y:
+                  d=ImageChops.difference(x.convert('RGB'),y.convert('RGB')).convert('L')
+                  return sum(d.histogram()[9:])
+          pairs=[(f"a08_damage_{i}.png",f"a08_damage_{i+1}.png") for i in range(4)]
+          pairs += [("a08_impact_rest.png","a08_impact.png")]
+          pairs += [(f"a08_faction_{i}.png",f"a08_faction_{j}.png") for i in range(8) for j in range(i+1,8)]
+          diffs={a+" -> "+b:difference(a,b) for a,b in pairs}
+          print(json.dumps(diffs,indent=2),flush=True)
+          (root/'pixel-differences.json').write_text(json.dumps(diffs,indent=2))
+          assert min(diffs.values()) >= 20, "Invisible state or faction: "+str({k:n for k,n in diffs.items() if n<20})
           (root/'evidence.json').write_text(json.dumps(hashes,indent=2))
           PY
       - name: Shared Studio native candidate

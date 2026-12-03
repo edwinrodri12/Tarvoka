@@ -13,6 +13,8 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    root.size=Vector2i(1280,720)
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/qa/a08-v1"))==OK,"evidence directory")
     var packed := load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
     var studio := packed.instantiate() as Control
     root.add_child(studio)
