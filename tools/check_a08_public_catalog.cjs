@@ -18,11 +18,14 @@ function delta(a,b){
   const manifestResponse=await fetch(new URL('studio-version.json?qa='+Date.now(),base),{headers:{'Cache-Control':'no-cache'}});
   need(manifestResponse.ok,'manifest not public');
   const manifest=await manifestResponse.json();
-  need(/^V1\.6 EN REVISION$/.test(manifest.a08),'A08 absent/stale in live manifest');
+  const expectedRevision=process.env.A08_EXPECTED_REVISION;
+  const expectedModel=process.env.A08_EXPECTED_MODEL;
+  need(/^[0-9]+(?:\.[0-9]+)+$/.test(expectedRevision||''),'Missing reviewed revision');
+  need(/^[0-9a-f]{64}$/.test(expectedModel||''),'Missing reviewed source digest');
+  need(manifest.a08==='V'+expectedRevision+' EN REVISION','A08 absent/stale in live manifest');
   need(/^[0-9a-f]{40}$/.test(manifest.source_commit)&&/^[0-9a-f]{64}$/.test(manifest.bundle_sha256),'invalid source identity');
-  // Exact reviewed model source hash from successful public audit 47042415494.
-  // Do not require downloading historical Actions artifacts for a live check.
-  const expectedModel='b226661decd3cd2a9f9ac8ee2f8a9781839f6d4a52034f90b1eadd5c1b937a9b';
+  // Expected identity is independently derived from a reviewed Git source.
+  // Never take the expected hash or revision from the live manifest itself.
   need(manifest.a08_source_sha256===expectedModel,'current A08 source differs from integrated candidate; audit fresh version instead');
   const url=new URL(base);
   url.searchParams.set('rev',manifest.source_commit);
@@ -36,6 +39,8 @@ function delta(a,b){
     direct.searchParams.set('unidad','a08');
     await reference.goto(direct.href,{waitUntil:'domcontentloaded',timeout:90000});
     await reference.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
+    const directInfo=await reference.evaluate(()=>window.__tarvokaA08Entry);
+    need(directInfo.revision===expectedRevision&&directInfo.same_selector===true&&directInfo.lod===13&&directInfo.stage===0,'direct reference is not the reviewed model');
     const ref=await capture(reference,'a08-reference');
     await reference.close();
     const page=await ctx.newPage();
@@ -75,7 +80,9 @@ function delta(a,b){
     // unidad query or JS calls mutating the model selection.
     fs.writeFileSync(out+'/attempts.json',JSON.stringify([success],null,2));
     need(success.changed>1000,'no visible popup change');
-    need(success.info.revision==='1.6'&&success.info.lod===13&&success.info.stage===0&&success.info.visible_meshes>=20,'wrong native selection');
+    need(success.info.revision===expectedRevision&&success.info.lod===13&&success.info.stage===0&&success.info.visible_meshes>=20,'wrong native selection');
+    need(info.transparent===0&&info.factions===8&&info.damage_states===5&&info.triangles>=500,'incomplete model or controls');
+    need(info.width_ratio>0&&info.width_ratio<=0.84&&info.height_ratio>0&&info.height_ratio<=0.80,'invalid framing');
     need(!new URL(page.url()).searchParams.has('unidad'),'unexpected alias navigation');
     const chosen=await capture(page,'catalog-selected-a08');
     need(delta(initial,chosen)>1000,'selector did not change frame');
@@ -83,7 +90,7 @@ function delta(a,b){
     const hashes={};
     for(const name of ['catalog-default','catalog-open','catalog-selected-a08','a08-reference'])
       hashes[name]=crypto.createHash('sha256').update(fs.readFileSync(out+'/'+name+'.png')).digest('hex');
-    fs.writeFileSync(out+'/catalog-report.json',JSON.stringify({manifest,selection:success,defaultUrl:url.href,actualUrl:page.url(),hashes,referencePixelDifference:delta(ref,chosen),errors},null,2));
+    fs.writeFileSync(out+'/catalog-report.json',JSON.stringify({manifest,reviewedSource:process.env.A08_REVIEWED_SOURCE,expectedRevision,expectedModel,directInfo,selection:success,defaultUrl:url.href,actualUrl:page.url(),hashes,referencePixelDifference:delta(ref,chosen),errors},null,2));
     console.log('PASS A08 PUBLIC NATIVE CATALOG SELECTION',JSON.stringify(success));
     await ctx.close();
   }finally{await browser.close()}

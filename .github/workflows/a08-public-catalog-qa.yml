@@ -4,6 +4,11 @@ on:
     branches: ['qa/a08-public-selector-20261203']
   workflow_dispatch:
     inputs:
+      reviewed_source:
+        description: 'Full reviewed Git commit SHA (defaults to published V1.6)'
+        type: string
+        required: false
+        default: '4608d546b62977a990b4253f8b2707e1b059d53f'
       audit_archives:
         description: 'Also recheck historical archives in a separate job (requires artifact egress)'
         type: boolean
@@ -18,11 +23,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify selection through the real public catalog without a deep link
+        env:
+          A08_REVIEWED_SOURCE: ${{ inputs.reviewed_source || '4608d546b62977a990b4253f8b2707e1b059d53f' }}
         run: |
           set -euo pipefail
           mkdir -p build/qa/a08-public-selector
+          [[ "$A08_REVIEWED_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          git show "$A08_REVIEWED_SOURCE:scripts/ui/A08BomberV1.gd" >/tmp/a08-reviewed.gd
+          export A08_EXPECTED_MODEL=$(sha256sum /tmp/a08-reviewed.gd | cut -d ' ' -f1)
+          export A08_EXPECTED_REVISION=$(sed -n 's/^const REVISION := "\([0-9.]*\)"$/\1/p' /tmp/a08-reviewed.gd)
+          [[ "$A08_EXPECTED_REVISION" =~ ^[0-9]+(\.[0-9]+)+$ ]]
           npm install --no-save playwright-core pngjs
           node tools/check_a08_public_catalog.cjs 2>&1 | tee build/qa/a08-public-selector/live.log
       - uses: actions/upload-artifact@v4
