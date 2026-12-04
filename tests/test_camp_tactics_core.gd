@@ -85,6 +85,7 @@ func _initialize() -> void:
     _check_placement_limits(map, profile)
     _check_recon_contact_lifecycle(map)
     _check_invalid_recon_sources(map)
+    _check_defensive_cover_authority()
     print("PASS camps tactical core: specialist action, paid deployment, save, defensive combat, fog")
     quit(0)
 
@@ -306,3 +307,43 @@ func _check_placement_limits(map: Array, profile: Dictionary) -> void:
     assert(rebuilt["valid"] and rebuilt["state"]["camps"].size() == Camps.MAX_PER_SIDE*2)
     assert(Codec.decode(Codec.encode(rebuilt["state"])) == rebuilt["state"])
     print("PASS camp placement: reserved cells, terrain, three per faction, independent freed slot")
+
+
+# Coverage must be derived only from a live, correctly typed defensive
+# structure on the occupied square, including in masked AI observations.
+func _check_defensive_cover_authority()->void:
+    for side in [0,1]:
+        var pos:=Vector2i(3 if side==0 else 6,2)
+        var defender:Dictionary=Roles.make_unit("guard",side,pos,"line")
+        var attacker:Dictionary=Roles.make_unit("foe",1-side,pos+Vector2i(0,1),"line")
+        var camp:Dictionary={"kind":"defensivo","owner":side,"pos":pos,"hp":3,"max_hp":7,"vision":0}
+        assert(Camps.defensive_cover(attacker,defender,[camp])==2)
+        var invalid:Array=[
+            ["kind",7],["kind","medico"],["owner",str(side)],["owner",1-side],
+            ["pos","invalid"],["pos",pos+Vector2i(1,0)],["hp","3"],
+            ["hp",0],["hp",8],["max_hp","7"],["max_hp",10001],
+            ["vision",1],["vision","0"]]
+        for spec in invalid:
+            var bad:Dictionary=camp.duplicate(true)
+            bad[spec[0]]=spec[1]
+            var before:Dictionary=bad.duplicate(true)
+            assert(Camps.defensive_cover(attacker,defender,[bad])==0)
+            # Ignore a malformed unrelated marker, never hide a legal one.
+            assert(Camps.defensive_cover(attacker,defender,[bad,camp])==2)
+            assert(bad==before)
+        var absent:Dictionary=camp.duplicate(true)
+        absent.erase("max_hp")
+        assert(Camps.defensive_cover(attacker,defender,[absent])==0)
+        var extra:Dictionary=camp.duplicate(true)
+        extra["invalid"]=true
+        assert(Camps.defensive_cover(attacker,defender,[extra])==0)
+        for spec in [["hp","3"],["hp",0],["faction",str(side)],["pos","invalid"],["domain","air"]]:
+            var invalid_defender:Dictionary=defender.duplicate(true)
+            invalid_defender[spec[0]]=spec[1]
+            assert(Camps.defensive_cover(attacker,invalid_defender,[camp])==0)
+        var aircraft:Dictionary=attacker.duplicate(true)
+        aircraft["domain"]="air"
+        assert(Camps.defensive_cover(aircraft,defender,[camp])==0)
+        assert(Camps.defensive_cover(attacker,defender,[camp,camp])==2)
+        assert(Camps.defensive_cover(attacker,defender,[null,7,camp])==2)
+    print("PASS camp defensive cover authority: both factions, malformed entries, no stacking and air exclusion")
