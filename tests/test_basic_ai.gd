@@ -2,6 +2,9 @@ extends SceneTree
 
 const AI = preload("res://scripts/core/BasicAI.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
 
 func _initialize() -> void:
     var terrain: Array = []
@@ -53,5 +56,64 @@ func _initialize() -> void:
     assert(unreachable["units"][0]["pos"] == Vector2i(1,1))
     var invalid: Dictionary = AI.step({})
     assert(not invalid["valid"] and invalid["action"] == "none")
+    _check_midturn_replay(terrain)
     print("PASS basic AI: adjacent attack, win, deterministic move, spent unit, immutability")
     quit(0)
+
+# Reloading in the middle of an AI turn must not reset orders, resources,
+# private vision or climate. Compare the entire authoritative result,
+# not merely the chosen action name.
+func _check_midturn_replay(terrain: Array) -> void:
+    var map: Array = terrain.duplicate(true)
+    for x in range(10):
+        map[3][x] = "road"
+    map[2][4] = "forest"
+    map[2][5] = "forest"
+    var checked := 0
+    var actions := 0
+    var scenarios := 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for weather in ["clear","snow"]:
+                var army: Array = [
+                    Roles.make_unit("A",0,Vector2i(2,3),"tank"),
+                    Roles.make_unit("B",0,Vector2i(2,4),"line"),
+                    Roles.make_unit("X",1,Vector2i(7,3),"tank"),
+                    Roles.make_unit("Y",1,Vector2i(7,4),"line")
+                ]
+                army = Logistics.equip_army(army)
+                var state: Dictionary = Session.start(army,map,side,fog,false,false,false,false,weather,true)
+                for phase in range(4):
+                    if state["winner"] != -1:
+                        break
+                    var idle := false
+                    for i in range(9):
+                        var frozen: Dictionary = state.duplicate(true)
+                        var loaded: Dictionary = Codec.decode(Codec.encode(state))
+                        assert(loaded == state)
+                        var direct: Dictionary = AI.step(state)
+                        var replay: Dictionary = AI.step(loaded)
+                        assert(direct == replay and state == frozen and loaded == frozen)
+                        checked += 1
+                        if not direct["valid"]:
+                            assert(direct["state"] == frozen)
+                            idle = true
+                            break
+                        assert(direct["state"] != frozen)
+                        state = direct["state"]
+                        actions += 1
+                        if state["winner"] != -1:
+                            break
+                    assert(idle or state["winner"] != -1)
+                    if state["winner"] != -1:
+                        assert(not AI.step(Codec.decode(Codec.encode(state)))["valid"])
+                        break
+                    var before_end: Dictionary = state.duplicate(true)
+                    var ended: Dictionary = Session.end_turn(state)
+                    var replay_end: Dictionary = Session.end_turn(Codec.decode(Codec.encode(state)))
+                    assert(ended["valid"] and ended == replay_end and state == before_end)
+                    state = ended["state"]
+                    assert(Codec.decode(Codec.encode(state)) == state)
+                scenarios += 1
+    assert(scenarios == 8 and actions > 0 and checked >= scenarios)
+    print("PASS AI midturn replay: %d scenarios, %d decisions, %d committed actions" % [scenarios,checked,actions])
