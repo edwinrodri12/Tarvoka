@@ -378,6 +378,8 @@ func refresh_from_board() -> void:
     var kind: String = str(order.get("kind",""))
     var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]
     camp_confirm_button.visible=is_camp_order
+    camp_confirm_button.disabled=true
+    camp_confirm_button.tooltip_text="Orden no disponible. Cancela la selección."
     order_panel.visible = kind in ["move","attack","deploy_camp","attack_camp"]
     if order_panel.visible:
         var cell: Vector2i = order.get("cell",Vector2i(-1,-1))
@@ -389,23 +391,30 @@ func refresh_from_board() -> void:
         if not unit_id.is_empty() and cell.x >= 0:
             # Pull forecast only for a legal, currently visible target, via
             # the same engine that validates the eventual action.
-            var hints: Dictionary = TacticalHints.for_unit(state,unit_id)
-            if kind == "attack" and hints.get("attacks",{}).has(cell):
-                var forecast: Dictionary = hints["attacks"][cell]
-                if str(forecast.get("id","")) == str(order.get("target_id","")):
-                    order_detail.text = "Daño %d PV · Respuesta hasta %d PV" % [
-                        int(forecast.get("damage",0)),
-                        int(forecast.get("counter_damage",0))]
-            elif kind == "move" and hints.get("moves",{}).has(cell):
-                order_detail.text += " · Coste %d" % int(hints["moves"][cell])
-            elif is_camp_order:
-                var camp: Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
+            if is_camp_order:
+                # Match the exact staged target, not a new camp occupying
+                # the same tile. Keep cancel available if the order expires.
                 order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
-                if not camp.is_empty():
+                var camp: Dictionary={}
+                if unit_id==str(board.selected_id) and side==viewer and not bool(board.get("campaign_locked")) and not bool(board.get("_ai_running")):
+                    camp=TacticalHints.camp_intent(state,unit_id,cell)
+                if not camp.is_empty() and camp.get("kind")==kind and camp.get("target_id")==order.get("target_id"):
                     var detail: Dictionary=camp["details"]
                     order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else "%s · %d PV" % [camp["target_id"],int(detail["damage"])]
+                    camp_confirm_button.disabled=false
+                    camp_confirm_button.tooltip_text="Confirmar orden de campamento"
                 else:
                     order_detail.text="Orden ya no disponible"
+            else:
+                var hints: Dictionary = TacticalHints.for_unit(state,unit_id)
+                if kind == "attack" and hints.get("attacks",{}).has(cell):
+                    var forecast: Dictionary = hints["attacks"][cell]
+                    if str(forecast.get("id","")) == str(order.get("target_id","")):
+                        order_detail.text = "Daño %d PV · Respuesta hasta %d PV" % [
+                            int(forecast.get("damage",0)),
+                            int(forecast.get("counter_damage",0))]
+                elif kind == "move" and hints.get("moves",{}).has(cell):
+                    order_detail.text += " · Coste %d" % int(hints["moves"][cell])
     var winner: int = int(state.get("winner",-1))
     end_turn_button.disabled = (
         winner != -1 or not order.is_empty() or
