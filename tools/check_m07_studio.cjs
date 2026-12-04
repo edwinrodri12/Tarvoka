@@ -6,6 +6,64 @@ const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
+
+// Navigate the actual Godot OptionButton popup through real browser input.
+// The read-only bridge reports observed focus/role; it cannot select a model.
+async function selectNativeRole(page, target, expectedRole){
+  const before=await page.evaluate(()=>window.__tarvokaM07Selector);
+  if(!before||before.menu_open||!Number.isInteger(target)||target<0||target>=before.items||
+    !Number.isFinite(before.picker_x)||!Number.isFinite(before.picker_y)||
+    before.picker_x<=0||before.picker_x>=1||before.picker_y<=0||before.picker_y>=1)
+    throw Error('M07 actual selector geometry or target missing: '+JSON.stringify(before));
+  const box=await page.locator('canvas').first().boundingBox();
+  if(!box||box.width<=0||box.height<=0)throw Error('M07 actual canvas unavailable');
+  await page.mouse.click(box.x+box.width*before.picker_x,box.y+box.height*before.picker_y);
+  await page.waitForFunction(()=>window.__tarvokaM07Selector?.menu_open===true,null,{timeout:15000});
+  let current=await page.evaluate(()=>window.__tarvokaM07Selector);
+  const focusPath=[current.focused];
+  for(let n=0;current.focused!==target&&n<before.items+2;n++){
+    const last=current.focused;
+    await page.keyboard.press(last<0||last<target?'ArrowDown':'ArrowUp');
+    await page.waitForFunction(last=>window.__tarvokaM07Selector?.menu_open===true&&
+      window.__tarvokaM07Selector.focused!==last,last,{timeout:10000});
+    current=await page.evaluate(()=>window.__tarvokaM07Selector);
+    focusPath.push(current.focused);
+  }
+  if(current.focused!==target)throw Error('M07 keyboard navigation failed: '+JSON.stringify(focusPath));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(({target,expectedRole,beforeId})=>{
+    const state=window.__tarvokaM07Selector;
+    return state&&!state.menu_open&&state.selected===target&&state.role===expectedRole&&state.model_id!==beforeId;
+  },{target,expectedRole,beforeId:before.model_id},{timeout:30000});
+  const after=await page.evaluate(()=>window.__tarvokaM07Selector);
+  if(!after.same_viewport||after.viewport_id!==before.viewport_id)
+    throw Error('M07 manual selector replaced the unified viewport');
+  return {before,after,focusPath,input:'canvas mouse click, arrow keys, Enter'};
+}
+
+async function checkManualSelector(page, directInfo){
+  await page.waitForFunction(()=>window.__tarvokaM07Selector?.landing===true,null,{timeout:15000});
+  const original=await page.evaluate(()=>window.__tarvokaM07Selector);
+  if(original.role!=='m07_landing'||original.selected!==original.landing_index||
+    original.bastion_index<0||original.bastion_index===original.landing_index)
+    throw Error('M07 native selector inventory invalid');
+  const bastion=await selectNativeRole(page,original.bastion_index,'apc');
+  if(bastion.after.landing!==false)throw Error('M07 model still attached after Bastion selection');
+  const returned=await selectNativeRole(page,original.landing_index,'m07_landing');
+  const info=returned.after.model;
+  if(!returned.after.landing||returned.after.model_id===original.model_id||
+    !info||info.revision!==directInfo.revision||info.stage!==0||
+    !info.same_selector||!info.same_viewport||
+    info.triangles!==directInfo.triangles||info.visible_meshes!==directInfo.visible_meshes||
+    info.visible_smoke!==false||info.visible_fire!==false)
+    throw Error('Manual M07 selection did not restore the actual healthy ship');
+  return {info,evidence:{route:['m07_landing','apc','m07_landing'],
+    viewport_id:original.viewport_id,initial_model:original.model_id,
+    bastion_model:bastion.after.model_id,returned_model:returned.after.model_id,
+    bastion_focus:bastion.focusPath,m07_focus:returned.focusPath,
+    input:bastion.input,passed:true}};
+}
+
 (async()=>{
   const base=process.env.M07_STUDIO_BASE||'http://127.0.0.1:8127/';
   const out=process.env.M07_EVIDENCE_DIR||'build/qa/m07-browser';
@@ -49,7 +107,13 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
         url.searchParams.set('dano',String(stage));
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(stage=>window.__tarvokaM07Entry?.stage===stage,stage,{timeout:180000});
-        const info=await page.evaluate(()=>window.__tarvokaM07Entry);
+        let info=await page.evaluate(()=>window.__tarvokaM07Entry);
+        let manual_selection=null;
+        if(stage===0){
+          const roundtrip=await checkManualSelector(page,info);
+          info=roundtrip.info;
+          manual_selection=roundtrip.evidence;
+        }
         if(info.role!=='m07_landing'||'V'+info.revision!==manifest.m07||info.lod!==13||
           info.stage!==stage||!info.same_selector||!info.same_viewport||
           info.factions!==9||info.damage_states!==5||info.lod_states!==3||
@@ -89,7 +153,7 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
         if(png.width!==width||png.height!==height)throw Error('M07 capture dimensions differ');
         if(errors.length)throw Error(errors.join('\n'));
         hashes.push(sha(shot));
-        reports.push({width,height,stage,info,errors:[...errors],url:page.url(),source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,art_sha256:localArtSha,controls_sha256:localControlsSha,png_sha256:sha(shot)});
+        reports.push({width,height,stage,info,manual_selection,errors:[...errors],url:page.url(),source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,art_sha256:localArtSha,controls_sha256:localControlsSha,png_sha256:sha(shot)});
       }
       if(hashes[0]===hashes[1])throw Error('M07 D0 and D3 screenshots identical');
       await page.close();

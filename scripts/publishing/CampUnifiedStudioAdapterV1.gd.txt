@@ -1483,6 +1483,49 @@ func _m07_select_from_url() -> void:
         _update_camera()
         var info: Dictionary=_m07_entry_evidence()
         JavaScriptBridge.eval("window.__tarvokaM07Entry = "+JSON.stringify(info),true)
+        # Read-only diagnostics for the D0 CI browser route. The real menu
+        # remains responsible for every selection; this exposes no setters.
+        if damage=="0" and str(JavaScriptBridge.eval("(new URLSearchParams(window.location.search)).get('rev') || ''",true)).length()==40:
+            var menu: PopupMenu=role_picker.get_popup()
+            menu.visibility_changed.connect(_m07_selector_report)
+            menu.id_focused.connect(_m07_selector_focus)
+            role_picker.item_selected.connect(_m07_selector_changed)
+            _m07_selector_report()
+
+func _m07_selector_focus(_id: int) -> void:
+    _m07_selector_report.call_deferred()
+
+func _m07_selector_changed(_index: int) -> void:
+    _m07_selector_report.call_deferred()
+
+func _m07_selector_report() -> void:
+    if not OS.has_feature("web") or not is_instance_valid(role_picker) or not is_instance_valid(model_root) or not is_instance_valid(preview):
+        return
+    var menu: PopupMenu=role_picker.get_popup()
+    var screen: Rect2=get_viewport().get_visible_rect()
+    var bounds: Rect2=role_picker.get_global_rect()
+    if not screen.has_area() or not bounds.has_area():
+        return
+    var bastion_index: int=-1
+    for i in range(role_picker.item_count):
+        if role_picker.get_item_text(i).begins_with("Bastión P06"):
+            bastion_index=i
+            break
+    var center: Vector2=(bounds.get_center()-screen.position)/screen.size
+    var info: Dictionary={
+        "role":_role,"selected":role_picker.selected,"landing_index":_m07_index,
+        "bastion_index":bastion_index,"items":role_picker.item_count,
+        "menu_open":menu.visible,"focused":menu.get_focused_item(),
+        "picker_x":center.x,"picker_y":center.y,
+        "model_id":str(model_root.get_instance_id()),
+        "viewport_id":str(preview.get_instance_id()),
+        "same_viewport":model_root.get_parent()==preview,
+        "landing":model_root.has_meta("m07_art_revision")
+    }
+    if not menu.visible and _role==M07_STUDIO_ROLE and bool(info["landing"]):
+        info["model"]=_m07_entry_evidence()
+    JavaScriptBridge.eval("window.__tarvokaM07Selector = "+JSON.stringify(info),true)
+
 
 func _m07_entry_evidence() -> Dictionary:
     var triangles: int=0
