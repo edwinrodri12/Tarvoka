@@ -305,6 +305,7 @@ func _run()->void:
             Models.restore_model_pose(ROLE,model)
             check(Rig.damage_stage(model)==0 and left.mesh is CylinderMesh and right.mesh is CylinderMesh,"clean baseline restored")
             before=snapshot(model)
+        var original_left: Mesh=left.mesh
         check(Candidate.apply_candidate(model),"apply V95 candidate faction %d"%faction)
         if not Candidate.candidate_visible(model):
             check(false,"candidate must pass physical and staged receipt")
@@ -320,7 +321,6 @@ func _run()->void:
         check(Candidate.candidate_visible(model),"receipt after all motions and restored damage")
         # Real live switch, on the exact same model at clean and damaged
         # states. Keep every non-canteen resource and local transform.
-        var original_left: Mesh=before.keys().filter(func(k): return str(k).ends_with("V4_CantimploraSuministro_-1")).map(func(k): return before[k][0])[0]
         check(Candidate.set_live_candidate(model,false),"restore exact original live canteens")
         check(left.mesh==original_left and not left.has_meta(Sculpt.STAGE_MATS) and not model.has_meta(Candidate.LOGISTIC_CANTEEN_V95),"original resource and metadata restored")
         check(Rig.set_damage(model,3) and Models.pose_model(ROLE,model,"idle",0.0),"damaged live baseline")
