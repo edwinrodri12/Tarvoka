@@ -244,8 +244,10 @@ func _check_configured_recon_profiles(map:Array)->void:
         var base:Dictionary=Session.start([
             Roles.make_unit("watch",side,Vector2i(1 if side==0 else 8,1),"line"),
             Roles.make_unit("enemy",1-side,cell+Vector2i(0,1),"line")
-        ],map,side,true)
-        base=Session.configure_camps(base,rules)["state"]
+        ],map,side,true,false,true)
+        var configured:Dictionary=Session.configure_camps(base,rules)
+        assert(configured["valid"])
+        base=configured["state"]
         var baseline:Dictionary=Visibility.visible_cells(base,side)
         var valid:Dictionary=base.duplicate(true)
         valid["camps"]=[{"kind":"reconocimiento","owner":side,"pos":cell,
