@@ -53,6 +53,200 @@ const COLORS := {
 # tactical renderer; there is no separate model or rules dependency.
 # A08 independent cosmetic controller. Only public models already present in the
 # rebuilt battle tree may be animated; no state, AI or hidden actors are read.
+# M07 visual playback on the existing public tactical scene. Ambient FX is
+# automatic; move/hit entry points are reserved for confirmed orders.
+# Keep the controller nested: the shared Pages exporter already copies this
+# renderer and the original M07 art, so no additional export dependency.
+class LandingActions extends Node:
+    const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
+    const MOVE_TIME: float=0.85
+    const HIT_TIME: float=0.65
+    const AMBIENT_INTERVAL: float=0.125
+    const AMBIENT_PERIOD: float=2.4
+    const AMBIENT_BATCH: int=8
+    const MAX_HITS: int=2
+    const MOVE_FLAG: String="m07_visual_move"
+    const HIT_FLAG: String="m07_visual_hit"
+    var _ambient: Array[Node3D]=[]
+    var _cursor: int=0
+    var _clock: float=0.0
+    var _pending: float=0.0
+    var _moving: Node3D
+    var _move_elapsed: float=0.0
+    var _start: Vector3=Vector3.ZERO
+    var _end: Vector3=Vector3.ZERO
+    var _rest_yaw: float=0.0
+    var _hits: Array[Dictionary]=[]
+
+    func _ready() -> void:
+        var scene: Node=get_parent()
+        if scene!=null and bool(scene.get_meta("visual_only",false)):
+            for child in scene.get_children():
+                if child is Node3D and _public(child as Node3D) and int(child.get_meta("m07_damage",0))>=2:
+                    _ambient.append(child as Node3D)
+        _refresh_processing()
+
+    func _public(model: Node3D) -> bool:
+        var scene: Node=get_parent()
+        if not is_instance_valid(model) or scene==null or model.get_parent()!=scene or model.is_queued_for_deletion():
+            return false
+        if not bool(scene.get_meta("visual_only",false)) or not str(model.name).begins_with("Unidad3D_") or not model.has_meta("m07_art_revision"):
+            return false
+        if str(model.get_meta("tarvoka_m07_game_role",""))!="landing_ship":
+            return false
+        var stage: int=int(model.get_meta("m07_damage",-1))
+        if stage<0 or stage>=4:
+            return false
+        var cell: Variant=model.get_meta("cell",null)
+        var cells: Dictionary=scene.get_meta("public_cells",{})
+        if not cell is Vector2i or not cells.has(cell):
+            return false
+        var tile: Dictionary=cells[cell]
+        return str(tile.get("kind",""))=="water" and bool(tile.get("seen",false)) and bool(tile.get("visible",false))
+
+    func _model_for(id: String) -> Node3D:
+        if id.is_empty() or get_parent()==null:
+            return null
+        var model:=get_parent().find_child("Unidad3D_"+id,false,false) as Node3D
+        return model if _public(model) else null
+
+    func ambient_count() -> int:
+        return _ambient.size()
+
+    func moving() -> bool:
+        return is_instance_valid(_moving) and not _moving.is_queued_for_deletion()
+
+    func hit_count() -> int:
+        return _hits.size()
+
+    func _refresh_processing() -> void:
+        set_process(moving() or not _hits.is_empty() or not _ambient.is_empty())
+
+    static func can_interpolate(cells: Dictionary, origin: Vector2i, target: Vector2i) -> bool:
+        var step: Vector2i=target-origin
+        if absi(step.x)+absi(step.y)!=1:
+            return false
+        for cell in [origin,target]:
+            var tile: Dictionary=cells.get(cell,{})
+            if str(tile.get("kind",""))!="water" or not bool(tile.get("seen",false)) or not bool(tile.get("visible",false)):
+                return false
+        return true
+
+    func play_move(id: String, origin: Vector2i, from_position: Vector3) -> bool:
+        var model: Node3D=_model_for(id)
+        if model==null or not from_position.is_finite() or model.has_meta(HIT_FLAG):
+            return false
+        if int(model.get_meta("faction",-2))!=int(get_parent().get_meta("viewer",-1)):
+            return false
+        var target: Vector2i=model.get_meta("cell")
+        if origin==target:
+            return false
+        stop_move()
+        _moving=model
+        _end=model.position
+        var cells: Dictionary=get_parent().get_meta("public_cells",{})
+        var step: Vector2i=target-origin
+        # The engine confirms a destination, not a traversed path. Only an
+        # adjacent visible water step may translate; otherwise sail in place.
+        _start=from_position if can_interpolate(cells,origin,target) else _end
+        _rest_yaw=model.rotation.y
+        _move_elapsed=0.0
+        model.position=_start
+        if step!=Vector2i.ZERO:
+            model.rotation.y=atan2(-float(step.x),-float(step.y))
+        model.set_meta(MOVE_FLAG,true)
+        Art.pose(model,"move",0.0)
+        _refresh_processing()
+        return true
+
+    func stop_move() -> void:
+        if moving() and _moving.get_parent()==get_parent():
+            _moving.position=_end
+            _moving.rotation.y=_rest_yaw
+            if int(_moving.get_meta("m07_damage",4))<4:
+                Art.pose(_moving,"idle",0.0)
+            _moving.remove_meta(MOVE_FLAG)
+        _moving=null
+        _move_elapsed=0.0
+        _refresh_processing()
+
+    func play_hit(id: String, kind: String, side: int=1) -> bool:
+        var model: Node3D=_model_for(id)
+        if model==null or kind not in ["bullet","explosive"] or side not in [-1,1]:
+            return false
+        if _hits.size()>=MAX_HITS or model.has_meta(HIT_FLAG) or model.has_meta(MOVE_FLAG):
+            return false
+        # Called only after a confirmed HP loss by the order coordinator.
+        # This API never reads or mutates private battle data.
+        model.set_meta(HIT_FLAG,true)
+        Art.pose_impact(model,kind,0.0,side)
+        _hits.append({"model":model,"kind":kind,"side":side,"elapsed":0.0})
+        _refresh_processing()
+        return true
+
+    func advance_ambient(delta: float) -> void:
+        if _ambient.is_empty() or not is_finite(delta) or delta<=0.0:
+            return
+        _clock=fposmod(_clock+fposmod(delta,AMBIENT_PERIOD),AMBIENT_PERIOD)
+        _pending+=minf(delta,AMBIENT_INTERVAL)
+        if _pending<AMBIENT_INTERVAL:
+            return
+        _pending=fposmod(_pending,AMBIENT_INTERVAL)
+        for i in range(mini(_ambient.size(),AMBIENT_BATCH)):
+            if _ambient.is_empty():
+                break
+            var index: int=posmod(_cursor,_ambient.size())
+            var reference: Variant=_ambient[index]
+            if not is_instance_valid(reference) or not _public(reference as Node3D) or int(reference.get_meta("m07_damage",0))<2:
+                _ambient.remove_at(index)
+                _cursor=index
+                continue
+            var model: Node3D=reference as Node3D
+            _cursor=(index+1)%_ambient.size()
+            if model.has_meta(MOVE_FLAG) or model.has_meta(HIT_FLAG):
+                continue
+            var cell: Vector2i=model.get_meta("cell")
+            var phase: float=fposmod(_clock/AMBIENT_PERIOD+float(cell.x*3+cell.y*5)*0.071,1.0)
+            Art.animate_damage(model,phase)
+        _refresh_processing()
+
+    func advance(delta: float) -> void:
+        if not is_finite(delta) or delta<0.0:
+            return
+        if moving():
+            if not _public(_moving):
+                stop_move()
+            else:
+                _move_elapsed=minf(MOVE_TIME,_move_elapsed+minf(delta,MOVE_TIME))
+                var t: float=_move_elapsed/MOVE_TIME
+                _moving.position=_start.lerp(_end,smoothstep(0.0,1.0,t))
+                Art.pose(_moving,"move",t)
+                Art.animate_damage(_moving,t)
+                if t>=1.0:
+                    stop_move()
+        for index in range(_hits.size()-1,-1,-1):
+            var entry: Dictionary=_hits[index]
+            var reference: Variant=entry["model"]
+            if not is_instance_valid(reference):
+                _hits.remove_at(index)
+                continue
+            var model: Node3D=reference as Node3D
+            var elapsed: float=minf(HIT_TIME,float(entry["elapsed"])+minf(delta,HIT_TIME))
+            var live: bool=_public(model)
+            if not live or elapsed>=HIT_TIME:
+                if model.get_parent()==get_parent():
+                    Art.pose_impact(model,str(entry["kind"]),1.0,int(entry["side"]))
+                    model.remove_meta(HIT_FLAG)
+                _hits.remove_at(index)
+                continue
+            entry["elapsed"]=elapsed
+            Art.pose_impact(model,str(entry["kind"]),elapsed/HIT_TIME,int(entry["side"]))
+        advance_ambient(delta)
+        _refresh_processing()
+
+    func _process(delta: float) -> void:
+        advance(delta)
+
 class BomberActions extends Node:
     const Art=preload("res://scripts/ui/A08BomberV1.gd")
     var _active: Dictionary={}
@@ -1761,6 +1955,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
         counters["m01_visual_actions"]=true
     else:
         counters["m01_visual_actions"]=false
+    if int(counters["units"].get("m07_visible",0))>0:
+        var landing_actions:=LandingActions.new()
+        landing_actions.name="M07_AccionesBatalla"
+        scene.add_child(landing_actions)
+        counters["m07_visual_actions"]=true
+    else:
+        counters["m07_visual_actions"]=false
     counters["chunks"] = chunks.size()
     # A shared vertex palette reuses the existing ground mesh/material;
     # no extra render batches for 24x18 or 40x30 mobile boards.
