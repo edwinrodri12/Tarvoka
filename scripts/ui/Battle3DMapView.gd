@@ -413,7 +413,15 @@ func _play_a08_ai_impacts(participants:Dictionary) -> void:
     if actions==null:
         return
     for id in participants:
-        if int(participants[id].get("after_hp",0))>0:
+        var record:Dictionary=participants[id]
+        if int(record.get("after_hp",0))<=0:
+            continue
+        var heading:Vector2i=record.get("attack_heading",Vector2i.ZERO)
+        if heading!=Vector2i.ZERO:
+            var model:=_scene.get_node_or_null("Unidad3D_"+str(id)) as Node3D
+            if is_instance_valid(model):
+                actions.play(str(id),"attack",model.position,heading)
+        if int(record.get("hp",0))>int(record["after_hp"]):
             actions.queue_impact(str(id),0.22)
 
 func _disconnect_m07_ai_events() -> void:

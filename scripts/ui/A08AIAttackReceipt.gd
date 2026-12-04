@@ -34,6 +34,8 @@ static func capture(facts:Dictionary,before:Dictionary,current:Dictionary,scene:
     var public_before:Dictionary=Visibility.visible_cells(before,viewer)
     var public_after:Dictionary=Visibility.visible_cells(after,viewer)
     var participants:Dictionary={}
+    var target_before:Dictionary=_unique(before,defender)
+    var target_after:Dictionary=_unique(after,defender)
     for id in [attacker,defender]:
         var old:Dictionary=_unique(before,id)
         var now:Dictionary=_unique(after,id)
@@ -43,15 +45,26 @@ static func capture(facts:Dictionary,before:Dictionary,current:Dictionary,scene:
             continue
         var loss:int=int(old["hp"])-int(now["hp"])
         var damage:Variant=result.get("damage" if id==defender else "counter_damage",0)
-        if not damage is int or loss<=0 or int(now["hp"])<0 or loss>int(damage):
+        if not damage is int or loss<0 or int(now["hp"])<0 or loss>int(damage):
             continue
         var cell:Vector2i=old["pos"]
+        # Offense is separate from received damage: a surviving bomber can
+        # release its payload without receiving a counterattack. Both
+        # endpoints must be visible before AND after the exchange.
+        var heading:Vector2i=Vector2i.ZERO
+        if id==attacker and int(now["hp"])>0 and result.get("damage") is int and int(result["damage"])>0 and target_before.get("pos") is Vector2i and target_before.get("pos")==target_after.get("pos") and target_before.get("hp") is int and target_after.get("hp") is int:
+            var target_cell:Vector2i=target_before["pos"]
+            var target_loss:int=int(target_before["hp"])-int(target_after["hp"])
+            if target_loss>0 and target_loss<=int(result["damage"]) and int(target_after["hp"])>=0 and target_before.get("faction")==0 and public_before.has(target_cell) and public_after.has(target_cell):
+                heading=target_cell-cell
+        if loss==0 and heading==Vector2i.ZERO:
+            continue
         if not public_before.has(cell) or not public_after.has(cell):
             continue
         var model:=scene.get_node_or_null("Unidad3D_"+id) as Node3D
         if not Art.has_model(model) or model.get_parent()!=scene or not model.visible or model.has_meta("tarvoka_a08_crash_visual_only"):
             continue
-        participants[id]={"model":model,"cell":cell,"faction":old["faction"],"hp":old["hp"],"after_hp":now["hp"]}
+        participants[id]={"model":model,"cell":cell,"faction":old["faction"],"hp":old["hp"],"after_hp":now["hp"],"attack_heading":heading}
     if participants.is_empty():
         return {}
     return {"after":after,"after_snapshot":after.duplicate(true),"participants":participants}
