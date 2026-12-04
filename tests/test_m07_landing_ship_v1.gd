@@ -8,6 +8,8 @@ const BattleSession = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Board = preload("res://scripts/ui/TouchBoard.gd")
+const LiveView = preload("res://scripts/ui/Battle3DMapView.gd")
 var failures: int=0
 var workload: Array[Dictionary]=[]
 var geometry_by_lod: Dictionary={}
@@ -190,6 +192,7 @@ func check_tactical_scene() -> void:
             moved_scene.free()
     check_confirmed_hit(sea)
     check_defeated_wreck(sea)
+    await check_live_orders(sea)
     print("M07 BATTLE VISUAL: 11 ships, bounded LODs, HP, factions, fog, real movement, state parity")
     print("M07 BATTLE FX: ambient batch limits, confirmed-move playback API, impact isolation, no state mutation")
 
@@ -466,6 +469,216 @@ func check_defeated_wreck(sea: Array) -> void:
     check(after==after_before,"M07 wreck lifecycle never changes confirmed state")
     refreshed.free()
     print("M07 WRECK: actual lethal attacks, same-node sink, cap, fog, viewer and refresh lifecycle")
+
+# End-to-end proof: the actual native view prepares and confirms orders
+# through TouchBoard. Session produces the independent expected state.
+func check_live_orders(sea: Array) -> void:
+    var origin:=Vector2i(1,2)
+    var destination:=Vector2i(2,2)
+    var target:=Vector2i(3,2)
+    var distant:=Vector2i(9,7)
+    var board: Control=Board.new()
+    board.set("autosave_enabled",false)
+    board.set("ai_enabled",false)
+    root.add_child(board)
+    board.set("autosave_enabled",false)
+    board.set("ai_enabled",false)
+    board.set("require_order_confirmation",true)
+    var baseline: Dictionary=BattleSession.start([
+        Roles.make_unit("M07-live",0,origin,"landing_ship"),
+        Roles.make_unit("M07-enemy",1,target,"patrol"),
+        Roles.make_unit("M07-hidden",1,distant,"landing_ship")],sea,0,true)
+    var expected: Dictionary=BattleSession.move(baseline,"M07-live",destination)
+    check(bool(expected.get("valid",false)),"M07 live move reference")
+    if not bool(expected.get("valid",false)):
+        board.free()
+        return
+    board.set("state",baseline.duplicate(true))
+    board.set("selected_id","")
+    var view: Control=LiveView.new()
+    root.add_child(view)
+    await process_frame
+    if not view.open_from_board(board):
+        check(false,"M07 actual live map opens")
+        view.free()
+        board.free()
+        return
+    var scene: Node3D=view.get("_scene") as Node3D
+    var actions:=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    var model:=scene.get_node_or_null("Unidad3D_M07-live") as Node3D
+    check(actions!=null and model!=null,"M07 actual live visible model")
+    if actions==null or model==null:
+        view.free()
+        board.free()
+        return
+    var start: Vector3=model.position
+    check(not scene.has_node("Unidad3D_M07-hidden"),"M07 hidden opponent never rendered in live view")
+    check(view.tap_battle_cell(origin) and view.tap_battle_cell(destination),"M07 live preview via actual map taps")
+    check(board.get("state")==baseline and not actions.moving(),"M07 preview does not animate or commit")
+    view.call("_cancel_3d_order")
+    check(board.get("state")==baseline and not actions.moving(),"M07 cancel has no effect")
+    check(view.tap_battle_cell(destination),"M07 stale-preview setup")
+    board.set("selected_id","")
+    view.call("_confirm_3d_order")
+    scene=view.get("_scene") as Node3D
+    actions=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    check(actions!=null and not actions.moving() and board.get("state")==baseline,"M07 stale order cannot start effects")
+    check(view.tap_battle_cell(origin) and view.tap_battle_cell(destination) and view.tap_battle_cell(destination),"M07 confirm actual movement through map")
+    check(board.get("state")==expected["state"],"M07 confirmed live move exactly equals Session")
+    scene=view.get("_scene") as Node3D
+    actions=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    model=scene.get_node_or_null("Unidad3D_M07-live") as Node3D
+    check(actions!=null and model!=null and actions.moving(),"M07 confirmed order invokes sailing controller")
+    if actions!=null and model!=null:
+        actions.set_process(false)
+        var end: Vector3=BattleTerrain.world_at(destination)+Vector3(0,BattleTerrain.WATER_LEVEL-0.04,0)
+        var wake:=model.get_node("Estela") as Node3D
+        check(model.position.is_equal_approx(start) and wake.visible,"M07 live waterline and wake")
+        actions.advance(100.0)
+        check(actions.moving() and model.position.is_equal_approx(start.lerp(end,0.5)),"M07 live slow frame preserves navigation")
+        await capture_m07_live(view,actions,board,"m07-live-move",model.position)
+        actions.advance(BattleTerrain.LandingActions.MOVE_TIME)
+        check(not actions.moving() and model.position.is_equal_approx(end) and not wake.visible,"M07 live destination and cleanup")
+        check(board.get("state")==expected["state"],"M07 sailing cosmetics preserve state")
+
+    # Hostile ship takes confirmed nonlethal damage, then a separate
+    # lethal fixture tests real ownership transfer and subsequent refresh.
+    view.call("close_view")
+    var units: Array=[
+        Roles.make_unit("M07-shooter",0,destination,"patrol"),
+        Roles.make_unit("M07-target",1,target,"landing_ship"),
+        Roles.make_unit("M07-next",0,Vector2i(1,3),"patrol"),
+        Roles.make_unit("M07-hidden",1,distant,"landing_ship")]
+    var combat: Dictionary=BattleSession.start(units,sea,0,true)
+    var attack: Dictionary=BattleSession.attack(combat,"M07-shooter","M07-target")
+    check(bool(attack.get("valid",false)),"M07 live attack reference")
+    if not bool(attack.get("valid",false)):
+        view.free()
+        board.free()
+        return
+    board.set("state",combat.duplicate(true))
+    board.set("selected_id","")
+    if not view.open_from_board(board):
+        check(false,"M07 live combat opens")
+        view.free()
+        board.free()
+        return
+    check(view.tap_battle_cell(destination) and view.tap_battle_cell(target),"M07 attack preview")
+    check(board.get("state")==combat,"M07 preview leaves hostile ship untouched")
+    check(view.tap_battle_cell(target),"M07 confirm actual attack")
+    check(board.get("state")==attack["state"],"M07 actual attack equals Session")
+    scene=view.get("_scene") as Node3D
+    actions=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    model=scene.get_node_or_null("Unidad3D_M07-target") as Node3D
+    check(actions!=null and model!=null and actions.hit_count()==1,"M07 confirmed hit invokes target FX")
+    if actions!=null and model!=null:
+        actions.set_process(false)
+        var impact:=model.get_node("Buque/Impactos") as Node3D
+        actions.advance(100.0)
+        check(actions.hit_count()==1 and impact.visible,"M07 live slow frame preserves impact")
+        await capture_m07_live(view,actions,board,"m07-live-impact",model.position)
+        actions.advance(BattleTerrain.LandingActions.HIT_TIME)
+        check(actions.hit_count()==0 and not impact.visible,"M07 live impact cleans up")
+        check(board.get("state")==attack["state"],"M07 live hit preserves authoritative state")
+
+    view.call("close_view")
+    units[1]["hp"]=1
+    var lethal: Dictionary=BattleSession.start(units,sea,0,true)
+    var expected_lethal: Dictionary=BattleSession.attack(lethal,"M07-shooter","M07-target")
+    check(bool(expected_lethal.get("valid",false)),"M07 live lethal reference")
+    if not bool(expected_lethal.get("valid",false)):
+        view.free()
+        board.free()
+        return
+    board.set("state",lethal.duplicate(true))
+    board.set("selected_id","")
+    if not view.open_from_board(board):
+        check(false,"M07 live lethal scene opens")
+        view.free()
+        board.free()
+        return
+    scene=view.get("_scene") as Node3D
+    var prior:=scene.get_node_or_null("Unidad3D_M07-target") as Node3D
+    check(prior!=null,"M07 previously visible lethal target")
+    if prior==null:
+        view.free()
+        board.free()
+        return
+    var prior_id: int=prior.get_instance_id()
+    check(view.tap_battle_cell(destination) and view.tap_battle_cell(target),"M07 lethal preview")
+    check(board.get("state")==lethal and not scene.has_node("EfectoHundimientoM07_M07-target"),"M07 lethal preview creates no wreck")
+    check(view.tap_battle_cell(target),"M07 confirm lethal attack")
+    check(board.get("state")==expected_lethal["state"],"M07 live lethal state equals Session")
+    scene=view.get("_scene") as Node3D
+    actions=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    var wreck:=scene.get_node_or_null("EfectoHundimientoM07_M07-target") as Node3D
+    check(actions!=null and wreck!=null and actions.wreck_count()==1,"M07 confirmed live sinking")
+    if actions!=null and wreck!=null:
+        actions.set_process(false)
+        check(wreck.get_instance_id()==prior_id and not scene.has_node("Unidad3D_M07-target"),"M07 live wreck retains exact old node, no unit ghost")
+        check(not wreck.has_meta("cell") and not wreck.has_meta("faction") and not wreck.has_meta("selected"),"M07 live wreck is not selectable")
+        actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME*0.25)
+        var phase: float=float(wreck.get_meta("m07_sink_phase",-1))
+        await capture_m07_live(view,actions,board,"m07-live-sinking",wreck.position)
+        var next: Dictionary=BattleSession.move(expected_lethal["state"],"M07-next",Vector2i(2,3))
+        check(bool(next.get("valid",false)),"M07 live followup reference")
+        if bool(next.get("valid",false)):
+            check(view.tap_battle_cell(Vector2i(1,3)) and view.tap_battle_cell(Vector2i(2,3)) and view.tap_battle_cell(Vector2i(2,3)),"M07 next real order refreshes scene")
+            check(board.get("state")==next["state"],"M07 next order equals Session")
+            scene=view.get("_scene") as Node3D
+            actions=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+            wreck=scene.get_node_or_null("EfectoHundimientoM07_M07-target") as Node3D
+            check(actions!=null and wreck!=null and wreck.get_instance_id()==prior_id and is_equal_approx(float(wreck.get_meta("m07_sink_phase",-1)),phase),"M07 live refresh preserves original sink phase")
+            if actions!=null and wreck!=null:
+                actions.set_process(false)
+                actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME)
+                actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME)
+                check(actions.wreck_count()==0 and not scene.has_node("EfectoHundimientoM07_M07-target"),"M07 live sink completely clears")
+                check(board.get("state")==next["state"],"M07 live sink leaves state unchanged")
+    view.call("close_view")
+    view.free()
+    board.free()
+    print("M07 LIVE ORDERS: actual map preview, cancel, stale, confirmed move, hit, sink and refresh")
+
+func capture_m07_live(view: Control, actions: BattleTerrain.LandingActions, board: Control, label: String, focus: Vector3) -> void:
+    var before: Dictionary=board.get("state").duplicate(true)
+    actions.set_process(false)
+    var viewport: SubViewport=view.get("preview") as SubViewport
+    var holder: SubViewportContainer=view.get("holder") as SubViewportContainer
+    var camera: Camera3D=view.get("camera") as Camera3D
+    var rest_stretch: bool=holder.stretch
+    var rest_shrink: int=holder.stretch_shrink
+    var rest_viewport: Vector2i=viewport.size
+    var rest_update: int=viewport.render_target_update_mode
+    var rest_transform: Transform3D=camera.transform
+    var rest_size: float=camera.size
+    holder.stretch=false
+    await process_frame
+    await process_frame
+    viewport.size=Vector2i(900,650)
+    viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    camera.size=6.0
+    camera.position=focus+Vector3(4.0,5.8,4.0)
+    camera.look_at(focus)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image: Image=viewport.get_texture().get_image()
+    var folder: String=ProjectSettings.globalize_path("res://build/qa/m07-diagnostics")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"M07 live capture directory")
+    check(image!=null and not image.is_empty() and image.get_size()==Vector2i(900,650),"M07 actual live framebuffer "+label)
+    if image!=null and not image.is_empty():
+        check(image.save_png(folder+"/"+label+".png")==OK,"M07 actual live capture "+label)
+    camera.transform=rest_transform
+    camera.size=rest_size
+    viewport.render_target_update_mode=rest_update
+    holder.stretch_shrink=rest_shrink
+    holder.stretch=rest_stretch
+    if rest_stretch:
+        view.call_deferred("_sync_viewport_size")
+    else:
+        viewport.size=rest_viewport
+    check(board.get("state")==before,"M07 framebuffer capture is read-only "+label)
 
 func _initialize() -> void:
     call_deferred("_run")
