@@ -3,11 +3,147 @@ extends SceneTree
 const Art = preload("res://scripts/ui/M07LandingShipV1.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Studio = preload("res://scripts/ui/M07StudioControlsV1.gd")
+const BattleTerrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const BattleSession = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 var failures: int=0
 var workload: Array[Dictionary]=[]
 var geometry_by_lod: Dictionary={}
 var geometry_resources: Dictionary={}
 var geometry_instances: int=0
+
+# Read-only integration of the existing tactical role. Do not synthesize
+# cargo state, transport rules or a second model factory.
+func check_tactical_scene() -> void:
+    var sea: Array=[]
+    for y in range(8):
+        var row: Array=[]
+        for x in range(10):
+            row.append("plain" if y==0 else "water")
+        sea.append(row)
+    var fleet: Array=[]
+    var health: Array[int]=[14,11,10,7,6,4,3,1,14,1]
+    var stages: Array[int]=[0,0,1,1,2,2,3,3,0,3]
+    for i in range(10):
+        var unit: Dictionary=Roles.make_unit("M07-%d"%i,0,Vector2i(i,2),"landing_ship")
+        unit["hp"]=health[i]
+        fleet.append(unit)
+    fleet.append(Roles.make_unit("M07-enemy",1,Vector2i(9,6),"landing_ship"))
+    var state: Dictionary=BattleSession.start(fleet,sea)
+    state["visual_factions"]={"0":"dominio_turquesa","1":"confederacion_solar"}
+    var dead: Dictionary=Roles.make_unit("M07-dead",1,Vector2i(8,6),"landing_ship")
+    dead["hp"]=0
+    state["units"].append(dead)
+    var before: Dictionary=state.duplicate(true)
+    var scene: Node3D=BattleTerrain.build(state,"M07-0",0)
+    check(scene!=null,"M07 actual battle map builds")
+    if scene==null:
+        return
+    root.add_child(scene)
+    var stats: Dictionary=scene.get_meta("render_stats",{}).get("units",{})
+    check(int(stats.get("m07_visible",-1))==11 and int(stats.get("m07_lod8",-1))==8,"M07 battle fleet bounded detailed slots")
+    check(scene.get_node_or_null("Unidad3D_M07-dead")==null,"M07 dead unit has no live model")
+    var hull_resources: Dictionary={}
+    for i in range(10):
+        var model: Node3D=scene.get_node_or_null("Unidad3D_M07-%d"%i) as Node3D
+        check(model!=null and str(model.get_meta("m07_art_revision",""))=="1.5","M07 actual battle model %d"%i)
+        if model==null or not model.has_meta("m07_art_revision"):
+            continue
+        var level: int=8 if i<8 else 6
+        check(int(model.get_meta("m07_lod",-1))==level,"M07 fleet keeps authored LOD")
+        check(int(model.get_meta("m07_damage",-1))==stages[i],"M07 HP to cosmetic damage")
+        check(str(model.get_meta("tarvoka_m07_game_role",""))=="landing_ship","M07 existing role identity")
+        check(int(model.get_meta("tarvoka_m07_visual_faction",-1))==Identity.index_for("dominio_turquesa"),"M07 chosen faction identity")
+        check(model.get_meta("selected",false)==(i==0),"M07 selection metadata")
+        check(str(model.get_meta("visual_layer",""))=="surface" and model.get_meta("cell")==Vector2i(i,2),"M07 existing surface cell")
+        check(model.position.is_equal_approx(BattleTerrain.world_at(Vector2i(i,2))+Vector3(0,BattleTerrain.WATER_LEVEL-0.04,0)),"M07 waterline placement")
+        check(model.scale.is_equal_approx(Vector3.ONE*0.60),"M07 tactical scale")
+        var hull:=model.get_node("Buque/CascoBiselado") as MeshInstance3D
+        hull_resources[hull.mesh.get_instance_id()]=true
+        check(hull.get_aabb().size.z*model.scale.z<BattleTerrain.CELL and hull.get_aabb().size.x*model.scale.x<BattleTerrain.CELL,"M07 hull fits logical tile")
+        var band:=model.get_node("Buque/BandaFaccion_1") as MeshInstance3D
+        check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Style.faction_color(Identity.index_for("dominio_turquesa"))),"M07 actual faction pigment")
+        check(not (model.get_node("Estela") as Node3D).visible and is_zero_approx(float(model.get_meta("m07_ramp_phase",-1))),"M07 idle battle model has closed ramp")
+        check((model.get_node("Buque/Dano/Humo") as Node3D).visible==(stages[i]>=2),"M07 damage smoke reflects HP")
+    check(hull_resources.size()==1,"M07 shared hull geometry across tactical LODs")
+    var enemy:=scene.get_node_or_null("Unidad3D_M07-enemy") as Node3D
+    check(enemy!=null and int(enemy.get_meta("m07_lod",-1))==6 and int(enemy.get_meta("tarvoka_m07_visual_faction",-1))==Identity.index_for("confederacion_solar"),"M07 opposing faction after detailed slots")
+    check(state==before,"M07 rendering does not alter authoritative state")
+    # Preserve an actual framebuffer from the tactical renderer separately
+    # from the fixed 16-frame Studio evidence inventory.
+    var battle_view:=SubViewport.new()
+    battle_view.size=Vector2i(900,650)
+    battle_view.own_world_3d=true
+    battle_view.transparent_bg=false
+    battle_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(battle_view)
+    scene.reparent(battle_view,false)
+    var world:=WorldEnvironment.new()
+    var env:=Environment.new()
+    env.background_mode=Environment.BG_COLOR
+    env.background_color=Color("#263a48")
+    env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color=Color("#d6e5ef")
+    env.ambient_light_energy=0.75
+    world.environment=env
+    battle_view.add_child(world)
+    var light:=DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-52,-35,0)
+    light.light_energy=1.2
+    battle_view.add_child(light)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=8.0
+    battle_view.add_child(camera)
+    var focus: Vector3=BattleTerrain.world_at(Vector2i(5,2))
+    camera.position=focus+Vector3(5.0,8.0,6.0)
+    camera.look_at(focus)
+    camera.current=true
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var frame: Image=battle_view.get_texture().get_image()
+    var folder: String=ProjectSettings.globalize_path("res://build/qa/m07-diagnostics")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"M07 battle capture directory")
+    check(frame!=null and not frame.is_empty() and frame.get_size()==Vector2i(900,650),"M07 actual battle framebuffer")
+    if frame!=null and not frame.is_empty():
+        check(frame.save_png(folder+"/m07-battle-fleet.png")==OK,"M07 battle framebuffer saved")
+    check(state==before,"M07 battle framebuffer remains read-only")
+    battle_view.free()
+    # Real rules and fog: never expose a hidden enemy by adding an art model.
+    var ally: Dictionary=Roles.make_unit("M07-ally",0,Vector2i(1,2),"landing_ship")
+    var far: Dictionary=Roles.make_unit("M07-far",1,Vector2i(9,7),"landing_ship")
+    var fog: Dictionary=BattleSession.start([ally,far],sea,0,true)
+    var fog_before: Dictionary=fog.duplicate(true)
+    var fog_scene: Node3D=BattleTerrain.build(fog,"M07-ally",0)
+    check(fog_scene!=null,"M07 actual fog scene builds")
+    if fog_scene!=null:
+        root.add_child(fog_scene)
+        check(fog_scene.get_node_or_null("Unidad3D_M07-ally")!=null and fog_scene.get_node_or_null("Unidad3D_M07-far")==null,"M07 fog hides distant opponent")
+        check(fog==fog_before,"M07 fog rendering does not mutate state")
+        fog_scene.free()
+    var playable: Dictionary=BattleSession.start([ally,far],sea)
+    var profile: Dictionary=Arsenal.profile("landing_ship")
+    check(int(profile["hp"])==14 and int(profile["move_points"])==3 and int(profile["attack"])==0 and profile["target_domains"].is_empty(),"M07 existing noncombat profile unchanged")
+    check(not BattleSession.attack(playable,"M07-ally","M07-far")["valid"],"M07 cannot attack")
+    check(not BattleSession.move(playable,"M07-ally",Vector2i(1,0))["valid"],"M07 cannot move on land")
+    var moved: Dictionary=BattleSession.move(playable,"M07-ally",Vector2i(2,2))
+    check(bool(moved.get("valid",false)),"M07 existing water movement works")
+    if bool(moved.get("valid",false)):
+        var moved_state: Dictionary=moved["state"]
+        var moved_before: Dictionary=moved_state.duplicate(true)
+        var moved_scene: Node3D=BattleTerrain.build(moved_state,"M07-ally",0)
+        check(moved_scene!=null,"M07 after actual water move builds")
+        if moved_scene!=null:
+            root.add_child(moved_scene)
+            var placed:=moved_scene.get_node_or_null("Unidad3D_M07-ally") as Node3D
+            check(placed!=null and placed.get_meta("cell")==Vector2i(2,2) and str(placed.get_meta("m07_art_revision",""))=="1.5","M07 follows authoritative move")
+            check(moved_state==moved_before,"M07 moved render remains read-only")
+            moved_scene.free()
+    print("M07 BATTLE VISUAL: 11 ships, bounded LODs, HP, factions, fog, real movement, state parity")
+
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -548,6 +684,7 @@ func _run() -> void:
             check(changed_pixels(clean,image)>8,"Actual framebuffer changes for "+kind)
             check(image.save_png(folder+"/m07_impact_%s.png"%kind)==OK,"Saved impact")
     view.queue_free()
+    await check_tactical_scene()
     if failures==0:
         print("PASS M07 V1.5: 27 variants, 135 budget states and sixteen rendered views")
     quit(0 if failures==0 else 1)

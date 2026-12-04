@@ -1,7 +1,18 @@
 name: TARVOKA A08 exact V1.6 tactical parity
 on:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'tests/test_a08_tactical_parity.gd'
+      - '.github/workflows/a08-tactical-parity.yml'
   push:
-    branches: ['qa/a08-v18-tactical-parity-20261204']
+    branches: [main, 'qa/a08-v18-tactical-parity-20261204', 'integration/a08-v18-20261204']
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'tests/test_a08_tactical_parity.gd'
+      - '.github/workflows/a08-tactical-parity.yml'
   workflow_dispatch:
 permissions:
   contents: read

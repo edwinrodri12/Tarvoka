@@ -4,12 +4,75 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _camp(kind:String,cell:Vector2i,side:int,hp:int=5) -> Dictionary:
     return {"kind":kind,"pos":cell,"owner":side,"hp":hp,"max_hp":5,"vision":2 if kind=="reconocimiento" else 0}
+
+# Verify the actual battle scene across occupation, two structural hits,
+# removal and restoration, mirrored for both sides. Aircraft overhead are
+# not ground occupants and must not shrink the camp into the rear strip.
+func _check_render_lifecycle(map:Array)->void:
+    for side in [0,1]:
+        var cell:=Vector2i(4 if side==0 else 5,2)
+        var attack_cell:=cell+Vector2i(-1 if side==0 else 1,0)
+        var friendly_cell:=Vector2i(1 if side==0 else 8,6)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("attacker",side,attack_cell,"line"),
+            Roles.make_unit("reserve",1-side,friendly_cell,"line"),
+            Roles.make_unit("overhead",1-side,cell,"fighter")
+        ],map,side,false,false,true,true)
+        state["camps"]=[{"kind":"defensivo","pos":cell,"owner":1-side,
+            "hp":10,"max_hp":10,"vision":0}]
+        assert(Camps.valid(state))
+        var before:Dictionary=state.duplicate(true)
+        var name:String="CampamentoTactico_defensivo_%d_%d" % [cell.x,cell.y]
+        var initial:Node3D=Terrain.build(state,"",side)
+        assert(initial.get_meta("render_stats")["camps"]==1)
+        var model:Node3D=initial.get_node(name)
+        assert(model.get_meta("owner_public")==1-side)
+        assert(not model.get_meta("camp_occupied_public"))
+        assert(int(model.get_meta("visual_damage"))==0)
+        var footprint:Vector2=model.get_meta("camp_visual_footprint")
+        initial.free()
+        var occupied:Dictionary=state.duplicate(true)
+        occupied["units"][1]["pos"]=cell
+        var occupied_scene:Node3D=Terrain.build(occupied,"",1-side)
+        var occupied_model:Node3D=occupied_scene.get_node(name)
+        assert(occupied_model.get_meta("camp_occupied_public"))
+        assert(occupied_model.get_meta("camp_visual_footprint").y<=Terrain.CELL*0.30+0.0001)
+        occupied_scene.free()
+        var shot:Dictionary=Session.attack_camp(state,"attacker",cell)
+        assert(shot["valid"] and not shot["destroyed"] and state==before)
+        var damaged:Dictionary=shot["state"]
+        assert(damaged["camps"][0]["hp"]==5)
+        var damaged_scene:Node3D=Terrain.build(damaged,"",side)
+        assert(int(damaged_scene.get_node(name).get_meta("visual_damage"))==1)
+        assert(not damaged_scene.get_node(name).get_meta("camp_occupied_public"))
+        damaged_scene.free()
+        var next:Dictionary=Session.end_turn(damaged)["state"]
+        next=Session.end_turn(next)["state"]
+        var second:Dictionary=Session.attack_camp(next,"attacker",cell)
+        assert(second["valid"] and second["destroyed"])
+        var destroyed:Node3D=Terrain.build(second["state"],"",side)
+        assert(destroyed.get_meta("render_stats")["camps"]==0)
+        assert(destroyed.get_node_or_null(name)==null)
+        assert(destroyed.find_child("Unidad3D_overhead",true,false)!=null)
+        destroyed.free()
+        var restored:Dictionary=Codec.decode(Codec.encode(before))
+        assert(restored==before)
+        var restored_scene:Node3D=Terrain.build(restored,"",1-side)
+        var restored_model:Node3D=restored_scene.get_node(name)
+        assert(int(restored_model.get_meta("visual_damage"))==0)
+        assert(restored_model.get_meta("camp_visual_footprint")==footprint)
+        assert(not restored_model.get_meta("camp_occupied_public"))
+        restored_scene.free()
+        assert(state==before)
+    print("PASS camp native lifecycle: both factions, air layer, ground occupancy, damage, removal and restore")
+
 
 func _run() -> void:
     var map: Array=[]
@@ -92,5 +155,6 @@ func _run() -> void:
     assert(masked.get_meta("render_stats")["camps"]==2)
     masked.free()
     assert(state==original)
+    _check_render_lifecycle(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)

@@ -160,6 +160,9 @@ func _check_placement_limits(map: Array, profile: Dictionary) -> void:
             roster.append(Roles.make_unit("eng%d_%d" % [side,index],side,cells[side][index],"engineer"))
     var state: Dictionary = Session.start(roster,map,0,false,true,true,true)
     assert(state.has("control") and state.has("economy"))
+    # Explicit surplus for both factions: the fourth build must fail on
+    # the structural cap, never because the fixture runs out of money.
+    state["economy"]["credits"]=[1000,1000]
     var original: Dictionary = state.duplicate(true)
     # The builder may legally stand on a city or relay but cannot build over it.
     for blocked_cell in [Vector2i(2,1),Vector2i(4,2)]:
@@ -188,6 +191,19 @@ func _check_placement_limits(map: Array, profile: Dictionary) -> void:
             assert(Camps.valid(state))
         var before_cap: Dictionary = state.duplicate(true)
         var fourth: String = "eng%d_3" % side
+        assert(state["economy"]["credits"][side]>=int(profile["cost"]))
+        # Identical turn, roster, terrain and funds; remove only one own
+        # structure and the previously denied fourth builder becomes legal.
+        var freed:Dictionary=state.duplicate(true)
+        for index in range(freed["camps"].size()):
+            if freed["camps"][index]["owner"]==side:
+                freed["camps"].remove_at(index)
+                break
+        assert(Camps.deployment_quote(freed,fourth,"defensivo",profile)["valid"])
+        var funded_build:Dictionary=Session.deploy_camp(freed,fourth,"defensivo",profile)
+        assert(funded_build["valid"] and funded_build["state"]["camps"].size()==state["camps"].size())
+        assert(funded_build["state"]["economy"]["credits"][side]==state["economy"]["credits"][side]-int(profile["cost"]))
+        assert(Codec.decode(Codec.encode(funded_build["state"]))==funded_build["state"])
         assert(not Camps.deployment_quote(state,fourth,"defensivo",profile)["valid"])
         assert(not Session.deploy_camp(state,fourth,"defensivo",profile)["valid"])
         assert(state == before_cap and not state["units"][side*4+3]["acted"])

@@ -26,6 +26,13 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
     var chosen:Dictionary={}
     var best_damage:int=-1
     var best_destruction:bool=false
+    # The observation includes ALL friendly units, even those already acted.
+    # Spending the last surviving one-way platform on a structure cannot
+    # eliminate any opposing unit and would immediately forfeit the match.
+    var living_allies:int=0
+    for ally in knowledge.get("units",[]):
+        if ally is Dictionary and int(ally.get("faction",-1))==side and int(ally.get("hp",0))>0:
+            living_allies+=1
     # Existing unit combat and survival actions ran before this planner.
     # Prefer removing a visible hostile structure, otherwise useful damage.
     for unit in friends:
@@ -48,7 +55,7 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
             var quote:Dictionary=legal_quotes.get(cell,{})
             if not quote.get("valid",false):
                 continue
-            if str(unit.get("role","")) in Actions.ONE_WAY_ROLES and not quote["destroyed"]:
+            if str(unit.get("role","")) in Actions.ONE_WAY_ROLES and (living_allies<=1 or not quote["destroyed"]):
                 continue
             var destroyed:bool=bool(quote["destroyed"])
             var damage:int=int(quote["damage"])

@@ -12,7 +12,7 @@ on:
       - 'tests/test_a08_bomber_v1.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
-    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204']
+    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/UnitModels3D.gd'
