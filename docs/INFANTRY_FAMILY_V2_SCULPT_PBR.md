@@ -41,3 +41,30 @@ La primera maqueta tenía un chaleco rectangular, un macromódulo de mochila osc
 ### Nota de QA anterior
 
 El runner V1 había pasado la auditoría de 96 instancias y 13 PNG, **pero el workflow de Pages de la V1 falló debido a un test que todavía esperaba que G01/G03 no tuvieran animaciones**. La V2 corrige esa expectativa en `tests/test_studio_full_animation_inventory.gd`; el resultado de la nueva compilación debe verificarse en CI. No se debe afirmar que el visor web está publicado hasta lograr éxito y revisar la URL real.
+
+## Candidatura Studio del logístico V94.4 (2026-12-02)
+
+Rama independiente de #1042, base d67505b6715ab833c71cbab9f64cd5dedca937ef. El rig InfantryFamilyV1 es idéntico al de arte (blob 2923cc874ba4ede2feebc7452fb779926bbfd11c). El snapshot Sculpt V93 coincide con el arte normalizando class_name y preload; Kit V93 coincide exactamente salvo la extensión V94.4. Se traslada el código exacto del commit artístico 3021fb060c166e868dc83d08c1e2671ba9e0d091 con nombres de snapshot y comprobación de visibilidad. Se activa exclusivamente para build_studio_infantry(logistic, faction, 13), usa pose y restauración del snapshot y conserva escala 0.83. LOD8 y build() sin cambios; no se modifica catálogo táctico. El mismo visor muestra V94.4 sólo si las tres piezas físicas existen y están visibles. QA del Studio verifica contacto independiente, facción 0/5, transición V1/LOD8, y control negativo de visibilidad. Pendiente Godot, WebGL y revisión visual; no publicar antes de validar. La candidatura #1042 del médico permanece intacta.
+
+### Verificación de recibo y ciclos de daño en Studio
+
+La ruta de revisión sella una vez las capas físicas de cada pieza y registra IDs de recursos y transforms locales, sin recalcular la proyección al cambiar cámara. La edición sólo certifica V94.4 si coinciden los recursos y anclajes y son visibles/opacos. Se añaden controles negativos de desplazamiento +0.05 y sustitución del recurso con mismo recuento, más restauración. QA valida persistencia D3 caminando, caída D4 y restauración de materiales originales, además de aislamiento de build() en LOD8 y LOD13. El cuerpo normal de build() se comparó byte por byte con #1042: idéntico. CI de #1051 aún no disponible; ninguna de estas pruebas nuevas se ha ejecutado en Godot.
+
+### Studio V94.5 — lectura directa de buffers de render
+
+Sincronizado con arte 3ce9c0c06c903c00e19b11e46bf574e30077f37b. Godot 4.3 get_faces() cuantiza por TriangleMesh a 0.0001; se confirma por código oficial y diagnóstico nativo 46948840048 (sólo 24 fallos de contacto, material aprobado). La construcción y el recibo Studio leen ahora los buffers crudos; QA independiente también. Se preservan margen 4e-5, capas, recursos, anclajes, negativos y daño. La edición indica V94.5 sólo con recibo físico válido; la comprobación rápida usa longitud de superficie y el mismo ID de recurso. Simulación local: 20 de 126 contactos únicos fallan con redondeo, error máximo 4.97406e-5; buffer crudo 7.36e-9. Aún pendiente ejecución nativa exacta. No cambia build() ni LOD8 ni mecánicas.
+
+### Candidatura WebGL V94.5 — acceso directo y evidencia real
+
+Rama QA separada de #1051, basada en su SHA bbe39f9 y main 74e366d (7 commits concurrentes, sin archivos en conflicto). Se preservan los overlays nuevos de edificios y HUD de main. El alias fijo `?unidad=logistico` selecciona exclusivamente infantería logística; `g16` sigue seleccionando vehículo. El acceso muestra el dorso y emite evidencia desde las mallas reales: tres piezas, 240 triángulos, vista nativa, opacidad, rectángulo del pack proyectado. Se limpia el recibo al cambiar modelo y no certifica V1/LOD8. Se añade prueba Playwright de escritorio y móvil, manifiesto/link y captura de píxeles de mochila, más repetición tras despliegue. No se ha ejecutado Godot/WebGL para esta rama. #1051 original permanece sin modificaciones mientras termina CI.
+
+### QA offline del acceso logístico
+
+El comprobador de píxeles y recibos se separa del lanzador Playwright; 13/13 casos locales Node pasan (primero se detectó y corrigió redondeo de un píxel en límites enteros). Incluye rechazo de imagen vacía/uniforme/recortada/transparente, overlay sobre mochila, falso rol/LOD/material/triángulos y manifiesto de despliegue con hash obsoleto. Los dos blobs probados: 599b5506258748acd701ca030ef40795483c818e y ff56f9a615f179174e13305b639e059a2d9c7e4b. La prueba WebGL usa ese mismo módulo, exige pintura real de facción y manifiesto servido exacto, y se archiva/repite en el despliegue. No es ejecución real de Godot o Chromium de esta candidatura; sigue pendiente CI.
+
+### Aislamiento de animaciones logísticas del visor
+
+Se corrige el ciclo de vida de los Tweens de logística: callbacks ligados al Node3D que inició cada giro/acción, comprobación de categoría/rol/identidad, cancelación de pausados al cambiar modelo/facción/LOD/categoría, detener, girar manualmente o iniciar otra acción. Al completar trabajo se vuelve a idle sin curar daño. QA nativa añade giro pausado cancelado por vista dorsal, trabajo pausado cancelado por nueva facción, finalización natural, transición de categoría y recibo limpio. Se localiza sólo al logístico a pie. Validación nativa pendiente; no se afirma que la prueba haya corrido. Médico público V93 ya verificado en run 46952036995 y artefacto 15647234809 (SHA dc133f2393d8683e980c4652a5f1c816d2a09745a7925395e633ed15bb53a407), cuatro capturas con 151 mallas visibles y cero errores/transparencias. Candidatura original #1051 y V95 #1057 permanecen intactas.
+
+
+**Aislamiento de procedencia V94.5:** la mochila logística usa `LogisticStudioPackReview.gd`; el kit médico V93 vuelve al archivo idéntico de su revisión fijada. Se conserva la geometría de las tres piezas logísticas, las tolerancias y la comprobación física; el refinamiento se aplica exclusivamente después de construir el kit logístico LOD13 del Studio. El manifiesto identifica el módulo logístico por su propio SHA-256.

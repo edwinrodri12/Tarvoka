@@ -23,7 +23,9 @@ const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
 # Isolated art-review route. The shipped tactical models remain unchanged.
 const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
+const LogisticStudioPack = preload("res://scripts/ui/LogisticStudioPackReview.gd")
 const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v74"
+const LOGISTIC_STUDIO_PREVIEW := "tarvoka_logistic_studio_preview_v94"
 const SniperStudioSculpt = preload("res://scripts/ui/SniperStudioSculptReview.gd")
 const SniperStudioKit = preload("res://scripts/ui/SniperStudioKitReview.gd")
 const SNIPER_STUDIO_PREVIEW := "tarvoka_sniper_studio_preview_v97"
@@ -5378,17 +5380,26 @@ static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
             return null
         sniper.set_meta(SNIPER_STUDIO_PREVIEW,true)
         return sniper
-    if role!="infantry_medic":
+    if role not in ["infantry_medic","infantry_logistic"]:
         return build(role,faction,true,lod)
     if lod not in [8,13]:
         return null
+    if role=="infantry_logistic" and lod==8:
+        return build(role,faction,true,lod)
     var model:=Node3D.new()
-    model.name="Modelo3D_infantry_medic"
+    model.name="Modelo3D_"+role
     var paint: Color=faction_paint_color(faction)
     if not InfantryFamily.build(model,role,paint,lod>=13) or not MedicStudioSculpt.apply(model,paint,lod>=13) or not MedicStudioKit.apply(model,role,paint,lod>=13):
         model.free()
         return null
-    model.set_meta(MEDIC_STUDIO_PREVIEW,true)
+    if role=="infantry_medic":
+        model.set_meta(MEDIC_STUDIO_PREVIEW,true)
+    else:
+        if not LogisticStudioPack.refine_logistic_pack_v94(model,role,lod>=13) or not LogisticStudioPack.seal_logistic_pack_v94(model) or not LogisticStudioPack.logistic_pack_visible_v94(model):
+            model.free()
+            return null
+        model.scale=Vector3.ONE*0.83
+        model.set_meta(LOGISTIC_STUDIO_PREVIEW,true)
     return model
 
 # Single entrypoint for battle/studio visual poses. No gameplay state is changed.
@@ -5399,6 +5410,8 @@ static func pose_model(role: String, model: Node3D, kind: String,
         if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
             var base_kind: String="move" if kind=="run" else kind
             return InfantryFamily.pose(model,base_kind,progress,target_heading) and MedicStudioSculpt.pose(model,kind,progress)
+        if role=="infantry_logistic" and bool(model.get_meta(LOGISTIC_STUDIO_PREVIEW,false)):
+            return InfantryFamily.pose(model,"move" if kind=="run" else kind,progress,target_heading) and MedicStudioSculpt.pose(model,kind,progress)
         if role=="infantry_sniper" and bool(model.get_meta(SNIPER_STUDIO_PREVIEW,false)):
             var sniper_kind: String="move" if kind=="run" else kind
             return InfantryFamily.pose(model,sniper_kind,progress,target_heading) and SniperStudioSculpt.pose(model,kind,progress)
@@ -5484,6 +5497,9 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
     if InfantryFamily.supports(role) and InfantryFamily.has_model(model):
         InfantryFamily.restore(model)
         if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
+            MedicStudioSculpt.restore(model)
+            return
+        if role=="infantry_logistic" and bool(model.get_meta(LOGISTIC_STUDIO_PREVIEW,false)):
             MedicStudioSculpt.restore(model)
             return
         if role=="infantry_sniper" and bool(model.get_meta(SNIPER_STUDIO_PREVIEW,false)):

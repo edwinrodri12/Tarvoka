@@ -35,6 +35,7 @@ on:
       - "scripts/ui/BastionStudioAdapter.gd"
       - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/SniperStudio*Review.gd"
+      - "scripts/ui/LogisticStudioPackReview.gd"
       - "scripts/ui/G13MobileAirDefenseV1.gd"
       - "scripts/ui/G13MaterialRealismV53.gd"
       - "scripts/ui/G13RubberSculptV54.gd"
@@ -286,6 +287,7 @@ on:
       - "scripts/ui/BastionStudioAdapter.gd"
       - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/SniperStudio*Review.gd"
+      - "scripts/ui/LogisticStudioPackReview.gd"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
       - "scripts/ui/InfantryEngineerPremiumV8.gd"
@@ -454,6 +456,9 @@ jobs:
             cp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
             cmp "hq-android-v15/scripts/ui/$medic_part" "scripts/ui/$medic_part"
           done
+          test -s hq-android-v15/scripts/ui/LogisticStudioPackReview.gd
+          cp hq-android-v15/scripts/ui/LogisticStudioPackReview.gd scripts/ui/LogisticStudioPackReview.gd
+          cmp hq-android-v15/scripts/ui/LogisticStudioPackReview.gd scripts/ui/LogisticStudioPackReview.gd
           for sniper_part in SniperStudioSculptReview.gd SniperStudioKitReview.gd; do
             test -s "hq-android-v15/scripts/ui/$sniper_part"
             cp "hq-android-v15/scripts/ui/$sniper_part" "scripts/ui/$sniper_part"
@@ -831,6 +836,14 @@ jobs:
             cmp -s hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
             cp hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
           fi
+          # Preserve exact logistic browser QA before deleting the overlay checkout.
+          mkdir -p /tmp/tarvoka-logistic-qa
+          for qa_file in check_logistic_webgl.cjs logistic_webgl_pixels.cjs test_logistic_webgl_pixels.cjs; do
+            test -s "hq-android-v15/tools/$qa_file"
+            cp "hq-android-v15/tools/$qa_file" "/tmp/tarvoka-logistic-qa/$qa_file"
+            cmp "hq-android-v15/tools/$qa_file" "/tmp/tarvoka-logistic-qa/$qa_file"
+          done
+          (cd /tmp/tarvoka-logistic-qa && sha256sum *.cjs > source.sha256)
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -3051,6 +3064,9 @@ jobs:
           if revision != 'V17':
               assert 'engineer_art_revision' in adapter_text, 'Missing runtime engineer revision proof'
           info = {
+              'logistic_preview_revision': 'V94.5',
+              'logistic_entry': '?unidad=logistico',
+              'logistic_kit_sha256': hashlib.sha256(Path('scripts/ui/LogisticStudioPackReview.gd').read_bytes()).hexdigest(),
               'medic_preview_revision': 'V93',
               'medic_head_link': 1,
               'medic_art_source_commit': '310bed947d0b20b91951818fde4dd42991e74c9d',
@@ -3117,6 +3133,7 @@ jobs:
               + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
               + ' · <a style="color:inherit" href="?unidad=medico&amp;vista=casco" aria-label="Acercamiento de la cabeza del médico">Casco médico</a>'
+              + ' · <a style="color:inherit" href="?unidad=logistico" aria-label="Revisar logístico a pie en el mismo visor">Logístico V94.5</a>'
               + ' · <a style="color:inherit" href="?unidad=francotirador" aria-label="Revisar francotirador V97 en el mismo visor">Francotirador V97 · revisión</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
@@ -3126,7 +3143,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','m01','m07','landing_ship','francotirador','sniper','infantry_sniper'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','francotirador','sniper','infantry_sniper'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -3499,6 +3516,28 @@ jobs:
         with:
           name: tarvoka-medic-shared-studio-browser
           path: build/qa/medic-browser/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify actual logistic model in desktop and landscape mobile WebGL
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/logistic-browser
+          cp build/web/studio-version.json build/qa/logistic-browser/studio-version.json
+          # Reuse the exact QA sources preserved before overlay checkout cleanup.
+          cp /tmp/tarvoka-logistic-qa/*.cjs /tmp/tarvoka-logistic-qa/source.sha256 build/qa/logistic-browser/
+          (cd build/qa/logistic-browser && sha256sum -c source.sha256)
+          node --test build/qa/logistic-browser/test_logistic_webgl_pixels.cjs
+          python3 -m http.server 8129 --directory build/web >/tmp/logistic-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node build/qa/logistic-browser/check_logistic_webgl.cjs
+      - name: Archive exact logistic browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-logistic-shared-studio-browser
+          path: build/qa/logistic-browser/
           if-no-files-found: error
           retention-days: 14
       - name: Archive real G05 WebGL evidence
@@ -4254,6 +4293,31 @@ jobs:
         with:
           name: tarvoka-sniper-v97-public-studio-confirmation
           path: /tmp/sniper-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact logistic WebGL proof used before deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-logistic-shared-studio-browser
+          path: /tmp/logistic-tested
+      - name: Confirm logistic opens in actual public Studio
+        shell: bash
+        env:
+          LOGISTIC_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          LOGISTIC_MANIFEST: /tmp/logistic-tested/studio-version.json
+          LOGISTIC_EVIDENCE_DIR: /tmp/logistic-public-evidence
+        run: |
+          set -euo pipefail
+          (cd /tmp/logistic-tested && sha256sum -c source.sha256)
+          node --test /tmp/logistic-tested/test_logistic_webgl_pixels.cjs
+          node /tmp/logistic-tested/check_logistic_webgl.cjs
+      - name: Archive actual public logistic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-logistic-public-studio-confirmation
+          path: /tmp/logistic-public-evidence/
           if-no-files-found: error
           retention-days: 14
 

@@ -5,6 +5,8 @@ extends SceneTree
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const MedicalArt=preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const NativeInfantry=preload("res://scripts/ui/InfantryFamilyV1.gd")
+const LogisticArt=preload("res://scripts/ui/LogisticStudioPackReview.gd")
+const LogisticRig=preload("res://scripts/ui/InfantryFamilyV1.gd")
 const Roster=preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Specialist=preload("res://scripts/ui/InfantryVariantsV4.gd")
 const EngineerV6=preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
@@ -30,6 +32,90 @@ func must(ok: bool, description: String) -> void:
 
 func _initialize() -> void:
     call_deferred("_run")
+
+func logistic_shell_z_v94(faces: PackedVector3Array,x: float,y: float)->float:
+    var top: float=-INF
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        var bx: float=b.x-a.x
+        var by: float=b.y-a.y
+        var cx: float=c.x-a.x
+        var cy: float=c.y-a.y
+        var det: float=bx*cy-by*cx
+        if absf(det)<0.0000000001:
+            continue
+        var px: float=x-a.x
+        var py: float=y-a.y
+        var u: float=(px*cy-py*cx)/det
+        var v: float=(bx*py-by*px)/det
+        if u>=-0.00002 and v>=-0.00002 and u+v<=1.00002:
+            top=maxf(top,a.z+u*(b.z-a.z)+v*(c.z-a.z))
+    return top
+
+# Independently read the actual rendering vertex buffer, not the snapped
+# TriangleMesh returned by get_faces(). Both authored surfaces are unindexed.
+func logistic_raw_vertices_v94(mesh: Mesh)->PackedVector3Array:
+    if mesh==null or not mesh is ArrayMesh or mesh.get_surface_count()!=1:
+        return PackedVector3Array()
+    if mesh.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES:
+        return PackedVector3Array()
+    var arrays: Array=mesh.surface_get_arrays(0)
+    var indices: Variant=arrays[Mesh.ARRAY_INDEX]
+    if indices!=null and not indices.is_empty():
+        return PackedVector3Array()
+    return arrays[Mesh.ARRAY_VERTEX]
+
+# Count both physical layers, not merely proximity to either permitted offset.
+func logistic_contact_layers_v94(part: MeshInstance3D,pack: MeshInstance3D,faces: PackedVector3Array)->Vector3i:
+    var counts:=Vector3i.ZERO
+    var into_pack: Transform3D=pack.transform.affine_inverse()*part.transform
+    for vertex in logistic_raw_vertices_v94(part.mesh):
+        var p: Vector3=into_pack*vertex
+        var z: float=logistic_shell_z_v94(faces,p.x,p.y)
+        if is_finite(z) and absf(p.z-z-0.012)<=0.00004:
+            counts.x+=1
+        elif is_finite(z) and absf(p.z-z+0.006)<=0.00004:
+            counts.y+=1
+        else:
+            if counts.z==0:
+                print("V94 contact diagnostic %s vertex=%s shell_z=%s offset=%s"%[part.name,p,z,p.z-z])
+            counts.z+=1
+    return counts
+
+func check_studio_logistic_v94(model: Node3D,faction: int)->void:
+    must(model!=null and bool(model.get_meta(Models.LOGISTIC_STUDIO_PREVIEW,false)) and LogisticArt.logistic_pack_visible_v94(model),"V94.5 actual Studio logistic kit")
+    if model==null or not LogisticArt.logistic_pack_visible_v94(model):
+        return
+    var pack: MeshInstance3D=model.find_child("V4_BolsaSuministros",true,false) as MeshInstance3D
+    var faces: PackedVector3Array=logistic_raw_vertices_v94(pack.mesh)
+    must(not faces.is_empty(),"Studio V94.5 actual render buffer")
+    for index in range(LogisticArt.LOGISTIC_PACK_NAMES_V94.size()):
+        var part: MeshInstance3D=model.find_child(LogisticArt.LOGISTIC_PACK_NAMES_V94[index],true,false) as MeshInstance3D
+        var expected: int=84 if index==0 else 138
+        must(logistic_contact_layers_v94(part,pack,faces)==Vector3i(expected,expected,0),"Studio V94.5 exact physical layers F%d %s"%[faction,part.name])
+        if index==0:
+            var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+            must(mat!=null and mat.albedo_color.is_equal_approx(Models.faction_paint_color(faction)),"Studio V94.5 exact faction paint")
+    for lod in [8,13]:
+        var tactical: Node3D=Models.build("infantry_logistic",faction,true,lod)
+        must(tactical!=null and not tactical.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not tactical.has_meta(LogisticArt.LOGISTIC_PACK_V94),"V94.5 never changes combat build LOD%d"%lod)
+        if tactical!=null:
+            tactical.free()
+    var strap: MeshInstance3D=model.find_child("V9_CargaCincha_1",true,false) as MeshInstance3D
+    var plate: MeshInstance3D=model.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
+    if strap!=null and plate!=null:
+        var clean: Material=strap.material_override
+        var clean_badge: Material=plate.material_override
+        var anchor: Transform3D=strap.transform
+        must(LogisticRig.set_damage(model,3) and Models.pose_model("infantry_logistic",model,"move",0.25),"V94.5 persistent damage while walking")
+        must(LogisticRig.damage_stage(model)==3 and strap.material_override!=clean and plate.material_override==clean_badge and strap.transform.is_equal_approx(anchor) and LogisticArt.logistic_pack_visible_v94(model),"V94.5 damaged strap retains anchor and exact faction badge")
+        must(LogisticRig.set_damage(model,4) and Models.pose_model("infantry_logistic",model,"attack",0.5),"V94.5 destroyed preview handles later attack")
+        var body: Node3D=model.find_child("Infanteria_3D",true,false) as Node3D
+        must(body!=null and absf(body.rotation_degrees.z)>50.0 and LogisticRig.damage_stage(model)==4,"V94.5 destroyed body remains collapsed")
+        Models.restore_model_pose("infantry_logistic",model)
+        must(LogisticRig.damage_stage(model)==0 and strap.material_override==clean and plate.material_override==clean_badge and LogisticArt.logistic_pack_visible_v94(model),"V94.5 restores exact clean materials and physical pack")
 
 func _run() -> void:
     root.size=Vector2i(1280,720)
@@ -58,6 +144,7 @@ func _run() -> void:
     for key in ["ingeniero","g05","infantry_engineer"," INGENIERO "]:
         must(str(studio.call("_studio_role_from_link_key",key))=="infantry_engineer",
             "public Engineer review URL selects G05: "+key)
+    must(str(studio.call("_studio_role_from_link_key","logistico"))=="infantry_logistic" and str(studio.call("_studio_role_from_link_key","infantry_logistic"))=="infantry_logistic","logistic deep link is the foot specialist, not G16")
     must(str(studio.call("_studio_role_from_link_key","g16"))=="logistics_mobile" and
         str(studio.call("_studio_role_from_link_key","a01"))=="uav_recon" and
         str(studio.call("_studio_role_from_link_key","unknown"))=="apc",
@@ -179,6 +266,82 @@ func _run() -> void:
             role+" restores real improved V2 sculpt")
         must(v2!=null and v2.get_parent()==original_preview,
             role+" V2 comparison remains in same 3D viewport")
+        if role=="infantry_logistic":
+            check_studio_logistic_v94(v2,0)
+            must(bool(studio.call("_logistic_entry_rear")),"logistic entry selects actual rear view")
+            var logistic: Dictionary=studio.call("_logistic_preview_report")
+            must(logistic.get("revision","")=="V94.5" and logistic.get("pack_parts",0)==3 and logistic.get("pack_triangles",0)==240 and bool(logistic.get("native_viewport",false)) and bool(logistic.get("physical_pack",false)) and float(logistic.get("rear_alignment",0.0))>0.65,"logistic native evidence for the real fitted pack")
+            must((logistic.get("transparent_meshes",[]) as Array).is_empty() and bool(logistic.get("faction_paint_valid",false)),"logistic visible model opaque with exact faction paint")
+            var logistic_window: Vector2i=root.size
+            for logistic_size in [Vector2i(1280,720),Vector2i(844,390)]:
+                root.size=logistic_size
+                await process_frame
+                await process_frame
+                studio.call("_infantry_review_focus",false)
+                must(bool(studio.call("_logistic_entry_rear")),"logistic rear view after resize")
+                var fitted_frame: Dictionary=studio.call("_logistic_framing_evidence")
+                must(float(fitted_frame.get("height_ratio",0.0))>=0.65 and float(fitted_frame.get("height_ratio",2.0))<=0.79 and absf(float(fitted_frame.get("center_y_ratio",1.0)))<0.02 and absf(float(fitted_frame.get("center_x_ratio",1.0)))<0.02,"logistic full body centered and enlarged "+str(logistic_size))
+                studio.call("_logistic_camera_fit",true)
+                var stable_logistic_camera: Camera3D=studio.get("camera") as Camera3D
+                var stable_logistic_transform: Transform3D=stable_logistic_camera.global_transform
+                for logistic_angle in range(0,360,15):
+                    studio.call("_infantry_review_spin_tick",float(logistic_angle))
+                    var sample_logistic: Dictionary=studio.call("_logistic_framing_evidence")
+                    must(absf(float(sample_logistic.get("center_x_ratio",1.0)))+float(sample_logistic.get("width_ratio",2.0))*0.5<=0.43 and absf(float(sample_logistic.get("center_y_ratio",1.0)))+float(sample_logistic.get("height_ratio",2.0))*0.5<=0.41 and stable_logistic_camera.global_transform.is_equal_approx(stable_logistic_transform),"logistic 360 stable unclipped "+str([logistic_size,logistic_angle]))
+            root.size=logistic_window
+            await process_frame
+            await process_frame
+            studio.call("_logistic_entry_rear")
+            studio.call("_infantry_review_spin")
+            var paused_orbit: Tween=studio.get("infantry_360_tween") as Tween
+            must(paused_orbit!=null and paused_orbit.is_running(),"logistic actual turntable starts")
+            if paused_orbit!=null:
+                paused_orbit.pause()
+                studio.call("_logistic_entry_rear")
+                # Godot 4.3 kill() marks a Tween dead immediately, but SceneTree clears valid on its next processing pass.
+                must(studio.get("infantry_360_tween")==null and not paused_orbit.is_running() and not paused_orbit.custom_step(0.0),"logistic paused orbit stopped immediately by rear view")
+                await process_frame
+                await process_frame
+                must(not paused_orbit.is_valid(),"logistic killed orbit removed by SceneTree")
+            studio.call("_infantry_play","work")
+            var paused_work: Tween=studio.get("_infantry_tween") as Tween
+            must(paused_work!=null and paused_work.is_running(),"logistic actual service starts")
+            if paused_work!=null:
+                paused_work.pause()
+                paused_work.custom_step(0.575)
+                studio.call("_on_faction",5)
+                must(studio.get("_infantry_tween")==null and not paused_work.is_running() and not paused_work.custom_step(0.0),"logistic paused service stopped immediately by faction rebuild")
+                var recolored_logistic: Node3D=studio.get("model_root") as Node3D
+                var recolored_report: Dictionary=studio.call("_logistic_preview_report")
+                must(recolored_logistic!=v2 and recolored_report.get("faction",-1)==5 and bool(recolored_report.get("faction_paint_valid",false)),"logistic faction rebuild uses correct new physical model")
+                # Compare the replaced node before the queued free is processed.
+                await process_frame
+                await process_frame
+                must(not paused_work.is_valid(),"logistic killed service removed by SceneTree")
+                studio.call("_on_faction",0)
+                v2=studio.get("model_root") as Node3D
+                studio.call("_infantry_play","work")
+                var completed_work: Tween=studio.get("_infantry_tween") as Tween
+                if completed_work!=null:
+                    completed_work.pause()
+                    completed_work.custom_step(1.16)
+                    must(studio.get("_infantry_tween")==null and bool((studio.call("_logistic_preview_report") as Dictionary).get("physical_pack",false)),"logistic completed service restores idle model")
+            must(studio.call("_infantry_review_edition")=="V94.5","same Studio identifies actual logistics version")
+            var plate: MeshInstance3D=v2.find_child("V4_EtiquetaLogistica",true,false) as MeshInstance3D
+            if plate!=null:
+                plate.visible=false
+                must(studio.call("_infantry_review_edition")=="unverified","hidden logistics badge cannot certify version")
+                plate.visible=true
+                must(studio.call("_infantry_review_edition")=="V94.5","restored logistics badge recovers version")
+                var original_transform: Transform3D=plate.transform
+                plate.position.z+=0.05
+                must(studio.call("_infantry_review_edition")=="unverified","detached logistics badge cannot certify version")
+                plate.transform=original_transform
+                var original_mesh: Mesh=plate.mesh
+                plate.mesh=original_mesh.duplicate() as Mesh
+                must(studio.call("_infantry_review_edition")=="unverified","substituted mesh cannot reuse verified receipt")
+                plate.mesh=original_mesh
+                must(studio.call("_infantry_review_edition")=="V94.5","restored exact mesh and anchor recover version")
         if role=="infantry_sniper":
             must(bool(v2.get_meta(Models.SNIPER_STUDIO_PREVIEW,false)) and bool(v2.get_meta("tarvoka_sniper_rounded_crown_v97",false)) and str(studio.call("_infantry_review_edition"))=="V97 · revisión","V97 real isolated sniper edition")
             var sniper_report: Dictionary=studio.call("_sniper_preview_report")
@@ -633,6 +796,10 @@ func _run() -> void:
             role+" LOD8 shares SAME live unit/building 3D viewport")
         must(view_camera!=null and view_camera.size>7.0,
             role+" tactical distance preview actually moves camera out")
+        if role=="infantry_logistic":
+            must(low!=null and not low.has_meta(Models.LOGISTIC_STUDIO_PREVIEW) and not low.has_meta(LogisticArt.LOGISTIC_PACK_V94) and studio.call("_infantry_review_edition")=="V2","logistic LOD8 remains tactical and is labeled accurately")
+            var low_logistic: Dictionary=studio.call("_logistic_preview_report")
+            must(not bool(low_logistic.get("physical_pack",true)) and low_logistic.get("pack_parts",-1)==0 and low_logistic.get("lod",0)==8,"logistic receipt cannot falsely certify LOD8")
         if role=="infantry_sniper":
             must(not low.has_meta(Models.SNIPER_STUDIO_PREVIEW) and low.find_child("V95_SniperOpticsFrame",true,false)==null,"V97 LOD8 does not inherit premium geometry")
             var low_report: Dictionary=studio.call("_sniper_preview_report")
@@ -668,6 +835,8 @@ func _run() -> void:
             role+" returns to original LOD13 detailed soldier")
         must(view_camera!=null and view_camera.size<5.5,
             role+" detail mode restores near camera")
+        if role=="infantry_logistic":
+            check_studio_logistic_v94(detailed,5)
         studio.call("_on_faction",0)
         var final_soldier: Node3D=studio.get("model_root") as Node3D
         var original_badge: MeshInstance3D=final_soldier.find_child(
@@ -951,6 +1120,16 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,0.0),
             role+" rear view")
+    studio.call("_display_role","infantry_logistic")
+    studio.call("_infantry_review_spin")
+    var category_logistic: Tween=studio.get("infantry_360_tween") as Tween
+    if category_logistic!=null:
+        category_logistic.pause()
+        studio.call("_studio_jump_category",1)
+        await process_frame
+        must(not category_logistic.is_valid() and studio.get("infantry_360_tween")==null and (studio.call("_logistic_preview_report") as Dictionary).is_empty() and not bool(studio.get("_logistic_camera_owned")),"logistic paused orbit and camera cannot survive category change")
+    studio.call("_studio_jump_category",0)
+    must((studio.call("_logistic_preview_report") as Dictionary).is_empty(),"other role clears logistic receipt")
     studio.call("_display_role","infantry_sniper")
     studio.call("_infantry_review_spin")
     studio.call("_infantry_play","run")
