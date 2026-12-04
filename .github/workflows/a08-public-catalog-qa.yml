@@ -3,13 +3,39 @@ on:
   push:
     branches: ['qa/a08-public-selector-20261203']
   workflow_dispatch:
+    inputs:
+      audit_archives:
+        description: 'Also recheck historical archives in a separate job (requires artifact egress)'
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
 jobs:
   verify:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify selection through the real public catalog without a deep link
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a08-public-selector
+          npm install --no-save playwright-core pngjs
+          node tools/check_a08_public_catalog.cjs 2>&1 | tee build/qa/a08-public-selector/live.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-public-catalog-verification
+          path: build/qa/a08-public-selector/
+          if-no-files-found: warn
+          retention-days: 14
+  historical:
+    if: github.event_name == 'workflow_dispatch' && inputs.audit_archives
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -30,15 +56,9 @@ jobs:
           gh run download 47036754444 -n tarvoka-a08-public-studio-confirmation -D /tmp/a08-public-proof/public
           git show 4608d546b62977a990b4253f8b2707e1b059d53f:scripts/ui/A08BomberV1.gd >/tmp/a08-public-proof/model.gd
           /usr/bin/python3 tools/review_a08_evidence.py --native /tmp/a08-public-proof/native --browser /tmp/a08-public-proof/browser --public /tmp/a08-public-proof/public --model /tmp/a08-public-proof/model.gd --source 4608d546b62977a990b4253f8b2707e1b059d53f --out build/qa/a08-public-selector/public-archive-receipt.json
-      - name: Verify selection through the real public catalog without a deep link
-        run: |
-          set -euo pipefail
-          npm install --no-save playwright-core pngjs
-          node tools/check_a08_public_catalog.cjs
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: tarvoka-a08-public-catalog-verification
-          path: build/qa/a08-public-selector/
+          name: tarvoka-a08-historical-public-receipt
+          path: build/qa/a08-public-selector/public-archive-receipt.json
           if-no-files-found: error
           retention-days: 14

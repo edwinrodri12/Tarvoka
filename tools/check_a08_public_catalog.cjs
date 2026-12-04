@@ -20,8 +20,10 @@ function delta(a,b){
   const manifest=await manifestResponse.json();
   need(/^V1\.6 EN REVISION$/.test(manifest.a08),'A08 absent/stale in live manifest');
   need(/^[0-9a-f]{40}$/.test(manifest.source_commit)&&/^[0-9a-f]{64}$/.test(manifest.bundle_sha256),'invalid source identity');
-  const expected=JSON.parse(fs.readFileSync('/tmp/a08-public-proof/browser/studio-version.json','utf8'));
-  need(manifest.a08_source_sha256===expected.a08_source_sha256,'current A08 source differs from integrated candidate; audit fresh version instead');
+  // Exact reviewed model source hash from successful public audit 47042415494.
+  // Do not require downloading historical Actions artifacts for a live check.
+  const expectedModel='b226661decd3cd2a9f9ac8ee2f8a9781839f6d4a52034f90b1eadd5c1b937a9b';
+  need(manifest.a08_source_sha256===expectedModel,'current A08 source differs from integrated candidate; audit fresh version instead');
   const url=new URL(base);
   url.searchParams.set('rev',manifest.source_commit);
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
