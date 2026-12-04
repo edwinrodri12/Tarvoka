@@ -218,7 +218,7 @@ class LandingActions extends Node:
             matches+=1
             if str(unit.get("role",""))!="landing_ship" or not unit.get("hp") is int or int(unit["hp"])!=0:
                 return {}
-            if unit.get("pos")!=cell or int(unit.get("faction",-2))!=int(model.get_meta("faction",-1)):
+            if unit.get("pos")!=cell or not unit.get("faction") is int or int(unit["faction"])!=int(model.get_meta("faction",-1)):
                 return {}
         if matches!=1:
             return {}
@@ -252,16 +252,26 @@ class LandingActions extends Node:
         if scene==null or wreck.get_parent()!=null or wreck.is_queued_for_deletion() or _wrecks.size()>=MAX_WRECKS:
             return false
         var viewer: int=int(scene.get_meta("viewer",-1))
-        if viewer not in [0,1] or viewer!=int(entry.get("viewer",-2)) or not _water_is_public(entry.get("cell")):
+        if viewer not in [0,1] or not entry.get("viewer") is int or viewer!=int(entry["viewer"]) or not _water_is_public(entry.get("cell")):
             return false
-        var id: String=str(entry.get("unit_id",""))
+        if not entry.get("unit_id") is String:
+            return false
+        var id: String=entry["unit_id"]
         if id.is_empty() or str(wreck.name)!="EfectoHundimientoM07_"+id:
             return false
         if not bool(wreck.get_meta(WRECK_FLAG,false)) or not wreck.has_meta("m07_art_revision") or int(wreck.get_meta("m07_damage",-1))!=4:
             return false
         if scene.find_child("Unidad3D_"+id,false,false)!=null or scene.find_child(str(wreck.name),false,false)!=null:
             return false
-        var elapsed: float=float(entry.get("elapsed",-1.0))
+        for key in ["cell","selected","faction","visual_layer","tarvoka_m07_game_role",MOVE_FLAG,HIT_FLAG]:
+            if wreck.has_meta(key):
+                return false
+        var cell: Vector2i=entry["cell"]
+        if cell_span<=0.0 or not wreck.position.is_finite() or not Vector2(wreck.position.x,wreck.position.z).is_equal_approx(Vector2(cell)*cell_span):
+            return false
+        if not (entry.get("elapsed") is float or entry.get("elapsed") is int):
+            return false
+        var elapsed: float=float(entry["elapsed"])
         if not is_finite(elapsed) or elapsed<0.0 or elapsed>=SINK_TIME or not is_equal_approx(float(wreck.get_meta("m07_sink_phase",-1.0)),elapsed/SINK_TIME):
             return false
         scene.add_child(wreck)
