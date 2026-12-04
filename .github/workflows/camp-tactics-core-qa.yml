@@ -17,6 +17,9 @@ on:
       - 'scripts/ui/BattleReport.gd'
       - 'scripts/ui/BattleTurnReadout.gd'
       - 'scripts/ui/CampMapOverlay.gd'
+      - 'scripts/ui/CampBattleActions3D.gd'
+      - 'scripts/ui/CampModels3DV1.gd'
+      - 'scripts/ui/BattleVFX.gd'
       - 'scripts/ui/IsoRenderer.gd'
       - 'scripts/ui/BattleMinimap.gd'
       - 'scripts/ui/TouchBoard.gd'
@@ -42,6 +45,9 @@ on:
       - 'scripts/ui/BattleReport.gd'
       - 'scripts/ui/BattleTurnReadout.gd'
       - 'scripts/ui/CampMapOverlay.gd'
+      - 'scripts/ui/CampBattleActions3D.gd'
+      - 'scripts/ui/CampModels3DV1.gd'
+      - 'scripts/ui/BattleVFX.gd'
       - 'scripts/ui/IsoRenderer.gd'
       - 'scripts/ui/BattleMinimap.gd'
       - 'scripts/ui/TouchBoard.gd'
@@ -112,6 +118,14 @@ jobs:
           test -s artifacts/tarvoka_native_camps_v1.png
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
+          # The isolated 3D action controller is optional on legacy branches.
+          # Once present, require its actual rendered impact evidence.
+          if test -f scripts/ui/CampBattleActions3D.gd; then
+            grep -F 'PASS camp native impact pixels:' /tmp/tarvoka-camp-battle-3d.log
+            for frame in baseline flash smoke clean; do
+              test -s "artifacts/tarvoka_camp_action_${frame}.png"
+            done
+          fi
       - name: Archive native checks
         if: always()
         uses: actions/upload-artifact@v4
@@ -122,4 +136,5 @@ jobs:
             artifacts/tarvoka_native_camps_v1.png
             artifacts/tarvoka_camps_classic_radar.png
             artifacts/tarvoka_camps_iso_radar.png
+            artifacts/tarvoka_camp_action_*.png
           if-no-files-found: warn
