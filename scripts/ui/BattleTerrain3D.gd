@@ -187,7 +187,7 @@ class LandingActions extends Node:
         # This API never reads or mutates private battle data.
         model.set_meta(HIT_FLAG,true)
         Art.pose_impact(model,kind,0.0,side)
-        _hits.append({"model":model,"kind":kind,"side":side,"elapsed":0.0})
+        _hits.append({"model":model,"kind":kind,"side":side,"elapsed":0.0,"started":false})
         _refresh_processing()
         return true
 
@@ -358,7 +358,10 @@ class LandingActions extends Node:
             if not _public(_moving):
                 stop_move()
             else:
-                _move_elapsed=minf(MOVE_TIME,_move_elapsed+minf(delta,MOVE_TIME))
+                var next_elapsed: float=minf(MOVE_TIME,_move_elapsed+minf(delta,MOVE_TIME))
+                if is_zero_approx(_move_elapsed) and next_elapsed>=MOVE_TIME:
+                    next_elapsed=MOVE_TIME*0.5
+                _move_elapsed=next_elapsed
                 var t: float=_move_elapsed/MOVE_TIME
                 _moving.position=_start.lerp(_end,smoothstep(0.0,1.0,t))
                 Art.pose(_moving,"move",t)
@@ -374,6 +377,12 @@ class LandingActions extends Node:
             var model: Node3D=reference as Node3D
             var elapsed: float=minf(HIT_TIME,float(entry["elapsed"])+minf(delta,HIT_TIME))
             var live: bool=_public(model)
+            # A delayed first frame must still show a real impact before
+            # clearing it. A bullet is visible only in the first 35%.
+            if live and not bool(entry.get("started",false)):
+                entry["started"]=true
+                if elapsed>=HIT_TIME*0.35:
+                    elapsed=HIT_TIME*0.10
             if not live or elapsed>=HIT_TIME:
                 if model.get_parent()==get_parent():
                     Art.pose_impact(model,str(entry["kind"]),1.0,int(entry["side"]))
@@ -381,6 +390,7 @@ class LandingActions extends Node:
                 _hits.remove_at(index)
                 continue
             entry["elapsed"]=elapsed
+            _hits[index]=entry
             Art.pose_impact(model,str(entry["kind"]),elapsed/HIT_TIME,int(entry["side"]))
         advance_wrecks(delta)
         advance_ambient(delta)
