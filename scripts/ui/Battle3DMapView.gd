@@ -18,6 +18,7 @@ const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const CampPlayback = preload("res://scripts/ui/CampOrderPlayback3D.gd")
 const A08Continuity = preload("res://scripts/ui/A08WreckContinuity.gd")
 const A08AIReceipt = preload("res://scripts/ui/A08AIAttackReceipt.gd")
+const A08MoveReceipt = preload("res://scripts/ui/A08AIMoveReceipt.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -68,6 +69,7 @@ var _mouse_dragged: bool = false
 var _live_board: Control = null
 var _m07_ai_receipt: Dictionary = {}
 var _a08_ai_receipt: Dictionary = {}
+var _a08_move_receipt: Dictionary = {}
 var _order_quote: Dictionary = {}
 var _order_note: Label
 var _confirm_order_button: Button
@@ -390,21 +392,46 @@ func _set_immersive_mode(enabled: bool) -> void:
 # normal visible sync so the board completes its own effect bookkeeping.
 func _disconnect_a08_ai_events() -> void:
     _a08_ai_receipt.clear()
+    _a08_move_receipt.clear()
     if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_a08_ai_attack):
         _live_board.disconnect("tactical_action_committed",_record_a08_ai_attack)
 
 func _record_a08_ai_attack(facts:Dictionary) -> void:
     _a08_ai_receipt.clear()
+    _a08_move_receipt.clear()
     if not visible or not is_instance_valid(_live_board) or not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("ai_detailed")):
         return
-    _a08_ai_receipt=A08AIReceipt.capture(facts,_state_snapshot,_current_state(),_scene,_viewing_side,
-        bool(_live_board.get("_ai_running")),bool(_live_board.get("_ai_last_action_observable")))
+    if facts.get("kind")=="move":
+        _a08_move_receipt=A08MoveReceipt.capture(facts,_state_snapshot,_current_state(),_scene,_viewing_side,
+            bool(_live_board.get("_ai_running")),bool(_live_board.get("_ai_last_action_observable")))
+    else:
+        _a08_ai_receipt=A08AIReceipt.capture(facts,_state_snapshot,_current_state(),_scene,_viewing_side,
+            bool(_live_board.get("_ai_running")),bool(_live_board.get("_ai_last_action_observable")))
 
 func _consume_a08_ai_attack(current:Dictionary) -> Dictionary:
     if not is_instance_valid(_live_board) or not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("ai_detailed")) or not bool(_live_board.get("_ai_running")) or not bool(_live_board.get("_ai_last_action_observable")):
         _a08_ai_receipt.clear()
         return {}
     return A08AIReceipt.consume(_a08_ai_receipt,current)
+
+func _consume_a08_ai_move(current:Dictionary) -> Dictionary:
+    if not is_instance_valid(_live_board) or not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("ai_detailed")) or not bool(_live_board.get("_ai_running")) or not bool(_live_board.get("_ai_last_action_observable")):
+        _a08_move_receipt.clear()
+        return {}
+    return A08MoveReceipt.consume(_a08_move_receipt,current)
+
+func _play_a08_ai_move(record:Dictionary) -> void:
+    if record.is_empty() or not is_instance_valid(_scene):
+        return
+    var actions:=_scene.get_node_or_null("A08_AccionesBatalla") as Terrain.BomberActions
+    if actions==null:
+        return
+    var origin:Vector2i=record["origin"]
+    var target:Vector2i=record["target"]
+    if not _cells.has(origin) or not _cells.has(target):
+        return
+    var world:Vector3=Terrain.world_at(origin)+Vector3(0,Terrain.height_at(_cells,origin)+2.45,0)
+    actions.play_observed_move(str(record["id"]),origin,target,world,record["heading"])
 
 func _play_a08_ai_impacts(participants:Dictionary) -> void:
     if not is_instance_valid(_scene):
@@ -515,11 +542,13 @@ func sync_live_battle(sync_key: int) -> void:
     if current != _state_snapshot:
         if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
             _a08_ai_receipt.clear()
+            _a08_move_receipt.clear()
             return
         if int(current.get("winner",-1)) != -1:
             close_view()
             return
         _drop_3d_quote()
+        var a08_move:Dictionary=_consume_a08_ai_move(current)
         var a08_ai:Dictionary=_consume_a08_ai_attack(current)
         var a08_pre_hp:Dictionary={}
         for id in a08_ai:
@@ -532,11 +561,13 @@ func sync_live_battle(sync_key: int) -> void:
         _refresh_from_board(true)
         _adopt_a08_public_wrecks(a08_wrecks)
         _play_a08_ai_impacts(a08_ai)
+        _play_a08_ai_move(a08_move)
         _adopt_m07_wrecks(effects["wrecks"])
         if not m07_ai.is_empty():
             _play_m07_results(m07_ai,effects)
         return
     _a08_ai_receipt.clear()
+    _a08_move_receipt.clear()
     _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()

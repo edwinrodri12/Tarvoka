@@ -404,6 +404,7 @@ class BomberActions extends Node:
     # The board presents observable AI actions every 0.60 s. Keep the
     # existing full-length player poses and fit enemy playback to that
     # fixed window, with slack before the next authoritative refresh.
+    const AI_MOVE_TIME:float=0.55
     const AI_ATTACK_TIME:float=0.55
     const AI_COUNTER_ATTACK_TIME:float=0.34
     const AI_COUNTER_IMPACT_TIME:float=0.20
@@ -453,6 +454,21 @@ class BomberActions extends Node:
             actor.rotation.y=atan2(-float(heading.x),-float(heading.y))
         actor.set_meta("tarvoka_a08_live_action",kind)
         advance(0.0)
+        return true
+
+    func play_observed_move(id:String,origin:Vector2i,target:Vector2i,world:Vector3,heading:Vector2i) -> bool:
+        var actor:=_public(id)
+        if actor==null or active() or actor.get_meta("faction",-1)!=1 or actor.get_meta("cell")!=target or not world.is_finite():
+            return false
+        var delta:Vector2i=target-origin
+        if delta==Vector2i.ZERO or (delta.x!=0 and delta.y!=0) or heading!=Vector2i(signi(delta.x),signi(delta.y)):
+            return false
+        var expected:Vector3=TarvokaBattleTerrain3D.world_at(origin)
+        if not is_equal_approx(world.x,expected.x) or not is_equal_approx(world.z,expected.z):
+            return false
+        if not play(id,"move",world,heading):
+            return false
+        _active["duration"]=AI_MOVE_TIME
         return true
 
     func play_observed_attack(id:String,origin:Vector3,heading:Vector2i,has_counter:bool) -> bool:
