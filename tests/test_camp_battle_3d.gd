@@ -437,7 +437,7 @@ func _check_ai_confirmed_playback(map:Array)->void:
     root.add_child(board)
     board.ai_enabled=true
     board.set_process(false)
-    for mode in ["hidden","visible","no_fog","fast"]:
+    for mode in ["hidden","visible","no_fog","fast","replaced","mode_changed"]:
         var target:=Vector2i(7,5)
         var observer:=Vector2i(1,1) if mode=="hidden" else Vector2i(7,3)
         var state:Dictionary=Session.start([
@@ -469,7 +469,7 @@ func _check_ai_confirmed_playback(map:Array)->void:
         assert(events.size()==1 and receipts.size()==1)
         assert(events[0]["kind"]=="attack_camp")
         assert(board.state==expected["state"] and state==initial)
-        var public_effect:bool=mode in ["visible","no_fog"]
+        var public_effect:bool=mode in ["visible","no_fog","replaced","mode_changed"]
         assert(events[0].has("camp_visual_before")==public_effect)
         var receipt:Dictionary=receipts[0]
         assert(receipt.is_empty()!=public_effect)
@@ -479,6 +479,10 @@ func _check_ai_confirmed_playback(map:Array)->void:
             var incomplete:Dictionary=events[0].duplicate()
             incomplete.erase("camp_visual_before")
             assert(Playback.capture_ai(board,scene,0,incomplete).is_empty())
+            var copied_event:Dictionary=events[0].duplicate(true)
+            assert(copied_event["result"]["state"]==board.state)
+            assert(not is_same(copied_event["result"]["state"],board.state))
+            assert(Playback.capture_ai(board,scene,0,copied_event).is_empty())
             # The captured receipt owns its state and must not follow
             # subsequent mutations of the live board or event.
             var saved_hp:int=board.state["units"][0]["hp"]
@@ -489,9 +493,16 @@ func _check_ai_confirmed_playback(map:Array)->void:
         scene=Terrain.build(board.state,"",0)
         root.add_child(scene)
         var later:Dictionary=receipt.duplicate()
-        assert(Playback.play(board,scene,0,receipt)==public_effect)
+        var should_play:bool=mode in ["visible","no_fog"]
+        if mode=="replaced":
+            var actual:Dictionary=board.state
+            board.state=actual.duplicate(true)
+            assert(board.state==actual and not is_same(board.state,actual))
+        elif mode=="mode_changed":
+            board.ai_detailed=false
+        assert(Playback.play(board,scene,0,receipt)==should_play)
         assert(receipt.is_empty())
-        if public_effect:
+        if should_play:
             var controller:Node=scene.get_node(Playback.CONTROLLER_NAME)
             assert(controller.active_count()==1 and controller.get_child(0).get_meta("destroyed"))
             controller.stop()
@@ -504,6 +515,7 @@ func _check_ai_confirmed_playback(map:Array)->void:
         scene.free()
     board.free()
     print("PASS camp AI playback receipts: visible, hidden, fast, exact prior state and stale turn rejection")
+    print("PASS camp AI receipt identity: copied event, identical replacement and changed presentation mode rejected")
 
 func _run() -> void:
     var map: Array=[]
