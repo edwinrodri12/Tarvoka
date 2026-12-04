@@ -1,7 +1,14 @@
 name: TARVOKA A08 V1.9.1 inspection isolation
 on:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'tests/test_a08_damage_multiview.gd'
+      - 'tests/test_a08_inspection_isolation.gd'
+      - 'tools/review_a08_damage_multiview.py'
+      - '.github/workflows/a08-inspection-isolation.yml'
   push:
-    branches: ['qa/a08-v191-inspection-isolation-20261204']
+    branches: ['qa/a08-v191-inspection-isolation-20261204', 'integration/a08-v191-20261204']
   workflow_dispatch:
 permissions:
   contents: read

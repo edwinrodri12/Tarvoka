@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaVisibility
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
 const DEFAULT_VISION := 3
 const MAX_VISION := 8
 
@@ -42,15 +43,16 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
                     visible[cell] = true
     # Recon camps use exactly the optimized unit sight predicate, without
     # needing a unit on the tile; only the owning faction receives vision.
-    for camp in state.get("camps", []):
-        if not camp is Dictionary or camp.get("kind")!="reconocimiento" or int(camp.get("owner",-1))!=faction or int(camp.get("hp",0))<=0:
+    var camps:Variant=state.get("camps",[])
+    if not camps is Array:
+        return visible
+    for camp in camps:
+        if not camp is Dictionary or not camp.get("kind") is String or camp["kind"]!="reconocimiento":
             continue
-        var center: Variant=camp.get("pos")
-        if not center is Vector2i or not Rules.inside(center,terrain):
+        if not _valid_camp_entry(camp,terrain) or camp["owner"]!=faction:
             continue
-        var radius: int=int(camp.get("vision",0))
-        if radius<1 or radius>MAX_VISION:
-            continue
+        var center:Vector2i=camp["pos"]
+        var radius:int=camp["vision"]
         for y in range(maxi(0,center.y-radius),mini(dimensions.y-1,center.y+radius)+1):
             var span: int=radius-absi(y-center.y)
             for x in range(maxi(0,center.x-span),mini(dimensions.x-1,center.x+span)+1):
@@ -58,6 +60,25 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
                 if not visible.has(cell) and _clear_los(terrain,center,cell):
                     visible[cell]=true
     return visible
+
+# Local structural contract for sight and observation. Do not scan the
+# whole map a second time or validate masked enemy economy/ownership.
+static func _valid_camp_entry(camp:Variant,terrain:Array) -> bool:
+    if not camp is Dictionary or camp.size()!=6 or not camp.get("kind") is String or camp["kind"] not in Camps.KINDS:
+        return false
+    if not camp.get("owner") is int or camp["owner"] not in [0,1]:
+        return false
+    if not camp.get("hp") is int or not camp.get("max_hp") is int or camp["hp"]<=0 or camp["hp"]>camp["max_hp"] or camp["max_hp"]>Camps.MAX_HP:
+        return false
+    if not camp.get("pos") is Vector2i or terrain.is_empty():
+        return false
+    var center:Vector2i=camp["pos"]
+    if not Rules.inside(center,terrain) or not terrain[center.y] is Array or center.x>=terrain[center.y].size():
+        return false
+    var tile:Variant=terrain[center.y][center.x]
+    if not tile is String or Rules.movement_cost(tile)<0 or not camp.get("vision") is int:
+        return false
+    return camp["vision"]>=1 and camp["vision"]<=MAX_VISION if camp["kind"]=="reconocimiento" else camp["vision"]==0
 
 # Godot-grid Bresenham: a mountain on an intermediate tile blocks sight.
 # Starting or ending ON the mountain is allowed; the feature is symmetrical.
@@ -219,9 +240,10 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     observed["units"] = units
     if observed.has("camps"):
         var known_camps: Array=[]
-        for camp in observed["camps"]:
-            if camp is Dictionary and (int(camp.get("owner",-1))==faction or visible.has(camp.get("pos"))):
-                known_camps.append(camp)
+        if observed["camps"] is Array and observed.get("terrain") is Array:
+            for camp in observed["camps"]:
+                if _valid_camp_entry(camp,observed["terrain"]) and (camp["owner"]==faction or visible.has(camp["pos"])):
+                    known_camps.append(camp)
         observed["camps"]=known_camps
     # Relay locations are public mission objectives, but the CURRENT owner
     # of a relay outside sight is not. Mask it in the AI observation just

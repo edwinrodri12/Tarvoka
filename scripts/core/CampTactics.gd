@@ -9,6 +9,8 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Relays = preload("res://scripts/core/RelayControl.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
 
 const BUILDERS := {
     "engineer": "defensivo",
@@ -134,6 +136,37 @@ static func _valid_profile(kind: String, profile: Dictionary) -> bool:
         return false
     return vision >= 1 and vision <= MAX_VISION if kind == "reconocimiento" else vision == 0
 
+# Construction refreshes fog for the complete army after spending money.
+# Validate the fields used by that refresh and the layer occupancy contract,
+# without rejecting optional legacy stats or requiring unfinished profiles.
+static func _validated_builder(units:Array,terrain:Array,builder_id:String)->Dictionary:
+    if builder_id.is_empty():
+        return {}
+    var ids:Dictionary={}
+    var occupied:Dictionary={}
+    var builder:Dictionary={}
+    for unit in units:
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or unit["id"].length()>64 or ids.has(unit["id"]):
+            return {}
+        ids[unit["id"]]=true
+        if not unit.get("hp") is int or unit["hp"]<0 or unit["hp"]>MAX_HP or not unit.get("faction") is int or unit["faction"] not in [0,1]:
+            return {}
+        if not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],terrain) or Domains.domain(unit).is_empty():
+            return {}
+        if unit.has("vision") and (not unit["vision"] is int or unit["vision"]<1 or unit["vision"]>MAX_VISION):
+            return {}
+        if unit["hp"]>0:
+            var cell:Vector2i=unit["pos"]
+            var key:=Vector3i(cell.x,cell.y,1 if Domains.layer(unit)==Domains.AIR else 0)
+            if occupied.has(key) or Rules.movement_cost_for(terrain[cell.y][cell.x],Domains.domain(unit))<0:
+                return {}
+            occupied[key]=true
+        if unit["id"]==builder_id:
+            builder=unit
+    if builder.is_empty() or not builder.get("acted") is bool or not Logistics.valid_unit(builder):
+        return {}
+    return builder
+
 # Caller supplies a scenario-owned profile, not a UI-provided price.
 # Building consumes the active specialist's action and credits, not the
 # specialist itself. Placement is exactly its current ground tile.
@@ -141,7 +174,7 @@ static func deployment_quote(state: Dictionary, builder_id: String, kind: String
         profile: Dictionary = {}) -> Dictionary:
     var denied := {"valid": false}
     # Match BattleSession and structural combat before offering a build.
-    if not Opening.can_order(state) or not valid(state):
+    if not valid(state):
         return denied
     if state.has(RULES_FIELD):
         var authoritative: Dictionary=state[RULES_FIELD]["construction"].get(kind,{})
@@ -153,7 +186,9 @@ static func deployment_quote(state: Dictionary, builder_id: String, kind: String
     if not state.get("terrain") is Array:
         return denied
     var side: Variant = state.get("faction", -1)
-    if not side is int or side not in [0, 1] or int(state.get("winner", -1)) != -1 or not state.get("units") is Array:
+    if not side is int or side not in [0, 1] or not state.get("winner", -1) is int or state.get("winner", -1) != -1 or not state.get("units") is Array:
+        return denied
+    if not Opening.can_order(state):
         return denied
     var economy: Variant = state.get("economy", {})
     # A balance alone is not an authoritative economy. Reuse the same
@@ -161,17 +196,17 @@ static func deployment_quote(state: Dictionary, builder_id: String, kind: String
     # it also validates terrain, so no separate full map scan is needed here.
     if not economy is Dictionary or not Economy.valid(economy, state["terrain"]):
         return denied
+    # Relay positions reserve construction tiles. A malformed optional
+    # objective cannot silently erase that restriction. Observations remain
+    # untouched: only authoritative deployment checks the relay contract.
+    if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"], state["terrain"])):
+        return denied
     if economy["credits"][side] < profile["cost"]:
         return denied
-    var builder: Dictionary = {}
-    var matching: int = 0
-    for unit in state["units"]:
-        if unit is Dictionary and unit.get("id", "") == builder_id:
-            matching += 1
-            builder = unit
-    if matching != 1 or builder_id.is_empty() or not Turns.can_act(builder, int(side)):
+    var builder:Dictionary=_validated_builder(state["units"],state["terrain"],builder_id)
+    if builder.is_empty() or not Turns.can_act(builder,int(side)):
         return denied
-    if kind_for(str(builder.get("role", ""))) != kind or Domains.domain(builder) != Domains.GROUND:
+    if not builder.get("role") is String or kind_for(builder["role"])!=kind or Domains.domain(builder)!=Domains.GROUND:
         return denied
     var pos: Variant = builder.get("pos", null)
     if not pos is Vector2i or not Rules.inside(pos, state["terrain"]) or _reserved(state, pos):
@@ -218,10 +253,18 @@ static func deploy(state: Dictionary, builder_id: String, kind: String,
 static func defensive_cover(attacker: Dictionary, defender: Dictionary, camps: Array) -> int:
     if Domains.domain(attacker) != Domains.GROUND or Domains.domain(defender) != Domains.GROUND:
         return 0
-    if int(defender.get("hp", 0)) <= 0:
+    if not defender.get("hp") is int or defender["hp"]<=0 or not defender.get("faction") is int or defender["faction"] not in [0,1] or not defender.get("pos") is Vector2i:
         return 0
+    # This hot path also accepts the already masked AI observation. Check
+    # the complete local entry without coercion or a second map scan.
     for camp in camps:
-        if camp is Dictionary and camp.get("kind", "") == "defensivo" and int(camp.get("hp", 0)) > 0:
-            if camp.get("pos") == defender.get("pos") and int(camp.get("owner", -1)) == int(defender.get("faction", -2)):
-                return DEFENSE_BONUS
+        if not camp is Dictionary or camp.size()!=6 or not camp.get("kind") is String or camp["kind"]!="defensivo":
+            continue
+        if not camp.get("owner") is int or camp["owner"]!=defender["faction"] or not camp.get("pos") is Vector2i or camp["pos"]!=defender["pos"]:
+            continue
+        if not camp.get("hp") is int or not camp.get("max_hp") is int or camp["hp"]<=0 or camp["hp"]>camp["max_hp"] or camp["max_hp"]>MAX_HP:
+            continue
+        if not camp.get("vision") is int or camp["vision"]!=0:
+            continue
+        return DEFENSE_BONUS
     return 0

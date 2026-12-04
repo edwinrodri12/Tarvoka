@@ -16,6 +16,11 @@ static func snapshots(state:Dictionary,viewer:int=0,visible_override:Variant=nul
         return result
     if not state.get("terrain") is Array:
         return result
+    var terrain:Array=state["terrain"]
+    # Rules.inside([], cell) has a legacy default map size. A public
+    # marker must never appear on a missing or invalid map instead.
+    if not Rules.supported_size(Rules.map_size(terrain)):
+        return result
     var fog:bool=Review.fog_active(state)
     var visible:Dictionary={}
     if fog:
@@ -23,10 +28,19 @@ static func snapshots(state:Dictionary,viewer:int=0,visible_override:Variant=nul
     for camp in state["camps"]:
         if not camp is Dictionary or not camp.get("pos") is Vector2i:
             continue
+        # Do not coerce untrusted owner/HP values: a string "0" must not
+        # make an enemy or invalid marker look like a friendly structure.
+        if not camp.get("owner") is int or camp["owner"] not in [0,1] or not camp.get("kind") is String or camp["kind"] not in Camps.KINDS:
+            continue
+        if not camp.get("hp") is int or not camp.get("max_hp") is int or camp["hp"]<=0 or camp["hp"]>camp["max_hp"] or camp["max_hp"]>Camps.MAX_HP:
+            continue
         var cell:Vector2i=camp["pos"]
-        var owner:int=int(camp.get("owner",-1))
-        var kind:String=str(camp.get("kind",""))
-        if owner not in [0,1] or kind not in Camps.KINDS or int(camp.get("hp",0))<=0 or not Rules.inside(cell,state["terrain"]):
+        var owner:int=camp["owner"]
+        var kind:String=camp["kind"]
+        if not Rules.inside(cell,terrain) or not terrain[cell.y] is Array or cell.x>=terrain[cell.y].size():
+            continue
+        var tile:Variant=terrain[cell.y][cell.x]
+        if not tile is String or Rules.movement_cost(tile)<0:
             continue
         if fog and owner!=viewer and not visible.has(cell):
             continue

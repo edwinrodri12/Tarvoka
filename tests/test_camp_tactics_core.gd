@@ -84,6 +84,8 @@ func _initialize() -> void:
     # urban sites, relay objectives, impassable terrain or another camp.
     _check_placement_limits(map, profile)
     _check_recon_contact_lifecycle(map)
+    _check_invalid_recon_sources(map)
+    _check_defensive_cover_authority()
     print("PASS camps tactical core: specialist action, paid deployment, save, defensive combat, fog")
     quit(0)
 
@@ -147,6 +149,86 @@ func _check_recon_contact_lifecycle(flat_map:Array)->void:
         assert(not Session.attack(reply["state"],"watch","raider")["valid"])
         assert(Visibility.last_known_contacts(reply["state"],side)=={"raider":attacker_cell})
     print("PASS camp recon lifecycle: mirrored sight, mountain occlusion, stale contact and save privacy")
+
+
+# A bad optional recon entry must never extend a faction's sight or
+# break the valid unit footprint. Check both sides and preserve inputs.
+func _check_invalid_recon_sources(map:Array)->void:
+    for side in [0,1]:
+        var cell:=Vector2i(7 if side==0 else 2,5)
+        var base:Dictionary=Session.start([
+            Roles.make_unit("watch",side,Vector2i(1 if side==0 else 8,1),"line"),
+            Roles.make_unit("enemy",1-side,cell+Vector2i(0,1),"line")
+        ],map,side,true)
+        var baseline:Dictionary=Visibility.visible_cells(base,side)
+        assert(not baseline.has(cell) and not Visibility.is_unit_visible(base,side,"enemy"))
+        var valid:Dictionary=base.duplicate(true)
+        valid["camps"]=[{"kind":"reconocimiento","owner":side,"pos":cell,
+            "hp":5,"max_hp":5,"vision":2}]
+        assert(Camps.valid(valid))
+        assert(Visibility.visible_cells(valid,side).has(cell))
+        assert(Visibility.is_unit_visible(valid,side,"enemy"))
+        assert(Visibility.visible_cells(valid,1-side)==Visibility.visible_cells(base,1-side))
+        assert(Visibility.observed_state(valid,side)["camps"]==valid["camps"])
+        assert(Visibility.observed_state(valid,side)["units"].size()==2)
+        for reason in ["owner_string","owner_array","kind_int","hp_string","hp_array",
+            "hp_zero","hp_exceeds_max","missing_max","max_excessive","vision_string",
+            "vision_float","vision_zero","vision_excessive","vision_array","position_type",
+            "outside","water","not_array"]:
+            var bad:Dictionary=valid.duplicate(true)
+            var camp:Dictionary=bad["camps"][0]
+            match reason:
+                "owner_string":
+                    camp["owner"]=str(side)
+                "owner_array":
+                    camp["owner"]=[side]
+                "kind_int":
+                    camp["kind"]=1
+                "hp_string":
+                    camp["hp"]="5"
+                "hp_array":
+                    camp["hp"]=[5]
+                "hp_zero":
+                    camp["hp"]=0
+                "hp_exceeds_max":
+                    camp["hp"]=6
+                "missing_max":
+                    camp.erase("max_hp")
+                "max_excessive":
+                    camp["max_hp"]=10001
+                "vision_string":
+                    camp["vision"]="2"
+                "vision_float":
+                    camp["vision"]=2.5
+                "vision_zero":
+                    camp["vision"]=0
+                "vision_excessive":
+                    camp["vision"]=9
+                "vision_array":
+                    camp["vision"]=[2]
+                "position_type":
+                    camp["pos"]=Vector2(cell)
+                "outside":
+                    camp["pos"]=Vector2i(-1,5)
+                "water":
+                    bad["terrain"][cell.y][cell.x]="water"
+                "not_array":
+                    bad["camps"]=42
+            var before:Dictionary=bad.duplicate(true)
+            var without:Dictionary=bad.duplicate(true)
+            without.erase("camps")
+            assert(Visibility.visible_cells(bad,side)==Visibility.visible_cells(without,side))
+            assert(not Visibility.is_unit_visible(bad,side,"enemy"))
+            var observed:Dictionary=Visibility.observed_state(bad,side)
+            assert(observed["camps"].is_empty())
+            assert(observed["units"].size()==1 and observed["units"][0]["id"]=="watch")
+            assert(bad==before)
+        var no_fog:Dictionary=valid.duplicate(true)
+        no_fog["camps"]=null
+        no_fog.erase("fog_enabled")
+        assert(Visibility.visible_cells(no_fog,side).size()==80)
+        assert(Codec.decode(Codec.encode(Visibility.update_exploration(valid)))==Visibility.update_exploration(valid))
+    print("PASS camp recon invalid sources: 36 cases, unchanged unit sight and legacy visibility")
 
 
 func _check_placement_limits(map: Array, profile: Dictionary) -> void:
@@ -225,3 +307,43 @@ func _check_placement_limits(map: Array, profile: Dictionary) -> void:
     assert(rebuilt["valid"] and rebuilt["state"]["camps"].size() == Camps.MAX_PER_SIDE*2)
     assert(Codec.decode(Codec.encode(rebuilt["state"])) == rebuilt["state"])
     print("PASS camp placement: reserved cells, terrain, three per faction, independent freed slot")
+
+
+# Coverage must be derived only from a live, correctly typed defensive
+# structure on the occupied square, including in masked AI observations.
+func _check_defensive_cover_authority()->void:
+    for side in [0,1]:
+        var pos:=Vector2i(3 if side==0 else 6,2)
+        var defender:Dictionary=Roles.make_unit("guard",side,pos,"line")
+        var attacker:Dictionary=Roles.make_unit("foe",1-side,pos+Vector2i(0,1),"line")
+        var camp:Dictionary={"kind":"defensivo","owner":side,"pos":pos,"hp":3,"max_hp":7,"vision":0}
+        assert(Camps.defensive_cover(attacker,defender,[camp])==2)
+        var invalid:Array=[
+            ["kind",7],["kind","medico"],["owner",str(side)],["owner",1-side],
+            ["pos","invalid"],["pos",pos+Vector2i(1,0)],["hp","3"],
+            ["hp",0],["hp",8],["max_hp","7"],["max_hp",10001],
+            ["vision",1],["vision","0"]]
+        for spec in invalid:
+            var bad:Dictionary=camp.duplicate(true)
+            bad[spec[0]]=spec[1]
+            var before:Dictionary=bad.duplicate(true)
+            assert(Camps.defensive_cover(attacker,defender,[bad])==0)
+            # Ignore a malformed unrelated marker, never hide a legal one.
+            assert(Camps.defensive_cover(attacker,defender,[bad,camp])==2)
+            assert(bad==before)
+        var absent:Dictionary=camp.duplicate(true)
+        absent.erase("max_hp")
+        assert(Camps.defensive_cover(attacker,defender,[absent])==0)
+        var extra:Dictionary=camp.duplicate(true)
+        extra["invalid"]=true
+        assert(Camps.defensive_cover(attacker,defender,[extra])==0)
+        for spec in [["hp","3"],["hp",0],["faction",str(side)],["pos","invalid"],["domain","air"]]:
+            var invalid_defender:Dictionary=defender.duplicate(true)
+            invalid_defender[spec[0]]=spec[1]
+            assert(Camps.defensive_cover(attacker,invalid_defender,[camp])==0)
+        var aircraft:Dictionary=attacker.duplicate(true)
+        aircraft["domain"]="air"
+        assert(Camps.defensive_cover(aircraft,defender,[camp])==0)
+        assert(Camps.defensive_cover(attacker,defender,[camp,camp])==2)
+        assert(Camps.defensive_cover(attacker,defender,[null,7,camp])==2)
+    print("PASS camp defensive cover authority: both factions, malformed entries, no stacking and air exclusion")
