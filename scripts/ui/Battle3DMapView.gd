@@ -402,11 +402,31 @@ func _record_m07_ai_attack(facts: Dictionary) -> void:
     if not result is Dictionary or result.get("valid")!=true or not result.get("state") is Dictionary:
         return
     var after: Dictionary=result["state"]
-    if after!=_current_state() or after.get("terrain")!=_state_snapshot.get("terrain") or int(_state_snapshot.get("faction",-1))!=1:
+    # The board may already have ended the human turn before Main has
+    # refreshed this scene. Trust the exact committed enemy-turn receipt,
+    # not the older presentation snapshot's active faction.
+    if not is_same(after,_current_state()) or after.get("terrain")!=_state_snapshot.get("terrain") or int(after.get("faction",-1))!=1 or str(result.get("action",""))!="attack":
         return
     var attacker: String=str(result.get("attacker_id",""))
     var defender: String=str(result.get("defender_id",""))
     if attacker.is_empty() or defender.is_empty() or attacker==defender or str(facts.get("unit_id",""))!=attacker:
+        return
+    # Verify both authoritative participants belong to the opposing sides.
+    # Their positions are not copied to any visual receipt.
+    var attacker_matches: int=0
+    var defender_matches: int=0
+    for unit in after.get("units",[]):
+        if not unit is Dictionary:
+            continue
+        if str(unit.get("id",""))==attacker:
+            if int(unit.get("faction",-1))!=1:
+                return
+            attacker_matches+=1
+        elif str(unit.get("id",""))==defender:
+            if int(unit.get("faction",-1))!=0:
+                return
+            defender_matches+=1
+    if attacker_matches!=1 or defender_matches!=1:
         return
     var captured: Dictionary=_capture_m07_order({"kind":"attack","unit_id":attacker,"target_id":defender},_state_snapshot)
     var participants: Dictionary=captured["participants"]
