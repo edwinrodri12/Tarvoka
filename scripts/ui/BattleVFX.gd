@@ -58,7 +58,7 @@ static func damage_labels(effect: Dictionary) -> Dictionary:
     var counter: int = maxi(0,int(effect.get("counter_damage",0)))
     var origin: Vector2i = effect.get("origin",Vector2i(-1,-1))
     return {
-        "target": "-%d HP" % damage if damage > 0 else "SIN DAÑO",
+        "target": ("-%d PV CAMP." % damage if damage>0 else "CAMP. SIN DAÑO") if bool(effect.get("structure",false)) else ("-%d HP" % damage if damage > 0 else "SIN DAÑO"),
         "counter": "-%d HP" % counter if counter > 0 and origin.x >= 0 else "",
         "destroyed": bool(effect.get("destroyed",false))
     }
@@ -132,6 +132,8 @@ static func draw_effects(canvas: CanvasItem, effects: Array, scale: float,
         if target.x < 0:
             continue
         var target_pos: Vector2 = IsoTransform.center(target, view_size, zoom, pan, grid_size)
+        if bool(effect.get("structure",false)):
+            target_pos+=Vector2(scale*0.62,0) # Same corner as the public camp marker.
         var source: Vector2i = effect.get("origin", Vector2i(-1,-1))
         var defender_role: String = str(effect.get("defender_role", ""))
         var attacker_role: String = str(effect.get("attacker_role", ""))

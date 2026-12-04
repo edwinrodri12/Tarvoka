@@ -10,6 +10,7 @@ const Visibility=preload("res://scripts/core/Visibility.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
 const Iso=preload("res://scripts/ui/IsoProjection.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
+const VFX=preload("res://scripts/ui/BattleVFX.gd")
 
 func _initialize()->void:
     call_deferred("_run")
@@ -201,6 +202,104 @@ func _check_marker_integrity(state:Dictionary)->void:
     print("PASS camp public markers: strict owner and health types, map bounds and fog parity")
 
 
+# A structural hit uses the same lifetime/budget as combat effects, but
+# a different label and marker position. Capture both real renderers,
+# using an unchanged post-order state with and without the visual effect.
+func _check_structural_feedback(board:Control,view:SubViewport,map:Array)->void:
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var target:=Vector2i(4,2)
+    var initial:Dictionary=Session.start([
+        Roles.make_unit("attacker",0,Vector2i(3,2),"line"),
+        Roles.make_unit("occupant",1,target,"line")
+    ],map,0,true,false,true)
+    var configured:Dictionary=Session.configure_camps(initial,rules)
+    assert(configured["valid"])
+    initial=configured["state"]
+    initial["camps"]=[{"kind":"defensivo","owner":1,"pos":target,
+        "hp":7,"max_hp":7,"vision":0}]
+    initial=Visibility.update_exploration(initial)
+    board.ai_enabled=false
+    board.require_order_confirmation=true
+    board.set_process(false)
+    for iso in [false,true]:
+        board.set_isometric(iso)
+        board.state=initial.duplicate(true)
+        board.selected_id="attacker"
+        board.combat_effects.clear()
+        var before:Dictionary=board.state.duplicate(true)
+        assert(board.prepare_camp_order(target))
+        assert(board.combat_effects.is_empty() and board.state==before)
+        board.cancel_prepared_order()
+        assert(board.combat_effects.is_empty() and board.state==before)
+        assert(board.prepare_camp_order(target))
+        var expected:Dictionary=Session.attack_camp(before,"attacker",target)
+        assert(expected["valid"] and not expected["destroyed"])
+        assert(board.confirm_pending_order())
+        assert(board.state==expected["state"] and board.combat_effects.size()==1)
+        var effect:Dictionary=board.combat_effects[0].duplicate(true)
+        assert(effect["structure"] and not effect["destroyed"] and effect["damage"]==expected["damage"])
+        assert(effect["origin"]==Vector2i(3,2) and effect["target"]==target)
+        assert(effect["counter_damage"]==0 and not effect["consumed"])
+        assert(board.state["units"][1]==before["units"][1])
+        assert(VFX.damage_labels(effect)["target"]=="-%d PV CAMP." % expected["damage"])
+        var unchanged:Dictionary=board.state.duplicate(true)
+        board.combat_effects.clear()
+        board.queue_redraw()
+        var bare:Image=await _capture(view)
+        effect["elapsed"]=0.32
+        board.combat_effects.append(effect)
+        board.queue_redraw()
+        var rendered:Image=await _capture(view)
+        assert(_changed_pixels(bare,rendered,_marker_center(board,target,iso),16)>3)
+        assert(board.state==unchanged and Codec.decode(Codec.encode(board.state))==unchanged)
+        # Expiry is the normal queue lifetime; no residual damage marker.
+        board.combat_effects[0]["elapsed"]=0.54
+        board._process(0.05)
+        assert(board.combat_effects.is_empty())
+    # An AI attacker may have legal range without its origin being visible.
+    # Do not leak its role, heading, consumption or any hidden position.
+    board.ai_enabled=true
+    for mode in ["hidden","visible_origin_hidden","visible_both"]:
+        var cell:=Vector2i(5,4)
+        var observer:=Vector2i(1,1) if mode=="hidden" else Vector2i(5,3)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("observer",0,observer,"line"),
+            Roles.make_unit("gun",1,Vector2i(7,4),"artillery")
+        ],map,1,true)
+        state["units"][0]["vision"]=3 if mode=="visible_both" else 1
+        state["camps"]=[{"kind":"defensivo","owner":0,"pos":cell,
+            "hp":1,"max_hp":7,"vision":0}]
+        state=Visibility.update_exploration(state)
+        var shot:Dictionary=Session.attack_camp(state,"gun",cell)
+        assert(shot["valid"] and shot["destroyed"])
+        board.combat_effects.clear()
+        board.unit_headings.clear()
+        board.state=shot["state"]
+        board._record_camp_attack_effect(state,shot,"gun")
+        if mode=="hidden":
+            assert(board.combat_effects.is_empty() and board.unit_headings.is_empty())
+        else:
+            assert(board.combat_effects.size()==1)
+            var hit:Dictionary=board.combat_effects[0]
+            assert(hit["damage"]==1 and hit["destroyed"] and hit["counter_damage"]==0)
+            assert(hit["origin"]==(Vector2i(7,4) if mode=="visible_both" else Vector2i(-1,-1)))
+            if mode=="visible_origin_hidden":
+                assert(hit["attacker_role"].is_empty() and board.unit_headings.is_empty())
+            else:
+                assert(board.unit_headings["gun"]==Vector2i(-2,0))
+            for repeat in range(12):
+                board._record_camp_attack_effect(state,shot,"gun")
+            assert(board.combat_effects.size()==8)
+        assert(board.state==shot["state"])
+    board.combat_effects.clear()
+    board.unit_headings.clear()
+    board.set_process(true)
+    print("PASS camp structural feedback: actual confirmed order, classic/iso pixels, expiry and hidden origins")
+
+
 func _run()->void:
     var state:Dictionary=Session.start([
         Roles.make_unit("guard",0,Vector2i(3,2),"line"),
@@ -337,6 +436,7 @@ func _run()->void:
                 assert(_changed_pixels(no_markers,markers,hidden_center,10)<=2,"Hidden opposing camp rendered")
                 assert(board.state==scene)
         await _check_radar_lifecycle(board,radar,view,plain_map)
+        await _check_structural_feedback(board,view,plain_map)
         view.queue_free()
         await process_frame
     print("PASS camp map overlays: public snapshot, no stale enemy, classic/iso/radar, no gameplay changes")
