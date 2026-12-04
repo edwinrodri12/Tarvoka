@@ -1296,8 +1296,9 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
 
 # A normal same-board rebuild (including a stale order or automatic
 # presentation refresh) must not cut off an already confirmed public sink.
-# Require a retained defeated record in BOTH snapshots; a new match, revived
-# actor, moved record, or changed viewer cannot inherit the visual.
+# Require a retained defeated record in BOTH snapshots; a revived actor,
+# moved record or changed viewer cannot inherit the visual. Explicit new
+# match openings use open_from_board(), not this same-board refresh path.
 func _carry_m07_refresh_wrecks(current: Dictionary) -> Array[Dictionary]:
     var carried: Array[Dictionary]=[]
     if not is_instance_valid(_scene):
