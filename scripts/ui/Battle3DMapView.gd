@@ -15,6 +15,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
+const CampPlayback = preload("res://scripts/ui/CampOrderPlayback3D.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -1101,7 +1102,9 @@ func _confirm_3d_order() -> void:
                     "faction":_viewing_side}
                 break
     var before_scene: Node3D=_scene
-    var committed: bool = Orders.confirm(_live_board,_order_quote)
+    # Confirm exactly once; the camp bridge only captures public visual data.
+    var confirmation:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
+    var committed:bool=confirmation["committed"]
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
@@ -1138,6 +1141,7 @@ func _confirm_3d_order() -> void:
     if committed:
         _order_note.text = str(_live_board.get("message"))
         _play_m07_results(m07_captured,m07_effects)
+        CampPlayback.play(_live_board,_scene,_viewing_side,confirmation["playback"])
         # Playback is AFTER the authoritative engine commit and scene rebuild.
         # Failed orders and hidden units never animate; defeated aircraft
         # are no longer units, only the isolated, short-lived crash effect.
@@ -1294,10 +1298,48 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
     if driver!=null and driver.count()==0:
         driver.queue_free()
 
+# A normal same-board rebuild (including a stale order or automatic
+# presentation refresh) must not cut off an already confirmed public sink.
+# Require a retained defeated record in BOTH snapshots; a revived actor,
+# moved record or changed viewer cannot inherit the visual. Explicit new
+# match openings use open_from_board(), not this same-board refresh path.
+func _carry_m07_refresh_wrecks(current: Dictionary) -> Array[Dictionary]:
+    var carried: Array[Dictionary]=[]
+    if not is_instance_valid(_scene):
+        return carried
+    var actions:=_scene.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null or actions.wreck_count()==0:
+        return carried
+    var same_map: bool=current.get("terrain")==_state_snapshot.get("terrain")
+    for entry in actions.take_wrecks_for_refresh():
+        var id: String=str(entry.get("unit_id",""))
+        var cell: Variant=entry.get("cell")
+        var sides: Array[int]=[]
+        if same_map:
+            for snapshot in [_state_snapshot,current]:
+                var matches: int=0
+                var side: int=-1
+                for unit in snapshot.get("units",[]):
+                    if not unit is Dictionary or str(unit.get("id",""))!=id:
+                        continue
+                    matches+=1
+                    if str(unit.get("role",""))=="landing_ship" and unit.get("hp") is int and unit["hp"]==0 and unit.get("pos")==cell:
+                        side=int(unit.get("faction",-1))
+                if matches==1 and side in [0,1]:
+                    sides.append(side)
+        if sides.size()==2 and sides[0]==sides[1]:
+            carried.append(entry)
+        else:
+            var wreck: Node3D=entry.get("model") as Node3D
+            if is_instance_valid(wreck) and wreck.get_parent()==null:
+                wreck.free()
+    return carried
+
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
     var board: Control = _live_board
+    var carried_m07: Array[Dictionary]=_carry_m07_refresh_wrecks(_current_state())
     var focus: Vector3 = _look_at
     var azimuth: float = _yaw
     var zoom: float = _camera_size
@@ -1311,6 +1353,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     # scene refresh; a completely new opening still uses the default.
     if not open_from_board(board,_ranges_visible):
         close_view()
+        _adopt_m07_wrecks(carried_m07)
         return
     _look_at = focus
     _yaw = azimuth
@@ -1329,6 +1372,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         _mouse_last = held_mouse_pos
     if _cells.has(selected_cell):
         inspect_cell(selected_cell,false)
+    _adopt_m07_wrecks(carried_m07)
     _update_order_ui()
 
 func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:

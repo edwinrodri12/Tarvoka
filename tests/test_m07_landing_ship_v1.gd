@@ -626,6 +626,15 @@ func check_live_orders(sea: Array) -> void:
         var new_ring: MeshInstance3D=view.get("_cursor") as MeshInstance3D
         check(new_ring!=null and new_ring.visible,"M07 explicit inspection restores ordinary map cursor")
         check(board.get("state")==expected_lethal["state"],"M07 inspecting wreck cell changes no state")
+        # Exercise the same-board rebuild used by automatic presentation.
+        view.call("_refresh_from_board",true)
+        scene=view.get("_scene") as Node3D
+        actions=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+        wreck=scene.get_node_or_null("EfectoHundimientoM07_M07-target") as Node3D
+        check(actions!=null and wreck!=null and wreck.get_instance_id()==prior_id and is_equal_approx(float(wreck.get_meta("m07_sink_phase",-1)),phase),"M07 generic refresh keeps exact existing sinking node and phase")
+        check(board.get("state")==expected_lethal["state"],"M07 generic refresh remains read-only")
+        if actions!=null and wreck!=null:
+            actions.set_process(false)
         var next: Dictionary=BattleSession.move(expected_lethal["state"],"M07-next",Vector2i(2,3))
         check(bool(next.get("valid",false)),"M07 live followup reference")
         if bool(next.get("valid",false)):
@@ -641,6 +650,22 @@ func check_live_orders(sea: Array) -> void:
                 actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME)
                 check(actions.wreck_count()==0 and not scene.has_node("EfectoHundimientoM07_M07-target"),"M07 live sink completely clears")
                 check(board.get("state")==next["state"],"M07 live sink leaves state unchanged")
+    # A new snapshot where the unit has revived must not inherit a wreck.
+    # This also guards same-board scenario replacement with reused unit IDs.
+    view.call("close_view")
+    board.set("state",lethal.duplicate(true))
+    board.set("selected_id","")
+    if view.open_from_board(board):
+        check(view.tap_battle_cell(destination) and view.tap_battle_cell(target) and view.tap_battle_cell(target),"M07 revival fixture confirms a real lethal attack")
+        scene=view.get("_scene") as Node3D
+        var discarded:=scene.get_node_or_null("EfectoHundimientoM07_M07-target") as Node3D
+        check(discarded!=null,"M07 revival fixture has original wreck")
+        var revived: Dictionary=lethal.duplicate(true)
+        board.set("state",revived)
+        view.call("_refresh_from_board",true)
+        scene=view.get("_scene") as Node3D
+        check(scene.get_node_or_null("EfectoHundimientoM07_M07-target")==null and not is_instance_valid(discarded),"M07 revived unit discards old wreck")
+        check(scene.get_node_or_null("Unidad3D_M07-target")!=null and board.get("state")==revived,"M07 revival scene keeps actual live unit and state")
     view.call("close_view")
     view.free()
     board.free()

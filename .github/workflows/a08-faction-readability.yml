@@ -1,0 +1,53 @@
+name: TARVOKA A08 all faction damage readability
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - '.github/workflows/a08-faction-readability.yml'
+      - 'tests/test_a08_faction_readability.gd'
+      - 'tools/review_a08_faction_readability.py'
+  push:
+    branches: [main, 'qa/a08-faction-readability-permanent-20261204', 'qa/a08-v191-faction-readability-20261204']
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - '.github/workflows/a08-faction-readability.yml'
+      - 'tests/test_a08_faction_readability.gd'
+      - 'tools/review_a08_faction_readability.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Godot GL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Six views for each of nine paint variants
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a08-faction-readability
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a08-faction-readability/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-faction-readability/import.log; then exit 1; fi
+          timeout 360s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_faction_readability.gd 2>&1 | tee build/qa/a08-faction-readability/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-faction-readability/native.log; then exit 1; fi
+          grep -F 'PASS A08 FACTION DAMAGE NATIVE: 108 frames, 54 exact restorations' build/qa/a08-faction-readability/native.log
+          /usr/bin/python3 tools/review_a08_faction_readability.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-faction-readability
+          path: build/qa/a08-faction-readability/
+          if-no-files-found: warn
+          retention-days: 14
