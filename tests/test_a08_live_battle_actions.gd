@@ -7,6 +7,7 @@ const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
 var failures: int=0
 
 func check(ok: bool,label: String) -> void:
@@ -101,6 +102,11 @@ func _run() -> void:
     board.state["units"].append(enemy)
     before=board.state.duplicate(true)
     check(prepare(view,board,"A07-K",Vector2i(7,6),"attack"),"confirmed defeat quote")
+    # Select the actual target cell before confirming, reproducing a tap on
+    # the public map. The rebuilt inspection ring must not mark the wreck.
+    check(view.inspect_cell(Vector2i(7,6),false),"target explicitly inspected before defeat")
+    var cursor_before:=view.get("_cursor") as MeshInstance3D
+    check(cursor_before!=null and cursor_before.visible,"normal cursor visible before defeat")
     var old_enemy:=aircraft(view,"A08-E")
     var old_id: int=old_enemy.get_instance_id() if old_enemy!=null else 0
     expected=Session.attack(before,"A07-K","A08-E")
@@ -113,18 +119,71 @@ func _run() -> void:
         wrecks.set_process(false)
         var wreck := wrecks.get_child(0) as Node3D
         check(wreck.get_instance_id()==old_id and not wreck.has_meta("cell") and not wreck.visible and Art.stage(wreck)==4,"same old public mesh without unit identity")
+        var inherited_cursor:=view.get("_cursor") as MeshInstance3D
+        check(inherited_cursor!=null and not inherited_cursor.visible,"newly defeated A08 does not retain inspection ring")
+        check(view.inspect_cell(Vector2i(7,6),false),"wreck cell remains explicitly inspectable")
+        var explicit_cursor:=view.get("_cursor") as MeshInstance3D
+        check(explicit_cursor!=null and explicit_cursor.visible,"explicit inspection restores ordinary ring")
+        check(board.state==expected.get("state",{}),"cursor changes never mutate authoritative state")
+        # Re-adopt before advancing the clock: elapsed==0 is not sufficient
+        # to identify a new wreck after an explicit same-frame inspection.
+        view.call("_refresh_from_board")
+        battle=view.get("_scene") as Node3D
+        wrecks=battle.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+        explicit_cursor=view.get("_cursor") as MeshInstance3D
+        check(wrecks!=null and wrecks.count()==1 and is_instance_valid(wreck) and wreck.get_parent()==wrecks,"real same-frame refresh preserves exact model")
+        check(explicit_cursor!=null and explicit_cursor.visible,"same-frame refresh preserves explicit inspection")
+        if wrecks==null or not is_instance_valid(wreck):
+            quit(1)
+            return
+        wrecks.set_process(false)
         var old_altitude: float=wreck.position.y
         wrecks.advance(0.70)
         check(wreck.visible and wreck.position.y<old_altitude,"native wreck descends")
-        var carry: Array[Dictionary]=wrecks.take_for_refresh()
-        check(carry.size()==1 and float(carry[0]["elapsed"])>=0.7,"preserved elapsed on refresh")
-        var replacement:=Terrain.BomberWrecks.new()
-        battle.add_child(replacement)
-        check(replacement.adopt(carry[0],0.23),"readopt same bounded FX")
+        var falling_position:Vector3=wreck.position
+        view.call("_refresh_from_board")
+        battle=view.get("_scene") as Node3D
+        var replacement:=battle.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+        explicit_cursor=view.get("_cursor") as MeshInstance3D
+        check(replacement!=null and replacement.count()==1 and is_instance_valid(wreck) and wreck.get_instance_id()==old_id and wreck.get_parent()==replacement,"ordinary refresh preserves same bounded FX")
+        check(is_instance_valid(wreck) and wreck.position.is_equal_approx(falling_position),"elapsed and exact falling position retained")
+        check(explicit_cursor!=null and explicit_cursor.visible,"carried wreck does not suppress explicit inspection")
+        if replacement==null:
+            quit(1)
+            return
         replacement.set_process(false)
-        replacement.advance(2.0)
+        replacement.advance(1.31)
         await process_frame
         check(not is_instance_valid(wreck),"expired mesh freed")
+    # Reproduce a second real defeat, then lose public sight before the
+    # ordinary refresh. The detached effect must be freed, not hidden
+    # under a new scene or carried into the fog.
+    board.state=fixture()
+    board.state["units"].append(Roles.make_unit("A07-K",0,Vector2i(6,6),"fighter"))
+    var fog_enemy:Dictionary=Roles.make_unit("A08-E",1,Vector2i(7,6),"bomber")
+    fog_enemy["hp"]=1
+    board.state["units"].append(fog_enemy)
+    check(prepare(view,board,"A07-K",Vector2i(7,6),"attack"),"second public defeat")
+    view.call("_confirm_3d_order")
+    var fog_scene:=view.get("_scene") as Node3D
+    var fog_driver:=fog_scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+    check(fog_driver!=null and fog_driver.count()==1,"second effect exists")
+    if fog_driver!=null and fog_driver.count()==1:
+        fog_driver.set_process(false)
+        var hidden_wreck:=fog_driver.get_child(0) as Node3D
+        board.state["fog_enabled"]=true
+        var safe_cells:Array[Vector2i]=[Vector2i(0,0),Vector2i(1,0),Vector2i(0,1)]
+        var next_cell:int=0
+        for unit in board.state["units"]:
+            if unit.get("faction")==0 and unit.get("hp",0)>0:
+                unit["pos"]=safe_cells[next_cell]
+                next_cell+=1
+        check(not Visibility.visible_cells(board.state,0).has(Vector2i(7,6)),"fog fixture truly hides defeated cell")
+        var fog_before:Dictionary=board.state.duplicate(true)
+        view.call("_refresh_from_board")
+        var refreshed:=view.get("_scene") as Node3D
+        check(not is_instance_valid(hidden_wreck) and refreshed.get_node_or_null("A08_CrashEffects")==null,"loss of sight frees wreck")
+        check(board.state==fog_before,"privacy filter never changes battle")
     board.state=fixture()
     check(prepare(view,board,"A08-M",dest,"move"),"stale setup")
     board.state["a08_nonce"]=1

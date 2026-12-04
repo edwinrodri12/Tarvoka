@@ -1,0 +1,135 @@
+extends SceneTree
+const Board=preload("res://scripts/ui/TouchBoard.gd")
+const View=preload("res://scripts/ui/Battle3DMapView.gd")
+const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
+const Session=preload("res://scripts/core/BattleSession.gd")
+const AI=preload("res://scripts/core/BasicAI.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
+const Art=preload("res://scripts/ui/A08BomberV1.gd")
+var failures:int=0
+var checks:int=0
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok:bool,label:String) -> void:
+    checks+=1
+    if not ok:
+        failures+=1
+        push_error("A08 AI live: "+label)
+
+func _run() -> void:
+    root.size=Vector2i(1152,648)
+    for mode in ["hit","defeat","hidden_defeat","first_turn","replaced","mutated","fast","mode_changed","reopen"]:
+        var tiles:Array=[]
+        for y in range(8):
+            var row:Array=[]
+            for x in range(10):
+                row.append("plain")
+            tiles.append(row)
+        var victim:Dictionary=Roles.make_unit("A08-target",0,Vector2i(2,3),"bomber")
+        if mode in ["defeat","hidden_defeat"]:
+            victim["hp"]=1
+        var reserve_cell:Vector2i=Vector2i(2,4) if mode=="defeat" else Vector2i(9,7)
+        var reserve:Dictionary=Roles.make_unit("reserve",0,reserve_cell,"line")
+        var enemy:Dictionary=Roles.make_unit("fighter",1,Vector2i(3,3),"fighter")
+        var before:Dictionary=Session.start([victim,reserve,enemy],tiles,0 if mode=="first_turn" else 1,true)
+        var ai_before:Dictionary=before if mode!="first_turn" else Session.end_turn(before).get("state",{})
+        var expected:Dictionary=AI.step(ai_before)
+        var actual_attack:bool=expected.get("valid",false) and expected.get("action")=="attack" and expected.get("defender_id")=="A08-target"
+        check(actual_attack,"deterministic AI fixture "+mode)
+        if not actual_attack:
+            continue
+        var board:=Board.new()
+        board.autosave_enabled=false
+        root.add_child(board)
+        board.set_process(false)
+        board.ai_enabled=true
+        board.ai_detailed=mode!="fast"
+        board.state=before.duplicate(true)
+        board.selected_id=""
+        var view:=View.new()
+        root.add_child(view)
+        if not view.open_from_board(board):
+            check(false,"open real live map "+mode)
+            view.free()
+            board.free()
+            continue
+        var scene:=view.get("_scene") as Node3D
+        var prior:=scene.get_node_or_null("Unidad3D_A08-target") as Node3D
+        check(Art.has_model(prior),"prior public A08 "+mode)
+        if prior==null:
+            view.free()
+            board.free()
+            continue
+        var original_id:int=prior.get_instance_id()
+        if mode=="first_turn":
+            board.finish_turn()
+            check(board.state==ai_before and bool(board.get("_ai_running")),"actual first enemy turn")
+        else:
+            check(bool(board.call("_begin_ai_turn")),"start real AI "+mode)
+        check(bool(board.call("_advance_ai_action")),"actual AI commit "+mode)
+        check(board.state==expected["state"],"authoritative state "+mode)
+        var receipt:Dictionary=view.get("_a08_ai_receipt")
+        check(receipt.is_empty()==(mode in ["hidden_defeat","fast"]),"appropriate receipt "+mode)
+        if mode=="replaced":
+            board.state=board.state.duplicate(true)
+        elif mode=="mutated":
+            board.state["_a08_test_mutation"]=true
+        elif mode=="mode_changed":
+            board.ai_detailed=false
+        elif mode=="reopen":
+            view.close_view(false)
+            check(not board.is_connected("tactical_action_committed",Callable(view,"_record_a08_ai_attack")),"observer disconnected before reopening")
+            check(view.open_from_board(board),"explicit reopen discards old receipt")
+        var authority:Dictionary=board.state.duplicate(true)
+        view.sync_live_battle(101)
+        scene=view.get("_scene") as Node3D
+        check(is_instance_valid(scene),"live rebuilt scene "+mode)
+        if scene!=null:
+            var wrecks:=scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+            var actions:=scene.get_node_or_null("A08_AccionesBatalla") as Terrain.BomberActions
+            var model:=scene.get_node_or_null("Unidad3D_A08-target") as Node3D
+            if mode=="defeat":
+                check(wrecks!=null and wrecks.count()==1 and model==null,"confirmed defeat has one visual-only wreck")
+                if wrecks!=null and wrecks.count()==1:
+                    wrecks.set_process(false)
+                    var wreck:=wrecks.get_child(0) as Node3D
+                    check(wreck.get_instance_id()==original_id and not wreck.has_meta("cell"),"same old public aircraft, no tactical identity")
+                    var altitude:float=wreck.position.y
+                    wrecks.advance(0.7)
+                    check(wreck.visible and wreck.position.y<altitude,"actual falling 3D pose")
+                    var position:Vector3=wreck.position
+                    view.call("_refresh_from_board",true)
+                    scene=view.get("_scene") as Node3D
+                    wrecks=scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+                    check(wrecks!=null and wrecks.count()==1 and is_instance_valid(wreck) and wreck.position.is_equal_approx(position),"AI wreck survives ordinary refresh")
+                    if wrecks!=null:
+                        wrecks.set_process(false)
+                        wrecks.advance(1.31)
+                        await process_frame
+                        check(not is_instance_valid(wreck),"AI wreck expires")
+            elif mode=="hidden_defeat":
+                check(wrecks==null and model==null and not is_instance_valid(prior),"hidden defeat exposes neither model nor wreck")
+            elif mode in ["hit","first_turn"]:
+                check(actions!=null and actions.impact_active() and Art.has_model(model),"actual queued impact "+mode)
+                if actions!=null and model!=null:
+                    actions.set_process(false)
+                    actions.advance(0.28)
+                    check(model.has_meta("tarvoka_a08_live_hit"),"actual model impact pose "+mode)
+                    actions.advance(0.6)
+                    check(not actions.impact_active() and not model.has_meta("tarvoka_a08_live_hit"),"impact stops "+mode)
+            else:
+                check(wrecks==null and (actions==null or not actions.impact_active()),"no stale or fast visual "+mode)
+        check((view.get("_a08_ai_receipt") as Dictionary).is_empty(),"one-time receipt "+mode)
+        view.sync_live_battle(102)
+        check(board.state==authority,"presentation never changes state "+mode)
+        view.close_view(false)
+        check(not board.is_connected("tactical_action_committed",Callable(view,"_record_a08_ai_attack")),"observer disconnected "+mode)
+        view.free()
+        board.free()
+        await process_frame
+    if failures==0:
+        print("PASS A08 AI LIVE PLAYBACK: ",checks," checks")
+    quit(0 if failures==0 else 1)

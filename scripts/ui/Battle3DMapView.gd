@@ -16,6 +16,8 @@ const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const CampPlayback = preload("res://scripts/ui/CampOrderPlayback3D.gd")
+const A08Continuity = preload("res://scripts/ui/A08WreckContinuity.gd")
+const A08AIReceipt = preload("res://scripts/ui/A08AIAttackReceipt.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -65,6 +67,7 @@ var _mouse_last := Vector2.ZERO
 var _mouse_dragged: bool = false
 var _live_board: Control = null
 var _m07_ai_receipt: Dictionary = {}
+var _a08_ai_receipt: Dictionary = {}
 var _order_quote: Dictionary = {}
 var _order_note: Label
 var _confirm_order_button: Button
@@ -385,6 +388,34 @@ func _set_immersive_mode(enabled: bool) -> void:
 # Observe the existing authoritative board event, never execute an AI
 # command here. The signal is synchronous; playback is deferred to the
 # normal visible sync so the board completes its own effect bookkeeping.
+func _disconnect_a08_ai_events() -> void:
+    _a08_ai_receipt.clear()
+    if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_a08_ai_attack):
+        _live_board.disconnect("tactical_action_committed",_record_a08_ai_attack)
+
+func _record_a08_ai_attack(facts:Dictionary) -> void:
+    _a08_ai_receipt.clear()
+    if not visible or not is_instance_valid(_live_board) or not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("ai_detailed")):
+        return
+    _a08_ai_receipt=A08AIReceipt.capture(facts,_state_snapshot,_current_state(),_scene,_viewing_side,
+        bool(_live_board.get("_ai_running")),bool(_live_board.get("_ai_last_action_observable")))
+
+func _consume_a08_ai_attack(current:Dictionary) -> Dictionary:
+    if not is_instance_valid(_live_board) or not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("ai_detailed")) or not bool(_live_board.get("_ai_running")) or not bool(_live_board.get("_ai_last_action_observable")):
+        _a08_ai_receipt.clear()
+        return {}
+    return A08AIReceipt.consume(_a08_ai_receipt,current)
+
+func _play_a08_ai_impacts(participants:Dictionary) -> void:
+    if not is_instance_valid(_scene):
+        return
+    var actions:=_scene.get_node_or_null("A08_AccionesBatalla") as Terrain.BomberActions
+    if actions==null:
+        return
+    for id in participants:
+        if int(participants[id].get("after_hp",0))>0:
+            actions.queue_impact(str(id),0.22)
+
 func _disconnect_m07_ai_events() -> void:
     _m07_ai_receipt={}
     if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_m07_ai_attack):
@@ -478,11 +509,18 @@ func sync_live_battle(sync_key: int) -> void:
             close_view()
             return
         _drop_3d_quote()
+        var a08_ai:Dictionary=_consume_a08_ai_attack(current)
+        var a08_pre_hp:Dictionary={}
+        for id in a08_ai:
+            a08_pre_hp[id]=a08_ai[id]["hp"]
+        var a08_wrecks:Array[Dictionary]=_take_a08_confirmed_wrecks(a08_ai,a08_pre_hp)
         var m07_ai: Dictionary=_consume_m07_ai_attack(current)
         var effects: Dictionary={"hits":[],"wrecks":[]}
         if not m07_ai.is_empty():
             effects=_collect_m07_results(m07_ai,_scene,current)
         _refresh_from_board(true)
+        _adopt_a08_public_wrecks(a08_wrecks)
+        _play_a08_ai_impacts(a08_ai)
         _adopt_m07_wrecks(effects["wrecks"])
         if not m07_ai.is_empty():
             _play_m07_results(m07_ai,effects)
@@ -648,6 +686,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
+    _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _live_board = null
     _live_sync_key = null
@@ -750,6 +789,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges):
         return false
     _live_board = board
+    if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_a08_ai_attack):
+        board.connect("tactical_action_committed",_record_a08_ai_attack)
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m07_ai_attack):
         board.connect("tactical_action_committed",_record_m07_ai_attack)
     _live_sync_key = null
@@ -1147,7 +1188,8 @@ func _confirm_3d_order() -> void:
             var public_model:=_scene.find_child("Unidad3D_"+id,false,false) as Node3D
             if public_model!=null and public_model.has_meta("a08_revision"):
                 a08_pre_hp[id]=int(unit.get("hp",0))
-                a08_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
+                a08_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1)),
+                    "faction":unit.get("faction",-1)}
     if str(order.get("kind",""))=="attack" and _scene!=null:
         var target_id: String=str(order.get("target_id",""))
         for unit in _state_snapshot.get("units",[]):
@@ -1207,10 +1249,8 @@ func _confirm_3d_order() -> void:
     var carried_patrol_wrecks: Array[Dictionary]=[]
     var a08_wrecks: Array[Dictionary]=[]
     var m07_effects: Dictionary={"hits":[],"wrecks":[]}
-    if is_instance_valid(before_scene):
-        var old_a08:=before_scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
-        if old_a08!=null:
-            a08_wrecks=old_a08.take_for_refresh()
+    # Existing A08 wrecks are transferred exactly once by the ordinary
+    # refresh bridge; only newly confirmed defeats are appended here.
     if committed:
         a08_wrecks.append_array(_take_a08_confirmed_wrecks(a08_public_models,a08_pre_hp))
         wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
@@ -1369,17 +1409,45 @@ func _take_a08_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) ->
             continue
         var origin: Vector3=Terrain.world_at(cell)+Vector3(0,Terrain.height_at(_cells,cell)+2.45,0)
         _scene.remove_child(aircraft)
-        wrecks.append({"model":aircraft,"cell":cell,"origin":origin,"elapsed":0.0})
+        wrecks.append({"model":aircraft,"cell":cell,"origin":origin,"elapsed":0.0,
+            "unit_id":id,"faction":record.get("faction",-1),"viewer":_viewing_side})
     return wrecks
 
+func _carry_a08_refresh_wrecks(current:Dictionary) -> Array[Dictionary]:
+    var carried:Array[Dictionary]=[]
+    if not is_instance_valid(_scene) or not is_instance_valid(_live_board):
+        return carried
+    var driver:=_scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+    if driver==null:
+        return carried
+    var viewer:int=0 if bool(_live_board.get("ai_enabled")) else int(current.get("faction",-1))
+    for record in driver.take_for_refresh():
+        if A08Continuity.can_carry(record,_state_snapshot,current,_viewing_side,viewer):
+            carried.append(record)
+        else:
+            var actor:=record.get("model") as Node3D
+            if is_instance_valid(actor) and actor.get_parent()==null:
+                actor.free()
+    return carried
+
 func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
-    var driver: Terrain.BomberWrecks
+    if wrecks.is_empty():
+        return
+    # A normal refresh may already have restored an earlier effect before
+    # a newly confirmed defeat is appended. Reuse the one controller.
+    var driver:Terrain.BomberWrecks
+    if is_instance_valid(_scene):
+        driver=_scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
     for record in wrecks:
-        var aircraft: Node3D=record["model"]
-        if not is_instance_valid(aircraft):
+        var aircraft:=record.get("model") as Node3D
+        if not is_instance_valid(aircraft) or aircraft.get_parent()!=null:
             continue
-        var cell: Vector2i=record["cell"]
-        if _scene==null or _live_board==null or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+        var cell:Vector2i=record.get("cell",Vector2i(-1,-1))
+        var first_adoption:bool=not bool(record.get("a08_adopted_once",false))
+        # Validate the public, authoritative defeated record even for the
+        # first adoption. This marker is only in the detached visual receipt.
+        record["a08_adopted_once"]=true
+        if not is_instance_valid(_scene) or not is_instance_valid(_live_board) or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)) or not A08Continuity.can_carry(record,_state_snapshot,_current_state(),_viewing_side,_viewing_side):
             aircraft.free()
             continue
         if driver==null:
@@ -1388,6 +1456,9 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
             _scene.add_child(driver)
         if not driver.adopt(record,Terrain.height_at(_cells,cell)+0.23):
             aircraft.free()
+            continue
+        if first_adoption and cell==_selected_cell and is_instance_valid(_cursor):
+            _cursor.hide()
     if driver!=null and driver.count()==0:
         driver.queue_free()
 
@@ -1433,6 +1504,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         return
     var board: Control = _live_board
     var carried_m07: Array[Dictionary]=_carry_m07_refresh_wrecks(_current_state())
+    var carried_a08: Array[Dictionary]=_carry_a08_refresh_wrecks(_current_state())
     var focus: Vector3 = _look_at
     var azimuth: float = _yaw
     var zoom: float = _camera_size
@@ -1447,6 +1519,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if not open_from_board(board,_ranges_visible):
         close_view()
         _adopt_m07_wrecks(carried_m07)
+        _adopt_a08_public_wrecks(carried_a08)
         return
     _look_at = focus
     _yaw = azimuth
@@ -1466,6 +1539,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _cells.has(selected_cell):
         inspect_cell(selected_cell,false)
     _adopt_m07_wrecks(carried_m07)
+    _adopt_a08_public_wrecks(carried_a08)
     _update_order_ui()
 
 func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
@@ -1707,6 +1781,7 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _drop_3d_quote()
     if unit_detail_panel != null:
