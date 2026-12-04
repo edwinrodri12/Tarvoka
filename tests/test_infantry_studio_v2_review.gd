@@ -5,7 +5,7 @@ extends SceneTree
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const MedicalArt=preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const NativeInfantry=preload("res://scripts/ui/InfantryFamilyV1.gd")
-const LogisticArt=preload("res://scripts/ui/MedicStudioKitReview.gd")
+const LogisticArt=preload("res://scripts/ui/LogisticStudioPackReview.gd")
 const LogisticRig=preload("res://scripts/ui/InfantryFamilyV1.gd")
 const Roster=preload("res://scripts/ui/InfantryCampRosterV1.gd")
 const Specialist=preload("res://scripts/ui/InfantryVariantsV4.gd")

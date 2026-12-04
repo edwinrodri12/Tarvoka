@@ -23,6 +23,7 @@ const InfantryVariantsV4 = preload("res://scripts/ui/InfantryVariantsV4.gd")
 # Isolated art-review route. The shipped tactical models remain unchanged.
 const MedicStudioSculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const MedicStudioKit = preload("res://scripts/ui/MedicStudioKitReview.gd")
+const LogisticStudioPack = preload("res://scripts/ui/LogisticStudioPackReview.gd")
 const MEDIC_STUDIO_PREVIEW := "tarvoka_medic_studio_preview_v74"
 const LOGISTIC_STUDIO_PREVIEW := "tarvoka_logistic_studio_preview_v94"
 const SniperStudioSculpt = preload("res://scripts/ui/SniperStudioSculptReview.gd")
@@ -5394,7 +5395,7 @@ static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
     if role=="infantry_medic":
         model.set_meta(MEDIC_STUDIO_PREVIEW,true)
     else:
-        if not MedicStudioKit.seal_logistic_pack_v94(model) or not MedicStudioKit.logistic_pack_visible_v94(model):
+        if not LogisticStudioPack.refine_logistic_pack_v94(model,role,lod>=13) or not LogisticStudioPack.seal_logistic_pack_v94(model) or not LogisticStudioPack.logistic_pack_visible_v94(model):
             model.free()
             return null
         model.scale=Vector3.ONE*0.83
