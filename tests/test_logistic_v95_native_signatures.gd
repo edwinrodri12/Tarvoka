@@ -10,7 +10,10 @@ var cache: Dictionary={}
 
 func fail(reason: String)->void:
     failures+=1
-    push_error("V95 NATIVE SIGNATURE: "+reason)
+    if failures<=20:
+        push_error("V95 NATIVE SIGNATURE: "+reason)
+    elif failures==21:
+        push_error("V95 NATIVE SIGNATURE: additional errors suppressed; run remains failed")
 
 func digest(value: Variant)->String:
     var hashing:=HashingContext.new()
@@ -20,6 +23,9 @@ func digest(value: Variant)->String:
     return hashing.finish().hex_encode()
 
 func canonical(value: Variant)->Variant:
+    # Typed nullable resource properties are Object variants in Godot 4.3.
+    if typeof(value)==TYPE_NIL or (typeof(value)==TYPE_OBJECT and value==null):
+        return null
     if value is Resource:
         return resource_hash(value)
     if value is Array:
@@ -38,6 +44,18 @@ func canonical(value: Variant)->Variant:
         fail("unsupported value in render payload: "+type_string(typeof(value)))
         return null
     return value
+
+# Godot 4.3 binds surface_get_primitive_type to ArrayMesh, not Mesh.
+# Built-in PrimitiveMesh surfaces are triangles except PointMesh.
+func surface_kind(mesh: Mesh,surface: int)->int:
+    if mesh is ArrayMesh:
+        return (mesh as ArrayMesh).surface_get_primitive_type(surface)
+    if mesh is PointMesh:
+        return Mesh.PRIMITIVE_POINTS
+    if mesh is PrimitiveMesh:
+        return Mesh.PRIMITIVE_TRIANGLES
+    fail("unsupported mesh surface kind: "+mesh.get_class())
+    return -1
 
 func resource_hash(resource: Resource)->String:
     if resource==null:
@@ -70,7 +88,7 @@ func resource_hash(resource: Resource)->String:
     elif resource is Mesh:
         data.append(resource.get_aabb())
         for surface in range(resource.get_surface_count()):
-            data.append([resource.surface_get_primitive_type(surface),digest(resource.surface_get_arrays(surface)),resource_hash(resource.surface_get_material(surface))])
+            data.append([surface_kind(resource,surface),digest(resource.surface_get_arrays(surface)),resource_hash(resource.surface_get_material(surface))])
     else:
         fail("unsupported render resource: "+resource.get_class())
     var result: String=digest(data)
@@ -108,6 +126,29 @@ func visit(node: Node,path: String,rows: Dictionary)->void:
             name=child.get_class()
         visit(child,path+"/%d:%s"%[index,name],rows)
 
+# Fail before traversing 160 models if a Godot API or null resource changes.
+func signature_preflight()->bool:
+    var absent: Texture2D=null
+    if canonical(absent)!=null:
+        fail("typed null resource must serialize as null")
+    var material:=StandardMaterial3D.new()
+    if resource_hash(material).length()!=64:
+        fail("material with unassigned textures must hash")
+    var primitives: Array[Mesh]=[BoxMesh.new(),SphereMesh.new(),CylinderMesh.new(),PointMesh.new()]
+    for mesh in primitives:
+        var expected: int=Mesh.PRIMITIVE_POINTS if mesh is PointMesh else Mesh.PRIMITIVE_TRIANGLES
+        if mesh.get_surface_count()!=1 or surface_kind(mesh,0)!=expected or resource_hash(mesh).length()!=64:
+            fail("invalid primitive signature: "+mesh.get_class())
+    var arrays: Array=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3.ZERO,Vector3.RIGHT,Vector3.UP])
+    var triangle:=ArrayMesh.new()
+    triangle.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    if surface_kind(triangle,0)!=Mesh.PRIMITIVE_TRIANGLES or resource_hash(triangle).length()!=64:
+        fail("ArrayMesh signature preflight failed")
+    cache.clear()
+    return failures==0
+
 func _initialize()->void:
     call_deferred("_run")
 
@@ -115,6 +156,9 @@ func _run()->void:
     var output: String=OS.get_environment("TARVOKA_SIGNATURE_OUTPUT")
     if output.is_empty():
         fail("output required")
+        quit(1)
+        return
+    if not signature_preflight():
         quit(1)
         return
     var models: Dictionary={}
@@ -131,6 +175,10 @@ func _run()->void:
                 visit(model,"root",nodes)
                 models["%s:%d:%d"%[role,faction,lod]]=nodes
                 model.free()
+                if failures>0:
+                    push_error("V95 NATIVE SIGNATURE: abort after invalid model %s:%d:%d (%d errors)"%[role,faction,lod,failures])
+                    quit(1)
+                    return
     if failures>0 or models.size()!=160:
         quit(1)
         return
