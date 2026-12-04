@@ -312,6 +312,7 @@ var _medic_camera_owned: bool = false
 var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
+var _engineer_history_panel: VBoxContainer
 var _logistic_camera_owned: bool = false
 var _logistic_camera_saved: Transform3D = Transform3D.IDENTITY
 var _sniper_camera_owned: bool = false
@@ -1437,29 +1438,36 @@ func _install_unified_studio_navigation() -> void:
         "Giro 360°",_infantry_review_spin)
     _add_paired(infantry_360_panel,"Comparar V1",func(): _infantry_review_version(false),
         "Ver última",func(): _infantry_review_version(true))
-    _add_paired(infantry_360_panel,"Ingeniero V11",func(): _engineer_v12_compare(false),
+    _engineer_history_panel=VBoxContainer.new()
+    _engineer_history_panel.name="IngenieroHistorialInspeccion"
+    _engineer_history_panel.add_theme_constant_override("separation",6)
+    infantry_360_panel.add_child(_engineer_history_panel)
+    _add_paired(_engineer_history_panel,"Ingeniero V11",func(): _engineer_v12_compare(false),
         "Ingeniero V12",func(): _engineer_v12_compare(true))
-    _add_paired(infantry_360_panel,"V12.2 · ver antes",
+    _add_paired(_engineer_history_panel,"V12.2 · ver antes",
         func(): _engineer_v123_compare(false),
         "V12.3 · modelo sellado",func(): _engineer_v123_compare(true))
-    _add_paired(infantry_360_panel,"V12.3 · poligonal",
+    _add_paired(_engineer_history_panel,"V12.3 · poligonal",
         func(): _engineer_v13_compare(false),
         "V13 · curvas suaves",func(): _engineer_v13_compare(true))
-    _add_paired(infantry_360_panel,"V13 · proporciones previas",
+    _add_paired(_engineer_history_panel,"V13 · proporciones previas",
         func(): _engineer_v14_compare(false),
         "V14 · anatomía refinada",func(): _engineer_v14_compare(true))
-    _add_paired(infantry_360_panel,"V14 · equipo previo",
+    _add_paired(_engineer_history_panel,"V14 · equipo previo",
         func(): _engineer_v15_compare(false),
         "V15 · equipo redondeado",func(): _engineer_v15_compare(true))
-    _add_paired(infantry_360_panel,"V15 · silueta previa",
+    _add_paired(_engineer_history_panel,"V15 · silueta previa",
         func(): _engineer_v16_compare(false),
         "V16 · anatomía integral",func(): _engineer_v16_compare(true))
-    _add_paired(infantry_360_panel,"V16 · coraza anterior",
+    _add_paired(_engineer_history_panel,"V16 · coraza anterior",
         func(): _engineer_v17_compare(false),
         "V17 · blindaje anatómico",func(): _engineer_v17_compare(true))
+    _engineer_history_panel.hide()
     _logistic_v95_panel=VBoxContainer.new()
     _logistic_v95_panel.name="LogisticoComparacionV95"
-    infantry_360_panel.add_child(_logistic_v95_panel)
+    studio_camera_panel.add_child(_logistic_v95_panel)
+    studio_camera_panel.move_child(_logistic_v95_panel,0)
+    _logistic_v95_panel.add_theme_constant_override("separation",6)
     _add_paired(_logistic_v95_panel,"V94.5 · actual",func(): _logistic_compare_v95(false),
         "V95 · revisión",func(): _logistic_compare_v95(true))
     _logistic_v95_panel.visible=false
@@ -3675,6 +3683,8 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
     if _logistic_v95_panel!=null:
         _logistic_v95_panel.visible=not building and _role=="infantry_logistic"
+    if _engineer_history_panel!=null:
+        _engineer_history_panel.visible=not building and _role=="infantry_engineer"
     if g16_360_panel!=null:
         g16_360_panel.visible=not building and _role=="logistics_mobile"
     if fighter_360_panel!=null:

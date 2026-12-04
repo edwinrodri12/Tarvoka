@@ -135,6 +135,11 @@ func _run() -> void:
     var role_picker: OptionButton=studio.get("role_picker") as OptionButton
     var faction_picker: OptionButton=studio.get("faction_picker") as OptionButton
     var camera_panel: VBoxContainer=studio.get("infantry_360_panel") as VBoxContainer
+    var engineering_history: VBoxContainer=studio.get("_engineer_history_panel") as VBoxContainer
+    var logistic_history: VBoxContainer=studio.get("_logistic_v95_panel") as VBoxContainer
+    var camera_tools: VBoxContainer=studio.get("studio_camera_panel") as VBoxContainer
+    must(engineering_history!=null and engineering_history.find_children("*","Button",true,false).size()==14,"all seven historical engineer comparison pairs retained")
+    must(logistic_history!=null and camera_tools!=null and logistic_history.get_parent()==camera_tools and logistic_history.get_index()==0,"logistic comparison is first in camera tab")
     must(camera_panel!=null,"camera tab includes native V1/V2 controls")
     must(original_preview!=null,"same preview root exists")
     must(role_picker!=null and faction_picker!=null,
@@ -211,6 +216,9 @@ func _run() -> void:
             role+" model belongs to native viewport")
         must(camera_panel!=null and camera_panel.is_visible_in_tree(),
             role+" comparison controls visible on CAMERA tab")
+        if engineering_history!=null and logistic_history!=null:
+            must(engineering_history.is_visible_in_tree()==(role=="infantry_engineer"),role+" only engineer sees engineer comparison history")
+            must(logistic_history.is_visible_in_tree()==(role=="infantry_logistic"),role+" only foot logistic sees V95 comparison")
         var six_panel: VBoxContainer=studio.get("infantry_six_panel") as VBoxContainer
         must(six_panel!=null and six_panel.is_visible_in_tree() and
             six_panel.find_children("*","Button",true,false).size()==6,
@@ -1134,6 +1142,10 @@ func _run() -> void:
             elif button.text=="V94.5 · actual":
                 v94_button=button
     must(compare_panel!=null and compare_panel.visible and v95_button!=null and v94_button!=null,"real logistic-only comparison buttons")
+    studio.call("_studio_select_tab",0)
+    must(compare_panel!=null and not compare_panel.is_visible_in_tree(),"logistic review controls do not crowd animation tab")
+    studio.call("_studio_select_tab",1)
+    must(compare_panel!=null and compare_panel.is_visible_in_tree(),"logistic review controls return on camera tab")
     if v95_button!=null and v94_button!=null:
         var initial: Node3D=studio.get("model_root") as Node3D
         v95_button.pressed.emit()
