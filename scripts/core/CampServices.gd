@@ -11,6 +11,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 
 # Explicit infantry roster; zero fuel alone is NOT sufficient (e.g. legacy
 # artillery). Engineer and assault are the current playable identities.
@@ -28,22 +29,54 @@ static func _maximum_hp(unit: Dictionary) -> int:
         return int(Arsenal.profile(role)["hp"])
     return 0
 
+# A service bill is keyed by unique unit ID. Reject ambiguous rosters
+# before collecting any payment, including duplicate living occupants.
+# Masked AI terrain/stock is allowed: only bounds, not hidden terrain
+# passability, are checked here; omitted legacy stock stays valid.
+static func _valid_service_units(units:Array,terrain:Array) -> bool:
+    var ids:Dictionary={}
+    var occupied:Dictionary={}
+    if terrain.is_empty():
+        return false
+    for unit in units:
+        if not unit is Dictionary or not unit.get("id") is String:
+            return false
+        var uid:String=unit["id"]
+        if uid.is_empty() or uid.length()>64 or ids.has(uid):
+            return false
+        ids[uid]=true
+        if not unit.get("faction") is int or unit["faction"] not in [0,1]:
+            return false
+        if not unit.get("hp") is int or unit["hp"]<0 or not unit.get("pos") is Vector2i:
+            return false
+        var pos:Vector2i=unit["pos"]
+        if not Rules.inside(pos,terrain) or Domains.domain(unit).is_empty() or not Logistics.valid_unit(unit):
+            return false
+        if unit["hp"]>0:
+            var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
+            if occupied.has(key):
+                return false
+            occupied[key]=true
+    return true
+
 # UI and real service application receive the full authoritative state.
 # An AI observation is intentionally different (masked opposing treasury,
 # ownership and terrain); only the pure planner may accept that projection.
 static func _valid_authority(state:Dictionary,policy:Dictionary) -> bool:
     if not valid_policy(policy) or not state.get("terrain") is Array or not state.get("units") is Array:
         return false
-    if not state.get("faction") is int or state["faction"] not in [0,1] or int(state.get("winner",-1))!=-1:
+    if not state.get("faction") is int or state["faction"] not in [0,1] or not state.get("winner") is int or state["winner"]!=-1:
         return false
     if not Camps.valid(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state["terrain"]):
         return false
-    return not state.has(Camps.RULES_FIELD) or policy==state[Camps.RULES_FIELD]["medical"]
+    if state.has(Camps.RULES_FIELD) and policy!=state[Camps.RULES_FIELD]["medical"]:
+        return false
+    return state.get("camps",[]).is_empty() or _valid_service_units(state["units"],state["terrain"])
 
 static func authoritative_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
     if not _valid_authority(state,policy) or side!=state["faction"]:
         return {"cost":0,"occupants":{},"quotes":{}}
-    return plan_services(state,side,policy)
+    return _collect_plan(state,side,policy)
 
 static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy: Dictionary) -> Dictionary:
     var invalid := {"valid":false}
@@ -64,11 +97,11 @@ static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy:
 # still must pass authoritative ownership, occupancy and state validation.
 static func quote_unit(kind:String,unit:Dictionary,modern:bool,credits:int,policy:Dictionary) -> Dictionary:
     var invalid:Dictionary={"valid":false}
-    if not valid_policy(policy) or credits<0 or int(unit.get("hp",0))<=0 or Domains.domain(unit)!=Domains.GROUND:
+    if not valid_policy(policy) or credits<0 or not unit.get("hp") is int or unit["hp"]<=0 or Domains.domain(unit)!=Domains.GROUND or not Logistics.valid_unit(unit):
         return invalid
     match kind:
         "suministros":
-            if not modern or not unit.has("ammo") or not Logistics.valid_unit(unit):
+            if not modern or not unit.has("ammo"):
                 return invalid
             var supply: Dictionary=Logistics._calculate_quote(unit,credits,"camp","",1000,1000)
             if not supply.get("valid",false):
@@ -92,8 +125,15 @@ static func plan_services(state:Dictionary,side:int,policy:Dictionary) -> Dictio
         return result
     if state.has(Camps.RULES_FIELD) and (not Camps.valid_rules(state[Camps.RULES_FIELD]) or policy!=state[Camps.RULES_FIELD]["medical"]):
         return result
-    if not state.get("economy") is Dictionary or not state.get("units") is Array or not state.get("camps",[]) is Array:
+    if not state.get("economy") is Dictionary or not state.get("units") is Array or not state.get("camps",[]) is Array or not state.get("terrain") is Array:
         return result
+    if state.get("camps",[]).is_empty() or not _valid_service_units(state["units"],state["terrain"]):
+        return result
+    return _collect_plan(state,side,policy)
+
+# All quotes are detached; authority and observation use the same bill.
+static func _collect_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
+    var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
     var economy:Dictionary=state["economy"]
     var credits:Variant=economy.get("credits",[])
     if not credits is Array or credits.size()!=2 or not credits[side] is int:

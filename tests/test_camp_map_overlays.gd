@@ -132,6 +132,75 @@ func _check_radar_lifecycle(board:Control,radar:Control,view:SubViewport,map:Arr
     assert(board.state==initial)
     print("PASS camp radar lifecycle: cache reuse, movement fog, hotseat, destruction and save restoration")
 
+# Rendering snapshots must not turn malformed ownership/HP into an
+# apparently friendly camp, even when the caller already has sight.
+# Preserve the other valid markers and never modify the input.
+func _check_marker_integrity(state:Dictionary)->void:
+    var expected:Dictionary=state.duplicate(true)
+    expected["camps"].remove_at(0)
+    for viewer in [0,1]:
+        var remaining:Array=Overlay.snapshots(expected,viewer)
+        for reason in ["owner_string","owner_array","kind_int","hp_string","hp_array",
+            "hp_zero","hp_over_max","max_hp_missing","max_hp_excessive","pos_type",
+            "pos_outside","blocked_tile","short_row"]:
+            var bad:Dictionary=state.duplicate(true)
+            var camp:Dictionary=bad["camps"][0]
+            var cell:Vector2i=camp["pos"]
+            match reason:
+                "owner_string":
+                    camp["owner"]=str(viewer)
+                "owner_array":
+                    camp["owner"]=[viewer]
+                "kind_int":
+                    camp["kind"]=0
+                "hp_string":
+                    camp["hp"]="5"
+                "hp_array":
+                    camp["hp"]=[5]
+                "hp_zero":
+                    camp["hp"]=0
+                "hp_over_max":
+                    camp["hp"]=6
+                "max_hp_missing":
+                    camp.erase("max_hp")
+                "max_hp_excessive":
+                    camp["max_hp"]=10001
+                "pos_type":
+                    camp["pos"]=Vector2(cell)
+                "pos_outside":
+                    camp["pos"]=Vector2i(-1,cell.y)
+                "blocked_tile":
+                    bad["terrain"][cell.y][cell.x]="water"
+                "short_row":
+                    # All other markers on this row are also out of bounds.
+                    bad["terrain"][cell.y].resize(cell.x)
+            var before:Dictionary=bad.duplicate(true)
+            var actual:Array=Overlay.snapshots(bad,viewer)
+            if reason=="short_row":
+                assert(not _positions(actual).has(cell))
+                assert(not _positions(actual).has(Vector2i(4,2)))
+                assert(actual.size()==2)
+            else:
+                assert(actual==remaining)
+            assert(bad==before)
+        var empty:Dictionary=state.duplicate(true)
+        empty["terrain"]=[]
+        assert(Overlay.snapshots(empty,viewer).is_empty())
+        var fog:Dictionary=state.duplicate(true)
+        fog["fog_enabled"]=true
+        fog=Visibility.update_exploration(fog)
+        var sight:Dictionary=Visibility.visible_cells(fog,viewer)
+        var valid:Array=Overlay.snapshots(fog,viewer,sight)
+        assert(valid==Overlay.snapshots(fog,viewer))
+        var marker:Dictionary=fog["camps"][0]
+        marker["owner"]=str(viewer)
+        var removed:Dictionary=fog.duplicate(true)
+        removed["camps"].remove_at(0)
+        assert(Overlay.snapshots(fog,viewer,sight)==Overlay.snapshots(removed,viewer,sight))
+        assert(Overlay.snapshots(fog,viewer)==Overlay.snapshots(removed,viewer))
+    print("PASS camp public markers: strict owner and health types, map bounds and fog parity")
+
+
 func _run()->void:
     var state:Dictionary=Session.start([
         Roles.make_unit("guard",0,Vector2i(3,2),"line"),
@@ -143,6 +212,7 @@ func _run()->void:
         _camp("defensivo",Vector2i(4,3),1),
         _camp("reconocimiento",Vector2i(8,6),1)]
     assert(Camps.valid(state))
+    _check_marker_integrity(state)
     var original:Dictionary=state.duplicate(true)
     assert(Overlay.snapshots(state,0).size()==4)
     assert(Radar.safe_snapshot(state,0)["camps"]==Overlay.snapshots(state,0))

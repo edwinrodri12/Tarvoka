@@ -11,6 +11,7 @@ on:
       - 'tools/test_review_m07_evidence.py'
       - 'tools/review_m07_cross_proof.py'
       - 'tools/test_review_m07_cross_proof.py'
+      - 'tools/check_m07_studio.cjs'
       - '.github/workflows/m07-native-qa.yml'
   push:
     branches: [main, integration/m07-v13-studio-20261202]
@@ -24,6 +25,7 @@ on:
       - 'tools/test_review_m07_evidence.py'
       - 'tools/review_m07_cross_proof.py'
       - 'tools/test_review_m07_cross_proof.py'
+      - 'tools/check_m07_studio.cjs'
       - '.github/workflows/m07-native-qa.yml'
   workflow_dispatch:
 permissions:
@@ -51,14 +53,17 @@ jobs:
             scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
             tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
             tools/test_review_m07_evidence.py tools/review_m07_cross_proof.py \
-            tools/test_review_m07_cross_proof.py
+            tools/test_review_m07_cross_proof.py tools/review_m01_evidence.py \
+            scripts/ui/VisualStyle.gd tools/check_m07_studio.cjs \
+            .github/workflows/m07-native-qa.yml
           {
             printf 'candidate_head=%s\n' "$CANDIDATE_HEAD"
             printf 'checkout=%s\n' "$(git rev-parse HEAD)"
             sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
               tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
               tools/test_review_m07_evidence.py tools/review_m01_evidence.py scripts/ui/VisualStyle.gd \
-              tools/review_m07_cross_proof.py tools/test_review_m07_cross_proof.py
+              tools/review_m07_cross_proof.py tools/test_review_m07_cross_proof.py \
+              tools/check_m07_studio.cjs .github/workflows/m07-native-qa.yml
           } > build/qa/m07-diagnostics/source-identity.txt
       - name: Test independent evidence auditor
         run: |

@@ -137,6 +137,7 @@ func _initialize() -> void:
     assert(Visibility.explored_cells(recon_hit["state"],1).has(seen))
     _check_platform_domains(map)
     _check_combat_authority(state,target,map)
+    _check_roster_authority(state,target)
     print("PASS camp combat: legal structural target, ammo, damage, destruction, fog and save")
     quit(0)
 
@@ -255,3 +256,67 @@ func _check_combat_authority(state:Dictionary,target:Vector2i,map:Array) -> void
     assert(not legal["state"].has("economy"))
     assert(Codec.decode(Codec.encode(legal["state"]))==legal["state"])
     print("PASS camp combat authority: ten malformed inputs rejected, legacy attack preserved")
+
+
+# The non-attacking roster also feeds fog and victory resolution.
+# Reject malformed combat snapshots without mutating either army.
+func _check_roster_authority(state:Dictionary,target:Vector2i)->void:
+    var cases:Array=[]
+    var bad:Dictionary=state.duplicate(true)
+    bad["units"][2]["id"]=bad["units"][1]["id"]
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][2]["pos"]=bad["units"][1]["pos"]
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][2]["id"]=""
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][1]["hp"]="7"
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][1]["faction"]=2
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][1]["vision"]=0
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][2]["pos"]=Vector2i(-1,0)
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][2]["domain"]="invalid"
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][0]["acted"]=0
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][0]["attack"]="5"
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["units"][0]["attack_range"]=1.0
+    cases.append(bad)
+    bad=state.duplicate(true)
+    bad["control"]={}
+    cases.append(bad)
+    for candidate in cases:
+        var before:Dictionary=candidate.duplicate(true)
+        assert(not Combat.quote(candidate,"guard",target)["valid"])
+        assert(Combat.quotes(candidate,"guard").is_empty())
+        assert(Hints.camp_targets(candidate,"guard").is_empty())
+        var denied:Dictionary=Session.attack_camp(candidate,"guard",target)
+        assert(not denied["valid"] and denied["state"]==before and candidate==before)
+        denied["state"]["units"][0]["hp"]=0
+        assert(candidate==before)
+    # Dead surface occupants are not collisions. An aircraft can also
+    # share the living surface unit's cell without affecting the shot.
+    var layered:Dictionary=state.duplicate(true)
+    layered["units"][2]["pos"]=layered["units"][1]["pos"]
+    layered["units"][2]["hp"]=0
+    layered["units"].append(Roles.make_unit("air",1,target,"fighter"))
+    layered=Visibility.update_exploration(layered)
+    assert(Codec.decode(Codec.encode(layered))==layered)
+    assert(Combat.quote(layered,"guard",target)==Combat.quote(state,"guard",target))
+    var attack:Dictionary=Session.attack_camp(layered,"guard",target)
+    assert(attack["valid"] and attack["state"]["units"][3]==layered["units"][3])
+    assert(Codec.decode(Codec.encode(attack["state"]))==attack["state"])
+    print("PASS camp combat roster: twelve malformed inputs, layered occupancy and dead units")

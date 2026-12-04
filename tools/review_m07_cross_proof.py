@@ -66,7 +66,38 @@ def check_browser_contract(row, case, candidate):
          'browser entry URL mismatch')
 
 
-def audit(native_path, web_path, candidate, diagnostic=False):
+def check_manual_selection(row, required=False):
+    """Validate the archived input round-trip, not just the final model pose."""
+    record = row.get('manual_selection')
+    if row['stage'] != 0:
+        need(record is None, 'manual selection on nonhealthy case')
+        return False
+    if record is None:
+        need(not required, 'missing manual selector proof')
+        return False
+    need(isinstance(record, dict) and record.get('passed') is True and
+         record.get('route') == ['m07_landing', 'apc', 'm07_landing'] and
+         record.get('input') == 'canvas mouse click, arrow keys, Enter',
+         'invalid manual selector route or input')
+    ids = [record.get(k) for k in ('viewport_id', 'initial_model',
+                                  'bastion_model', 'returned_model')]
+    need(all(isinstance(v, str) and re.fullmatch(r'[1-9][0-9]*', v) for v in ids) and
+         len(set(ids)) == 4, 'invalid or reused manual selector instance identity')
+    targets = []
+    for key in ('bastion_focus', 'm07_focus'):
+        focus = record.get(key)
+        need(isinstance(focus, list) and len(focus) > 0 and
+             all(type(v) is int and v >= 0 for v in focus[1:]) and
+             type(focus[0]) is int and focus[0] >= -1 and focus[-1] >= 0 and
+             all(a != b for a, b in zip(focus, focus[1:])),
+             'invalid manual selector focus path')
+        targets.append(focus[-1])
+    need(targets[0] != targets[1], 'manual selector targets coincide')
+    return True
+
+
+def audit(native_path, web_path, candidate, diagnostic=False, require_manual=False):
+    need(not (diagnostic and require_manual), 'manual selector proof requires strict mode')
     need(bool(re.fullmatch('[a-f0-9]{40}', candidate)), 'invalid candidate SHA')
     with ZipFile(native_path) as native, ZipFile(web_path) as web:
         for archive in (native, web):
@@ -116,6 +147,7 @@ def audit(native_path, web_path, candidate, diagnostic=False):
         expected = {(1280,720,0),(1280,720,3),(844,390,0),(844,390,3)}
         counts = []
         frame_hashes = {}
+        manual_cases = 0
         seen = set()
         for row in report:
             case = (row['width'], row['height'], row['stage'])
@@ -125,6 +157,7 @@ def audit(native_path, web_path, candidate, diagnostic=False):
             info = row['info']
             need(row.get('errors') == [] and info.get('role') == 'm07_landing' and info.get('revision') == revision[1:] and info.get('stage') == case[2] and info.get('lod') == 13 and info.get('same_selector') is True and info.get('same_viewport') is True, 'browser case is not the exact shared model')
             check_browser_contract(row, case, candidate)
+            manual_cases += int(check_manual_selection(row, require_manual))
             ref = index[0,13,case[2]]
             need(info.get('triangles') == ref['visible_triangles'] and info.get('visible_meshes') == ref['visible_meshes'], 'native/WebGL geometry parity mismatch')
             name = f'm07-{case[0]}-D{case[2]}.png'
@@ -135,19 +168,20 @@ def audit(native_path, web_path, candidate, diagnostic=False):
             frame_hashes[case] = digest
             counts.append({'width':case[0],'height':case[1],'damage':case[2],'triangles':info['triangles'],'meshes':info['visible_meshes']})
         need(seen == expected, 'missing browser case')
+        need(manual_cases in (0, 2), 'incomplete manual selector coverage')
         for width, height in ((1280, 720), (844, 390)):
             need(frame_hashes[width,height,0] != frame_hashes[width,height,3],
                  'browser damage screenshots identical')
-        return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'art_sha256':art,'controls_sha256':controls}
+        return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'manual_selector_cases':manual_cases,'art_sha256':art,'controls_sha256':controls}
 
 
-def audit_public(native_path, web_path, public_path, candidate):
+def audit_public(native_path, web_path, public_path, candidate, require_manual=False):
     """Verify archived public replay against the exact pre-deployment bundle.
 
     The browser CI must still succeed; this does not contact the live site.
     Animated damage captures may differ between runs, unlike identity/counts.
     """
-    result = audit(native_path, web_path, candidate)
+    result = audit(native_path, web_path, candidate, require_manual=require_manual)
     with ZipFile(web_path) as web, ZipFile(public_path) as public:
         manifest = read_json(web, 'studio-version.json')
         expected = {(r['width'], r['height'], r['stage']): r for r in read_json(web, 'report.json')}
@@ -159,6 +193,7 @@ def audit_public(native_path, web_path, public_path, candidate):
         report = read_json(public, 'report.json')
         need(isinstance(report, list) and len(report) == len(expected), 'wrong public browser case count')
         seen, hashes, cases = set(), {}, []
+        public_manual_cases = 0
         for row in report:
             case = (row['width'], row['height'], row['stage'])
             need(all(type(v) is int for v in case) and case in expected and case not in seen,
@@ -172,6 +207,9 @@ def audit_public(native_path, web_path, public_path, candidate):
                  'art_sha256', 'controls_sha256')), 'public replay identity mismatch')
             need(row.get('errors') == [], 'public replay browser errors')
             check_browser_contract(row, case, candidate)
+            manual = check_manual_selection(row, require_manual or previous.get('manual_selection') is not None)
+            need(manual == (previous.get('manual_selection') is not None), 'public manual selector coverage differs')
+            public_manual_cases += int(manual)
             info = row['info']
             stable = ('role', 'revision', 'stage', 'lod', 'same_selector', 'same_viewport',
                       'triangles', 'visible_meshes')
@@ -190,7 +228,8 @@ def audit_public(native_path, web_path, public_path, candidate):
         for w, h in ((1280, 720), (844, 390)):
             need(hashes[w,h,0] != hashes[w,h,3], 'public damage screenshots identical')
     result.update(mode='public-cross-proof', bundle_sha256=manifest['bundle_sha256'],
-                  public_archive_sha256=sha(Path(public_path).read_bytes()), public_cases=cases)
+                  public_archive_sha256=sha(Path(public_path).read_bytes()), public_cases=cases,
+                  public_manual_selector_cases=public_manual_cases)
     return result
 
 
@@ -201,10 +240,12 @@ def main():
     parser.add_argument('--candidate', required=True)
     parser.add_argument('--diagnostic', action='store_true')
     parser.add_argument('--public', type=Path, help='exact post-deployment public replay ZIP')
+    parser.add_argument('--require-manual-selector', action='store_true',
+                        help='require both healthy browser cases to include real popup round-trip proof')
     args = parser.parse_args()
-    if args.public and args.diagnostic:
-        parser.error('--public requires strict native proof, not --diagnostic')
-    result = audit_public(args.native, args.webgl, args.public, args.candidate) if args.public else audit(args.native, args.webgl, args.candidate, args.diagnostic)
+    if (args.public or args.require_manual_selector) and args.diagnostic:
+        parser.error('public or manual selector proof requires strict native proof, not --diagnostic')
+    result = audit_public(args.native, args.webgl, args.public, args.candidate, args.require_manual_selector) if args.public else audit(args.native, args.webgl, args.candidate, args.diagnostic, args.require_manual_selector)
     print(json.dumps(result, indent=2))
 
 
