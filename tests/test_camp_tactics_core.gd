@@ -168,6 +168,8 @@ func _check_invalid_recon_sources(map:Array)->void:
         assert(Visibility.visible_cells(valid,side).has(cell))
         assert(Visibility.is_unit_visible(valid,side,"enemy"))
         assert(Visibility.visible_cells(valid,1-side)==Visibility.visible_cells(base,1-side))
+        assert(Visibility.observed_state(valid,side)["camps"]==valid["camps"])
+        assert(Visibility.observed_state(valid,side)["units"].size()==2)
         for reason in ["owner_string","owner_array","kind_int","hp_string","hp_array",
             "hp_zero","hp_exceeds_max","missing_max","max_excessive","vision_string",
             "vision_float","vision_zero","vision_excessive","vision_array","position_type",
@@ -216,6 +218,9 @@ func _check_invalid_recon_sources(map:Array)->void:
             without.erase("camps")
             assert(Visibility.visible_cells(bad,side)==Visibility.visible_cells(without,side))
             assert(not Visibility.is_unit_visible(bad,side,"enemy"))
+            var observed:Dictionary=Visibility.observed_state(bad,side)
+            assert(observed["camps"].is_empty())
+            assert(observed["units"].size()==1 and observed["units"][0]["id"]=="watch")
             assert(bad==before)
         var no_fog:Dictionary=valid.duplicate(true)
         no_fog["camps"]=null
