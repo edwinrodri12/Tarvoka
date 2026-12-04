@@ -31,9 +31,9 @@ static func _maximum_hp(unit: Dictionary) -> int:
 
 # A service bill is keyed by unique unit ID. Reject ambiguous rosters
 # before collecting any payment, including duplicate living occupants.
-# Masked AI terrain/stock is allowed: only bounds, not hidden terrain
-# passability, are checked here; omitted legacy stock stays valid.
-static func _valid_service_units(units:Array,terrain:Array) -> bool:
+# Masked AI terrain/stock is allowed: validate bounds but only require
+# terrain passability for full authoritative states. Legacy stock stays valid.
+static func _valid_service_units(units:Array,terrain:Array,authority:bool=false) -> bool:
     var ids:Dictionary={}
     var occupied:Dictionary={}
     if terrain.is_empty():
@@ -47,12 +47,14 @@ static func _valid_service_units(units:Array,terrain:Array) -> bool:
         ids[uid]=true
         if not unit.get("faction") is int or unit["faction"] not in [0,1]:
             return false
-        if not unit.get("hp") is int or unit["hp"]<0 or not unit.get("pos") is Vector2i:
+        if not unit.get("hp") is int or unit["hp"]<0 or unit["hp"]>10000 or not unit.get("pos") is Vector2i:
             return false
         var pos:Vector2i=unit["pos"]
-        if not Rules.inside(pos,terrain) or Domains.domain(unit).is_empty() or not Logistics.valid_unit(unit):
+        if not Rules.inside(pos,terrain) or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size() or Domains.domain(unit).is_empty() or not Logistics.valid_unit(unit):
             return false
         if unit["hp"]>0:
+            if authority and Rules.movement_cost_for(str(terrain[pos.y][pos.x]),Domains.domain(unit))<0:
+                return false
             var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
             if occupied.has(key):
                 return false
@@ -71,7 +73,15 @@ static func _valid_authority(state:Dictionary,policy:Dictionary) -> bool:
         return false
     if state.has(Camps.RULES_FIELD) and policy!=state[Camps.RULES_FIELD]["medical"]:
         return false
-    return state.get("camps",[]).is_empty() or _valid_service_units(state["units"],state["terrain"])
+    return state.get("camps",[]).is_empty() or _valid_service_units(state["units"],state["terrain"],true)
+
+# Unlike a quote, an end-turn request must validate the whole army even
+# when the last camp was destroyed. A rejected phase cannot spend fuel,
+# change the treasury, advance weather, or pass control to the opponent.
+static func valid_turn_authority(state:Dictionary,policy:Dictionary)->bool:
+    if not _valid_authority(state,policy):
+        return false
+    return not state.get("camps",[]).is_empty() or _valid_service_units(state["units"],state["terrain"],true)
 
 static func authoritative_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
     if not _valid_authority(state,policy) or side!=state["faction"]:
