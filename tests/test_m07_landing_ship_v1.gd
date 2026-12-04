@@ -332,6 +332,15 @@ func check_defeated_wreck(sea: Array) -> void:
     invalid=after.duplicate(true)
     invalid["units"].remove_at(0)
     check(old_actions.take_defeated("M07-sunk-0",invalid).is_empty(),"M07 absent defeated record rejected")
+    invalid=after.duplicate(true)
+    invalid["units"][0]["pos"]=Vector2i(2,3)
+    check(old_actions.take_defeated("M07-sunk-0",invalid).is_empty(),"M07 mismatched defeated cell rejected")
+    var source_cells: Dictionary=old_scene.get_meta("public_cells")
+    source_cells[Vector2i(1,3)]["visible"]=false
+    old_scene.set_meta("public_cells",source_cells)
+    check(old_actions.take_defeated("M07-sunk-0",after).is_empty(),"M07 previously hidden model cannot produce wreck")
+    source_cells[Vector2i(1,3)]["visible"]=true
+    old_scene.set_meta("public_cells",source_cells)
     var old_model:=old_scene.get_node("Unidad3D_M07-sunk-0") as Node3D
     var original_id: int=old_model.get_instance_id()
     var mesh_id: int=(old_model.get_node("Buque/CascoBiselado") as MeshInstance3D).mesh.get_instance_id()
@@ -391,7 +400,22 @@ func check_defeated_wreck(sea: Array) -> void:
     var tampered: Dictionary=detached[0].duplicate()
     tampered["elapsed"]=0.5
     check(not actions.adopt_wreck(tampered),"M07 inconsistent sink phase rejected")
-    check(actions.adopt_wreck(detached[0]) and actions.adopt_wreck(detached[1]),"M07 accepts two original public wrecks")
+    tampered["elapsed"]="invalid"
+    check(not actions.adopt_wreck(tampered),"M07 malformed elapsed rejected")
+    var position_before: Vector3=wreck.position
+    wreck.position.x+=BattleTerrain.CELL
+    check(not actions.adopt_wreck(detached[0]),"M07 off-cell wreck rejected")
+    wreck.position=position_before
+    var first_ok: bool=actions.adopt_wreck(detached[0])
+    var second_ok: bool=actions.adopt_wreck(detached[1])
+    check(first_ok and second_ok,"M07 accepts two original public wrecks")
+    if not first_ok or not second_ok:
+        for entry in detached:
+            var unused: Node3D=entry["model"] as Node3D
+            if unused.get_parent()==null:
+                unused.free()
+        rebuilt.free()
+        return
     check(not actions.adopt_wreck(detached[2]),"M07 bounded two-wreck capacity")
     check(not actions.adopt_wreck(detached[0]),"M07 already attached wreck rejected")
     (detached[2]["model"] as Node3D).free()
