@@ -5,7 +5,6 @@ const fs=require('node:fs');
 const crypto=require('node:crypto');
 const base='https://edwinrodri12.github.io/Tarvoka/';
 const out='build/qa/a08-public-selector';
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const need=(v,m)=>{if(!v)throw Error(m)};
 async function capture(page,name){return PNG.sync.read(await page.screenshot({path:out+'/'+name+'.png'}))}
 function delta(a,b){
@@ -26,7 +25,6 @@ function delta(a,b){
   const url=new URL(base);
   url.searchParams.set('rev',manifest.source_commit);
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const attempts=[];
   try{
     const ctx=await browser.newContext({viewport:{width:1280,height:720},deviceScaleFactor:1});
     // Use the published deep link ONLY as a read-only image reference in a
@@ -52,37 +50,28 @@ function delta(a,b){
     need(!(await page.evaluate(()=>window.__tarvokaA08Entry?.role==='bomber')),'default unexpectedly preselected A08');
     const rect=await canvas.boundingBox();
     need(rect&&rect.width>500&&rect.height>300,'missing canvas rect');
-    // Sidebar is 306 logical px, title/overview, category then actual role
-    // OptionButton. Search bounded centers; require a native popup and
-    // successful actual A08 receipt, not just screenshot differences.
-    const s=rect.height/720;
-    const x=rect.x+rect.width-140*s;
-    let success=null;
-    for(const logicalY of [138,146,122,158,170,110,182,194]){
-      await page.mouse.click(x,rect.y+logicalY*s);
-      await page.waitForTimeout(400);
-      const open=await capture(page,'attempt-'+logicalY+'-popup');
-      const changed=delta(initial,open);
-      await page.keyboard.press('End');
-      await page.keyboard.press('ArrowUp');
-      await page.keyboard.press('Enter');
-      await page.waitForTimeout(800);
-      let info=await page.evaluate(()=>window.__tarvokaA08Entry||null);
-      attempts.push({logicalY,changed,role:info?.role||null});
-      if(info?.role==='bomber'&&info.same_selector===true){
-        success={logicalY,changed,info};
-        fs.copyFileSync(out+'/attempt-'+logicalY+'-popup.png',out+'/catalog-open.png');
-        break;
-      }
-      await page.keyboard.press('Escape');
-      // Restore initial scene for every independent attempt. Browser cache
-      // reuses the native package; still start without a unidad query.
-      await page.reload({waitUntil:'domcontentloaded',timeout:90000});
-      await canvas.waitFor({state:'visible',timeout:180000});
-      await page.waitForTimeout(5500);
-    }
-    fs.writeFileSync(out+'/attempts.json',JSON.stringify(attempts,null,2));
-    need(success,'Could not select A08 through actual native catalog; inspect attempts');
+    // Archived real public framebuffer from 47042415494 (15689696315):
+    // at 1280x720 the model picker opens at (1140,138); its A08 row,
+    // immediately following M01, is centered at (1035,676).
+    // Use actual pointer input instead of End/Up; Godot PopupMenu keyboard
+    // focus was not established by the original test. Fail if layout moves.
+    need(rect.width===1280&&rect.height===720,'catalog viewport layout changed');
+    await page.mouse.click(rect.x+1140,rect.y+138);
+    await page.waitForTimeout(500);
+    const open=await capture(page,'catalog-open');
+    const changed=delta(initial,open);
+    need(changed>10000,'model popup did not open');
+    // Pointer lands on the real menu row, above the HTML footer at y691.
+    await page.mouse.move(rect.x+1035,rect.y+676);
+    await page.waitForTimeout(200);
+    await capture(page,'catalog-hover-a08');
+    await page.mouse.click(rect.x+1035,rect.y+676);
+    await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber'&&window.__tarvokaA08Entry?.same_selector===true,null,{timeout:25000});
+    const info=await page.evaluate(()=>window.__tarvokaA08Entry);
+    const success={picker:[1140,138],row:[1035,676],changed,info};
+    // Record the native receipt and the actual visible result, with no
+    // unidad query or JS calls mutating the model selection.
+    fs.writeFileSync(out+'/attempts.json',JSON.stringify([success],null,2));
     need(success.changed>1000,'no visible popup change');
     need(success.info.revision==='1.6'&&success.info.lod===13&&success.info.stage===0&&success.info.visible_meshes>=20,'wrong native selection');
     need(!new URL(page.url()).searchParams.has('unidad'),'unexpected alias navigation');
