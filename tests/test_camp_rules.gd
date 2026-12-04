@@ -5,6 +5,7 @@ const Camps=preload("res://scripts/core/CampTactics.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
 const Services=preload("res://scripts/core/CampServices.gd")
 const Hints=preload("res://scripts/core/TacticalHints.gd")
+const Relays=preload("res://scripts/core/RelayControl.gd")
 
 func _initialize() -> void:
     var map: Array=[]
@@ -105,6 +106,7 @@ func _initialize() -> void:
     assert(exact_build["valid"] and exact_build["state"]["economy"]["credits"][0]==0)
     assert(Codec.decode(Codec.encode(exact_build["state"]))==exact_build["state"])
     print("PASS camp economy authority: eight malformed snapshots rejected, exact payment preserved")
+    _check_relay_authority(next)
     # Opening budget is authoritative for quotes as well as the action.
     # Two initial friendly units permit two opening orders.
     var opening_state:Dictionary=next.duplicate(true)
@@ -166,3 +168,56 @@ func _initialize() -> void:
     assert(Codec.decode(Codec.encode(original))==original)
     print("PASS camp rules: scenario authority, immutable profiles, paid deployment, saved services and legacy weather")
     quit(0)
+
+
+# An invalid optional relay objective must not bypass reserved map cells.
+# Use the same state and same builder for valid and malformed controls.
+func _check_relay_authority(state:Dictionary) -> void:
+    var valid_state:Dictionary=state.duplicate(true)
+    valid_state["control"]=Relays.create(valid_state["terrain"])
+    assert(Relays.valid(valid_state["control"],valid_state["terrain"]))
+    assert(Camps.deployment_quote(valid_state,"eng","defensivo")["valid"])
+    var legal:Dictionary=Session.deploy_camp(valid_state,"eng","defensivo")
+    assert(legal["valid"] and legal["state"]["control"]==valid_state["control"])
+    assert(Codec.decode(Codec.encode(legal["state"]))==legal["state"])
+    var reserved:Dictionary=valid_state.duplicate(true)
+    reserved["units"][0]["pos"]=reserved["control"]["nodes"][0]["pos"]
+    assert(not Camps.deployment_quote(reserved,"eng","defensivo")["valid"])
+    var cases:Array=[]
+    var malformed:Dictionary=valid_state.duplicate(true)
+    malformed["control"]="invalid"
+    cases.append(malformed)
+    malformed=valid_state.duplicate(true)
+    malformed["control"]={}
+    cases.append(malformed)
+    malformed=valid_state.duplicate(true)
+    malformed["control"]["nodes"]=[]
+    cases.append(malformed)
+    malformed=valid_state.duplicate(true)
+    malformed["control"]["nodes"].append(malformed["control"]["nodes"][0].duplicate(true))
+    cases.append(malformed)
+    malformed=valid_state.duplicate(true)
+    malformed["control"]["nodes"][0]["owner"]=-2
+    cases.append(malformed)
+    malformed=valid_state.duplicate(true)
+    malformed["control"]["scores"][1]=-1
+    cases.append(malformed)
+    malformed=valid_state.duplicate(true)
+    malformed["control"]["target"]=0
+    cases.append(malformed)
+    malformed=valid_state.duplicate(true)
+    malformed["control"]["turns"]=-1
+    cases.append(malformed)
+    malformed=valid_state.duplicate(true)
+    malformed["winner"]=-1.0
+    cases.append(malformed)
+    for candidate in cases:
+        var before:Dictionary=candidate.duplicate(true)
+        assert(not Camps.deployment_quote(candidate,"eng","defensivo")["valid"])
+        assert(Hints.camp_intent(candidate,"eng",candidate["units"][0]["pos"]).is_empty())
+        var denied:Dictionary=Session.deploy_camp(candidate,"eng","defensivo")
+        assert(not denied["valid"] and denied["state"]==before)
+        assert(candidate==before)
+        denied["state"]["economy"]["credits"][0]=0
+        assert(candidate==before)
+    print("PASS camp relay authority: reserved cells, nine invalid states, valid relay deployment")
