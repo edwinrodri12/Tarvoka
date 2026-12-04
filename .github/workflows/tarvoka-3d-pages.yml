@@ -38,6 +38,7 @@ on:
       - "scripts/ui/LogisticStudioPackReview.gd"
       - "scripts/ui/LogisticStudioCanteenReview.gd"
       - "tools/check_logistic_v95_webgl.cjs"
+      - "tools/audit_logistic_silhouette.py"
       - "scripts/ui/G13MobileAirDefenseV1.gd"
       - "scripts/ui/G13MaterialRealismV53.gd"
       - "scripts/ui/G13RubberSculptV54.gd"
@@ -292,6 +293,7 @@ on:
       - "scripts/ui/LogisticStudioPackReview.gd"
       - "scripts/ui/LogisticStudioCanteenReview.gd"
       - "tools/check_logistic_v95_webgl.cjs"
+      - "tools/audit_logistic_silhouette.py"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
       - "scripts/ui/InfantryEngineerPremiumV8.gd"
@@ -857,6 +859,10 @@ jobs:
             test -s hq-android-v15/tools/check_logistic_v95_webgl.cjs
             cp hq-android-v15/tools/check_logistic_v95_webgl.cjs /tmp/tarvoka-logistic-qa/
             cmp hq-android-v15/tools/check_logistic_v95_webgl.cjs /tmp/tarvoka-logistic-qa/check_logistic_v95_webgl.cjs
+            test -s hq-android-v15/tools/audit_logistic_silhouette.py
+            cp hq-android-v15/tools/audit_logistic_silhouette.py /tmp/tarvoka-logistic-qa/
+            cmp hq-android-v15/tools/audit_logistic_silhouette.py /tmp/tarvoka-logistic-qa/audit_logistic_silhouette.py
+            (cd /tmp/tarvoka-logistic-qa && sha256sum audit_logistic_silhouette.py > audit.sha256)
           fi
           (cd /tmp/tarvoka-logistic-qa && sha256sum *.cjs > source.sha256)
           rm -rf hq-android-v15
@@ -3557,6 +3563,11 @@ jobs:
           if test -s build/qa/logistic-browser/check_logistic_v95_webgl.cjs; then
             node build/qa/logistic-browser/check_logistic_v95_webgl.cjs --self-test
             node build/qa/logistic-browser/check_logistic_v95_webgl.cjs
+            cp /tmp/tarvoka-logistic-qa/audit_logistic_silhouette.py /tmp/tarvoka-logistic-qa/audit.sha256 build/qa/logistic-browser/
+            (cd build/qa/logistic-browser && sha256sum -c audit.sha256)
+            python3 -B build/qa/logistic-browser/audit_logistic_silhouette.py --self-test
+            python3 -B build/qa/logistic-browser/audit_logistic_silhouette.py build/qa/logistic-browser --v95 build/qa/logistic-v95-browser --expected-commit "${{ steps.studio_identity.outputs.source_commit }}" > build/qa/logistic-browser/independent-v95-receipt.json
+            cat build/qa/logistic-browser/independent-v95-receipt.json
           fi
       - name: Archive exact logistic browser evidence
         if: always()
@@ -4350,6 +4361,11 @@ jobs:
             cp /tmp/logistic-tested/studio-version.json /tmp/logistic-public-evidence/studio-version.json
             node /tmp/logistic-tested/check_logistic_v95_webgl.cjs --self-test
             LOGISTIC_BASELINE_DIR=/tmp/logistic-public-evidence LOGISTIC_V95_EVIDENCE_DIR=/tmp/logistic-v95-public-evidence node /tmp/logistic-tested/check_logistic_v95_webgl.cjs
+            (cd /tmp/logistic-tested && sha256sum -c audit.sha256)
+            test -s /tmp/logistic-tested/independent-v95-receipt.json
+            python3 -B /tmp/logistic-tested/audit_logistic_silhouette.py --self-test
+            python3 -B /tmp/logistic-tested/audit_logistic_silhouette.py /tmp/logistic-public-evidence --v95 /tmp/logistic-v95-public-evidence --predeploy /tmp/logistic-tested --expected-commit "${{ needs.build.outputs.studio_source }}" > /tmp/logistic-v95-public-evidence/independent-v95-receipt.json
+            cat /tmp/logistic-v95-public-evidence/independent-v95-receipt.json
           fi
       - name: Archive actual public logistic evidence
         if: always()
