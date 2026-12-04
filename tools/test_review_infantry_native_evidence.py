@@ -71,6 +71,15 @@ class NativeAuditTest(unittest.TestCase):
         self.assertEqual(len(evidence["images"]), 199)
         self.assertEqual(len(evidence["models"]), 160)
         self.assertEqual(evidence["source_commit"], "a" * 40)
+        self.assertIsNone(evidence['part_groups'])
+        self.assertFalse(audit.resource_summary(evidence)['part_breakdown_available'])
+        self.metrics['part_receipt_version'] = 1
+        for row in self.metrics['models'].values():
+            row['visible_part_groups'] = {'armor': {'mesh_count': 10, 'triangles': 100}}
+        measured = audit.inspect(self.archive(), "current-native-v1")
+        self.assertEqual(len(measured['part_groups']), 160)
+        self.assertTrue(audit.resource_summary(measured)['part_breakdown_available'])
+        self.assertEqual(audit.resource_summary(measured)['roles']['line']['largest_visible_part_groups']['lod8'][0]['part'], 'armor')
         with self.assertRaisesRegex(ValueError, 'medical macro'):
             audit.inspect(self.archive())
         before = copy.deepcopy(evidence)

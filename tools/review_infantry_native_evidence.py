@@ -183,9 +183,9 @@ def inspect(path, profile="legacy"):
         else:
             counts = {}
             for name in images:
-                parts = PurePosixPath(name).parts
-                need(len(parts) == 2 and parts[0] in CURRENT_COUNTS, "unexpected current native capture")
-                counts[parts[0]] = counts.get(parts[0], 0) + 1
+                path_parts = PurePosixPath(name).parts
+                need(len(path_parts) == 2 and path_parts[0] in CURRENT_COUNTS, "unexpected current native capture")
+                counts[path_parts[0]] = counts.get(path_parts[0], 0) + 1
             need(counts == CURRENT_COUNTS, "wrong current native capture coverage")
             need({name for name in images if name.startswith("infantry-v2/")} == CURRENT_V2_NAMES,
                  "missing current role/faction/LOD capture")
