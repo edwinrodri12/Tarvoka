@@ -517,6 +517,71 @@ func _check_ai_confirmed_playback(map:Array)->void:
     print("PASS camp AI playback receipts: visible, hidden, fast, exact prior state and stale turn rejection")
     print("PASS camp AI receipt identity: copied event, identical replacement and changed presentation mode rejected")
 
+# Actual AI construction is a different receipt path from structural
+# attacks: it has no prior camp model to capture. Mirror the established
+# planner fixture, with an engineer facing a ranged threat and no move left.
+func _check_ai_deployment_playback(map:Array)->void:
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var board:Control=Board.new()
+    board.autosave_enabled=false
+    root.add_child(board)
+    board.ai_enabled=true
+    board.set_process(false)
+    var cell:=Vector2i(6,2)
+    for mode in ["visible","hidden","no_fog","fast"]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("engineer",1,cell,"engineer"),
+            Roles.make_unit("artillery",0,Vector2i(6,4),"artillery")
+        ],map,1,mode!="no_fog",false,true,true)
+        for site in state["economy"]["sites"]:
+            site["owner"]=1
+        state=Session.configure_camps(state,rules)["state"]
+        state["units"][0]["moved"]=true
+        state["units"][1]["vision"]=1 if mode=="hidden" else 3
+        state=Visibility.update_exploration(state)
+        var initial:Dictionary=state.duplicate(true)
+        var expected:Dictionary=Session.deploy_camp(state,"engineer","defensivo")
+        assert(expected["valid"])
+        board.state=state
+        board.ai_detailed=mode!="fast"
+        var scene:Node3D=Terrain.build(state,"",0)
+        var events:Array[Dictionary]=[]
+        var receipts:Array[Dictionary]=[]
+        var listener:Callable=func(event:Dictionary):
+            events.append(event)
+            receipts.append(Playback.capture_ai(board,scene,0,event))
+        board.tactical_action_committed.connect(listener)
+        assert(board._begin_ai_turn() and board._advance_ai_action())
+        board.tactical_action_committed.disconnect(listener)
+        assert(events.size()==1 and receipts.size()==1)
+        assert(events[0]["kind"]=="deploy_camp" and board.state==expected["state"])
+        var public_effect:bool=mode in ["visible","no_fog"]
+        assert(events[0].has("camp_visual_before")==public_effect)
+        var receipt:Dictionary=receipts[0]
+        assert(receipt.is_empty()!=public_effect)
+        scene.free()
+        scene=Terrain.build(board.state,"",0)
+        root.add_child(scene)
+        assert(Playback.play(board,scene,0,receipt)==public_effect and receipt.is_empty())
+        if public_effect:
+            var controller:Node=scene.get_node(Playback.CONTROLLER_NAME)
+            var model:Node3D=scene.get_node("CampamentoTactico_defensivo_6_2")
+            assert(controller.active_count()==1 and model.get_meta("visual_deploy_progress")==0.0)
+            controller.advance(CampActions.DEPLOY_TIME)
+            assert(controller.active_count()==0 and model.get_meta("visual_deploy_progress")==1.0)
+        else:
+            assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
+        assert(state==initial and board.state==expected["state"])
+        assert(Codec.decode(Codec.encode(board.state))==board.state)
+        board._complete_ai_turn()
+        assert(board.state==Session.end_turn(expected["state"])["state"])
+        scene.free()
+    board.free()
+    print("PASS camp AI deployment playback: real build, hidden/fast suppression and exact service ledger")
+
 func _run() -> void:
     var map: Array=[]
     for y in range(8):
@@ -603,5 +668,6 @@ func _run() -> void:
     await _check_native_action_pixels(map)
     _check_confirmed_playback(map)
     _check_ai_confirmed_playback(map)
+    _check_ai_deployment_playback(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)
