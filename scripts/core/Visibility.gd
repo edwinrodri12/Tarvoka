@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaVisibility
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
 const DEFAULT_VISION := 3
 const MAX_VISION := 8
 
@@ -42,15 +43,24 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
                     visible[cell] = true
     # Recon camps use exactly the optimized unit sight predicate, without
     # needing a unit on the tile; only the owning faction receives vision.
-    for camp in state.get("camps", []):
-        if not camp is Dictionary or camp.get("kind")!="reconocimiento" or int(camp.get("owner",-1))!=faction or int(camp.get("hp",0))<=0:
+    var camps:Variant=state.get("camps",[])
+    if not camps is Array:
+        return visible
+    for camp in camps:
+        # A malformed reconnaissance source must not grant sight through
+        # implicit numeric conversion (or break the normal unit vision).
+        if not camp is Dictionary or not camp.get("kind") is String or camp["kind"]!="reconocimiento":
             continue
-        var center: Variant=camp.get("pos")
-        if not center is Vector2i or not Rules.inside(center,terrain):
+        if not camp.get("owner") is int or camp["owner"]!=faction:
             continue
-        var radius: int=int(camp.get("vision",0))
-        if radius<1 or radius>MAX_VISION:
+        if not camp.get("hp") is int or not camp.get("max_hp") is int or camp["hp"]<=0 or camp["hp"]>camp["max_hp"] or camp["max_hp"]>Camps.MAX_HP:
             continue
+        var center:Variant=camp.get("pos")
+        if not center is Vector2i or not Rules.inside(center,terrain) or Rules.movement_cost(terrain[center.y][center.x])<0:
+            continue
+        if not camp.get("vision") is int or camp["vision"]<1 or camp["vision"]>MAX_VISION:
+            continue
+        var radius:int=camp["vision"]
         for y in range(maxi(0,center.y-radius),mini(dimensions.y-1,center.y+radius)+1):
             var span: int=radius-absi(y-center.y)
             for x in range(maxi(0,center.x-span),mini(dimensions.x-1,center.x+span)+1):
