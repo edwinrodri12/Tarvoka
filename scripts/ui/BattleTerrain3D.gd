@@ -61,6 +61,9 @@ class LandingActions extends Node:
     const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
     const MOVE_TIME: float=0.85
     const HIT_TIME: float=0.65
+    const SINK_TIME: float=1.7
+    const MAX_WRECKS: int=2
+    const WRECK_FLAG: String="m07_wreck_visual"
     const AMBIENT_INTERVAL: float=0.125
     const AMBIENT_PERIOD: float=2.4
     const AMBIENT_BATCH: int=8
@@ -78,6 +81,7 @@ class LandingActions extends Node:
     var _end: Vector3=Vector3.ZERO
     var _rest_yaw: float=0.0
     var _hits: Array[Dictionary]=[]
+    var _wrecks: Array[Dictionary]=[]
 
     func _ready() -> void:
         var scene: Node=get_parent()
@@ -121,7 +125,7 @@ class LandingActions extends Node:
         return _hits.size()
 
     func _refresh_processing() -> void:
-        set_process(moving() or not _hits.is_empty() or not _ambient.is_empty())
+        set_process(moving() or not _hits.is_empty() or not _ambient.is_empty() or not _wrecks.is_empty())
 
     static func can_interpolate(cells: Dictionary, origin: Vector2i, target: Vector2i) -> bool:
         var step: Vector2i=target-origin
@@ -187,6 +191,140 @@ class LandingActions extends Node:
         _refresh_processing()
         return true
 
+    func _water_is_public(cell: Variant) -> bool:
+        var scene: Node=get_parent()
+        if scene==null or not bool(scene.get_meta("visual_only",false)) or not cell is Vector2i:
+            return false
+        var cells: Dictionary=scene.get_meta("public_cells",{})
+        var tile: Dictionary=cells.get(cell,{})
+        return str(tile.get("kind",""))=="water" and bool(tile.get("seen",false)) and bool(tile.get("visible",false))
+
+    # Caller must have committed an attack. Engine keeps defeated records
+    # with HP=0; never synthesize wrecks from missing or hidden units.
+    func take_defeated(id: String, after: Dictionary) -> Dictionary:
+        var model: Node3D=_model_for(id)
+        if model==null or not after.get("units") is Array:
+            return {}
+        var viewer: int=int(get_parent().get_meta("viewer",-1))
+        if viewer not in [0,1]:
+            return {}
+        var cell: Vector2i=model.get_meta("cell")
+        var matches: int=0
+        for unit in after["units"]:
+            if not unit is Dictionary:
+                return {}
+            if str(unit.get("id",""))!=id:
+                continue
+            matches+=1
+            if str(unit.get("role",""))!="landing_ship" or not unit.get("hp") is int or int(unit["hp"])!=0:
+                return {}
+            if unit.get("pos")!=cell or not unit.get("faction") is int or int(unit["faction"])!=int(model.get_meta("faction",-1)):
+                return {}
+        if matches!=1:
+            return {}
+        if _moving==model:
+            stop_move()
+        for i in range(_hits.size()-1,-1,-1):
+            if _hits[i].get("model")==model:
+                _hits.remove_at(i)
+        _ambient.erase(model)
+        _cursor=posmod(_cursor,maxi(1,_ambient.size()))
+        get_parent().remove_child(model)
+        model.name="EfectoHundimientoM07_"+id
+        for key in ["cell","selected","faction","visual_layer","tarvoka_m07_game_role","tarvoka_m07_visual_faction",MOVE_FLAG,HIT_FLAG]:
+            if model.has_meta(key):
+                model.remove_meta(key)
+        model.set_meta(WRECK_FLAG,true)
+        Art.set_damage(model,4,0.0)
+        _refresh_processing()
+        return {"model":model,"unit_id":id,"cell":cell,"viewer":viewer,"elapsed":0.0}
+
+    func wreck_count() -> int:
+        return _wrecks.size()
+
+    # Ownership transfers only on success. Caller frees rejected wrecks.
+    func adopt_wreck(entry: Dictionary) -> bool:
+        var reference: Variant=entry.get("model")
+        if not is_instance_valid(reference) or not reference is Node3D:
+            return false
+        var wreck: Node3D=reference as Node3D
+        var scene: Node=get_parent()
+        if scene==null or wreck.get_parent()!=null or wreck.is_queued_for_deletion() or _wrecks.size()>=MAX_WRECKS:
+            return false
+        var viewer: int=int(scene.get_meta("viewer",-1))
+        if viewer not in [0,1] or not entry.get("viewer") is int or viewer!=int(entry["viewer"]) or not _water_is_public(entry.get("cell")):
+            return false
+        if not entry.get("unit_id") is String:
+            return false
+        var id: String=entry["unit_id"]
+        if id.is_empty() or str(wreck.name)!="EfectoHundimientoM07_"+id:
+            return false
+        if not bool(wreck.get_meta(WRECK_FLAG,false)) or not wreck.has_meta("m07_art_revision") or int(wreck.get_meta("m07_damage",-1))!=4:
+            return false
+        if scene.find_child("Unidad3D_"+id,false,false)!=null or scene.find_child(str(wreck.name),false,false)!=null:
+            return false
+        for key in ["cell","selected","faction","visual_layer","tarvoka_m07_game_role",MOVE_FLAG,HIT_FLAG]:
+            if wreck.has_meta(key):
+                return false
+        var cell: Vector2i=entry["cell"]
+        if cell_span<=0.0 or not wreck.position.is_finite() or not Vector2(wreck.position.x,wreck.position.z).is_equal_approx(Vector2(cell)*cell_span):
+            return false
+        if not (entry.get("elapsed") is float or entry.get("elapsed") is int):
+            return false
+        var elapsed: float=float(entry["elapsed"])
+        if not is_finite(elapsed) or elapsed<0.0 or elapsed>=SINK_TIME or not is_equal_approx(float(wreck.get_meta("m07_sink_phase",-1.0)),elapsed/SINK_TIME):
+            return false
+        scene.add_child(wreck)
+        _wrecks.append(entry.duplicate())
+        _refresh_processing()
+        return true
+
+    func take_wrecks_for_refresh() -> Array[Dictionary]:
+        var carried: Array[Dictionary]=[]
+        for entry in _wrecks:
+            var reference: Variant=entry.get("model")
+            if not is_instance_valid(reference):
+                continue
+            var wreck: Node3D=reference as Node3D
+            if wreck==null or wreck.is_queued_for_deletion() or wreck.get_parent()!=get_parent():
+                continue
+            get_parent().remove_child(wreck)
+            carried.append(entry)
+        _wrecks.clear()
+        _refresh_processing()
+        return carried
+
+    func advance_wrecks(delta: float) -> void:
+        if not is_finite(delta) or delta<0.0:
+            return
+        for index in range(_wrecks.size()-1,-1,-1):
+            var entry: Dictionary=_wrecks[index]
+            var reference: Variant=entry.get("model")
+            if not is_instance_valid(reference):
+                _wrecks.remove_at(index)
+                continue
+            var wreck: Node3D=reference as Node3D
+            if wreck==null or wreck.is_queued_for_deletion() or wreck.get_parent()!=get_parent():
+                _wrecks.remove_at(index)
+                continue
+            var elapsed: float=float(entry["elapsed"])
+            var next: float=elapsed+minf(delta,SINK_TIME)
+            # Present a partial sink even after a stalled frame.
+            if elapsed<SINK_TIME*0.5 and next>=SINK_TIME:
+                next=SINK_TIME*0.5
+            var phase: float=clampf(next/SINK_TIME,0.0,1.0)
+            var visible: bool=_water_is_public(entry.get("cell")) and int(get_parent().get_meta("viewer",-1))==int(entry["viewer"])
+            if not visible or phase>=1.0:
+                Art.set_damage(wreck,4,1.0)
+                get_parent().remove_child(wreck)
+                wreck.queue_free()
+                _wrecks.remove_at(index)
+            else:
+                Art.set_damage(wreck,4,phase)
+                entry["elapsed"]=next
+                _wrecks[index]=entry
+        _refresh_processing()
+
     func advance_ambient(delta: float) -> void:
         if _ambient.is_empty() or not is_finite(delta) or delta<=0.0:
             return
@@ -244,6 +382,7 @@ class LandingActions extends Node:
                 continue
             entry["elapsed"]=elapsed
             Art.pose_impact(model,str(entry["kind"]),elapsed/HIT_TIME,int(entry["side"]))
+        advance_wrecks(delta)
         advance_ambient(delta)
         _refresh_processing()
 
@@ -1788,6 +1927,20 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
         count += 1
     _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement")
     return count
+
+# A final M07 defeat may leave no living landing ships. Attach a
+# visual-only controller on demand in the rebuilt scene, not a unit.
+static func ensure_landing_actions(scene: Node3D) -> LandingActions:
+    if not is_instance_valid(scene) or not bool(scene.get_meta("visual_only",false)):
+        return null
+    var existing: Node=scene.get_node_or_null("M07_AccionesBatalla")
+    if existing!=null:
+        return existing as LandingActions
+    var actions:=LandingActions.new()
+    actions.name="M07_AccionesBatalla"
+    actions.cell_span=CELL
+    scene.add_child(actions)
+    return actions
 
 static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) -> Node3D:
     var biome: String = Biomes.from_state(state)

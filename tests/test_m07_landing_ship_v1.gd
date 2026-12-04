@@ -189,6 +189,7 @@ func check_tactical_scene() -> void:
             check(moved_state==moved_before,"M07 moved render remains read-only")
             moved_scene.free()
     check_confirmed_hit(sea)
+    check_defeated_wreck(sea)
     print("M07 BATTLE VISUAL: 11 ships, bounded LODs, HP, factions, fog, real movement, state parity")
     print("M07 BATTLE FX: ambient batch limits, confirmed-move playback API, impact isolation, no state mutation")
 
@@ -292,6 +293,179 @@ func check_confirmed_hit(sea: Array) -> void:
         check(not (model.get_node("Buque/Impactos") as Node3D).visible,"M07 confirmed impact completes")
     check(after==before,"M07 hit cosmetics preserve confirmed state")
     scene.free()
+
+func check_defeated_wreck(sea: Array) -> void:
+    # Three real hostile attacks; the engine retains all defeated IDs at HP=0.
+    var fleet: Array=[]
+    for i in range(3):
+        var victim: Dictionary=Roles.make_unit("M07-sunk-%d"%i,0,Vector2i(1+3*i,3),"landing_ship")
+        victim["hp"]=1
+        fleet.append(victim)
+        fleet.append(Roles.make_unit("M07-shooter-%d"%i,1,Vector2i(1+3*i,4),"patrol"))
+    var state: Dictionary=BattleSession.start(fleet,sea,1)
+    var original: Dictionary=state.duplicate(true)
+    var old_scene: Node3D=BattleTerrain.build(state,"M07-sunk-0",0)
+    check(old_scene!=null,"M07 defeated public scene builds")
+    if old_scene==null:
+        return
+    root.add_child(old_scene)
+    var old_actions:=old_scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    check(old_actions!=null,"M07 defeated source controller")
+    if old_actions==null:
+        old_scene.free()
+        return
+    old_actions.set_process(false)
+    check(old_actions.take_defeated("M07-sunk-0",state).is_empty(),"M07 living unit cannot become a wreck")
+    check(old_actions.take_defeated("missing",state).is_empty(),"M07 missing unit cannot create a wreck")
+    var after: Dictionary=state
+    for i in range(3):
+        var result: Dictionary=BattleSession.attack(after,"M07-shooter-%d"%i,"M07-sunk-%d"%i)
+        check(bool(result.get("valid",false)),"M07 actual confirmed lethal attack %d"%i)
+        if not bool(result.get("valid",false)):
+            old_scene.free()
+            return
+        after=result["state"]
+    var after_before: Dictionary=after.duplicate(true)
+    var invalid: Dictionary=after.duplicate(true)
+    invalid["units"].append(invalid["units"][0].duplicate(true))
+    check(old_actions.take_defeated("M07-sunk-0",invalid).is_empty(),"M07 duplicate defeated records rejected")
+    invalid=after.duplicate(true)
+    invalid["units"].remove_at(0)
+    check(old_actions.take_defeated("M07-sunk-0",invalid).is_empty(),"M07 absent defeated record rejected")
+    invalid=after.duplicate(true)
+    invalid["units"][0]["pos"]=Vector2i(2,3)
+    check(old_actions.take_defeated("M07-sunk-0",invalid).is_empty(),"M07 mismatched defeated cell rejected")
+    var source_cells: Dictionary=old_scene.get_meta("public_cells")
+    source_cells[Vector2i(1,3)]["visible"]=false
+    old_scene.set_meta("public_cells",source_cells)
+    check(old_actions.take_defeated("M07-sunk-0",after).is_empty(),"M07 previously hidden model cannot produce wreck")
+    source_cells[Vector2i(1,3)]["visible"]=true
+    old_scene.set_meta("public_cells",source_cells)
+    var old_model:=old_scene.get_node("Unidad3D_M07-sunk-0") as Node3D
+    var original_id: int=old_model.get_instance_id()
+    var mesh_id: int=(old_model.get_node("Buque/CascoBiselado") as MeshInstance3D).mesh.get_instance_id()
+    var detached: Array[Dictionary]=[]
+    for i in range(3):
+        var entry: Dictionary=old_actions.take_defeated("M07-sunk-%d"%i,after)
+        check(not entry.is_empty(),"M07 transfers actual defeated public model %d"%i)
+        if not entry.is_empty():
+            detached.append(entry)
+    check(old_actions.ambient_count()==0,"M07 defeated models leave ambient queue")
+    check(old_scene.get_node_or_null("Unidad3D_M07-sunk-0")==null,"M07 defeated actor removed from tactical lookup")
+    check(old_actions.take_defeated("M07-sunk-0",after).is_empty(),"M07 defeated actor cannot be transferred twice")
+    check(state==original and after==after_before,"M07 transfer is read-only")
+    old_scene.free()
+    if detached.size()!=3:
+        for entry in detached:
+            var lost: Node3D=entry["model"] as Node3D
+            lost.free()
+        return
+    var wreck: Node3D=detached[0]["model"] as Node3D
+    check(wreck.get_instance_id()==original_id and (wreck.get_node("Buque/CascoBiselado") as MeshInstance3D).mesh.get_instance_id()==mesh_id,"M07 reuses exact node and hull geometry")
+    check(not wreck.has_meta("cell") and not wreck.has_meta("selected") and not wreck.has_meta("faction") and not wreck.has_meta("visual_layer"),"M07 wreck has no selectable tactical metadata")
+    check(int(wreck.get_meta("m07_damage",-1))==4 and wreck.get_parent()==null,"M07 detached D4 wreck")
+    var rebuilt: Node3D=BattleTerrain.build(after,"",0)
+    var wrong_view: Node3D=BattleTerrain.build(after,"",1)
+    check(rebuilt!=null and wrong_view!=null,"M07 terminal scenes rebuild")
+    if rebuilt==null or wrong_view==null:
+        if rebuilt!=null:
+            rebuilt.free()
+        if wrong_view!=null:
+            wrong_view.free()
+        for entry in detached:
+            (entry["model"] as Node3D).free()
+        return
+    root.add_child(rebuilt)
+    root.add_child(wrong_view)
+    check(rebuilt.get_node_or_null("M07_AccionesBatalla")==null,"M07 no live landing ship controller after last defeat")
+    var actions:=BattleTerrain.ensure_landing_actions(rebuilt)
+    var wrong:=BattleTerrain.ensure_landing_actions(wrong_view)
+    check(actions!=null and wrong!=null,"M07 wreck-only scene controller")
+    if actions==null or wrong==null:
+        for entry in detached:
+            (entry["model"] as Node3D).free()
+        rebuilt.free()
+        wrong_view.free()
+        return
+    check(BattleTerrain.ensure_landing_actions(rebuilt)==actions,"M07 controller installation is idempotent")
+    check(not wrong.adopt_wreck(detached[0]),"M07 wreck cannot cross viewer")
+    wrong_view.free()
+    var cells: Dictionary=rebuilt.get_meta("public_cells")
+    var hidden_cell: Vector2i=detached[0]["cell"]
+    cells[hidden_cell]["visible"]=false
+    rebuilt.set_meta("public_cells",cells)
+    check(not actions.adopt_wreck(detached[0]),"M07 hidden water wreck rejected")
+    cells[hidden_cell]["visible"]=true
+    rebuilt.set_meta("public_cells",cells)
+    var tampered: Dictionary=detached[0].duplicate()
+    tampered["elapsed"]=0.5
+    check(not actions.adopt_wreck(tampered),"M07 inconsistent sink phase rejected")
+    tampered["elapsed"]="invalid"
+    check(not actions.adopt_wreck(tampered),"M07 malformed elapsed rejected")
+    var position_before: Vector3=wreck.position
+    wreck.position.x+=BattleTerrain.CELL
+    check(not actions.adopt_wreck(detached[0]),"M07 off-cell wreck rejected")
+    wreck.position=position_before
+    var first_ok: bool=actions.adopt_wreck(detached[0])
+    var second_ok: bool=actions.adopt_wreck(detached[1])
+    check(first_ok and second_ok,"M07 accepts two original public wrecks")
+    if not first_ok or not second_ok:
+        for entry in detached:
+            var unused: Node3D=entry["model"] as Node3D
+            if unused.get_parent()==null:
+                unused.free()
+        rebuilt.free()
+        return
+    check(not actions.adopt_wreck(detached[2]),"M07 bounded two-wreck capacity")
+    check(not actions.adopt_wreck(detached[0]),"M07 already attached wreck rejected")
+    (detached[2]["model"] as Node3D).free()
+    actions.set_process(false)
+    actions.advance_wrecks(NAN)
+    actions.advance_wrecks(-1.0)
+    check(is_zero_approx(float(wreck.get_meta("m07_sink_phase",-1))),"M07 invalid sink time ignored")
+    actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME*0.25)
+    check(is_equal_approx(float(wreck.get_meta("m07_sink_phase",-1)),0.25) and (wreck.get_node("Buque") as Node3D).position.y<0.0,"M07 partial sinking actual hull movement")
+    var carried: Array[Dictionary]=actions.take_wrecks_for_refresh()
+    check(carried.size()==2 and actions.wreck_count()==0 and wreck.get_parent()==null,"M07 refresh detaches owned wrecks")
+    rebuilt.free()
+    var refreshed: Node3D=BattleTerrain.build(after,"",0)
+    check(refreshed!=null,"M07 refresh scene rebuild")
+    if refreshed==null:
+        for entry in carried:
+            (entry["model"] as Node3D).free()
+        return
+    root.add_child(refreshed)
+    var resumed:=BattleTerrain.ensure_landing_actions(refreshed)
+    if resumed==null:
+        check(false,"M07 refresh controller")
+        for entry in carried:
+            (entry["model"] as Node3D).free()
+        refreshed.free()
+        return
+    for entry in carried:
+        if not resumed.adopt_wreck(entry):
+            check(false,"M07 same viewer resume accepts original phase")
+            (entry["model"] as Node3D).free()
+    check(resumed.wreck_count()==2,"M07 restored two wrecks")
+    if resumed.wreck_count()!=2:
+        refreshed.free()
+        return
+    resumed.set_process(false)
+    check(is_equal_approx(float(wreck.get_meta("m07_sink_phase",-1)),0.25),"M07 resumes exact sink phase")
+    resumed.advance_wrecks(100.0)
+    check(is_equal_approx(float(wreck.get_meta("m07_sink_phase",-1)),0.5) and resumed.wreck_count()==2,"M07 delayed frame presents intermediate sink")
+    var second: Node3D=detached[1]["model"] as Node3D
+    var refreshed_cells: Dictionary=refreshed.get_meta("public_cells")
+    refreshed_cells[detached[1]["cell"]]["visible"]=false
+    refreshed.set_meta("public_cells",refreshed_cells)
+    resumed.advance_wrecks(0.0)
+    check(resumed.wreck_count()==1 and second.get_parent()==null and second.is_queued_for_deletion(),"M07 wreck disappears when no longer public")
+    resumed.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME)
+    check(resumed.wreck_count()==0 and wreck.get_parent()==null and wreck.is_queued_for_deletion(),"M07 completed sink removes and frees original model")
+    check(refreshed.find_child("EfectoHundimientoM07_*",false,false)==null,"M07 no ghost wreck after completion")
+    check(after==after_before,"M07 wreck lifecycle never changes confirmed state")
+    refreshed.free()
+    print("M07 WRECK: actual lethal attacks, same-node sink, cap, fog, viewer and refresh lifecycle")
 
 func _initialize() -> void:
     call_deferred("_run")
