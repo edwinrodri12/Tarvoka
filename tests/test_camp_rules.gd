@@ -245,6 +245,7 @@ func _initialize() -> void:
     assert(Codec.decode(JSON.stringify(raw)).is_empty())
     assert(Codec.decode(Codec.encode(original))==original)
     _test_service_summary_fast_path(rules)
+    _check_destroyed_service(map,rules)
     print("PASS camp rules: scenario authority, immutable profiles, paid deployment, saved services and legacy weather")
     quit(0)
 
@@ -300,3 +301,42 @@ func _check_relay_authority(state:Dictionary) -> void:
         denied["state"]["economy"]["credits"][0]=0
         assert(candidate==before)
     print("PASS camp relay authority: reserved cells, nine invalid states, valid relay deployment")
+
+
+# A real structural strike must remove the subsequent service quote and
+# bill, without changing the patient or either faction's relay objectives.
+func _check_destroyed_service(map:Array,rules:Dictionary)->void:
+    for side in [0,1]:
+        var cell:=Vector2i(3,2)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("patient",side,cell,"line"),
+            Roles.make_unit("raider",1-side,Vector2i(3,3),"line")
+        ],map,1-side,true,true,true,false)
+        state=Session.configure_camps(state,rules)["state"]
+        state["units"][0]["hp"]-=2
+        state["economy"]["credits"][side]=100
+        state["camps"]=[{"kind":"medico","owner":side,"pos":cell,"hp":1,"max_hp":5,"vision":0}]
+        assert(Camps.valid(state))
+        assert(Codec.decode(Codec.encode(state))==state)
+        var before:Dictionary=state.duplicate(true)
+        var baseline:Dictionary=Session.end_turn(state)
+        assert(baseline["valid"] and baseline["state"]["faction"]==side)
+        assert(Hints.camp_service_summary(baseline["state"],"patient",side)=="Fin de turno: +2 PV · 40 cr.")
+        var shot:Dictionary=Session.attack_camp(state,"raider",cell)
+        assert(shot["valid"] and shot["destroyed"] and state==before)
+        assert(shot["state"]["units"][0]==state["units"][0])
+        assert(shot["state"]["control"]==state["control"])
+        var reply:Dictionary=Session.end_turn(shot["state"])
+        assert(reply["valid"] and reply["state"]["faction"]==side)
+        var restored:Dictionary=Codec.decode(Codec.encode(reply["state"]))
+        assert(restored==reply["state"] and restored["camps"].is_empty())
+        assert(Hints.camp_service_summary(restored,"patient",side).is_empty())
+        assert(Services.authoritative_plan(restored,side,rules["medical"])["quotes"].is_empty())
+        var paid:Dictionary=Session.end_turn(baseline["state"])
+        var unpaid:Dictionary=Session.end_turn(restored)
+        assert(paid["valid"] and unpaid["valid"])
+        assert(paid["state"]["units"][0]["hp"]==unpaid["state"]["units"][0]["hp"]+2)
+        assert(paid["state"]["economy"]["credits"][side]==unpaid["state"]["economy"]["credits"][side]-40)
+        assert(paid["state"]["control"]==unpaid["state"]["control"])
+        assert(Codec.decode(Codec.encode(unpaid["state"]))==unpaid["state"])
+    print("PASS camp service destruction: mirrored combat, saved forecast removal and exact billing")
