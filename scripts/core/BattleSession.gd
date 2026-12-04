@@ -92,8 +92,9 @@ static func deploy_camp(state: Dictionary, builder_id: String, kind: String, pro
 
 # Explicit structure target: never confuse a camp with the unit occupying it.
 static func attack_camp(state: Dictionary, attacker_id: String, cell: Vector2i) -> Dictionary:
-    if not _active(state) or not Opening.can_order(state):
-        return {"valid":false,"state":state.duplicate(true)}
+    # CampCombat already validates terrain, active faction, winner, opening
+    # and roster before any shot. Do not coerce untrusted winner/faction
+    # variants or repeat a full terrain scan in this entry point.
     return CampCombat.attack(state,attacker_id,cell)
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:

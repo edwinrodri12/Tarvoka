@@ -28,6 +28,20 @@ func _run() -> void:
     if index<0 or index>=roles.item_count:
         quit(1)
         return
+    var expected_label:String="A08 · Bombardero táctico · V%s EN REVISIÓN"%Art.REVISION
+    var count:int=0
+    for i in range(roles.item_count):
+        if roles.get_item_text(i)==expected_label:
+            count+=1
+    check(count==1 and roles.get_item_text(index)==expected_label,"unique visible A08 label in real catalog")
+    check(not roles.is_item_disabled(index),"A08 enabled in catalog")
+    check(roles.get_popup().item_count==roles.item_count and roles.get_popup().get_item_text(index)==expected_label,"actual popup contains A08")
+    var m07_index:int=-1
+    for i in range(roles.item_count):
+        if roles.get_item_text(i).begins_with("M07 ·"):
+            m07_index=i
+    if m07_index>=0:
+        check(m07_index!=index and roles.get_popup().get_item_text(m07_index).begins_with("M07 ·"),"M07 remains separate")
     roles.select(index)
     roles.item_selected.emit(index)
     await process_frame

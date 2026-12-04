@@ -253,10 +253,18 @@ static func deploy(state: Dictionary, builder_id: String, kind: String,
 static func defensive_cover(attacker: Dictionary, defender: Dictionary, camps: Array) -> int:
     if Domains.domain(attacker) != Domains.GROUND or Domains.domain(defender) != Domains.GROUND:
         return 0
-    if int(defender.get("hp", 0)) <= 0:
+    if not defender.get("hp") is int or defender["hp"]<=0 or not defender.get("faction") is int or defender["faction"] not in [0,1] or not defender.get("pos") is Vector2i:
         return 0
+    # This hot path also accepts the already masked AI observation. Check
+    # the complete local entry without coercion or a second map scan.
     for camp in camps:
-        if camp is Dictionary and camp.get("kind", "") == "defensivo" and int(camp.get("hp", 0)) > 0:
-            if camp.get("pos") == defender.get("pos") and int(camp.get("owner", -1)) == int(defender.get("faction", -2)):
-                return DEFENSE_BONUS
+        if not camp is Dictionary or camp.size()!=6 or not camp.get("kind") is String or camp["kind"]!="defensivo":
+            continue
+        if not camp.get("owner") is int or camp["owner"]!=defender["faction"] or not camp.get("pos") is Vector2i or camp["pos"]!=defender["pos"]:
+            continue
+        if not camp.get("hp") is int or not camp.get("max_hp") is int or camp["hp"]<=0 or camp["hp"]>camp["max_hp"] or camp["max_hp"]>MAX_HP:
+            continue
+        if not camp.get("vision") is int or camp["vision"]!=0:
+            continue
+        return DEFENSE_BONUS
     return 0

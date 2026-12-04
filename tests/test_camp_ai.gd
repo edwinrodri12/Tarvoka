@@ -9,6 +9,7 @@ const Camps=preload("res://scripts/core/CampTactics.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
 const Services=preload("res://scripts/core/CampServices.gd")
 const Economy=preload("res://scripts/core/UrbanEconomy.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
 
 func _rules()->Dictionary:
     return {"construction":{"defensivo":{"cost":80,"hp":7},
@@ -273,6 +274,7 @@ func _initialize()->void:
     assert(purchased["valid"] and purchased["action"]=="produce")
     assert(purchased["state"]["economy"]["credits"][0]>=40)
     _check_last_platform()
+    _check_recruitment_reservation()
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)
 
@@ -314,3 +316,54 @@ func _check_last_platform()->void:
             info=Observe.for_faction(backed,side)
             assert(not Planner.step(backed,info,[info["units"][0]],[])["valid"])
     print("PASS camp AI last platform: avoids immediate defeat, counts acted living allies")
+
+
+# Recruitment must leave an already committed medical bill affordable,
+# even when every ally has acted and the AI uses its recruitment-only path.
+func _check_recruitment_reservation()->void:
+    for side in [0,1]:
+        for modern in [false,true]:
+            var state:Dictionary=Session.start([
+                Roles.make_unit("patient",side,Vector2i(3 if side==0 else 6,2),"line"),
+                Roles.make_unit("enemy",1-side,Vector2i(8 if side==0 else 1,6),"line")
+            ],_map(),side,true,false,true,modern)
+            var configured:Dictionary=Session.configure_camps(state,_rules())
+            assert(configured["valid"])
+            state=configured["state"]
+            state["units"][0]["hp"]-=2
+            state["units"][0]["acted"]=true
+            state["camps"]=[{"kind":"medico","owner":side,"pos":state["units"][0]["pos"],"hp":5,"max_hp":5,"vision":0}]
+            state=Visibility.update_exploration(state)
+            state["economy"]["credits"][side]=Economy.MAX_CREDITS
+            var cheapest:int=Economy.MAX_CREDITS
+            var candidates:Array=["line","scout","piercer","bulwark","artillery"]
+            if modern:
+                candidates.append_array(["assault","engineer","logistics","tank","ifv","apc","mobile_aa","spg","sam","mlrs","ew","uav_recon","fpv","loitering","attack_heli","fighter","ucav","bomber"])
+            for site in state["economy"]["sites"]:
+                for role in candidates:
+                    if Economy.can_purchase(state,site["pos"],role):
+                        cheapest=mini(cheapest,Economy.cost(role))
+            assert(cheapest<Economy.MAX_CREDITS)
+            for budget in [cheapest,cheapest+39,cheapest+40]:
+                var trial:Dictionary=state.duplicate(true)
+                trial["economy"]["credits"][side]=budget
+                var before:Dictionary=trial.duplicate(true)
+                var view:Dictionary=Observe.for_faction(trial,side)
+                assert(view["economy"]["credits"][1-side]==-1)
+                var reserved:Dictionary=Planner.service_reservation(view,side)
+                assert(reserved["cost"]==40 and reserved["quotes"].has("patient"))
+                var order:Dictionary=AI.step(trial)
+                if budget<cheapest+40:
+                    assert(not order["valid"])
+                    assert(order["state"]==trial)
+                else:
+                    assert(order["valid"] and order["action"]=="produce")
+                    assert(order["state"]["economy"]["credits"][side]==40)
+                    assert(order["state"]["units"].size()==trial["units"].size()+1)
+                    assert(Services.authoritative_plan(order["state"],side,_rules()["medical"])==reserved)
+                    var finished:Dictionary=Session.end_turn(order["state"])
+                    assert(finished["valid"] and finished["state"]["economy"]["credits"][side]==0)
+                    assert(finished["state"]["units"][0]["hp"]==trial["units"][0]["hp"]+2)
+                    assert(Codec.decode(Codec.encode(finished["state"]))==finished["state"])
+                assert(trial==before)
+    print("PASS camp AI recruitment reserve: both factions and economies, twelve exact budget cases")

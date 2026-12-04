@@ -107,7 +107,8 @@ func _test_construction_roster(map:Array,rules:Dictionary)->void:
         for reason in ["id_missing","id_int","id_duplicate","other_duplicate","hp_string",
             "hp_excessive","faction_array","acted_string","role_array","stock",
             "other_invalid_vision","other_invalid_domain","other_invalid_position",
-            "surface_overlap","other_not_unit","winner_array","side_string"]:
+            "surface_overlap","other_not_unit","winner_array","side_string",
+            "id_empty","faction_range","faction_string","acted_int","vision_zero","other_string"]:
             var bad:Dictionary=state.duplicate(true)
             match reason:
                 "id_missing":
@@ -144,6 +145,18 @@ func _test_construction_roster(map:Array,rules:Dictionary)->void:
                     bad["winner"]=[-1]
                 "side_string":
                     bad["faction"]=str(side)
+                "id_empty":
+                    bad["units"][1]["id"]=""
+                "faction_range":
+                    bad["units"][2]["faction"]=2
+                "faction_string":
+                    bad["units"][0]["faction"]=str(side)
+                "acted_int":
+                    bad["units"][0]["acted"]=0
+                "vision_zero":
+                    bad["units"][1]["vision"]=0
+                "other_string":
+                    bad["units"].append("invalid")
             var unchanged:Dictionary=bad.duplicate(true)
             assert(not Camps.deployment_quote(bad,"eng","defensivo")["valid"])
             assert(Hints.camp_intent(bad,"eng",cell).is_empty())
@@ -157,7 +170,17 @@ func _test_construction_roster(map:Array,rules:Dictionary)->void:
         assert(built["state"]["camps"][0]["owner"]==side and built["state"]["camps"][0]["pos"]==cell)
         assert(Codec.decode(Codec.encode(built["state"]))==built["state"])
         assert(state==before)
-    print("PASS camp construction roster: 34 malformed cases, exact spend, air layer and fog refresh")
+        # Preserve the other front's legacy aircraft case, which has no
+        # optional stock fields. The quote and paid state must agree.
+        var legacy:Dictionary=state.duplicate(true)
+        legacy["units"][3]=Roles.make_unit("air",side,cell,"fighter")
+        assert(not legacy["units"][3].has("fuel"))
+        assert(Camps.deployment_quote(legacy,"eng","defensivo")["valid"])
+        var legacy_built:Dictionary=Session.deploy_camp(legacy,"eng","defensivo")
+        assert(legacy_built["valid"] and legacy_built["state"]["units"][3]==legacy["units"][3])
+        assert(legacy_built["state"]["economy"]["credits"][side]==0)
+        assert(Codec.decode(Codec.encode(legacy_built["state"]))==legacy_built["state"])
+    print("PASS camp construction roster: 46 malformed cases, exact spend, legacy air layer and fog refresh")
 
 func _initialize() -> void:
     var map: Array=[]

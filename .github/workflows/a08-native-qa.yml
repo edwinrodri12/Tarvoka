@@ -12,7 +12,7 @@ on:
       - 'tests/test_a08_bomber_v1.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
-    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202']
+    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/UnitModels3D.gd'
@@ -81,6 +81,7 @@ jobs:
           print(json.dumps(diffs,indent=2),flush=True)
           (root/'pixel-differences.json').write_text(json.dumps(diffs,indent=2))
           assert min(diffs.values()) >= 20, "Invisible state or faction: "+str({k:n for k,n in diffs.items() if n<20})
+          assert diffs["a08_damage_2.png -> a08_damage_3.png"] >= 600, "Critical damage must be visibly distinct (V1.7 baseline: 194)"
           (root/'evidence.json').write_text(json.dumps(hashes,indent=2))
           PY
       - name: Shared Studio native candidate
