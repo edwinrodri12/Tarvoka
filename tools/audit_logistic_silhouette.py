@@ -3,8 +3,11 @@ Requires Pillow. Run with an extracted logistic-browser artifact directory.
 This measures a connected silhouette, not artistic quality or animation.
 """
 import argparse
+import hashlib
 import json
 import math
+import re
+import tempfile
 from collections import deque
 from pathlib import Path
 
@@ -73,8 +76,39 @@ def measure(image, holder, pack):
     return result
 
 
-def audit(directory):
+SOURCE_FILES = {"check_logistic_webgl.cjs", "logistic_webgl_pixels.cjs", "test_logistic_webgl_pixels.cjs"}
+
+
+def verify_sources(directory, manifest, expected_commit=None):
+    commit = manifest.get("source_commit", "")
+    if (not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit)
+            or (expected_commit is not None and commit != expected_commit)):
+        raise ValueError("wrong source commit")
+    for key in ("bundle_sha256", "logistic_kit_sha256"):
+        value = manifest.get(key, "")
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError("invalid manifest hash: " + key)
+    if (manifest.get("logistic_preview_revision") != "V94.5"
+            or manifest.get("logistic_entry") != "?unidad=logistico"):
+        raise ValueError("wrong logistic manifest identity")
+    seen = set()
+    for line in (directory / "source.sha256").read_text().splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  ([a-z_]+\.cjs)", line)
+        if not match:
+            raise ValueError("malformed source hash record")
+        digest, name = match.groups()
+        if name not in SOURCE_FILES or name in seen:
+            raise ValueError("unexpected or duplicate source record")
+        seen.add(name)
+        if hashlib.sha256((directory / name).read_bytes()).hexdigest() != digest:
+            raise ValueError("source hash mismatch: " + name)
+    if seen != SOURCE_FILES:
+        raise ValueError("incomplete source hashes")
+
+
+def audit(directory, expected_commit=None):
     manifest = json.loads((directory / "studio-version.json").read_text())
+    verify_sources(directory, manifest, expected_commit)
     results = {}
     for name, size in SIZES.items():
         data = json.loads((directory / f"logistic-{name}.json").read_text())
@@ -110,17 +144,46 @@ def self_test():
             continue
         raise AssertionError("invalid evidence accepted")
     print("PASS: 6 silhouette self-tests")
+    with tempfile.TemporaryDirectory() as root:
+        directory = Path(root)
+        manifest = {"source_commit": "a" * 40, "bundle_sha256": "b" * 64,
+                    "logistic_kit_sha256": "c" * 64, "logistic_preview_revision": "V94.5",
+                    "logistic_entry": "?unidad=logistico"}
+        records = []
+        for name in sorted(SOURCE_FILES):
+            (directory / name).write_text(name)
+            records.append(hashlib.sha256(name.encode()).hexdigest() + "  " + name)
+        hashes = directory / "source.sha256"
+        hashes.write_text("\n".join(records) + "\n")
+        verify_sources(directory, manifest, "a" * 40)
+        def rejects(check):
+            try:
+                check()
+            except ValueError:
+                return
+            raise AssertionError("invalid provenance accepted")
+        rejects(lambda: verify_sources(directory, manifest, "d" * 40))
+        rejects(lambda: verify_sources(directory, dict(manifest, bundle_sha256="bad")))
+        rejects(lambda: verify_sources(directory, dict(manifest, logistic_entry="?unidad=medico")))
+        for invalid in [records[:-1], records + records[:1], records + ["a" * 64 + "  ../evil.cjs"]]:
+            hashes.write_text("\n".join(invalid) + "\n")
+            rejects(lambda: verify_sources(directory, manifest))
+        hashes.write_text("\n".join(records) + "\n")
+        (directory / sorted(SOURCE_FILES)[0]).write_text("tampered")
+        rejects(lambda: verify_sources(directory, manifest))
+    print("PASS: 8 provenance self-tests")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--expected-commit", help="Exact expected build commit (40 lowercase hex characters)")
     args = parser.parse_args()
     if args.self_test:
         self_test()
     if args.directory:
-        result = audit(args.directory)
+        result = audit(args.directory, args.expected_commit)
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if all(v["pass"] for v in result.values()) else 1)
     if not args.self_test:
