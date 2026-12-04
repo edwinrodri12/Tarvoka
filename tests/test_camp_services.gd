@@ -325,5 +325,69 @@ func _initialize() -> void:
     _test_authoritative_forecast(map,policy)
     _test_full_turn_ledger(map,policy)
     _test_service_roster_integrity(map,policy)
+    _test_observed_service_authority(map,policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
+
+
+# A masked projection may reserve an own service bill, never count one
+# camp twice or infer an opposing treasury. Preserve the full-state bill.
+func _test_observed_service_authority(map:Array,policy:Dictionary)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},"medical":policy}
+    for side in [0,1]:
+        var cell:=Vector2i(3,2)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("patient",side,cell,"line"),
+            Roles.make_unit("enemy",1-side,Vector2i(8,6),"line")
+        ],map,side,true,false,true,true)
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["camps"]=[_camp("medico",cell,side)]
+        state["units"][0]["hp"]-=2
+        state["economy"]["credits"][side]=100
+        var expected:Dictionary=Services.authoritative_plan(state,side,policy)
+        assert(expected["cost"]==40 and expected["quotes"].size()==1)
+        var observed:Dictionary=Visibility.observed_state(state,side)
+        assert(observed["economy"]["credits"][1-side]==-1)
+        assert(Services.plan_services(observed,side,policy)==expected)
+        var original:Dictionary=observed.duplicate(true)
+        var cases:Array=[]
+        for spec in [["owner",str(side)],["kind",7],["hp","5"],["hp",0],
+            ["hp",6],["max_hp",6],["vision",1],["pos",Vector2i(-1,0)],
+            ["pos","invalid"]]:
+            var bad:Dictionary=observed.duplicate(true)
+            bad["camps"][0][spec[0]]=spec[1]
+            cases.append(bad)
+        var duplicate:Dictionary=observed.duplicate(true)
+        duplicate["camps"].append(duplicate["camps"][0].duplicate(true))
+        cases.append(duplicate)
+        var missing:Dictionary=observed.duplicate(true)
+        missing["camps"][0].erase("max_hp")
+        cases.append(missing)
+        var wrong_winner:Dictionary=observed.duplicate(true)
+        wrong_winner["winner"]=[]
+        cases.append(wrong_winner)
+        var wrong_credit:Dictionary=observed.duplicate(true)
+        wrong_credit["economy"]["credits"][side]=100001
+        cases.append(wrong_credit)
+        var wrong_mode:Dictionary=observed.duplicate(true)
+        wrong_mode["economy"]["modern"]="true"
+        cases.append(wrong_mode)
+        for bad in cases:
+            var before:Dictionary=bad.duplicate(true)
+            assert(Services.plan_services(bad,side,policy)=={"cost":0,"occupants":{},"quotes":{}})
+            assert(bad==before)
+        # Enemy treasury is not consulted. Terrain masked as water is
+        # allowed by this projection-only contract, not by authority.
+        var masked:Dictionary=observed.duplicate(true)
+        masked["terrain"][cell.y][cell.x]="water"
+        masked["economy"]["credits"][1-side]=-999
+        assert(Services.plan_services(masked,side,policy)==expected)
+        assert(Services.authoritative_plan(masked,side,policy)["quotes"].is_empty())
+        assert(observed==original)
+    print("PASS camp observed service authority: 28 invalid projections, exact private bill and no mutation")
