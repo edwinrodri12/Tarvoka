@@ -268,6 +268,7 @@ func _run() -> void:
     view.close_view()
     _check_live_lethal_playback(main,map,rules)
     _check_live_ai_playback(main,map,rules)
+    _check_live_ai_deployment(main,map,rules)
     for path in [configured_path,legacy_path,missing_path]:
         for suffix in ["",".bak",".tmp"]:
             if FileAccess.file_exists(path+suffix):
@@ -406,3 +407,73 @@ func _check_live_ai_playback(main:Control,map:Array,rules:Dictionary)->void:
     board.ai_enabled=false
     board.set_process(true)
     print("PASS camp live AI playback: real Main refresh, visible/hidden/fast, close and stale turn cleanup")
+
+# Deployments use a different path: there is no prior camp model to capture.
+# Exercise Main._process rather than calling the animation helper directly.
+func _check_live_ai_deployment(main:Control,map:Array,rules:Dictionary)->void:
+    var board:Control=main.board
+    var view:Control=main.battle_3d_view
+    board.ai_enabled=true
+    board.set_process(false)
+    var cell:=Vector2i(6,2)
+    for mode in ["visible","hidden","no_fog","fast","replaced","mode_changed"]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("engineer",1,cell,"engineer"),
+            Roles.make_unit("artillery",0,Vector2i(6,4),"artillery")
+        ],map,1,mode!="no_fog",false,true,true)
+        for site in state["economy"]["sites"]:
+            site["owner"]=1
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["units"][0]["moved"]=true
+        state["units"][1]["vision"]=1 if mode=="hidden" else 3
+        state=Visibility.update_exploration(state)
+        var before:Dictionary=state.duplicate(true)
+        var expected:Dictionary=Session.deploy_camp(state,"engineer","defensivo")
+        assert(expected["valid"])
+        board.state=state
+        board.selected_id=""
+        board.pending_order.clear()
+        board.ai_detailed=mode!="fast"
+        assert(view.open_from_board(board))
+        assert(view._scene.get_node_or_null("CampamentoTactico_defensivo_6_2")==null)
+        assert(board.is_connected("tactical_action_committed",view._on_camp_board_action))
+        var scene_id:int=view._scene.get_instance_id()
+        main._process(0.0)
+        assert(board._begin_ai_turn() and board._advance_ai_action())
+        assert(board.state==expected["state"] and state==before)
+        assert(view._camp_ai_receipt.is_empty()==(mode in ["hidden","fast"]))
+        if mode=="replaced":
+            var actual:Dictionary=board.state
+            board.state=actual.duplicate(true)
+            assert(board.state==actual and not is_same(board.state,actual))
+        elif mode=="mode_changed":
+            board.ai_detailed=false
+        main._process(0.0)
+        assert(view._camp_ai_receipt.is_empty())
+        var controller:Node=view._scene.get_node_or_null(Playback.CONTROLLER_NAME)
+        var model:Node3D=view._scene.get_node_or_null("CampamentoTactico_defensivo_6_2")
+        if mode in ["visible","no_fog"]:
+            assert(controller!=null and controller.active_count()==1 and model!=null)
+            assert(view._scene.get_instance_id()!=scene_id)
+            assert(model.get_meta("visual_deploy_progress")==0.0)
+            controller.advance(Actions.DEPLOY_TIME)
+            assert(controller.active_count()==0 and model.get_meta("visual_deploy_progress")==1.0)
+        else:
+            assert(controller==null)
+            if mode=="hidden":
+                assert(view._scene.get_instance_id()==scene_id and model==null)
+            else:
+                assert(model!=null and model.get_meta("visual_deploy_progress")==1.0)
+        assert(board.state==expected["state"])
+        assert(Codec.decode(Codec.encode(board.state))==board.state)
+        board._complete_ai_turn()
+        assert(board.state==Session.end_turn(expected["state"])["state"])
+        main._process(0.0)
+        assert(view._camp_ai_receipt.is_empty() and view._scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
+        view.close_view()
+        assert(not board.is_connected("tactical_action_committed",view._on_camp_board_action))
+    board.ai_enabled=false
+    board.set_process(true)
+    print("PASS camp live AI deployment: real Main refresh, six modes, identity and exact ledger")
