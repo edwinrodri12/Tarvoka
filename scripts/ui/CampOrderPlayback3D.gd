@@ -29,29 +29,18 @@ static func confirm(board:Control,quote:Dictionary,scene:Node,viewer:int)->Dicti
     var eligible:bool=is_instance_valid(scene) and scene.get_meta("viewer",-1)==viewer and bool(scene.get_meta("visual_only",false))
     if order["kind"]=="attack_camp" and target.is_empty():
         eligible=false
-    if not eligible or not board.has_signal("tactical_action_committed"):
+    if not eligible:
         response["committed"]=Orders.confirm(board,quote)
         return response
-    var events:Array[Dictionary]=[]
-    var capture:Callable=func(facts:Dictionary): events.append(facts)
-    if board.connect("tactical_action_committed",capture)!=OK:
-        response["committed"]=Orders.confirm(board,quote)
-        return response
-    response["committed"]=Orders.confirm(board,quote)
-    if board.is_connected("tactical_action_committed",capture):
-        board.disconnect("tactical_action_committed",capture)
-    if not response["committed"] or events.size()!=1:
-        return response
-    var event:Dictionary=events[0]
-    var result:Variant=event.get("result")
-    if event.get("kind")!=order["kind"] or event.get("unit_id")!=order.get("unit_id"):
-        return response
-    if not result is Dictionary or not result.get("valid",false) or result.get("camp_pos")!=cell or result.get("camp_kind")!=order.get("target_id"):
-        return response
-    if not result.get("state") is Dictionary or result["state"]!=board.get("state"):
+    # Reuse the one authoritative receipt API from the other camp
+    # front. It copies the event before any subsequent board mutation.
+    var committed:Dictionary=Orders.confirm_camp_receipt(board,quote)
+    response["committed"]=committed["committed"]
+    var result:Dictionary=committed["result"]
+    if not response["committed"] or result.is_empty():
         return response
     response["playback"]={"kind":order["kind"],"viewer":viewer,
-        "before":before,"result":result,"target":target}
+        "before":before.duplicate(true),"result":result,"target":target}
     return response
 
 # Must be called synchronously after the scene rebuild. Never retain or
