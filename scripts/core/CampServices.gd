@@ -121,7 +121,7 @@ static func quote_unit(kind:String,unit:Dictionary,modern:bool,credits:int,polic
 # separately validates the full authoritative economy and scenario policy.
 static func plan_services(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
     var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
-    if side not in [0,1] or not valid_policy(policy) or int(state.get("winner",-1))!=-1:
+    if side not in [0,1] or not valid_policy(policy) or not state.get("winner",-1) is int or state.get("winner",-1)!=-1:
         return result
     if state.has(Camps.RULES_FIELD) and (not Camps.valid_rules(state[Camps.RULES_FIELD]) or policy!=state[Camps.RULES_FIELD]["medical"]):
         return result
@@ -129,14 +129,51 @@ static func plan_services(state:Dictionary,side:int,policy:Dictionary) -> Dictio
         return result
     if state.get("camps",[]).is_empty() or not _valid_service_units(state["units"],state["terrain"]):
         return result
+    # Validate only the locally available contract. A friendly camp may
+    # stand on a fog-masked tile, and enemy ownership/treasury are private.
+    if not _valid_observed_camps(state):
+        return result
     return _collect_plan(state,side,policy)
+
+static func _valid_observed_camps(state:Dictionary)->bool:
+    var cells:Dictionary={}
+    var counts:Array[int]=[0,0]
+    var terrain:Array=state["terrain"]
+    if not Rules.supported_size(Rules.map_size(terrain)):
+        return false
+    for camp in state["camps"]:
+        if not camp is Dictionary or camp.size()!=6 or not camp.get("kind") is String or camp["kind"] not in Camps.KINDS:
+            return false
+        if not camp.get("owner") is int or camp["owner"] not in [0,1] or not camp.get("pos") is Vector2i:
+            return false
+        var cell:Vector2i=camp["pos"]
+        if not Rules.inside(cell,terrain) or not terrain[cell.y] is Array or cell.x>=terrain[cell.y].size() or cells.has(cell):
+            return false
+        if not camp.get("hp") is int or not camp.get("max_hp") is int or camp["hp"]<=0 or camp["hp"]>camp["max_hp"] or camp["max_hp"]>Camps.MAX_HP:
+            return false
+        if not camp.get("vision") is int:
+            return false
+        if camp["kind"]=="reconocimiento":
+            if camp["vision"]<1 or camp["vision"]>Camps.MAX_VISION:
+                return false
+        elif camp["vision"]!=0:
+            return false
+        if state.has(Camps.RULES_FIELD):
+            var profile:Dictionary=state[Camps.RULES_FIELD]["construction"][camp["kind"]]
+            if camp["max_hp"]!=profile["hp"] or camp["vision"]!=profile.get("vision",0):
+                return false
+        cells[cell]=true
+        counts[camp["owner"]]+=1
+        if counts[camp["owner"]]>Camps.MAX_PER_SIDE:
+            return false
+    return true
 
 # All quotes are detached; authority and observation use the same bill.
 static func _collect_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
     var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
     var economy:Dictionary=state["economy"]
     var credits:Variant=economy.get("credits",[])
-    if not credits is Array or credits.size()!=2 or not credits[side] is int:
+    if not credits is Array or credits.size()!=2 or not credits[side] is int or credits[side]<0 or credits[side]>Economy.MAX_CREDITS or not economy.get("modern",false) is bool:
         return result
     var remaining:int=int(credits[side])
     for camp in state.get("camps",[]):
