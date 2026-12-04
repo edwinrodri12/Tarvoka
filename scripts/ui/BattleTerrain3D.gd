@@ -67,6 +67,7 @@ class LandingActions extends Node:
     const MAX_HITS: int=2
     const MOVE_FLAG: String="m07_visual_move"
     const HIT_FLAG: String="m07_visual_hit"
+    var cell_span: float=0.0
     var _ambient: Array[Node3D]=[]
     var _cursor: int=0
     var _clock: float=0.0
@@ -92,7 +93,7 @@ class LandingActions extends Node:
             return false
         if not bool(scene.get_meta("visual_only",false)) or not str(model.name).begins_with("Unidad3D_") or not model.has_meta("m07_art_revision"):
             return false
-        if str(model.get_meta("tarvoka_m07_game_role",""))!="landing_ship":
+        if not model.visible or str(model.get_meta("tarvoka_m07_game_role",""))!="landing_ship":
             return false
         var stage: int=int(model.get_meta("m07_damage",-1))
         if stage<0 or stage>=4:
@@ -148,7 +149,9 @@ class LandingActions extends Node:
         var step: Vector2i=target-origin
         # The engine confirms a destination, not a traversed path. Only an
         # adjacent visible water step may translate; otherwise sail in place.
-        _start=from_position if can_interpolate(cells,origin,target) else _end
+        var expected_start: Vector3=_end-Vector3(float(step.x)*cell_span,0,float(step.y)*cell_span)
+        var translate: bool=cell_span>0.0 and can_interpolate(cells,origin,target) and from_position.is_equal_approx(expected_start)
+        _start=expected_start if translate else _end
         _rest_yaw=model.rotation.y
         _move_elapsed=0.0
         model.position=_start
@@ -1958,6 +1961,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
     if int(counters["units"].get("m07_visible",0))>0:
         var landing_actions:=LandingActions.new()
         landing_actions.name="M07_AccionesBatalla"
+        landing_actions.cell_span=CELL
         scene.add_child(landing_actions)
         counters["m07_visual_actions"]=true
     else:
