@@ -78,6 +78,8 @@ def measure(image, holder, pack):
 
 
 SOURCE_FILES = {"check_logistic_webgl.cjs", "logistic_webgl_pixels.cjs", "test_logistic_webgl_pixels.cjs"}
+V95_SOURCE = "check_logistic_v95_webgl.cjs"
+V95_FIELDS = {"logistic_v95_revision", "logistic_v95_entry", "logistic_v95_kit_sha256"}
 
 
 def verify_sources(directory, manifest, expected_commit=None):
@@ -92,18 +94,28 @@ def verify_sources(directory, manifest, expected_commit=None):
     if (manifest.get("logistic_preview_revision") != "V94.5"
             or manifest.get("logistic_entry") != "?unidad=logistico"):
         raise ValueError("wrong logistic manifest identity")
+    expected_sources = set(SOURCE_FILES)
+    # Only an explicitly versioned manifest can add the fourth source.
+    # The established V94.5-only artifact contract stays exactly three files.
+    if V95_FIELDS.intersection(manifest):
+        digest = manifest.get("logistic_v95_kit_sha256")
+        if (manifest.get("logistic_v95_revision") != "V95-review"
+                or manifest.get("logistic_v95_entry") != "?unidad=logistico&arte=v95"
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise ValueError("invalid V95 review manifest")
+        expected_sources.add(V95_SOURCE)
     seen = set()
     for line in (directory / "source.sha256").read_text().splitlines():
-        match = re.fullmatch(r"([0-9a-f]{64})  ([a-z_]+\.cjs)", line)
+        match = re.fullmatch(r"([0-9a-f]{64})  ([a-z_0-9]+\.cjs)", line)
         if not match:
             raise ValueError("malformed source hash record")
         digest, name = match.groups()
-        if name not in SOURCE_FILES or name in seen:
+        if name not in expected_sources or name in seen:
             raise ValueError("unexpected or duplicate source record")
         seen.add(name)
         if hashlib.sha256((directory / name).read_bytes()).hexdigest() != digest:
             raise ValueError("source hash mismatch: " + name)
-    if seen != SOURCE_FILES:
+    if seen != expected_sources:
         raise ValueError("incomplete source hashes")
 
 
@@ -225,7 +237,54 @@ def self_test():
         (directory / sorted(SOURCE_FILES)[0]).write_text("tampered")
         rejects(lambda: verify_sources(directory, manifest))
     print("PASS: 8 provenance self-tests")
+    v95_source_self_test()
     public_pair_self_test()
+
+
+def v95_source_self_test():
+    # Synthetic provenance controls only; not real V95 render evidence.
+    with tempfile.TemporaryDirectory() as root:
+        directory = Path(root)
+        legacy = {"source_commit": "a" * 40, "bundle_sha256": "b" * 64,
+                  "logistic_kit_sha256": "c" * 64, "logistic_preview_revision": "V94.5",
+                  "logistic_entry": "?unidad=logistico"}
+        candidate = dict(legacy, logistic_v95_revision="V95-review",
+                         logistic_v95_entry="?unidad=logistico&arte=v95",
+                         logistic_v95_kit_sha256="d" * 64)
+        records = []
+        for name in sorted(SOURCE_FILES | {V95_SOURCE}):
+            (directory / name).write_text(name)
+            records.append(hashlib.sha256(name.encode()).hexdigest() + "  " + name)
+        hashes = directory / "source.sha256"
+        def write(rows):
+            hashes.write_text("\n".join(rows) + "\n")
+        def rejects(manifest):
+            try:
+                verify_sources(directory, manifest)
+            except ValueError:
+                return
+            raise AssertionError("invalid V95 provenance accepted")
+        write(records)
+        verify_sources(directory, candidate, "a" * 40)
+        rejects(legacy)  # fourth source without explicit manifest contract
+        for key in sorted(V95_FIELDS):
+            incomplete = dict(candidate)
+            del incomplete[key]
+            rejects(incomplete)
+        rejects(dict(candidate, logistic_v95_revision="V95"))
+        rejects(dict(candidate, logistic_v95_entry="?unidad=g16"))
+        rejects(dict(candidate, logistic_v95_kit_sha256="bad"))
+        write([row for row in records if not row.endswith(V95_SOURCE)])
+        rejects(candidate)
+        verify_sources(directory, legacy, "a" * 40)
+        write(records + [next(row for row in records if row.endswith(V95_SOURCE))])
+        rejects(candidate)
+        write(records + ["a" * 64 + "  unexpected95.cjs"])
+        rejects(candidate)
+        write(records)
+        (directory / V95_SOURCE).write_text("tampered")
+        rejects(candidate)
+    print("PASS: 13 V95 source provenance controls")
 
 
 def public_pair_self_test():
