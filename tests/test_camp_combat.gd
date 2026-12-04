@@ -138,6 +138,7 @@ func _initialize() -> void:
     _check_platform_domains(map)
     _check_combat_authority(state,target,map)
     _check_roster_authority(state,target)
+    _check_session_attack_authority(map)
     print("PASS camp combat: legal structural target, ammo, damage, destruction, fog and save")
     quit(0)
 
@@ -320,3 +321,49 @@ func _check_roster_authority(state:Dictionary,target:Vector2i)->void:
     assert(attack["valid"] and attack["state"]["units"][3]==layered["units"][3])
     assert(Codec.decode(Codec.encode(attack["state"]))==attack["state"])
     print("PASS camp combat roster: twelve malformed inputs, layered occupancy and dead units")
+
+
+# Session must use the same authoritative rejection as the quote API,
+# without coercing arbitrary winner variants or performing a second scan.
+func _check_session_attack_authority(map:Array)->void:
+    for side in [0,1]:
+        var target:=Vector2i(4 if side==0 else 5,2)
+        var origin:=target+Vector2i(-1 if side==0 else 1,0)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("guard",side,origin,"line"),
+            Roles.make_unit("foe",1-side,target,"line")
+        ],map,side,true,false,false,false,true)
+        state["camps"]=[_camp("defensivo",target,1-side,7)]
+        state=Visibility.update_exploration(state)
+        assert(state.has("opening") and state["opening"]["limit"]==1)
+        assert(Codec.decode(Codec.encode(state))==state)
+        var cases:Array=[]
+        for spec in [["winner",[-1]],["winner",{}],["winner",null],
+            ["faction",[side]],["faction",str(side)],["faction",{}],
+            ["terrain",[]],["units",null],["opening",[]],["opening",{}]]:
+            var bad:Dictionary=state.duplicate(true)
+            bad[spec[0]]=spec[1]
+            cases.append(bad)
+        var exhausted:Dictionary=state.duplicate(true)
+        exhausted["opening"]["used"]=exhausted["opening"]["limit"]
+        cases.append(exhausted)
+        var wrong_starter:Dictionary=state.duplicate(true)
+        wrong_starter["opening"]["starter"]=1-side
+        cases.append(wrong_starter)
+        for candidate in cases:
+            var original:Dictionary=candidate.duplicate(true)
+            assert(not Combat.quote(candidate,"guard",target)["valid"])
+            assert(Combat.quotes(candidate,"guard").is_empty())
+            var direct:Dictionary=Combat.attack(candidate,"guard",target)
+            var session:Dictionary=Session.attack_camp(candidate,"guard",target)
+            assert(not session["valid"] and session==direct and candidate==original)
+            session["state"]["camps"].clear()
+            assert(candidate==original)
+        var original:Dictionary=state.duplicate(true)
+        var direct:Dictionary=Combat.attack(state,"guard",target)
+        var session:Dictionary=Session.attack_camp(state,"guard",target)
+        assert(session["valid"] and session==direct and state==original)
+        assert(session["state"]["opening"]["used"]==1)
+        assert(not Session.attack_camp(session["state"],"guard",target)["valid"])
+        assert(Codec.decode(Codec.encode(session["state"]))==session["state"])
+    print("PASS camp attack session authority: 24 malformed or exhausted states, exact opening and legacy parity")
