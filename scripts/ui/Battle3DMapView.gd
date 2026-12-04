@@ -1002,8 +1002,16 @@ func _adopt_m07_wrecks(entries: Array) -> void:
         if not is_instance_valid(reference) or not reference is Node3D:
             continue
         var wreck: Node3D=reference as Node3D
-        if (actions==null or not actions.adopt_wreck(entry)) and wreck.get_parent()==null:
-            wreck.free()
+        var adopted: bool=actions!=null and actions.adopt_wreck(entry)
+        if not adopted:
+            if wreck.get_parent()==null:
+                wreck.free()
+            continue
+        # The yellow ring is a cell-inspection cursor, not part of the ship.
+        # Avoid suggesting a selectable actor at a newly defeated position.
+        # An explicit subsequent inspect_cell() restores normal inspection.
+        if entry.get("cell")==_selected_cell and is_instance_valid(_cursor):
+            _cursor.hide()
 
 func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
     if not is_instance_valid(_scene) or _live_board==null:

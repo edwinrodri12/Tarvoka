@@ -617,9 +617,15 @@ func check_live_orders(sea: Array) -> void:
         actions.set_process(false)
         check(wreck.get_instance_id()==prior_id and not scene.has_node("Unidad3D_M07-target"),"M07 live wreck retains exact old node, no unit ghost")
         check(not wreck.has_meta("cell") and not wreck.has_meta("faction") and not wreck.has_meta("selected"),"M07 live wreck is not selectable")
+        var inspection_ring: MeshInstance3D=view.get("_cursor") as MeshInstance3D
+        check(inspection_ring!=null and not inspection_ring.visible,"M07 inherited inspection ring hidden on sinking cell")
         actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME*0.25)
         var phase: float=float(wreck.get_meta("m07_sink_phase",-1))
         await capture_m07_live(view,actions,board,"m07-live-sinking",wreck.position)
+        check(view.inspect_cell(target,false),"M07 wreck cell remains inspectable by explicit user action")
+        var new_ring: MeshInstance3D=view.get("_cursor") as MeshInstance3D
+        check(new_ring!=null and new_ring.visible,"M07 explicit inspection restores ordinary map cursor")
+        check(board.get("state")==expected_lethal["state"],"M07 inspecting wreck cell changes no state")
         var next: Dictionary=BattleSession.move(expected_lethal["state"],"M07-next",Vector2i(2,3))
         check(bool(next.get("valid",false)),"M07 live followup reference")
         if bool(next.get("valid",false)):
