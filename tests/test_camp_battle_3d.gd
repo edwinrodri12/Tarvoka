@@ -446,6 +446,87 @@ func _check_confirmed_playback(map:Array)->void:
     print("PASS camp confirmed playback: both factions, exact board events, cancellation, stale receipts and scene rebuild")
 
 
+# Detailed AI must supply the actual pre-action context to visual
+# playback, not the last rendered snapshot. Fast and hidden actions
+# retain identical gameplay but never receive a public visual receipt.
+func _check_ai_confirmed_playback(map:Array)->void:
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var board:Control=Board.new()
+    board.autosave_enabled=false
+    root.add_child(board)
+    board.ai_enabled=true
+    board.set_process(false)
+    for mode in ["hidden","visible","no_fog","fast"]:
+        var target:=Vector2i(7,5)
+        var observer:=Vector2i(1,1) if mode=="hidden" else Vector2i(7,3)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("observer",0,observer,"line"),
+            Roles.make_unit("raider",1,Vector2i(8,5),"line")
+        ],map,1,mode!="no_fog",false,true)
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["units"][1]["moved"]=true
+        state["camps"]=[{"kind":"defensivo","owner":0,"pos":target,
+            "hp":5,"max_hp":7,"vision":0}]
+        state=Visibility.update_exploration(state)
+        var initial:Dictionary=state.duplicate(true)
+        var expected:Dictionary=Session.attack_camp(state,"raider",target)
+        assert(expected["valid"] and expected["destroyed"])
+        board.state=state
+        board.ai_detailed=mode!="fast"
+        var scene:Node3D=Terrain.build(state,"",0)
+        var events:Array[Dictionary]=[]
+        var receipts:Array[Dictionary]=[]
+        var listener:Callable=func(event:Dictionary):
+            events.append(event)
+            receipts.append(Playback.capture_ai(board,scene,0,event))
+            assert(Playback.capture_ai(board,scene,1,event).is_empty())
+        board.tactical_action_committed.connect(listener)
+        assert(board._begin_ai_turn() and board._advance_ai_action())
+        board.tactical_action_committed.disconnect(listener)
+        assert(events.size()==1 and receipts.size()==1)
+        assert(events[0]["kind"]=="attack_camp")
+        assert(board.state==expected["state"] and state==initial)
+        var public_effect:bool=mode in ["visible","no_fog"]
+        assert(events[0].has("camp_visual_before")==public_effect)
+        var receipt:Dictionary=receipts[0]
+        assert(receipt.is_empty()!=public_effect)
+        if public_effect:
+            assert(receipt["before"]==initial and receipt["result"]["state"]==board.state)
+            assert(receipt["target"]["viewer"]==0)
+            var incomplete:Dictionary=events[0].duplicate()
+            incomplete.erase("camp_visual_before")
+            assert(Playback.capture_ai(board,scene,0,incomplete).is_empty())
+            # The captured receipt owns its state and must not follow
+            # subsequent mutations of the live board or event.
+            var saved_hp:int=board.state["units"][0]["hp"]
+            board.state["units"][0]["hp"]-=1
+            assert(receipt["result"]["state"]["units"][0]["hp"]==saved_hp)
+            board.state["units"][0]["hp"]=saved_hp
+        scene.free()
+        scene=Terrain.build(board.state,"",0)
+        root.add_child(scene)
+        var later:Dictionary=receipt.duplicate()
+        assert(Playback.play(board,scene,0,receipt)==public_effect)
+        assert(receipt.is_empty())
+        if public_effect:
+            var controller:Node=scene.get_node(Playback.CONTROLLER_NAME)
+            assert(controller.active_count()==1 and controller.get_child(0).get_meta("destroyed"))
+            controller.stop()
+        else:
+            assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
+        board._complete_ai_turn()
+        assert(not Playback.play(board,scene,0,later) and later.is_empty())
+        assert(board.state==Session.end_turn(expected["state"])["state"])
+        assert(Codec.decode(Codec.encode(board.state))==board.state)
+        scene.free()
+    board.free()
+    print("PASS camp AI playback receipts: visible, hidden, fast, exact prior state and stale turn rejection")
+
 func _run() -> void:
     var map: Array=[]
     for y in range(8):
@@ -531,5 +612,6 @@ func _run() -> void:
     _check_native_actions(map)
     await _check_native_action_pixels(map)
     _check_confirmed_playback(map)
+    _check_ai_confirmed_playback(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)
