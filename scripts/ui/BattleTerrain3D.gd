@@ -31,6 +31,7 @@ const G11Tactical = preload("res://scripts/ui/G11TacticalReadabilityV24.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const G13ActionsV70 = preload("res://scripts/ui/G13BattleActionsV70.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
+const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -1286,6 +1287,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var g13_lod8 := 0
     var patrol_visible := 0
     var patrol_lod8 := 0
+    var landing_visible := 0
+    var landing_lod8 := 0
     var patrol_primitives: Dictionary={}
     var patrol_primitive_instances: int=0
     var patrol_primitive_reused: int=0
@@ -1369,6 +1372,28 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var shared: Vector2i=_share_patrol_primitives(model,patrol_primitives)
                 patrol_primitive_instances+=shared.x
                 patrol_primitive_reused+=shared.y
+        elif role=="landing_ship":
+            # Existing M07 game role, not a new unit or a cargo implementation.
+            # Preserve the same authored ship at both tactical detail levels.
+            var landing_faction: int=FactionIdentity.index_for(
+                FactionIdentity.key_for(state,faction))
+            if landing_faction<0:
+                landing_faction=faction
+            var landing_level: int=8 if landing_lod8<MAX_DETAILED_UNITS else 6
+            model=LandingArt.build(landing_faction,landing_level)
+            if model!=null:
+                landing_visible+=1
+                if landing_level==8:
+                    landing_lod8+=1
+                model.set_meta("tarvoka_m07_game_role","landing_ship")
+                model.set_meta("tarvoka_m07_visual_faction",landing_faction)
+                # 3.12-unit hull fits the 2.40-unit tile without changing occupancy.
+                model.scale=Vector3.ONE*0.60
+                # Visual quartiles of the existing 14 HP profile. D4 is not a
+                # living unit state; dead and hidden units are filtered above.
+                var landing_hp: int=int(unit.get("hp",0))
+                var landing_stage: int=0 if landing_hp>=11 else (1 if landing_hp>=7 else (2 if landing_hp>=4 else 3))
+                LandingArt.set_damage(model,landing_stage)
         elif role=="mobile_aa":
             # The playable G13 shares the approved V69 studio sculpt.
             # Convert the logical team to one of eight selected art factions.
@@ -1431,6 +1456,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # Air models must be visibly ABOVE ground/naval models rather than
         # clipping through another unit when both occupy the same cell.
         var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else 0.43)
+        if role=="landing_ship" and model.has_meta("m07_art_revision"):
+            altitude=-0.04
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
         if role=="apc" and APCTactical.has_model(model):
             APCTactical.rebase(model)
@@ -1444,6 +1471,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
         "g13_visible":g13_visible,"g13_lod8":g13_lod8,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
+        "m07_visible":landing_visible,"m07_lod8":landing_lod8,
         "patrol_primitive_instances":patrol_primitive_instances,
         "patrol_primitive_unique":patrol_primitives.size(),
         "patrol_primitive_reused":patrol_primitive_reused,
