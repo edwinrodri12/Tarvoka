@@ -6,6 +6,10 @@ const Camps=preload("res://scripts/core/CampTactics.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
 const CampActions=preload("res://scripts/ui/CampBattleActions3D.gd")
+const Playback=preload("res://scripts/ui/CampOrderPlayback3D.gd")
+const Board=preload("res://scripts/ui/TouchBoard.gd")
+const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -312,6 +316,114 @@ func _check_native_action_pixels(map:Array)->void:
     holder.free()
     await process_frame
 
+# Exercise the actual board command signal and the same quote bridge
+# used by the shared map. Rebuild a real public scene between confirmation
+# and playback. No second simulation is performed by the visual bridge.
+func _check_confirmed_playback(map:Array)->void:
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var board:Control=Board.new()
+    board.autosave_enabled=false
+    board.ai_enabled=false
+    root.add_child(board)
+    board.require_order_confirmation=true
+    board.set_process(false)
+    var events:Array[Dictionary]=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    for side in [0,1]:
+        var build_cell:=Vector2i(3 if side==0 else 6,2)
+        var target:=build_cell+Vector2i(1 if side==0 else -1,0)
+        var guard:=target+Vector2i(0,1)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("eng",side,build_cell,"engineer"),
+            Roles.make_unit("guard",side,guard,"line"),
+            Roles.make_unit("enemy",1-side,Vector2i(8 if side==0 else 1,6),"line")
+        ],map,side,false,false,true,true)
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["economy"]["credits"][side]=80
+        state["camps"]=[{"kind":"defensivo","owner":1-side,"pos":target,
+            "hp":1,"max_hp":7,"vision":0}]
+        board.state=state.duplicate(true)
+        var scene:Node3D=Terrain.build(board.state,"",side)
+        var before:Dictionary=board.state.duplicate(true)
+        events.clear()
+        assert(Orders.select(board,"eng"))
+        var intent:Dictionary=Hints.camp_intent(board.state,"eng",build_cell)
+        var quote:Dictionary=Orders.request_preview(board,intent)
+        assert(not quote.is_empty() and board.state==before)
+        Orders.cancel_preview(board,quote)
+        var cancelled:Dictionary=Playback.confirm(board,quote,scene,side)
+        assert(not cancelled["committed"] and cancelled["playback"].is_empty())
+        assert(events.is_empty() and board.state==before)
+        quote=Orders.request_preview(board,intent)
+        board.state["economy"]["credits"][side]=79
+        var poor:Dictionary=board.state.duplicate(true)
+        var stale:Dictionary=Playback.confirm(board,quote,scene,side)
+        assert(not stale["committed"] and stale["playback"].is_empty())
+        assert(events.is_empty() and board.state==poor)
+        board.state=before.duplicate(true)
+        quote=Orders.request_preview(board,intent)
+        var expected:Dictionary=Session.deploy_camp(before,"eng","defensivo")
+        assert(expected["valid"])
+        var confirmed:Dictionary=Playback.confirm(board,quote,scene,side)
+        assert(confirmed["committed"] and not confirmed["playback"].is_empty())
+        assert(events.size()==1 and events[0]["result"]==expected)
+        assert(board.state==expected["state"])
+        assert(not Playback.play(board,scene,side,confirmed["playback"].duplicate()))
+        scene.free()
+        scene=Terrain.build(board.state,"",side)
+        root.add_child(scene)
+        assert(Playback.play(board,scene,side,confirmed["playback"]))
+        assert(confirmed["playback"].is_empty())
+        var fx:Node=scene.get_node(Playback.CONTROLLER_NAME)
+        fx.set_process(false)
+        assert(fx.active_count()==1)
+        assert(not Playback.play(board,scene,side,confirmed["playback"]))
+        fx.stop()
+        var deployed:Dictionary=board.state.duplicate(true)
+        assert(Orders.select(board,"guard"))
+        intent=Hints.camp_intent(board.state,"guard",target)
+        quote=Orders.request_preview(board,intent)
+        expected=Session.attack_camp(deployed,"guard",target)
+        assert(expected["valid"] and expected["destroyed"])
+        confirmed=Playback.confirm(board,quote,scene,side)
+        assert(confirmed["committed"] and events.size()==2)
+        assert(events[1]["result"]==expected and board.state==expected["state"])
+        scene.free()
+        scene=Terrain.build(board.state,"",side)
+        root.add_child(scene)
+        var wrong:Dictionary=confirmed["playback"].duplicate()
+        assert(not Playback.play(board,scene,1-side,wrong) and wrong.is_empty())
+        assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
+        var hit_state:Dictionary=board.state.duplicate(true)
+        board.state=deployed.duplicate(true)
+        var outdated:Dictionary=confirmed["playback"].duplicate()
+        assert(not Playback.play(board,scene,side,outdated) and outdated.is_empty())
+        board.state=hit_state
+        assert(Playback.play(board,scene,side,confirmed["playback"]))
+        fx=scene.get_node(Playback.CONTROLLER_NAME)
+        fx.stop()
+        assert(fx.active_count()==0 and events.size()==2)
+        assert(board.state==expected["state"] and Codec.decode(Codec.encode(board.state))==board.state)
+        assert(scene.get_node_or_null("CampamentoTactico_defensivo_%d_%d" % [target.x,target.y])==null)
+        scene.free()
+        # Lack of an eligible public scene must not block a legal order.
+        board.state=before.duplicate(true)
+        assert(Orders.select(board,"eng"))
+        quote=Orders.request_preview(board,Hints.camp_intent(board.state,"eng",build_cell))
+        var no_scene:Dictionary=Playback.confirm(board,quote,null,side)
+        assert(no_scene["committed"] and no_scene["playback"].is_empty() and events.size()==3)
+        assert(board.state==deployed)
+    board.tactical_action_committed.disconnect(listener)
+    board.free()
+    print("PASS camp confirmed playback: both factions, exact board events, cancellation, stale receipts and scene rebuild")
+
+
 func _run() -> void:
     var map: Array=[]
     for y in range(8):
@@ -396,5 +508,6 @@ func _run() -> void:
     _check_render_lifecycle(map)
     _check_native_actions(map)
     await _check_native_action_pixels(map)
+    _check_confirmed_playback(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)

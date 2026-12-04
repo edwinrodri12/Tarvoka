@@ -26,6 +26,7 @@ on:
       - 'tests/test_camp_battle_3d.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/CampBattleActions3D.gd'
+      - 'scripts/ui/CampOrderPlayback3D.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
   pull_request:
     paths:
@@ -52,6 +53,7 @@ on:
       - 'tests/test_camp_battle_3d.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/CampBattleActions3D.gd'
+      - 'scripts/ui/CampOrderPlayback3D.gd'
       - '.github/workflows/camp-tactics-core-qa.yml'
   workflow_dispatch:
 permissions:
@@ -114,6 +116,7 @@ jobs:
           test -s artifacts/tarvoka_native_camps_v1.png
           for phase in baseline flash smoke clean; do test -s "artifacts/tarvoka_camp_action_${phase}.png"; done
           grep -F 'PASS camp native impact pixels:' /tmp/tarvoka-camp-battle-3d.log
+          grep -F 'PASS camp confirmed playback:' /tmp/tarvoka-camp-battle-3d.log
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
