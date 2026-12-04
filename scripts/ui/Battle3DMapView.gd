@@ -1102,16 +1102,9 @@ func _confirm_3d_order() -> void:
                     "faction":_viewing_side}
                 break
     var before_scene: Node3D=_scene
-    # The structural controller receives only the committed signal, not a
-    # re-simulated attack. Keep ordinary unit confirmation unchanged.
-    var camp_receipt:Dictionary={}
-    var committed:bool=false
-    if order_kind in ["deploy_camp","attack_camp"]:
-        var confirmed:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
-        committed=confirmed["committed"]
-        camp_receipt=confirmed["playback"]
-    else:
-        committed=Orders.confirm(_live_board,_order_quote)
+    # Confirm exactly once; the camp bridge only captures public visual data.
+    var confirmation:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
+    var committed:bool=confirmation["committed"]
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
@@ -1148,9 +1141,7 @@ func _confirm_3d_order() -> void:
     if committed:
         _order_note.text = str(_live_board.get("message"))
         _play_m07_results(m07_captured,m07_effects)
-        # Consume the local receipt after rebuilding the public scene.
-        # Failed refresh, changed viewer or stale state cannot play it.
-        CampPlayback.play(_live_board,_scene,_viewing_side,camp_receipt)
+        CampPlayback.play(_live_board,_scene,_viewing_side,confirmation["playback"])
         # Playback is AFTER the authoritative engine commit and scene rebuild.
         # Failed orders and hidden units never animate; defeated aircraft
         # are no longer units, only the isolated, short-lived crash effect.
