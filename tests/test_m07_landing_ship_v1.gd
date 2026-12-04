@@ -71,7 +71,47 @@ func check_tactical_scene() -> void:
     var enemy:=scene.get_node_or_null("Unidad3D_M07-enemy") as Node3D
     check(enemy!=null and int(enemy.get_meta("m07_lod",-1))==6 and int(enemy.get_meta("tarvoka_m07_visual_faction",-1))==Identity.index_for("confederacion_solar"),"M07 opposing faction after detailed slots")
     check(state==before,"M07 rendering does not alter authoritative state")
-    scene.free()
+    # Preserve an actual framebuffer from the tactical renderer separately
+    # from the fixed 16-frame Studio evidence inventory.
+    var battle_view:=SubViewport.new()
+    battle_view.size=Vector2i(900,650)
+    battle_view.own_world_3d=true
+    battle_view.transparent_bg=false
+    battle_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(battle_view)
+    scene.reparent(battle_view,false)
+    var world:=WorldEnvironment.new()
+    var env:=Environment.new()
+    env.background_mode=Environment.BG_COLOR
+    env.background_color=Color("#263a48")
+    env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color=Color("#d6e5ef")
+    env.ambient_light_energy=0.75
+    world.environment=env
+    battle_view.add_child(world)
+    var light:=DirectionalLight3D.new()
+    light.rotation_degrees=Vector3(-52,-35,0)
+    light.light_energy=1.2
+    battle_view.add_child(light)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=8.0
+    battle_view.add_child(camera)
+    var focus: Vector3=BattleTerrain.world_at(Vector2i(5,2))
+    camera.position=focus+Vector3(5.0,8.0,6.0)
+    camera.look_at(focus)
+    camera.current=true
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var frame: Image=battle_view.get_texture().get_image()
+    var folder: String=ProjectSettings.globalize_path("res://build/qa/m07-diagnostics")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"M07 battle capture directory")
+    check(frame!=null and not frame.is_empty() and frame.get_size()==Vector2i(900,650),"M07 actual battle framebuffer")
+    if frame!=null and not frame.is_empty():
+        check(frame.save_png(folder+"/m07-battle-fleet.png")==OK,"M07 battle framebuffer saved")
+    check(state==before,"M07 battle framebuffer remains read-only")
+    battle_view.free()
     # Real rules and fog: never expose a hidden enemy by adding an art model.
     var ally: Dictionary=Roles.make_unit("M07-ally",0,Vector2i(1,2),"landing_ship")
     var far: Dictionary=Roles.make_unit("M07-far",1,Vector2i(9,7),"landing_ship")
@@ -644,7 +684,7 @@ func _run() -> void:
             check(changed_pixels(clean,image)>8,"Actual framebuffer changes for "+kind)
             check(image.save_png(folder+"/m07_impact_%s.png"%kind)==OK,"Saved impact")
     view.queue_free()
-    check_tactical_scene()
+    await check_tactical_scene()
     if failures==0:
         print("PASS M07 V1.5: 27 variants, 135 budget states and sixteen rendered views")
     quit(0 if failures==0 else 1)
