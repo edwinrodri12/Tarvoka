@@ -1028,6 +1028,43 @@ func _medic_preview_report()->Dictionary:
 # Read-only evidence from the real sniper mesh tree, not a URL or label.
 # Read-only evidence from the live native viewport. No second viewer or
 # metadata-only screenshot certification. A non-logistic role clears it.
+# Read-only QA geometry: browser input must click the actual Godot controls,
+# never call a model-changing command through JavaScript.
+func _logistic_control_rect(button: Button)->Array[float]:
+    if not is_instance_valid(button) or not button.is_visible_in_tree() or button.disabled:
+        return []
+    var viewport_rect: Rect2=get_viewport().get_visible_rect()
+    if viewport_rect.size.x<=0.0 or viewport_rect.size.y<=0.0:
+        return []
+    var transform: Transform2D=button.get_global_transform_with_canvas()
+    var visible_rect: Rect2=Rect2(transform*Vector2.ZERO,transform*button.size-transform*Vector2.ZERO).abs()
+    visible_rect=visible_rect.intersection(viewport_rect)
+    var ancestor: Node=button.get_parent()
+    while ancestor!=null:
+        if ancestor is Control:
+            var control: Control=ancestor as Control
+            if control.clip_contents or control is ScrollContainer:
+                var clipping_transform: Transform2D=control.get_global_transform_with_canvas()
+                var clip: Rect2=Rect2(clipping_transform*Vector2.ZERO,clipping_transform*control.size-clipping_transform*Vector2.ZERO).abs()
+                visible_rect=visible_rect.intersection(clip)
+        ancestor=ancestor.get_parent()
+    if not visible_rect.has_area():
+        return []
+    var start: Vector2=(visible_rect.position-viewport_rect.position)/viewport_rect.size
+    var end: Vector2=(visible_rect.end-viewport_rect.position)/viewport_rect.size
+    return [start.x,start.y,end.x,end.y]
+
+func _logistic_review_controls()->Dictionary:
+    var result: Dictionary={"tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"baseline":[],"candidate":[]}
+    if is_instance_valid(_logistic_v95_panel):
+        for item in _logistic_v95_panel.find_children("*","Button",true,false):
+            var button: Button=item as Button
+            if button.text=="V94.5 · actual":
+                result["baseline"]=_logistic_control_rect(button)
+            elif button.text=="V95 · revisión":
+                result["candidate"]=_logistic_control_rect(button)
+    return result
+
 func _logistic_preview_report()->Dictionary:
     if _role!="infantry_logistic" or not is_instance_valid(model_root) or not is_instance_valid(preview) or not is_instance_valid(camera) or (category_picker!=null and category_picker.selected!=0):
         return {}
@@ -1077,7 +1114,8 @@ func _logistic_preview_report()->Dictionary:
         "native_viewport":model_root.get_parent()==preview,"physical_pack":fitted,"faction_paint_valid":exact_paint,
         "pack_parts":count,"pack_triangles":triangles,"visible_meshes":visible,"transparent_meshes":transparent,
         "rear_alignment":rear,"pack_rect":box,"holder_normalized":holder,
-        "viewport_width":preview.size.x,"viewport_height":preview.size.y,"framing":_logistic_framing_evidence()}
+        "viewport_width":preview.size.x,"viewport_height":preview.size.y,"framing":_logistic_framing_evidence(),
+        "review_controls":_logistic_review_controls()}
     if model_root.has_meta(LogisticCanteenReview.LOGISTIC_CANTEEN_V95):
         var bottles: Array[Dictionary]=[]
         for side in [-1,1]:
@@ -1601,6 +1639,8 @@ func _studio_select_tab(index: int) -> void:
         var button: Button=entry[0] as Button
         if button!=null:
             button.disabled=int(entry[1])==studio_active_tab
+    if _role=="infantry_logistic" and OS.has_feature("web"):
+        _medic_web_entry_report.call_deferred()
 
 func _studio_toggle_advanced() -> void:
     studio_advanced_expanded=not studio_advanced_expanded

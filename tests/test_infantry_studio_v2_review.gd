@@ -1144,8 +1144,14 @@ func _run() -> void:
     must(compare_panel!=null and compare_panel.visible and v95_button!=null and v94_button!=null,"real logistic-only comparison buttons")
     studio.call("_studio_select_tab",0)
     must(compare_panel!=null and not compare_panel.is_visible_in_tree(),"logistic review controls do not crowd animation tab")
+    await process_frame
+    var hidden_controls: Dictionary=studio.call("_logistic_review_controls")
+    must((hidden_controls.get("camera",[]) as Array).size()==4 and (hidden_controls.get("baseline",[]) as Array).is_empty() and (hidden_controls.get("candidate",[]) as Array).is_empty(),"read-only input geometry does not expose hidden revision buttons")
     studio.call("_studio_select_tab",1)
     must(compare_panel!=null and compare_panel.is_visible_in_tree(),"logistic review controls return on camera tab")
+    await process_frame
+    var active_controls: Dictionary=studio.call("_logistic_review_controls")
+    must((active_controls.get("camera",[]) as Array).is_empty() and (active_controls.get("baseline",[]) as Array).size()==4 and (active_controls.get("candidate",[]) as Array).size()==4,"actual clickable revision rectangles exposed and active tab disabled")
     if v95_button!=null and v94_button!=null:
         var initial: Node3D=studio.get("model_root") as Node3D
         v95_button.pressed.emit()

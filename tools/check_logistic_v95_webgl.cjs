@@ -57,6 +57,43 @@ function verifyReceipt(actual,baseline,manifest){
   assert.deepEqual(actual.canteens.map(b=>b.side).sort((a,b)=>a-b),[-1,1]);
   for(const b of actual.canteens)assert.equal(b.triangles,576);
 }
+function controlCenter(rect,canvas){
+  assert(Array.isArray(rect)&&rect.length===4&&rect.every(n=>Number.isFinite(n)&&n>=0&&n<=1)&&rect[0]<rect[2]&&rect[1]<rect[3],'Invisible or invalid native control');
+  assert(canvas&&['x','y','width','height'].every(k=>Number.isFinite(canvas[k]))&&canvas.width>0&&canvas.height>0,'Invalid control canvas');
+  assert((rect[2]-rect[0])*canvas.width>=24&&(rect[3]-rect[1])*canvas.height>=24,'Native control too clipped for input');
+  return {x:canvas.x+canvas.width*(rect[0]+rect[2])/2,y:canvas.y+canvas.height*(rect[1]+rect[3])/2};
+}
+async function verifyRealComparisonInput(page,mobile,manifest,initial,out,name){
+  const read=()=>page.evaluate(()=>window.__tarvokaLogisticEntry);
+  const wait=async (revision,tab,control)=> {
+    await page.waitForFunction(({revision,tab,control})=>{
+      const r=window.__tarvokaLogisticEntry,c=r?.review_controls;
+      return r?.revision===revision&&c?.tab===tab&&Array.isArray(c?.[control])&&c[control].length===4;
+    },{revision,tab,control},{timeout:20000});
+    return read();
+  };
+  const click=async (r,key)=>{
+    const p=controlCenter(r.review_controls[key],await page.locator('#canvas').boundingBox());
+    if(mobile)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);
+    return p;
+  };
+  const first=await wait('V95-review',0,'camera');
+  const cameraPoint=await click(first,'camera');
+  const candidate=await wait('V95-review',1,'baseline');
+  assert.equal(candidate.faction,initial.faction);
+  const baselinePoint=await click(candidate,'baseline');
+  const baseline=await wait('V94.5',1,'candidate');
+  receipt(baseline,manifest);
+  assert(!Object.hasOwn(baseline,'canteens'),'Baseline retains stale V95 geometry');
+  assert.equal(baseline.faction,initial.faction);
+  await page.screenshot({path:path.join(out,'interaction-v94-'+name+'.png')});
+  const candidatePoint=await click(baseline,'candidate');
+  const restored=await wait('V95-review',1,'baseline');
+  verifyReceipt(restored,baseline,manifest);
+  assert.equal(restored.faction,initial.faction);
+  await page.screenshot({path:path.join(out,'interaction-v95-'+name+'.png')});
+  return {input:mobile?'touch':'mouse',sequence:['V95-review','V94.5','V95-review'],cameraPoint,baselinePoint,candidatePoint};
+}
 function selfTest(){
   const make=()=>({width:32,height:32,data:Buffer.from(Array.from({length:1024},()=>[20,35,45,255]).flat())});
   const before=make(),after=make(),rect=[8,8,20,20],holder=[0,0,1,1],canvas={x:0,y:0,width:32,height:32},menu={x:0,y:0,width:4,height:4};
@@ -70,6 +107,12 @@ function selfTest(){
   assert.throws(()=>bounds(holder,[.25,.25,.26,.26],canvas,after,menu));
   assert.throws(()=>bounds(holder,[.25,.25,.625,.625],canvas,after,null));
   console.log('PASS V95 raster controls: 8');
+  assert.deepEqual(controlCenter([.25,.25,.75,.75],{x:10,y:20,width:100,height:100}),{x:60,y:70});
+  assert.throws(()=>controlCenter([],{x:0,y:0,width:100,height:100}));
+  assert.throws(()=>controlCenter([.9,.9,1,1],{x:0,y:0,width:100,height:100}));
+  assert.throws(()=>controlCenter([.2,.2,.8,1.2],{x:0,y:0,width:100,height:100}));
+  assert.throws(()=>controlCenter([.2,.2,.8,.8],null));
+  console.log('PASS V95 native control geometry: 5');
 }
 async function main(){
   const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
@@ -109,8 +152,9 @@ async function main(){
         assert.equal(after.width,width);assert.equal(after.height,height);
         const pack=pixels(after,canvas,model.holder_normalized,model.pack_rect,menu);
         const canteens=model.canteens.map(b=>({side:b.side,...changedPixels(before,after,bounds(model.holder_normalized,b.rect,canvas,after,menu))}));
+        const interaction=await verifyRealComparisonInput(page,mobile,manifest,model,out,name);
         assert.deepEqual(errors,[]);
-        fs.writeFileSync(path.join(out,'logistic-v95-'+name+'.json'),JSON.stringify({name,source_commit:manifest.source_commit,model,pack,canteens,errors},null,2));
+        fs.writeFileSync(path.join(out,'logistic-v95-'+name+'.json'),JSON.stringify({name,source_commit:manifest.source_commit,model,pack,canteens,interaction,errors},null,2));
         console.log('PASS ACTUAL LOGISTIC V95 WEBGL',name,canteens);
       }catch(error){
         await page.screenshot({path:path.join(out,'failed-'+name+'.png')}).catch(()=>{});
