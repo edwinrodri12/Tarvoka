@@ -187,7 +187,11 @@ static func confirm_camp_receipt(board:Control,quote:Dictionary)->Dictionary:
         answer["committed"]=confirm(board,quote)
         return answer
     var events:Array[Dictionary]=[]
-    var listener:Callable=func(facts:Dictionary): events.append(facts.duplicate(true))
+    var state_refs:Array=[]
+    var listener:Callable=func(facts:Dictionary):
+        events.append(facts.duplicate(true))
+        var facts_result:Variant=facts.get("result")
+        state_refs.append(facts_result.get("state") if facts_result is Dictionary else null)
     if board.connect("tactical_action_committed",listener)!=OK:
         answer["committed"]=confirm(board,quote)
         return answer
@@ -195,7 +199,7 @@ static func confirm_camp_receipt(board:Control,quote:Dictionary)->Dictionary:
     if is_instance_valid(board) and board.is_connected("tactical_action_committed",listener):
         board.disconnect("tactical_action_committed",listener)
     answer["committed"]=committed
-    if not committed or events.size()!=1 or not is_instance_valid(board):
+    if not committed or events.size()!=1 or state_refs.size()!=1 or not is_instance_valid(board):
         return answer
     var event:Dictionary=events[0]
     if event.get("kind")!=expected.get("kind") or event.get("unit_id")!=expected.get("unit_id"):
@@ -205,5 +209,8 @@ static func confirm_camp_receipt(board:Control,quote:Dictionary)->Dictionary:
         return answer
     if result.get("camp_pos")!=expected.get("cell") or result.get("camp_kind")!=expected.get("target_id") or result["state"]!=board.get("state"):
         return answer
+    if not is_same(state_refs[0],board.get("state")):
+        return answer
     answer["result"]=result
+    answer["state_ref"]=state_refs[0]
     return answer
