@@ -29,3 +29,5 @@ test('non-rear and out-of-frame receipt rejected',()=>{assert.throws(()=>receipt
 test('exact served manifest accepted; stale hashes rejected',()=>{assert.equal(manifestMatches(manifest,manifest),true);for(const k of ['source_commit','bundle_sha256','logistic_kit_sha256'])assert.throws(()=>manifestMatches({...manifest,[k]:'d'.repeat(manifest[k].length)},manifest),/Stale/);});
 
 test('reject too-small or off-center full body even with valid pack',()=>{for(const edit of [{height_ratio:0.55},{center_y_ratio:0.18},{height_ratio:0.95},{center_x_ratio:NaN},{focus:'helmet'}]){const m=model();m.framing={...m.framing,...edit};assert.throws(()=>receipt(m,manifest),/Full-body framing/);}const m=model();delete m.framing;assert.throws(()=>receipt(m,manifest),/Full-body framing/);});
+
+test('native viewport must have finite positive integer pixel dimensions',()=>{for(const key of ['viewport_width','viewport_height'])for(const value of [Infinity,NaN,'1280',true,0.5,0,-1,Number.MAX_SAFE_INTEGER+1,null,undefined])assert.throws(()=>receipt({...model(),[key]:value},manifest),/Invalid native rear view/);});
