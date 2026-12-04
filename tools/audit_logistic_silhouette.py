@@ -107,6 +107,34 @@ def verify_sources(directory, manifest, expected_commit=None):
         raise ValueError("incomplete source hashes")
 
 
+def verify_native_receipt(model):
+    """Reject invalid native evidence independently of screenshot comparison."""
+    exact = {"role": "infantry_logistic", "revision": "V94.5", "lod": 13,
+             "native_viewport": True, "review_only": True, "physical_pack": True,
+             "faction_paint_valid": True, "pack_parts": 3, "pack_triangles": 240,
+             "transparent_meshes": []}
+    for key, expected in exact.items():
+        if type(model.get(key)) is not type(expected) or model[key] != expected:
+            raise ValueError("invalid native receipt: " + key)
+    for key in ("viewport_width", "viewport_height", "visible_meshes"):
+        if type(model.get(key)) is not int or model[key] <= (50 if key == "visible_meshes" else 0):
+            raise ValueError("invalid native receipt: " + key)
+    def finite(value):
+        return type(value) in (int, float) and math.isfinite(value)
+    rear = model.get("rear_alignment")
+    if not finite(rear) or not 0.65 < rear <= 1.00001:
+        raise ValueError("invalid native rear alignment")
+    framing = model.get("framing")
+    if not isinstance(framing, dict) or framing.get("focus") != "general":
+        raise ValueError("invalid native focus")
+    for key in ("height_ratio", "width_ratio", "center_x_ratio", "center_y_ratio"):
+        if not finite(framing.get(key)):
+            raise ValueError("invalid native framing: " + key)
+    if not (0.65 <= framing["height_ratio"] <= 0.79 and 0 < framing["width_ratio"] <= 0.83
+            and abs(framing["center_x_ratio"]) < 0.02 and abs(framing["center_y_ratio"]) < 0.02):
+        raise ValueError("invalid native full-body framing")
+
+
 def audit(directory, expected_commit=None, predeploy=None):
     if predeploy is not None and expected_commit is None:
         raise ValueError("public evidence requires an explicit expected commit")
@@ -127,6 +155,7 @@ def audit(directory, expected_commit=None, predeploy=None):
                 or model["role"] != "infantry_logistic" or model["revision"] != "V94.5"
                 or model["lod"] != 13 or model["native_viewport"] is not True or data["errors"]):
             raise ValueError(f"{name}: wrong evidence identity")
+        verify_native_receipt(model)
         if predeploy is not None:
             tested = json.loads((source / f"logistic-{name}.json").read_text())["model"]
             for key in ("faction", "faction_paint_valid", "lod", "native_viewport",
@@ -269,6 +298,23 @@ def public_pair_self_test():
             path.write_text(json.dumps(data))
             rejects(lambda: audit(public, commit, pre))
         path.write_text(original)
+        # Both captures can agree on bad metadata. A match is not validity.
+        pre_path = pre / "logistic-desktop.json"
+        pre_original = pre_path.read_text()
+        for key, value in (("pack_triangles", 239), ("visible_meshes", 50),
+                           ("physical_pack", False), ("review_only", False),
+                           ("faction_paint_valid", False), ("native_viewport", 1),
+                           ("viewport_width", 0), ("rear_alignment", float("nan")),
+                           ("transparent_meshes", ["fake"])):
+            data = json.loads(original)
+            data["model"][key] = value
+            for target in (pre_path, path):
+                target.write_text(json.dumps(data))
+            rejects(lambda: audit(pre, commit))
+            rejects(lambda: audit(public, commit, pre))
+        pre_path.write_text(pre_original)
+        path.write_text(original)
+        print("PASS: 18 shared-invalid native receipt controls")
         Image.new("RGB", SIZES["desktop"], BACKGROUND).save(public / "logistic-desktop.png")
         rejects(lambda: audit(public, commit, pre))
     print("PASS: 19 public pair self-tests")
