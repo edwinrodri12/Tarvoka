@@ -171,7 +171,46 @@ func _check_native_actions(map:Array)->void:
     assert(not fog_fx.play_committed("attack_camp",hidden,hidden_hit,0,{"cell":hidden_cell}))
     assert(fog_fx.active_count()==0 and fog_fx.get_child_count()==0)
     fog_after.free()
-    print("PASS camp native actions: actual deployment, eight structural hits, expiry and hidden targets")
+    # Three real targets in one scene exercise eviction without allocating
+    # any additional persistent meshes or leaving detached active effects.
+    var fleet:Dictionary=Session.start([
+        Roles.make_unit("a",0,Vector2i(3,3),"line"),
+        Roles.make_unit("b",0,Vector2i(5,3),"line"),
+        Roles.make_unit("c",0,Vector2i(7,3),"line"),
+        Roles.make_unit("foe",1,Vector2i(9,6),"line")
+    ],map,0,false)
+    var targets:Array[Vector2i]=[Vector2i(3,2),Vector2i(5,2),Vector2i(7,2)]
+    fleet["camps"]=[]
+    for target in targets:
+        fleet["camps"].append({"kind":"defensivo","owner":1,"pos":target,
+            "hp":7,"max_hp":7,"vision":0})
+    var initial:Node3D=Terrain.build(fleet,"",0)
+    var captures:Array=[]
+    var histories:Array=[]
+    var hits:Array=[]
+    for i in range(targets.size()):
+        captures.append(CampActions.capture_public_target(initial,fleet,targets[i],0))
+        histories.append(fleet)
+        var hit:Dictionary=Session.attack_camp(fleet,["a","b","c"][i],targets[i])
+        assert(hit["valid"] and not hit["destroyed"])
+        hits.append(hit)
+        fleet=hit["state"]
+    initial.free()
+    var final_scene:Node3D=Terrain.build(fleet,"",0)
+    root.add_child(final_scene)
+    var bounded:Node=CampActions.new()
+    final_scene.add_child(bounded)
+    var final_state:Dictionary=fleet.duplicate(true)
+    for i in range(targets.size()):
+        assert(bounded.play_committed("attack_camp",histories[i],hits[i],0,captures[i]))
+        assert(bounded.active_count()==mini(i+1,CampActions.MAX_ACTIVE))
+        assert(bounded.get_child_count()==bounded.active_count())
+    assert(final_scene.get_meta("render_stats")["camps"]==3)
+    bounded.stop()
+    assert(bounded.active_count()==0 and bounded.get_child_count()==0)
+    assert(fleet==final_state)
+    final_scene.free()
+    print("PASS camp native actions: actual deployment, eleven structural hits, expiry, budget and hidden targets")
 
 
 func _run() -> void:
