@@ -13,7 +13,7 @@ function frame(fill=true){
   return image;
 }
 const manifest={source_commit:'a'.repeat(40),bundle_sha256:'b'.repeat(64),logistic_kit_sha256:'c'.repeat(64),logistic_preview_revision:'V94.5',logistic_entry:'?unidad=logistico'};
-function model(){return {role:'infantry_logistic',revision:'V94.5',review_only:true,native_viewport:true,physical_pack:true,faction_paint_valid:true,pack_parts:3,pack_triangles:240,lod:13,visible_meshes:150,transparent_meshes:[],rear_alignment:0.94,viewport_width:150,viewport_height:160,holder_normalized:holder,pack_rect:pack};}
+function model(){return {role:'infantry_logistic',revision:'V94.5',review_only:true,native_viewport:true,physical_pack:true,faction_paint_valid:true,pack_parts:3,pack_triangles:240,lod:13,visible_meshes:150,transparent_meshes:[],rear_alignment:0.94,viewport_width:150,viewport_height:160,holder_normalized:holder,pack_rect:pack,framing:{focus:'general',width_ratio:0.3,height_ratio:0.78,center_x_ratio:0,center_y_ratio:0}};}
 test('real viewport projection uses both normalized rectangles',()=>assert.deepEqual(pixels(frame(),canvas,holder,pack).rect,[30,40,90,120]));
 test('blank frame rejected',()=>assert.throws(()=>pixels(frame(false),canvas,holder,pack),/blank/));
 test('uniform color cannot certify mesh',()=>{const f=frame(false);for(let i=0;i<f.data.length;i+=4)f.data.set([200,80,60,255],i);assert.throws(()=>pixels(f,canvas,holder,pack),/uniform/);});
@@ -27,3 +27,5 @@ test('actual physical receipt accepted',()=>assert.equal(receipt(model(),manifes
 test('wrong role, LOD, material and stale marker rejected',()=>{for(const edit of [{role:'logistics_mobile'},{lod:8},{faction_paint_valid:false},{pack_triangles:36},{physical_pack:false},{transparent_meshes:['badge']}])assert.throws(()=>receipt({...model(),...edit},manifest),/Wrong real/);});
 test('non-rear and out-of-frame receipt rejected',()=>{assert.throws(()=>receipt({...model(),rear_alignment:0.1},manifest),/rear/);assert.throws(()=>receipt({...model(),pack_rect:[0,0.1,0.6,0.7]},manifest),/framing/);});
 test('exact served manifest accepted; stale hashes rejected',()=>{assert.equal(manifestMatches(manifest,manifest),true);for(const k of ['source_commit','bundle_sha256','logistic_kit_sha256'])assert.throws(()=>manifestMatches({...manifest,[k]:'d'.repeat(manifest[k].length)},manifest),/Stale/);});
+
+test('reject too-small or off-center full body even with valid pack',()=>{for(const edit of [{height_ratio:0.55},{center_y_ratio:0.18},{height_ratio:0.95},{center_x_ratio:NaN},{focus:'helmet'}]){const m=model();m.framing={...m.framing,...edit};assert.throws(()=>receipt(m,manifest),/Full-body framing/);}const m=model();delete m.framing;assert.throws(()=>receipt(m,manifest),/Full-body framing/);});

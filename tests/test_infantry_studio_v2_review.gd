@@ -272,6 +272,26 @@ func _run() -> void:
             var logistic: Dictionary=studio.call("_logistic_preview_report")
             must(logistic.get("revision","")=="V94.5" and logistic.get("pack_parts",0)==3 and logistic.get("pack_triangles",0)==240 and bool(logistic.get("native_viewport",false)) and bool(logistic.get("physical_pack",false)) and float(logistic.get("rear_alignment",0.0))>0.65,"logistic native evidence for the real fitted pack")
             must((logistic.get("transparent_meshes",[]) as Array).is_empty() and bool(logistic.get("faction_paint_valid",false)),"logistic visible model opaque with exact faction paint")
+            var logistic_window: Vector2i=root.size
+            for logistic_size in [Vector2i(1280,720),Vector2i(844,390)]:
+                root.size=logistic_size
+                await process_frame
+                await process_frame
+                studio.call("_infantry_review_focus",false)
+                must(bool(studio.call("_logistic_entry_rear")),"logistic rear view after resize")
+                var fitted_frame: Dictionary=studio.call("_logistic_framing_evidence")
+                must(float(fitted_frame.get("height_ratio",0.0))>=0.65 and float(fitted_frame.get("height_ratio",2.0))<=0.79 and absf(float(fitted_frame.get("center_y_ratio",1.0)))<0.02 and absf(float(fitted_frame.get("center_x_ratio",1.0)))<0.02,"logistic full body centered and enlarged "+str(logistic_size))
+                studio.call("_logistic_camera_fit",true)
+                var stable_logistic_camera: Camera3D=studio.get("camera") as Camera3D
+                var stable_logistic_transform: Transform3D=stable_logistic_camera.global_transform
+                for logistic_angle in range(0,360,15):
+                    studio.call("_infantry_review_spin_tick",float(logistic_angle))
+                    var sample_logistic: Dictionary=studio.call("_logistic_framing_evidence")
+                    must(absf(float(sample_logistic.get("center_x_ratio",1.0)))+float(sample_logistic.get("width_ratio",2.0))*0.5<=0.43 and absf(float(sample_logistic.get("center_y_ratio",1.0)))+float(sample_logistic.get("height_ratio",2.0))*0.5<=0.41 and stable_logistic_camera.global_transform.is_equal_approx(stable_logistic_transform),"logistic 360 stable unclipped "+str([logistic_size,logistic_angle]))
+            root.size=logistic_window
+            await process_frame
+            await process_frame
+            studio.call("_logistic_entry_rear")
             studio.call("_infantry_review_spin")
             var paused_orbit: Tween=studio.get("infantry_360_tween") as Tween
             must(paused_orbit!=null and paused_orbit.is_running(),"logistic actual turntable starts")
@@ -1107,7 +1127,7 @@ func _run() -> void:
         category_logistic.pause()
         studio.call("_studio_jump_category",1)
         await process_frame
-        must(not category_logistic.is_valid() and studio.get("infantry_360_tween")==null and (studio.call("_logistic_preview_report") as Dictionary).is_empty(),"logistic paused orbit cannot survive category change")
+        must(not category_logistic.is_valid() and studio.get("infantry_360_tween")==null and (studio.call("_logistic_preview_report") as Dictionary).is_empty() and not bool(studio.get("_logistic_camera_owned")),"logistic paused orbit and camera cannot survive category change")
     studio.call("_studio_jump_category",0)
     must((studio.call("_logistic_preview_report") as Dictionary).is_empty(),"other role clears logistic receipt")
     studio.call("_display_role","infantry_sniper")

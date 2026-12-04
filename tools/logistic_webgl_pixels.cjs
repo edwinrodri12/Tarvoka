@@ -35,6 +35,8 @@ function receipt(r,manifest){
   need(r&&manifest&&r.role==='infantry_logistic'&&r.revision==='V94.5'&&r.revision===manifest.logistic_preview_revision&&r.review_only===true&&r.native_viewport===true&&r.physical_pack===true&&r.faction_paint_valid===true&&r.pack_parts===3&&r.pack_triangles===240&&r.lod===13&&Number.isInteger(r.visible_meshes)&&r.visible_meshes>50&&Array.isArray(r.transparent_meshes)&&r.transparent_meshes.length===0,'Wrong real logistic model');
   need(Number.isFinite(r.rear_alignment)&&r.rear_alignment>0.65&&r.rear_alignment<=1.00001&&r.viewport_width>0&&r.viewport_height>0,'Invalid native rear view');
   need(normalized(r.holder_normalized)&&normalized(r.pack_rect,true),'Invalid native framing');
+  const f=r.framing;
+  need(f&&f.focus==='general'&&['width_ratio','height_ratio','center_x_ratio','center_y_ratio'].every(k=>Number.isFinite(f[k]))&&f.width_ratio>0&&f.width_ratio<=0.83&&f.height_ratio>=0.65&&f.height_ratio<=0.79&&Math.abs(f.center_x_ratio)<0.02&&Math.abs(f.center_y_ratio)<0.02,'Full-body framing too small, clipped or off-center');
   return true;
 }
 function manifestMatches(actual,expected){
