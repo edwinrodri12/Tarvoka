@@ -107,6 +107,12 @@ class NativeAuditTest(unittest.TestCase):
         self.assertEqual(result['tactical_triangle_cost_order'][0], 'infantry_engineer')
         self.assertEqual(result['tactical_triangle_cost_order'][-1], 'line')
         self.assertEqual(result['metrics_sha256'], evidence['metrics_sha256'])
+        recompressed = copy.deepcopy(evidence)
+        recompressed['archive_sha256'] = 'different-zip-encoding'
+        recompressed['images'] = dict(reversed(list(recompressed['images'].items())))
+        self.assertEqual(audit.resource_summary(recompressed), result)
+        recompressed['images'][audit.MACROS[0]]['sha256'] = 'changed-image'
+        self.assertNotEqual(audit.resource_summary(recompressed)['image_set_sha256'], result['image_set_sha256'])
         self.assertIn('not FPS', result['measurement_scope'])
         del evidence['models']['line:0:8']
         with self.assertRaisesRegex(ValueError, 'incomplete family summary'):

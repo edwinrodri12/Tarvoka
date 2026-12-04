@@ -235,7 +235,9 @@ def resource_summary(evidence):
     order = sorted(ROLES, key=lambda r: (-roles[r]['metrics']['visible_triangles']['lod8']['max'], r))
     return {'schema': 1, 'profile': evidence.get('profile', 'legacy'),
             'source_commit': evidence.get('source_commit'),
-            'metrics_sha256': evidence['metrics_sha256'], 'archive_sha256': evidence['archive_sha256'],
+            'metrics_sha256': evidence['metrics_sha256'],
+            'image_set_sha256': sha(json.dumps({name: row['sha256'] for name, row in evidence['images'].items()},
+                                              sort_keys=True, separators=(',', ':')).encode('utf-8')),
             'configurations': len(models), 'fields': list(FIELDS), 'roles': roles,
             'tactical_triangle_cost_order': order,
             'measurement_scope': 'visible rest-pose MeshInstance3D resources; not FPS, draw calls or GPU memory',
