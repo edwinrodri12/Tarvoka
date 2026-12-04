@@ -17,6 +17,14 @@ STAGES = {
     'ai_navigation': ('M07 AI NAVIGATION:', ('m07-ai-navigation.png',)),
 }
 BASE_FRAMES = ('m07-battle-fleet.png',)
+# These scenes depict different actions, so reusing the same sampled image
+# is not evidence of both. Repeated impact contexts may legitimately match.
+DISTINCT_ACTION_GROUPS = (
+    ('m07-battle-fleet.png', 'm07-live-move.png', 'm07-live-impact.png', 'm07-live-sinking.png'),
+    ('m07-ai-impact.png', 'm07-ai-sinking.png'),
+    ('m07-ai-first-impact.png', 'm07-ai-sinking.png'),
+    ('m07-ai-navigation.png', 'm07-ai-sinking.png'),
+)
 BASE_SOURCES = {
     'scripts/ui/M07LandingShipV1.gd', 'scripts/ui/M07StudioControlsV1.gd',
     'scripts/ui/BattleTerrain3D.gd', 'scripts/ui/Battle3DMapView.gd',
@@ -106,13 +114,22 @@ def audit(native_path, diagnostics_path, candidate, stage='ai_attack', expected_
             if marker == STAGES[stage][0]:
                 break
         need(set(frames) <= names, 'missing tactical framebuffer')
-        result = {}
+        result, sample_digests = {}, {}
         for name in frames:
             data = diag.read(name)
             pixels = _smoke_rgb_samples(data, step=3)
             colors = len(set(pixels))
             need(colors > 1, 'uniform tactical framebuffer: ' + name)
             result[name] = {'sha256': sha(data), 'sampled_colors': colors}
+            sample_digests[name] = sha(bytes(channel for pixel in pixels for channel in pixel))
+        for group in DISTINCT_ACTION_GROUPS:
+            seen = {}
+            for name in group:
+                if name not in sample_digests:
+                    continue
+                digest = sample_digests[name]
+                need(digest not in seen, 'reused tactical framebuffer: ' + name + ' and ' + seen.get(digest, ''))
+                seen[digest] = name
         return {'candidate': candidate, 'checkout': fields['checkout'], 'stage': stage,
                 'native_archive_sha256': sha(Path(native_path).read_bytes()),
                 'diagnostics_archive_sha256': sha(Path(diagnostics_path).read_bytes()),

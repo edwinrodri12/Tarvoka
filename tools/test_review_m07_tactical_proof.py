@@ -13,11 +13,11 @@ CHECKOUT = 'b' * 40
 PASS = 'PASS M07 V1.5: 27 variants, 135 budget states and sixteen rendered views'
 
 
-def png(width=900, height=650, alpha=255, uniform=False):
+def png(width=900, height=650, alpha=255, uniform=False, variant=0):
     def chunk(kind, data):
         return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
     pixel = bytes((15, 45, 67, alpha))
-    second = pixel if uniform else bytes((100, 120, 140, alpha))
+    second = pixel if uniform else bytes((100 + variant, 120, 140, alpha))
     row = b'\0' + (pixel + second) * (width // 2) + pixel * (width % 2)
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(row * height)) + chunk(b'IEND', b'')
 
@@ -25,7 +25,8 @@ def png(width=900, height=650, alpha=255, uniform=False):
 class TacticalProofTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.image = png()
+        cls.images = {name: png(variant=i) for i, name in enumerate(
+            BASE_FRAMES + tuple(name for _, frames in STAGES.values() for name in frames))}
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -42,8 +43,7 @@ class TacticalProofTests(unittest.TestCase):
         self.d = {'godot-version.txt': b'4.3.stable.official.77dcf97d8\n',
                   'm07.log': ('\n'.join(marker + ' fixture' for marker, _ in STAGES.values()) + '\n' + PASS + '\n').encode(),
                   'auditor-tests.log': b'Ran 72 tests in 1.0s\n\nOK\n'}
-        for name in BASE_FRAMES + tuple(name for _, frames in STAGES.values() for name in frames):
-            self.d[name] = self.image
+        self.d.update(self.images)
         self.identity_extra = ''
 
     def run_audit(self, stage='ai_navigation', head=HEAD, expected_hashes=None):
@@ -135,6 +135,22 @@ class TacticalProofTests(unittest.TestCase):
     def test_corrupt_frame(self):
         self.d['m07-battle-fleet.png'] = b'not a png'
         self.rejects('invalid PNG header')
+
+    def test_reused_player_frame(self):
+        self.d['m07-live-impact.png'] = self.d['m07-live-move.png']
+        self.rejects('reused tactical framebuffer', stage='player')
+
+    def test_reused_enemy_sink_frame(self):
+        self.d['m07-ai-sinking.png'] = self.d['m07-ai-impact.png']
+        self.rejects('reused tactical framebuffer', stage='ai_attack')
+
+    def test_reused_navigation_frame(self):
+        self.d['m07-ai-navigation.png'] = self.d['m07-ai-sinking.png']
+        self.rejects('reused tactical framebuffer')
+
+    def test_repeated_impact_context_allowed(self):
+        self.d['m07-ai-first-impact.png'] = self.d['m07-ai-impact.png']
+        self.assertEqual(len(self.run_audit()['frames']), 8)
 
     def test_wrong_godot_version(self):
         self.d['godot-version.txt'] = b'4.4.stable.official\n'
