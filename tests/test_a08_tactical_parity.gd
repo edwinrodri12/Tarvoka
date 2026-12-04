@@ -33,7 +33,11 @@ func fingerprint(node:Node3D) -> PackedByteArray:
     for child in node.get_children():
         if child is Node3D:
             parts.append(fingerprint(child))
-    return var_to_bytes(parts).sha256_buffer()
+    var context:=HashingContext.new()
+    if context.start(HashingContext.HASH_SHA256)!=OK or context.update(var_to_bytes(parts))!=OK:
+        check(false,"cannot hash "+str(node.name))
+        return PackedByteArray()
+    return context.finish()
 
 func _run() -> void:
     var baseline:Script=load(BASELINE)
