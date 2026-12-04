@@ -153,5 +153,64 @@ func _initialize() -> void:
     assert(safe["state"]["units"][0]["hp"] == 12)
     assert(Codec.decode(Codec.encode(safe["state"])) == safe["state"])
 
+    _check_stock_replay()
     print("PASS counterfire: 32 doctrines 9/9/8/6 tiers, equal tanks 6/3, ammo, one reply per turn, fog, no one-way response and save")
     quit(0)
+
+# Mirror the complete reaction lifecycle, including a reload between shots.
+# Reinforced defender HP is a test fixture, not a production balance change.
+func _check_stock_replay() -> void:
+    var map: Array = []
+    for y in range(8):
+        var row: Array = []
+        row.resize(10)
+        row.fill("plain")
+        map.append(row)
+    var checked := 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for weather in ["clear","rain","snow"]:
+                var target := Vector2i(4,3) if side == 0 else Vector2i(5,3)
+                var rear := Vector2i.LEFT if side == 0 else Vector2i.RIGHT
+                var army: Array = Logistics.equip_army([
+                    Roles.make_unit("A",side,target+rear,"tank"),
+                    Roles.make_unit("B",side,target+Vector2i.DOWN,"tank"),
+                    Roles.make_unit("X",1-side,target,"tank")
+                ])
+                army[2]["hp"] = 40
+                army[2]["ammo"] = 2
+                var state: Dictionary = Session.start(army,map,side,fog,false,false,false,false,weather,true)
+                var original: Dictionary = state.duplicate(true)
+                for round_index in range(2):
+                    var first: Dictionary = Session.attack(state,"A","X")
+                    assert(first["valid"] and first["counter_spent"] and first["counter_damage"] > 0)
+                    assert(first["state"]["units"][2]["ammo"] == 1-round_index)
+                    assert(first["state"]["units"][2]["reacted"])
+                    assert(not first["state"]["units"][2]["acted"])
+                    assert(first["state"]["units"][0]["ammo"] == state["units"][0]["ammo"]-1)
+                    var loaded: Dictionary = Codec.decode(Codec.encode(first["state"]))
+                    assert(loaded == first["state"])
+                    var second: Dictionary = Session.attack(loaded,"B","X")
+                    assert(second == Session.attack(first["state"],"B","X"))
+                    assert(second["valid"] and not second["counter_spent"] and second["counter_damage"] == 0)
+                    assert(second["state"]["units"][2]["ammo"] == 1-round_index)
+                    assert(second["state"]["units"][2]["hp"] > 0)
+                    assert(second["state"]["units"][1]["ammo"] == state["units"][1]["ammo"]-1)
+                    assert(not Session.attack(second["state"],"A","X")["valid"])
+                    var red: Dictionary = Session.end_turn(second["state"])
+                    assert(red["valid"] and red["state"]["faction"] == 1-side)
+                    assert(not red["state"]["units"][2]["reacted"])
+                    var blue: Dictionary = Session.end_turn(red["state"])
+                    assert(blue["valid"] and blue["state"]["faction"] == side)
+                    state = Codec.decode(Codec.encode(blue["state"]))
+                    assert(state == blue["state"])
+                assert(state["units"][2]["ammo"] == 0)
+                assert(not state["units"][2]["reacted"])
+                var empty: Dictionary = Session.attack(state,"A","X")
+                assert(empty["valid"] and empty["counter_damage"] == 0 and not empty["counter_spent"])
+                assert(empty["state"]["units"][2]["ammo"] == 0)
+                assert(original["units"][2]["ammo"] == 2 and original["units"][2]["hp"] == 40)
+                assert(Codec.decode(Codec.encode(empty["state"])) == empty["state"])
+                checked += 1
+    assert(checked == 12)
+    print("PASS counterfire stock replay: 12 scenarios, 60 attacks, two reactions and empty ammo")

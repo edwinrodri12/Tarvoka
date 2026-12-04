@@ -422,10 +422,15 @@ func _check_confirmed_playback(map:Array)->void:
         var wrong:Dictionary=confirmed["playback"].duplicate()
         assert(not Playback.play(board,scene,1-side,wrong) and wrong.is_empty())
         assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
-        var hit_state:Dictionary=board.state.duplicate(true)
+        var hit_state:Dictionary=board.state
         board.state=deployed.duplicate(true)
         var outdated:Dictionary=confirmed["playback"].duplicate()
         assert(not Playback.play(board,scene,side,outdated) and outdated.is_empty())
+        board.state=hit_state.duplicate(true)
+        assert(board.state==hit_state and not is_same(board.state,hit_state))
+        var replaced:Dictionary=confirmed["playback"].duplicate()
+        assert(not Playback.play(board,scene,side,replaced) and replaced.is_empty())
+        assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
         board.state=hit_state
         assert(Playback.play(board,scene,side,confirmed["playback"]))
         fx=scene.get_node(Playback.CONTROLLER_NAME)
@@ -444,6 +449,7 @@ func _check_confirmed_playback(map:Array)->void:
     board.tactical_action_committed.disconnect(listener)
     board.free()
     print("PASS camp confirmed playback: both factions, exact board events, cancellation, stale receipts and scene rebuild")
+    print("PASS camp human receipt identity: both factions reject equal replacement before playback")
 
 
 # Detailed AI must supply the actual pre-action context to visual
