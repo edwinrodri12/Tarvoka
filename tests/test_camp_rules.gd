@@ -47,6 +47,26 @@ func _test_service_summary_fast_path(rules:Dictionary)->void:
         var invalid:Dictionary=state.duplicate(true)
         invalid["economy"]["credits"][side]=-1
         assert(Hints.camp_service_summary(invalid,"patient",side).is_empty())
+        # The fast negative path must be type-safe even before authority
+        # validation. These malformed values used to raise script errors.
+        var malformed_fields:Array=[
+            ["state","faction",str(side)],
+            ["camp","owner",str(side)],
+            ["camp","kind",7],
+            ["camp","pos","bad"],
+            ["unit","id",7],
+            ["unit","faction",str(side)],
+            ["unit","hp","7"],
+            ["unit","pos","bad"]]
+        for spec in malformed_fields:
+            var malformed:Dictionary=state.duplicate(true)
+            match spec[0]:
+                "state": malformed[spec[1]]=spec[2]
+                "camp": malformed["camps"][0][spec[1]]=spec[2]
+                "unit": malformed["units"][1][spec[1]]=spec[2]
+            var original:Dictionary=malformed.duplicate(true)
+            assert(Hints.camp_service_summary(malformed,"patient",side).is_empty())
+            assert(malformed==original)
         if side==0:
             var baseline_samples:Array[int]=[]
             var filtered_samples:Array[int]=[]
