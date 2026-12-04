@@ -859,12 +859,54 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         combat_effects.pop_front()
     queue_redraw()
 
+# Structural feedback is based on the actual committed camp HP delta.
+# Reuse the bounded combat queue; never animate a hidden target or expose
+# an unseen firing origin. No visual field is written into battle state.
+func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:String)->void:
+    if not result.get("valid",false) or not result.get("camp_pos") is Vector2i:
+        return
+    var target:Vector2i=result["camp_pos"]
+    var fog:bool=Visibility.enabled(before)
+    var sight:Dictionary=Visibility.visible_cells(before,presentation_viewer(before)) if fog else {}
+    if fog and not sight.has(target):
+        return
+    var old_hp:int=0
+    var remaining:int=0
+    for camp in before.get("camps",[]):
+        if camp["pos"]==target:
+            old_hp=camp["hp"]
+            break
+    for camp in result["state"].get("camps",[]):
+        if camp["pos"]==target:
+            remaining=camp["hp"]
+            break
+    var damage:int=old_hp-remaining
+    if damage<=0:
+        return
+    var origin:=Vector2i(-1,-1)
+    var role:String=""
+    for unit in before["units"]:
+        if unit["id"]==attacker_id:
+            if not fog or sight.has(unit["pos"]):
+                origin=unit["pos"]
+                role=str(unit.get("role",""))
+                unit_headings[attacker_id]=target-origin
+            break
+    combat_effects.append({"origin":origin,"target":target,"elapsed":0.0,
+        "destroyed":remaining==0,"attacker_role":role,"defender_role":"",
+        "damage":damage,"counter_damage":0,"structure":true,
+        "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()})
+    while combat_effects.size()>8:
+        combat_effects.pop_front()
+    queue_redraw()
+
 func _draw_combat_effects(tile: float, board_origin: Vector2) -> void:
     for effect in combat_effects:
         var progress: float = clampf(float(effect["elapsed"]) / COMBAT_EFFECT_SECONDS, 0.0, 1.0)
         var alpha: float = 1.0 - progress
         var target: Vector2i = effect["target"]
-        var center: Vector2 = board_origin + (Vector2(target) + Vector2(0.5, 0.5)) * tile
+        var offset:=Vector2(0.80,0.80) if bool(effect.get("structure",false)) else Vector2(0.5,0.5)
+        var center: Vector2 = board_origin + (Vector2(target) + offset) * tile
         var radius: float = tile * (0.14 + 0.40 * progress)
         draw_arc(center, radius, 0.0, TAU, 26,
             Color(1.0, 0.72, 0.22, alpha), maxf(2.0, tile * 0.055))
@@ -1022,6 +1064,8 @@ func _commit_order(order: Dictionary) -> bool:
     state = result["state"]
     if kind == "attack":
         _record_attack_effect(prior_state, result, unit_id, enemy_id)
+    elif kind=="attack_camp":
+        _record_camp_attack_effect(prior_state,result,unit_id)
     elif kind == "move":
         _record_move_effect(prior_state, state, unit_id)
     selected_factory_pos = Vector2i(-1,-1)
@@ -1546,6 +1590,8 @@ func _advance_ai_action() -> bool:
     tactical_action_committed.emit({"kind":kind,"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result})
     if kind == "attack":
         _record_attack_effect(prior_state, result, str(result.get("attacker_id", "")), str(result.get("defender_id", "")))
+    elif kind=="attack_camp":
+        _record_camp_attack_effect(prior_state,result,str(result.get("attacker_id","")))
     elif kind == "move":
         _record_move_effect(prior_state, state, str(result.get("unit_id", "")))
     if _ai_counts.has(kind):
