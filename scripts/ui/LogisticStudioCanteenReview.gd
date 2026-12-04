@@ -21,23 +21,57 @@ static func apply_candidate(model: Node3D)->bool:
     var bottles: Array[MeshInstance3D]=[]
     for side in [-1,1]:
         var part: MeshInstance3D=Kit._node(model,"V4_CantimploraSuministro_%d"%side) as MeshInstance3D
-        if part==null or not part.mesh is CylinderMesh or not part.has_meta(Sculpt.STAGE_MATS):
-            return false
-        var palette: Array=part.get_meta(Sculpt.STAGE_MATS,[])
-        if palette.size()!=5 or part.material_override!=palette[0]:
+        # Published V93's classifier deliberately has no canteen branch.
+        # Do not require or mutate its absent damage palette.
+        if part==null or not part.mesh is CylinderMesh or not part.material_override is StandardMaterial3D or part.has_meta(Sculpt.STAGE_MATS):
             return false
         bottles.append(part)
     # Original mesh function validates both physical supports before changing either.
     if not _refine_logistic_canteens_v95(model,"infantry_logistic",true):
         return false
-    # V95 source stages the new materials before the first finish pass.
-    # The V94.5 instance already has a palette: remove only these two caches.
+    # Apply only the new V95 armor material branch; never edit the pinned
+    # V93 classifier or run its global finish pass again.
+    var clean: StandardMaterial3D=bottles[0].material_override as StandardMaterial3D
+    var palette: Array[StandardMaterial3D]=_stage_canteen_material(clean)
     for bottle in bottles:
-        bottle.remove_meta(Sculpt.CLEAN_MAT)
-        bottle.remove_meta(Sculpt.STAGE_MATS)
-    if not Sculpt._finish_family_materials(model,true):
-        return false
+        bottle.material_override=palette[0]
+        bottle.set_meta(Sculpt.CLEAN_MAT,palette[0])
+        bottle.set_meta(Sculpt.STAGE_MATS,palette)
     return candidate_visible(model)
+
+# Exact armor/hero subset of V95's finish pipeline (8fbf3a21).
+# Shared V93 texture and normal caches; five materials for both bottles.
+static func _stage_canteen_material(source: StandardMaterial3D)->Array[StandardMaterial3D]:
+    var clean: StandardMaterial3D=source.duplicate() as StandardMaterial3D
+    clean.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
+    var opaque: Color=clean.albedo_color
+    opaque.a=1.0
+    clean.albedo_color=opaque
+    clean.cull_mode=BaseMaterial3D.CULL_BACK
+    clean.albedo_texture=Sculpt._family_texture("armor","infantry_logistic")
+    clean.uv1_triplanar=true
+    clean.uv1_world_triplanar=false
+    clean.uv1_scale=Vector3.ONE*4.0
+    clean.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    clean.normal_enabled=true
+    clean.normal_texture=Sculpt._family_normal("armor","infantry_logistic")
+    var pbr: Vector4=Sculpt.material_profile_v38("infantry_logistic","armor")
+    clean.roughness=pbr.x
+    clean.metallic=pbr.y
+    clean.metallic_specular=pbr.z
+    clean.normal_scale=pbr.w
+    var stages: Array[StandardMaterial3D]=[clean]
+    for stage in range(1,5):
+        var weathered: StandardMaterial3D=clean.duplicate() as StandardMaterial3D
+        var color: Color=clean.albedo_color.lerp(Color("#39352e"),float(stage)*0.11)
+        color.a=1.0
+        weathered.albedo_color=color
+        weathered.roughness=minf(1.0,clean.roughness+float(stage)*0.065)
+        weathered.metallic_specular=clean.metallic_specular*(1.0-0.075*float(stage))
+        weathered.metallic=clean.metallic*(1.0-0.06*float(stage))
+        weathered.normal_scale=clean.normal_scale*(1.0+0.035*float(stage))
+        stages.append(weathered)
+    return stages
 
 static func candidate_visible(model: Node3D)->bool:
     if model==null or int(model.get_meta(LOGISTIC_CANTEEN_V95,0))!=2 or not Pack.logistic_pack_visible_v94(model):
