@@ -269,8 +269,13 @@ func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
         # Air over water is legal, and a defeated ground unit retained
         # on water does not block services or become a living occupant.
         var air_water:Dictionary=impassable.duplicate(true)
-        air_water["units"][3]["hp"]=0
+        air_water["units"][3]["pos"]=Vector2i(8,5)
+        var dead_water:Dictionary=impassable["units"][3].duplicate(true)
+        dead_water["id"]="dead-water"
+        dead_water["hp"]=0
+        air_water["units"].append(dead_water)
         air_water["units"][2]["pos"]=Vector2i(8,6)
+        air_water=Visibility.update_exploration(air_water)
         assert(Services.authoritative_plan(air_water,side,policy)==forecast)
         assert(Codec.decode(Codec.encode(air_water))==air_water)
         assert(Services.apply_end_turn(air_water,policy)["economy"]["credits"][side]==40)
