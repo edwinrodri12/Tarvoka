@@ -2896,10 +2896,17 @@ func _logistic_compare_v95(enabled: bool)->bool:
     if _role!="infantry_logistic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return false
     var previous: bool=_logistic_v95_requested
+    var was_tactical: bool=infantry_review_lod==8
     _logistic_v95_requested=enabled
     if not _infantry_review_rebuild(true,13):
         _logistic_v95_requested=previous
         return false
+    # Selecting a detailed revision from tactical distance is a LOD change.
+    # Preserve yaw and the user's hero zoom only for an actual hero comparison.
+    if was_tactical:
+        _infantry_helmet_focus=false
+        _zoom=1.0
+        _update_camera()
     if status_label!=null:
         status_label.text="Logístico · %s · misma cámara y visor"%_infantry_review_edition()
     return true
@@ -6719,11 +6726,17 @@ func _on_faction(index: int) -> void:
             return
         # Base Studio only repaints G09; V2 infantry needs brand-new
         # physical 3D armor with the selected palette, including at LOD8.
+        var previous_faction: int=_faction
         _faction=index
         if _infantry_review_rebuild(infantry_review_v2,infantry_review_lod):
             faction_picker.select(index)
             status_label.text="Infantería · facción %d · LOD%d · pintura 3D actualizada"%[
                 index,infantry_review_lod]
+        else:
+            # A rejected rebuild keeps the old physical model. Its selector
+            # and evidence must never claim a new faction that was not built.
+            _faction=previous_faction
+            faction_picker.select(previous_faction)
         return
     if _role=="logistics_mobile":
         if index<0 or index>=Factions.FACTIONS.size():
