@@ -24,8 +24,16 @@ func fingerprint(node:Node3D) -> PackedByteArray:
             check(false,"missing mesh/material "+str(node.name))
         else:
             var surfaces:Array=[]
-            for i in range(part.mesh.get_surface_count()):
-                surfaces.append(part.mesh.surface_get_arrays(i))
+            var count:int=part.mesh.get_surface_count()
+            check(count>0,"empty surface inventory "+str(node.name))
+            for i in range(count):
+                var arrays:Array=part.mesh.surface_get_arrays(i)
+                check(arrays.size()==Mesh.ARRAY_MAX,"surface array size "+str(node.name))
+                if arrays.size()==Mesh.ARRAY_MAX:
+                    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                    var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+                    check(vertices.size()>=3 and normals.size()==vertices.size(),"real mesh vertices/normals "+str(node.name))
+                surfaces.append(arrays)
             parts.append(surfaces)
             parts.append([mat.albedo_color,mat.roughness,mat.metallic,mat.transparency,
                 mat.emission_enabled,mat.emission,mat.emission_energy_multiplier,
@@ -53,7 +61,9 @@ func _run() -> void:
             var prefix:String="%d LOD%d "%[faction,lod]
             check(fingerprint(old)==fingerprint(new_model),prefix+"initial geometry")
             comparisons+=1
-            check(baseline.batch_tactical(old)==Candidate.batch_tactical(new_model),prefix+"same saved surfaces")
+            var saved_old:int=baseline.batch_tactical(old)
+            var saved_new:int=Candidate.batch_tactical(new_model)
+            check(saved_old>0 and saved_old==saved_new,prefix+"same nonzero saved surfaces")
             check(fingerprint(old)==fingerprint(new_model),prefix+"batched geometry")
             comparisons+=1
             for action in [["idle",0.0,0],["idle",0.35,1],["idle",0.35,2],["idle",0.35,3],
@@ -67,6 +77,7 @@ func _run() -> void:
             comparisons+=1
             old.free()
             new_model.free()
+            await process_frame
     check(comparisons==234,"complete inventory")
     if failures==0:
         print("PASS A08 EXACT TACTICAL PARITY: ",comparisons," paired comparisons, 18 variants")
