@@ -22,6 +22,7 @@ const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
+const Report = preload("res://scripts/ui/BattleReport.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
@@ -362,6 +363,14 @@ func refresh_from_board() -> void:
             idle_label.text = "Apertura completada"
         _:
             idle_label.text = "Selecciona una unidad para actuar"
+    # The classic HUD already owns the board inspection cell. The 3D
+    # map owns a separate cursor; never display an old 2D inspection there.
+    idle_label.tooltip_text=""
+    if not has_unit and str(reading.get("state",""))=="active" and not get_parent().has_method("tap_battle_cell"):
+        var inspection:Dictionary=Report.camp_inspection(state,viewer,board.inspected_cell)
+        if not inspection.is_empty():
+            idle_label.text=Report.camp_inspection_label(inspection,viewer)
+            idle_label.tooltip_text="Campamento · "+Identity.name_for(state,inspection["owner"])+" · "+idle_label.text
     if has_unit:
         var role: String = str(selected.get("role","line"))
         unit_name.text = Roles.label(role)
@@ -374,6 +383,14 @@ func refresh_from_board() -> void:
         if not service_text.is_empty():
             unit_stats.text += "\n"+service_text
             unit_panel.tooltip_text += "\n"+service_text
+        var local_camp:Dictionary=Report.camp_inspection(state,viewer,selected["pos"])
+        if not local_camp.is_empty():
+            var camp_text:String=Report.camp_inspection_label(local_camp,viewer)
+            unit_panel.tooltip_text+="\nCampamento de la casilla: "+camp_text
+            # Do not grow the compact mobile card beyond its existing
+            # service line. A service forecast retains visual priority.
+            if service_text.is_empty():
+                unit_stats.text+="\n"+camp_text
     var order: Dictionary = board.pending_order
     var kind: String = str(order.get("kind",""))
     var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]
@@ -381,6 +398,7 @@ func refresh_from_board() -> void:
     camp_confirm_button.disabled=true
     camp_confirm_button.tooltip_text="Orden no disponible. Cancela la selección."
     order_panel.visible = kind in ["move","attack","deploy_camp","attack_camp"]
+    order_detail.tooltip_text=""
     if order_panel.visible:
         var cell: Vector2i = order.get("cell",Vector2i(-1,-1))
         order_title.text = (
@@ -400,7 +418,8 @@ func refresh_from_board() -> void:
                     camp=TacticalHints.camp_intent(state,unit_id,cell)
                 if not camp.is_empty() and camp.get("kind")==kind and camp.get("target_id")==order.get("target_id"):
                     var detail: Dictionary=camp["details"]
-                    order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else "%s · %d PV" % [camp["target_id"],int(detail["damage"])]
+                    order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
+                    order_detail.tooltip_text=Report.pending_preview(state,order)
                     camp_confirm_button.disabled=false
                     camp_confirm_button.tooltip_text="Confirmar orden de campamento"
                 else:
