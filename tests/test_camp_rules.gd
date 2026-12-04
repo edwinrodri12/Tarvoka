@@ -246,6 +246,7 @@ func _initialize() -> void:
     assert(Codec.decode(Codec.encode(original))==original)
     _test_service_summary_fast_path(rules)
     _check_destroyed_service(map,rules)
+    _check_builder_occupancy(map,rules)
     print("PASS camp rules: scenario authority, immutable profiles, paid deployment, saved services and legacy weather")
     quit(0)
 
@@ -340,3 +341,74 @@ func _check_destroyed_service(map:Array,rules:Dictionary)->void:
         assert(paid["state"]["control"]==unpaid["state"]["control"])
         assert(Codec.decode(Codec.encode(unpaid["state"]))==unpaid["state"])
     print("PASS camp service destruction: mirrored combat, saved forecast removal and exact billing")
+
+
+# Building and charging must use a coherent army, but aircraft and dead
+# units do not occupy the same live surface plane as the engineer.
+func _check_builder_occupancy(map:Array,rules:Dictionary)->void:
+    for side in [0,1]:
+        var cell:=Vector2i(3,2)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("eng",side,cell,"engineer"),
+            Roles.make_unit("ally",side,Vector2i(3,3),"line"),
+            Roles.make_unit("foe",1-side,Vector2i(8,6),"tank")
+        ],map,side,true,false,true,true)
+        state=Session.configure_camps(state,rules)["state"]
+        assert(Camps.deployment_quote(state,"eng","defensivo")["valid"])
+        var cases:Array=[]
+        var bad:Dictionary=state.duplicate(true)
+        bad["units"].append("invalid")
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][2]["id"]="ally"
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][1]["id"]=""
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][1]["pos"]=cell
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][1]["pos"]=Vector2i(-1,0)
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][2]["faction"]=2
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][0]["faction"]=str(side)
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][0]["hp"]="10"
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][0]["acted"]=0
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][0]["ammo"]=-1
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][2]["domain"]="invalid"
+        cases.append(bad)
+        bad=state.duplicate(true)
+        bad["units"][1]["vision"]=0
+        cases.append(bad)
+        for candidate in cases:
+            var before:Dictionary=candidate.duplicate(true)
+            assert(not Camps.deployment_quote(candidate,"eng","defensivo")["valid"])
+            assert(Hints.camp_intent(candidate,"eng",cell).is_empty())
+            var rejected:Dictionary=Session.deploy_camp(candidate,"eng","defensivo")
+            assert(not rejected["valid"] and rejected["state"]==before and candidate==before)
+            rejected["state"]["economy"]["credits"][side]=0
+            assert(candidate==before)
+        var layered:Dictionary=state.duplicate(true)
+        layered["units"][1]["hp"]=0
+        layered["units"][1]["pos"]=cell
+        layered["units"].append(Roles.make_unit("air",side,cell,"fighter"))
+        # A legacy fighter without optional stock is valid, too.
+        var quote:Dictionary=Camps.deployment_quote(layered,"eng","defensivo")
+        assert(quote["valid"] and quote["cost"]==80)
+        var built:Dictionary=Session.deploy_camp(layered,"eng","defensivo")
+        assert(built["valid"] and built["state"]["units"][3]==layered["units"][3])
+        assert(built["state"]["economy"]["credits"][side]==layered["economy"]["credits"][side]-80)
+        assert(Codec.decode(Codec.encode(built["state"]))==built["state"])
+    print("PASS camp builder occupancy: 24 malformed cases, dead and aerial layers preserved")
