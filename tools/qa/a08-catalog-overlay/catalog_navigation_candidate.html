@@ -1,0 +1,53 @@
+<script>
+          (() => {
+            const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
+            const compact = ['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','francotirador','sniper','infantry_sniper'].includes(alias);
+            const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
+            const badge = document.getElementById('tarvoka-engineer-build');
+            if (!badge) return;
+            if (!compact) {
+              // Keep the native catalog's bottom rows free of HTML overlays.
+              // Preserve the original status and every link in a small left menu.
+              const versionMenu = document.createElement('details');
+              versionMenu.id = 'tarvoka-catalog-version-menu';
+              versionMenu.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:950;max-width:min(330px,calc(100vw - 16px));font:600 12px system-ui,Arial,sans-serif;color:#ffe5a0;background:#14202a;border:1px solid #e1c275;border-radius:6px;box-shadow:0 2px 8px #0006';
+              const versionSummary = document.createElement('summary');
+              versionSummary.textContent = 'Versión y accesos';
+              versionSummary.style.cssText = 'padding:6px 10px;cursor:pointer';
+              badge.style.cssText = 'position:static;padding:5px 8px;font:600 11px system-ui,Arial,sans-serif;color:#ffe3a5;overflow-wrap:anywhere;max-height:45vh;overflow:auto';
+              versionMenu.append(versionSummary,badge);
+              document.body.append(versionMenu);
+              document.addEventListener('pointerdown',event => {
+                if (versionMenu.open && !versionMenu.contains(event.target)) versionMenu.open = false;
+              },true);
+              document.addEventListener('keydown',event => {
+                if (event.key === 'Escape' && versionMenu.open) {
+                  const focusInside = versionMenu.contains(document.activeElement);
+                  versionMenu.open = false;
+                  if (focusInside) versionSummary.focus();
+                }
+              });
+              return;
+            }
+            if (!navs.length) return;
+            const menu = document.createElement('details');
+            menu.id = 'tarvoka-a02-compact-nav';
+            menu.style.cssText = 'position:fixed;left:8px;top:8px;z-index:1001;max-width:min(330px,calc(100vw - 16px));font:600 12px system-ui,Arial,sans-serif;color:#ffe5a0;background:#14202a;border:1px solid #e1c275;border-radius:6px;box-shadow:0 2px 8px #0006';
+            const summary = document.createElement('summary');
+            summary.textContent = 'Estudio · menú';
+            summary.style.cssText = 'padding:7px 10px;cursor:pointer';
+            menu.append(summary);
+            const panel = document.createElement('div');
+            panel.style.cssText = 'display:grid;gap:5px;padding:0 7px 7px;max-height:65vh;overflow:auto';
+            for (const nav of navs) {
+              nav.style.cssText = 'position:static;margin:0';
+              const link = nav.querySelector('a');
+              if (link) link.style.cssText = 'display:block;padding:6px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;font-size:12px;overflow-wrap:anywhere';
+              panel.append(nav);
+            }
+            badge.style.cssText = 'position:static;padding:5px 3px;font:600 11px system-ui,Arial,sans-serif;color:#ffe3a5;overflow-wrap:anywhere';
+            panel.append(badge);
+            menu.append(panel);
+            document.body.append(menu);
+          })();
+          </script>

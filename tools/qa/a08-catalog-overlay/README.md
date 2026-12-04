@@ -1,0 +1,7 @@
+# Propuesta aislada: navegación HTML sobre el catálogo nativo
+
+La captura real de la selección A08 (47380267950 / 15863168211) demuestra que el badge HTML inferior se superpone parcialmente a A08 y M07 en 1280×720. El fragmento candidato se deriva del generador de Pages en 5587181b05900c3e01e43e205f013cf9fb5a5b77; solo agrega la rama general de menú compacto a la izquierda, sin tocar el comportamiento de los alias existentes ni los enlaces. NO modifica el generador, no publica Pages y no sustituye el visor.
+
+Prueba local Chromium 144, Playwright, documento sintético con canvas y nodos HTML: 6/6 combinaciones de 1280×720, 844×390, 390×844 y rutas catálogo/A08; 11 enlaces y 6 navs preservados; hit-testing inferior derecho y fila histórica A08, Enter/Escape, cierre externo y foco. La prueba usa set_content de contenido de prueba, no navega a archivos restringidos ni a la web real. Para ruta se inyecta solo el valor de alias. No demuestra selección nativa móvil ni publicación real. Reproducir con python tools/qa/a08-catalog-overlay/test_catalog_navigation.py --chromium /usr/bin/chromium (Playwright instalado).
+
+Handoff: frente visor/infantería tiene reserva del publicador. Revisar diferencias de su generador actual y aplicar únicamente la rama general del fragmento cuando no haya conflicto. Ejecutar el test DOM y luego las pruebas reales Godot WebGL desktop/móvil, selección A08 y M07 sin alias, con Pages posterior. No usar el fragmento como reemplazo ciego de un publicador más reciente.
