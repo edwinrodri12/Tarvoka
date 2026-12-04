@@ -70,7 +70,9 @@ static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary
     var role:String=str(attacker.get("role",""))
     if Arsenal.valid(role):
         var profile:Dictionary=Arsenal.profile(role)
-        if attacker.get("domain")!=profile["domain"] or attacker.get("target_domains")!=profile["target_domains"]:
+        if not attacker.get("domain") is String or not attacker.get("target_domains") is Array:
+            return {}
+        if not Domains.valid_targets(attacker["target_domains"]) or attacker["domain"]!=profile["domain"] or attacker["target_domains"]!=profile["target_domains"]:
             return {}
     if not Turns.can_act(attacker,side) or not Logistics.valid_unit(attacker) or not Logistics.can_fire(attacker):
         return {}
