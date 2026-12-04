@@ -230,7 +230,7 @@ func _check_structural_feedback(board:Control,view:SubViewport,map:Array)->void:
         var before:Dictionary=board.state.duplicate(true)
         assert(board.prepare_camp_order(target))
         assert(board.combat_effects.is_empty() and board.state==before)
-        board.cancel_pending_order()
+        board.cancel_prepared_order()
         assert(board.combat_effects.is_empty() and board.state==before)
         assert(board.prepare_camp_order(target))
         var expected:Dictionary=Session.attack_camp(before,"attacker",target)
