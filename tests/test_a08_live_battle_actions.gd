@@ -101,6 +101,11 @@ func _run() -> void:
     board.state["units"].append(enemy)
     before=board.state.duplicate(true)
     check(prepare(view,board,"A07-K",Vector2i(7,6),"attack"),"confirmed defeat quote")
+    # Select the actual target cell before confirming, reproducing a tap on
+    # the public map. The rebuilt inspection ring must not mark the wreck.
+    check(view.inspect_cell(Vector2i(7,6),false),"target explicitly inspected before defeat")
+    var cursor_before:=view.get("_cursor") as MeshInstance3D
+    check(cursor_before!=null and cursor_before.visible,"normal cursor visible before defeat")
     var old_enemy:=aircraft(view,"A08-E")
     var old_id: int=old_enemy.get_instance_id() if old_enemy!=null else 0
     expected=Session.attack(before,"A07-K","A08-E")
@@ -113,14 +118,27 @@ func _run() -> void:
         wrecks.set_process(false)
         var wreck := wrecks.get_child(0) as Node3D
         check(wreck.get_instance_id()==old_id and not wreck.has_meta("cell") and not wreck.visible and Art.stage(wreck)==4,"same old public mesh without unit identity")
+        var inherited_cursor:=view.get("_cursor") as MeshInstance3D
+        check(inherited_cursor!=null and not inherited_cursor.visible,"newly defeated A08 does not retain inspection ring")
+        check(view.inspect_cell(Vector2i(7,6),false),"wreck cell remains explicitly inspectable")
+        var explicit_cursor:=view.get("_cursor") as MeshInstance3D
+        check(explicit_cursor!=null and explicit_cursor.visible,"explicit inspection restores ordinary ring")
+        check(board.state==expected.get("state",{}),"cursor changes never mutate authoritative state")
         var old_altitude: float=wreck.position.y
         wrecks.advance(0.70)
         check(wreck.visible and wreck.position.y<old_altitude,"native wreck descends")
         var carry: Array[Dictionary]=wrecks.take_for_refresh()
         check(carry.size()==1 and float(carry[0]["elapsed"])>=0.7,"preserved elapsed on refresh")
-        var replacement:=Terrain.BomberWrecks.new()
-        battle.add_child(replacement)
-        check(replacement.adopt(carry[0],0.23),"readopt same bounded FX")
+        # Use the real shared adoption bridge on refresh, not a direct
+        # controller call: a carried wreck must keep the explicit cursor.
+        wrecks.free()
+        view.call("_adopt_a08_public_wrecks",carry)
+        var replacement:=battle.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+        check(replacement!=null and replacement.count()==1,"readopt same bounded FX")
+        check(explicit_cursor!=null and explicit_cursor.visible,"carried wreck does not suppress explicit inspection")
+        if replacement==null:
+            quit(1)
+            return
         replacement.set_process(false)
         replacement.advance(2.0)
         await process_frame

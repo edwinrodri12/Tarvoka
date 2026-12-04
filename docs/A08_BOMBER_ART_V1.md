@@ -75,3 +75,7 @@ V1.9 cb61482: native 47400443381 success; multivista 47400443438 produjo 24 capt
 
 ### V1.9.1 — validaciones y candidato conjunto
 Native 47401641860 success; multivista 47401641943 success (24 capturas, 12 restauraciones, artifact 15877799625). D2→D3 píxeles en seis vistas: 3918/4462/4104/1840/6599/7766, todos superan umbrales sin rebaja. Aislamiento 47402466451 success: 108 pares, 270 checks de marcas, 9 instancias y 234 comparaciones tácticas exactas. Se conserva geometría visible precrítica V1.8 y LOD6/8 V1.6. Candidato sobre bf5f952f612a68eb6948797ca620ec6153664e29, preserva 6 archivos concurrentes sin solapamiento. Nuevas pruebas PR; no declarar publicación ni aprobación artística antes de verificar WebGL público. V1.8 integrada 2162510; Pages 47401844147 aún pendiente. No modificar publicador compartido reservado por frente de visor/infantería.
+
+
+### Corrección candidata de cursor tras derrota A08
+Revisión de main 9175bebe37e2e388909bb24c43513cb5b54f7d6a: el M07 oculta el cursor heredado al adoptar un pecio; A08 todavía no lo hace. Propuesta limitada a la adopción confirmada del A08, solo elapsed=0 y casilla seleccionada. No cambia reglas, modelo, otros cursores ni la restauración por inspección explícita. El test usa derrota real, conserva identidad del pecio, verifica anillo inicial oculto, inspección posterior visible y readopción del efecto sin ocultar de nuevo. Rama separada, no integrar mientras el frente compartido de Battle3DMapView esté reservado sin reconciliación. CI pendiente.
