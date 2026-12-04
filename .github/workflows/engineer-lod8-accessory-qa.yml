@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/ui/InfantryEngineerLod8AccessoryReview.gd'
       - 'tests/test_engineer_lod8_accessory_review.gd'
+      - 'tools/audit_engineer_lod8_accessory.py'
       - '.github/workflows/engineer-lod8-accessory-qa.yml'
       - 'scripts/ui/InfantryEngineerSmoothV13.gd'
   workflow_dispatch:
@@ -29,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/qa/engineer-lod8-accessory
-          sha256sum scripts/ui/InfantryEngineerLod8AccessoryReview.gd scripts/ui/InfantryEngineerSmoothV13.gd scripts/ui/InfantryEngineerOuterArmorV17.gd scripts/ui/UnitModels3D.gd tests/test_engineer_lod8_accessory_review.gd tests/test_engineer_v17_outer_armor.gd > build/qa/engineer-lod8-accessory/source.sha256
+          sha256sum scripts/ui/InfantryEngineerLod8AccessoryReview.gd scripts/ui/InfantryEngineerSmoothV13.gd scripts/ui/InfantryEngineerOuterArmorV17.gd scripts/ui/UnitModels3D.gd tests/test_engineer_lod8_accessory_review.gd tests/test_engineer_v17_outer_armor.gd tools/audit_engineer_lod8_accessory.py > build/qa/engineer-lod8-accessory/source.sha256
           git rev-parse HEAD > build/qa/engineer-lod8-accessory/source-commit.txt
           if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
             mkdir -p /tmp/infantry-published-studio
@@ -48,6 +49,18 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/engineer-lod8-accessory/native.log; then exit 1; fi
           grep -Fq 'PASS ENGINEER LOD8 ACCESSORY:' build/qa/engineer-lod8-accessory/native.log
           test "$(find build/qa/engineer-lod8-accessory -name '*.png' | wc -l)" -eq 16
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Independently verify eight native A/B raster pairs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check Pillow==11.3.0
+          sha256sum -c build/qa/engineer-lod8-accessory/source.sha256
+          python -B tools/audit_engineer_lod8_accessory.py --self-test
+          python -B tools/audit_engineer_lod8_accessory.py build/qa/engineer-lod8-accessory --expected-commit "$(git rev-parse HEAD)" > build/qa/engineer-lod8-accessory/raster-receipt.json
+          cat build/qa/engineer-lod8-accessory/raster-receipt.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
