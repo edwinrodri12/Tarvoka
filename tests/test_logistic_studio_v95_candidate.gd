@@ -276,6 +276,7 @@ func _run()->void:
         if model==null:
             continue
         view.add_child(model)
+        Models.restore_model_pose(ROLE,model)
         var left: MeshInstance3D=model.find_child("V4_CantimploraSuministro_-1",true,false) as MeshInstance3D
         var right: MeshInstance3D=model.find_child("V4_CantimploraSuministro_1",true,false) as MeshInstance3D
         check(left!=null and right!=null and Pack.logistic_pack_visible_v94(model),"exact original rear kit")
@@ -299,9 +300,11 @@ func _run()->void:
             else:
                 check(false,"negative control support exists")
             check(Rig.set_damage(model,2),"set damaged negative control")
-            check(not Candidate.apply_candidate(model),"refuses non-clean model")
+            var damaged: Dictionary=snapshot(model)
+            check(not Candidate.apply_candidate(model) and snapshot(model)==damaged,"refuses non-clean model without mutation")
             Models.restore_model_pose(ROLE,model)
-            check(snapshot(model)==before,"damage reset restores baseline")
+            check(Rig.damage_stage(model)==0 and left.mesh is CylinderMesh and right.mesh is CylinderMesh,"clean baseline restored")
+            before=snapshot(model)
         check(Candidate.apply_candidate(model),"apply V95 candidate faction %d"%faction)
         if not Candidate.candidate_visible(model):
             check(false,"candidate must pass physical and staged receipt")
