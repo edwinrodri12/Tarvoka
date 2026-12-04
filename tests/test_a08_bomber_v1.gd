@@ -53,6 +53,16 @@ func variant(faction: int, lod: int) -> int:
         check(body.has_node(name),"physical finish "+name)
     check(body.has_node("Nacelle_1/ExhaustCollar")==(lod>=8),"LOD collar")
     check(body.has_node("Wing_1/AccessCover")==(lod>=13),"LOD access cover")
+    var canopy:=body.get_node("OpaqueCanopy") as MeshInstance3D
+    var glazing:=canopy.material_override as StandardMaterial3D
+    check(is_equal_approx(glazing.roughness,0.43 if lod>=13 else 0.30),"inspection-only glare finish")
+    check(shell.mesh.get_faces().size()/3==(100 if lod>=13 else 36),"airfoil face budget")
+    check((body.get_node("Wing_1/OuterWing") as MeshInstance3D).mesh.get_faces().size()/3==(80 if lod>=13 else 36),"outer airfoil budget")
+    check(body.has_node("CanopyFrame_1")==(lod>=13),"contoured sill inspection only")
+    if lod>=13:
+        check((body.get_node("CanopyFrame_1") as MeshInstance3D).mesh is ArrayMesh,"physical closed sill")
+    var bounds:AABB=shell.mesh.get_aabb()
+    check(is_equal_approx(bounds.position.x,0.0) and is_equal_approx(bounds.end.x,1.12) and is_equal_approx(bounds.position.z,-0.96) and is_equal_approx(bounds.end.z,1.18),"original airfoil footprint")
     var smoke := model.get_node("Effects/Smoke") as Node3D
     var fire := model.get_node("Effects/Fire") as Node3D
     var flash := model.get_node("Effects/Impact") as Node3D

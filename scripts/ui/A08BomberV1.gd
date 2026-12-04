@@ -8,7 +8,7 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.6"
+const REVISION := "1.7"
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 const MAX_BATCHES:int=64
@@ -74,6 +74,18 @@ static func _wing_ring(x: float, front: float, rear: float, half_height: float, 
         Vector3(x,y,front),Vector3(x,y+half_height,front+chord*0.29),
         Vector3(x,y+half_height*0.65,front+chord*0.77),Vector3(x,y,rear),
         Vector3(x,y-half_height*0.58,front+chord*0.77),Vector3(x,y-half_height,front+chord*0.29)])
+
+# Inspection-only airfoil crown: more physical curvature without changing
+# span, chord, hinge locations or mobile geometry. Same six extrema,
+# intermediate points stay within the established envelope.
+static func _hero_wing_ring(x:float,front:float,rear:float,h:float,y:float=0.0) -> PackedVector3Array:
+    var c:float=rear-front
+    return PackedVector3Array([
+        Vector3(x,y,front),Vector3(x,y+h*0.69,front+c*0.12),
+        Vector3(x,y+h,front+c*0.29),Vector3(x,y+h*0.94,front+c*0.50),
+        Vector3(x,y+h*0.65,front+c*0.77),Vector3(x,y+h*0.25,front+c*0.92),
+        Vector3(x,y,rear),Vector3(x,y-h*0.24,front+c*0.86),
+        Vector3(x,y-h*0.58,front+c*0.58),Vector3(x,y-h*0.41,front+c*0.24)])
 
 static func _center(ring: PackedVector3Array) -> Vector3:
     var result := Vector3.ZERO
@@ -168,6 +180,18 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     var canopy: Array[PackedVector3Array]=[
         _ring(-1.43,0.095,0.025,sides,0.15),_ring(-1.10,0.22,0.10,sides,0.20),
         _ring(-0.72,0.22,0.105,sides,0.255),_ring(-0.47,0.095,0.04,sides,0.25)]
+    if lod>=13:
+        # Same opaque glazing and silhouette; soften the point highlights.
+        glass.roughness=0.43
+        glass.metallic=0.23
+        canopy=[
+            _ring(-1.43,0.095,0.025,sides,0.15),
+            _ring(-1.28,0.173,0.069,sides,0.17),
+            _ring(-1.10,0.22,0.10,sides,0.20),
+            _ring(-0.92,0.23,0.108,sides,0.23),
+            _ring(-0.72,0.22,0.105,sides,0.255),
+            _ring(-0.59,0.16,0.076,sides,0.255),
+            _ring(-0.47,0.095,0.04,sides,0.25)]
     _loft(body,"OpaqueCanopy",canopy,glass,true)
     for side in [-1,1]:
         var s: float=float(side)
@@ -176,13 +200,26 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
             _wing_ring(0,-0.96,1.16,0.15),
             _wing_ring(s*0.60,-0.44,1.18,0.10),
             _wing_ring(s*1.12,-0.15,1.055,0.075)]
-        _loft(wing,"WingShell",wing_rings,enamel)
+        if lod>=13:
+            wing_rings=[
+                _hero_wing_ring(0,-0.96,1.16,0.15),
+                _hero_wing_ring(s*0.30,-0.70,1.17,0.126),
+                _hero_wing_ring(s*0.60,-0.44,1.18,0.10),
+                _hero_wing_ring(s*0.86,-0.295,1.1175,0.0875),
+                _hero_wing_ring(s*1.12,-0.15,1.055,0.075)]
+        _loft(wing,"WingShell",wing_rings,enamel,lod>=13)
         # Nested closed tip avoids coincident caps and open wreck surfaces.
         var tip: Array[PackedVector3Array]=[
             _wing_ring(s*1.10,-0.155,1.045,0.069),
             _wing_ring(s*1.47,0.04,0.97,0.058),
             _wing_ring(s*1.84,0.40,0.72,0.026)]
-        _loft(wing,"OuterWing",tip,enamel)
+        if lod>=13:
+            tip=[
+                _hero_wing_ring(s*1.10,-0.155,1.045,0.069),
+                _hero_wing_ring(s*1.47,0.04,0.97,0.058),
+                _hero_wing_ring(s*1.67,0.23,0.84,0.042),
+                _hero_wing_ring(s*1.84,0.40,0.72,0.026)]
+        _loft(wing,"OuterWing",tip,enamel,lod>=13)
         # Closed leading-edge and dorsal panels make the faction wing readable
         # without replacing the approved paint material or detaching in D4.
         var leading: Array[PackedVector3Array]=[
@@ -248,7 +285,19 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         if lod>=13:
             for j in range(3):
                 _box(engine,"ServiceInset%d"%j,Vector3(0.12,0.018,0.028),Vector3(0,0.16,0.04+float(j)*0.10),dark)
-            _box(body,"CanopyFrame_%d"%side,Vector3(0.025,0.028,0.32),Vector3(s*0.14,0.286,-0.83),trim)
+            # Closed contour-following sill, attached to the canopy flank.
+            var sill: Array[PackedVector3Array]=[
+                _ring(-1.30,0.012,0.010,8,0.198),
+                _ring(-1.10,0.014,0.012,8,0.241),
+                _ring(-0.88,0.014,0.012,8,0.281),
+                _ring(-0.67,0.012,0.010,8,0.298)]
+            for j in range(sill.size()):
+                var ring:PackedVector3Array=sill[j]
+                var offset:float=s*[0.115,0.192,0.200,0.151][j]
+                for k in range(ring.size()):
+                    ring[k].x+=offset
+                sill[j]=ring
+            _loft(body,"CanopyFrame_%d"%side,sill,armor,true)
             var access: Array[PackedVector3Array]=[
                 _wing_ring(s*0.48,-0.29,0.26,0.010,0.120),
                 _wing_ring(s*0.75,-0.11,0.33,0.010,0.093)]
