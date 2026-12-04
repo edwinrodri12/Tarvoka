@@ -253,7 +253,8 @@ func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
         var corpse:Dictionary=state.duplicate(true)
         var dead:Dictionary=Roles.make_unit("dead",side,Vector2i(3,2),"line")
         dead["hp"]=0
-        corpse["units"].append(Logistics.equip(dead))
+        Logistics.equip(dead)
+        corpse["units"].append(dead)
         assert(Services.authoritative_plan(corpse,side,policy)==forecast)
         assert(Codec.decode(Codec.encode(corpse))==corpse)
         assert(state==before)
