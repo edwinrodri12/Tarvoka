@@ -1,6 +1,7 @@
 extends SceneTree
 const Receipt=preload("res://scripts/ui/A08AIAttackReceipt.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
+const AI=preload("res://scripts/core/BasicAI.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
@@ -33,10 +34,16 @@ func _run() -> void:
         var ai_before:Dictionary=before
         if mode=="first_turn":
             ai_before=Session.end_turn(before).get("state",{})
-        var attack:Dictionary=Session.attack(ai_before,"fighter","A08-target")
-        check(attack.get("valid",false),"actual engine attack "+mode)
-        if not attack.get("valid",false):
+        # AI adds the committed action discriminator; Session.attack alone
+        # returns the legal exchange but not the AI event envelope.
+        var expected:Dictionary=Session.attack(ai_before,"fighter","A08-target")
+        var attack:Dictionary=AI.step(ai_before)
+        var actual_attack:bool=attack.get("valid",false) and attack.get("action")=="attack" and attack.get("attacker_id")=="fighter" and attack.get("defender_id")=="A08-target"
+        check(actual_attack,"actual AI attack "+mode)
+        if not actual_attack:
+            print("Unexpected AI fixture ",mode,": ",attack.get("action")," ",attack.get("attacker_id")," ",attack.get("defender_id"))
             continue
+        check(expected.get("valid",false) and attack["state"]==expected["state"],"exact engine authority "+mode)
         var after:Dictionary=attack["state"]
         var facts:Dictionary={"kind":"attack","unit_id":"fighter","result":attack}
         var scene:=Node3D.new()
@@ -68,6 +75,11 @@ func _run() -> void:
         var bad:Dictionary=facts.duplicate(false)
         bad["unit_id"]="wrong"
         check(Receipt.capture(bad,before,after,scene,0,true,true).is_empty(),"wrong authority")
+        var missing_action:Dictionary=attack.duplicate(false)
+        missing_action.erase("action")
+        bad=facts.duplicate(false)
+        bad["result"]=missing_action
+        check(Receipt.capture(bad,before,after,scene,0,true,true).is_empty(),"missing action discriminator rejected")
         var wrong_result:Dictionary=attack.duplicate(false)
         wrong_result["damage"]=0
         bad=facts.duplicate(false)
