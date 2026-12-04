@@ -1,0 +1,51 @@
+name: TARVOKA Engineer LOD8 lossless index native QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/InfantryEngineerLod8IndexReview.gd'
+      - 'tests/test_engineer_lod8_index_review.gd'
+      - '.github/workflows/engineer-lod8-index-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and native renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import exact candidate and verify actual native mesh arrays
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/engineer-lod8-index
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum scripts/ui/InfantryEngineerLod8IndexReview.gd tests/test_engineer_lod8_index_review.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantryEngineerOuterArmorV17.gd tests/test_engineer_v17_outer_armor.gd > build/qa/engineer-lod8-index/source.sha256
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/infantry-published-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
+          fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/engineer-lod8-index/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/engineer-lod8-index/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+            /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . \
+            --script res://tests/test_engineer_lod8_index_review.gd 2>&1 | tee build/qa/engineer-lod8-index/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/engineer-lod8-index/native.log; then exit 1; fi
+          grep -Fq 'PASS ENGINEER LOD8 LOSSLESS INDEX:' build/qa/engineer-lod8-index/native.log
+          test "$(find build/qa/engineer-lod8-index -name '*.png' | wc -l)" -eq 4
+          sha256sum -c build/qa/engineer-lod8-index/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engineer-lod8-index-review
+          path: build/qa/engineer-lod8-index/
+          if-no-files-found: warn
