@@ -28,7 +28,10 @@ func _run() -> void:
         var victim:Dictionary=Roles.make_unit("A08-target",0,Vector2i(2,3),"bomber")
         if mode in ["defeat","hidden_defeat"]:
             victim["hp"]=1
-        var reserve:Dictionary=Roles.make_unit("reserve",0,Vector2i(9,7) if mode=="hidden_defeat" else Vector2i(2,4),"line")
+        # Only the visible-defeat case requires a nearby observer after the
+        # bomber dies. In nonlethal cases a nearby guard is a competing kill.
+        var reserve_cell:Vector2i=Vector2i(2,4) if mode=="defeat" else Vector2i(9,7)
+        var reserve:Dictionary=Roles.make_unit("reserve",0,reserve_cell,"line")
         var enemy:Dictionary=Roles.make_unit("fighter",1,Vector2i(3,3),"fighter")
         var before:Dictionary=Session.start([victim,reserve,enemy],tiles,0 if mode=="first_turn" else 1,true)
         var ai_before:Dictionary=before
@@ -87,6 +90,12 @@ func _run() -> void:
         check(Receipt.capture(bad,before,after,scene,0,true,true).is_empty(),"unsupported HP loss rejected")
         var stale:Dictionary=Receipt.capture(facts,before,after,scene,0,true,true)
         check(Receipt.consume(stale,after.duplicate(true)).is_empty() and stale.is_empty(),"stale receipt cleared")
+        if mode!="hidden_defeat":
+            var mutated:Dictionary=Receipt.capture(facts,before,after,scene,0,true,true)
+            check(not mutated.is_empty(),"valid receipt before in-place change")
+            after["_a08_test_mutation"]=true
+            check(Receipt.consume(mutated,after).is_empty() and mutated.is_empty(),"mutated same-reference snapshot rejected")
+            after.erase("_a08_test_mutation")
         model.visible=false
         check(Receipt.capture(facts,before,after,scene,0,true,true).is_empty(),"nonpublic model rejected")
         check(before==before_copy and after==after_copy and model.get_parent()==scene,"no mutation or detach")

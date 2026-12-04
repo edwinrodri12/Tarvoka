@@ -54,12 +54,12 @@ static func capture(facts:Dictionary,before:Dictionary,current:Dictionary,scene:
         participants[id]={"model":model,"cell":cell,"faction":old["faction"],"hp":old["hp"],"after_hp":now["hp"]}
     if participants.is_empty():
         return {}
-    return {"after":after,"participants":participants}
+    return {"after":after,"after_snapshot":after.duplicate(true),"participants":participants}
 
 static func consume(receipt:Dictionary,current:Dictionary) -> Dictionary:
-    # Clear in place even on failure; never replay a replaced snapshot.
+    # Clear in place even on failure; reject replaced or mutated snapshots.
     var result:Dictionary={}
-    if not receipt.is_empty() and is_same(receipt.get("after"),current):
+    if not receipt.is_empty() and is_same(receipt.get("after"),current) and receipt.get("after_snapshot")==current:
         result=receipt.get("participants",{})
     receipt.clear()
     return result
