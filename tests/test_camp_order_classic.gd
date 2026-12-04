@@ -91,8 +91,10 @@ func _check_ai_structure_privacy(board:Control,rules:Dictionary)->void:
         var state:Dictionary=Session.start([
             Roles.make_unit("observer",0,observer,"line"),
             Roles.make_unit("raider",1,Vector2i(8,5),"line")
-        ],map,1,fog)
-        state=Session.configure_camps(state,rules)["state"]
+        ],map,1,fog,false,true)
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
         # The raider already moved this turn. Do not let an unrelated
         # pursuit or finishing setup outrank the structural attack.
         state["units"][1]["moved"]=true
