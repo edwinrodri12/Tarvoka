@@ -41,7 +41,7 @@ static func confirm(board:Control,quote:Dictionary,scene:Node,viewer:int)->Dicti
     if not response["committed"] or result.is_empty():
         return response
     response["playback"]={"kind":order["kind"],"viewer":viewer,
-        "before":before.duplicate(true),"result":result,"target":target}
+        "before":before.duplicate(true),"result":result,"target":target,"human_state_ref":committed["state_ref"]}
     return response
 
 # Capture an actual detailed AI action while its old public scene still
@@ -97,6 +97,11 @@ static func play(board:Control,scene:Node,viewer:int,receipt:Dictionary)->bool:
     # A restored equal-value snapshot is not the committed AI event.
     # Keep the immutable visual copy and a separate identity reference;
     # never replay an old action after load, replacement or mode change.
+    if data.has("human_state_ref"):
+        if not is_same(data["human_state_ref"],board.get("state")):
+            return false
+    elif not data.has("ai_state_ref"):
+        return false
     if data.has("ai_state_ref"):
         if not is_same(data["ai_state_ref"],board.get("state")):
             return false
