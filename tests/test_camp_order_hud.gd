@@ -4,6 +4,8 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
 const Report=preload("res://scripts/ui/BattleReport.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
+const CampPlayback=preload("res://scripts/ui/CampOrderPlayback3D.gd")
+const CampActions=preload("res://scripts/ui/CampBattleActions3D.gd")
 
 # The public inspection is separate from private service forecasts.
 # Mirror visible/hidden camps and test that the HUD resets its text.
@@ -119,12 +121,19 @@ func _run() -> void:
     assert(not hud.camp_confirm_button.disabled and hud.order_detail.text.contains("80 cr."))
     hud.order_cancel.pressed.emit()
     assert(board.pending_order.is_empty() and board.state==before)
+    assert(view._scene.get_node_or_null(CampPlayback.CONTROLLER_NAME)==null)
     hud.camp_action_button.pressed.emit()
     assert(board.state==before)
     hud.camp_confirm_button.pressed.emit()
     assert(board.pending_order.is_empty() and board.state["camps"].size()==2)
     assert(board.state["economy"]["credits"][0]==before["economy"]["credits"][0]-80)
-    assert(view._scene.get_node_or_null("CampamentoTactico_defensivo_3_2")!=null)
+    var deployed:Node3D=view._scene.get_node("CampamentoTactico_defensivo_3_2")
+    var deployment:Node=view._scene.get_node(CampPlayback.CONTROLLER_NAME)
+    assert(deployment.active_count()==1 and deployed.get_meta(CampActions.FLAG,false))
+    assert(deployed.get_meta("visual_deploy_progress")==0.0)
+    deployment.advance(CampActions.DEPLOY_TIME)
+    assert(deployment.active_count()==0 and deployed.get_meta("visual_deploy_progress")==1.0)
+    assert(not deployed.has_meta(CampActions.FLAG))
     board.selected_id="eng"
     hud.refresh_from_board()
     assert(hud.unit_stats.text.contains("Defensivo aliado · 7/7 PV"))
@@ -160,6 +169,12 @@ func _run() -> void:
     assert(board.state==prior and board.pending_order==staged_attack)
     hud.camp_confirm_button.pressed.emit()
     assert(board.state["camps"][0]["hp"]==2)
+    var impact:Node=view._scene.get_node(CampPlayback.CONTROLLER_NAME)
+    assert(impact.active_count()==1 and impact.get_child_count()==1)
+    assert(impact.get_child(0).get_meta("structural_damage")==5)
+    assert(not impact.get_child(0).get_meta("destroyed"))
+    impact.advance(CampActions.HIT_TIME)
+    assert(impact.active_count()==0 and impact.get_child_count()==0)
     assert(Report.camp_inspection(board.state,0,Vector2i(4,2))["hp"]==2)
     var lethal:Dictionary=prior.duplicate(true)
     lethal["camps"][0]["hp"]=2
@@ -224,6 +239,7 @@ func _run() -> void:
     assert(hud.camp_action_button.visible)
     assert(board.state==before and board.pending_order.is_empty())
     view.close_view()
+    _check_live_lethal_playback(main,map,rules)
     for path in [configured_path,legacy_path,missing_path]:
         for suffix in ["",".bak",".tmp"]:
             if FileAccess.file_exists(path+suffix):
@@ -232,3 +248,65 @@ func _run() -> void:
     await process_frame
     print("PASS camp order HUD: opt-in real 3D, explicit confirmation, cancellation, separate structural target, save and restore lifecycle")
     quit(0)
+
+
+# The actual map-confirm button must consume precisely one real attack.
+# Verify both hotseat viewers, stale cancellation, and the destroyed
+# target's short-lived effect without leaving an actor in the new scene.
+func _check_live_lethal_playback(main:Control,map:Array,rules:Dictionary)->void:
+    var board:Control=main.board
+    var view:Control=main.battle_3d_view
+    var hud:Control=view.immersive_hud
+    var events:Array[Dictionary]=[]
+    var listener:Callable=func(event:Dictionary): events.append(event.duplicate(true))
+    board.tactical_action_committed.connect(listener)
+    for side in [0,1]:
+        var target:=Vector2i(4,2)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("guard",side,Vector2i(4,3),"line"),
+            Roles.make_unit("enemy",1-side,target,"line"),
+            Roles.make_unit("reserve",1-side,Vector2i(8,6),"tank")
+        ],map,side,false,false,true,true)
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["camps"]=[{"kind":"defensivo","owner":1-side,"pos":target,"hp":1,"max_hp":7,"vision":0}]
+        var expected:Dictionary=Session.attack_camp(state,"guard",target)
+        assert(expected["valid"] and expected["destroyed"])
+        for stale in [true,false]:
+            board.state=state.duplicate(true)
+            board.selected_id=""
+            board.pending_order.clear()
+            assert(view.open_from_board(board))
+            assert(view.tap_battle_cell(Vector2i(4,3)))
+            assert(view.tap_battle_cell(target))
+            assert(hud.camp_action_button.visible)
+            hud.camp_action_button.pressed.emit()
+            assert(board.pending_order["kind"]=="attack_camp")
+            assert(view._scene.get_node_or_null(CampPlayback.CONTROLLER_NAME)==null)
+            events.clear()
+            if stale:
+                board.state["units"][0]["acted"]=true
+                var snapshot:Dictionary=board.state.duplicate(true)
+                view._confirm_3d_order()
+                assert(board.state==snapshot and board.pending_order.is_empty() and events.is_empty())
+                assert(view._scene.get_node_or_null(CampPlayback.CONTROLLER_NAME)==null)
+            else:
+                hud.camp_confirm_button.pressed.emit()
+                assert(board.state==expected["state"] and events.size()==1)
+                assert(events[0]["kind"]=="attack_camp" and events[0]["result"]==expected)
+                assert(view._scene.get_meta("viewer")==side)
+                assert(view._scene.get_node_or_null("CampamentoTactico_defensivo_4_2")==null)
+                var controller:Node=view._scene.get_node(CampPlayback.CONTROLLER_NAME)
+                assert(controller.active_count()==1 and controller.get_child_count()==1)
+                assert(controller.get_child(0).get_meta("destroyed"))
+                assert(controller.get_child(0).get_meta("structural_damage")==1)
+                controller.advance(CampActions.DESTROY_TIME)
+                assert(controller.active_count()==0 and controller.get_child_count()==0)
+                view._confirm_3d_order()
+                assert(events.size()==1 and board.state==expected["state"])
+                assert(Codec.decode(Codec.encode(board.state))==board.state)
+            view.close_view()
+            assert(view._scene==null and board.pending_order.is_empty())
+    board.tactical_action_committed.disconnect(listener)
+    print("PASS camp live map playback: actual deploy, hit, mirrored destruction, stale rejection and cleanup")
