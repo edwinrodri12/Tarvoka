@@ -300,6 +300,71 @@ func _check_structural_feedback(board:Control,view:SubViewport,map:Array)->void:
     print("PASS camp structural feedback: actual confirmed order, classic/iso pixels, expiry and hidden origins")
 
 
+# A visual receipt belongs to the presenting side and the current
+# in-memory session. Real hotseat handoff and successful disk restore
+# must remove transient structure impacts; failed restore changes none.
+func _check_structural_effect_handoff(board:Control,map:Array)->void:
+    var profile:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var path:String="user://qa_camp_effect_handoff.json"
+    board.ai_enabled=false
+    board.require_order_confirmation=true
+    board.autosave_enabled=false
+    board.set_process(false)
+    for side in [0,1]:
+        var target:=Vector2i(3 if side==0 else 6,2)
+        var origin:Vector2i=target+Vector2i(-1 if side==0 else 1,0)
+        var rival:=Vector2i(8 if side==0 else 1,6)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("attacker",side,origin,"line"),
+            Roles.make_unit("reserve",1-side,rival,"line")
+        ],map,side,true,false,true)
+        var configured:Dictionary=Session.configure_camps(state,profile)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["camps"]=[{"kind":"defensivo","owner":1-side,"pos":target,
+            "hp":1,"max_hp":7,"vision":0}]
+        state=Visibility.update_exploration(state)
+        assert(not Visibility.visible_cells(state,1-side).has(origin))
+        board.state=state.duplicate(true)
+        board.selected_id="attacker"
+        board.pending_order.clear()
+        board.combat_effects.clear()
+        board.unit_headings.clear()
+        assert(board.save_game(path))
+        assert(board.prepare_camp_order(target) and board.confirm_pending_order())
+        assert(board.combat_effects.size()==1 and board.combat_effects[0]["destroyed"])
+        assert(board.unit_headings.has("attacker") and board.state["camps"].is_empty())
+        var damaged:Dictionary=board.state.duplicate(true)
+        var effects:Array=board.combat_effects.duplicate(true)
+        assert(not board.load_game("invalid-path"))
+        assert(board.state==damaged and board.combat_effects==effects)
+        var handed:Dictionary=Session.end_turn(damaged)
+        assert(handed["valid"])
+        board.finish_turn()
+        assert(board.state==handed["state"] and board.presentation_viewer()==1-side)
+        assert(board.combat_effects.is_empty() and board.unit_headings.is_empty())
+        assert(board.pending_order.is_empty() and board.inspected_cell==Vector2i(-1,-1))
+        assert(board.load_game(path))
+        assert(board.state==state and board.presentation_viewer()==side)
+        assert(board.prepare_camp_order(target)==false) # No selection after restore.
+        board.selected_id="attacker"
+        assert(board.prepare_camp_order(target) and board.confirm_pending_order())
+        assert(board.state==damaged and board.combat_effects.size()==1)
+        assert(board.load_game(path))
+        assert(board.state==state and board.combat_effects.is_empty())
+        assert(board.unit_headings.is_empty() and board.pending_order.is_empty())
+        assert(board.selected_id.is_empty() and board.inspected_cell==Vector2i(-1,-1))
+    for suffix in ["",".bak",".tmp"]:
+        var file:String=path+suffix
+        if FileAccess.file_exists(file):
+            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(file))==OK)
+    board.set_process(true)
+    print("PASS camp impact handoff: both factions, failed load isolation and successful save restoration")
+
+
 func _run()->void:
     var state:Dictionary=Session.start([
         Roles.make_unit("guard",0,Vector2i(3,2),"line"),
@@ -437,6 +502,7 @@ func _run()->void:
                 assert(board.state==scene)
         await _check_radar_lifecycle(board,radar,view,plain_map)
         await _check_structural_feedback(board,view,plain_map)
+        _check_structural_effect_handoff(board,plain_map)
         view.queue_free()
         await process_frame
     print("PASS camp map overlays: public snapshot, no stale enemy, classic/iso/radar, no gameplay changes")
