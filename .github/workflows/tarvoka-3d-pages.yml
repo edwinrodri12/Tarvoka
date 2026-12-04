@@ -3565,9 +3565,16 @@ jobs:
             node build/qa/logistic-browser/check_logistic_v95_webgl.cjs
             cp /tmp/tarvoka-logistic-qa/audit_logistic_silhouette.py /tmp/tarvoka-logistic-qa/audit.sha256 build/qa/logistic-browser/
             (cd build/qa/logistic-browser && sha256sum -c audit.sha256)
-            python3 -B build/qa/logistic-browser/audit_logistic_silhouette.py --self-test
-            python3 -B build/qa/logistic-browser/audit_logistic_silhouette.py build/qa/logistic-browser --v95 build/qa/logistic-v95-browser --expected-commit "${{ steps.studio_identity.outputs.source_commit }}" > build/qa/logistic-browser/independent-v95-receipt.json
+            python3 -m venv /tmp/tarvoka-logistic-audit-env
+            audit_python=/tmp/tarvoka-logistic-audit-env/bin/python
+            "$audit_python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0
+            "$audit_python" -B build/qa/logistic-browser/audit_logistic_silhouette.py --self-test
+            "$audit_python" -B build/qa/logistic-browser/audit_logistic_silhouette.py build/qa/logistic-browser --v95 build/qa/logistic-v95-browser --expected-commit "${{ steps.studio_identity.outputs.source_commit }}" > build/qa/logistic-browser/independent-v95-receipt.json
             cat build/qa/logistic-browser/independent-v95-receipt.json
+            # Keep the tested candidate beside the baseline for an independent
+            # replay after publication; the legacy artifact layout is unchanged.
+            test ! -e build/qa/logistic-browser/v95-predeploy
+            cp -a build/qa/logistic-v95-browser build/qa/logistic-browser/v95-predeploy
           fi
       - name: Archive exact logistic browser evidence
         if: always()
@@ -4363,8 +4370,13 @@ jobs:
             LOGISTIC_BASELINE_DIR=/tmp/logistic-public-evidence LOGISTIC_V95_EVIDENCE_DIR=/tmp/logistic-v95-public-evidence node /tmp/logistic-tested/check_logistic_v95_webgl.cjs
             (cd /tmp/logistic-tested && sha256sum -c audit.sha256)
             test -s /tmp/logistic-tested/independent-v95-receipt.json
-            python3 -B /tmp/logistic-tested/audit_logistic_silhouette.py --self-test
-            python3 -B /tmp/logistic-tested/audit_logistic_silhouette.py /tmp/logistic-public-evidence --v95 /tmp/logistic-v95-public-evidence --predeploy /tmp/logistic-tested --expected-commit "${{ needs.build.outputs.studio_source }}" > /tmp/logistic-v95-public-evidence/independent-v95-receipt.json
+            python3 -m venv /tmp/tarvoka-logistic-audit-env
+            audit_python=/tmp/tarvoka-logistic-audit-env/bin/python
+            "$audit_python" -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0
+            "$audit_python" -B /tmp/logistic-tested/audit_logistic_silhouette.py --self-test
+            "$audit_python" -B /tmp/logistic-tested/audit_logistic_silhouette.py /tmp/logistic-tested --v95 /tmp/logistic-tested/v95-predeploy --expected-commit "${{ needs.build.outputs.studio_source }}" > /tmp/logistic-v95-public-evidence/predeploy-replay.json
+            cmp /tmp/logistic-tested/independent-v95-receipt.json /tmp/logistic-v95-public-evidence/predeploy-replay.json
+            "$audit_python" -B /tmp/logistic-tested/audit_logistic_silhouette.py /tmp/logistic-public-evidence --v95 /tmp/logistic-v95-public-evidence --predeploy /tmp/logistic-tested --expected-commit "${{ needs.build.outputs.studio_source }}" > /tmp/logistic-v95-public-evidence/independent-v95-receipt.json
             cat /tmp/logistic-v95-public-evidence/independent-v95-receipt.json
           fi
       - name: Archive actual public logistic evidence
