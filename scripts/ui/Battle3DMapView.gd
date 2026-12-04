@@ -512,6 +512,7 @@ func sync_live_battle(sync_key: int) -> void:
     var current: Dictionary = _current_state()
     if current != _state_snapshot:
         if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
+            _a08_ai_receipt.clear()
             return
         if int(current.get("winner",-1)) != -1:
             close_view()
@@ -533,6 +534,7 @@ func sync_live_battle(sync_key: int) -> void:
         if not m07_ai.is_empty():
             _play_m07_results(m07_ai,effects)
         return
+    _a08_ai_receipt.clear()
     _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()

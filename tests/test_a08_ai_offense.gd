@@ -29,6 +29,10 @@ func _run() -> void:
             for x in range(10):
                 row.append("plain")
             tiles.append(row)
+        # Approved terrain cover lets the real 9 HP AA survive the 10 ATK
+        # bomber, rather than fabricating extra HP or changing its profile.
+        if mode=="counter":
+            tiles[3][2]="forest"
         var target:Dictionary=Roles.make_unit("target",0,Vector2i(2,3),"mobile_aa" if mode=="counter" else "tank")
         var bomber:Dictionary=Roles.make_unit("A08-enemy",1,Vector2i(3,3),"bomber")
         var reserve:Dictionary=Roles.make_unit("reserve",0,Vector2i(9,7),"line")
@@ -43,6 +47,7 @@ func _run() -> void:
         if expected.get("action")!="attack" or expected.get("attacker_id")!="A08-enemy" or expected.get("defender_id")!="target":
             continue
         check(expected["state"]==Session.attack(before,"A08-enemy","target").get("state",{}),"independent authoritative exchange "+mode)
+        check((int(expected.get("counter_damage",0))>0)==(mode=="counter"),"fixture has intended actual counterdamage "+mode)
         var board:=Board.new()
         board.autosave_enabled=false
         root.add_child(board)
