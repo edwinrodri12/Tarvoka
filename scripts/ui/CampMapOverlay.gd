@@ -33,7 +33,7 @@ static func snapshots(state:Dictionary,viewer:int=0,visible_override:Variant=nul
     for camp in state["camps"]:
         # Use the same local entry contract as sight and AI observation.
         # Do not inspect private economy data or coerce malformed fields.
-        if not Visibility._valid_camp_entry(camp,terrain,profiles):
+        if not Camps.valid_public_entry(camp,terrain,profiles):
             continue
         var cell:Vector2i=camp["pos"]
         var owner:int=camp["owner"]
