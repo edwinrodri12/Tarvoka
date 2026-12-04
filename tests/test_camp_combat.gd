@@ -224,7 +224,7 @@ func _check_platform_domains(map:Array) -> void:
         ],map,side,false,false,true,true)
         drone["camps"]=[_camp("defensivo",cell,1-side,1)]
         assert(Combat.quote(drone,"drone",cell)["valid"])
-        for spec in [["domain","ground"],["role",12],["role","unregistered"],["target_domains",["ground","air","naval"]]]:
+        for spec in [["domain","ground"],["role",12],["role","unregistered"],["target_domains",["ground","air","naval"]],["target_domains","ground"],["target_domains",["ground","ground"]],["target_domains",[7]]]:
             var altered:Dictionary=drone.duplicate(true)
             altered["units"][0][spec[0]]=spec[1]
             var before:Dictionary=altered.duplicate(true)
@@ -236,7 +236,7 @@ func _check_platform_domains(map:Array) -> void:
         var actual:Dictionary=Session.attack_camp(drone,"drone",cell)
         assert(actual["valid"] and actual["consumed_unit_id"]=="drone")
         assert(Codec.decode(Codec.encode(actual["state"]))==actual["state"])
-    print("PASS camp platform authority: ten forged profiles rejected, both factions, real one-way consumption preserved")
+    print("PASS camp platform authority: sixteen forged profiles rejected, both factions, real one-way consumption preserved")
     print("PASS camp platforms: disposable consumption, terminal save, reusable aircraft and naval domain")
 
 # Reject malformed authoritative inputs before computing any combat quote.
