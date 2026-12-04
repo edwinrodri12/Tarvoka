@@ -81,8 +81,8 @@ static func configure_camps(state:Dictionary,rules:Dictionary) -> Dictionary:
     return Camps.configure(state,rules)
 
 static func deploy_camp(state: Dictionary, builder_id: String, kind: String, profile: Dictionary = {}) -> Dictionary:
-    if not _active(state) or not Opening.can_order(state):
-        return {"valid": false, "state": state.duplicate(true)}
+    # CampTactics validates the active faction, terrain, winner, opening
+    # and complete construction roster before returning a paid action.
     var action: Dictionary = Camps.deploy(state, builder_id, kind, profile)
     if action.get("valid", false):
         Opening.record(action["state"])
