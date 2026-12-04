@@ -71,7 +71,7 @@ class CrossProofTests(unittest.TestCase):
                                               viewport_width=w, viewport_height=h, frame_points=42,
                                               width_ratio=0.6, height_ratio=0.5, center_x=0.5, center_y=0.5)))
 
-    def run_audit(self, *, diagnostic=False, omit_proof=False, refresh_workload_hash=True):
+    def run_audit(self, *, diagnostic=False, omit_proof=False, refresh_workload_hash=True, require_manual=False):
         self.native['workload.json'] = encoded(self.workload)
         if refresh_workload_hash:
             self.proof['workload_sha256'] = sha(self.native['workload.json'])
@@ -85,7 +85,7 @@ class CrossProofTests(unittest.TestCase):
             with ZipFile(path, 'w') as archive:
                 for name, data in entries.items():
                     archive.writestr(name, data)
-        return audit(self.native_path, self.web_path, HEAD, diagnostic=diagnostic)
+        return audit(self.native_path, self.web_path, HEAD, diagnostic=diagnostic, require_manual=require_manual)
 
     def rejects(self, message, **kwargs):
         with self.assertRaisesRegex(ValueError, message):
@@ -225,8 +225,8 @@ class CrossProofTests(unittest.TestCase):
         self.report[0]['info']['unexpected_alpha'] = 1
         self.rejects('browser selector inventory or alpha mismatch')
 
-    def run_public(self, mutate=None):
-        self.run_audit()
+    def run_public(self, mutate=None, require_manual=False):
+        self.run_audit(require_manual=require_manual)
         report = json.loads(encoded(self.report))
         frames = {n: data for n, data in self.web.items() if n.endswith('.png')}
         for row in report:
@@ -238,7 +238,7 @@ class CrossProofTests(unittest.TestCase):
             archive.writestr('report.json', encoded(report))
             for name, data in frames.items():
                 archive.writestr(name, data)
-        return audit_public(self.native_path, self.web_path, path, HEAD)
+        return audit_public(self.native_path, self.web_path, path, HEAD, require_manual=require_manual)
 
     def rejects_public(self, message, mutate):
         with self.assertRaisesRegex(ValueError, message):
@@ -279,6 +279,83 @@ class CrossProofTests(unittest.TestCase):
 
     def test_public_duplicate_case(self):
         self.rejects_public('unexpected public browser case', lambda r, f: r.__setitem__(3, dict(r[0])))
+
+    def add_manual_proof(self):
+        for row in self.report:
+            if row['stage'] == 0:
+                row['manual_selection'] = dict(
+                    route=['m07_landing', 'apc', 'm07_landing'],
+                    viewport_id='10', initial_model='11', bastion_model='12',
+                    returned_model='13', bastion_focus=[-1, 0, 1, 2],
+                    m07_focus=list(range(25)),
+                    input='canvas mouse click, arrow keys, Enter', passed=True)
+            else:
+                row['manual_selection'] = None
+
+    def test_historical_proof_without_manual_selection(self):
+        self.assertEqual(self.run_audit()['manual_selector_cases'], 0)
+
+    def test_required_manual_selector_proof(self):
+        self.rejects('missing manual selector proof', require_manual=True)
+        self.add_manual_proof()
+        self.assertEqual(self.run_audit(require_manual=True)['manual_selector_cases'], 2)
+
+    def test_incomplete_manual_coverage(self):
+        self.add_manual_proof()
+        self.report[2].pop('manual_selection')
+        self.rejects('incomplete manual selector coverage')
+
+    def test_manual_proof_on_damaged_case(self):
+        self.add_manual_proof()
+        self.report[1]['manual_selection'] = dict(self.report[0]['manual_selection'])
+        self.rejects('manual selection on nonhealthy case')
+
+    def test_manual_route_incorrect(self):
+        self.add_manual_proof()
+        self.report[0]['manual_selection']['route'] = ['apc', 'm07_landing']
+        self.rejects('invalid manual selector route or input')
+
+    def test_manual_pass_is_boolean(self):
+        self.add_manual_proof()
+        self.report[0]['manual_selection']['passed'] = 1
+        self.rejects('invalid manual selector route or input')
+
+    def test_manual_reused_model(self):
+        self.add_manual_proof()
+        self.report[0]['manual_selection']['returned_model'] = '11'
+        self.rejects('invalid or reused manual selector instance identity')
+
+    def test_manual_invalid_instance_id(self):
+        self.add_manual_proof()
+        self.report[0]['manual_selection']['viewport_id'] = 10
+        self.rejects('invalid or reused manual selector instance identity')
+
+    def test_manual_stalled_focus(self):
+        self.add_manual_proof()
+        self.report[0]['manual_selection']['bastion_focus'] = [-1, 0, 0, 2]
+        self.rejects('invalid manual selector focus path')
+
+    def test_manual_focus_same_target(self):
+        self.add_manual_proof()
+        self.report[0]['manual_selection']['m07_focus'] = [-1, 0, 1, 2]
+        self.rejects('manual selector targets coincide')
+
+    def test_public_manual_ids_are_session_local(self):
+        self.add_manual_proof()
+        def change(report, frames):
+            report[0]['manual_selection'].update(viewport_id='20', initial_model='21',
+                                                 bastion_model='22', returned_model='23')
+        result = self.run_public(change, require_manual=True)
+        self.assertEqual(result['public_manual_selector_cases'], 2)
+
+    def test_public_manual_evidence_cannot_disappear(self):
+        self.add_manual_proof()
+        self.rejects_public('missing manual selector proof',
+                            lambda r, f: r[0].pop('manual_selection'))
+
+    def test_diagnostic_cannot_require_manual(self):
+        self.rejects('manual selector proof requires strict mode',
+                     diagnostic=True, require_manual=True)
 
     def test_workload_hash(self):
         self.proof['workload_sha256'] = '0'*64
