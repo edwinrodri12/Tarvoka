@@ -2,13 +2,20 @@ name: TARVOKA A08 public catalog verification
 on:
   push:
     branches: ['qa/a08-public-selector-20261203']
+  pull_request:
+    paths:
+      - 'tools/check_a08_public_catalog.cjs'
+      - '.github/workflows/a08-public-catalog-qa.yml'
+  workflow_run:
+    workflows: ['Publish TARVOKA native 3D art studio']
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       reviewed_source:
-        description: 'Full reviewed Git commit SHA (defaults to published V1.6)'
+        description: 'Exact reviewed Git commit SHA (manual live verification)'
         type: string
-        required: false
-        default: '4608d546b62977a990b4253f8b2707e1b059d53f'
+        required: true
       audit_archives:
         description: 'Also recheck historical archives in a separate job (requires artifact egress)'
         type: boolean
@@ -17,7 +24,33 @@ permissions:
   contents: read
   actions: read
 jobs:
+  contract:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate syntax and both reviewed source identities offline
+        run: |
+          set -euo pipefail
+          node --check tools/check_a08_public_catalog.cjs
+          for source in 4608d546b62977a990b4253f8b2707e1b059d53f 2162510fa2aa1d1c2ebf4c2b4081fee3173fe19c; do
+            git show "$source:scripts/ui/A08BomberV1.gd" > /tmp/a08-reviewed.gd
+            revision=$(sed -n 's/^const REVISION := "\([0-9.]*\)"$/\1/p' /tmp/a08-reviewed.gd)
+            [[ "$revision" =~ ^[0-9]+(\.[0-9]+)+$ ]]
+            if [[ "$source" == 4608d546b62977a990b4253f8b2707e1b059d53f ]]; then
+              test "$revision" = 1.6
+              echo 'b226661decd3cd2a9f9ac8ee2f8a9781839f6d4a52034f90b1eadd5c1b937a9b  /tmp/a08-reviewed.gd' | sha256sum -c -
+            else
+              test "$revision" = 1.8
+              test "$(git hash-object /tmp/a08-reviewed.gd)" = 4e31bfc90d9209c0b8bb2d86b2c32eaa5a0b77f3
+            fi
+          done
   verify:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -27,11 +60,22 @@ jobs:
           persist-credentials: false
       - name: Verify selection through the real public catalog without a deep link
         env:
-          A08_REVIEWED_SOURCE: ${{ inputs.reviewed_source || '4608d546b62977a990b4253f8b2707e1b059d53f' }}
+          A08_REVIEWED_SOURCE: ${{ github.event.workflow_run.head_sha || inputs.reviewed_source }}
+          A08_EXPECTED_PUBLIC_COMMIT: ${{ github.event.workflow_run.head_sha || '' }}
+          PUBLISH_RUN: ${{ github.event.workflow_run.id || '' }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           mkdir -p build/qa/a08-public-selector
           [[ "$A08_REVIEWED_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          # A successful main build is not by itself a deployment receipt.
+          # Do not run an automatic catalog check if deployment was skipped.
+          if [[ -n "$PUBLISH_RUN" ]]; then
+            [[ "$PUBLISH_RUN" =~ ^[0-9]+$ ]]
+            test "$(gh run view "$PUBLISH_RUN" --json jobs --jq '[.jobs[] | select(.name == "deploy" and .conclusion == "success")] | length')" = 1
+          fi
+          git merge-base --is-ancestor "$A08_REVIEWED_SOURCE" HEAD
           git show "$A08_REVIEWED_SOURCE:scripts/ui/A08BomberV1.gd" >/tmp/a08-reviewed.gd
           export A08_EXPECTED_MODEL=$(sha256sum /tmp/a08-reviewed.gd | cut -d ' ' -f1)
           export A08_EXPECTED_REVISION=$(sed -n 's/^const REVISION := "\([0-9.]*\)"$/\1/p' /tmp/a08-reviewed.gd)

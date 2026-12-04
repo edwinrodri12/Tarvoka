@@ -24,6 +24,8 @@ function delta(a,b){
   need(/^[0-9a-f]{64}$/.test(expectedModel||''),'Missing reviewed source digest');
   need(manifest.a08==='V'+expectedRevision+' EN REVISION','A08 absent/stale in live manifest');
   need(/^[0-9a-f]{40}$/.test(manifest.source_commit)&&/^[0-9a-f]{64}$/.test(manifest.bundle_sha256),'invalid source identity');
+  const publishedCommit=process.env.A08_EXPECTED_PUBLIC_COMMIT;
+  if(publishedCommit)need(manifest.source_commit===publishedCommit,'live deployment is not the triggering commit; do not certify a different build');
   // Expected identity is independently derived from a reviewed Git source.
   // Never take the expected hash or revision from the live manifest itself.
   need(manifest.a08_source_sha256===expectedModel,'current A08 source differs from integrated candidate; audit fresh version instead');
