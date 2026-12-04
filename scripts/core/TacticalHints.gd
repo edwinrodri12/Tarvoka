@@ -131,7 +131,26 @@ static func camp_intent(state:Dictionary,unit_id:String,cell:Vector2i) -> Dictio
 # Only the active player's own occupying unit receives a private service
 # forecast. Enemy previews and normal battles remain unchanged.
 static func camp_service_summary(state:Dictionary,unit_id:String,viewer:int) -> String:
-    if viewer not in [0,1] or not state.get(Camps.RULES_FIELD) is Dictionary:
+    if viewer not in [0,1] or unit_id.is_empty() or state.get("faction")!=viewer or not state.get(Camps.RULES_FIELD) is Dictionary:
+        return ""
+    # A unit outside a friendly service camp cannot receive a service bill.
+    # This is only an early negative filter: all possible quotes still pass
+    # the full authoritative validation and sequential budget calculation.
+    var camps:Variant=state.get("camps",[])
+    if not camps is Array or camps.is_empty() or not state.get("units") is Array:
+        return ""
+    var service_cells:Dictionary={}
+    for camp in camps:
+        if camp is Dictionary and camp.get("owner")==viewer and camp.get("kind") in ["medico","suministros"] and camp.get("pos") is Vector2i:
+            service_cells[camp["pos"]]=true
+    if service_cells.is_empty():
+        return ""
+    var possible:bool=false
+    for unit in state["units"]:
+        if unit is Dictionary and unit.get("id")==unit_id:
+            possible=unit.get("faction")==viewer and unit.get("hp") is int and unit["hp"]>0 and Domains.domain(unit)==Domains.GROUND and service_cells.has(unit.get("pos"))
+            break
+    if not possible:
         return ""
     var rules:Dictionary=state[Camps.RULES_FIELD]
     if not rules.get("medical") is Dictionary:
