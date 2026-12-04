@@ -113,7 +113,7 @@ static func decode(raw: String) -> Dictionary:
         if not unit is Dictionary or not unit.get("pos") is Array:
             return {}
         var pos: Array = unit["pos"]
-        if pos.size() != 2 or not _whole(pos[0]) or not _whole(pos[1]):
+        if not _raw_cell_valid(pos,dimensions):
             return {}
         unit["pos"] = Vector2i(int(pos[0]), int(pos[1]))
         for key in ["faction", "hp", "move_points", "attack", "defense", "cover"]:
@@ -157,7 +157,7 @@ static func decode(raw: String) -> Dictionary:
             if not node is Dictionary or not node.get("pos") is Array:
                 return {}
             var raw_cell: Array = node["pos"]
-            if raw_cell.size() != 2 or not _whole(raw_cell[0]) or not _whole(raw_cell[1]) or not _whole(node.get("owner")):
+            if not _raw_cell_valid(raw_cell,dimensions) or not _whole(node.get("owner")):
                 return {}
             node["pos"] = Vector2i(int(raw_cell[0]), int(raw_cell[1]))
             node["owner"] = int(node["owner"])
@@ -191,7 +191,7 @@ static func decode(raw: String) -> Dictionary:
             if not site is Dictionary or not site.get("pos") is Array or site["pos"].size() != 2:
                 return {}
             var city_pos: Array = site["pos"]
-            if not _whole(city_pos[0]) or not _whole(city_pos[1]) or not _whole(site.get("owner")):
+            if not _raw_cell_valid(city_pos,dimensions) or not _whole(site.get("owner")):
                 return {}
             site["pos"] = Vector2i(int(city_pos[0]), int(city_pos[1]))
             site["owner"] = int(site["owner"])
@@ -224,7 +224,7 @@ static func decode(raw: String) -> Dictionary:
             if not camp is Dictionary or not camp.get("pos") is Array or camp["pos"].size() != 2:
                 return {}
             var coord: Array = camp["pos"]
-            if not _whole(coord[0]) or not _whole(coord[1]):
+            if not _raw_cell_valid(coord,dimensions):
                 return {}
             camp["pos"] = Vector2i(int(coord[0]), int(coord[1]))
             for key in ["owner", "hp", "max_hp", "vision"]:
@@ -242,7 +242,7 @@ static func decode(raw: String) -> Dictionary:
             var restored: Array[Vector2i] = []
             var unique: Dictionary = {}
             for point in cells:
-                if not point is Array or point.size() != 2 or not _whole(point[0]) or not _whole(point[1]):
+                if not _raw_cell_valid(point,dimensions):
                     return {}
                 var cell := Vector2i(int(point[0]), int(point[1]))
                 if not Rules.inside(cell,state["terrain"]) or unique.has(cell):
@@ -264,7 +264,7 @@ static func decode(raw: String) -> Dictionary:
                     if not enemy_id is String or enemy_id.is_empty() or enemy_id.length() > 64:
                         return {}
                     var raw_pos = old_side[enemy_id]
-                    if not raw_pos is Array or raw_pos.size() != 2 or not _whole(raw_pos[0]) or not _whole(raw_pos[1]):
+                    if not _raw_cell_valid(raw_pos,dimensions):
                         return {}
                     var position := Vector2i(int(raw_pos[0]), int(raw_pos[1]))
                     if not Rules.inside(position,state["terrain"]):
@@ -437,6 +437,18 @@ static func _valid_state(state: Dictionary) -> bool:
     if state["winner"] != expected_winner:
         return false
     return true
+
+# Vector2i stores signed 32-bit components. Bounds must be checked on
+# the original JSON numbers, before integer/vector narrowing can wrap
+# an invalid position into an otherwise legal cell.
+static func _raw_cell_valid(value: Variant, dimensions: Vector2i) -> bool:
+    return value is Array and value.size() == 2 and \
+        _raw_coordinate_valid(value[0],dimensions.x) and \
+        _raw_coordinate_valid(value[1],dimensions.y)
+
+static func _raw_coordinate_valid(value: Variant, limit: int) -> bool:
+    # Check the small map bounds before _whole casts the number to int.
+    return (value is int or value is float) and value >= 0 and value < limit and _whole(value)
 
 # Godot JSON parser can represent integral JSON numbers as float.
 static func _whole(value: Variant) -> bool:

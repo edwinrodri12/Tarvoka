@@ -41,7 +41,7 @@ static func confirm(board:Control,quote:Dictionary,scene:Node,viewer:int)->Dicti
     if not response["committed"] or result.is_empty():
         return response
     response["playback"]={"kind":order["kind"],"viewer":viewer,
-        "before":before.duplicate(true),"result":result,"target":target}
+        "before":before.duplicate(true),"result":result,"target":target,"human_state_ref":committed["state_ref"]}
     return response
 
 # Capture an actual detailed AI action while its old public scene still
@@ -63,7 +63,7 @@ static func capture_ai(board:Control,scene:Node,viewer:int,event:Dictionary)->Di
         return {}
     if before.get("faction",-1)!=1 or not result.get("valid",false) or result.get("action")!=kind:
         return {}
-    if not result.get("state") is Dictionary or result["state"]!=board.get("state"):
+    if not result.get("state") is Dictionary or not is_same(result["state"],board.get("state")):
         return {}
     if not result.get("camp_pos") is Vector2i or not result.get("camp_kind") is String:
         return {}
@@ -77,7 +77,7 @@ static func capture_ai(board:Control,scene:Node,viewer:int,event:Dictionary)->Di
         if Visibility.enabled(result["state"]) and not Visibility.visible_cells(result["state"],viewer).has(cell):
             return {}
     return {"kind":kind,"viewer":viewer,"before":before.duplicate(true),
-        "result":result.duplicate(true),"target":target}
+        "result":result.duplicate(true),"target":target,"ai_state_ref":result["state"]}
 
 # Must be called synchronously after the scene rebuild. Never retain or
 # transfer this receipt over turns, load, close, or another confirmation.
@@ -94,6 +94,19 @@ static func play(board:Control,scene:Node,viewer:int,receipt:Dictionary)->bool:
         return false
     if not data["result"].get("state") is Dictionary or data["result"]["state"]!=board.get("state"):
         return false
+    # A restored equal-value snapshot is not the committed AI event.
+    # Keep the immutable visual copy and a separate identity reference;
+    # never replay an old action after load, replacement or mode change.
+    if data.has("human_state_ref"):
+        if not is_same(data["human_state_ref"],board.get("state")):
+            return false
+    elif not data.has("ai_state_ref"):
+        return false
+    if data.has("ai_state_ref"):
+        if not is_same(data["ai_state_ref"],board.get("state")):
+            return false
+        if viewer!=0 or not bool(board.get("ai_enabled")) or not bool(board.get("ai_detailed")) or not bool(board.get("_ai_running")) or not bool(board.get("_ai_last_action_observable")):
+            return false
     if not data.get("kind") is String or data["kind"] not in ["deploy_camp","attack_camp"]:
         return false
     var controller:Node=scene.get_node_or_null(CONTROLLER_NAME)

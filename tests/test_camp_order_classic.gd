@@ -215,8 +215,8 @@ func _check_3d_camp_receipt(board:Control,build_state:Dictionary,attack_state:Di
     var watcher:Callable=func(facts:Dictionary): events.append(facts.duplicate(true))
     board.tactical_action_committed.connect(watcher)
     var listeners:int=board.tactical_action_committed.get_connections().size()
-    for mode in ["cancel","stale","build","attack","lethal"]:
-        var building:bool=mode in ["cancel","stale","build"]
+    for mode in ["cancel","stale","build","attack","lethal","replaced"]:
+        var building:bool=mode in ["cancel","stale","build","replaced"]
         board.state=(build_state if building else attack_state).duplicate(true)
         if mode=="lethal":
             board.state["camps"][0]["hp"]=1
@@ -236,13 +236,27 @@ func _check_3d_camp_receipt(board:Control,build_state:Dictionary,attack_state:Di
         elif mode=="stale":
             board.state["economy"]["credits"][0]=79
             before=board.state.duplicate(true)
+        # Simulate a re-entrant same-value state replacement during the
+        # actual committed signal; the valid action still succeeds.
+        var replace_state:Callable=func(_facts:Dictionary):
+            board.state=board.state.duplicate(true)
+        if mode=="replaced":
+            board.tactical_action_committed.connect(replace_state)
         var receipt:Dictionary=Orders.confirm_camp_receipt(board,quote)
+        if mode=="replaced":
+            board.tactical_action_committed.disconnect(replace_state)
         assert(board.tactical_action_committed.get_connections().size()==listeners)
         if mode in ["cancel","stale"]:
             assert(receipt=={"committed":false,"result":{}} and events.is_empty())
             assert(board.state==before)
+        elif mode=="replaced":
+            assert(receipt=={"committed":true,"result":{}})
+            assert(events.size()==1 and events[0]["result"]==expected)
+            assert(board.state==expected["state"])
+            assert(Codec.decode(Codec.encode(board.state))==board.state)
         else:
             assert(receipt["committed"] and receipt["result"]==expected)
+            assert(is_same(receipt["state_ref"],board.state))
             assert(events.size()==1 and events[0]["result"]==expected)
             assert(board.state==expected["state"])
             if mode=="lethal":
@@ -268,3 +282,4 @@ func _check_3d_camp_receipt(board:Control,build_state:Dictionary,attack_state:Di
     Orders.cancel_preview(board,normal_quote)
     board.tactical_action_committed.disconnect(watcher)
     print("PASS camp 3D confirmation receipt: actual build, hit, destruction, cancellation, stale and detached facts")
+    print("PASS camp human signal replacement: valid order retained, obsolete visual facts suppressed")
