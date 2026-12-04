@@ -7,6 +7,7 @@ const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
 var failures: int=0
 
 func check(ok: bool,label: String) -> void:
@@ -132,7 +133,7 @@ func _run() -> void:
         explicit_cursor=view.get("_cursor") as MeshInstance3D
         check(wrecks!=null and wrecks.count()==1 and is_instance_valid(wreck) and wreck.get_parent()==wrecks,"real same-frame refresh preserves exact model")
         check(explicit_cursor!=null and explicit_cursor.visible,"same-frame refresh preserves explicit inspection")
-        if wrecks==null:
+        if wrecks==null or not is_instance_valid(wreck):
             quit(1)
             return
         wrecks.set_process(false)
@@ -145,7 +146,7 @@ func _run() -> void:
         var replacement:=battle.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
         explicit_cursor=view.get("_cursor") as MeshInstance3D
         check(replacement!=null and replacement.count()==1 and is_instance_valid(wreck) and wreck.get_instance_id()==old_id and wreck.get_parent()==replacement,"ordinary refresh preserves same bounded FX")
-        check(wreck.position.is_equal_approx(falling_position),"elapsed and exact falling position retained")
+        check(is_instance_valid(wreck) and wreck.position.is_equal_approx(falling_position),"elapsed and exact falling position retained")
         check(explicit_cursor!=null and explicit_cursor.visible,"carried wreck does not suppress explicit inspection")
         if replacement==null:
             quit(1)
@@ -171,9 +172,13 @@ func _run() -> void:
         fog_driver.set_process(false)
         var hidden_wreck:=fog_driver.get_child(0) as Node3D
         board.state["fog_enabled"]=true
+        var safe_cells:Array[Vector2i]=[Vector2i(0,0),Vector2i(1,0),Vector2i(0,1)]
+        var next_cell:int=0
         for unit in board.state["units"]:
             if unit.get("faction")==0 and unit.get("hp",0)>0:
-                unit["pos"]=Vector2i(0,0)
+                unit["pos"]=safe_cells[next_cell]
+                next_cell+=1
+        check(not Visibility.visible_cells(board.state,0).has(Vector2i(7,6)),"fog fixture truly hides defeated cell")
         var fog_before:Dictionary=board.state.duplicate(true)
         view.call("_refresh_from_board")
         var refreshed:=view.get("_scene") as Node3D
