@@ -1,7 +1,7 @@
 name: TARVOKA A08 multiview damage readability
 on:
   push:
-    branches: ['qa/a08-v18-multiview-20261204']
+    branches: ['qa/a08-v18-multiview-20261204', 'art/a08-v19-damage-coverage-20261204']
   workflow_dispatch:
 permissions:
   contents: read

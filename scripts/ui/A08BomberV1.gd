@@ -8,7 +8,7 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.8"
+const REVISION := "1.9"
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 const MAX_BATCHES:int=64
@@ -358,6 +358,25 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
             _wing_ring(0.78,0.25,0.76,0.014,0.099),
             _wing_ring(0.93,0.37,0.72,0.010,0.089)]
         _loft(body.get_node("Wing_1"),"CriticalScorch",burn,soot)
+        # Inspection-only heat discoloration follows the left aft engine
+        # cowl and the lower skin of the right nacelle. Keep the original
+        # plume on the right: no second fictitious fire source is needed.
+        # Closed thin collars overlap the existing curved skin; no open
+        # holes, transparent overlays, or extra tactical geometry.
+        var heat := _mat(Color("#352b29"),0.91,0.12)
+        var char := _mat(Color("#262b2d"),0.96,0.06)
+        var aft_burn: Array[PackedVector3Array]=[
+            _ring(0.49,0.239,0.180,sides),
+            _ring(0.57,0.241,0.180,sides),
+            _ring(0.68,0.218,0.167,sides),
+            _ring(0.76,0.191,0.149,sides)]
+        _loft(body.get_node("Nacelle_-1"),"CriticalAftHeat",aft_burn,heat,true)
+        var ventral_burn: Array[PackedVector3Array]=[
+            _ring(-0.09,0.213,0.055,sides,-0.128),
+            _ring(0.09,0.218,0.071,sides,-0.129),
+            _ring(0.31,0.218,0.071,sides,-0.129),
+            _ring(0.48,0.209,0.053,sides,-0.130)]
+        _loft(body.get_node("Nacelle_1"),"CriticalVentralChar",ventral_burn,char,true)
     var flash: Array[PackedVector3Array]=[
         _ring(-0.08,0.07,0.07,8),_ring(0,0.16,0.12,8),_ring(0.18,0.03,0.03,8)]
     _loft(effects,"Impact",flash,fire).position=Vector3(-0.86,0.23,0.23)
@@ -397,6 +416,10 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
     var critical:=body.get_node_or_null("Wing_1/CriticalScorch") as Node3D
     if critical!=null:
         critical.visible=damage>=3 or destroyed
+    for path in ["Nacelle_-1/CriticalAftHeat","Nacelle_1/CriticalVentralChar"]:
+        var heat_mark:=body.get_node_or_null(path) as Node3D
+        if heat_mark!=null:
+            heat_mark.visible=damage>=3 or destroyed
     (effects.get_node("Impact") as Node3D).visible=action=="impact" and t>0.0 and t<0.65
     return true
 

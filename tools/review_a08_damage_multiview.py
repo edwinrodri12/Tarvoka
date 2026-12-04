@@ -35,8 +35,11 @@ comparisons={a:{"published":metrics["published"][a],"candidate":metrics["candida
 (root/"multiview-report.json").write_text(json.dumps({"comparisons":comparisons,"sha256":hashes},indent=2))
 print(json.dumps(comparisons,indent=2))
 # Rear-right is the already accepted reference view. Require a readable
-# change in at least three other above-airframe perspectives. Underside
-# remains observational: opaque geometry can naturally occlude a flame.
+# change in every perspective. Underside readability may come from char,
+# not an unrealistic flame visible through opaque geometry.
 assert metrics["candidate"]["rear_right"]["changed_pixels"]>=600
-assert sum(metrics["candidate"][a]["changed_pixels"]>=250 for a in angles[1:-1])>=3
-print("PASS A08 MULTIVIEW READABILITY: 24 hashed frames; underside measured separately")
+assert all(metrics["candidate"][a]["changed_pixels"]>=250 for a in angles[1:])
+# Do not regress any of the four clearly readable V1.8 views by more than 10%.
+v18={"rear_right":2174,"front_right":3058,"front_left":2457,"top":3208}
+assert all(metrics["candidate"][a]["changed_pixels"]>=0.9*n for a,n in v18.items())
+print("PASS A08 MULTIVIEW READABILITY: 24 hashed frames; all six views meet threshold")
