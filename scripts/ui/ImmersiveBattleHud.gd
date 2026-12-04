@@ -419,7 +419,7 @@ func refresh_from_board() -> void:
                 if not camp.is_empty() and camp.get("kind")==kind and camp.get("target_id")==order.get("target_id"):
                     var detail: Dictionary=camp["details"]
                     order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
-                    order_detail.tooltip_text=Report.pending_preview(state,order)
+                    order_detail.tooltip_text=order_detail.text if kind=="deploy_camp" else "%s · -%d PV previstos" % [order_detail.text,int(detail["damage"])]
                     camp_confirm_button.disabled=false
                     camp_confirm_button.tooltip_text="Confirmar orden de campamento"
                 else:
