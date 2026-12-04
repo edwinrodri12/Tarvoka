@@ -85,6 +85,80 @@ func _test_service_summary_fast_path(rules:Dictionary)->void:
         assert(state==before)
     print("PASS camp HUD prefilter: both factions, exact quote, negative paths and immutable large map")
 
+# Construction, HUD and real session must agree even when malformed unit
+# data would otherwise spend credits before the subsequent fog refresh.
+func _test_construction_roster(map:Array,rules:Dictionary)->void:
+    for side in [0,1]:
+        var cell:=Vector2i(3 if side==0 else 6,2)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("eng",side,cell,"engineer"),
+            Roles.make_unit("ally",side,cell+Vector2i(0,1),"line"),
+            Roles.make_unit("foe",1-side,Vector2i(8 if side==0 else 1,6),"tank"),
+            Roles.make_unit("air",side,cell,"fighter")
+        ],map,side,true,false,true,true)
+        state=Session.configure_camps(state,rules)["state"]
+        state["economy"]["credits"][side]=80
+        var dead:Dictionary=Roles.make_unit("dead",side,cell,"line")
+        dead["hp"]=0
+        state["units"].append(dead)
+        var before:Dictionary=state.duplicate(true)
+        assert(Camps.deployment_quote(state,"eng","defensivo")["valid"])
+        assert(Hints.camp_intent(state,"eng",cell)["kind"]=="deploy_camp")
+        for reason in ["id_missing","id_int","id_duplicate","other_duplicate","hp_string",
+            "hp_excessive","faction_array","acted_string","role_array","stock",
+            "other_invalid_vision","other_invalid_domain","other_invalid_position",
+            "surface_overlap","other_not_unit","winner_array","side_string"]:
+            var bad:Dictionary=state.duplicate(true)
+            match reason:
+                "id_missing":
+                    bad["units"][0].erase("id")
+                "id_int":
+                    bad["units"][0]["id"]=7
+                "id_duplicate":
+                    bad["units"][1]["id"]="eng"
+                "other_duplicate":
+                    bad["units"][2]["id"]="ally"
+                "hp_string":
+                    bad["units"][0]["hp"]="10"
+                "hp_excessive":
+                    bad["units"][0]["hp"]=10001
+                "faction_array":
+                    bad["units"][0]["faction"]=[side]
+                "acted_string":
+                    bad["units"][0]["acted"]="false"
+                "role_array":
+                    bad["units"][0]["role"]=["engineer"]
+                "stock":
+                    bad["units"][0]["ammo"]=-1
+                "other_invalid_vision":
+                    bad["units"][1]["vision"]="3"
+                "other_invalid_domain":
+                    bad["units"][2]["domain"]="invalid"
+                "other_invalid_position":
+                    bad["units"][1]["pos"]=Vector2i(-1,0)
+                "surface_overlap":
+                    bad["units"][1]["pos"]=cell
+                "other_not_unit":
+                    bad["units"].append(null)
+                "winner_array":
+                    bad["winner"]=[-1]
+                "side_string":
+                    bad["faction"]=str(side)
+            var unchanged:Dictionary=bad.duplicate(true)
+            assert(not Camps.deployment_quote(bad,"eng","defensivo")["valid"])
+            assert(Hints.camp_intent(bad,"eng",cell).is_empty())
+            var refused:Dictionary=Session.deploy_camp(bad,"eng","defensivo")
+            assert(not refused["valid"] and refused["state"]==unchanged)
+            refused["state"]["economy"]["credits"][side]=0
+            assert(bad==unchanged)
+        var built:Dictionary=Session.deploy_camp(state,"eng","defensivo")
+        assert(built["valid"] and built["state"]["economy"]["credits"][side]==0)
+        assert(built["state"]["units"][0]["acted"] and built["state"]["units"][3]==state["units"][3])
+        assert(built["state"]["camps"][0]["owner"]==side and built["state"]["camps"][0]["pos"]==cell)
+        assert(Codec.decode(Codec.encode(built["state"]))==built["state"])
+        assert(state==before)
+    print("PASS camp construction roster: 34 malformed cases, exact spend, air layer and fog refresh")
+
 func _initialize() -> void:
     var map: Array=[]
     for y in range(8):
@@ -106,6 +180,7 @@ func _initialize() -> void:
         "medico":{"cost":60,"hp":5}},
         "medical":{"medical_hp":2,"medical_cost":40}}
     assert(Camps.valid_rules(rules))
+    _test_construction_roster(map,rules)
     assert(not Session.configure_camps(state,{})["valid"])
     var configured: Dictionary=Session.configure_camps(state,rules)
     assert(configured["valid"] and state==original)

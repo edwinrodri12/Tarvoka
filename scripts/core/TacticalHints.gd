@@ -103,18 +103,21 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
 # Explicit scenario-only camp order. A regular tap retains the existing
 # unit/movement target; callers must choose this separate intent.
 static func camp_intent(state:Dictionary,unit_id:String,cell:Vector2i) -> Dictionary:
-    if not state.has(Camps.RULES_FIELD) or not Camps.valid(state) or not Opening.can_order(state) or int(state.get("winner",-1))!=-1:
+    if not state.has(Camps.RULES_FIELD) or unit_id.is_empty() or not state.get("units") is Array:
         return {}
-    var side: int=int(state.get("faction",-1))
-    if side not in [0,1]:
+    if not state.get("faction") is int or state["faction"] not in [0,1] or not state.get("winner",-1) is int or state.get("winner",-1)!=-1:
         return {}
-    for unit in state.get("units",[]):
-        if not unit is Dictionary or str(unit.get("id",""))!=unit_id:
+    for unit in state["units"]:
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"]!=unit_id:
             continue
-        if not Turns.can_act(unit,side):
+        if not unit.get("pos") is Vector2i:
             return {}
-        if unit.get("pos")==cell:
-            var kind: String=Camps.kind_for(str(unit.get("role","")))
+        # Delegate the complete validation to the relevant authoritative
+        # quote. Never coerce malformed unit fields before those checks.
+        if unit["pos"]==cell:
+            if not unit.get("role") is String:
+                return {}
+            var kind:String=Camps.kind_for(unit["role"])
             if kind.is_empty():
                 return {}
             var quote: Dictionary=Camps.deployment_quote(state,unit_id,kind)
