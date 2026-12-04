@@ -1,0 +1,45 @@
+name: TARVOKA A08 exact V1.6 tactical parity
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'tests/test_a08_tactical_parity.gd'
+      - '.github/workflows/a08-tactical-parity.yml'
+  push:
+    branches: [main, 'qa/a08-v18-tactical-parity-20261204', 'integration/a08-v18-20261204']
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'tests/test_a08_tactical_parity.gd'
+      - '.github/workflows/a08-tactical-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Extract and verify published source without artifact downloads
+        run: |
+          set -euo pipefail
+          git show 4608d546b62977a990b4253f8b2707e1b059d53f:scripts/ui/A08BomberV1.gd > /tmp/a08-v16.gd
+          echo 'b226661decd3cd2a9f9ac8ee2f8a9781839f6d4a52034f90b1eadd5c1b937a9b  /tmp/a08-v16.gd' | sha256sum -c -
+          sed '/^class_name TarvokaA08BomberV1$/d' /tmp/a08-v16.gd > tests/_a08_v16_parity_baseline.gd
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Exact paired native tactical comparison
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-parity-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-parity-import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_tactical_parity.gd 2>&1 | tee /tmp/a08-parity.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/a08-parity.log; then exit 1; fi
+          grep -F 'PASS A08 EXACT TACTICAL PARITY: 234 paired comparisons, 18 variants' /tmp/a08-parity.log
