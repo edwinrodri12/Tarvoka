@@ -401,6 +401,15 @@ class LandingActions extends Node:
 
 class BomberActions extends Node:
     const Art=preload("res://scripts/ui/A08BomberV1.gd")
+    # The board presents observable AI actions every 0.60 s. Keep the
+    # existing full-length player poses and fit enemy playback to that
+    # fixed window, with slack before the next authoritative refresh.
+    const AI_MOVE_TIME:float=0.55
+    const AI_ATTACK_TIME:float=0.55
+    const AI_COUNTER_ATTACK_TIME:float=0.34
+    const AI_COUNTER_IMPACT_TIME:float=0.20
+    const AI_IMPACT_DELAY:float=0.10
+    const AI_IMPACT_TIME:float=0.38
     var _active: Dictionary={}
     var _hits: Dictionary={}
     var _damaged: Array[Node3D]=[]
@@ -439,11 +448,43 @@ class BomberActions extends Node:
         _finish()
         if kind=="move" and origin.distance_to(actor.position)<0.005:
             return false
-        _active={"actor":actor,"kind":kind,"origin":origin,"dest":actor.position,"rot":actor.rotation,"time":0.0}
+        _active={"actor":actor,"kind":kind,"origin":origin,"dest":actor.position,"rot":actor.rotation,"time":0.0,
+            "duration":0.85 if kind=="move" else 1.10}
         if heading!=Vector2i.ZERO:
             actor.rotation.y=atan2(-float(heading.x),-float(heading.y))
         actor.set_meta("tarvoka_a08_live_action",kind)
         advance(0.0)
+        return true
+
+    func play_observed_move(id:String,origin:Vector2i,target:Vector2i,world:Vector3,heading:Vector2i) -> bool:
+        var actor:=_public(id)
+        if actor==null or active() or actor.get_meta("faction",-1)!=1 or actor.get_meta("cell")!=target or not world.is_finite():
+            return false
+        var delta:Vector2i=target-origin
+        if delta==Vector2i.ZERO or (delta.x!=0 and delta.y!=0) or heading!=Vector2i(signi(delta.x),signi(delta.y)):
+            return false
+        var expected:Vector3=TarvokaBattleTerrain3D.world_at(origin)
+        if not is_equal_approx(world.x,expected.x) or not is_equal_approx(world.z,expected.z):
+            return false
+        if not play(id,"move",world,heading):
+            return false
+        _active["duration"]=AI_MOVE_TIME
+        return true
+
+    func play_observed_attack(id:String,origin:Vector3,heading:Vector2i,has_counter:bool) -> bool:
+        if not play(id,"attack",origin,heading):
+            return false
+        _active["duration"]=AI_COUNTER_ATTACK_TIME if has_counter else AI_ATTACK_TIME
+        return true
+
+    func queue_observed_impact(id:String,after_primary:bool=false) -> bool:
+        if not queue_impact(id,0.0 if after_primary else AI_IMPACT_DELAY):
+            return false
+        var actor:=_public(id)
+        if actor==null:
+            return false
+        var key:int=actor.get_instance_id()
+        _hits[key]["duration"]=AI_COUNTER_IMPACT_TIME if after_primary else AI_IMPACT_TIME
         return true
 
     func queue_impact(id: String,delay: float=0.22) -> bool:
@@ -453,7 +494,7 @@ class BomberActions extends Node:
         var key: int=actor.get_instance_id()
         if _hits.has(key):
             return false
-        _hits[key]={"actor":actor,"time":-maxf(0.0,delay)}
+        _hits[key]={"actor":actor,"time":-maxf(0.0,delay),"duration":0.48}
         _refresh()
         return true
 
@@ -475,7 +516,7 @@ class BomberActions extends Node:
             var actor: Node3D=_active["actor"]
             primary_id=actor.get_instance_id()
             var kind: String=_active["kind"]
-            var duration: float=0.85 if kind=="move" else 1.10
+            var duration:float=float(_active["duration"])
             consumed=minf(delta,maxf(0.0,duration-float(_active["time"])))
             _active["time"]=float(_active["time"])+delta
             var t: float=clampf(float(_active["time"])/duration,0.0,1.0)
@@ -504,13 +545,14 @@ class BomberActions extends Node:
                 step=maxf(0.0,delta-consumed)
             hit["time"]=float(hit["time"])+step
             var elapsed: float=hit["time"]
-            if elapsed>=0.48:
+            var hit_duration:float=float(hit["duration"])
+            if elapsed>=hit_duration:
                 Art.pose(actor,"idle",0.0,Art.stage(actor))
                 actor.remove_meta("tarvoka_a08_live_hit")
                 _hits.erase(key)
             elif elapsed>=0.0:
                 actor.set_meta("tarvoka_a08_live_hit",true)
-                Art.pose(actor,"impact",maxf(0.01,elapsed/0.48),Art.stage(actor))
+                Art.pose(actor,"impact",maxf(0.01,elapsed/hit_duration),Art.stage(actor))
         _refresh()
 
     func _process(delta: float) -> void:
