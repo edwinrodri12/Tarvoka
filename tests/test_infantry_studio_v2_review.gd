@@ -1120,7 +1120,51 @@ func _run() -> void:
         must(is_equal_approx(
             (studio.get("model_root") as Node3D).rotation_degrees.y,0.0),
             role+" rear view")
+    # Explicit review opt-in, never silently replaces the approved V94.5.
     studio.call("_display_role","infantry_logistic")
+    must(studio.call("_infantry_review_edition")=="V94.5","default logistic review remains V94.5")
+    var compare_panel: VBoxContainer=studio.get("_logistic_v95_panel") as VBoxContainer
+    var v95_button: Button=null
+    var v94_button: Button=null
+    if compare_panel!=null:
+        for item in compare_panel.find_children("*","Button",true,false):
+            var button: Button=item as Button
+            if button.text=="V95 · revisión":
+                v95_button=button
+            elif button.text=="V94.5 · actual":
+                v94_button=button
+    must(compare_panel!=null and compare_panel.visible and v95_button!=null and v94_button!=null,"real logistic-only comparison buttons")
+    if v95_button!=null and v94_button!=null:
+        var initial: Node3D=studio.get("model_root") as Node3D
+        v95_button.pressed.emit()
+        var variant: Node3D=studio.get("model_root") as Node3D
+        must(variant!=null and variant!=initial and variant.get_parent()==original_preview and studio.get("preview")==original_preview,"V95 actual replacement inside same viewport")
+        var report: Dictionary=studio.call("_logistic_preview_report")
+        var bottles: Array=report.get("canteens",[])
+        must(report.get("revision","")=="V95-review" and bool(report.get("physical_canteens",false)) and bottles.size()==2,"V95 live geometry receipt")
+        for bottle in bottles:
+            must(int(bottle.get("triangles",0))==576 and (bottle.get("rect",[]) as Array).size()==4,"V95 actual projected 576-triangle bottle")
+        must(LogisticRig.set_damage(variant,3) and Models.pose_model("infantry_logistic",variant,"move",0.25),"V95 actual damage and motion")
+        studio.call("_on_faction",5)
+        var recolored_v95: Dictionary=studio.call("_logistic_preview_report")
+        must(recolored_v95.get("revision","")=="V95-review" and int(recolored_v95.get("faction",-1))==5 and int(recolored_v95.get("damage_stage",-1))==3,"V95 preserves selection and damage through faction change")
+        studio.call("_infantry_review_lod",8)
+        var low_v95: Dictionary=studio.call("_logistic_preview_report")
+        must(int(low_v95.get("lod",0))==8 and not low_v95.has("canteens") and low_v95.get("revision","")!="V95-review","V95 does not certify LOD8")
+        studio.call("_infantry_review_lod",13)
+        must(studio.call("_infantry_review_edition")=="V95-review","opt-in survives LOD comparison")
+        studio.call("_infantry_review_version",false)
+        must(studio.call("_infantry_review_edition")=="V1" and not (studio.call("_logistic_preview_report") as Dictionary).has("canteens"),"V1 remains historical")
+        studio.call("_infantry_review_version",true)
+        must(studio.call("_infantry_review_edition")=="V95-review","opt-in survives V1 comparison")
+        v94_button.pressed.emit()
+        var original: Dictionary=studio.call("_logistic_preview_report")
+        must(original.get("revision","")=="V94.5" and not original.has("canteens"),"real compare button restores V94.5")
+        v95_button.pressed.emit()
+        studio.call("_display_role","infantry_medic")
+        must(not compare_panel.visible and (studio.call("_logistic_preview_report") as Dictionary).is_empty(),"leaving logistic clears candidate receipt and controls")
+        studio.call("_display_role","infantry_logistic")
+        must(studio.call("_infantry_review_edition")=="V94.5","new logistic selection starts at published version")
     studio.call("_infantry_review_spin")
     var category_logistic: Tween=studio.get("infantry_360_tween") as Tween
     if category_logistic!=null:
