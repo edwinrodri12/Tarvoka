@@ -1,0 +1,9 @@
+# A08 V1.9.1 — revisión adicional de contraste entre facciones
+
+Evidencia de origen: run 47408599411, artifact 15880691268 (108 renders nativos D2/D3, seis vistas, ocho facciones y neutral), producción A08 integrada por 9175beb. No hay nuevos renders ni cambios de arte en esta rama.
+
+Comparación local: 432 pares de imagen (36 pares de acabado × 6 vistas × 2 daños); 108 SHA256 cotejados con faction-readability.json. Máscara: intersección de píxeles cuyo máximo de diferencia respecto al fondo de cada imagen supera 12 niveles RGB. Separación: máximo de diferencia entre canales >20; luminancia aproximada: diferencia absoluta de RGB ponderado 0.2126/0.7152/0.0722 >20. El mínimo RGB fue 32.0720% del primer plano compartido (neutral/Orden Ónix, superior D3; 46820 de 145984 píxeles). Entre facciones, el mínimo fue 32.0734% (Confederación Solar/Orden Ónix, superior D3). Tres pares con casos de cero píxeles sobre el umbral de luminancia: Alianza Norte/Sindicato Violeta (0/4), Unión Verde/Dominio Turquesa (2/6), Confederación Solar/Orden Ónix (3/7).
+
+Interpretación: diferencias cromáticas sustanciales en el visor bajo iluminación de prueba; la luminancia por sí sola no identifica todas las facciones. No es una prueba perceptual de daltonismo, ni prueba de legibilidad táctica a zoom móvil. No cambiar colores oficiales. En el siguiente bloque de accesibilidad compartido, comprobar indicaciones no cromáticas existentes (identificador, insignia y selección) en juego real, especialmente esos pares, antes de decidir cambios visuales. No crear nuevas insignias ni cambiar reglas unilateralmente.
+
+Reproducción: python tools/qa/a08-faction-contrast/review_a08_faction_contrast.py a08-v191-all-factions.zip report.json (Pillow y numpy). Script independiente; no añade workflows ni altera el PR #1150. Revisión offline de evidencia ya generada, sin descargar nuevos artefactos ni repetir CI.
