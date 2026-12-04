@@ -9,6 +9,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Relays = preload("res://scripts/core/RelayControl.gd")
 
 const BUILDERS := {
     "engineer": "defensivo",
@@ -141,7 +142,7 @@ static func deployment_quote(state: Dictionary, builder_id: String, kind: String
         profile: Dictionary = {}) -> Dictionary:
     var denied := {"valid": false}
     # Match BattleSession and structural combat before offering a build.
-    if not Opening.can_order(state) or not valid(state):
+    if not valid(state):
         return denied
     if state.has(RULES_FIELD):
         var authoritative: Dictionary=state[RULES_FIELD]["construction"].get(kind,{})
@@ -153,13 +154,20 @@ static func deployment_quote(state: Dictionary, builder_id: String, kind: String
     if not state.get("terrain") is Array:
         return denied
     var side: Variant = state.get("faction", -1)
-    if not side is int or side not in [0, 1] or int(state.get("winner", -1)) != -1 or not state.get("units") is Array:
+    if not side is int or side not in [0, 1] or not state.get("winner", -1) is int or state.get("winner", -1) != -1 or not state.get("units") is Array:
+        return denied
+    if not Opening.can_order(state):
         return denied
     var economy: Variant = state.get("economy", {})
     # A balance alone is not an authoritative economy. Reuse the same
     # structural validator as scenario configuration and paid services;
     # it also validates terrain, so no separate full map scan is needed here.
     if not economy is Dictionary or not Economy.valid(economy, state["terrain"]):
+        return denied
+    # Relay positions reserve construction tiles. A malformed optional
+    # objective cannot silently erase that restriction. Observations remain
+    # untouched: only authoritative deployment checks the relay contract.
+    if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"], state["terrain"])):
         return denied
     if economy["credits"][side] < profile["cost"]:
         return denied
