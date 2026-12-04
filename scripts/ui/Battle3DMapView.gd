@@ -396,13 +396,17 @@ func _record_m07_ai_attack(facts: Dictionary) -> void:
         return
     if not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("_ai_running")) or not bool(_live_board.get("_ai_last_action_observable")):
         return
-    if str(facts.get("kind",""))!="attack":
+    var kind: String=str(facts.get("kind",""))
+    if kind not in ["attack","move"]:
         return
     var result: Variant=facts.get("result")
     if not result is Dictionary or result.get("valid")!=true or not result.get("state") is Dictionary:
         return
     var after: Dictionary=result["state"]
     if after!=_current_state() or after.get("terrain")!=_state_snapshot.get("terrain") or int(_state_snapshot.get("faction",-1))!=1:
+        return
+    if kind=="move":
+        _record_m07_observed_move(facts,result,after)
         return
     var attacker: String=str(result.get("attacker_id",""))
     var defender: String=str(result.get("defender_id",""))
@@ -435,6 +439,37 @@ func _record_m07_ai_attack(facts: Dictionary) -> void:
         # Keep only an identity reference to the exact committed snapshot,
         # not a second private copy or a queue of hidden AI actions.
         _m07_ai_receipt={"after":after,"captured":captured}
+
+# The prior public scene and the rebuilt public scene must agree on
+# visibility of both endpoints. No long-route or contact-arrival replay.
+func _record_m07_observed_move(facts: Dictionary, result: Dictionary, after: Dictionary) -> void:
+    var id: String=str(result.get("unit_id",""))
+    if id.is_empty() or str(facts.get("unit_id",""))!=id or not result.get("destination") is Vector2i:
+        return
+    var actions:=_scene.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null:
+        return
+    var model: Node3D=actions._model_for(id)
+    if model==null or int(model.get_meta("faction",-1))!=1:
+        return
+    var origin: Vector2i=model.get_meta("cell")
+    var target: Vector2i=result["destination"]
+    if not Terrain.LandingActions.can_interpolate(_cells,origin,target):
+        return
+    for snapshot in [_state_snapshot,after]:
+        var matches: int=0
+        for unit in snapshot.get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=id:
+                continue
+            matches+=1
+            var expected: Vector2i=origin if is_same(snapshot,_state_snapshot) else target
+            if str(unit.get("role",""))!="landing_ship" or int(unit.get("faction",-1))!=1 or int(unit.get("hp",0))<=0 or unit.get("pos")!=expected:
+                return
+        if matches!=1:
+            return
+    var world: Vector3=Terrain.world_at(origin)+Vector3(0,Terrain.height_at(_cells,origin)-0.04,0)
+    _m07_ai_receipt={"after":after,"captured":{"participants":{},"move":{
+        "id":id,"origin":origin,"target":target,"world":world,"faction":1,"observed_ai":true}}}
 
 func _consume_m07_ai_attack(current: Dictionary) -> Dictionary:
     var receipt: Dictionary=_m07_ai_receipt
@@ -1098,7 +1133,10 @@ func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
             if not unit is Dictionary or str(unit.get("id",""))!=str(move["id"]):
                 continue
             if str(unit.get("role",""))=="landing_ship" and int(unit.get("hp",0))>0 and int(unit.get("faction",-1))==int(move["faction"]) and unit.get("pos")==move["target"]:
-                actions.play_move(str(move["id"]),move["origin"],move["world"])
+                if bool(move.get("observed_ai",false)):
+                    actions.play_observed_move(str(move["id"]),move["origin"],move["world"])
+                else:
+                    actions.play_move(str(move["id"]),move["origin"],move["world"])
             break
     for hit in effects.get("hits",[]):
         actions.play_hit(str(hit["id"]),str(hit["kind"]))
