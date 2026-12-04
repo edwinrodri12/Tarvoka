@@ -37,6 +37,9 @@ on:
       - "art/g15-v11c-faction-visibility-final-20261119"
       - "fix/g15-v11b-physical-contour-closure-20261119"
       - "main"
+    # Documentation-only pushes must not cancel expensive native art runs.
+    paths-ignore:
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
