@@ -1156,13 +1156,17 @@ func _run() -> void:
         var initial: Node3D=studio.get("model_root") as Node3D
         v95_button.pressed.emit()
         var variant: Node3D=studio.get("model_root") as Node3D
-        must(variant!=null and variant!=initial and variant.get_parent()==original_preview and studio.get("preview")==original_preview,"V95 actual replacement inside same viewport")
+        must(variant!=null and variant==initial and variant.get_parent()==original_preview and studio.get("preview")==original_preview,"V95 actual canteen replacement on the same model and viewport")
         var report: Dictionary=studio.call("_logistic_preview_report")
         var bottles: Array=report.get("canteens",[])
         must(report.get("revision","")=="V95-review" and bool(report.get("physical_canteens",false)) and bottles.size()==2,"V95 live geometry receipt")
         for bottle in bottles:
             must(int(bottle.get("triangles",0))==576 and (bottle.get("rect",[]) as Array).size()==4,"V95 actual projected 576-triangle bottle")
         must(LogisticRig.set_damage(variant,3) and Models.pose_model("infantry_logistic",variant,"move",0.25),"V95 actual damage and motion")
+        v94_button.pressed.emit()
+        must(studio.get("model_root")==variant and LogisticRig.damage_stage(variant)==3 and studio.call("_infantry_review_edition")=="V94.5","live baseline preserves model identity and D3")
+        v95_button.pressed.emit()
+        must(studio.get("model_root")==variant and LogisticRig.damage_stage(variant)==3 and studio.call("_infantry_review_edition")=="V95-review","live candidate preserves model identity and D3")
         studio.call("_on_faction",5)
         var recolored_v95: Dictionary=studio.call("_logistic_preview_report")
         must(recolored_v95.get("revision","")=="V95-review" and int(recolored_v95.get("faction",-1))==5 and int(recolored_v95.get("damage_stage",-1))==3,"V95 preserves selection and damage through faction change")

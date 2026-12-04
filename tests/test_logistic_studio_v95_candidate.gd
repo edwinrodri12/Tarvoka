@@ -318,6 +318,20 @@ func _run()->void:
         check(not Candidate.apply_candidate(model),"duplicate application refused")
         check_logistic_canteen_motion_v95(model)
         check(Candidate.candidate_visible(model),"receipt after all motions and restored damage")
+        # Real live switch, on the exact same model at clean and damaged
+        # states. Keep every non-canteen resource and local transform.
+        var original_left: Mesh=before.keys().filter(func(k): return str(k).ends_with("V4_CantimploraSuministro_-1")).map(func(k): return before[k][0])[0]
+        check(Candidate.set_live_candidate(model,false),"restore exact original live canteens")
+        check(left.mesh==original_left and not left.has_meta(Sculpt.STAGE_MATS) and not model.has_meta(Candidate.LOGISTIC_CANTEEN_V95),"original resource and metadata restored")
+        check(Rig.set_damage(model,3) and Models.pose_model(ROLE,model,"idle",0.0),"damaged live baseline")
+        var live_baseline: Dictionary=snapshot(model)
+        check(Candidate.set_live_candidate(model,true) and Candidate.candidate_visible(model) and Rig.damage_stage(model)==3,"enable V95 on same damaged model")
+        unchanged_except_canteens(model,live_baseline)
+        check(Candidate.set_live_candidate(model,true),"same-revision enable is idempotent")
+        check(Candidate.set_live_candidate(model,false) and snapshot(model)==live_baseline and Rig.damage_stage(model)==3,"damaged live baseline exactly restored")
+        check(Candidate.set_live_candidate(model,false),"same-revision disable is idempotent")
+        Models.restore_model_pose(ROLE,model)
+        check(Candidate.set_live_candidate(model,true) and Candidate.candidate_visible(model),"reenable clean candidate for remaining controls")
         if faction==0:
             var anchor: Transform3D=left.transform
             left.position.y-=0.1
