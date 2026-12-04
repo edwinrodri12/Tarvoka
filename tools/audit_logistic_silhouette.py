@@ -189,6 +189,166 @@ def audit(directory, expected_commit=None, predeploy=None):
     return results
 
 
+def projected_rect(holder, rect, size):
+    for values in (holder, rect):
+        if (not isinstance(values, list) or len(values) != 4
+                or any(type(n) not in (int, float) or not math.isfinite(n) or not 0 <= n <= 1 for n in values)
+                or not (values[0] < values[2] and values[1] < values[3])):
+            raise ValueError("invalid projected rectangle")
+    x, y, r, b = holder
+    u, v, w, h = rect
+    width, height = size
+    result = [math.ceil(width * (x + (r - x) * u) - 1e-7),
+              math.ceil(height * (y + (b - y) * v) - 1e-7),
+              math.floor(width * (x + (r - x) * w) + 1e-7),
+              math.floor(height * (y + (b - y) * h) + 1e-7)]
+    a, b, c, d = result
+    if not (0 <= a < c <= width and 0 <= b < d <= height and c - a >= 3 and d - b >= 3):
+        raise ValueError("projected area outside visible screenshot")
+    return result
+
+
+def compare_raster(before, after, rect):
+    if before.size != after.size:
+        raise ValueError("different raster sizes")
+    if (not isinstance(rect, list) or len(rect) != 4 or any(type(n) is not int for n in rect)
+            or not (0 <= rect[0] < rect[2] <= before.width and 0 <= rect[1] < rect[3] <= before.height)):
+        raise ValueError("invalid comparison pixel rectangle")
+    old = before.convert("RGBA").crop(rect)
+    new = after.convert("RGBA").crop(rect)
+    count = changed = foreground = 0
+    colors = set()
+    for p, q in zip(old.getdata(), new.getdata()):
+        if p[3] != 255 or q[3] != 255:
+            raise ValueError("transparent comparison pixels")
+        count += 1
+        changed += int(sum(abs(p[i] - q[i]) for i in range(3)) > 24)
+        if sum(abs(q[i] - BACKGROUND[i]) for i in range(3)) > 25:
+            foreground += 1
+            colors.add(tuple(v >> 4 for v in q[:3]))
+    if count == 0 or foreground / count <= 0.15 or len(colors) < 3 or changed < 6 or changed / count < 0.03:
+        raise ValueError("canteen region blank, uniform or unchanged")
+    return {"rect": rect, "changed_pixels": changed, "changed_ratio": changed / count,
+            "foreground_ratio": foreground / count, "color_bins": len(colors)}
+
+
+def verify_v95_receipt(model, baseline):
+    verify_native_receipt(baseline)
+    if model.get("revision") != "V95-review" or model.get("physical_canteens") is not True or type(model.get("damage_stage")) is not int or model["damage_stage"] != 0:
+        raise ValueError("wrong candidate revision, physical canteens or damage")
+    verify_native_receipt(dict(model, revision="V94.5"))
+    for key in ("faction", "visible_meshes", "viewport_width", "viewport_height"):
+        if key not in baseline or type(model.get(key)) is not type(baseline[key]) or model[key] != baseline[key]:
+            raise ValueError("different comparison identity: " + key)
+    for key in ("height_ratio", "width_ratio", "center_x_ratio", "center_y_ratio"):
+        if abs(model["framing"][key] - baseline["framing"][key]) > .005:
+            raise ValueError("different comparison framing: " + key)
+    holders = [model.get("holder_normalized"), baseline.get("holder_normalized")]
+    for holder in holders:
+        projected_rect(holder, [0, 0, 1, 1], (1280, 720))
+    if any(abs(x - y) > .002 for x, y in zip(*holders)):
+        raise ValueError("different viewport holder")
+    bottles = model.get("canteens")
+    if not isinstance(bottles, list) or len(bottles) != 2:
+        raise ValueError("missing physical canteens")
+    sides = set()
+    for bottle in bottles:
+        if (not isinstance(bottle, dict) or type(bottle.get("side")) is not int
+                or bottle["side"] not in (-1, 1) or bottle["side"] in sides
+                or type(bottle.get("triangles")) is not int or bottle["triangles"] != 576):
+            raise ValueError("wrong physical canteen identity or geometry budget")
+        sides.add(bottle["side"])
+        projected_rect(holders[0], bottle.get("rect"), (1280, 720))
+    return bottles
+
+
+def audit_v95(directory, baseline, expected_commit, predeploy=None):
+    """Audit a real V95 archive against V94.5 from the same WebGL export.
+
+    The independent projection assumes the full-size canvas used by the
+    shared Studio. If the layout changes, fail rather than trust a stale rect.
+    For public evidence, pass the V94.5 predeploy archive for source identity.
+    """
+    if not expected_commit or directory.resolve() == baseline.resolve():
+        raise ValueError("V95 requires distinct evidence and exact expected commit")
+    source = predeploy if predeploy is not None else baseline
+    manifest = json.loads((source / "studio-version.json").read_text())
+    verify_sources(source, manifest, expected_commit)
+    if not V95_FIELDS.issubset(manifest) or json.loads((directory / "studio-version.json").read_text()) != manifest:
+        raise ValueError("candidate manifest differs from tested V94.5 export")
+    if not all(item["pass"] for item in audit(baseline, expected_commit, predeploy).values()):
+        raise ValueError("baseline silhouette failed")
+    results = {}
+    for name, size in SIZES.items():
+        prior = json.loads((baseline / f"logistic-{name}.json").read_text())
+        data = json.loads((directory / f"logistic-v95-{name}.json").read_text())
+        if data.get("name") != name or data.get("source_commit") != expected_commit or data.get("errors") != []:
+            raise ValueError("wrong candidate browser evidence identity")
+        model = data["model"]
+        bottles = verify_v95_receipt(model, prior["model"])
+        records = data.get("canteens")
+        if not isinstance(records, list) or len(records) != 2:
+            raise ValueError("missing browser canteen pixel proof")
+        if any(not isinstance(record, dict) or type(record.get("side")) is not int for record in records):
+            raise ValueError("wrong browser canteen proof identity")
+        by_side = {record["side"]: record for record in records}
+        if set(by_side) != {-1, 1}:
+            raise ValueError("wrong browser canteen proof sides")
+        with Image.open(baseline / f"logistic-{name}.png") as before, Image.open(directory / f"logistic-v95-{name}.png") as after:
+            if any(image.format != "PNG" or image.size != size for image in (before, after)):
+                raise ValueError("wrong comparison PNG dimensions")
+            holder = model["holder_normalized"]
+            pack_rect = projected_rect(holder, model["pack_rect"], size)
+            if pack_rect != data.get("pack", {}).get("rect"):
+                raise ValueError("browser pack projection does not match screenshot")
+            body = measure(after, holder, pack_rect)
+            if not body["pass"]:
+                raise ValueError("V95 silhouette failed")
+            measurements = []
+            for bottle in bottles:
+                rect = projected_rect(holder, bottle["rect"], size)
+                measurement = compare_raster(before, after, rect)
+                record = by_side[bottle["side"]]
+                for key in ("rect", "changed_pixels", "color_bins"):
+                    if type(measurement[key]) is not type(record.get(key)) or measurement[key] != record[key]:
+                        raise ValueError("browser pixel proof differs: " + key)
+                for key in ("changed_ratio", "foreground_ratio"):
+                    value = record.get(key)
+                    if type(value) not in (int, float) or not math.isfinite(value) or abs(measurement[key] - value) > 1e-9:
+                        raise ValueError("browser pixel ratio differs: " + key)
+                measurements.append(dict(measurement, side=bottle["side"]))
+            results[name] = {"silhouette": body, "canteens": measurements, "pass": True}
+    return results
+
+
+def v95_comparison_self_test():
+    # Calibrate independently on synthetic images, not a claim of live WebGL.
+    before = Image.new("RGBA", (32, 32), (*BACKGROUND, 255))
+    after = before.copy()
+    rect = [8, 8, 20, 20]
+    for y in range(8, 20):
+        for x in range(8, 20):
+            after.putpixel((x, y), (80 + (x % 4) * 20, 130, 70, 255))
+    assert projected_rect([0, 0, 1, 1], [.25, .25, .625, .625], before.size) == rect
+    assert compare_raster(before, after, rect)["changed_pixels"] == 144
+    def rejects(check):
+        try:
+            check()
+        except ValueError:
+            return
+        raise AssertionError("invalid V95 comparison accepted")
+    rejects(lambda: compare_raster(after, after, rect))
+    rejects(lambda: compare_raster(before, before, rect))
+    rejects(lambda: compare_raster(before, Image.new("RGBA", (16, 16)), rect))
+    rejects(lambda: projected_rect([0, 0, 1, 1], [-.1, .25, .625, .625], before.size))
+    rejects(lambda: projected_rect([0, 0, 1, 1], [.25, .25, .26, .26], before.size))
+    rejects(lambda: projected_rect([0, 0, 1, 1], [.25, .25, float("nan"), .625], before.size))
+    rejects(lambda: compare_raster(before, after, [-1, 8, 20, 20]))
+    after.putpixel((8, 8), (100, 130, 70, 0))
+    rejects(lambda: compare_raster(before, after, rect))
+    print("PASS: 10 V95 independent raster controls")
+
+
 def self_test():
     def sample(box, pack, menu=False):
         image = Image.new("RGB", (200, 200), BACKGROUND)
@@ -238,6 +398,7 @@ def self_test():
         rejects(lambda: verify_sources(directory, manifest))
     print("PASS: 8 provenance self-tests")
     v95_source_self_test()
+    v95_comparison_self_test()
     public_pair_self_test()
 
 
@@ -385,11 +546,15 @@ if __name__ == "__main__":
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--expected-commit", help="Exact expected build commit (40 lowercase hex characters)")
     parser.add_argument("--predeploy", type=Path, help="Verified pre-deploy archive directory for comparison with public PNG/JSON evidence")
+    parser.add_argument("--v95", type=Path, help="Separate V95 candidate WebGL archive; directory is the V94.5 baseline from the same export")
     args = parser.parse_args()
+    if args.v95 and (not args.directory or not args.expected_commit):
+        parser.error("--v95 requires the V94.5 directory and --expected-commit")
     if args.self_test:
         self_test()
     if args.directory:
-        result = audit(args.directory, args.expected_commit, args.predeploy)
+        result = (audit_v95(args.v95, args.directory, args.expected_commit, args.predeploy)
+                  if args.v95 else audit(args.directory, args.expected_commit, args.predeploy))
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if all(v["pass"] for v in result.values()) else 1)
     if not args.self_test:
