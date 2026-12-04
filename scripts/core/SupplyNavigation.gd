@@ -69,13 +69,9 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
         if not dist.has(origin):
             continue
         var total: int = int(dist[origin])
-        # Require fuel for the ENTIRE route, not merely for the first leg.
-        # For air/naval craft, reserve one more point for travel-time upkeep
-        # when the journey will need multiple own turns.
-        var reserve: int = 0
-        if domain in ["air", "naval"] and total > move_budget:
-            reserve = (2 if role == "submarine" else 1) * maxi(1, int(ceil(float(total) / maxf(1.0, float(unit.get("move_points", 1))))) - 1)
-        if fuel_cap > 0 and total + reserve > current_fuel:
+        # Lower bound: the route must fit even before accounting for
+        # upkeep. Reserve actual intermediate-turn costs per candidate.
+        if fuel_cap > 0 and total > current_fuel:
             continue
         if total >= best_distance:
             continue
@@ -88,6 +84,14 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
                 continue
             var left: int = int(dist[cell])
             var spent: int = int(destinations[cell])
+            # At the destination service site there is no upkeep. Each
+            # remaining travel turn requires one intermediate end-turn
+            # charge, including the end of THIS candidate leg. A fog-
+            # limited first leg may be shorter than the nominal allowance.
+            var reserve: int = 0
+            if domain in [Domains.AIR, Domains.NAVAL] and left > 0:
+                var future_turns: int = ceili(float(left) / maxf(1.0,float(unit.get("move_points",1))))
+                reserve = future_turns * (2 if role == "submarine" else 1)
             if left >= total or (fuel_cap > 0 and spent + left + reserve > current_fuel):
                 continue
             if left < remainder or (left == remainder and (candidate.x < 0 or cell.y < candidate.y or (cell.y == candidate.y and cell.x < candidate.x))):
