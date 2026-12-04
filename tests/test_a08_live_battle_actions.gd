@@ -124,6 +124,19 @@ func _run() -> void:
         var explicit_cursor:=view.get("_cursor") as MeshInstance3D
         check(explicit_cursor!=null and explicit_cursor.visible,"explicit inspection restores ordinary ring")
         check(board.state==expected.get("state",{}),"cursor changes never mutate authoritative state")
+        # Re-adopt before advancing the clock: elapsed==0 is not sufficient
+        # to identify a new wreck after an explicit same-frame inspection.
+        var immediate: Array[Dictionary]=wrecks.take_for_refresh()
+        check(immediate.size()==1 and float(immediate[0].get("elapsed",-1.0))==0.0 and bool(immediate[0].get("a08_adopted_once",false)),"first adoption marker retained at zero time")
+        wrecks.free()
+        view.call("_adopt_a08_public_wrecks",immediate)
+        wrecks=battle.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+        check(wrecks!=null and wrecks.count()==1,"same-frame readoption")
+        check(explicit_cursor!=null and explicit_cursor.visible,"same-frame readoption preserves explicit inspection")
+        if wrecks==null:
+            quit(1)
+            return
+        wrecks.set_process(false)
         var old_altitude: float=wreck.position.y
         wrecks.advance(0.70)
         check(wreck.visible and wreck.position.y<old_altitude,"native wreck descends")

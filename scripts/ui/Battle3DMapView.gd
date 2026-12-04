@@ -1289,12 +1289,14 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
             driver=Terrain.BomberWrecks.new()
             driver.name="A08_CrashEffects"
             _scene.add_child(driver)
+        var first_adoption:bool=not bool(record.get("a08_adopted_once",false))
         if not driver.adopt(record,Terrain.height_at(_cells,cell)+0.23):
             aircraft.free()
             continue
-        # Match the M07 cursor convention only for a newly confirmed wreck.
-        # A carried effect must not suppress a later explicit inspection.
-        if float(record.get("elapsed",0.0))==0.0 and cell==_selected_cell and is_instance_valid(_cursor):
+        # Match the M07 convention only on first adoption. The explicit
+        # receipt marker survives even a same-frame refresh at elapsed zero.
+        record["a08_adopted_once"]=true
+        if first_adoption and cell==_selected_cell and is_instance_valid(_cursor):
             _cursor.hide()
     if driver!=null and driver.count()==0:
         driver.queue_free()
