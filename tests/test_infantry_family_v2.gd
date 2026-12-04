@@ -14,6 +14,60 @@ const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const OUT := "res://build/qa/infantry-v2"
 var failed: int = 0
 var rendered: int = 0
+var family_receipts: Dictionary = {}
+
+# Rest-pose MeshInstance3D resources in the actual game factory. The
+# detached model is not in the viewport yet, so inspect ancestor visibility.
+func _receipt_visible(part: Node3D,model: Node3D)->bool:
+    var cursor: Node=part
+    while cursor!=null:
+        if cursor is Node3D and not (cursor as Node3D).visible:
+            return false
+        if cursor==model:
+            return true
+        cursor=cursor.get_parent()
+    return false
+
+func _family_receipt(model: Node3D,role: String,faction: int,lod: int)->Dictionary:
+    var meshes: int=0
+    var triangles: int=0
+    var surfaces: int=0
+    var materials: Dictionary={}
+    var textures: Dictionary={}
+    var texture_bytes: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or not _receipt_visible(part,model):
+            continue
+        meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3)
+        surfaces+=part.mesh.get_surface_count()
+        for surface in range(part.mesh.get_surface_count()):
+            var material: Material=part.get_active_material(surface)
+            if material==null:
+                continue
+            materials[material.get_instance_id()]=true
+            if material is StandardMaterial3D:
+                var pbr: StandardMaterial3D=material as StandardMaterial3D
+                for texture in [pbr.albedo_texture,pbr.normal_texture]:
+                    if texture==null or textures.has(texture.get_instance_id()):
+                        continue
+                    textures[texture.get_instance_id()]=true
+                    var image: Image=texture.get_image()
+                    if image!=null and not image.is_empty():
+                        texture_bytes+=image.get_data().size()
+    return {"role":role,"faction":faction,"lod":lod,"visible_meshes":meshes,
+        "visible_triangles":triangles,"visible_surfaces":surfaces,
+        "active_material_resources":materials.size(),
+        "active_albedo_normal_textures":textures.size(),"decoded_texture_bytes":texture_bytes}
+
+func _record_family_receipt(model: Node3D,role: String,faction: int,lod: int)->void:
+    var key: String="%s:%d:%d"%[role,faction,lod]
+    check(not family_receipts.has(key),"duplicate resource configuration "+key)
+    var receipt: Dictionary=_family_receipt(model,role,faction,lod)
+    for field in ["visible_meshes","visible_triangles","visible_surfaces","active_material_resources"]:
+        check(int(receipt[field])>0,"positive native resource "+key+"/"+field)
+    family_receipts[key]=receipt
 
 func check(ok: bool, reason: String) -> void:
     if not ok:
@@ -148,6 +202,8 @@ func _run() -> void:
                 continue
             var n_hero: int=count_meshes(hero)
             var n_lite: int=count_meshes(mobile)
+            _record_family_receipt(hero,role,faction,13)
+            _record_family_receipt(mobile,role,faction,8)
             check(Finish.has_model(hero) and Finish.has_model(mobile),
                 "V2 actually installed on both real meshes")
             if Specialist.supports(role):
@@ -342,6 +398,17 @@ func _run() -> void:
             hero.free()
             mobile.free()
     check(rendered==38,"38 real 3D comparison / tactical frames")
+    check(family_receipts.size()==160,"resource receipt includes all 160 existing models")
+    var receipt_file: FileAccess=FileAccess.open(OUT+"/family-performance.json",FileAccess.WRITE)
+    if receipt_file==null:
+        check(false,"write actual family resource receipt")
+    else:
+        receipt_file.store_string(JSON.stringify({"schema":1,
+            "capture_profile":"current-native-v1","factory":"UnitModels3D.build",
+            "source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),
+            "measurement":"visible rest-pose MeshInstance3D geometry and active material/albedo/normal image payload; not GPU memory or device FPS",
+            "configurations":family_receipts.size(),"models":family_receipts},"  "))
+        receipt_file.close()
     # Art-only variants must never enter the tactical roster.
     for role in ["infantry_urban","infantry_defense",
             "infantry_antitank","infantry_engineer",

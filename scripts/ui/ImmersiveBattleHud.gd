@@ -9,6 +9,8 @@ signal expand_requested
 signal objectives_requested
 signal battle_3d_requested
 signal cancel_order_requested
+signal camp_action_requested
+signal camp_confirm_requested
 signal end_turn_requested
 signal zoom_requested(step: int)
 signal center_requested
@@ -20,6 +22,7 @@ const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
+const Report = preload("res://scripts/ui/BattleReport.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
@@ -50,6 +53,8 @@ var order_detail: Label
 var order_cancel: Button
 var end_turn_button: Button
 var supply_button: Button
+var camp_action_button: Button
+var camp_confirm_button: Button
 var compact_phone := false
 var last_viewer := 0
 
@@ -176,6 +181,24 @@ func _build() -> void:
     center.custom_minimum_size = Vector2(44,44)
     center.pressed.connect(func(): center_requested.emit())
     camera_buttons.add_child(center)
+    # These are three icon-only controls. Keep their chrome and touch area
+    # consistent in standalone, 2D and 3D HUDs instead of inheriting a
+    # potentially taller button theme from the owning screen.
+    for button in camera_buttons.get_children():
+        button.add_theme_font_size_override("font_size",16)
+        button.add_theme_color_override("font_color",Chrome.TEXT)
+        button.add_theme_color_override("font_hover_color",Color.WHITE)
+        button.add_theme_color_override("font_pressed_color",Chrome.GOLD)
+        button.add_theme_stylebox_override("normal",
+            Chrome.box_style(Chrome.SURFACE_RAISED,Chrome.EDGE,7,4))
+        button.add_theme_stylebox_override("hover",
+            Chrome.box_style(Chrome.BLUE_HOVER,Chrome.EDGE_BRIGHT,7,4))
+        button.add_theme_stylebox_override("pressed",
+            Chrome.box_style(Color("#163B56"),Chrome.BLUE,7,4))
+        button.add_theme_stylebox_override("disabled",
+            Chrome.box_style(Color("#111D28"),Color("#253949"),7,4))
+        var focus_style: StyleBoxFlat = Chrome.box_style(Color.TRANSPARENT,Chrome.GOLD,7,4)
+        button.add_theme_stylebox_override("focus",focus_style)
 
     idle_label = _label(self,"Selecciona una unidad para actuar",13,Chrome.GOLD)
     _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
@@ -210,6 +233,13 @@ func _build() -> void:
     unit_name.clip_text = true
     unit_stats = _label(unit_words,"",12,Chrome.GOLD)
     unit_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    camp_action_button=Button.new()
+    camp_action_button.name="OrdenCampamentoContextual"
+    camp_action_button.custom_minimum_size=Vector2(82,44)
+    camp_action_button.add_theme_font_size_override("font_size",11)
+    camp_action_button.pressed.connect(func(): camp_action_requested.emit())
+    unit_row.add_child(camp_action_button)
+    camp_action_button.hide()
 
     order_panel = PanelContainer.new()
     order_panel.name = "AvisoContextualTocarDosVeces"
@@ -235,6 +265,15 @@ func _build() -> void:
     order_cancel.pressed.connect(func(): cancel_order_requested.emit())
     Chrome.emphasize(order_cancel,"secondary")
     order_row.add_child(order_cancel)
+    camp_confirm_button=Button.new()
+    camp_confirm_button.name="ConfirmarOrdenCampamento"
+    camp_confirm_button.text="OK"
+    camp_confirm_button.tooltip_text="Confirmar orden de campamento"
+    camp_confirm_button.custom_minimum_size=Vector2(44,44)
+    camp_confirm_button.pressed.connect(func(): camp_confirm_requested.emit())
+    Chrome.emphasize(camp_confirm_button,"primary")
+    order_row.add_child(camp_confirm_button)
+    camp_confirm_button.hide()
 
     end_turn_button = Button.new()
     end_turn_button.name = "FinalizarTurnoSobreMapa"
@@ -324,6 +363,14 @@ func refresh_from_board() -> void:
             idle_label.text = "Apertura completada"
         _:
             idle_label.text = "Selecciona una unidad para actuar"
+    # The classic HUD already owns the board inspection cell. The 3D
+    # map owns a separate cursor; never display an old 2D inspection there.
+    idle_label.tooltip_text=""
+    if not has_unit and str(reading.get("state",""))=="active" and not get_parent().has_method("tap_battle_cell"):
+        var inspection:Dictionary=Report.camp_inspection(state,viewer,board.inspected_cell)
+        if not inspection.is_empty():
+            idle_label.text=Report.camp_inspection_label(inspection,viewer)
+            idle_label.tooltip_text="Campamento · "+Identity.name_for(state,inspection["owner"])+" · "+idle_label.text
     if has_unit:
         var role: String = str(selected.get("role","line"))
         unit_name.text = Roles.label(role)
@@ -332,9 +379,26 @@ func refresh_from_board() -> void:
             int(selected.get("hp",0)),int(selected.get("attack",0)),
             int(selected.get("defense",0))]
         unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text
+        var service_text:String=TacticalHints.camp_service_summary(state,str(selected["id"]),viewer)
+        if not service_text.is_empty():
+            unit_stats.text += "\n"+service_text
+            unit_panel.tooltip_text += "\n"+service_text
+        var local_camp:Dictionary=Report.camp_inspection(state,viewer,selected["pos"])
+        if not local_camp.is_empty():
+            var camp_text:String=Report.camp_inspection_label(local_camp,viewer)
+            unit_panel.tooltip_text+="\nCampamento de la casilla: "+camp_text
+            # Do not grow the compact mobile card beyond its existing
+            # service line. A service forecast retains visual priority.
+            if service_text.is_empty():
+                unit_stats.text+="\n"+camp_text
     var order: Dictionary = board.pending_order
     var kind: String = str(order.get("kind",""))
-    order_panel.visible = kind in ["move","attack"]
+    var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]
+    camp_confirm_button.visible=is_camp_order
+    camp_confirm_button.disabled=true
+    camp_confirm_button.tooltip_text="Orden no disponible. Cancela la selección."
+    order_panel.visible = kind in ["move","attack","deploy_camp","attack_camp"]
+    order_detail.tooltip_text=""
     if order_panel.visible:
         var cell: Vector2i = order.get("cell",Vector2i(-1,-1))
         order_title.text = (
@@ -345,15 +409,31 @@ func refresh_from_board() -> void:
         if not unit_id.is_empty() and cell.x >= 0:
             # Pull forecast only for a legal, currently visible target, via
             # the same engine that validates the eventual action.
-            var hints: Dictionary = TacticalHints.for_unit(state,unit_id)
-            if kind == "attack" and hints.get("attacks",{}).has(cell):
-                var forecast: Dictionary = hints["attacks"][cell]
-                if str(forecast.get("id","")) == str(order.get("target_id","")):
-                    order_detail.text = "Daño %d PV · Respuesta hasta %d PV" % [
-                        int(forecast.get("damage",0)),
-                        int(forecast.get("counter_damage",0))]
-            elif kind == "move" and hints.get("moves",{}).has(cell):
-                order_detail.text += " · Coste %d" % int(hints["moves"][cell])
+            if is_camp_order:
+                # Match the exact staged target, not a new camp occupying
+                # the same tile. Keep cancel available if the order expires.
+                order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
+                var camp: Dictionary={}
+                if unit_id==str(board.selected_id) and side==viewer and not bool(board.get("campaign_locked")) and not bool(board.get("_ai_running")):
+                    camp=TacticalHints.camp_intent(state,unit_id,cell)
+                if not camp.is_empty() and camp.get("kind")==kind and camp.get("target_id")==order.get("target_id"):
+                    var detail: Dictionary=camp["details"]
+                    order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
+                    order_detail.tooltip_text=order_detail.text if kind=="deploy_camp" else "%s · -%d PV previstos" % [order_detail.text,int(detail["damage"])]
+                    camp_confirm_button.disabled=false
+                    camp_confirm_button.tooltip_text="Confirmar orden de campamento"
+                else:
+                    order_detail.text="Orden ya no disponible"
+            else:
+                var hints: Dictionary = TacticalHints.for_unit(state,unit_id)
+                if kind == "attack" and hints.get("attacks",{}).has(cell):
+                    var forecast: Dictionary = hints["attacks"][cell]
+                    if str(forecast.get("id","")) == str(order.get("target_id","")):
+                        order_detail.text = "Daño %d PV · Respuesta hasta %d PV" % [
+                            int(forecast.get("damage",0)),
+                            int(forecast.get("counter_damage",0))]
+                elif kind == "move" and hints.get("moves",{}).has(cell):
+                    order_detail.text += " · Coste %d" % int(hints["moves"][cell])
     var winner: int = int(state.get("winner",-1))
     end_turn_button.disabled = (
         winner != -1 or not order.is_empty() or
@@ -389,12 +469,18 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",11 if compact_phone else 14)
     radar.custom_minimum_size = Vector2.ZERO
     if compact_phone:
-        _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,145)
-        # Three 44px camera controls fit in one horizontal row beneath the
-        # minimap. The old vertical rail ended at y304 and overlapped the unit
-        # dossier starting at y272 on 780×360 Android.
+        # Use the actual themed button minimum, not just the nominal 44px
+        # touch target (Godot 4.3 measured a 56px row in native QA).
         camera_buttons.vertical = false
-        _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,154,155,199)
+        var camera_height: float = 45.0
+        for child in camera_buttons.get_children():
+            if child is Control:
+                camera_height = maxf(camera_height,child.get_combined_minimum_size().y)
+        # The bottom card starts at viewport.y - 102. Reserve two 9px gaps
+        # and the complete camera row before allocating minimap space.
+        var radar_bottom: float = clampf(viewport.y - 120.0 - camera_height, 97.0, 145.0)
+        _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,radar_bottom)
+        _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,radar_bottom+9.0,155,radar_bottom+9.0+camera_height)
         _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0,viewport.x - 198.0),-9)
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-38,240,-9)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-155,66,155,118)

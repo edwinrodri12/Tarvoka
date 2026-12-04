@@ -4,6 +4,7 @@ extends SceneTree
 # No duplicate scene or fake mocked asset. Uses all original seven entries,
 # the four appended camps, official faction picker, camera and live SubViewport.
 const CAMP = preload("res://scripts/ui/CampModels3DV1.gd")
+const PATROL_ART = preload("res://scripts/ui/UnitModels3D.gd")
 const EXPECTED := [
     "suministros", "reconocimiento", "defensivo", "medico"
 ]
@@ -16,6 +17,15 @@ func _check(value: bool, what: String) -> void:
         issues += 1
         push_error("CAMP SHARED STUDIO: " + what)
 
+func _check_m07_frame(studio: Control, label: String) -> void:
+    var info: Dictionary=studio.call("_m07_entry_evidence")
+    var w: float=float(info.get("width_ratio",0.0))
+    var h: float=float(info.get("height_ratio",0.0))
+    var x: float=float(info.get("center_x",-1.0))
+    var y: float=float(info.get("center_y",-1.0))
+    _check(int(info.get("frame_points",0))>0 and w>0.0 and h>0.0 and maxf(w,h)>=0.4,"M07 meaningful frame "+label)
+    _check(x-w*0.5>=-0.001 and x+w*0.5<=1.001 and y-h*0.5>=-0.001 and y+h*0.5<=1.001,"M07 whole model within frame "+label)
+
 func _check_patrol_frame(studio: Control, label: String) -> void:
     var frame: Dictionary=studio.call("_patrol_framing_evidence")
     var w: float=float(frame.get("width_ratio",0.0))
@@ -23,6 +33,127 @@ func _check_patrol_frame(studio: Control, label: String) -> void:
     _check(float(frame.get("viewport_width",0))>0 and float(frame.get("viewport_height",0))>0,"Patrol real viewport "+label)
     _check(w>0.0 and h>0.0 and w<=0.88 and h<=0.82 and maxf(w,h)>=0.69,"Patrol fills safe frame "+label)
     _check(absf(float(frame.get("center_x_ratio",1.0)))<=0.035 and absf(float(frame.get("center_y_ratio",1.0)))<=0.035,"Patrol centered "+label)
+
+# Exercise a genuine SubViewport size change and framebuffer, independently
+# of the host Window's stretch mode. Restore the shared container afterward.
+func _check_patrol_physical_resize(studio: Control, viewport: SubViewport, cam: Camera3D) -> void:
+    var holder: SubViewportContainer=studio.get("model_holder") as SubViewportContainer
+    _check(holder!=null,"Patrol resize uses actual shared viewport container")
+    if holder==null:
+        return
+    var saved_size: Vector2i=viewport.size
+    var saved_stretch: bool=holder.stretch
+    holder.stretch=false
+    viewport.size=Vector2i(960,360)
+    await _frames(4)
+    _check(viewport.size==Vector2i(960,360),"Patrol actual wide viewport size")
+    _check_patrol_frame(studio,"actual wide viewport")
+    var wide_image: Image=viewport.get_texture().get_image()
+    _check(wide_image!=null and wide_image.get_size()==Vector2i(960,360),"Patrol actual wide framebuffer")
+    var anchor: Transform3D=cam.global_transform
+    var extent: Vector2=studio.get("_patrol_surface_extent")
+    studio.call("_patrol_studio_damage",4,0.37)
+    viewport.size=Vector2i(360,640)
+    await _frames(4)
+    _check(viewport.size==Vector2i(360,640),"Patrol actual narrow viewport size")
+    var aspect: float=360.0/640.0
+    var expected_height: float=maxf(extent.y/0.73,extent.x/(0.80*aspect))
+    var expected_size: float=maxf(0.5,expected_height*aspect if cam.keep_aspect==Camera3D.KEEP_WIDTH else expected_height)
+    _check(cam.global_transform.is_equal_approx(anchor) and is_equal_approx(cam.size,expected_size),"Actual D4 resize refits surface extent, not sinking geometry")
+    var patrol: Node3D=studio.get("model_root") as Node3D
+    _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==4 and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),0.37),"Actual resize preserves D4 phase")
+    var narrow_image: Image=viewport.get_texture().get_image()
+    _check(narrow_image!=null and narrow_image.get_size()==Vector2i(360,640),"Patrol actual narrow framebuffer")
+    studio.call("_patrol_studio_damage",0)
+    await _frames(3)
+    _check_patrol_frame(studio,"actual narrow viewport after repair")
+    viewport.size=saved_size
+    holder.stretch=saved_stretch
+    await _frames(4)
+    _check(holder.stretch==saved_stretch,"Patrol restores original viewport container stretch")
+    _check_patrol_frame(studio,"restored shared viewport")
+
+# Compare each D4 inspection orientation against the actual same unsunk
+# model at that orientation. The cached geometry must never become sunk.
+func _check_patrol_sink_orientation(studio: Control, cam: Camera3D) -> void:
+    studio.call("_patrol_studio_damage",0)
+    studio.call("_patrol_studio_view",false)
+    var start: Transform3D=cam.global_transform
+    var start_size: float=cam.size
+    studio.call("_rotate",90.0)
+    var side: Transform3D=cam.global_transform
+    var side_size: float=cam.size
+    _check_patrol_frame(studio,"unsunk side reference")
+    studio.call("_patrol_studio_view",true)
+    var lower: Transform3D=cam.global_transform
+    var lower_size: float=cam.size
+    _check_patrol_frame(studio,"unsunk lower reference")
+    studio.call("_patrol_studio_view",false)
+    studio.call("_rotate",-90.0)
+    _check(cam.global_transform.is_equal_approx(start) and is_equal_approx(cam.size,start_size),"Unsunk orientation round trip")
+    var cached: PackedVector3Array=studio.get("_patrol_surface_points")
+    _check(cached.size()>0,"Actual unsunk mesh corners cached")
+    studio.call("_patrol_studio_damage",4,0.61)
+    var patrol: Node3D=studio.get("model_root") as Node3D
+    if patrol==null:
+        _check(false,"D4 orientation model valid")
+        return
+    var hull: Node3D=patrol.get_node("CascoNaval") as Node3D
+    var wreck: Transform3D=hull.transform
+    studio.call("_rotate",90.0)
+    _check(cam.global_transform.is_equal_approx(side) and is_equal_approx(cam.size,side_size),"D4 side projection equals unsunk reference")
+    studio.call("_patrol_studio_view",true)
+    _check(cam.global_transform.is_equal_approx(lower) and is_equal_approx(cam.size,lower_size),"D4 lower projection equals unsunk reference")
+    studio.call("_patrol_studio_view",false)
+    studio.call("_rotate",-90.0)
+    _check(cam.global_transform.is_equal_approx(start) and is_equal_approx(cam.size,start_size),"D4 orientation round trip restores reference")
+    _check(hull.transform.is_equal_approx(wreck) and is_equal_approx(float(patrol.get_meta("patrol_sink_phase",-1.0)),0.61),"Orientation changes do not alter the actual wreck")
+    _check(studio.get("_patrol_surface_points")==cached,"D4 never replaces unsunk mesh envelope")
+    studio.call("_patrol_studio_damage",0)
+    _check_patrol_frame(studio,"repaired after D4 orientation")
+
+# Actual connected selector signals, no intervening process tick. The
+# shared clock and both plume transforms must survive rebuilds exactly.
+func _check_patrol_ambient_rebuild(studio: Control, factions: OptionButton, lods: OptionButton) -> void:
+    var initial_faction: int=factions.selected
+    var initial_lod: int=lods.selected
+    for stage in [2,3]:
+        studio.call("_patrol_studio_damage",stage)
+        studio.set("_patrol_fx_time",0.375)
+        var original: Node3D=studio.get("model_root") as Node3D
+        PATROL_ART.animate_patrol_damage(original,0.375)
+        var lower_pose: Transform3D=(original.get_node("DanoPatrulla/Humo") as Node3D).transform
+        var upper_pose: Transform3D=(original.get_node("DanoPatrulla/HumoSuperior") as Node3D).transform
+        for lod in [0,1,2]:
+            lods.select(lod)
+            lods.item_selected.emit(lod)
+            var rebuilt: Node3D=studio.get("model_root") as Node3D
+            _check(rebuilt!=null and int(rebuilt.get_meta("patrol_damage",-1))==stage,"Ambient rebuild keeps damage")
+            _check(is_equal_approx(float(studio.get("_patrol_fx_time")),0.375),"LOD selection preserves ambient phase")
+            _check((rebuilt.get_node("DanoPatrulla/Humo") as Node3D).transform.is_equal_approx(lower_pose) and (rebuilt.get_node("DanoPatrulla/HumoSuperior") as Node3D).transform.is_equal_approx(upper_pose),"LOD selection preserves both smoke group poses")
+            if lod==2:
+                var cloud: MeshInstance3D=rebuilt.get_node("DanoPatrulla/Humo/HumoNube_0") as MeshInstance3D
+                var material: ShaderMaterial=cloud.material_override as ShaderMaterial
+                _check(material!=null and is_equal_approx(float(material.get_shader_parameter("phase")),0.3+TAU*0.375),"Inspection rebuild restores exact pigment phase")
+        factions.select((initial_faction+1)%factions.item_count)
+        factions.item_selected.emit(factions.selected)
+        var recolored: Node3D=studio.get("model_root") as Node3D
+        _check(is_equal_approx(float(studio.get("_patrol_fx_time")),0.375) and (recolored.get_node("DanoPatrulla/Humo") as Node3D).transform.is_equal_approx(lower_pose),"Faction selection preserves ambient motion")
+    studio.call("_patrol_studio_damage",0)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Explicit repair resets ambient clock")
+    await _frames(3)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Healthy frames do not advance the damaged clock")
+    studio.call("_patrol_studio_damage",3)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"New damage starts at zero")
+    studio.call("_patrol_studio_damage",4,0.4)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Sinking resets ambient clock")
+    await _frames(3)
+    _check(is_zero_approx(float(studio.get("_patrol_fx_time"))),"Sunk frames do not advance the damaged clock")
+    studio.call("_patrol_studio_damage",0)
+    factions.select(initial_faction)
+    factions.item_selected.emit(initial_faction)
+    lods.select(initial_lod)
+    lods.item_selected.emit(initial_lod)
 
 func _patrol_button(panel: Control, label: String) -> Button:
     if panel!=null:
@@ -46,7 +177,7 @@ func _meshes(node: Node, arr: Array[MeshInstance3D]) -> void:
     for child in node.get_children():
         _meshes(child, arr)
 
-func _shot(studio: Control, file_name: String) -> Image:
+func _shot(studio: Control, file_name: String, output_dir: String = OUTPUT) -> Image:
     await _frames(9)
     var preview: SubViewport = studio.get("preview") as SubViewport
     _check(preview != null, "Same native Godot viewport survives selection")
@@ -88,9 +219,11 @@ func _shot(studio: Control, file_name: String) -> Image:
                 "Real camp meshes visibly changed original Web Studio "
                 + "render, not just lit background: " + file_name)
         await _frames(3)
+    _check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_dir)) == OK, "Native evidence output directory")
     _check(img.save_png(ProjectSettings.globalize_path(
-        OUTPUT + "/" + file_name)) == OK, "Genuine native PNG saved")
-    snapshots += 1
+        output_dir + "/" + file_name)) == OK, "Genuine native PNG saved")
+    if output_dir==OUTPUT:
+        snapshots += 1
     return img
 
 func _run() -> void:
@@ -135,8 +268,19 @@ func _run() -> void:
     if buildings == null or category == null or factions == null:
         quit(1)
         return
+    _check(not buildings.is_item_disabled(5) and str(buildings.get_item_metadata(5)) == "drone_center",
+        "Approved existing drone center replaces the cancelled plant slot")
+    var available_count: int = 0
+    for index in range(buildings.item_count):
+        _check(not buildings.get_item_text(index).to_lower().contains("central eléctrica"),
+            "Cancelled power plant absent from official picker")
+        if not buildings.is_item_disabled(index):
+            available_count += 1
+    _check(available_count == 11, "Exactly seven approved fixed buildings and four camps")
+    _check(not ResourceLoader.exists("res://scripts/ui/PowerPlant3DV2.gd"),
+        "Cancelled art is absent from native studio")
     _check(buildings.item_count == 11,
-        "EXACTLY seven original buildings + four temporary camps")
+        "Seven approved fixed buildings and four temporary camps")
     for index in range(7):
         _check(not str(buildings.get_item_metadata(index)).begins_with(
             "camp:"), "Existing building at original index unchanged")
@@ -144,6 +288,47 @@ func _run() -> void:
     category.item_selected.emit(1)
     await _frames(4)
     _check(category.selected == 1, "Existing EDIFICIOS mode still selected")
+    buildings.select(5)
+    buildings.item_selected.emit(5)
+    await _frames(4)
+    var drone: Node3D=studio.get("model_root") as Node3D
+    _check(drone!=null and drone.get_meta("drone_center_model_v1",false),
+        "Real approved drone center mesh in the original viewport")
+    if drone!=null:
+        _check(drone.get_parent()==original_viewport, "Drone center uses the same SubViewport")
+    var drone_tier: OptionButton=studio.get("drone_center_tier") as OptionButton
+    var drone_damage: OptionButton=studio.get("drone_center_damage") as OptionButton
+    var drone_faction: OptionButton=studio.get("drone_center_faction") as OptionButton
+    var drone_lod: OptionButton=studio.get("drone_center_lod") as OptionButton
+    _check(drone_tier!=null and drone_damage!=null and drone_faction!=null and drone_lod!=null,
+        "Drone center supports real tier, damage, faction and LOD controls")
+    if drone_tier!=null and drone_damage!=null and drone_faction!=null and drone_lod!=null:
+        drone_tier.select(2)
+        drone_tier.item_selected.emit(2)
+        drone_damage.select(2)
+        drone_damage.item_selected.emit(2)
+        drone_faction.select(4)
+        drone_faction.item_selected.emit(4)
+        drone_lod.select(0)
+        drone_lod.item_selected.emit(0)
+        await _frames(4)
+        drone=studio.get("model_root") as Node3D
+        _check(drone!=null and int(drone.get_meta("visual_tier"))==3
+            and int(drone.get_meta("visual_damage_stage"))==2
+            and int(drone.get_meta("visual_faction"))==3
+            and int(drone.get_meta("drone_center_lod"))==0,
+            "Drone center controls drive actual native model variants")
+        await _shot(studio,"drone_center_n3_d2_native.png","res://build/qa/drone-center-shared-studio")
+        drone_damage.select(0)
+        drone_damage.item_selected.emit(0)
+        drone_lod.select(1)
+        drone_lod.item_selected.emit(1)
+        await _frames(4)
+        await _shot(studio,"drone_center_n3_d0_close.png","res://build/qa/drone-center-shared-studio")
+    buildings.select(0)
+    buildings.item_selected.emit(0)
+    await _frames(3)
+    _check(not studio.get("plant_controls").visible, "Drone center controls hide on HQ return")
     var visited: Dictionary = {}
     for i in range(4):
         var which: int = 7 + i
@@ -523,10 +708,13 @@ func _run() -> void:
     var patrol_factions: OptionButton = studio.get("patrol_faction") as OptionButton
     var patrol_lods: OptionButton = studio.get("patrol_lod") as OptionButton
     var patrol_damage: OptionButton = studio.get("patrol_damage") as OptionButton
-    _check(patrol!=null and patrol.get_meta("patrol_art_revision","")=="1.16","M01 V1.16 native factory")
+    _check(patrol!=null and patrol.get_meta("patrol_art_revision","")=="1.21","M01 V1.21 native factory")
     _check(patrol_controls!=null and patrol_controls.visible and patrol_controls.get_parent()==quick_panel,"Patrol native controls in common panel")
     _check(patrol_factions!=null and patrol_factions.item_count==9 and patrol_lods!=null and patrol_lods.item_count==3 and patrol_damage!=null and patrol_damage.item_count==5,"All M01 factions, LODs and damage states")
     _check(not generic_animation.visible and not generic_faction.visible and not destroyer_controls.visible,"No duplicate controls in patrol")
+    var compact_panel: Dictionary=studio.call("_patrol_compact_panel_evidence")
+    _check(bool(compact_panel.get("state_row",false)) and bool(compact_panel.get("same_height",false)),"Patrol LOD and damage share one actual row")
+    _check(int(compact_panel.get("quick_actions",0))==2 and float(compact_panel.get("min_touch_height",0.0))>=44.0,"Patrol quick actions remain actual 44px touch targets")
     _check(destroyer_water!=null and destroyer_water.visible,"Shared sea visible in patrol")
     studio.set("_zoom",1.0)
     studio.call("_update_camera")
@@ -567,10 +755,13 @@ func _run() -> void:
             var patrol_image: Image = original_viewport.get_texture().get_image()
             _check(patrol_image!=null and not patrol_image.is_empty(),"Patrol real shared viewport image")
             if patrol_image!=null and not patrol_image.is_empty():
-                _check(patrol_image.save_png(patrol_dir+"/patrol_v116_D%d.png"%stage)==OK,"Patrol shared capture")
+                _check(patrol_image.save_png(patrol_dir+"/patrol_v121_D%d.png"%stage)==OK,"Patrol shared capture")
         # Fully and partially sunk states survive inspection LOD/faction changes.
         # Keep the two historical screenshots above unchanged.
         if patrol_lods!=null and patrol_factions!=null:
+            await _check_patrol_ambient_rebuild(studio,patrol_factions,patrol_lods)
+            patrol=studio.get("model_root") as Node3D
+            studio.call("_patrol_studio_damage",3)
             var initial_faction: int=patrol_factions.selected
             for progress in [0.37,1.0]:
                 var surface_camera: Transform3D=original_camera.global_transform
@@ -611,6 +802,8 @@ func _run() -> void:
         studio.call("_patrol_studio_damage",0)
         _check(patrol!=null and int(patrol.get_meta("patrol_damage",-1))==0 and is_zero_approx(float(patrol.get_meta("patrol_sink_phase",-1.0))),"Explicit repair clears preserved sink")
         _check_patrol_frame(studio,"repaired after D4")
+        await _check_patrol_physical_resize(studio,original_viewport,original_camera)
+        _check_patrol_sink_orientation(studio,original_camera)
     # Emit actual connected button signals with a deterministic tween clock.
     # No frame may elapse between starting the sink and changing the LOD.
     if patrol!=null and patrol_lods!=null and patrol_factions!=null:
@@ -679,11 +872,149 @@ func _run() -> void:
             patrol_lods.select(2)
             patrol_lods.item_selected.emit(2)
     _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M01 uses exact original viewport and camera")
+    var landing_panel: Control=studio.get("m07_controls") as Control
+    var landing_index: int=int(studio.get("_m07_index"))
+    _check(landing_panel!=null and landing_index>=0 and landing_index<units.item_count,"M07 review entry appended to original selector")
+    if landing_panel!=null and landing_index>=0 and landing_index<units.item_count:
+        _check(str(units.get_item_metadata(landing_index))=="m07_landing","M07 selector metadata")
+        units.select(landing_index)
+        units.item_selected.emit(landing_index)
+        studio.call("_studio_select_tab",0)
+        await _frames(3)
+        landing_panel.set_process(false)
+        var landing: Node3D=studio.get("model_root") as Node3D
+        _check(landing!=null and landing.has_meta("m07_art_revision") and str(landing.get_meta("m07_art_revision"))=="1.5","Exact native M07 V1.5 selected")
+        _check(landing_panel.is_visible_in_tree() and not generic_animation.visible and not generic_faction.visible,"M07 controls replace generic animation controls")
+        _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M07 uses original viewport and camera")
+        _check(destroyer_water!=null and destroyer_water.visible,"M07 shared inspection water")
+        if landing!=null and landing.has_meta("m07_art_revision"):
+            var landing_revision: String="V"+str(landing.get_meta("m07_art_revision"))
+            var landing_status: Label=studio.get("status_label") as Label
+            var landing_overview: Label=studio.get("studio_overview_label") as Label
+            _check(landing_status!=null and landing_status.text.begins_with("Modelo nativo "+landing_revision+" ·"),"M07 status uses loaded model revision")
+            _check(landing_overview!=null and landing_revision+" en revisión" in landing_overview.text,"M07 overview uses loaded model revision")
+            _check(landing_revision+" EN REVISIÓN" in units.get_item_text(landing_index),"M07 selector uses loaded model revision")
+            _check_m07_frame(studio,"healthy")
+            studio.call("_m07_rebuild",999,13)
+            studio.call("_m07_rebuild",0,999)
+            _check(studio.get("model_root")==landing,"M07 invalid selection cannot replace active model")
+            var holder: SubViewportContainer=studio.get("model_holder") as SubViewportContainer
+            var saved_size: Vector2i=original_viewport.size
+            var saved_stretch: bool=holder.stretch
+            holder.stretch=false
+            for dimensions in [Vector2i(960,360),Vector2i(360,640)]:
+                original_viewport.size=dimensions
+                await _frames(3)
+                _check(original_viewport.size==dimensions,"M07 real viewport resized")
+                _check_m07_frame(studio,"resized healthy")
+            original_viewport.size=saved_size
+            holder.stretch=saved_stretch
+            await _frames(3)
+            var static_camera: Transform3D=original_camera.global_transform
+            var static_size: float=original_camera.size
+            landing_panel.call("play_action","deploy")
+            landing_panel.call("_process",0.5)
+            _check(original_camera.global_transform.is_equal_approx(static_camera) and is_equal_approx(original_camera.size,static_size),"M07 ramp does not move camera")
+            _check_m07_frame(studio,"ramp midpoint")
+            landing_panel.call("stop")
+            var ramp_phase: float=float(landing.get_meta("m07_ramp_phase",0.0))
+            _check(ramp_phase>0.0 and ramp_phase<1.0,"M07 actual ramp animation")
+            var landing_faction: OptionButton=landing_panel.get("faction_picker") as OptionButton
+            landing_faction.select(2)
+            landing_faction.item_selected.emit(2)
+            landing=studio.get("model_root") as Node3D
+            _check(landing!=null and is_equal_approx(float(landing.get_meta("m07_ramp_phase",-1.0)),ramp_phase),"M07 faction change preserves ramp phase")
+            landing_panel.call("select_damage",3)
+            landing_panel.call("_process",0.25)
+            _check_m07_frame(studio,"critical")
+            studio.call("_rotate",90.0)
+            _check_m07_frame(studio,"rotated critical")
+            var sink_camera: Transform3D=original_camera.global_transform
+            var sink_size: float=original_camera.size
+            _check(int(landing.get_meta("m07_damage",-1))==3 and (landing.get_node("Buque/Dano/Humo") as Node3D).visible,"M07 actual critical damage")
+            landing_panel.call("play_impact","explosive")
+            landing_panel.call("_process",0.15)
+            _check((landing.get_node("Buque/Impactos") as Node3D).visible,"M07 impact preview active")
+            landing_panel.call("play_action","sink")
+            landing_panel.call("_process",1.0)
+            _check(float(landing.get_meta("m07_sink_phase",0.0))>0.0,"M07 native sinking advances")
+            _check(original_camera.global_transform.is_equal_approx(sink_camera) and is_equal_approx(original_camera.size,sink_size),"M07 sinking leaves camera anchored")
+            landing_panel.call("select_damage",0)
+            _check((landing.get_node("Buque") as Node3D).visible and int(landing.get_meta("m07_damage",-1))==0,"M07 repair restores model")
+        studio.call("_studio_select_tab",1)
+        _check(not landing_panel.visible,"M07 animation panel hidden in camera tab")
+        studio.call("_studio_select_tab",0)
+        _check(landing_panel.visible,"M07 animation panel restored in animation tab")
+        # If the concurrently integrated V21 weather adapter is present,
+        # use its original selector and verify the naval panel releases its model.
+        if category.item_count==3 and category.get_item_text(2)=="BIOMAS Y CLIMA 3D":
+            category.select(2)
+            category.item_selected.emit(2)
+            await _frames(3)
+            _check(bool(studio.get("_biome_active")) and str(studio.get("_role"))=="biome_v21","M07 to V21 weather uses original scene")
+            _check(not landing_panel.visible and landing_panel.get("_model")==null,"M07 releases model on biome entry")
+            _check(destroyer_water==null or not destroyer_water.visible,"M07 water does not leak into biome")
+            _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"Biome retains same viewport and camera")
+            var biome_model: Node3D=studio.get("model_root") as Node3D
+            studio.call("_m07_rebuild",0,13)
+            _check(studio.get("model_root")==biome_model,"M07 stale rebuild cannot replace biome")
+            category.select(0)
+            category.item_selected.emit(0)
+            units.select(landing_index)
+            units.item_selected.emit(landing_index)
+            await _frames(3)
+            var restored: Node3D=studio.get("model_root") as Node3D
+            _check(not bool(studio.get("_biome_active")) and restored!=null and restored.has_meta("m07_art_revision"),"M07 restores native model from biome")
+            _check(landing_panel.get("_model")==restored and landing_panel.visible,"M07 controls attach only to restored model")
+            _check(destroyer_water!=null and destroyer_water.visible,"M07 restores inspection water")
+        # Camera ownership is local to M07, including repeated exit.
+        _check(bool(studio.get("_m07_camera_owned")),"M07 owns camera during inspection")
+        var baseline: Transform3D=studio.get("_m07_saved_camera")
+        var baseline_size: float=float(studio.get("_m07_saved_size"))
+        var baseline_projection: int=int(studio.get("_m07_saved_projection"))
+        studio.call("_m07_leave")
+        _check(not bool(studio.get("_m07_camera_owned")),"M07 releases camera ownership")
+        _check(original_camera.global_transform.is_equal_approx(baseline) and is_equal_approx(original_camera.size,baseline_size) and original_camera.projection==baseline_projection,"M07 restores exact prior camera")
+        _check(destroyer_water==null or not destroyer_water.visible,"M07 immediately retires inspection water")
+        studio.call("_m07_leave")
+        _check(original_camera.global_transform.is_equal_approx(baseline),"M07 repeated camera release is idempotent")
+        # Exercise the V93 medic adapter as integrated by another agent.
+        # A paused tween is a lifecycle fixture, not a rendered service action.
+        studio.call("_display_role","infantry_medic")
+        await _frames(3)
+        _check(not landing_panel.visible and landing_panel.get("_model")==null,"M07 releases controls for medic")
+        _check(destroyer_water==null or not destroyer_water.visible,"M07 water stays hidden in medic")
+        _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"Medic retains shared viewport")
+        if studio.has_method("_medic_cancel_service_animation"):
+            var paused_service: Tween=studio.create_tween()
+            paused_service.tween_interval(10.0)
+            paused_service.pause()
+            studio.set("_infantry_tween",paused_service)
+            _check(paused_service.is_valid() and not paused_service.is_running(),"Medic paused service lifecycle fixture")
+            var m07_factions: OptionButton=landing_panel.get("faction_picker") as OptionButton
+            var m07_lods: OptionButton=landing_panel.get("lod_picker") as OptionButton
+            m07_factions.select(-1)
+            m07_lods.select(-1)
+            units.select(landing_index)
+            units.item_selected.emit(landing_index)
+            await _frames(3)
+            var reopened: Node3D=studio.get("model_root") as Node3D
+            _check(reopened!=null and reopened.has_meta("m07_art_revision"),"M07 reopens after medic")
+            _check(m07_factions.selected==0 and m07_lods.selected==2,"M07 restores valid neutral and inspection selectors")
+            _check(studio.get("_infantry_tween")==null and not paused_service.is_valid(),"Medic paused service retired on M07 entry")
+            _check(not bool(studio.get("_medic_camera_owned")),"Medic camera ownership released for M07")
+            _check(studio.get("preview")==original_viewport and studio.get("camera")==original_camera,"M07 retains original viewport after medic")
+        landing_panel.set_process(true)
     studio.call("_display_role","tank")
+    _check(landing_panel==null or not landing_panel.visible,"M07 controls hidden for tank")
     await _frames(4)
     _check(patrol_controls==null or not patrol_controls.visible,"Patrol controls hidden for tank")
     _check(destroyer_controls == null or not destroyer_controls.visible,"Destroyer controls hidden for tank")
     _check(generic_animation.visible and generic_faction.visible,"Tank shared controls restored")
+    if landing_panel!=null:
+        var tank_before: Node3D=studio.get("model_root") as Node3D
+        studio.call("_m07_rebuild",0,13)
+        _check(studio.get("model_root")==tank_before and landing_panel.get("_model")==null,"M07 stale rebuild cannot replace tank")
     _check(destroyer_water == null or not destroyer_water.visible,"Water never leaks into tank inspection")
     _check(inspection_light == null or not inspection_light.visible,"Detail light never leaks into tank inspection")
     _check(lower_fill == null or not lower_fill.visible,"Lower inspection light never leaks into tank")

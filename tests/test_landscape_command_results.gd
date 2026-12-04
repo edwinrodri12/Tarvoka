@@ -176,7 +176,14 @@ func _run() -> void:
     assert(panel.result_columns != null)
     assert(panel.result_columns.get_child_count() == 2)
     assert(not panel.result_columns.vertical)
-    assert(panel.stats_column.get_parent() == panel.stats_scroll)
+    # The compact layout groups heading, metrics and explanatory text
+    # inside one scrollable content node. Verify the actual scroll contract,
+    # rather than requiring the obsolete direct-child hierarchy.
+    assert(panel.stats_scroll.is_ancestor_of(panel.stats_column))
+    assert(panel.stats_column.get_parent() == panel._scroll_content)
+    assert(panel._scroll_content.get_parent() == panel.stats_scroll)
+    assert(panel.stats_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED)
+    assert(not panel.stats_scroll.is_ancestor_of(panel.action_buttons))
     assert(panel.title_label.text.contains("VICTORIA"))
     assert(panel.commander_matchup.portraits.size() == 2)
     assert(panel.stats_column.get_child_count() >= 3)

@@ -1,0 +1,137 @@
+name: TARVOKA tactical camps core and legacy regression
+on:
+  push:
+    branches: [main, feat/campamentos-tacticos-core-v1-20261124, fix/camp-ai-service-affordability-20261202]
+    paths:
+      - 'scripts/core/**'
+      - 'tests/test_camp_tactics_core.gd'
+      - 'tests/test_camp_services.gd'
+      - 'tests/test_camp_combat.gd'
+      - 'tests/test_camp_rules.gd'
+      - 'tests/test_camp_ai.gd'
+      - 'tests/test_save_codec.gd'
+      - 'tests/test_camp_order_hud.gd'
+      - 'tests/test_camp_map_overlays.gd'
+      - 'tests/test_camp_order_classic.gd'
+      - 'scripts/ui/Main.gd'
+      - 'scripts/ui/BattleReport.gd'
+      - 'scripts/ui/BattleTurnReadout.gd'
+      - 'scripts/ui/CampMapOverlay.gd'
+      - 'scripts/ui/IsoRenderer.gd'
+      - 'scripts/ui/BattleMinimap.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
+      - 'tests/test_camp_battle_3d.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/CampBattleActions3D.gd'
+      - 'scripts/ui/CampOrderPlayback3D.gd'
+      - 'scripts/ui/CampModels3DV1.gd'
+      - 'scripts/ui/BattleVFX.gd'
+      - '.github/workflows/camp-tactics-core-qa.yml'
+  pull_request:
+    paths:
+      - 'scripts/core/**'
+      - 'tests/test_camp_tactics_core.gd'
+      - 'tests/test_camp_services.gd'
+      - 'tests/test_camp_combat.gd'
+      - 'tests/test_camp_rules.gd'
+      - 'tests/test_camp_ai.gd'
+      - 'tests/test_save_codec.gd'
+      - 'tests/test_camp_order_hud.gd'
+      - 'tests/test_camp_map_overlays.gd'
+      - 'tests/test_camp_order_classic.gd'
+      - 'scripts/ui/Main.gd'
+      - 'scripts/ui/BattleReport.gd'
+      - 'scripts/ui/BattleTurnReadout.gd'
+      - 'scripts/ui/CampMapOverlay.gd'
+      - 'scripts/ui/IsoRenderer.gd'
+      - 'scripts/ui/BattleMinimap.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
+      - 'tests/test_camp_battle_3d.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/CampBattleActions3D.gd'
+      - 'scripts/ui/CampOrderPlayback3D.gd'
+      - 'scripts/ui/CampModels3DV1.gd'
+      - 'scripts/ui/BattleVFX.gd'
+      - '.github/workflows/camp-tactics-core-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tactical-camps:
+    name: V1.3 camp combat, services and native battle QA
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify exact checkout and import
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee /tmp/tarvoka-source.log
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then test "$(cat /tmp/tarvoka-source.log)" = "$GITHUB_SHA"; fi
+          rm -f scripts/ui/BastionStudioAdapter.gd scripts/ui/CivilianCityStudioAdapter.gd
+          timeout 140s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-import.log; then exit 1; fi
+      - name: Native deterministic camp rules and legacy checks
+        run: |
+          set -euo pipefail
+          for test in camp_tactics_core camp_services camp_combat camp_rules camp_ai battle_session save_codec logistics rules; do
+            timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
+            grep -E '^PASS([ :]|$)' "/tmp/tarvoka-${test}.log"
+          done
+      - name: Native actual map camp integration and real rendered frame
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+            /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
+            --script res://tests/test_camp_battle_3d.gd 2>&1 | tee /tmp/tarvoka-camp-battle-3d.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/tarvoka-camp-battle-3d.log; then exit 1; fi
+          grep -F 'PASS native tactical camps:' /tmp/tarvoka-camp-battle-3d.log
+          test -s artifacts/tarvoka_native_camps_v1.png
+      - name: Real 3D and 2D HUD opt-in commands, map overlays and legacy regression
+        run: |
+          set -euo pipefail
+          for test in camp_order_hud immersive_battle_3d_hud camp_map_overlays camp_order_classic; do
+            timeout 150s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
+              --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
+            grep -E '^PASS([ :]|$)' "/tmp/tarvoka-${test}.log"
+          done
+      - name: Validate exact native evidence set
+        run: |
+          set -euo pipefail
+          test -s /tmp/tarvoka-source.log
+          for test in camp_tactics_core camp_services camp_combat camp_rules camp_ai battle_session save_codec logistics rules; do
+            test -s "/tmp/tarvoka-${test}.log"
+          done
+          test -s artifacts/tarvoka_native_camps_v1.png
+          for phase in baseline flash smoke clean; do test -s "artifacts/tarvoka_camp_action_${phase}.png"; done
+          grep -F 'PASS camp native impact pixels:' /tmp/tarvoka-camp-battle-3d.log
+          grep -F 'PASS camp confirmed playback:' /tmp/tarvoka-camp-battle-3d.log
+          test -s artifacts/tarvoka_camps_classic_radar.png
+          test -s artifacts/tarvoka_camps_iso_radar.png
+      - name: Archive native checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: camp-tactical-core-godot-qa
+          path: |
+            /tmp/tarvoka-*.log
+            artifacts/tarvoka_native_camps_v1.png
+            artifacts/tarvoka_camp_action_*.png
+            artifacts/tarvoka_camps_classic_radar.png
+            artifacts/tarvoka_camps_iso_radar.png
+          if-no-files-found: warn

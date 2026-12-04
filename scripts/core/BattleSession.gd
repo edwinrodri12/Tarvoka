@@ -11,6 +11,9 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
+const CampServices = preload("res://scripts/core/CampServices.gd")
+const CampCombat = preload("res://scripts/core/CampCombat.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
 static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false) -> Dictionary:
@@ -64,12 +67,35 @@ static func attack(state: Dictionary, attacker_id: String, defender_id: String) 
     # sight. The shot may reveal combat effects, but never unlocks omniscience.
     var defender_side: int = 1 - int(state["faction"])
     var counter_visible: bool = not Visibility.enabled(state) or Visibility.is_unit_visible(state,defender_side,attacker_id)
-    var action: Dictionary = BattleActions.attack(state["units"], attacker_id, defender_id, state["faction"],counter_visible,Rules.map_size(state["terrain"]),state["terrain"],state.get("economy",{}))
+    var action: Dictionary = BattleActions.attack(state["units"], attacker_id, defender_id, state["faction"],counter_visible,Rules.map_size(state["terrain"]),state["terrain"],state.get("economy",{}),state.get("camps",[]))
     var applied: Dictionary = _apply(state, action)
     if applied.get("valid", false):
         applied["attacker_id"] = attacker_id
         applied["defender_id"] = defender_id
     return applied
+
+# Explicit scenario-only API; no standard skirmish UI or unapproved defaults.
+static func configure_camps(state:Dictionary,rules:Dictionary) -> Dictionary:
+    if not _active(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state["terrain"]):
+        return {"valid":false,"state":state.duplicate(true)}
+    return Camps.configure(state,rules)
+
+static func deploy_camp(state: Dictionary, builder_id: String, kind: String, profile: Dictionary = {}) -> Dictionary:
+    # CampTactics validates the active faction, terrain, winner, opening
+    # and complete construction roster before returning a paid action.
+    var action: Dictionary = Camps.deploy(state, builder_id, kind, profile)
+    if action.get("valid", false):
+        Opening.record(action["state"])
+        if Visibility.enabled(action["state"]):
+            action["state"] = Visibility.update_exploration(action["state"])
+    return action
+
+# Explicit structure target: never confuse a camp with the unit occupying it.
+static func attack_camp(state: Dictionary, attacker_id: String, cell: Vector2i) -> Dictionary:
+    # CampCombat already validates terrain, active faction, winner, opening
+    # and roster before any shot. Do not coerce untrusted winner/faction
+    # variants or repeat a full terrain scan in this entry point.
+    return CampCombat.attack(state,attacker_id,cell)
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
     if not _active(state) or not Opening.can_order(state):
@@ -89,10 +115,26 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
         Opening.record(action["state"])
     return action
 
-static func end_turn(state: Dictionary) -> Dictionary:
-    if not _active(state):
-        return {"valid": false, "state": state.duplicate(true)}
+static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
+    # Configured camp phases and explicit legacy service requests are
+    # atomic: validate before any upkeep or end-turn side effect.
+    if state.has(Camps.RULES_FIELD):
+        if not Camps.valid_rules(state[Camps.RULES_FIELD]):
+            return {"valid":false,"state":state.duplicate(true)}
+        var authoritative: Dictionary=state[Camps.RULES_FIELD]["medical"]
+        if not camp_service_policy.is_empty() and camp_service_policy!=authoritative:
+            return {"valid":false,"state":state.duplicate(true)}
+        camp_service_policy=authoritative
+    if state.has(Camps.RULES_FIELD) or (state.has("camps") and CampServices.valid_policy(camp_service_policy)):
+        if not CampServices.valid_turn_authority(state,camp_service_policy):
+            return {"valid":false,"state":state.duplicate(true)}
+        if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
+            return {"valid":false,"state":state.duplicate(true)}
+    elif not _active(state):
+        return {"valid":false,"state":state.duplicate(true)}
     var next: Dictionary = Logistics.apply_turn_upkeep(state)
+    if next.has("camps") and CampServices.valid_policy(camp_service_policy):
+        next=CampServices.apply_end_turn(next,camp_service_policy)
     # Fuel attrition can destroy the last platform of a faction.
     next["winner"] = Turns.winner(next["units"])
     if int(next["winner"]) != -1:

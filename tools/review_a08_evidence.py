@@ -1,0 +1,148 @@
+"""Independent offline A08 evidence audit; never substitutes for live WebGL."""
+import argparse
+import hashlib
+import itertools
+import json
+import re
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+from PIL import Image, ImageChops
+
+IDENTITY = ("source_commit", "bundle_sha256", "a08", "a08_source_sha256")
+ALIASES = {"a08": (1280, 720), "bombardero": (844, 390)}
+ACTIONS = {"a08_move", "a08_attack", "a08_impact", "a08_lod6", "a08_lod8", "a08_lod13", "damage_4", "stop"}
+NATIVE = ({f"a08_view_{i}.png" for i in range(6)}
+          | {f"a08_damage_{i}.png" for i in range(5)}
+          | {f"a08_faction_{i}.png" for i in range(8)}
+          | {"a08_bay_open.png", "a08_impact.png", "a08_impact_rest.png",
+             "a08_macro_nose.png", "a08_macro_engine.png", "a08_macro_bay.png"})
+
+def need(ok, label):
+    if not ok:
+        raise ValueError(label)
+
+def unique(root, name):
+    found = list(Path(root).rglob(name))
+    need(len(found) == 1 and found[0].is_file(), f"Expected exactly one {name}")
+    need(found[0].stat().st_size <= 16_000_000, f"Oversized {name}")
+    return found[0]
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+def read_json(path):
+    def pairs(items):
+        obj = {}
+        for k, v in items:
+            need(k not in obj, f"Duplicate JSON key {k}")
+            obj[k] = v
+        return obj
+    def bad_constant(value):
+        raise ValueError(f"Nonfinite JSON {value}")
+    return json.loads(Path(path).read_text(), object_pairs_hook=pairs, parse_constant=bad_constant)
+
+def rgb(path, dims):
+    with Image.open(path) as im:
+        need(im.format == "PNG" and im.size == dims, f"Wrong PNG format/size: {path.name}")
+        im.verify()
+    with Image.open(path) as im:
+        return im.convert("RGB")
+
+def identity(manifest, expected_source, expected_model):
+    need(re.fullmatch(r"[0-9a-f]{40}", manifest.get("source_commit", "")), "Invalid commit")
+    need(manifest["source_commit"] == expected_source, "Wrong source commit")
+    need(re.fullmatch(r"[0-9a-f]{64}", manifest.get("bundle_sha256", "")), "Invalid package digest")
+    need(re.fullmatch(r"V[0-9]+(?:\.[0-9]+)+ EN REVISION", manifest.get("a08", "")), "Wrong review revision")
+    need(manifest.get("a08_source_sha256") == expected_model, "Wrong A08 source digest")
+    return {k: manifest[k] for k in IDENTITY}
+
+def difference(a, b):
+    return sum(ImageChops.difference(a, b).convert("L").histogram()[9:])
+
+def native(root):
+    evidence = read_json(unique(root, "evidence.json"))
+    need(set(evidence) == NATIVE, "Native inventory mismatch")
+    images, digests = {}, {}
+    for name in sorted(NATIVE):
+        path = unique(root, name)
+        digest = sha(path)
+        need(evidence[name] == digest, f"Native hash mismatch: {name}")
+        image = rgb(path, (900, 650))
+        bg = image.getpixel((0, 0))
+        pixels = sum(max(abs(a-b) for a,b in zip(px,bg)) > 12 for px in image.getdata())
+        need(pixels > 1200, f"Blank native frame: {name}")
+        images[name], digests[name] = image, digest
+    pairs = [(f"a08_damage_{i}.png", f"a08_damage_{i+1}.png") for i in range(4)]
+    pairs.append(("a08_impact_rest.png", "a08_impact.png"))
+    pairs.extend((f"a08_faction_{i}.png", f"a08_faction_{j}.png") for i,j in itertools.combinations(range(8),2))
+    diffs = {a+" -> "+b:difference(images[a], images[b]) for a,b in pairs}
+    need(min(diffs.values()) >= 20, "Invisible native transition")
+    studio = unique(root, "a08-shared-studio.png")
+    with Image.open(studio) as im:
+        need(im.format == "PNG" and min(im.size) >= 120, "Invalid shared Studio image")
+        im.verify()
+    return {"native_hashes":digests, "native_differences":diffs, "shared_frame_sha256":sha(studio)}
+
+def browser(root, expected_source, expected_model, public=False, expected_identity=None):
+    report = read_json(unique(root, "report.json"))
+    manifest = report["manifest"]
+    key = identity(manifest, expected_source, expected_model)
+    need(all(report["served"].get(k) == v for k,v in key.items()), "Served identity differs")
+    if expected_identity is not None:
+        need(key == expected_identity, "Public identity differs from tested build")
+    if not public:
+        local = read_json(unique(root, "studio-version.json"))
+        need(local == manifest, "Preserved manifest mismatch")
+    origin = urlparse(report["base"])
+    if public:
+        need(origin.scheme == "https" and origin.netloc == "edwinrodri12.github.io" and origin.path == "/Tarvoka/", "Wrong public origin")
+    else:
+        need(origin.scheme == "http" and origin.netloc == "127.0.0.1:8129", "Wrong predeploy origin")
+    rows = report["reports"]
+    need(len(rows) == 2 and {row["alias"] for row in rows} == set(ALIASES), "Wrong alias inventory")
+    hashes = {}
+    for row in rows:
+        alias = row["alias"]
+        dims = ALIASES[alias]
+        url = urlparse(row["url"])
+        need((url.scheme,url.netloc,url.path) == (origin.scheme,origin.netloc,origin.path), "Wrong inspected URL")
+        q = parse_qs(url.query)
+        need(q.get("unidad") == [alias] and q.get("rev") == [expected_source], "Wrong inspected alias/revision")
+        need((row["width"],row["height"]) == dims and row["errors"] == [], "Wrong viewport or browser errors")
+        info = row["info"]
+        need(info["role"] == "bomber" and info["revision"] == key["a08"].split()[0][1:]
+             and info["same_selector"] is True and info["lod"] == 13 and info["stage"] == 0
+             and info["factions"] == 8 and info["damage_states"] == 5
+             and info["visible_meshes"] >= 20 and info["triangles"] >= 500 and info["transparent"] == 0
+             and 0 < info["width_ratio"] <= .84 and 0 < info["height_ratio"] <= .80
+             and ACTIONS <= set(info["actions"]), "Wrong model/control/framing evidence")
+        path = unique(root, f"a08-{alias}.png")
+        img = rgb(path, dims)
+        # Detect blank or nearly flat images; not artistic approval or a
+        # substitute for runtime selector/model evidence above.
+        reduced = img.resize((160,90)).quantize(colors=64)
+        need(len(reduced.getcolors() or []) >= 16, "Flat browser screenshot")
+        hashes[alias] = sha(path)
+    need(len(set(hashes.values())) == 2, "Duplicate browser screenshots")
+    return {"identity":key, "browser_hashes":hashes, "public_origin_verified":public}
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--native", type=Path, required=True)
+    p.add_argument("--browser", type=Path, required=True)
+    p.add_argument("--model", type=Path, required=True)
+    p.add_argument("--source", required=True)
+    p.add_argument("--public", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    args = p.parse_args()
+    model = sha(args.model)
+    result = native(args.native)
+    result.update(browser(args.browser, args.source, model))
+    if args.public:
+        result["public"] = browser(args.public, args.source, model, True, result["identity"])
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(result, indent=2, allow_nan=False))
+    print("PASS INDEPENDENT A08 ARCHIVE AUDIT:", result["identity"], "25 native frames; 33 differences; two browser aliases; public:", bool(args.public))
+
+if __name__ == "__main__":
+    main()

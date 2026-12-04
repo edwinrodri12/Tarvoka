@@ -1,0 +1,47 @@
+name: TARVOKA sniper Studio source provenance
+on:
+  push:
+    branches: [main, integration/sniper-v97-studio-20261202]
+    paths:
+      - 'scripts/ui/SniperStudio*Review.gd'
+      - '.github/workflows/sniper-studio-source-audit.yml'
+      - '.github/workflows/tarvoka-3d-pages.yml'
+  pull_request:
+    paths:
+      - 'scripts/ui/SniperStudio*Review.gd'
+      - '.github/workflows/sniper-studio-source-audit.yml'
+      - '.github/workflows/tarvoka-3d-pages.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-source:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact art and isolated snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+          root=pathlib.Path('scripts/ui')
+          manifest=pathlib.Path('.github/workflows/tarvoka-3d-pages.yml').read_text()
+          pins=re.findall(r"^\s*'sniper_art_source_commit': '([a-f0-9]{40})',$",manifest,re.M)
+          assert len(pins)==1, 'exactly one pinned sniper source'
+          pin=pins[0]
+          subprocess.check_call(['git','fetch','--no-tags','--depth=1','origin',pin])
+          def source(name):
+              return subprocess.check_output(['git','show',f'{pin}:scripts/ui/{name}'])
+          def once(data,before,after):
+              assert data.count(before)==1, before
+              return data.replace(before,after)
+          sculpt=once(source('InfantrySculptFinishV2.gd'),b'class_name TarvokaInfantrySculptFinishV2',b'class_name TarvokaSniperStudioSculptReview')
+          kit=once(source('InfantryVariantsV4.gd'),b'class_name TarvokaInfantryVariantsV4',b'class_name TarvokaSniperStudioKitReview')
+          kit=once(kit,b'preload("res://scripts/ui/InfantrySculptFinishV2.gd")',b'preload("res://scripts/ui/SniperStudioSculptReview.gd")')
+          assert (root/'SniperStudioSculptReview.gd').read_bytes()==sculpt, 'sculpt diverges from pinned source'
+          assert (root/'SniperStudioKitReview.gd').read_bytes()==kit, 'kit diverges from pinned source'
+          assert (root/'InfantryFamilyV1.gd').read_bytes()==source('InfantryFamilyV1.gd'), 'family base changed; revalidate'
+          print('PASS EXACT SNIPER STUDIO SOURCE '+pin)
+          PY

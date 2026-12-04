@@ -17,6 +17,7 @@ const TileContextCard = preload("res://scripts/ui/TileContextCard.gd")
 const DossierData = preload("res://scripts/ui/UnitDossierData.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const DossierView = preload("res://scripts/ui/UnitDossierView.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const SiteActions = preload("res://scripts/ui/SiteActionBar.gd")
@@ -61,6 +62,7 @@ var objectives_panel: Control
 var results_panel: Control
 var results_scrim: ColorRect
 var _results_seen_signature := -1
+var _startup_navigation_pending := false
 var objectives_scrim: ColorRect
 var objectives_button: Button
 var compact_objectives_button: Button
@@ -133,6 +135,7 @@ var _minimap_preference := false
 var end_button: Button
 var cancel_button: Button
 var confirm_button: Button
+var sidebar_camp_button: Button
 var new_game_dialog: ConfirmationDialog
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
@@ -622,9 +625,16 @@ func _ready() -> void:
     confirm_button.add_theme_font_size_override("font_size", 20)
     confirm_button.pressed.connect(_confirm_order)
     panel.add_child(confirm_button)
+    sidebar_camp_button=Button.new()
+    sidebar_camp_button.name="OrdenCampamentoClasico"
+    sidebar_camp_button.custom_minimum_size.y=48
+    sidebar_camp_button.pressed.connect(_prepare_contextual_camp)
+    panel.add_child(sidebar_camp_button)
+    sidebar_camp_button.hide()
     # Prevent accidental turn endings: confirm/cancel the pending order first.
     panel.move_child(confirm_button, end_button.get_index())
     panel.move_child(cancel_button, end_button.get_index())
+    panel.move_child(sidebar_camp_button,confirm_button.get_index())
     # Keep action buttons on-screen before the longer legend on small devices.
     panel.move_child(legend, end_button.get_index() + 1)
 
@@ -694,6 +704,8 @@ func _ready() -> void:
     biome_picker.add_item("Nevado V19 · nieve y hielo",1)
     biome_picker.add_item("Canon rocoso · montanas y tierra seca",2)
     biome_picker.add_item("Delta costero · humedal y litoral",3)
+    biome_picker.add_item("Desierto · arena y dunas",4)
+    biome_picker.add_item("Urbano · plazas y asfalto",5)
     biome_picker.select(Winter.index_for(board.state))
     panel.add_child(biome_picker)
     var biome_help := Label.new()
@@ -977,8 +989,10 @@ func _ready() -> void:
     call_deferred("_frame_camera_after_layout")
     if get_tree().has_meta("tarvoka_return_to_story"):
         get_tree().remove_meta("tarvoka_return_to_story")
+        _startup_navigation_pending = true
         call_deferred("_open_story_selector")
     elif OS.has_feature("mobile"):
+        _startup_navigation_pending = true
         call_deferred("_show_home_menu")
     set_process(true)
     _process(0.0)
@@ -1058,7 +1072,7 @@ func _polish_battle_sidebar(panel: VBoxContainer, heading: Label, camera_row: HB
     orders_title.text = "ACCIONES DISPONIBLES"
     GameUiTheme.section(orders_title)
     orders.add_child(orders_title)
-    for widget in [confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
+    for widget in [sidebar_camp_button,confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
         widget.reparent(orders,false)
     GameUiTheme.emphasize(confirm_button,"success")
     GameUiTheme.emphasize(end_button,"danger")
@@ -1473,6 +1487,8 @@ func _build_battle_hud() -> void:
     immersive_battle_hud.expand_requested.connect(_toggle_battle_hud)
     immersive_battle_hud.objectives_requested.connect(_open_objectives_radar)
     immersive_battle_hud.cancel_order_requested.connect(_cancel_prepared_order)
+    immersive_battle_hud.camp_action_requested.connect(_prepare_contextual_camp)
+    immersive_battle_hud.camp_confirm_requested.connect(_confirm_order)
     immersive_battle_hud.end_turn_requested.connect(_end_turn)
     immersive_battle_hud.zoom_requested.connect(
         func(step: int): board.change_view_zoom(step))
@@ -1496,25 +1512,23 @@ func _install_building_info_panel() -> void:
     building_info_panel.z_index = 16
     building_info_panel.production_requested.connect(_open_site_production)
     building_info_panel.close_requested.connect(_close_building_info)
+    battle_hud_overlay.resized.connect(_layout_building_info)
+    building_info_panel.minimum_size_changed.connect(_layout_building_info)
     building_info_panel.hide()
     _layout_building_info()
 
-func _layout_building_info() -> void:
-    if building_info_panel == null or board_holder == null:
+# Use the actual overlay allocation after container margins and resize.
+func _fit_inspection_card(panel: Control, width_fraction: float,
+        min_width: float, max_width: float, max_height: float,
+        preferred_top: float, preferred_bottom: float, align_bottom: bool) -> void:
+    if battle_hud_overlay == null:
         return
-    # Keep the top turn ribbon and bottom command rail readable, even at
-    # Android's 882x411 landscape resolution. A small card does not replace
-    # or cover the whole tactical board.
-    var board_width: float = maxf(300.0, board_holder.size.x)
-    var board_height: float = maxf(250.0, board_holder.size.y)
-    var width: float = clampf(board_width * 0.43, 288.0, 404.0)
-    var bottom: float = 74.0 if battle_hud_compact else 82.0
-    var height: float = clampf(board_height - bottom - 70.0,178.0,378.0)
-    building_info_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-    building_info_panel.offset_left = -width - 8.0
-    building_info_panel.offset_right = -8.0
-    building_info_panel.offset_top = -bottom - height
-    building_info_panel.offset_bottom = -bottom
+    InspectionLayout.fit(panel,battle_hud_overlay.size,width_fraction,min_width,max_width,
+        max_height,preferred_top,preferred_bottom,align_bottom)
+
+func _layout_building_info() -> void:
+    _fit_inspection_card(building_info_panel,0.43,288.0,404.0,378.0,
+        70.0,74.0 if battle_hud_compact else 82.0,true)
 
 func _close_building_info() -> void:
     if building_info_panel == null:
@@ -1531,19 +1545,14 @@ func _install_unit_detail_panel() -> void:
     battle_hud_overlay.add_child(unit_detail_panel)
     unit_detail_panel.z_index = 20
     unit_detail_panel.close_requested.connect(_close_unit_detail)
+    battle_hud_overlay.resized.connect(_layout_unit_detail)
+    unit_detail_panel.minimum_size_changed.connect(_layout_unit_detail)
     unit_detail_panel.hide()
     _layout_unit_detail()
 
 func _layout_unit_detail() -> void:
-    if unit_detail_panel == null or board_holder == null:
-        return
-    var width: float = clampf(board_holder.size.x*0.46,300.0,420.0)
-    var height: float = clampf(board_holder.size.y-188.0,177.0,420.0)
-    unit_detail_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    unit_detail_panel.offset_left = -width-10.0
-    unit_detail_panel.offset_right = -10.0
-    unit_detail_panel.offset_top = 114.0
-    unit_detail_panel.offset_bottom = 114.0+height
+    _fit_inspection_card(unit_detail_panel,0.46,300.0,420.0,420.0,
+        114.0,74.0,false)
 
 func _open_unit_detail(unit_id: String) -> void:
     if board == null or not board.pending_order.is_empty():
@@ -1650,19 +1659,29 @@ func _process(_delta: float) -> void:
     # The previous implementation recalculated Dijkstra movement ranges on
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
-    var summary_key: int = hash([board.state, board.ai_enabled, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
+    var summary_key: int = hash([board.state, board.ai_enabled, board._ai_running, board.selected_id, board.inspected_enemy_id, board.selected_factory_pos, board.inspected_cell, board.pending_order,board.threat_preview_enabled,board.compare_mode,board.compare_candidates])
     var minimap_key: int = hash([summary_key,board.iso_enabled,board.iso_zoom,board.iso_pan,
-        board.view_zoom,board.view_pan,board.size,board.map_dimensions()])
-    if battle_minimap != null and minimap_key != _minimap_view_key:
+        board.view_zoom,board.view_pan,board.size,board.map_dimensions(),board.battery_saver])
+    if minimap_key != _minimap_view_key:
         _minimap_view_key = minimap_key
-        if board.iso_enabled:
+        if battle_minimap != null and board.iso_enabled:
             battle_minimap.queue_redraw()
+        # The compact HUD has a separate radar in both camera modes.
+        # Reuse the existing invalidation key, avoiding a second per-frame
+        # state hash or rebuilding terrain solely because the camera moved.
+        if immersive_battle_hud != null and immersive_battle_hud.radar != null:
+            immersive_battle_hud.radar.queue_redraw()
+    # A newly opened 3D view owns its own invalidation key. Never rely on
+    # the previous match's Main summary cache to drive a live viewport.
+    if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
+        battle_3d_view.sync_live_battle(hash([summary_key,board.battery_saver]))
     if summary_key != _unit_summary_cache_key:
         _unit_summary_cache_key = summary_key
         _refresh_unit_detail()
         unit_summary_refresh_count += 1
         if immersive_battle_hud != null:
             immersive_battle_hud.refresh_from_board()
+        _refresh_camp_controls()
         var readout: Dictionary = TurnReadout.snapshot(
             board.state,board.selected_id,board.pending_order,board.ai_enabled)
         var climate: String = Weather.from_state(board.state)
@@ -1794,7 +1813,7 @@ func _process(_delta: float) -> void:
         compact_info_body.visible = not compact_dossier.visible and not context_visible
         if objectives_panel != null and objectives_panel.visible:
             objectives_panel.refresh_from_state(board.state,_radar_viewer(),board.ai_enabled)
-        var field_text: String = BattleReport.field_summary(board.state)
+        var field_text: String = BattleReport.field_summary(board.state,_radar_viewer())
         if board.state.has("opening"):
             var remaining_orders: int = int(board.state["opening"]["limit"]) - int(board.state["opening"]["used"])
             field_text += "\nAPERTURA EQUILIBRADA: %d/%d ordenes restantes. Despues, turnos normales." % [remaining_orders,int(board.state["opening"]["limit"])]
@@ -1866,16 +1885,17 @@ func _process(_delta: float) -> void:
     produce_button.visible = board.state.has("economy")
     if board.state.has("economy"):
         var economy: Dictionary = board.state["economy"]
-        var blue_city_count := 0
-        var blue_factory_count := 0
+        var economy_viewer: int = _radar_viewer()
+        var own_city_count := 0
+        var own_factory_count := 0
         for site in economy["sites"]:
-            if int(site["owner"]) == 0:
+            if int(site["owner"]) == economy_viewer:
                 if site["kind"] == "city":
-                    blue_city_count += 1
+                    own_city_count += 1
                 else:
-                    blue_factory_count += 1
+                    own_factory_count += 1
         _update_text(economy_status, "RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
-            int(economy["credits"][0]), blue_city_count, Economy.income_for(economy,0), blue_factory_count
+            int(economy["credits"][economy_viewer]), own_city_count, Economy.income_for(economy,economy_viewer), own_factory_count
         ])
         _refresh_production_catalog()
         var site: Dictionary = Economy.site_at(economy,board.selected_factory_pos)
@@ -1899,15 +1919,16 @@ func _process(_delta: float) -> void:
     confirm_button.text = "Ver resultados" if winner != -1 else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden"))
     result_banner.visible = winner != -1
     # A defeat must not appear inside the same green victory panel.
-    var result_tint := Color(0.44, 0.14, 0.16) if winner == 1 else Color(0.10, 0.32, 0.20)
+    var victory: bool = winner == _radar_viewer()
+    var result_tint := Color(0.44, 0.14, 0.16) if not victory else Color(0.10, 0.32, 0.20)
     if _result_style.bg_color != result_tint:
         _result_style.bg_color = result_tint
-    if winner == 0:
+    if winner in [0,1] and victory:
         _update_text(result_title, "VICTORIA")
         var victory_mode := "Control territorial asegurado." if _is_relay_win(winner) else "Objetivo cumplido."
         _update_text(result_detail, victory_mode + "\n" + _battle_summary() + "\nPuedes comenzar otra partida.")
         _update_text(status_label, "Batalla terminada")
-    elif winner == 1:
+    elif winner in [0,1]:
         _update_text(result_title, "DERROTA")
         var defeat_mode := "El enemigo alcanzo la senal territorial." if _is_relay_win(winner) else "Tu ejercito fue derrotado."
         _update_text(result_detail, defeat_mode + "\n" + _battle_summary() + "\nIntenta una estrategia diferente.")
@@ -1955,9 +1976,21 @@ func _process(_delta: float) -> void:
         else:
             var signature: int = hash([winner,board.state.get("units",[]),
                 board.state.get("economy",{}),board.state.get("control",{})])
-            if signature != _results_seen_signature:
+            if signature != _results_seen_signature and not _terminal_results_blocked():
                 _results_seen_signature = signature
                 _open_results_screen()
+
+# A completed enemy turn must not interrupt a home/settings/setup task.
+# Leave the signature unseen until returning to the actual battlefield.
+func _terminal_results_blocked() -> bool:
+    if _startup_navigation_pending:
+        return true
+    for screen in [home_menu,home_settings_menu,home_credits_menu,
+            story_chapter_menu,saved_matches_menu,skirmish_setup,
+            faction_selector,unit_art_gallery]:
+        if is_instance_valid(screen) and screen.visible:
+            return true
+    return is_instance_valid(new_game_dialog) and new_game_dialog.visible
 
 func _is_relay_win(winner: int) -> bool:
     if winner not in [0, 1] or not board.state.has("control"):
@@ -1966,7 +1999,7 @@ func _is_relay_win(winner: int) -> bool:
     return int(objective["scores"][winner]) >= int(objective["target"])
 
 func _battle_summary() -> String:
-    return BattleReport.terminal_summary(board.state)
+    return BattleReport.terminal_summary(board.state,_radar_viewer())
 
 func _update_text(label: Label, content: String) -> void:
     if label.text != content:
@@ -2127,6 +2160,12 @@ func _save_game() -> void:
 
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
     if board.load_game(path):
+        # A successful restore is a new presentation lifecycle even when
+        # the saved terminal state is identical to a previously seen match.
+        # Rejected loads must not disturb the current results or renderer.
+        _close_live_3d_for_navigation(false)
+        _close_results_screen()
+        _results_seen_signature = -1
         scenario_picker.select(board.current_scenario_id)
         biome_picker.select(Winter.index_for(board.state))
         var grid: Vector2i = board.map_dimensions()
@@ -2177,18 +2216,20 @@ func _new_game() -> void:
         new_game_dialog.popup_centered()
 
 func _confirm_new_game() -> void:
-    _close_results_screen()
     if roster_picker.get_selected_id() == 2:
         economy_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
         board.message = "La economia requiere formacion experimental."
         return
+    _close_live_3d_for_navigation(false)
+    _close_results_screen()
     var seed: int = int(map_seed_picker.value) if scenario_picker.get_selected_id() == Scenarios.RANDOM_SCENARIO_ID else 0
     var next_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else (Identity.from_state(board.state) if board.state.has(Identity.STATE_FIELD) else {})
     board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
         Winter.from_index(biome_picker.get_selected_id()))
+    _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
     if skirmish_setup != null and skirmish_setup.visible:
@@ -2210,6 +2251,28 @@ func _reroll_map_seed() -> void:
         next = (next % Scenarios.MAX_SEED) + 1
     map_seed_picker.value = next
     scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+
+func _refresh_camp_controls() -> void:
+    var intent:Dictionary=board.contextual_camp_intent()
+    var buttons:Array=[sidebar_camp_button]
+    if immersive_battle_hud!=null:
+        buttons.append(immersive_battle_hud.camp_action_button)
+    for button in buttons:
+        if button==null:
+            continue
+        button.visible=not intent.is_empty()
+        if intent.is_empty():
+            continue
+        var construction:bool=intent["kind"]=="deploy_camp"
+        button.text="Construir camp." if construction else "Atacar camp."
+        var detail:Dictionary=intent["details"]
+        button.tooltip_text=("%s · %d créditos" % [intent["target_id"],int(detail["cost"])]) if construction else ("%s · -%d PV" % [intent["target_id"],int(detail["damage"])])
+
+func _prepare_contextual_camp() -> void:
+    if board==null or not board.prepare_contextual_camp():
+        return
+    _unit_summary_cache_key=-1
+    _process(0.0)
 
 func _cancel_selection() -> void:
     board.cancel_selection()
@@ -2260,6 +2323,8 @@ func _refresh_production_catalog() -> void:
 # Central navigation is an independent non-destructive overlay. It never
 # changes saved battle rules, campaign ownership, or confirmation semantics.
 func _show_home_menu() -> void:
+    _startup_navigation_pending = false
+    _close_live_3d_for_navigation()
     _pending_visual_factions.clear()
     if faction_selector != null:
         faction_selector.hide()
@@ -2303,6 +2368,7 @@ func _continue_from_home() -> void:
         _set_compact_hud(true)
 
 func _prepare_skirmish() -> void:
+    _close_live_3d_for_navigation()
     _close_results_screen()
     home_menu.hide()
     story_chapter_menu.hide()
@@ -2496,9 +2562,17 @@ func _close_results_screen() -> void:
     if results_scrim != null:
         results_scrim.hide()
 
+func _close_live_3d_for_navigation(restore_map_focus: bool = true) -> void:
+    if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
+        battle_3d_view.close_view(restore_map_focus)
+
 func _open_results_screen() -> void:
     if results_panel == null or not bool(ResultsData.report(board.state).get("valid",false)):
         return
+    # A confirmed final 3D attack rebuilds and raises its viewport before
+    # Main observes the winner. Release that modal before showing results,
+    # just as end-turn and asynchronous AI completion already do.
+    _close_live_3d_for_navigation()
     if objectives_panel != null and objectives_panel.visible:
         _close_objectives_radar()
     command_menu.hide()
@@ -2605,6 +2679,16 @@ func _apply_minimap_visibility() -> void:
     if minimap_shell != null:
         minimap_shell.visible = enabled
     command_menu.minimap_enabled = _minimap_preference
+    # The compact radar is a different control from the sidebar minimap.
+    # Keep the same persisted setting across both camera modes and live 3D.
+    if immersive_battle_hud != null:
+        immersive_battle_hud.radar_panel.visible = _minimap_preference
+        if _minimap_preference:
+            immersive_battle_hud.radar.queue_redraw()
+    if is_instance_valid(battle_3d_view) and battle_3d_view.immersive_hud != null:
+        battle_3d_view.immersive_hud.radar_panel.visible = _minimap_preference
+        if _minimap_preference:
+            battle_3d_view.immersive_hud.radar.queue_redraw()
     _minimap_view_key = -1
     if enabled:
         battle_minimap.queue_redraw()
@@ -2636,6 +2720,10 @@ func _open_battle_3d() -> void:
     # Lazy creation: a normal Android match pays no 3D GPU/memory cost.
     if board == null or board.state.is_empty():
         return
+    if not board.pending_order.is_empty():
+        board.message = "Confirma o cancela la orden antes de abrir el mapa 3D."
+        board.queue_redraw()
+        return
     if battle_3d_view == null or not is_instance_valid(battle_3d_view):
         battle_3d_view = BattleView3D.new()
         battle_3d_view.name = "Batalla3DConCuatroBiomasV20"
@@ -2654,6 +2742,9 @@ func _open_battle_3d() -> void:
     if not battle_3d_view.open_from_board(board):
         board.message = "No se pudo abrir el terreno 3D de esta partida."
         board.queue_redraw()
+    else:
+        # The live view is created lazily; apply settings even on first open.
+        _apply_minimap_visibility()
 
 func _toggle_isometric_view() -> void:
     board.set_isometric(not board.iso_enabled)
@@ -2671,6 +2762,7 @@ func _open_unit_art_gallery() -> void:
         _reveal_screen(unit_art_gallery)
 
 func _open_story_selector() -> void:
+    _startup_navigation_pending = false
     # The 50-chapter overview is presentation-only; it cannot spend a turn,
     # replace an autosave or start an unimplemented chapter.
     home_menu.hide()
@@ -2689,6 +2781,12 @@ func _launch_story_chapter(chapter_id: int) -> void:
         _open_campaign()
     elif chapter_id == 2 and CampaignAccess.can_start_c02():
         get_tree().change_scene_to_file("res://scenes/CampaignChapter02.tscn")
+    elif chapter_id == 3 and CampaignAccess.can_start_c03():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter03.tscn")
+    elif chapter_id == 4 and CampaignAccess.can_start_c04():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter04.tscn")
+    elif chapter_id == 5 and CampaignAccess.can_start_c05():
+        get_tree().change_scene_to_file("res://scenes/CampaignChapter05.tscn")
 
 func _open_campaign() -> void:
     # Main keeps the existing skirmish autosave unchanged. Campaign resumes

@@ -70,6 +70,46 @@ func _run() -> void:
     assert(not panel.visible)
     panel.queue_free()
 
+    # Actual layout at Android dimensions, independent of project window
+    # stretch settings. The fixed action row must fit without body scrolling.
+    var result_viewport := SubViewport.new()
+    result_viewport.size = Vector2i(1280,720)
+    root.add_child(result_viewport)
+    var layout_panel = ResultsPanel.new()
+    result_viewport.add_child(layout_panel)
+    for dims in [Vector2i(1280,720),Vector2i(882,411),Vector2i(780,360),
+            Vector2i(640,300),Vector2i(560,280),Vector2i(1280,720),Vector2i(560,280)]:
+        result_viewport.size = dims
+        layout_panel.open_for(game,0)
+        await process_frame
+        await process_frame
+        await process_frame
+        var area := Rect2(Vector2.ZERO,Vector2(dims))
+        assert(area.encloses(layout_panel.get_rect()),
+            "Results panel outside %s: %s" % [dims,layout_panel.get_rect()])
+        assert(layout_panel.stats_scroll.size.y >= 44.0,
+            "Statistics scroll too short at %s: %s" % [dims,layout_panel.stats_scroll.size])
+        assert(layout_panel.identity_scroll.size.y >= 44.0,
+            "Commander scroll too short at %s: %s" % [dims,layout_panel.identity_scroll.size])
+        for button in layout_panel.action_buttons.get_children():
+            assert(button.size.y >= 49.0 and button.size.x >= 44.0)
+            assert(area.encloses(button.get_global_rect()),
+                "Terminal action outside %s: %s" % [dims,button.get_global_rect()])
+        if dims.y < 450:
+            assert(layout_panel.identity_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO)
+            assert(layout_panel.stats_scroll.is_ancestor_of(layout_panel.hint_label))
+            assert(layout_panel.stats_scroll.is_ancestor_of(layout_panel._statistics_heading))
+            assert(layout_panel._panel_style.content_margin_top == 8)
+            assert(layout_panel.stats_scroll.get_v_scroll_bar().max_value-layout_panel.stats_scroll.get_v_scroll_bar().page > 0.0)
+        else:
+            assert(layout_panel.identity_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED)
+            assert(not layout_panel.stats_scroll.is_ancestor_of(layout_panel.hint_label))
+            assert(layout_panel.hint_label.get_parent() == layout_panel._statistics_stack)
+            assert(layout_panel._panel_style.content_margin_top == 18)
+        assert(game == copy)
+        print("PASS terminal action layout at ",dims,"; metrics=",layout_panel.stats_scroll.size.y,"; identity=",layout_panel.identity_scroll.size.y)
+    result_viewport.queue_free()
+
     var main: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
     await process_frame
@@ -79,8 +119,32 @@ func _run() -> void:
     var before: Dictionary = main.board.state.duplicate(true)
     assert(not main.results_panel.visible)
     assert(not main.results_scrim.visible)
+    # A terminal state arising during home navigation must remain unseen
+    # until the player returns to the battlefield, including startup.
+    main._startup_navigation_pending = true
     main.board.state = game.duplicate(true)
     var terminal: Dictionary = main.board.state.duplicate(true)
+    main._process(0.0)
+    assert(not main.results_panel.visible and not main.results_scrim.visible)
+    assert(main._results_seen_signature == -1)
+    main._show_home_menu()
+    main._process(0.0)
+    assert(main.home_menu.visible and not main.results_panel.visible)
+    main._open_settings_from_home()
+    main._process(0.0)
+    assert(main.home_settings_menu.visible and not main.results_panel.visible)
+    main._close_settings_from_home()
+    main._open_saved_matches_from_home()
+    main._process(0.0)
+    assert(main.saved_matches_menu.visible and not main.results_panel.visible)
+    main._back_from_saved_matches()
+    main._prepare_skirmish()
+    main._process(0.0)
+    assert(main.skirmish_setup.visible and not main.results_panel.visible)
+    main._back_from_skirmish()
+    assert(main._results_seen_signature == -1)
+    assert(main.board.state == terminal)
+    main._continue_from_home()
     main._process(0.0)
     assert(main.results_panel.visible)
     assert(main.results_scrim.visible)
@@ -96,6 +160,29 @@ func _run() -> void:
     assert(not main.results_scrim.visible)
     main._process(0.0)
     assert(not main.results_panel.visible) # Do not reopen every frame.
+    # Real save/restore of the identical finished match starts a new
+    # results lifecycle. Failed restores retain the dismissed presentation.
+    var terminal_path := "user://tarvoka_results_reopen_ci.json"
+    var missing_path := "user://tarvoka_results_missing_ci.json"
+    for suffix in ["",".bak",".tmp"]:
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(terminal_path+suffix))
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(missing_path+suffix))
+    assert(main.board.save_game(terminal_path))
+    var old_signature: int = main._results_seen_signature
+    assert(not main._load_game(missing_path))
+    main._process(0.0)
+    assert(main._results_seen_signature == old_signature)
+    assert(not main.results_panel.visible and main.board.state == terminal)
+    assert(main._load_game(terminal_path))
+    assert(main._results_seen_signature == -1)
+    assert(main.board.state == terminal)
+    main._process(0.0)
+    assert(main.results_panel.visible and main.results_scrim.visible)
+    main.results_panel.map_requested.emit()
+    main._process(0.0)
+    assert(not main.results_panel.visible)
+    for suffix in ["",".bak",".tmp"]:
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(terminal_path+suffix))
     main.compact_confirm.pressed.emit()
     assert(main.results_panel.visible)
     assert(main.board.state == terminal)

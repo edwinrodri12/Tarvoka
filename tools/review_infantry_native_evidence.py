@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import warnings
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -26,6 +27,22 @@ MACROS = ('infantry-v2/v66_medic_hip_pouch.png',
           'infantry-v2/v76_medic_protected_case.png',
           'infantry-v2/v78_medic_shoulder_rear_macro_-1.png',
           'infantry-v2/v78_medic_shoulder_rear_macro_1.png')
+
+
+# The legacy branch archived 465+ images and medical-specific macros.
+# Current main intentionally has a different, exact native suite of 199 PNGs.
+# Never silently accept the smaller set under the legacy contract.
+CURRENT_COUNTS = {
+    "infantry-v1": 17, "infantry-v2": 38, "infantry-v6": 34,
+    "infantry-v12": 8, "infantry-v123-opaque": 10,
+    "engineer-v13": 10, "engineer-v14": 10, "engineer-v15": 10,
+    "engineer-v16": 10, "engineer-v17": 52,
+}
+CURRENT_V2_NAMES = {"infantry-v2/g01_baseline_v1.png"} | {
+    f"infantry-v2/v2_{role}_f0_{angle}.png" for role in ROLES for angle in ("front", "back")
+} | {f"infantry-v2/v2_line_f{f}_front.png" for f in range(1, 8)} | {
+    f"infantry-v2/v3_tactical_{role}_f0.png" for role in ROLES
+}
 
 
 def need(ok, message):
@@ -97,7 +114,8 @@ def image_evidence(raw, name):
     return {'size': list(size), 'sha256': sha(raw), 'contrast': round(contrast, 6)}
 
 
-def inspect(path):
+def inspect(path, profile="legacy"):
+    need(profile in ("legacy", "current-native-v1"), "unknown evidence profile")
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         need(0 < len(entries) <= 2000 and
@@ -110,10 +128,18 @@ def inspect(path):
             p = PurePosixPath(name)
             need(not p.is_absolute() and '..' not in p.parts and '\\' not in name,
                  f'unsafe archive entry: {name}')
-        need(METRICS in names and all(name in names for name in MACROS),
-             'missing family metrics or required medical macro')
+        need(METRICS in names, 'missing family metrics or required medical macro')
+        if profile == "legacy":
+            need(all(name in names for name in MACROS), 'missing family metrics or required medical macro')
         raw = archive.read(METRICS)
         models = receipt(raw)
+        source_commit = None
+        if profile == "current-native-v1":
+            doc = json.loads(raw, object_pairs_hook=unique)
+            source_commit = doc.get("source_commit")
+            need(doc.get("capture_profile") == profile and doc.get("factory") == "UnitModels3D.build"
+                 and isinstance(source_commit, str) and re.fullmatch(r"[0-9a-f]{40}", source_commit),
+                 "wrong current native evidence identity")
         images = {}
         for item in entries:
             if item.is_dir():
@@ -121,9 +147,20 @@ def inspect(path):
             data = archive.read(item)  # verifies ZIP CRC even for non-PNG evidence
             if item.filename.endswith('.png'):
                 images[item.filename] = image_evidence(data, item.filename)
-        need(len(images) >= 465 and sum(n.startswith('infantry-v2/') for n in images) >= 300,
-             'missing expected native family image coverage')
+        if profile == "legacy":
+            need(len(images) >= 465 and sum(n.startswith('infantry-v2/') for n in images) >= 300,
+                 'missing expected native family image coverage')
+        else:
+            counts = {}
+            for name in images:
+                parts = PurePosixPath(name).parts
+                need(len(parts) == 2 and parts[0] in CURRENT_COUNTS, "unexpected current native capture")
+                counts[parts[0]] = counts.get(parts[0], 0) + 1
+            need(counts == CURRENT_COUNTS, "wrong current native capture coverage")
+            need({name for name in images if name.startswith("infantry-v2/")} == CURRENT_V2_NAMES,
+                 "missing current role/faction/LOD capture")
     return {'archive_sha256': file_sha(path), 'metrics_sha256': sha(raw),
+            'profile': profile, 'source_commit': source_commit,
             'models': models, 'images': images}
 
 
@@ -172,6 +209,7 @@ def visual_scope(before_path, after_path, before, after, max_other_changed_pixel
 
 
 def compare(before, after, allow_medic_hero_resources=False):
+    need(before.get("profile", "legacy") == after.get("profile", "legacy"), "different evidence profiles")
     missing = sorted(set(before['images']) - set(after['images']))
     need(not missing, f'missing baseline images: {missing}')
     changed_dimensions = sorted(name for name in before['images']
@@ -203,6 +241,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
     parser.add_argument('candidate', type=Path)
+    parser.add_argument('--profile', choices=("legacy", "current-native-v1"), default="legacy",
+                        help="explicit archive contract; the default legacy gate is unchanged")
     parser.add_argument('--allow-medic-hero-resources', action='store_true',
                         help='allow disclosed changes only to medic LOD13 resource counts')
     parser.add_argument('--max-other-changed-pixels', type=int, default=None,
@@ -210,7 +250,7 @@ def main():
     args = parser.parse_args()
     if args.max_other_changed_pixels is not None and args.max_other_changed_pixels < 0:
         parser.error('--max-other-changed-pixels must be nonnegative')
-    before, after = inspect(args.baseline), inspect(args.candidate)
+    before, after = inspect(args.baseline, args.profile), inspect(args.candidate, args.profile)
     report = compare(before, after, args.allow_medic_hero_resources)
     report['visual_scope'] = visual_scope(args.baseline, args.candidate, before, after,
                                           args.max_other_changed_pixels)

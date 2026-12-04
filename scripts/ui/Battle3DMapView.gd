@@ -15,14 +15,19 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
+const CampPlayback = preload("res://scripts/ui/CampOrderPlayback3D.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
+const WeatherRules = preload("res://scripts/core/Weather.gd")
+const CampHints = preload("res://scripts/core/TacticalHints.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const CityPerfProbe = preload("res://scripts/ui/City3DPerfProbeV7.gd")
 
 var holder: SubViewportContainer
@@ -31,6 +36,7 @@ var camera: Camera3D
 var inspection: Label
 var stats_label: Label
 var _scene: Node3D
+var _climate: Climate
 var _cursor: MeshInstance3D
 var _cells: Dictionary = {}
 var _dims := Vector2i.ZERO
@@ -39,6 +45,8 @@ var _look_at := Vector3.ZERO
 var _yaw: float = PI*0.25
 var _camera_size: float = 28.0
 var _state_snapshot: Dictionary = {}
+# Per-view invalidation, independent of the Main HUD cache and prior match.
+var _live_sync_key: Variant = null
 var _viewing_side: int = 0
 var _selected_hint_unit_id: String = ""
 var _ranges_node: Node3D = null
@@ -56,6 +64,7 @@ var _mouse_start := Vector2.ZERO
 var _mouse_last := Vector2.ZERO
 var _mouse_dragged: bool = false
 var _live_board: Control = null
+var _m07_ai_receipt: Dictionary = {}
 var _order_quote: Dictionary = {}
 var _order_note: Label
 var _confirm_order_button: Button
@@ -98,6 +107,7 @@ func _ready() -> void:
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     holder.add_child(preview)
     holder.resized.connect(_sync_viewport_size)
+    preview.size_changed.connect(_sync_3d_radar_footprint,CONNECT_DEFERRED)
     var env := WorldEnvironment.new()
     var atmosphere := Environment.new()
     atmosphere.background_mode = Environment.BG_COLOR
@@ -214,6 +224,8 @@ func _ready() -> void:
     immersive_hud.connect("menu_requested",Callable(self,"_open_3d_command_center"))
     immersive_hud.connect("objectives_requested",Callable(self,"_open_3d_objectives"))
     immersive_hud.connect("cancel_order_requested",Callable(self,"_cancel_3d_order"))
+    immersive_hud.connect("camp_action_requested",Callable(self,"_request_camp_3d"))
+    immersive_hud.connect("camp_confirm_requested",Callable(self,"_confirm_3d_order"))
     immersive_hud.connect("end_turn_requested",Callable(self,"_end_turn_3d"))
     immersive_hud.connect("resupply_requested",Callable(self,"_resupply_3d"))
     immersive_hud.connect("unit_details_requested",Callable(self,"_open_3d_unit_detail"))
@@ -269,12 +281,14 @@ func _ready() -> void:
     building_info_panel.z_index = 16
     building_info_panel.production_requested.connect(_request_3d_site_production)
     building_info_panel.close_requested.connect(_close_3d_building_card)
+    building_info_panel.minimum_size_changed.connect(_layout_3d_building_card)
     building_info_panel.hide()
     unit_detail_panel = FullUnitPanel.new()
     unit_detail_panel.name = "FichaDetalladaDeUnidad3D"
     add_child(unit_detail_panel)
     unit_detail_panel.z_index = 20
     unit_detail_panel.close_requested.connect(func(): unit_detail_panel.hide())
+    unit_detail_panel.minimum_size_changed.connect(_layout_3d_unit_detail)
     unit_detail_panel.hide()
     resized.connect(_reflow_3d_hud)
     _layout_3d_building_card()
@@ -296,15 +310,7 @@ func _reflow_3d_hud() -> void:
         call_deferred("_sync_viewport_size")
 
 func _layout_3d_unit_detail() -> void:
-    if unit_detail_panel==null:
-        return
-    var width: float=clampf(size.x*0.45,300.0,420.0)
-    var height: float=clampf(size.y-202.0,175.0,414.0)
-    unit_detail_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    unit_detail_panel.offset_left=-width-10.0
-    unit_detail_panel.offset_right=-10.0
-    unit_detail_panel.offset_top=116.0
-    unit_detail_panel.offset_bottom=116.0+height
+    InspectionLayout.fit(unit_detail_panel,size,0.45,300.0,420.0,414.0,116.0,86.0,false)
 
 func _open_3d_unit_detail(unit_id: String) -> void:
     if _live_board==null or not _order_quote.is_empty() or unit_id.is_empty():
@@ -320,18 +326,7 @@ func _open_3d_unit_detail(unit_id: String) -> void:
     _layout_3d_unit_detail()
 
 func _layout_3d_building_card() -> void:
-    if building_info_panel == null:
-        return
-    # In the live 3D HUD the unit card and minimap occupy the right edge.
-    # The building inspection stays below the top bar, on the left, and
-    # never covers the turn button or right-hand unit information.
-    var width: float = clampf(size.x*0.43,285.0,406.0)
-    var height: float = clampf(size.y-202.0,180.0,370.0)
-    building_info_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    building_info_panel.offset_left = -width-10.0
-    building_info_panel.offset_right = -10.0
-    building_info_panel.offset_top = 116.0
-    building_info_panel.offset_bottom = 116.0+height
+    InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
 
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
@@ -384,6 +379,117 @@ func _set_immersive_mode(enabled: bool) -> void:
         immersive_hud.call("reflow_for_size",size)
     _three_d_shortcuts.visible = enabled
     call_deferred("_sync_viewport_size")
+
+# Reuse the Main summary hash, but invalidate it per live view opening.
+# Hidden enemy actions never trigger expensive visible scene rebuilds.
+# Observe the existing authoritative board event, never execute an AI
+# command here. The signal is synchronous; playback is deferred to the
+# normal visible sync so the board completes its own effect bookkeeping.
+func _disconnect_m07_ai_events() -> void:
+    _m07_ai_receipt={}
+    if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_m07_ai_attack):
+        _live_board.disconnect("tactical_action_committed",_record_m07_ai_attack)
+
+func _record_m07_ai_attack(facts: Dictionary) -> void:
+    # Each new authoritative action supersedes any older unplayed receipt.
+    _m07_ai_receipt={}
+    if not visible or not is_instance_valid(_live_board) or not is_instance_valid(_scene) or _viewing_side!=0:
+        return
+    if not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("_ai_running")) or not bool(_live_board.get("_ai_last_action_observable")):
+        return
+    if str(facts.get("kind",""))!="attack":
+        return
+    var result: Variant=facts.get("result")
+    if not result is Dictionary or result.get("valid")!=true or not result.get("state") is Dictionary:
+        return
+    var after: Dictionary=result["state"]
+    # The board may already have ended the human turn before Main has
+    # refreshed this scene. Trust the exact committed enemy-turn receipt,
+    # not the older presentation snapshot's active faction.
+    if not is_same(after,_current_state()) or after.get("terrain")!=_state_snapshot.get("terrain") or int(after.get("faction",-1))!=1 or str(result.get("action",""))!="attack":
+        return
+    var attacker: String=str(result.get("attacker_id",""))
+    var defender: String=str(result.get("defender_id",""))
+    if attacker.is_empty() or defender.is_empty() or attacker==defender or str(facts.get("unit_id",""))!=attacker:
+        return
+    # Verify both authoritative participants belong to the opposing sides.
+    # Their positions are not copied to any visual receipt.
+    var attacker_matches: int=0
+    var defender_matches: int=0
+    for unit in after.get("units",[]):
+        if not unit is Dictionary:
+            continue
+        if str(unit.get("id",""))==attacker:
+            if int(unit.get("faction",-1))!=1:
+                return
+            attacker_matches+=1
+        elif str(unit.get("id",""))==defender:
+            if int(unit.get("faction",-1))!=0:
+                return
+            defender_matches+=1
+    if attacker_matches!=1 or defender_matches!=1:
+        return
+    var captured: Dictionary=_capture_m07_order({"kind":"attack","unit_id":attacker,"target_id":defender},_state_snapshot)
+    var participants: Dictionary=captured["participants"]
+    # Limit evidence to public models and positive HP losses actually
+    # supported by the committed exchange. No source position is retained.
+    var supported: Dictionary={}
+    for id in participants:
+        var record: Dictionary=participants[id]
+        var damage: Variant=result.get("damage" if id==defender else "counter_damage",0)
+        if not damage is int or int(damage)<=0:
+            continue
+        var matching: Array=[]
+        for unit in after.get("units",[]):
+            if unit is Dictionary and str(unit.get("id",""))==id:
+                matching.append(unit)
+        if matching.size()!=1:
+            continue
+        var unit: Dictionary=matching[0]
+        if str(unit.get("role",""))!="landing_ship" or unit.get("pos")!=record["cell"] or int(unit.get("faction",-1))!=int(record["faction"]) or not unit.get("hp") is int:
+            continue
+        var loss: int=int(record["hp"])-int(unit["hp"])
+        if int(unit["hp"])>=0 and loss>0 and loss<=int(damage):
+            supported[id]=record
+    if not supported.is_empty():
+        captured["participants"]=supported
+        # Keep only an identity reference to the exact committed snapshot,
+        # not a second private copy or a queue of hidden AI actions.
+        _m07_ai_receipt={"after":after,"captured":captured}
+
+func _consume_m07_ai_attack(current: Dictionary) -> Dictionary:
+    var receipt: Dictionary=_m07_ai_receipt
+    _m07_ai_receipt={}
+    if receipt.is_empty() or not is_same(receipt.get("after"),current):
+        return {}
+    return receipt.get("captured",{})
+
+func sync_live_battle(sync_key: int) -> void:
+    if not visible or not is_instance_valid(_live_board):
+        return
+    if _live_sync_key == sync_key:
+        return
+    _live_sync_key = sync_key
+    var current: Dictionary = _current_state()
+    if current != _state_snapshot:
+        if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
+            return
+        if int(current.get("winner",-1)) != -1:
+            close_view()
+            return
+        _drop_3d_quote()
+        var m07_ai: Dictionary=_consume_m07_ai_attack(current)
+        var effects: Dictionary={"hits":[],"wrecks":[]}
+        if not m07_ai.is_empty():
+            effects=_collect_m07_results(m07_ai,_scene,current)
+        _refresh_from_board(true)
+        _adopt_m07_wrecks(effects["wrecks"])
+        if not m07_ai.is_empty():
+            _play_m07_results(m07_ai,effects)
+        return
+    _sync_immersive_hud()
+    if immersive_hud != null and immersive_hud.radar != null:
+        immersive_hud.radar.queue_redraw()
 
 func _sync_immersive_hud() -> void:
     if immersive_hud == null or not _immersive_mode or _live_board == null:
@@ -443,16 +549,17 @@ func _sync_viewport_size() -> void:
     # control for both rendered pixel count and the presented texture.
     var shrink: int = maxi(2,ceili(maxf(
         holder.size.x/640.0,holder.size.y/400.0)))
+    # With stretch enabled Godot owns the SubViewport size; a manual
+    # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
-    preview.size = Vector2i(
-        maxi(1,roundi(holder.size.x/float(shrink))),
-        maxi(1,roundi(holder.size.y/float(shrink))))
 
 func _process(_delta: float) -> void:
     # SubViewportContainer may apply a new OS display-scale factor one frame
     # after resizing. Guard ACTUAL GPU texture dimensions, not just UI sizes.
     if not visible or preview == null or holder == null:
         return
+    if is_instance_valid(_climate):
+        _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
     if preview.size.x > 1280 or preview.size.y > 800:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
@@ -463,6 +570,34 @@ func _refresh_camera() -> void:
     var direction := Vector3(sin(_yaw),0,cos(_yaw))
     camera.position = _look_at+direction*_camera_size*0.64+Vector3.UP*_camera_size*0.83
     camera.look_at(_look_at,Vector3.UP)
+    _sync_3d_radar_footprint()
+
+# Project the actual viewport corners onto the public reference ground
+# plane. The radar is informational; this does not query hidden terrain,
+# recenter the 2D board, or alter an order. Cell centers are integer x/z
+# in the 3D terrain; add half a cell to express tile-edge coordinates.
+func _sync_3d_radar_footprint() -> void:
+    if not _immersive_mode or immersive_hud == null or camera == null or preview == null:
+        return
+    var radar_view: Control = immersive_hud.get("radar") as Control
+    if radar_view == null or not camera.is_inside_tree():
+        return
+    var grid := PackedVector2Array()
+    var extent := Vector2(preview.size)
+    if extent.x > 0.0 and extent.y > 0.0:
+        for corner in [Vector2.ZERO,Vector2(extent.x,0),extent,Vector2(0,extent.y)]:
+            var origin: Vector3 = camera.project_ray_origin(corner)
+            var ray: Vector3 = camera.project_ray_normal(corner)
+            if absf(ray.y) <= 0.000001:
+                grid.clear()
+                break
+            var depth: float = (0.16-origin.y)/ray.y
+            if depth < 0.0:
+                grid.clear()
+                break
+            var ground: Vector3 = origin+ray*depth
+            grid.append(Vector2(ground.x,ground.z)/Terrain.CELL+Vector2(0.5,0.5))
+    radar_view.call("set_projected_viewport",grid)
 
 func _zoom_in() -> void:
     _zoom_anchored(1.0/1.28,holder.size*0.5)
@@ -474,26 +609,61 @@ func _rotate_camera() -> void:
     _yaw = fposmod(_yaw+PI*0.25,TAU)
     _refresh_camera()
 
+static func _friendly_selection(state: Dictionary, selected_id: String, viewer: int) -> String:
+    if selected_id.is_empty() or viewer not in [0,1]:
+        return ""
+    for unit in state.get("units",[]):
+        if unit is Dictionary and str(unit.get("id","")) == selected_id and int(unit.get("faction",-1)) == viewer and int(unit.get("hp",0)) > 0:
+            return selected_id
+    return ""
+
 func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
+    var friendly_id: String = _friendly_selection(state,selected_id,_viewing_side)
+    if not friendly_id.is_empty():
+        for unit in state.get("units",[]):
+            if unit is Dictionary and str(unit.get("id","")) == friendly_id:
+                return unit["pos"]
     for unit in state.get("units",[]):
-        if str(unit.get("id",""))==selected_id and int(unit.get("hp",0))>0:
-            return unit["pos"]
-    for unit in state.get("units",[]):
-        if int(unit.get("faction",-1))==_viewing_side and int(unit.get("hp",0))>0:
+        if unit is Dictionary and int(unit.get("faction",-1)) == _viewing_side and int(unit.get("hp",0)) > 0:
             return unit["pos"]
     return Vector2i(_dims.x/2,_dims.y/2)
 
-func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0) -> bool:
+func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
+        show_ranges: bool = true) -> bool:
+    # Reject invalid maps before modifying any displayed scene or pending order.
+    var terrain: Variant = state.get("terrain",[])
+    if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
+        return false
+    # A valid detached preview must not orphan a live pending order either.
+    if is_instance_valid(_live_board):
+        var pending: Variant = _live_board.get("pending_order")
+        if pending is Dictionary and not pending.is_empty():
+            return false
+    var weather_mode: String = WeatherRules.from_state(state)
+    var initial := Vector2(1.0 if weather_mode==WeatherRules.RAIN else 0.0,
+        1.0 if weather_mode==WeatherRules.SNOW else 0.0)
+    if is_instance_valid(_climate) and _live_board != null:
+        initial = _climate.weights()
     _viewing_side = viewer if viewer in [0,1] else 0
+    var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
+    _disconnect_m07_ai_events()
     _live_board = null
+    _live_sync_key = null
     _order_quote.clear()
-    if _scene != null:
+    # All four handles belong to the old scene. Preserve only climate weights.
+    _climate = null
+    _cursor = null
+    _ranges_node = null
+    if is_instance_valid(_scene):
         _scene.free()
-        _scene = null
-    var model: Node3D = Terrain.build(state,selected_id,_viewing_side)
+    _scene = null
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side)
     if model == null:
+        _selected_cell = Vector2i(-1,-1)
+        _dims = Vector2i.ZERO
+        close_view()
         return false
     _scene = model
     var visual_biome: String = Biomes.from_state(state)
@@ -505,18 +675,38 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
             background = Color("#8d8377")
         Biomes.COASTAL:
             background = Color("#4d7d89")
+        Biomes.DESERT:
+            background = Color("#aa967a")
+        Biomes.URBAN:
+            background = Color("#687782")
     for child in preview.get_children():
         if child is WorldEnvironment and child.environment != null:
             child.environment.background_color = background
     _state_snapshot = state.duplicate(true)
-    _selected_hint_unit_id = selected_id
-    _ranges_visible = true
+    _selected_hint_unit_id = public_selection
+    _ranges_visible = show_ranges
     _reset_gesture()
     preview.add_child(_scene)
     city_perf_probe.set_recording(false)
     city_perf_probe.attach_battle(_scene)
     _cells = model.get_meta("public_cells")
     _dims = model.get_meta("board_size")
+    var atmosphere: Environment
+    var sunlight: DirectionalLight3D
+    for child in preview.get_children():
+        if child is WorldEnvironment:
+            atmosphere = child.environment
+        elif child is DirectionalLight3D:
+            sunlight = child
+    _climate = Climate.new()
+    _climate.name = "ClimaTactico3D"
+    _scene.add_child(_climate)
+    var no_origins: Array[Vector3] = []
+    var climate_data: Dictionary = {"origins":no_origins,"surface":null}
+    if weather_mode!=WeatherRules.CLEAR or state.has("weather_cycle") or initial.length_squared()>0.0:
+        climate_data = Terrain.weather_geometry(_cells,visual_biome)
+    _climate.configure(climate_data["origins"],climate_data["surface"],
+        atmosphere,sunlight,background,weather_mode,initial)
     # Open on the *whole* tactical environment, not zoomed into the first
     # soldier in a corner. The user can still focus the selected unit later.
     _look_at = Terrain.world_at(Vector2i(_dims.x/2,_dims.y/2))
@@ -528,7 +718,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     # cities and cutting off the tactical battlefield on open.
     _refresh_camera()
     _selected_cell = Vector2i(-1,-1)
-    inspect_cell(_focus_for_selected(state,selected_id),false)
+    inspect_cell(_focus_for_selected(state,public_selection),false)
     _refresh_ranges()
     _update_order_ui()
     var statistics: Dictionary = model.get_meta("render_stats")
@@ -546,16 +736,23 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     return true
 
-func open_from_board(board: Control) -> bool:
-    if board == null:
+func open_from_board(board: Control, show_ranges: bool = true) -> bool:
+    if not is_instance_valid(board):
+        return false
+    # Resolve 2D orders in their originating view; they have no 3D quote.
+    var pending: Variant = board.get("pending_order")
+    if pending is Dictionary and not pending.is_empty():
         return false
     var state: Variant = board.get("state")
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer):
+    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges):
         return false
     _live_board = board
+    if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m07_ai_attack):
+        board.connect("tactical_action_committed",_record_m07_ai_attack)
+    _live_sync_key = null
     # Fullscreen map-first mode is exclusive to a live game, never to a
     # detached 3D studio preview (where execution must remain impossible).
     _set_immersive_mode(true)
@@ -565,11 +762,10 @@ func open_from_board(board: Control) -> bool:
     radar_frame.mouse_filter = Control.MOUSE_FILTER_STOP
     radar_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
     radar_frame.tooltip_text = (
-        "Radar táctico con niebla protegida; arrastra en el mapa para mover cámara.")
-    if bool(board.get("battery_saver")):
-        for child in preview.get_children():
-            if child is DirectionalLight3D:
-                child.shadow_enabled = false
+        "Radar táctico 3D con niebla protegida; arrastra en el mapa para mover cámara.")
+    _sync_3d_radar_footprint()
+    if is_instance_valid(_climate):
+        _climate.advance(0.0,bool(board.get("battery_saver")))
     _update_order_ui()
     return true
 
@@ -594,6 +790,15 @@ func _update_order_ui() -> void:
     _move_here_button.hide()
     _choose_unit_button.hide()
     _sync_immersive_hud()
+    var camp_button: Button=immersive_hud.get("camp_action_button") as Button
+    if camp_button!=null:
+        camp_button.hide()
+        if active and _selected_cell.x>=0 and str(_order_quote.get("order",{}).get("kind","")) not in ["deploy_camp","attack_camp"]:
+            var camp_intent: Dictionary=CampHints.camp_intent(_current_state(),str(_live_board.get("selected_id")),_selected_cell)
+            if not camp_intent.is_empty():
+                camp_button.text="CONSTRUIR" if camp_intent["kind"]=="deploy_camp" else "ATQ. CAMP."
+                camp_button.tooltip_text="Construir campamento "+str(camp_intent["target_id"]) if camp_intent["kind"]=="deploy_camp" else "Atacar la estructura, no a su ocupante"
+                camp_button.show()
     if not active:
         _order_note.text = "Solo inspección: no es tu turno o la partida ha terminado."
         return
@@ -603,7 +808,7 @@ func _update_order_ui() -> void:
     if pending:
         _order_note.text = str(_order_quote.get("message","Orden pendiente de confirmación."))
         var kind: String = str(_order_quote.get("order",{}).get("kind",""))
-        _confirm_order_button.text = "CONFIRMAR ATAQUE" if kind=="attack" else "CONFIRMAR MOVIMIENTO"
+        _confirm_order_button.text = "CONFIRMAR CAMPAMENTO" if kind in ["deploy_camp","attack_camp"] else ("CONFIRMAR ATAQUE" if kind=="attack" else "CONFIRMAR MOVIMIENTO")
         return
     _order_note.text = "Selecciona aliada → destino azul o enemigo rojo. Solo CONFIRMAR ejecuta."
     if _selected_cell.x >= 0:
@@ -624,8 +829,10 @@ func _tint_prepared_cursor() -> void:
     var color: Color = Color("#E9C96B")
     if kind == "move":
         color = Color("#5BD8FF")
-    elif kind == "attack":
+    elif kind in ["attack","attack_camp"]:
         color = Color("#F76A60")
+    elif kind=="deploy_camp":
+        color=Color("#83D5A0")
     var material := StandardMaterial3D.new()
     material.albedo_color = color
     material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -653,6 +860,13 @@ func _preview_3d_intent(intent: Dictionary) -> bool:
     _update_order_ui()
     return not _order_quote.is_empty()
 
+func _request_camp_3d() -> void:
+    if not Orders.can_control(_live_board) or _selected_cell.x<0:
+        return
+    var intent: Dictionary=CampHints.camp_intent(_current_state(),str(_live_board.get("selected_id")),_selected_cell)
+    if not intent.is_empty():
+        _preview_3d_intent(intent)
+
 func _choose_unit_here() -> void:
     if not Orders.can_control(_live_board) or _selected_cell.x < 0:
         return
@@ -675,6 +889,8 @@ func tap_battle_cell(cell: Vector2i) -> bool:
         return false
     if _live_board == null:
         return inspect_cell(cell)
+    if bool(_live_board.get("_ai_running")):
+        return false
     if _current_state() != _state_snapshot:
         _drop_3d_quote()
         _refresh_from_board()
@@ -804,6 +1020,110 @@ func _confirmed_patrol_hits(order: Dictionary, before: Node3D, prior: Dictionary
             break
     return hits
 
+# M07 effects are a read-only projection of confirmed orders. Capture only
+# models already visible in the old scene; never synthesize private actors.
+func _capture_m07_order(order: Dictionary, prior: Dictionary) -> Dictionary:
+    var captured: Dictionary={"move":{},"participants":{}}
+    if not is_instance_valid(_scene):
+        return captured
+    var actions:=_scene.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null:
+        return captured
+    var kind: String=str(order.get("kind",""))
+    if kind not in ["move","attack"]:
+        return captured
+    var actor: String=str(order.get("unit_id",""))
+    var target: String=str(order.get("target_id",""))
+    for unit in prior.get("units",[]):
+        if not unit is Dictionary or str(unit.get("role",""))!="landing_ship" or int(unit.get("hp",0))<=0:
+            continue
+        var id: String=str(unit.get("id",""))
+        if id.is_empty() or (kind=="move" and id!=actor) or (kind=="attack" and id not in [actor,target]):
+            continue
+        var model: Node3D=actions._model_for(id)
+        if model==null or unit.get("pos")!=model.get_meta("cell",null) or int(unit.get("faction",-1))!=int(model.get_meta("faction",-2)):
+            continue
+        var cell: Vector2i=unit["pos"]
+        var faction: int=int(unit["faction"])
+        if kind=="move":
+            if faction!=_viewing_side or not order.get("cell") is Vector2i:
+                continue
+            var origin: Vector3=Terrain.world_at(cell)+Vector3(0,Terrain.height_at(_cells,cell)-0.04,0)
+            captured["move"]={"id":id,"origin":cell,"target":order["cell"],"world":origin,"faction":faction}
+        else:
+            captured["participants"][id]={"hp":int(unit["hp"]),"cell":cell,"faction":faction}
+    return captured
+
+# Run only after Orders.confirm succeeds and before the old scene is freed.
+func _collect_m07_results(captured: Dictionary, before: Node3D, after: Dictionary) -> Dictionary:
+    var effects: Dictionary={"hits":[],"wrecks":[]}
+    if not is_instance_valid(before):
+        return effects
+    var actions:=before.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null:
+        return effects
+    var participants: Dictionary=captured.get("participants",{})
+    for unit in after.get("units",[]):
+        if not unit is Dictionary or str(unit.get("role",""))!="landing_ship":
+            continue
+        var id: String=str(unit.get("id",""))
+        if not participants.has(id):
+            continue
+        var record: Dictionary=participants[id]
+        if unit.get("pos")!=record["cell"] or int(unit.get("faction",-1))!=int(record["faction"]):
+            continue
+        var hp: int=int(unit.get("hp",-1))
+        var loss: int=int(record["hp"])-hp
+        if hp==0 and loss>0:
+            var wreck: Dictionary=actions.take_defeated(id,after)
+            if not wreck.is_empty():
+                effects["wrecks"].append(wreck)
+        elif hp>0 and loss>0:
+            # Cosmetic intensity only; not a new weapon classification.
+            effects["hits"].append({"id":id,"kind":"explosive" if loss>=4 else "bullet"})
+    # New confirmed defeats take priority over carried effects at the cap.
+    effects["wrecks"].append_array(actions.take_wrecks_for_refresh())
+    return effects
+
+func _adopt_m07_wrecks(entries: Array) -> void:
+    if entries.is_empty():
+        return
+    var actions: Terrain.LandingActions
+    if is_instance_valid(_scene) and _live_board!=null:
+        actions=Terrain.ensure_landing_actions(_scene)
+    for entry in entries:
+        var reference: Variant=entry.get("model")
+        if not is_instance_valid(reference) or not reference is Node3D:
+            continue
+        var wreck: Node3D=reference as Node3D
+        var adopted: bool=actions!=null and actions.adopt_wreck(entry)
+        if not adopted:
+            if wreck.get_parent()==null:
+                wreck.free()
+            continue
+        # The yellow ring is a cell-inspection cursor, not part of the ship.
+        # Avoid suggesting a selectable actor at a newly defeated position.
+        # An explicit subsequent inspect_cell() restores normal inspection.
+        if entry.get("cell")==_selected_cell and is_instance_valid(_cursor):
+            _cursor.hide()
+
+func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
+    if not is_instance_valid(_scene) or _live_board==null:
+        return
+    var actions:=_scene.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null:
+        return
+    var move: Dictionary=captured.get("move",{})
+    if not move.is_empty():
+        for unit in _current_state().get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=str(move["id"]):
+                continue
+            if str(unit.get("role",""))=="landing_ship" and int(unit.get("hp",0))>0 and int(unit.get("faction",-1))==int(move["faction"]) and unit.get("pos")==move["target"]:
+                actions.play_move(str(move["id"]),move["origin"],move["world"])
+            break
+    for hit in effects.get("hits",[]):
+        actions.play_hit(str(hit["id"]),str(hit["kind"]))
+
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
         return
@@ -812,8 +1132,22 @@ func _confirm_3d_order() -> void:
     var visual: Dictionary={}
     var order: Dictionary=_order_quote.get("order",{})
     var command_id: String=str(order.get("unit_id",""))
+    var m07_captured: Dictionary=_capture_m07_order(order,_order_quote.get("state",{}))
     var a07_pre_hp: Dictionary={}
     var a07_public_models: Dictionary={}
+    var a08_pre_hp: Dictionary={}
+    var a08_public_models: Dictionary={}
+    if str(order.get("kind",""))=="attack" and _scene!=null:
+        for unit in _state_snapshot.get("units",[]):
+            if not unit is Dictionary or str(unit.get("role",""))!="bomber":
+                continue
+            var id: String=str(unit.get("id",""))
+            if id.is_empty() or id not in [command_id,str(order.get("target_id",""))]:
+                continue
+            var public_model:=_scene.find_child("Unidad3D_"+id,false,false) as Node3D
+            if public_model!=null and public_model.has_meta("a08_revision"):
+                a08_pre_hp[id]=int(unit.get("hp",0))
+                a08_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
     if str(order.get("kind",""))=="attack" and _scene!=null:
         var target_id: String=str(order.get("target_id",""))
         for unit in _state_snapshot.get("units",[]):
@@ -829,10 +1163,12 @@ func _confirm_3d_order() -> void:
             if public_model!=null and public_model.has_meta("fighter_art_revision"):
                 a07_pre_hp[id]=int(unit.get("hp",0))
                 a07_public_models[id]={"model":public_model,"cell":unit.get("pos",Vector2i(-1,-1))}
-    if str(order.get("kind","")) in ["move","attack"]:
+    var order_kind: String=str(order.get("kind",""))
+    if order_kind in ["move","attack","attack_camp"]:
         for item in _state_snapshot.get("units",[]):
             if item is Dictionary and str(item.get("id",""))==command_id and (
-                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol"]) and (
+                    str(item.get("role","")) in ["mlrs","mobile_aa","fighter","patrol","bomber"]) and (
+                    order_kind!="attack_camp" or str(item.get("role",""))=="bomber") and (
                     int(item.get("faction",-1))==_viewing_side) and (
                     int(item.get("hp",0))>0):
                 var is_patrol: bool=str(item.get("role",""))=="patrol"
@@ -840,9 +1176,10 @@ func _confirm_3d_order() -> void:
                 var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
                 var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
                     0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
-                if str(item.get("role",""))=="fighter":
+                if str(item.get("role","")) in ["fighter","bomber"]:
                     var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
-                    if aircraft==null or not aircraft.has_meta("fighter_art_revision"):
+                    var marker: String="a08_revision" if str(item.get("role",""))=="bomber" else "fighter_art_revision"
+                    if aircraft==null or not aircraft.has_meta(marker):
                         break
                     # Take the authoritative old cell altitude, not a transient pose.
                     origin_world=Terrain.world_at(item["pos"])+Vector3(
@@ -851,14 +1188,16 @@ func _confirm_3d_order() -> void:
                     "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
                     "role":str(item.get("role","")),
-                    "kind":str(order.get("kind","")),
+                    "kind":"attack" if order_kind=="attack_camp" else order_kind,
                     "before":item.get("pos",Vector2i.ZERO),
                     "from_world":origin_world,
                     "target":order.get("cell",Vector2i.ZERO),
                     "faction":_viewing_side}
                 break
     var before_scene: Node3D=_scene
-    var committed: bool = Orders.confirm(_live_board,_order_quote)
+    # Confirm exactly once; the camp bridge only captures public visual data.
+    var confirmation:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
+    var committed:bool=confirmation["committed"]
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
@@ -866,9 +1205,17 @@ func _confirm_3d_order() -> void:
     var patrol_wrecks: Array[Node3D]=[]
     var patrol_hits: Array[Dictionary]=[]
     var carried_patrol_wrecks: Array[Dictionary]=[]
+    var a08_wrecks: Array[Dictionary]=[]
+    var m07_effects: Dictionary={"hits":[],"wrecks":[]}
+    if is_instance_valid(before_scene):
+        var old_a08:=before_scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
+        if old_a08!=null:
+            a08_wrecks=old_a08.take_for_refresh()
     if committed:
+        a08_wrecks.append_array(_take_a08_confirmed_wrecks(a08_public_models,a08_pre_hp))
         wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
         var after: Dictionary=_current_state()
+        m07_effects=_collect_m07_results(m07_captured,before_scene,after)
         patrol_hits=_confirmed_patrol_hits(order,before_scene,_order_quote.get("state",{}),after)
         patrol_wrecks=_take_defeated_patrols(order,before_scene,after)
         if is_instance_valid(before_scene):
@@ -878,12 +1225,16 @@ func _confirm_3d_order() -> void:
     _order_quote.clear()
     _refresh_from_board()
     _adopt_a07_public_wrecks(wrecks)
+    _adopt_a08_public_wrecks(a08_wrecks)
     _show_defeated_patrols(patrol_wrecks)
     _resume_patrol_wrecks(carried_patrol_wrecks)
+    _adopt_m07_wrecks(m07_effects["wrecks"])
     if _live_board == null:
         return
     if committed:
         _order_note.text = str(_live_board.get("message"))
+        _play_m07_results(m07_captured,m07_effects)
+        CampPlayback.play(_live_board,_scene,_viewing_side,confirmation["playback"])
         # Playback is AFTER the authoritative engine commit and scene rebuild.
         # Failed orders and hidden units never animate; defeated aircraft
         # are no longer units, only the isolated, short-lived crash effect.
@@ -905,6 +1256,8 @@ func _confirm_3d_order() -> void:
                     action_name="A07_AccionesBatalla"
                 elif str(visual["role"])=="patrol":
                     action_name="M01_AccionesBatalla"
+                elif str(visual["role"])=="bomber":
+                    action_name="A08_AccionesBatalla"
                 var actions: Node = _scene.find_child(action_name,true,false)
                 if actions!=null:
                     var origin: Vector2i=visual["before"]
@@ -922,6 +1275,16 @@ func _confirm_3d_order() -> void:
             if patrol_controller!=null:
                 for hit in patrol_hits:
                     patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))
+        if not a08_pre_hp.is_empty() and _scene!=null:
+            var bomber_actions: Node=_scene.get_node_or_null("A08_AccionesBatalla")
+            if bomber_actions!=null:
+                for unit in _current_state().get("units",[]):
+                    if not unit is Dictionary:
+                        continue
+                    var id: String=str(unit.get("id",""))
+                    var hp: int=int(unit.get("hp",0))
+                    if a08_pre_hp.has(id) and hp>0 and hp<int(a08_pre_hp[id]):
+                        bomber_actions.call("queue_impact",id,0.22)
         if not a07_pre_hp.is_empty() and _scene!=null:
             var fighter_actions: Node=_scene.get_node_or_null("A07_AccionesBatalla")
             if fighter_actions!=null:
@@ -987,23 +1350,122 @@ func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
     if driver!=null and int(driver.call("count"))==0:
         driver.queue_free()
 
-func _refresh_from_board() -> void:
+# A08 uses the same strict public-before/public-after rule as A07. A wreck
+# never replaces or recreates an authoritative unit, even across refreshes.
+func _take_a08_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) -> Array[Dictionary]:
+    var wrecks: Array[Dictionary]=[]
+    if _scene==null:
+        return wrecks
+    for unit in _current_state().get("units",[]):
+        if not unit is Dictionary:
+            continue
+        var id: String=str(unit.get("id",""))
+        if not public_models.has(id) or int(pre_hp.get(id,0))<=0 or int(unit.get("hp",0))>0:
+            continue
+        var record: Dictionary=public_models[id]
+        var aircraft: Node3D=record["model"]
+        var cell: Vector2i=record["cell"]
+        if not is_instance_valid(aircraft) or aircraft.get_parent()!=_scene or not _cells.has(cell):
+            continue
+        var origin: Vector3=Terrain.world_at(cell)+Vector3(0,Terrain.height_at(_cells,cell)+2.45,0)
+        _scene.remove_child(aircraft)
+        wrecks.append({"model":aircraft,"cell":cell,"origin":origin,"elapsed":0.0})
+    return wrecks
+
+func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
+    var driver: Terrain.BomberWrecks
+    for record in wrecks:
+        var aircraft: Node3D=record["model"]
+        if not is_instance_valid(aircraft):
+            continue
+        var cell: Vector2i=record["cell"]
+        if _scene==null or _live_board==null or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+            aircraft.free()
+            continue
+        if driver==null:
+            driver=Terrain.BomberWrecks.new()
+            driver.name="A08_CrashEffects"
+            _scene.add_child(driver)
+        if not driver.adopt(record,Terrain.height_at(_cells,cell)+0.23):
+            aircraft.free()
+    if driver!=null and driver.count()==0:
+        driver.queue_free()
+
+# A normal same-board rebuild (including a stale order or automatic
+# presentation refresh) must not cut off an already confirmed public sink.
+# Require a retained defeated record in BOTH snapshots; a revived actor,
+# moved record or changed viewer cannot inherit the visual. Explicit new
+# match openings use open_from_board(), not this same-board refresh path.
+func _carry_m07_refresh_wrecks(current: Dictionary) -> Array[Dictionary]:
+    var carried: Array[Dictionary]=[]
+    if not is_instance_valid(_scene):
+        return carried
+    var actions:=_scene.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null or actions.wreck_count()==0:
+        return carried
+    var same_map: bool=current.get("terrain")==_state_snapshot.get("terrain")
+    for entry in actions.take_wrecks_for_refresh():
+        var id: String=str(entry.get("unit_id",""))
+        var cell: Variant=entry.get("cell")
+        var sides: Array[int]=[]
+        if same_map:
+            for snapshot in [_state_snapshot,current]:
+                var matches: int=0
+                var side: int=-1
+                for unit in snapshot.get("units",[]):
+                    if not unit is Dictionary or str(unit.get("id",""))!=id:
+                        continue
+                    matches+=1
+                    if str(unit.get("role",""))=="landing_ship" and unit.get("hp") is int and unit["hp"]==0 and unit.get("pos")==cell:
+                        side=int(unit.get("faction",-1))
+                if matches==1 and side in [0,1]:
+                    sides.append(side)
+        if sides.size()==2 and sides[0]==sides[1]:
+            carried.append(entry)
+        else:
+            var wreck: Node3D=entry.get("model") as Node3D
+            if is_instance_valid(wreck) and wreck.get_parent()==null:
+                wreck.free()
+    return carried
+
+func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
     var board: Control = _live_board
+    var carried_m07: Array[Dictionary]=_carry_m07_refresh_wrecks(_current_state())
     var focus: Vector3 = _look_at
     var azimuth: float = _yaw
     var zoom: float = _camera_size
     var selected_cell: Vector2i = _selected_cell
-    if not open_from_board(board):
+    # A scene rebuild normally resets all input. During an automatic enemy
+    # update keep only the physical camera gesture, never a pending tap.
+    var held_points: Dictionary = _touch_points.duplicate() if preserve_camera_gesture else {}
+    var held_mouse: bool = preserve_camera_gesture and _mouse_down
+    var held_mouse_pos: Vector2 = _mouse_last
+    # Preserve the user's tactical-overlay choice on automatic and manual
+    # scene refresh; a completely new opening still uses the default.
+    if not open_from_board(board,_ranges_visible):
         close_view()
+        _adopt_m07_wrecks(carried_m07)
         return
     _look_at = focus
     _yaw = azimuth
     _camera_size = zoom
     _refresh_camera()
+    if preserve_camera_gesture:
+        _touch_points = held_points
+        _touch_suppressed = not held_points.is_empty()
+        if held_points.size() >= 2:
+            _begin_pinch()
+        elif held_points.size() == 1:
+            _touch_origin = held_points.values()[0]
+        _mouse_down = held_mouse
+        _mouse_dragged = held_mouse
+        _mouse_start = held_mouse_pos
+        _mouse_last = held_mouse_pos
     if _cells.has(selected_cell):
         inspect_cell(selected_cell,false)
+    _adopt_m07_wrecks(carried_m07)
     _update_order_ui()
 
 func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
@@ -1244,7 +1706,8 @@ func _on_viewport_input(event: InputEvent) -> void:
         _mouse_last = event.position
         accept_event()
 
-func close_view() -> void:
+func close_view(restore_map_focus: bool = true) -> void:
+    _disconnect_m07_ai_events()
     _drop_3d_quote()
     if unit_detail_panel != null:
         unit_detail_panel.hide()
@@ -1259,15 +1722,17 @@ func close_view() -> void:
     if _scene != null:
         _scene.queue_free()
         _scene = null
+    _climate = null
     _cursor = null
     _ranges_node = null
     _cells = {}
     _state_snapshot = {}
     _selected_hint_unit_id = ""
     _reset_gesture()
-    if _selected_cell.x >= 0:
+    if restore_map_focus and _selected_cell.x >= 0:
         focus_requested.emit(_selected_cell)
     _selected_cell = Vector2i(-1,-1)
     _live_board = null
+    _live_sync_key = null
     _order_quote.clear()
     _update_order_ui()

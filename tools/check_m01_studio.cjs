@@ -41,6 +41,13 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
        Math.max(f.width_ratio,f.height_ratio)<0.69||Math.abs(f.center_x_ratio)>0.035||Math.abs(f.center_y_ratio)>0.035)
       throw Error('M01 unsafe or undersized actual frame: '+JSON.stringify(f));
   };
+  const checkCompactPanel=info=>{
+    const panel=info.compact_panel||{};
+    if(panel.state_row!==true||panel.same_height!==true||panel.quick_actions!==2||
+       !Number.isFinite(panel.min_visible_ratio)||panel.min_visible_ratio<0.97||
+       !Number.isFinite(panel.min_touch_height)||panel.min_touch_height<44)
+      throw Error("M01 quick actions clipped or undersized: "+JSON.stringify(panel));
+  };
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
     args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   try {
@@ -50,7 +57,7 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
       const errors=[];
       page.on('pageerror',e=>errors.push(String(e)));
-      page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text())) errors.push(m.text());});
+      page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Shader compilation failed|Shader error/.test(m.text())) errors.push(m.text());});
       // Exercise the canonical and short-code links in the SAME native studio.
       const patrolAlias=width===1280?'patrol':'m01';
       const manifestURL=new URL('studio-version.json',base);
@@ -73,6 +80,8 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
           info.visible_smoke!==0||info.visible_fire!==0||info.unexpected_alpha!==0)
         throw Error('Incorrect native patrol entry: '+JSON.stringify(info));
       checkFrame(info);
+      checkCompactPanel(info);
+      if(['1.20','1.21'].includes(info.revision)&&(info.soft_smoke!==2||info.visible_soft_smoke!==0))throw Error('M01 D0 intentional shader inventory');
       const menu=page.locator('#tarvoka-a02-compact-nav');
       const summary=menu.locator('summary');
       if(await menu.count()!==1||!(await summary.isVisible())||await menu.getAttribute('open')!==null)
@@ -97,11 +106,13 @@ const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
       await page.waitForFunction(()=>window.__tarvokaPatrolEntry?.stage===3,null,{timeout:180000});
       const damage=await page.evaluate(()=>window.__tarvokaPatrolEntry);
       if(damage.role!=='patrol'||'V'+damage.revision!==studioManifest.patrol||damage.lod!==13||damage.stage!==3||
-          damage.visible_smoke!==6||damage.visible_fire!==6||damage.unexpected_alpha!==0||
+          damage.visible_smoke!==(['1.18','1.19','1.20','1.21'].includes(damage.revision)?2:6)||damage.visible_fire!==6||damage.unexpected_alpha!==0||
           damage.factions!==9||damage.damage_states!==5||!damage.controls_visible||!damage.water_visible||
           !damage.controls_in_quick_panel||!damage.generic_animation_hidden||!damage.generic_faction_hidden)
         throw Error('Incorrect native patrol damage: '+JSON.stringify(damage));
       checkFrame(damage);
+      checkCompactPanel(damage);
+      if(['1.20','1.21'].includes(damage.revision)&&(damage.soft_smoke!==2||damage.visible_soft_smoke!==2))throw Error('M01 D3 intentional shader inventory');
       await page.waitForTimeout(1200);
       const damageShot=await page.screenshot({path:path.join(out,'patrol-'+width+'-D3.png')});
       const damagePng=PNG.sync.read(damageShot);

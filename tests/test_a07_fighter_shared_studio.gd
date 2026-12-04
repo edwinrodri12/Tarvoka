@@ -89,8 +89,54 @@ func _run() -> void:
     check(initial_enamel.size()==4,"actual four visible wing livery surfaces")
     for area in initial_enamel.values():
         check(float(area)>0.085,"runtime proof of enlarged enamel geometry")
+    var exhaust: Dictionary=evidence.get("exhaust_finish",{})
+    check(exhaust.size()==2,"actual twin recessed exhaust liners in shared Studio")
+    for side in [-1,1]:
+        var liner: Dictionary=exhaust.get(str(side),{})
+        check(int(liner.get("triangles",0))==128 and float(liner.get("area",0.0))>0.013 and
+            liner.get("color","")=="717b80" and float(liner.get("front",0.0))>1.906 and
+            float(liner.get("rear",0.0))<1.926 and not bool(liner.get("emission_enabled",true)),
+            "actual metallic annulus and neutral throttle state")
+    var smoke_finish: Dictionary=evidence.get("smoke_profile",{})
+    check(smoke_finish.size()==3,"actual detailed smoke layers allocated in Studio")
+    for label in ["FighterDamageSmoke","FighterSmokeLobe","FighterSmokeCrown"]:
+        var puff: Dictionary=smoke_finish.get(label,{})
+        check(int(puff.get("triangles",0))==140 and int(puff.get("pigment_vertices",0))==72 and
+            float(puff.get("pigment_range",0.0))>0.25 and bool(puff.get("graded",false)) and not bool(puff.get("visible",true)),
+            "actual graded smoke mesh hidden in D0")
+    var fire: Dictionary=evidence.get("fire_profile",{})
+    check(fire.size()==2,"actual two graded flame layers in shared Studio")
+    for label in ["FighterDamageFlame","FighterFlameTongue"]:
+        var layer: Dictionary=fire.get(label,{})
+        check(int(layer.get("pigment_vertices",0))>0 and float(layer.get("pigment_range",0.0))>0.65 and
+            bool(layer.get("graded",false)) and not bool(layer.get("visible",true)),"graded fire hidden at D0")
+    var fracture: Dictionary=evidence.get("fracture_profile",{})
+    check(int(fracture.get("triangles",0))==36 and not bool(fracture.get("visible",true)),
+        "actual torn wing geometry hidden at D0")
+    var profile: Dictionary=evidence.get("wing_profile",{})
+    check(profile.size()==2,"two actual profiled wings in shared Studio")
+    for side in [-1,1]:
+        var edge: Dictionary=profile.get(str(side),{})
+        check(int(edge.get("triangles",0))==20 and absf(float(edge.get("front",0.0))+0.79)<0.001 and
+            absf(float(edge.get("root_lip_y",0.0))-0.725)<0.001 and
+            absf(float(edge.get("outer",0.0))-1.92)<0.001 and absf(float(edge.get("tip_lip_y",0.0))-0.66)<0.001,
+            "actual wing profile middle lip retains silhouette")
     var bodywork: Dictionary=evidence.get("bodywork",{})
-    check(bodywork.size()==19,"actual crown, sills, nozzle plates, wing service, radome and fin edges")
+    check(bodywork.size()==27,"actual fitted bodywork including two-tone canopy")
+    for spec in [["FighterWindshield",0.060,"42677b",0.36,68],["FighterCanopyFairing",0.12,"78858e",0.71,92]]:
+        var pane: Dictionary=bodywork.get(str(spec[0]),{})
+        check(int(pane.get("triangles",0))==int(spec[4]) and float(pane.get("area",0.0))>float(spec[1]) and
+            pane.get("color","")==str(spec[2]) and is_equal_approx(float(pane.get("roughness",0.0)),float(spec[3])),
+            "actual separate fitted canopy surface finish")
+    for side in [-1,1]:
+        for spec in [["FighterFlapInner",0.09,"75828a"],["FighterFlapOuter",0.045,"68777f"]]:
+            var flap_detail: Dictionary=bodywork.get("%s%s"%[spec[0],side],{})
+            check(int(flap_detail.get("triangles",0))==12 and float(flap_detail.get("area",0.0))>float(spec[1]) and
+                flap_detail.get("color","")==str(spec[2]),"actual segmented flap surface material and geometry")
+    for spec in [["FighterAftSpineSeal",0.06,"303940"],["FighterAftSpineLid",0.04,"859097"]]:
+        var aft: Dictionary=bodywork.get(str(spec[0]),{})
+        check(int(aft.get("triangles",0))==20 and float(aft.get("area",0.0))>float(spec[1]) and aft.get("color","")==str(spec[2]),
+            "actual separate fitted aft mechanical layers")
     var nose: Dictionary=bodywork.get("FighterRadome",{})
     check(int(nose.get("triangles",0))==60 and float(nose.get("area",0.0))>0.06 and
         nose.get("color","")=="35434b" and float(nose.get("roughness",0.0))>0.85,"actual matte radome in shared Studio")
@@ -205,6 +251,14 @@ func _run() -> void:
             "secondary finish follows faction without losing satin material")
     studio.call("_set_damage",3)
     check(Models.fighter_damage_stage(model)==3,"D3 through shared damage picker path")
+    var damaged_smoke: Dictionary=studio.call("_fighter_entry_evidence").get("smoke_profile",{})
+    check(damaged_smoke.size()==3,"actual D3 smoke layers")
+    for label in damaged_smoke:
+        check(bool(damaged_smoke[label].get("visible",false)),"D3 displays organic smoke")
+    var damaged_fire: Dictionary=studio.call("_fighter_entry_evidence").get("fire_profile",{})
+    check(damaged_fire.size()==2,"D3 retains two fire layers")
+    for label in damaged_fire:
+        check(bool(damaged_fire[label].get("visible",false)),"D3 displays graded flame")
     if lod8!=null:
         lod8.pressed.emit()
         await process_frame
@@ -231,6 +285,12 @@ func _run() -> void:
         check(rig!=null and rig.rotation_degrees.z>20.0 and Models.fighter_damage_stage(model)==4,
             "Stop settles D4 without repair")
         var broken: Dictionary=studio.call("_fighter_entry_evidence")
+        var wreck_smoke: Dictionary=broken.get("smoke_profile",{})
+        check(wreck_smoke.size()==3,"D4 retains smoke geometry")
+        for label in wreck_smoke:
+            check(bool(wreck_smoke[label].get("visible",false)),"D4 retains visible smoke")
+        var torn: Dictionary=broken.get("fracture_profile",{})
+        check(int(torn.get("triangles",0))==36 and bool(torn.get("visible",false)),"D4 displays the torn wing")
         var surviving: Dictionary=broken.get("wing_enamel_areas",{})
         check(int(broken.get("stage",-1))==4 and surviving.size()==2 and
             surviving.has("FaccionFighterFranja-1") and surviving.has("FaccionFighterVentral-1"),
@@ -243,6 +303,10 @@ func _run() -> void:
         var rig := model.get_node_or_null("FighterAirframe") as Node3D
         check(Models.fighter_damage_stage(model)==0 and rig!=null and rig.rotation_degrees.is_zero_approx(),
             "D0 and Stop restore undamaged flight")
+        var repaired_smoke: Dictionary=studio.call("_fighter_entry_evidence").get("smoke_profile",{})
+        check(repaired_smoke.size()==3,"repair retains reusable smoke geometry")
+        for label in repaired_smoke:
+            check(not bool(repaired_smoke[label].get("visible",true)),"repair hides all organic smoke")
     studio.call("_studio_select_tab",1)
     var panel:=studio.get("fighter_360_panel") as Control
     check(panel!=null and panel.is_visible_in_tree(),"same Camera tab shows actual A07 controls")

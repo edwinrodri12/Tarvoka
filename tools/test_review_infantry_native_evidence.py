@@ -60,6 +60,36 @@ class NativeAuditTest(unittest.TestCase):
         self.assertEqual(report['resource_changes'], [])
         self.assertEqual(report['changed_image_count'], 0)
 
+    def test_current_profile_keeps_strict_separate_contract(self):
+        self.metrics.update(capture_profile="current-native-v1", factory="UnitModels3D.build",
+                            source_commit="a" * 40)
+        self.files = {name: self.image for name in audit.CURRENT_V2_NAMES}
+        for folder, count in audit.CURRENT_COUNTS.items():
+            if folder != "infantry-v2":
+                self.files.update({f"{folder}/test-{i}.png": self.image for i in range(count)})
+        evidence = audit.inspect(self.archive(), "current-native-v1")
+        self.assertEqual(len(evidence["images"]), 199)
+        self.assertEqual(len(evidence["models"]), 160)
+        self.assertEqual(evidence["source_commit"], "a" * 40)
+        with self.assertRaisesRegex(ValueError, 'medical macro'):
+            audit.inspect(self.archive())
+        before = copy.deepcopy(evidence)
+        before["profile"] = "legacy"
+        with self.assertRaisesRegex(ValueError, 'different evidence profiles'):
+            audit.compare(before, evidence)
+        name = "infantry-v2/v3_tactical_line_f0.png"
+        self.files["infantry-v2/incorrect.png"] = self.files.pop(name)
+        with self.assertRaisesRegex(ValueError, 'role/faction/LOD'):
+            audit.inspect(self.archive(), "current-native-v1")
+        self.files[name] = self.files.pop("infantry-v2/incorrect.png")
+        self.metrics["source_commit"] = "bad"
+        with self.assertRaisesRegex(ValueError, 'evidence identity'):
+            audit.inspect(self.archive(), "current-native-v1")
+        self.metrics["source_commit"] = "a" * 40
+        del self.files["engineer-v17/test-0.png"]
+        with self.assertRaisesRegex(ValueError, 'capture coverage'):
+            audit.inspect(self.archive(), "current-native-v1")
+
     def test_archive_coverage(self):
         del self.files[audit.MACROS[0]]
         with self.assertRaisesRegex(ValueError, 'required medical macro'):

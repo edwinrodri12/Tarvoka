@@ -14,7 +14,7 @@ const FUNCTIONS := {
     "city":"Centro urbano. Su control proporciona ingresos a cada nuevo turno del propietario.",
     "factory":"Produce infantería y unidades básicas, según el catálogo de la partida.",
     "armor_plant":"Taller de Blindados. Produce vehículos blindados y tanques; las mejoras y daños N1–N3/D0–D4 son visuales.",
-    "artillery_depot":"Produce artillería, lanzacohetes y defensa antiaérea.",
+    "artillery_depot":"Especialidad de artillería del Taller de Blindados. Produce artillería, lanzacohetes y defensa antiaérea; conserva su catálogo propio.",
     "drone_center":"Produce drones y plataformas aéreas ligeras.",
     "airbase":"Permite producir unidades aéreas y helicópteros.",
     "shipyard":"Instalación naval: produce barcos y unidades marítimas."
@@ -84,10 +84,11 @@ func _ready() -> void:
     _make_text(identity,"TARVOKA  /  INSTALACIÓN",10,Chrome.MUTED)
     title_label = _make_text(identity,"EDIFICIO",18,Chrome.TEXT)
     title_label.clip_text = true
+    title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     close_button = Button.new()
     close_button.name = "CerrarFichaEdificio"
     close_button.text = "✕"
-    close_button.custom_minimum_size = Vector2(42,44)
+    close_button.custom_minimum_size = Vector2(44,44)
     close_button.tooltip_text = "Cerrar ficha"
     close_button.pressed.connect(func(): close_requested.emit())
     top.add_child(close_button)
@@ -95,17 +96,10 @@ func _ready() -> void:
     var separator := HSeparator.new()
     shell.add_child(separator)
 
-    var allegiance := PanelContainer.new()
-    allegiance.name = "IdentidadDeInstalacion"
-    allegiance.add_theme_stylebox_override("panel",
-        Chrome.box_style(Color("#132C3C"),Chrome.EDGE,6,7))
-    shell.add_child(allegiance)
-    owner_label = _make_text(allegiance,"PROPIETARIO",13,Chrome.TEXT)
-    owner_label.clip_text = true
-
     _info_scroll = ScrollContainer.new()
     _info_scroll.name = "DatosDesplazablesDeEdificio"
     _info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _info_scroll.custom_minimum_size.y = 44.0
     _info_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     _info_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
     shell.add_child(_info_scroll)
@@ -113,6 +107,15 @@ func _ready() -> void:
     info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     info.add_theme_constant_override("separation",6)
     _info_scroll.add_child(info)
+
+    # Keep the action and close controls fixed; let long ownership labels
+    # wrap in the same scroll area as the installation data.
+    var allegiance := PanelContainer.new()
+    allegiance.name = "IdentidadDeInstalacion"
+    allegiance.add_theme_stylebox_override("panel",
+        Chrome.box_style(Color("#132C3C"),Chrome.EDGE,6,7))
+    info.add_child(allegiance)
+    owner_label = _make_text(allegiance,"PROPIETARIO",13,Chrome.TEXT)
 
     category_label = _make_text(info,"TIPO DE EDIFICIO",12,Chrome.GOLD)
     function_label = _make_text(info,"",13,Chrome.TEXT)
@@ -145,7 +148,10 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         site_pos = Vector2i(-1,-1)
         hide()
         return
-    site_pos = data.get("pos",Vector2i(-1,-1))
+    var next_pos: Vector2i = data.get("pos",Vector2i(-1,-1))
+    if next_pos != site_pos or not visible:
+        _info_scroll.scroll_vertical = 0
+    site_pos = next_pos
     var kind: String = str(data.get("kind",""))
     var owner: int = int(data.get("owner",-2))
     var known: bool = bool(data.get("owner_known",false))
@@ -167,11 +173,12 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     emblem.texture = Factions.emblem_texture(emblem_id) if known and emblem_id>=0 else null
     emblem.visible = emblem.texture != null
     title_label.text = str(data.get("title","Instalación")).to_upper()
+    title_label.tooltip_text = title_label.text
     var owner_name: String = str(data.get("owner_name",""))
     owner_label.text = "PROPIETARIO: %s%s" % [
         owner_text,("  ·  "+owner_name) if known and not owner_name.is_empty() else ""]
     owner_label.add_theme_color_override("font_color",accent)
-    category_label.text = "TIPO  ·  "+kind.replace("_"," ").to_upper()
+    category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else kind.replace("_"," ").to_upper())
     function_label.text = str(FUNCTIONS.get(kind,"Instalación estratégica del mapa."))
     income_label.visible = kind=="city"
     income_label.text = "INGRESOS: +%d créditos/turno" % int(data.get("income",0))

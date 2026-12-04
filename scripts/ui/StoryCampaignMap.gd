@@ -42,17 +42,21 @@ func _on_node_pressed(slot: int) -> void:
     chapter_selected.emit(current_act*10+slot+1)
 
 func _update_nodes() -> void:
+    var progress: Dictionary = Access.progress_snapshot()
     for slot in range(_buttons.size()):
         var chapter := current_act*10+slot+1
         var node: Button = _buttons[slot]
         node.text = "%02d" % chapter
-        node.tooltip_text = ("Capítulo 01 disponible" if chapter==1 else
-            ("Capítulo 02 · disponible" if Access.can_start_c02() else "Capítulo 02 · completa C01") if chapter==2 else
-            "Capítulo %02d · en desarrollo" % chapter)
-        node.disabled = false # Selecting a planned chapter is safe; playing is blocked.
-        var colors := Color("#FFD44A") if chapter==selected_chapter else Color("#73C9E3")
+        var status: String = progress["status"][chapter]
+        var labels := {"completed":"completado","available":"disponible","locked":"completa el capítulo anterior","planned":"en desarrollo"}
+        node.tooltip_text = "Capítulo %02d · %s" % [chapter,labels[status]]
+        node.disabled = false # All dossiers remain readable.
+        var colors: Color = Color("#83E3AB") if status == "completed" else (Color("#73C9E3") if status == "available" else Color("#718898"))
         var box := StyleBoxFlat.new()
-        box.bg_color = Color("#4D390E") if chapter==selected_chapter else Color("#0B2B3D")
+        box.bg_color = Color("#224C3D") if status == "completed" else Color("#0B2B3D")
+        if chapter == selected_chapter:
+            box.bg_color = Color("#4D390E")
+            colors = Color("#FFD44A")
         box.border_color = colors
         box.set_border_width_all(2)
         box.set_corner_radius_all(8)
@@ -116,7 +120,7 @@ func _draw() -> void:
         "RED DE MERIDIAN  /  MAPA ESTRATÉGICO",
         HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("#E1E8E7"))
     draw_string(ThemeDB.fallback_font,Vector2(13,bounds.y-13),
-        "Selecciona un nodo para consultar su expediente",
+        "Verde: completado · Azul: disponible · Gris: pendiente",
         HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#C5D3D7"))
 
 func _polygon(points: Array, shade: Color) -> void:
