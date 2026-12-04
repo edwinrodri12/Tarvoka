@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import tempfile
 from collections import deque
 from pathlib import Path
@@ -106,9 +107,18 @@ def verify_sources(directory, manifest, expected_commit=None):
         raise ValueError("incomplete source hashes")
 
 
-def audit(directory, expected_commit=None):
-    manifest = json.loads((directory / "studio-version.json").read_text())
-    verify_sources(directory, manifest, expected_commit)
+def audit(directory, expected_commit=None, predeploy=None):
+    if predeploy is not None and expected_commit is None:
+        raise ValueError("public evidence requires an explicit expected commit")
+    source = predeploy if predeploy is not None else directory
+    manifest = json.loads((source / "studio-version.json").read_text())
+    verify_sources(source, manifest, expected_commit)
+    if predeploy is not None:
+        if directory.resolve() == source.resolve():
+            raise ValueError("public and pre-deploy evidence must be separate directories")
+        baseline = audit(source, expected_commit)
+        if not all(item["pass"] for item in baseline.values()):
+            raise ValueError("pre-deploy silhouette failed")
     results = {}
     for name, size in SIZES.items():
         data = json.loads((directory / f"logistic-{name}.json").read_text())
@@ -117,6 +127,20 @@ def audit(directory, expected_commit=None):
                 or model["role"] != "infantry_logistic" or model["revision"] != "V94.5"
                 or model["lod"] != 13 or model["native_viewport"] is not True or data["errors"]):
             raise ValueError(f"{name}: wrong evidence identity")
+        if predeploy is not None:
+            tested = json.loads((source / f"logistic-{name}.json").read_text())["model"]
+            for key in ("faction", "faction_paint_valid", "lod", "native_viewport",
+                        "pack_parts", "pack_triangles", "physical_pack", "review_only",
+                        "revision", "role", "transparent_meshes", "visible_meshes",
+                        "viewport_width", "viewport_height"):
+                if key not in model or key not in tested or type(model[key]) is not type(tested[key]) or model[key] != tested[key]:
+                    raise ValueError(f"{name}: public identity mismatch: {key}")
+            for key in ("height_ratio", "width_ratio", "center_x_ratio", "center_y_ratio"):
+                actual, prior = model["framing"][key], tested["framing"][key]
+                if not math.isfinite(actual) or not math.isfinite(prior) or abs(actual - prior) > 0.005:
+                    raise ValueError(f"{name}: public framing mismatch: {key}")
+            if model["framing"]["focus"] != "general" or not 0.65 < model["rear_alignment"] <= 1.00001:
+                raise ValueError(f"{name}: public focus or orientation mismatch")
         with Image.open(directory / f"logistic-{name}.png") as image:
             if image.format != "PNG" or image.size != size:
                 raise ValueError(f"{name}: wrong PNG dimensions")
@@ -172,6 +196,82 @@ def self_test():
         (directory / sorted(SOURCE_FILES)[0]).write_text("tampered")
         rejects(lambda: verify_sources(directory, manifest))
     print("PASS: 8 provenance self-tests")
+    public_pair_self_test()
+
+
+def public_pair_self_test():
+    # Synthetic public replay; never report this as a real deployment.
+    with tempfile.TemporaryDirectory() as root:
+        pre = Path(root) / "pre"
+        public = Path(root) / "public"
+        pre.mkdir()
+        public.mkdir()
+        commit = "a" * 40
+        manifest = {"source_commit": commit, "bundle_sha256": "b" * 64,
+                    "logistic_kit_sha256": "c" * 64, "logistic_preview_revision": "V94.5",
+                    "logistic_entry": "?unidad=logistico"}
+        (pre / "studio-version.json").write_text(json.dumps(manifest))
+        records = []
+        for name in sorted(SOURCE_FILES):
+            (pre / name).write_text(name)
+            records.append(hashlib.sha256(name.encode()).hexdigest() + "  " + name)
+        (pre / "source.sha256").write_text("\n".join(records) + "\n")
+        for name, (w, h) in SIZES.items():
+            image = Image.new("RGB", (w, h), BACKGROUND)
+            ImageDraw.Draw(image).rectangle((round(w * .40), round(h * .125),
+                                            round(w * .60) - 1, round(h * .875) - 1),
+                                           fill=(100, 130, 80))
+            png = f"logistic-{name}.png"
+            image.save(pre / png)
+            shutil.copyfile(pre / png, public / png)
+            receipt = {"name": name, "source_commit": commit, "errors": [],
+                       "model": {"role": "infantry_logistic", "revision": "V94.5", "lod": 13,
+                                 "native_viewport": True, "faction": 0, "faction_paint_valid": True,
+                                 "pack_parts": 3, "pack_triangles": 240, "physical_pack": True,
+                                 "review_only": True, "transparent_meshes": [], "visible_meshes": 115,
+                                 "viewport_width": w, "viewport_height": h, "rear_alignment": .97,
+                                 "holder_normalized": [0, 0, 1, 1],
+                                 "framing": {"height_ratio": .78, "width_ratio": .20,
+                                             "center_x_ratio": 0., "center_y_ratio": 0., "focus": "general"}},
+                       "pixel_proof": {"rect": [round(w * .45), round(h * .4),
+                                                round(w * .55), round(h * .6)]}}
+            for folder in (pre, public):
+                (folder / f"logistic-{name}.json").write_text(json.dumps(receipt))
+        assert all(v["pass"] for v in audit(public, commit, pre).values())
+
+        def rejects(check):
+            try:
+                check()
+            except ValueError:
+                return
+            raise AssertionError("invalid public replay accepted")
+
+        rejects(lambda: audit(public, predeploy=pre))
+        rejects(lambda: audit(pre, commit, pre))
+        rejects(lambda: audit(public, "d" * 40, pre))
+        path = public / "logistic-desktop.json"
+        original = path.read_text()
+        for key, value in (("source_commit", "d" * 40), ("name", "wrong"), ("errors", ["error"])):
+            data = json.loads(original)
+            data[key] = value
+            path.write_text(json.dumps(data))
+            rejects(lambda: audit(public, commit, pre))
+        for key, value in (("pack_triangles", 239), ("visible_meshes", 114), ("faction", 1),
+                           ("native_viewport", False), ("transparent_meshes", ["fake"]),
+                           ("viewport_width", 950), ("rear_alignment", .2), ("physical_pack", False)):
+            data = json.loads(original)
+            data["model"][key] = value
+            path.write_text(json.dumps(data))
+            rejects(lambda: audit(public, commit, pre))
+        for key, value in (("height_ratio", .60), ("center_y_ratio", .1), ("focus", "head")):
+            data = json.loads(original)
+            data["model"]["framing"][key] = value
+            path.write_text(json.dumps(data))
+            rejects(lambda: audit(public, commit, pre))
+        path.write_text(original)
+        Image.new("RGB", SIZES["desktop"], BACKGROUND).save(public / "logistic-desktop.png")
+        rejects(lambda: audit(public, commit, pre))
+    print("PASS: 19 public pair self-tests")
 
 
 if __name__ == "__main__":
@@ -179,11 +279,12 @@ if __name__ == "__main__":
     parser.add_argument("directory", nargs="?", type=Path)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--expected-commit", help="Exact expected build commit (40 lowercase hex characters)")
+    parser.add_argument("--predeploy", type=Path, help="Verified pre-deploy archive directory for comparison with public PNG/JSON evidence")
     args = parser.parse_args()
     if args.self_test:
         self_test()
     if args.directory:
-        result = audit(args.directory, args.expected_commit)
+        result = audit(args.directory, args.expected_commit, args.predeploy)
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if all(v["pass"] for v in result.values()) else 1)
     if not args.self_test:
