@@ -5,6 +5,9 @@ on:
       - 'scripts/ui/M07LandingShipV1.gd'
       - 'scripts/ui/M07StudioControlsV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
       - 'tools/review_m07_evidence.py'
       - 'tools/review_m01_evidence.py'
@@ -20,6 +23,9 @@ on:
       - 'scripts/ui/M07LandingShipV1.gd'
       - 'scripts/ui/M07StudioControlsV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
       - 'tools/review_m07_evidence.py'
       - 'tools/review_m01_evidence.py'
@@ -53,7 +59,8 @@ jobs:
           # still be identical to the reviewed candidate, not a stale overlay.
           git diff --exit-code "$CANDIDATE_HEAD" HEAD -- \
             scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
-            scripts/ui/BattleTerrain3D.gd \
+            scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd \
+            scripts/ui/Battle3DOrders.gd scripts/ui/TouchBoard.gd \
             tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
             tools/test_review_m07_evidence.py tools/review_m07_cross_proof.py \
             tools/test_review_m07_cross_proof.py tools/review_m01_evidence.py \
@@ -63,7 +70,8 @@ jobs:
             printf 'candidate_head=%s\n' "$CANDIDATE_HEAD"
             printf 'checkout=%s\n' "$(git rev-parse HEAD)"
             sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
-              scripts/ui/BattleTerrain3D.gd \
+              scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd \
+              scripts/ui/Battle3DOrders.gd scripts/ui/TouchBoard.gd \
               tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
               tools/test_review_m07_evidence.py tools/review_m01_evidence.py scripts/ui/VisualStyle.gd \
               tools/review_m07_cross_proof.py tools/test_review_m07_cross_proof.py \
