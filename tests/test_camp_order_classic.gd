@@ -6,6 +6,8 @@ const Codec=preload("res://scripts/core/SaveCodec.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Report=preload("res://scripts/ui/BattleReport.gd")
 const TurnReadout=preload("res://scripts/ui/BattleTurnReadout.gd")
+const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
 
 func _initialize()->void:
     call_deferred("_run")
@@ -198,8 +200,71 @@ func _run()->void:
     assert(board.pending_order.is_empty() and not hud.camp_confirm_button.visible)
     assert(Codec.decode(Codec.encode(board.state))==board.state)
     _check_stale_orders(board,before,pre_hit)
+    _check_3d_camp_receipt(board,before,pre_hit)
     _check_ai_structure_privacy(board,rules)
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
     quit(0)
+
+
+# Capture the actual synchronous board signal through the 3D bridge.
+# Never rerun an action merely to recover a visual receipt.
+func _check_3d_camp_receipt(board:Control,build_state:Dictionary,attack_state:Dictionary)->void:
+    var events:Array[Dictionary]=[]
+    var watcher:Callable=func(facts:Dictionary): events.append(facts.duplicate(true))
+    board.tactical_action_committed.connect(watcher)
+    var listeners:int=board.tactical_action_committed.get_connections().size()
+    for mode in ["cancel","stale","build","attack","lethal"]:
+        var building:bool=mode in ["cancel","stale","build"]
+        board.state=(build_state if building else attack_state).duplicate(true)
+        if mode=="lethal":
+            board.state["camps"][0]["hp"]=1
+        var uid:String="eng" if building else "guard"
+        var cell:=Vector2i(3,2) if building else Vector2i(4,2)
+        assert(Orders.select(board,uid))
+        var intent:Dictionary=Hints.camp_intent(board.state,uid,cell)
+        assert(not intent.is_empty())
+        var quote:Dictionary=Orders.request_preview(board,intent)
+        assert(quote.get("valid",false))
+        var before:Dictionary=board.state.duplicate(true)
+        var expected:Dictionary=Session.deploy_camp(before,uid,intent["target_id"]) if building else Session.attack_camp(before,uid,cell)
+        assert(expected["valid"])
+        events.clear()
+        if mode=="cancel":
+            Orders.cancel_preview(board,quote)
+        elif mode=="stale":
+            board.state["economy"]["credits"][0]=79
+            before=board.state.duplicate(true)
+        var receipt:Dictionary=Orders.confirm_camp_receipt(board,quote)
+        assert(board.tactical_action_committed.get_connections().size()==listeners)
+        if mode in ["cancel","stale"]:
+            assert(receipt=={"committed":false,"result":{}} and events.is_empty())
+            assert(board.state==before)
+        else:
+            assert(receipt["committed"] and receipt["result"]==expected)
+            assert(events.size()==1 and events[0]["result"]==expected)
+            assert(board.state==expected["state"])
+            if mode=="lethal":
+                assert(receipt["result"]["destroyed"])
+            receipt["result"]["state"]["camps"].clear()
+            assert(board.state==expected["state"])
+            assert(Orders.confirm_camp_receipt(board,quote)=={"committed":false,"result":{}})
+            assert(events.size()==1)
+            assert(Codec.decode(Codec.encode(board.state))==board.state)
+        assert(board.pending_order.is_empty())
+    # The structural receipt API does not consume a normal pending shot.
+    board.state=attack_state.duplicate(true)
+    assert(Orders.select(board,"guard"))
+    var normal:Dictionary=Orders.legal_intent(board.state,"guard",Vector2i(4,2))
+    assert(normal["kind"]=="attack")
+    var normal_quote:Dictionary=Orders.request_preview(board,normal)
+    assert(normal_quote.get("valid",false))
+    var pending:Dictionary=board.pending_order.duplicate(true)
+    var before:Dictionary=board.state.duplicate(true)
+    events.clear()
+    assert(Orders.confirm_camp_receipt(board,normal_quote)=={"committed":false,"result":{}})
+    assert(board.pending_order==pending and board.state==before and events.is_empty())
+    Orders.cancel_preview(board,normal_quote)
+    board.tactical_action_committed.disconnect(watcher)
+    print("PASS camp 3D confirmation receipt: actual build, hit, destruction, cancellation, stale and detached facts")
