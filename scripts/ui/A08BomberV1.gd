@@ -8,7 +8,7 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.7"
+const REVISION := "1.8"
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 const MAX_BATCHES:int=64
@@ -328,14 +328,36 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
         part.position=Vector3(float(j)*0.055,float(j)*0.085,float(j)*0.11)
     var flame: Array[PackedVector3Array]=[
         _ring(-0.10,0.10,0.09,8),_ring(0.03,0.13,0.10,8),_ring(0.25,0.025,0.025,8)]
-    _loft(effects,"Fire",flame,fire).position=Vector3(0.76,0.23,0.93)
+    if lod>=13:
+        # Critical damage must read independently of the smoke cloud.
+        # Root the opaque plume at the right nacelle/wing junction, then
+        # curve upward and outboard. No new tactical effect or rule.
+        flame=[
+            _ring(-0.10,0.075,0.065,8,0.0),
+            _ring(0.00,0.13,0.12,8,0.10),
+            _ring(0.16,0.10,0.135,8,0.22),
+            _ring(0.31,0.022,0.025,8,0.34)]
+    _loft(effects,"Fire",flame,fire,lod>=13).position=Vector3(0.98,0.14,0.78) if lod>=13 else Vector3(0.76,0.23,0.93)
     var glow := _mat(Color("#ffd060"),0.69,0.0)
     glow.emission_enabled=true
     glow.emission=Color("#f99b2b")
     glow.emission_energy_multiplier=0.8
     var core: Array[PackedVector3Array]=[
         _ring(-0.09,0.045,0.045,8),_ring(0.02,0.067,0.055,8),_ring(0.19,0.014,0.015,8)]
-    _loft(effects,"FireCore",core,glow).position=Vector3(0.76,0.32,0.99)
+    if lod>=13:
+        core=[
+            _ring(-0.075,0.041,0.038,8,0.0),
+            _ring(0.025,0.069,0.073,8,0.085),
+            _ring(0.15,0.039,0.062,8,0.18),
+            _ring(0.235,0.012,0.015,8,0.255)]
+    _loft(effects,"FireCore",core,glow,lod>=13).position=Vector3(1.045,0.18,0.79) if lod>=13 else Vector3(0.76,0.32,0.99)
+    if lod>=13:
+        # A closed scorched skin plate is a damage-stage marker, not a hole.
+        var burn: Array[PackedVector3Array]=[
+            _wing_ring(0.61,0.31,0.77,0.013,0.106),
+            _wing_ring(0.78,0.25,0.76,0.014,0.099),
+            _wing_ring(0.93,0.37,0.72,0.010,0.089)]
+        _loft(body.get_node("Wing_1"),"CriticalScorch",burn,soot)
     var flash: Array[PackedVector3Array]=[
         _ring(-0.08,0.07,0.07,8),_ring(0,0.16,0.12,8),_ring(0.18,0.03,0.03,8)]
     _loft(effects,"Impact",flash,fire).position=Vector3(-0.86,0.23,0.23)
@@ -372,6 +394,9 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
     smoke.scale=Vector3.ONE*(1.0+0.18*sin(t*TAU) if smoke.visible else 1.0)
     (effects.get_node("Fire") as Node3D).visible=damage>=3 or destroyed
     (effects.get_node("FireCore") as Node3D).visible=damage>=3 or destroyed
+    var critical:=body.get_node_or_null("Wing_1/CriticalScorch") as Node3D
+    if critical!=null:
+        critical.visible=damage>=3 or destroyed
     (effects.get_node("Impact") as Node3D).visible=action=="impact" and t>0.0 and t<0.65
     return true
 

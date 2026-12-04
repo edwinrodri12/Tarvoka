@@ -67,6 +67,9 @@ func variant(faction: int, lod: int) -> int:
     var fire := model.get_node("Effects/Fire") as Node3D
     var flash := model.get_node("Effects/Impact") as Node3D
     var flame_core := model.get_node("Effects/FireCore") as Node3D
+    var critical:=body.get_node_or_null("Wing_1/CriticalScorch") as Node3D
+    check((critical!=null)==(lod>=13),"critical burn inspection only")
+    check((fire.position.x>0.9)==(lod>=13),"critical plume outboard only in inspection")
     var door := body.get_node("Bay/Door_1") as Node3D
     var control := body.get_node("Wing_1/Control") as Node3D
     var outer := body.get_node("Wing_1/OuterWing") as Node3D
@@ -75,6 +78,8 @@ func variant(faction: int, lod: int) -> int:
         check(Art.pose(model,"idle",0.0,stage),"damage stage")
         check(smoke.visible==(stage>=2) and fire.visible==(stage>=3) and flame_core.visible==(stage>=3),"damage effect threshold")
         check(scar.visible==(stage>=1) and outer.visible==(stage<4),"physical damage progression")
+        if critical!=null:
+            check(critical.visible==(stage>=3),"critical scorch threshold")
     check(Art.pose(model,"attack",0.5,0) and absf(door.rotation.z)>0.8,"open bay")
     for side in [-1,1]:
         var leaf := body.get_node("Bay/Door_%d"%side) as Node3D
@@ -88,6 +93,8 @@ func variant(faction: int, lod: int) -> int:
     check(Art.pose(model,"idle",0.0,0) and body.position.is_zero_approx() and body.rotation.is_zero_approx(),"restore body")
     check(not smoke.visible and not fire.visible and not flash.visible and absf(door.rotation.z)<0.0001,"restore effects")
     check(outer.visible and not scar.visible,"restore physical damage")
+    if critical!=null:
+        check(not critical.visible,"critical scorch restored")
     check(Art.pose(model,"idle",0.0,2),"ambient stage")
     var stable: Transform3D=body.transform
     var initial_smoke: Vector3=smoke.scale
