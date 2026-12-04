@@ -63,7 +63,12 @@ function controlCenter(rect,canvas){
   assert((rect[2]-rect[0])*canvas.width>=24&&(rect[3]-rect[1])*canvas.height>=24,'Native control too clipped for input');
   return {x:canvas.x+canvas.width*(rect[0]+rect[2])/2,y:canvas.y+canvas.height*(rect[1]+rect[3])/2};
 }
-async function verifyRealComparisonInput(page,mobile,manifest,initial,out,name){
+function interactionPixels(before,after,baseline,restored,manifest,canvas,menu){
+  verifyReceipt(restored,baseline,manifest);
+  assert(!Object.hasOwn(baseline,'canteens'),'Baseline retains stale V95 geometry');
+  return restored.canteens.map(b=>({side:b.side,...changedPixels(before,after,bounds(restored.holder_normalized,b.rect,canvas,after,menu))}));
+}
+async function verifyRealComparisonInput(page,mobile,manifest,initial,out,name,PNG){
   const read=()=>page.evaluate(()=>window.__tarvokaLogisticEntry);
   const wait=async (revision,tab,control)=> {
     await page.waitForFunction(({revision,tab,control})=>{
@@ -86,13 +91,18 @@ async function verifyRealComparisonInput(page,mobile,manifest,initial,out,name){
   receipt(baseline,manifest);
   assert(!Object.hasOwn(baseline,'canteens'),'Baseline retains stale V95 geometry');
   assert.equal(baseline.faction,initial.faction);
-  await page.screenshot({path:path.join(out,'interaction-v94-'+name+'.png')});
+  const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await settle();
+  const before=PNG.sync.read(await page.screenshot({path:path.join(out,'interaction-v94-'+name+'.png')}));
   const candidatePoint=await click(baseline,'candidate');
   const restored=await wait('V95-review',1,'baseline');
   verifyReceipt(restored,baseline,manifest);
   assert.equal(restored.faction,initial.faction);
-  await page.screenshot({path:path.join(out,'interaction-v95-'+name+'.png')});
-  return {input:mobile?'touch':'mouse',sequence:['V95-review','V94.5','V95-review'],cameraPoint,baselinePoint,candidatePoint};
+  await settle();
+  const after=PNG.sync.read(await page.screenshot({path:path.join(out,'interaction-v95-'+name+'.png')}));
+  const canvas=await page.locator('#canvas').boundingBox(),menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
+  const canteens=interactionPixels(before,after,baseline,restored,manifest,canvas,menu);
+  return {input:mobile?'touch':'mouse',sequence:['V95-review','V94.5','V95-review'],cameraPoint,baselinePoint,candidatePoint,baseline,restored,canteens};
 }
 function selfTest(){
   const make=()=>({width:32,height:32,data:Buffer.from(Array.from({length:1024},()=>[20,35,45,255]).flat())});
@@ -152,7 +162,7 @@ async function main(){
         assert.equal(after.width,width);assert.equal(after.height,height);
         const pack=pixels(after,canvas,model.holder_normalized,model.pack_rect,menu);
         const canteens=model.canteens.map(b=>({side:b.side,...changedPixels(before,after,bounds(model.holder_normalized,b.rect,canvas,after,menu))}));
-        const interaction=await verifyRealComparisonInput(page,mobile,manifest,model,out,name);
+        const interaction=await verifyRealComparisonInput(page,mobile,manifest,model,out,name,PNG);
         assert.deepEqual(errors,[]);
         fs.writeFileSync(path.join(out,'logistic-v95-'+name+'.json'),JSON.stringify({name,source_commit:manifest.source_commit,model,pack,canteens,interaction,errors},null,2));
         console.log('PASS ACTUAL LOGISTIC V95 WEBGL',name,canteens);
@@ -166,4 +176,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module){if(process.argv.includes('--self-test'))selfTest();else main().catch(e=>{console.error(e);process.exitCode=1;});}
-module.exports={bounds,changedPixels,verifyManifest,verifyReceipt};
+module.exports={bounds,changedPixels,verifyManifest,verifyReceipt,interactionPixels};
