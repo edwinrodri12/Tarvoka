@@ -2,6 +2,65 @@ extends SceneTree
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Report=preload("res://scripts/ui/BattleReport.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
+
+# The public inspection is separate from private service forecasts.
+# Mirror visible/hidden camps and test that the HUD resets its text.
+func _check_public_inspection(main:Control,map:Array)->void:
+    var board:Control=main.board
+    var hud:Control=main.immersive_battle_hud
+    var saved:Dictionary=board.state
+    var old_cell:Vector2i=board.inspected_cell
+    var old_id:String=board.selected_id
+    var old_ai:bool=board.ai_enabled
+    board.ai_enabled=false
+    for side in [0,1]:
+        var own:=Vector2i(2 if side==0 else 7,5)
+        var near:=Vector2i(2 if side==0 else 7,2)
+        var far:=Vector2i(7 if side==0 else 2,5)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("observer",side,Vector2i(2 if side==0 else 7,1),"line"),
+            Roles.make_unit("foe",1-side,Vector2i(8 if side==0 else 1,6),"line")
+        ],map,side,true)
+        state["camps"]=[
+            {"kind":"defensivo","owner":side,"pos":own,"hp":3,"max_hp":7,"vision":0},
+            {"kind":"medico","owner":1-side,"pos":near,"hp":4,"max_hp":5,"vision":0},
+            {"kind":"suministros","owner":1-side,"pos":far,"hp":6,"max_hp":6,"vision":0}]
+        state=Visibility.update_exploration(state)
+        assert(not Visibility.visible_cells(state,side).has(own))
+        assert(Visibility.visible_cells(state,side).has(near))
+        var before:Dictionary=state.duplicate(true)
+        assert(Report.camp_inspection(state,side,own)=={"kind":"defensivo","owner":side,"hp":3,"max_hp":7})
+        assert(Report.camp_inspection(state,side,near)["hp"]==4)
+        assert(Report.camp_inspection(state,side,far).is_empty())
+        board.state=state
+        board.selected_id=""
+        board.inspected_cell=own
+        hud.refresh_from_board()
+        assert(hud.idle_label.text=="Defensivo aliado · 3/7 PV")
+        board.inspected_cell=near
+        hud.refresh_from_board()
+        assert(hud.idle_label.text=="Medico rival · 4/5 PV")
+        board.inspected_cell=far
+        hud.refresh_from_board()
+        assert(hud.idle_label.text=="Selecciona una unidad para actuar" and hud.idle_label.tooltip_text.is_empty())
+        var bad:Dictionary=state.duplicate(true)
+        bad["camps"][1]["hp"]="4"
+        assert(Report.camp_inspection(bad,side,near).is_empty())
+        bad=state.duplicate(true)
+        bad["camps"].append(bad["camps"][1].duplicate(true))
+        assert(Report.camp_inspection(bad,side,near).is_empty())
+        var finished:Dictionary=state.duplicate(true)
+        finished["winner"]=side
+        assert(Report.camp_inspection(finished,side,far)["hp"]==6)
+        assert(state==before and board.state==before)
+    board.state=saved
+    board.inspected_cell=old_cell
+    board.selected_id=old_id
+    board.ai_enabled=old_ai
+    hud.refresh_from_board()
+    print("PASS camp health inspection: both viewers, hidden rival, known ally and cleared HUD")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -28,6 +87,7 @@ func _run() -> void:
         Roles.make_unit("other",1,Vector2i(8,6),"tank")
     ],map,0,false,false,true,true)
     board.state=state
+    _check_public_inspection(main,map)
     main._open_battle_3d()
     var view:Control=main.battle_3d_view
     var hud:Control=view.immersive_hud
@@ -65,6 +125,10 @@ func _run() -> void:
     assert(board.pending_order.is_empty() and board.state["camps"].size()==2)
     assert(board.state["economy"]["credits"][0]==before["economy"]["credits"][0]-80)
     assert(view._scene.get_node_or_null("CampamentoTactico_defensivo_3_2")!=null)
+    board.selected_id="eng"
+    hud.refresh_from_board()
+    assert(hud.unit_stats.text.contains("Defensivo aliado · 7/7 PV"))
+    board.selected_id=""
     # An occupied enemy tile first retains the original unit-attack intent.
     assert(view.tap_battle_cell(Vector2i(4,3)))
     assert(view.tap_battle_cell(Vector2i(4,2)))
@@ -74,6 +138,8 @@ func _run() -> void:
     hud.camp_action_button.pressed.emit()
     assert(board.pending_order["kind"]=="attack_camp")
     assert(board.state==prior and not hud.camp_confirm_button.disabled)
+    assert(hud.order_detail.text=="defensivo · 7→2 PV")
+    assert(hud.order_detail.tooltip_text.contains("-5 PV previstos"))
     var staged_attack:Dictionary=board.pending_order.duplicate(true)
     board.state["camps"][0]["kind"]="medico"
     board.state["camps"][0]["hp"]=5
@@ -82,6 +148,7 @@ func _run() -> void:
     hud.refresh_from_board()
     assert(hud.camp_confirm_button.visible and hud.camp_confirm_button.disabled)
     assert(hud.order_cancel.visible and hud.order_detail.text=="Orden ya no disponible")
+    assert(hud.order_detail.tooltip_text.is_empty())
     assert(board.state==replacement and board.pending_order==staged_attack)
     board.state=prior.duplicate(true)
     board.selected_id="eng"
@@ -93,6 +160,10 @@ func _run() -> void:
     assert(board.state==prior and board.pending_order==staged_attack)
     hud.camp_confirm_button.pressed.emit()
     assert(board.state["camps"][0]["hp"]==2)
+    assert(Report.camp_inspection(board.state,0,Vector2i(4,2))["hp"]==2)
+    var lethal:Dictionary=prior.duplicate(true)
+    lethal["camps"][0]["hp"]=2
+    assert(Report.pending_preview(lethal,staged_attack).contains("2→0 PV · destrucción"))
     assert(board.state["units"][2]["hp"]==prior["units"][2]["hp"])
     assert(board.pending_order.is_empty() and not hud.camp_confirm_button.visible)
     assert(Codec.decode(Codec.encode(board.state))==board.state)
