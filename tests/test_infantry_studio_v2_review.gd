@@ -1151,8 +1151,13 @@ func _run() -> void:
         studio.call("_infantry_review_lod",8)
         var low_v95: Dictionary=studio.call("_logistic_preview_report")
         must(int(low_v95.get("lod",0))==8 and not low_v95.has("canteens") and low_v95.get("revision","")!="V95-review","V95 does not certify LOD8")
-        studio.call("_infantry_review_lod",13)
+        # The revision button itself returns from LOD8 to hero detail.
+        var low_camera: Camera3D=studio.get("camera") as Camera3D
+        var tactical_size: float=low_camera.size
+        var saved_yaw: float=float(studio.get("_yaw"))
+        v95_button.pressed.emit()
         must(studio.call("_infantry_review_edition")=="V95-review","opt-in survives LOD comparison")
+        must(is_equal_approx(float(studio.get("_zoom")),1.0) and low_camera.size<tactical_size and is_equal_approx(float(studio.get("_yaw")),saved_yaw),"explicit V95 button restores hero framing from LOD8 and retains heading")
         studio.call("_infantry_review_version",false)
         must(studio.call("_infantry_review_edition")=="V1" and not (studio.call("_logistic_preview_report") as Dictionary).has("canteens"),"V1 remains historical")
         studio.call("_infantry_review_version",true)
