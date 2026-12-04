@@ -171,3 +171,39 @@ static func confirm(board: Control, quote: Dictionary) -> bool:
     # Board.confirm_pending_order() rechecks fresh TacticalHints and commits
     # through BattleSession, updates VFX and autosave exactly as the 2D HUD.
     return bool(board.call("confirm_pending_order"))
+
+# Synchronous receipt for structural visual playback. The real board is
+# still the sole committer: never execute Session a second time to obtain
+# damage or deployment facts. A missing/ambiguous receipt suppresses only
+# the animation, not a successfully committed gameplay order.
+static func confirm_camp_receipt(board:Control,quote:Dictionary)->Dictionary:
+    var answer:Dictionary={"committed":false,"result":{}}
+    var expected:Variant=quote.get("order",{})
+    if not expected is Dictionary or expected.get("kind") not in ["deploy_camp","attack_camp"]:
+        return answer
+    if not is_instance_valid(board):
+        return answer
+    if not board.has_signal("tactical_action_committed"):
+        answer["committed"]=confirm(board,quote)
+        return answer
+    var events:Array[Dictionary]=[]
+    var listener:Callable=func(facts:Dictionary): events.append(facts.duplicate(true))
+    if board.connect("tactical_action_committed",listener)!=OK:
+        answer["committed"]=confirm(board,quote)
+        return answer
+    var committed:bool=confirm(board,quote)
+    if is_instance_valid(board) and board.is_connected("tactical_action_committed",listener):
+        board.disconnect("tactical_action_committed",listener)
+    answer["committed"]=committed
+    if not committed or events.size()!=1 or not is_instance_valid(board):
+        return answer
+    var event:Dictionary=events[0]
+    if event.get("kind")!=expected.get("kind") or event.get("unit_id")!=expected.get("unit_id"):
+        return answer
+    var result:Variant=event.get("result")
+    if not result is Dictionary or result.get("valid",false)!=true or not result.get("state") is Dictionary:
+        return answer
+    if result.get("camp_pos")!=expected.get("cell") or result.get("camp_kind")!=expected.get("target_id") or result["state"]!=board.get("state"):
+        return answer
+    answer["result"]=result
+    return answer
