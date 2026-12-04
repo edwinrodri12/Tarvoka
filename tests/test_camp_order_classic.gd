@@ -93,6 +93,9 @@ func _check_ai_structure_privacy(board:Control,rules:Dictionary)->void:
             Roles.make_unit("raider",1,Vector2i(8,5),"line")
         ],map,1,fog)
         state=Session.configure_camps(state,rules)["state"]
+        # The raider already moved this turn. Do not let an unrelated
+        # pursuit or finishing setup outrank the structural attack.
+        state["units"][1]["moved"]=true
         state["camps"]=[{"kind":"defensivo","owner":0,"pos":cell,"hp":5,"max_hp":7,"vision":0}]
         if fog:
             state=Visibility.update_exploration(state)
@@ -105,7 +108,7 @@ func _check_ai_structure_privacy(board:Control,rules:Dictionary)->void:
         assert(board._begin_ai_turn())
         assert(board._advance_ai_action())
         assert(board._ai_last_action_observable==(mode!="hidden"))
-        assert(board._ai_counts["attack_camp"]==1 and board._ai_counts["attack"]==0)
+        assert(board._ai_counts["attack_camp"]==1 and board._ai_counts["attack"]==0, "mode=%s counts=%s" % [mode,board._ai_counts])
         assert(board.state==expected["state"] and state==snapshot)
         assert(event_log.size()==1 and event_log[0]["kind"]=="attack_camp")
         assert(board.state["units"][0]==state["units"][0])
