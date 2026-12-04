@@ -120,6 +120,31 @@ class NativeAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'incomplete family summary'):
             audit.resource_summary(evidence)
 
+    def test_part_receipts_require_exact_totals_and_rank_real_groups(self):
+        doc = copy.deepcopy(self.metrics)
+        models = audit.receipt(json.dumps(doc))
+        self.assertIsNone(audit.part_receipts(doc, models))
+        doc['part_receipt_version'] = 1
+        for row in doc['models'].values():
+            row['visible_part_groups'] = {'armor': {'mesh_count': 6, 'triangles': 70},
+                                          'hardware': {'mesh_count': 4, 'triangles': 30}}
+        parts = audit.part_receipts(doc, models)
+        self.assertEqual(len(parts), 160)
+        evidence = audit.inspect(self.archive())
+        evidence['part_groups'] = parts
+        summary = audit.resource_summary(evidence)
+        self.assertTrue(summary['part_breakdown_available'])
+        self.assertEqual(summary['roles']['line']['largest_visible_part_groups']['lod8'][0]['part'], 'armor')
+        self.assertEqual(summary['roles']['line']['largest_visible_part_groups']['lod8'][0]['triangles']['max'], 70)
+        key = 'line:0:8'
+        doc['models'][key]['visible_part_groups']['armor']['triangles'] -= 1
+        with self.assertRaisesRegex(ValueError, 'part receipt totals differ'):
+            audit.part_receipts(doc, models)
+        doc['models'][key]['visible_part_groups']['armor']['triangles'] += 1
+        doc['models'][key]['visible_part_groups']['armor']['mesh_count'] = True
+        with self.assertRaisesRegex(ValueError, 'invalid part receipt'):
+            audit.part_receipts(doc, models)
+
     def test_archive_coverage(self):
         del self.files[audit.MACROS[0]]
         with self.assertRaisesRegex(ValueError, 'required medical macro'):

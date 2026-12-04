@@ -97,6 +97,30 @@ def receipt(raw):
     return result
 
 
+def part_receipts(doc, models):
+    """Validate complete visible MeshInstance3D groups against aggregate costs."""
+    if 'part_receipt_version' not in doc:
+        return None  # older exact receipts did not record part breakdown
+    need(type(doc['part_receipt_version']) is int and doc['part_receipt_version'] == 1,
+         'unknown native part receipt version')
+    result = {}
+    for key, metrics in models.items():
+        groups = doc['models'][key].get('visible_part_groups')
+        need(type(groups) is dict and 0 < len(groups) <= metrics['visible_meshes'],
+             'invalid visible part groups: ' + key)
+        for name, row in groups.items():
+            need(isinstance(name, str) and bool(name) and len(name) <= 512 and
+                 type(row) is dict and set(row) == {'mesh_count', 'triangles'} and
+                 type(row['mesh_count']) is int and row['mesh_count'] > 0 and
+                 type(row['triangles']) is int and row['triangles'] >= 0,
+                 'invalid part receipt: ' + key + '/' + name)
+        need(sum(row['mesh_count'] for row in groups.values()) == metrics['visible_meshes'] and
+             sum(row['triangles'] for row in groups.values()) == metrics['visible_triangles'],
+             'part receipt totals differ: ' + key)
+        result[key] = groups
+    return result
+
+
 def image_evidence(raw, name):
     with warnings.catch_warnings():
         warnings.simplefilter('error', Image.DecompressionBombWarning)
@@ -138,12 +162,14 @@ def inspect(path, profile="legacy"):
         raw = archive.read(METRICS)
         models = receipt(raw)
         source_commit = None
+        parts = None
         if profile == "current-native-v1":
             doc = json.loads(raw, object_pairs_hook=unique)
             source_commit = doc.get("source_commit")
             need(doc.get("capture_profile") == profile and doc.get("factory") == "UnitModels3D.build"
                  and isinstance(source_commit, str) and re.fullmatch(r"[0-9a-f]{40}", source_commit),
                  "wrong current native evidence identity")
+            parts = part_receipts(doc, models)
         images = {}
         for item in entries:
             if item.is_dir():
@@ -165,7 +191,7 @@ def inspect(path, profile="legacy"):
                  "missing current role/faction/LOD capture")
     return {'archive_sha256': file_sha(path), 'metrics_sha256': sha(raw),
             'profile': profile, 'source_commit': source_commit,
-            'models': models, 'images': images}
+            'models': models, 'images': images, 'part_groups': parts}
 
 
 FAMILY_COMPOSITES = {'infantry-v2/v15_six_official_front.png',
@@ -235,6 +261,22 @@ def resource_summary(evidence):
         reductions = [round(100*(b-a)/b, 2) for a,b in zip(tactical,hero)]
         roles[role] = {'metrics': rows, 'triangle_reduction_percent': stats(reductions),
                        'triangle_nonreduced_factions': [f for f in range(8) if tactical[f] >= hero[f]]}
+    parts = evidence.get('part_groups')
+    if parts is not None:
+        for role in ROLES:
+            hot = {}
+            for lod in (8, 13):
+                groups = [parts[f'{role}:{f}:{lod}'] for f in range(8)]
+                names = set().union(*(set(g) for g in groups))
+                rows = []
+                for name in names:
+                    triangles = [g.get(name, {}).get('triangles', 0) for g in groups]
+                    meshes = [g.get(name, {}).get('mesh_count', 0) for g in groups]
+                    rows.append({'part': name, 'triangles': stats(triangles), 'mesh_count': stats(meshes),
+                                 'factions_present': [f for f in range(8) if meshes[f] > 0]})
+                rows.sort(key=lambda row: (-row['triangles']['max'], row['part']))
+                hot[f'lod{lod}'] = rows[:20]
+            roles[role]['largest_visible_part_groups'] = hot
     order = sorted(ROLES, key=lambda r: (-roles[r]['metrics']['visible_triangles']['lod8']['max'], r))
     return {'schema': 1, 'profile': evidence.get('profile', 'legacy'),
             'source_commit': evidence.get('source_commit'),
@@ -242,6 +284,7 @@ def resource_summary(evidence):
             'image_set_sha256': sha(json.dumps({name: row['sha256'] for name, row in evidence['images'].items()},
                                               sort_keys=True, separators=(',', ':')).encode('utf-8')),
             'configurations': len(models), 'fields': list(FIELDS), 'roles': roles,
+            'part_breakdown_available': parts is not None,
             'core_lod8_triangle_cost_order': [role for role in order if role in CORE_ROLES],
             'archived_lod8_triangle_cost_order': [role for role in order if role not in CORE_ROLES],
             'measurement_scope': 'visible rest-pose MeshInstance3D resources; not FPS, draw calls or GPU memory',

@@ -35,12 +35,20 @@ func _family_receipt(model: Node3D,role: String,faction: int,lod: int)->Dictiona
     var materials: Dictionary={}
     var textures: Dictionary={}
     var texture_bytes: int=0
+    var part_groups: Dictionary={}
     for node in model.find_children("*","MeshInstance3D",true,false):
         var part: MeshInstance3D=node as MeshInstance3D
         if part.mesh==null or not _receipt_visible(part,model):
             continue
         meshes+=1
-        triangles+=int(part.mesh.get_faces().size()/3)
+        var part_triangles: int=int(part.mesh.get_faces().size()/3)
+        triangles+=part_triangles
+        # Group exact named components; identical names are accumulated, not lost.
+        var name_key: String=str(part.name)
+        var group: Dictionary=part_groups.get(name_key,{"mesh_count":0,"triangles":0})
+        group["mesh_count"]=int(group["mesh_count"])+1
+        group["triangles"]=int(group["triangles"])+part_triangles
+        part_groups[name_key]=group
         surfaces+=part.mesh.get_surface_count()
         for surface in range(part.mesh.get_surface_count()):
             var material: Material=part.get_active_material(surface)
@@ -59,7 +67,8 @@ func _family_receipt(model: Node3D,role: String,faction: int,lod: int)->Dictiona
     return {"role":role,"faction":faction,"lod":lod,"visible_meshes":meshes,
         "visible_triangles":triangles,"visible_surfaces":surfaces,
         "active_material_resources":materials.size(),
-        "active_albedo_normal_textures":textures.size(),"decoded_texture_bytes":texture_bytes}
+        "active_albedo_normal_textures":textures.size(),"decoded_texture_bytes":texture_bytes,
+        "visible_part_groups":part_groups}
 
 func _record_family_receipt(model: Node3D,role: String,faction: int,lod: int)->void:
     var key: String="%s:%d:%d"%[role,faction,lod]
@@ -405,6 +414,7 @@ func _run() -> void:
     else:
         receipt_file.store_string(JSON.stringify({"schema":1,
             "capture_profile":"current-native-v1","factory":"UnitModels3D.build",
+            "part_receipt_version":1,
             "source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),
             "measurement":"visible rest-pose MeshInstance3D geometry and active material/albedo/normal image payload; not GPU memory or device FPS",
             "configurations":family_receipts.size(),"models":family_receipts},"  "))

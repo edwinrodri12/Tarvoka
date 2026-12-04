@@ -271,6 +271,7 @@ jobs:
           evidence = inspect("/tmp/infantry-current-native.zip", "current-native-v1")
           assert evidence["source_commit"] == expected
           summary = resource_summary(evidence)
+          assert summary["part_breakdown_available"], "new native receipt must include full part groups"
           (root / "infantry-v2/family-resource-summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
           print("PASS CURRENT INFANTRY FAMILY:", len(evidence["models"]), "configurations,", len(evidence["images"]), "native PNGs")
           PY
