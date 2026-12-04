@@ -222,13 +222,24 @@ func _finish(entry:Dictionary)->void:
             remove_child(effect)
         effect.queue_free()
 
-func advance(delta:float)->void:
+func advance(delta:float,preserve_first_frame:bool=false)->void:
     if not is_finite(delta) or delta<=0.0:
         return
     for i in range(_active.size()-1,-1,-1):
         var entry:Dictionary=_active[i]
-        entry["elapsed"]+=delta
-        var t:float=clampf(float(entry["elapsed"])/float(entry["duration"]),0.0,1.0)
+        var duration:float=float(entry["duration"])
+        var elapsed:float=float(entry["elapsed"])
+        var next:float=elapsed+delta
+        # A slow first mobile frame must not skip the entire deployment or
+        # the flash phase. Bound only that first rendered step; later frames
+        # (and explicit deterministic advance calls) retain normal expiry.
+        if preserve_first_frame and elapsed==0.0:
+            if entry["kind"]=="deploy" and next>=duration:
+                next=duration*0.5
+            elif entry["kind"]=="impact" and next>=duration/3.0:
+                next=duration*0.15
+        entry["elapsed"]=next
+        var t:float=clampf(next/duration,0.0,1.0)
         if t>=1.0:
             _finish(entry)
             _active.remove_at(i)
@@ -242,4 +253,4 @@ func stop()->void:
     set_process(false)
 
 func _process(delta:float)->void:
-    advance(delta)
+    advance(delta,true)
