@@ -13,28 +13,53 @@ const Opening=preload("res://scripts/core/OpeningBalance.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
 const Rules=preload("res://scripts/core/Rules.gd")
 const Economy=preload("res://scripts/core/UrbanEconomy.gd")
+const Domains=preload("res://scripts/core/Domains.gd")
+const Relays=preload("res://scripts/core/RelayControl.gd")
 
 # Internal read-only context: validation and unit lookup occur once per
 # query, regardless of how many camps are being evaluated. No shared
 # reference escapes through the public scalar quote dictionaries.
 static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary:
-    if not state.has("camps") or not Camps.valid(state) or not state.get("units") is Array or not Opening.can_order(state):
+    if not state.has("camps") or not Camps.valid(state) or not state.get("units") is Array:
         return {}
     if not state.get("faction") is int or state["faction"] not in [0,1] or not state.get("winner",-1) is int or state.get("winner",-1)!=-1:
         return {}
     # Legacy battles omit economy; a present economy must be authoritative.
     if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
         return {}
+    if not Opening.can_order(state):
+        return {}
+    if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
+        return {}
     var side:int=state["faction"]
     var attacker:Dictionary={}
-    var matching:int=0
+    # All entries feed winner calculation and fog refresh after a shot.
+    # Reject ambiguous identities and surface/air collisions before either.
+    var ids:Dictionary={}
+    var occupied:Dictionary={}
     for unit in state["units"]:
-        if not unit is Dictionary:
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or unit["id"].length()>64 or ids.has(unit["id"]):
             return {}
-        if unit.get("id","")==attacker_id:
+        ids[unit["id"]]=true
+        if not unit.get("hp") is int or unit["hp"]<0 or unit["hp"]>10000 or not unit.get("faction") is int or unit["faction"] not in [0,1]:
+            return {}
+        if not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]) or Domains.domain(unit).is_empty():
+            return {}
+        if unit.has("vision") and (not unit["vision"] is int or unit["vision"]<1 or unit["vision"]>Visibility.MAX_VISION):
+            return {}
+        if unit["hp"]>0:
+            var pos:Vector2i=unit["pos"]
+            var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
+            if occupied.has(key) or Rules.movement_cost_for(str(state["terrain"][pos.y][pos.x]),Domains.domain(unit))<0:
+                return {}
+            occupied[key]=true
+        if unit["id"]==attacker_id:
             attacker=unit
-            matching+=1
-    if matching!=1 or attacker_id.is_empty() or not Turns.can_act(attacker,side) or not Logistics.valid_unit(attacker) or not Logistics.can_fire(attacker) or int(attacker.get("attack",0))<=0:
+    if attacker.is_empty() or not attacker.get("acted") is bool or not attacker.get("attack") is int or attacker["attack"]<=0 or attacker["attack"]>10000:
+        return {}
+    if not attacker.get("attack_range",1) is int or not attacker.get("attack_min_range",1) is int:
+        return {}
+    if not Turns.can_act(attacker,side) or not Logistics.valid_unit(attacker) or not Logistics.can_fire(attacker):
         return {}
     if not attacker.get("pos") is Vector2i or not Rules.inside(attacker["pos"],state["terrain"]):
         return {}
