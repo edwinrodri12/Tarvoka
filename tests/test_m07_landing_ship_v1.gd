@@ -42,6 +42,12 @@ func check_tactical_scene() -> void:
     if scene==null:
         return
     root.add_child(scene)
+    var actions:=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    check(actions!=null,"M07 live scene FX controller")
+    if actions!=null:
+        actions.set_process(false)
+        check(actions.ambient_count()==5,"M07 registers only five damaged public ships")
+        check_ambient_actions(scene,actions)
     var stats: Dictionary=scene.get_meta("render_stats",{}).get("units",{})
     check(int(stats.get("m07_visible",-1))==11 and int(stats.get("m07_lod8",-1))==8,"M07 battle fleet bounded detailed slots")
     check(scene.get_node_or_null("Unidad3D_M07-dead")==null,"M07 dead unit has no live model")
@@ -112,16 +118,29 @@ func check_tactical_scene() -> void:
         check(frame.save_png(folder+"/m07-battle-fleet.png")==OK,"M07 battle framebuffer saved")
     check(state==before,"M07 battle framebuffer remains read-only")
     battle_view.free()
+    check_ambient_batch(state)
     # Real rules and fog: never expose a hidden enemy by adding an art model.
     var ally: Dictionary=Roles.make_unit("M07-ally",0,Vector2i(1,2),"landing_ship")
     var far: Dictionary=Roles.make_unit("M07-far",1,Vector2i(9,7),"landing_ship")
-    var fog: Dictionary=BattleSession.start([ally,far],sea,0,true)
+    var fog_ally: Dictionary=ally.duplicate(true)
+    var fog_far: Dictionary=far.duplicate(true)
+    fog_ally["hp"]=3
+    fog_far["hp"]=1
+    var fog: Dictionary=BattleSession.start([fog_ally,fog_far],sea,0,true)
     var fog_before: Dictionary=fog.duplicate(true)
     var fog_scene: Node3D=BattleTerrain.build(fog,"M07-ally",0)
     check(fog_scene!=null,"M07 actual fog scene builds")
     if fog_scene!=null:
         root.add_child(fog_scene)
         check(fog_scene.get_node_or_null("Unidad3D_M07-ally")!=null and fog_scene.get_node_or_null("Unidad3D_M07-far")==null,"M07 fog hides distant opponent")
+        var fog_actions:=fog_scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+        check(fog_actions!=null,"M07 fog controller")
+        if fog_actions!=null:
+            fog_actions.set_process(false)
+            check(fog_actions.ambient_count()==1,"M07 hidden enemy not registered for FX")
+            check(not fog_actions.play_hit("M07-far","explosive"),"M07 hidden enemy hit rejected")
+            check(not fog_actions.play_move("M07-far",Vector2i(8,7),Vector3.ZERO),"M07 hidden enemy move rejected")
+            fog_actions.advance_ambient(0.125)
         check(fog==fog_before,"M07 fog rendering does not mutate state")
         fog_scene.free()
     var playable: Dictionary=BattleSession.start([ally,far],sea)
@@ -140,10 +159,139 @@ func check_tactical_scene() -> void:
             root.add_child(moved_scene)
             var placed:=moved_scene.get_node_or_null("Unidad3D_M07-ally") as Node3D
             check(placed!=null and placed.get_meta("cell")==Vector2i(2,2) and str(placed.get_meta("m07_art_revision",""))=="1.5","M07 follows authoritative move")
+            var moving_actions:=moved_scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+            check(moving_actions!=null,"M07 moved scene FX controller")
+            if moving_actions!=null and placed!=null:
+                moving_actions.set_process(false)
+                var destination: Vector3=placed.position
+                var rest_yaw: float=placed.rotation.y
+                var origin: Vector3=BattleTerrain.world_at(Vector2i(1,2))+Vector3(0,BattleTerrain.WATER_LEVEL-0.04,0)
+                var wake:=placed.get_node("Estela") as Node3D
+                var rotor:=placed.get_node("Buque/Propulsor_1/Rotor") as Node3D
+                check(not moving_actions.play_move("M07-ally",Vector2i(2,2),destination),"M07 zero move rejected")
+                check(not moving_actions.play_move("M07-ally",Vector2i(1,2),Vector3(NAN,0,0)),"M07 nonfinite move rejected")
+                check(not moving_actions.play_move("M07-far",Vector2i(8,7),Vector3.ZERO),"M07 opposing move rejected")
+                check(moving_actions.play_move("M07-ally",Vector2i(1,2),origin),"M07 playback of confirmed adjacent move")
+                check(placed.position.is_equal_approx(origin) and wake.visible,"M07 starts at original public water position")
+                moving_actions.advance(BattleTerrain.LandingActions.MOVE_TIME*0.5)
+                check(placed.position.is_equal_approx(origin.lerp(destination,0.5)) and absf(rotor.rotation.z)>0.01,"M07 halfway translation and rotor animation")
+                moving_actions.advance(NAN)
+                check(placed.position.is_equal_approx(origin.lerp(destination,0.5)),"M07 ignores nonfinite animation time")
+                moving_actions.advance(10.0)
+                check(not moving_actions.moving() and placed.position.is_equal_approx(destination) and not wake.visible and is_equal_approx(placed.rotation.y,rest_yaw),"M07 move restores committed destination and rest pose")
+                check(not placed.has_meta(BattleTerrain.LandingActions.MOVE_FLAG),"M07 move marker cleared")
+                check(moving_actions.play_move("M07-ally",Vector2i(1,2),origin+Vector3(9,0,0)),"M07 invalid origin falls back to local animation")
+                check(placed.position.is_equal_approx(destination),"M07 cannot interpolate from an unrelated world position")
+                moving_actions.stop_move()
+                check(moving_actions.play_move("M07-ally",Vector2i(0,2),BattleTerrain.world_at(Vector2i(0,2))),"M07 long move uses local sailing pose")
+                check(placed.position.is_equal_approx(destination),"M07 no interpolation across unknown long routes")
+                moving_actions.stop_move()
             check(moved_state==moved_before,"M07 moved render remains read-only")
             moved_scene.free()
+    check_confirmed_hit(sea)
     print("M07 BATTLE VISUAL: 11 ships, bounded LODs, HP, factions, fog, real movement, state parity")
+    print("M07 BATTLE FX: ambient batch limits, confirmed-move playback API, impact isolation, no state mutation")
 
+
+func check_ambient_actions(scene: Node3D, actions: BattleTerrain.LandingActions) -> void:
+    var damaged:=scene.get_node("Unidad3D_M07-4") as Node3D
+    var clean:=scene.get_node("Unidad3D_M07-0") as Node3D
+    var plume:=damaged.get_node("Buque/Dano/Humo") as Node3D
+    var clean_plume:=clean.get_node("Buque/Dano/Humo") as Node3D
+    var rest: Transform3D=plume.transform
+    var clean_rest: Transform3D=clean_plume.transform
+    var model_rest: Transform3D=damaged.transform
+    var mesh_count: int=scene.find_children("*","MeshInstance3D",true,false).size()
+    actions.advance_ambient(NAN)
+    actions.advance_ambient(-1.0)
+    check(plume.transform==rest,"M07 invalid ambient delta has no effect")
+    actions.advance_ambient(0.125)
+    check(plume.transform!=rest and damaged.transform==model_rest,"M07 ambient smoke animates without moving hull")
+    check(clean_plume.transform==clean_rest and not clean_plume.visible,"M07 healthy ship has no ambient damage animation")
+    check(not actions.play_hit("M07-4","invalid") and not actions.play_hit("M07-4","bullet",0),"M07 invalid impact input rejected")
+    check(actions.play_hit("M07-4","bullet",1),"M07 bullet playback uses existing mesh")
+    check(actions.play_hit("M07-5","explosive",-1),"M07 explosive playback uses existing mesh")
+    check(not actions.play_hit("M07-6","bullet") and not actions.play_hit("M07-4","bullet"),"M07 impact cap and duplicate guard")
+    var flash:=damaged.get_node("Buque/Impactos") as Node3D
+    check(flash.visible,"M07 existing impact becomes visible")
+    actions.advance(0.1)
+    check(flash.visible and actions.hit_count()==2,"M07 impact phase persists")
+    actions.advance(1.0)
+    check(not flash.visible and actions.hit_count()==0 and not damaged.has_meta(BattleTerrain.LandingActions.HIT_FLAG),"M07 impact cleanup")
+    check(scene.find_children("*","MeshInstance3D",true,false).size()==mesh_count,"M07 playback adds no meshes")
+    check(int(damaged.get_meta("m07_damage",-1))==2,"M07 FX preserves damage stage")
+    actions.set_process(false)
+
+func check_ambient_batch(state: Dictionary) -> void:
+    var fleet: Dictionary=state.duplicate(true)
+    for unit in fleet["units"]:
+        if int(unit.get("hp",0))>0:
+            unit["hp"]=3
+    var before: Dictionary=fleet.duplicate(true)
+    var scene: Node3D=BattleTerrain.build(fleet,"",0)
+    check(scene!=null,"M07 ambient stress scene")
+    if scene==null:
+        return
+    root.add_child(scene)
+    var actions:=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    check(actions!=null,"M07 ambient stress controller")
+    if actions!=null:
+        actions.set_process(false)
+        check(actions.ambient_count()==11,"M07 stress registers eleven public damaged ships")
+        var plumes: Array[Node3D]=[]
+        var initial: Array[Transform3D]=[]
+        for child in scene.get_children():
+            if child is Node3D and child.has_meta("m07_art_revision"):
+                var smoke:=child.get_node("Buque/Dano/Humo") as Node3D
+                plumes.append(smoke)
+                initial.append(smoke.transform)
+        actions.advance_ambient(0.125)
+        var animated: int=0
+        for i in range(plumes.size()):
+            if plumes[i].transform!=initial[i]:
+                animated+=1
+        check(animated==8,"M07 ambient at most eight ships per interval")
+        actions.advance_ambient(0.125)
+        animated=0
+        for i in range(plumes.size()):
+            if plumes[i].transform!=initial[i]:
+                animated+=1
+        check(animated==11,"M07 round robin reaches every public damaged ship")
+        check(fleet==before,"M07 ambient stress preserves authoritative state")
+    scene.free()
+
+func check_confirmed_hit(sea: Array) -> void:
+    var victim: Dictionary=Roles.make_unit("M07-victim",0,Vector2i(3,3),"landing_ship")
+    var attacker: Dictionary=Roles.make_unit("M07-attacker",1,Vector2i(4,3),"patrol")
+    var state: Dictionary=BattleSession.start([victim,attacker],sea,1)
+    var result: Dictionary=BattleSession.attack(state,"M07-attacker","M07-victim")
+    check(bool(result.get("valid",false)),"M07 real engine confirms hostile naval hit")
+    if not bool(result.get("valid",false)):
+        return
+    var after: Dictionary=result["state"]
+    var remaining: int=0
+    for unit in after["units"]:
+        if str(unit.get("id",""))=="M07-victim":
+            remaining=int(unit.get("hp",0))
+    check(remaining>0 and remaining<14,"M07 confirmed HP loss before cosmetic playback")
+    var before: Dictionary=after.duplicate(true)
+    var scene: Node3D=BattleTerrain.build(after,"",0)
+    check(scene!=null,"M07 hit scene rebuild")
+    if scene==null:
+        return
+    root.add_child(scene)
+    var actions:=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+    var model:=scene.get_node_or_null("Unidad3D_M07-victim") as Node3D
+    check(actions!=null and model!=null,"M07 actual surviving public model and controller")
+    if actions!=null and model!=null:
+        actions.set_process(false)
+        check(actions.play_hit("M07-victim","explosive"),"M07 confirmed damage playback API")
+        actions.advance(0.15)
+        check((model.get_node("Buque/Impactos") as Node3D).visible,"M07 confirmed impact visible")
+        actions.advance(1.0)
+        check(not (model.get_node("Buque/Impactos") as Node3D).visible,"M07 confirmed impact completes")
+    check(after==before,"M07 hit cosmetics preserve confirmed state")
+    scene.free()
 
 func _initialize() -> void:
     call_deferred("_run")
