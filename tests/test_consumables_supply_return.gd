@@ -97,5 +97,69 @@ func _initialize() -> void:
     assert(altered.get("reason","") == "resupply_return")
     assert(altered["destination"] == first["destination"])
 
+    _check_submarine_return_reserve()
     print("PASS one-use drones and supply return: three expendables, reusable UCAV, two-leg routing, fuel reserve and fog")
     quit(0)
+
+# A submarine pays two fuel points per intermediate own end-turn, not
+# at the friendly shipyard. The fog-limited first leg changes that count.
+func _check_submarine_return_reserve() -> void:
+    var map: Array = []
+    for y in range(8):
+        var row: Array = []
+        row.resize(10)
+        row.fill("water" if y == 0 else "plain")
+        map.append(row)
+    var checked := 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for distance in [6,8]:
+                var port := Vector2i(0 if side == 0 else 9,0)
+                var direction: int = 1 if side == 0 else -1
+                var origin := port+Vector2i(direction*distance,0)
+                var army: Array = [
+                    Roles.make_unit("S",side,origin,"submarine"),
+                    Roles.make_unit("E",1-side,Vector2i(5,7),"line")
+                ]
+                var state: Dictionary = Session.start(army,map,side,fog,false,true,true)
+                # Previously surveyed sea lanes may be navigated, but each
+                # committed movement endpoint must still be currently visible.
+                if fog:
+                    var explored: Array[Vector2i] = []
+                    for x in range(10):
+                        explored.append(Vector2i(x,0))
+                    state["explored"][str(side)] = explored
+                    state = Visibility.update_exploration(state)
+                var legs: int = 3 if fog and distance == 8 else 2
+                var exact_fuel: int = distance+2*(legs-1)
+                state["units"][0]["ammo"] = 0
+                state["units"][0]["fuel"] = exact_fuel
+                var short: Dictionary = state.duplicate(true)
+                short["units"][0]["fuel"] -= 1
+                assert(not Navigation.plan(short,Visibility.observed_state(short,side),short["units"][0])["valid"])
+                var original: Dictionary = state.duplicate(true)
+                var sailed := 0
+                while state["units"][0]["pos"] != port and sailed < 4:
+                    var before: Dictionary = state.duplicate(true)
+                    var plan: Dictionary = Navigation.plan(state,Visibility.observed_state(state,side),state["units"][0])
+                    assert(plan["valid"] and plan["site"] == port)
+                    var move: Dictionary = Session.move(state,"S",plan["destination"])
+                    assert(move["valid"] and state == before)
+                    state = Codec.decode(Codec.encode(move["state"]))
+                    assert(state == move["state"])
+                    sailed += 1
+                    if state["units"][0]["pos"] != port:
+                        var fuel: int = state["units"][0]["fuel"]
+                        var reply: Dictionary = Session.end_turn(state)
+                        assert(reply["valid"] and reply["state"]["units"][0]["fuel"] == fuel-2)
+                        var ready: Dictionary = Session.end_turn(reply["state"])
+                        assert(ready["valid"] and ready["state"]["faction"] == side)
+                        state = ready["state"]
+                assert(sailed == legs and state["units"][0]["pos"] == port)
+                assert(state["units"][0]["fuel"] == 0 and state["units"][0]["hp"] == original["units"][0]["hp"])
+                var service: Dictionary = Session.resupply(state,"S")
+                assert(service["valid"] and service["source_kind"] == "base" and service["state"]["units"][0]["fuel"] > 0)
+                assert(Codec.decode(Codec.encode(service["state"])) == service["state"])
+                checked += 1
+    assert(checked == 8)
+    print("PASS submarine return reserve: 8 exact-budget routes and 8 insufficient-fuel rejections")
