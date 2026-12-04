@@ -226,6 +226,92 @@ func _check_native_actions(map:Array)->void:
     print("PASS camp native actions: actual deployment, eleven structural hits, expiry, budget and hidden targets")
 
 
+# Independent pixel evidence from the real battle terrain and approved
+# camp mesh. The post-attack state is identical for all four frames.
+# This tests the isolated visual controller, not the live order bridge.
+func _action_frame(view:SubViewport)->Image:
+    for frame in range(5):
+        await process_frame
+    await RenderingServer.frame_post_draw
+    var image:Image=view.get_texture().get_image()
+    assert(image!=null and not image.is_empty())
+    return image
+
+func _action_pixels(a:Image,b:Image,center:Vector2i)->int:
+    assert(a.get_size()==b.get_size())
+    var count:int=0
+    for y in range(maxi(0,center.y-75),mini(a.get_height(),center.y+76)):
+        for x in range(maxi(0,center.x-75),mini(a.get_width(),center.x+76)):
+            var before:Color=a.get_pixel(x,y)
+            var after:Color=b.get_pixel(x,y)
+            if maxf(absf(before.r-after.r),maxf(absf(before.g-after.g),absf(before.b-after.b)))>0.09:
+                count+=1
+    return count
+
+func _check_native_action_pixels(map:Array)->void:
+    if DisplayServer.get_name()=="headless":
+        return
+    var target:=Vector2i(4,2)
+    var state:Dictionary=Session.start([
+        Roles.make_unit("attacker",0,Vector2i(3,2),"line"),
+        Roles.make_unit("reserve",1,Vector2i(8,6),"line")
+    ],map,0,false)
+    state["camps"]=[{"kind":"defensivo","owner":1,"pos":target,
+        "hp":1,"max_hp":7,"vision":0}]
+    var old_scene:Node3D=Terrain.build(state,"",0)
+    var receipt:Dictionary=CampActions.capture_public_target(old_scene,state,target,0)
+    assert(not receipt.is_empty())
+    var hit:Dictionary=Session.attack_camp(state,"attacker",target)
+    assert(hit["valid"] and hit["destroyed"])
+    old_scene.free()
+    var after:Dictionary=hit["state"].duplicate(true)
+    var scene:Node3D=Terrain.build(after,"",0)
+    var holder:=SubViewportContainer.new()
+    holder.size=Vector2(640,400)
+    root.add_child(holder)
+    var view:=SubViewport.new()
+    view.size=Vector2i(640,400)
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    holder.add_child(view)
+    view.add_child(scene)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=4.8
+    view.add_child(camera)
+    var focus:Vector3=receipt["position"]+Vector3(0.0,0.18,0.0)
+    camera.position=focus+Vector3(4.0,5.0,6.0)
+    camera.look_at(focus,Vector3.UP)
+    camera.current=true
+    var sun:=DirectionalLight3D.new()
+    sun.rotation_degrees=Vector3(-55,24,0)
+    sun.light_energy=1.5
+    view.add_child(sun)
+    var fx:Node=CampActions.new()
+    scene.add_child(fx)
+    var baseline:Image=await _action_frame(view)
+    assert(fx.play_committed("attack_camp",state,hit,0,receipt))
+    fx.set_process(false)
+    var flash:Image=await _action_frame(view)
+    fx.advance(CampActions.DESTROY_TIME*0.42)
+    fx.set_process(false)
+    var smoke:Image=await _action_frame(view)
+    fx.stop()
+    var clean:Image=await _action_frame(view)
+    var center:=Vector2i(camera.unproject_position(focus))
+    var flash_pixels:int=_action_pixels(baseline,flash,center)
+    var smoke_pixels:int=_action_pixels(baseline,smoke,center)
+    assert(flash_pixels>3 and smoke_pixels>3,
+        "Structural visual pixels: flash=%d smoke=%d" % [flash_pixels,smoke_pixels])
+    assert(fx.active_count()==0 and fx.get_child_count()==0)
+    assert(scene.get_node_or_null("CampamentoTactico_defensivo_4_2")==null)
+    assert(hit["state"]==after and Codec.decode(Codec.encode(after))==after)
+    for frame in [{"name":"baseline","image":baseline},{"name":"flash","image":flash},
+        {"name":"smoke","image":smoke},{"name":"clean","image":clean}]:
+        assert(frame["image"].save_png("res://artifacts/tarvoka_camp_action_%s.png" % frame["name"])==OK)
+    print("PASS camp native impact pixels: flash=%d smoke=%d; four real viewport frames" % [flash_pixels,smoke_pixels])
+    holder.free()
+    await process_frame
+
 func _run() -> void:
     var map: Array=[]
     for y in range(8):
@@ -309,5 +395,6 @@ func _run() -> void:
     assert(state==original)
     _check_render_lifecycle(map)
     _check_native_actions(map)
+    await _check_native_action_pixels(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)
