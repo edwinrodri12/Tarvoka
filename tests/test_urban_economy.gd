@@ -121,5 +121,76 @@ func _initialize() -> void:
     malformed = JSON.parse_string(encoded)
     malformed["economy"]["sites"][0]["pos"] = [99,0]
     assert(Codec.decode(JSON.stringify(malformed)).is_empty())
+    _check_purchase_serial_authority()
     print("PASS urban economy: capture, exact income, factory purchases, ownership, fog privacy, JSON v1 compatibility")
     quit(0)
+
+# The HUD availability check and the transaction must agree, even near
+# the persistent ID limit or when a malformed roster reaches the API.
+func _check_purchase_serial_authority() -> void:
+    var checked := 0
+    for side in [0,1]:
+        for modern in [false,true]:
+            var factory := Vector2i(0 if side == 0 else 9,3)
+            var units: Array = [
+                Roles.make_unit("A",side,Vector2i(1 if side == 0 else 8,2),"line"),
+                Roles.make_unit("X",1-side,Vector2i(8 if side == 0 else 1,2),"line")
+            ]
+            var base: Dictionary = Session.start(units,Scenarios.terrain(0),side,false,false,true,modern)
+            var clean: Dictionary = base.duplicate(true)
+            assert(Economy.can_purchase(base,factory,"scout"))
+            var first: Dictionary = Session.purchase(base,factory,"scout")
+            assert(first["valid"] and first["unit_id"] == "N1" and base == clean)
+            for kind in ["duplicate","dead_duplicate","empty_id","numeric_id","missing_id","not_dictionary","exhausted_serial","last_serial_collision","invalid_economy","invalid_terrain"]:
+                var bad: Dictionary = clean.duplicate(true)
+                match kind:
+                    "duplicate":
+                        bad["units"][1]["id"] = "A"
+                    "dead_duplicate":
+                        var dead: Dictionary = bad["units"][0].duplicate(true)
+                        dead["hp"] = 0
+                        bad["units"].append(dead)
+                    "empty_id":
+                        bad["units"][1]["id"] = ""
+                    "numeric_id":
+                        bad["units"][1]["id"] = 123
+                    "missing_id":
+                        bad["units"][1].erase("id")
+                    "not_dictionary":
+                        bad["units"].append(null)
+                    "exhausted_serial":
+                        bad["economy"]["next_unit"] = 99999
+                    "last_serial_collision":
+                        bad["economy"]["next_unit"] = 99998
+                        bad["units"][0]["id"] = "N99998"
+                    "invalid_economy":
+                        bad["economy"] = []
+                    "invalid_terrain":
+                        bad["terrain"] = "bad"
+                var frozen: Dictionary = bad.duplicate(true)
+                assert(not Economy.can_purchase(bad,factory,"scout"))
+                var denied: Dictionary = Economy.purchase(bad,factory,"scout")
+                assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
+                denied["state"]["units"][0]["hp"] = 99
+                assert(bad == frozen)
+                checked += 1
+            # Dead IDs are reserved too: a new unit must not reuse N1.
+            var collision: Dictionary = clean.duplicate(true)
+            var corpse: Dictionary = collision["units"][0].duplicate(true)
+            corpse["hp"] = 0
+            corpse["id"] = "N1"
+            collision["units"].append(corpse)
+            assert(Economy.can_purchase(collision,factory,"scout"))
+            var skipped: Dictionary = Session.purchase(collision,factory,"scout")
+            assert(skipped["valid"] and skipped["unit_id"] == "N2")
+            assert(skipped["state"]["economy"]["next_unit"] == 3)
+            assert(Codec.decode(Codec.encode(skipped["state"])) == skipped["state"])
+            var last: Dictionary = clean.duplicate(true)
+            last["economy"]["next_unit"] = 99998
+            assert(Economy.can_purchase(last,factory,"scout"))
+            var final: Dictionary = Session.purchase(last,factory,"scout")
+            assert(final["valid"] and final["unit_id"] == "N99998")
+            assert(final["state"]["economy"]["next_unit"] == 99999)
+            assert(Codec.decode(Codec.encode(final["state"])) == final["state"])
+    assert(checked == 40)
+    print("PASS purchase serial authority: 40 invalid states, 8 collision and boundary purchases")
