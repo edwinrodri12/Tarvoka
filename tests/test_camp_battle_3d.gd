@@ -124,7 +124,8 @@ func _check_native_actions(map:Array)->void:
             start=Visibility.update_exploration(start)
             var old_scene:Node3D=Terrain.build(start,"",0)
             var captured:Dictionary=CampActions.capture_public_target(old_scene,start,target,0)
-            assert(not captured.is_empty())
+            assert(not captured.is_empty() and captured["viewer"]==0)
+            assert(CampActions.capture_public_target(old_scene,start,target,1).is_empty())
             var hit:Dictionary=Session.attack_camp(start,"attacker",target)
             assert(hit["valid"] and hit["destroyed"]==lethal)
             old_scene.free() # Snapshot survives the normal scene rebuild.
@@ -134,6 +135,18 @@ func _check_native_actions(map:Array)->void:
             next.add_child(fx)
             var exact:Dictionary=hit["state"].duplicate(true)
             assert(not fx.play_committed("attack_camp",start,hit,0,{}))
+            # A stale receipt cannot cross hotseat/viewer changes, even
+            # for a destroyed camp with no model in the rebuilt scene.
+            var wrong_viewer:Dictionary=captured.duplicate(true)
+            wrong_viewer["viewer"]=1
+            assert(not fx.play_committed("attack_camp",start,hit,0,wrong_viewer))
+            assert(not fx.play_committed("attack_camp",start,hit,1,captured))
+            var cells:Dictionary=next.get_meta("public_cells")
+            var public_tile:Dictionary=cells[target].duplicate(true)
+            cells[target]["visible"]=false
+            assert(not fx.play_committed("attack_camp",start,hit,0,captured))
+            cells[target]=public_tile
+            assert(fx.active_count()==0 and fx.get_child_count()==0)
             var forged:Dictionary=hit.duplicate(true)
             forged["damage"]+=1
             assert(not fx.play_committed("attack_camp",start,forged,0,captured))

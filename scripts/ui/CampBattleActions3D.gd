@@ -1,4 +1,4 @@
-extends Node
+extends Node3D
 class_name TarvokaCampBattleActions3D
 
 # Isolated visual playback for a committed structural order. The caller
@@ -32,12 +32,17 @@ static func _camp_at(state:Dictionary,cell:Vector2i)->Dictionary:
         result=camp
     return result
 
-static func _public_model(scene:Node,cell:Vector2i,kind:String,owner:int)->Node3D:
-    if not is_instance_valid(scene) or not bool(scene.get_meta("visual_only",false)):
-        return null
-    var cells:Dictionary=scene.get_meta("public_cells",{})
-    var tile:Dictionary=cells.get(cell,{})
-    if not bool(tile.get("seen",false)) or not bool(tile.get("visible",false)):
+static func _public_tile(scene:Node,cell:Vector2i,viewer:int)->bool:
+    if not is_instance_valid(scene) or not bool(scene.get_meta("visual_only",false)) or scene.get_meta("viewer",-1)!=viewer:
+        return false
+    var cells:Variant=scene.get_meta("public_cells",{})
+    if not cells is Dictionary:
+        return false
+    var tile:Variant=cells.get(cell,{})
+    return tile is Dictionary and bool(tile.get("seen",false)) and bool(tile.get("visible",false))
+
+static func _public_model(scene:Node,cell:Vector2i,kind:String,owner:int,viewer:int)->Node3D:
+    if not _public_tile(scene,cell,viewer):
         return null
     var name:String="CampamentoTactico_%s_%d_%d" % [kind,cell.x,cell.y]
     var model:Node3D=scene.get_node_or_null(name) as Node3D
@@ -60,13 +65,13 @@ static func capture_public_target(scene:Node,before:Dictionary,cell:Vector2i,vie
     var camp:Dictionary=_camp_at(before,cell)
     if camp.is_empty() or not camp.get("kind") is String or not camp.get("owner") is int:
         return {}
-    var model:Node3D=_public_model(scene,cell,camp["kind"],camp["owner"])
+    var model:Node3D=_public_model(scene,cell,camp["kind"],camp["owner"],viewer)
     if model==null:
         return {}
     var footprint:Variant=model.get_meta("camp_visual_footprint")
-    if not footprint is Vector2 or footprint.x<=0.0 or footprint.y<=0.0:
+    if not footprint is Vector2 or not footprint.is_finite() or footprint.x<=0.0 or footprint.y<=0.0 or not model.position.is_finite():
         return {}
-    return {"cell":cell,"kind":camp["kind"],"owner":camp["owner"],
+    return {"cell":cell,"kind":camp["kind"],"owner":camp["owner"],"viewer":viewer,
         "position":model.position,"footprint":footprint}
 
 func active_count()->int:
@@ -85,7 +90,7 @@ func play_committed(action:String,before:Dictionary,result:Dictionary,viewer:int
         return false
     var cell:Vector2i=result["camp_pos"]
     var kind:String=result["camp_kind"]
-    if kind not in Art.CAMPS:
+    if kind not in Art.CAMPS or not _public_tile(scene,cell,viewer):
         return false
     var after:Dictionary=result["state"]
     var old:Dictionary=_camp_at(before,cell)
@@ -95,7 +100,7 @@ func play_committed(action:String,before:Dictionary,result:Dictionary,viewer:int
             return false
         if current["owner"]!=before.get("faction",-1) or not _visible(after,cell,viewer):
             return false
-        var deployed:Node3D=_public_model(scene,cell,kind,current["owner"])
+        var deployed:Node3D=_public_model(scene,cell,kind,current["owner"],viewer)
         if deployed==null:
             return false
         # Replaying an event replaces its existing entry, not its mesh.
@@ -112,7 +117,7 @@ func play_committed(action:String,before:Dictionary,result:Dictionary,viewer:int
         return false
     if not old.get("owner") is int or not old.get("hp") is int or old["hp"]<=0:
         return false
-    if prior_public.get("cell")!=cell or prior_public.get("kind")!=kind or prior_public.get("owner")!=old["owner"]:
+    if not prior_public.get("viewer") is int or prior_public["viewer"]!=viewer or not prior_public.get("cell") is Vector2i or prior_public["cell"]!=cell or prior_public.get("kind")!=kind or prior_public.get("owner")!=old["owner"]:
         return false
     if not prior_public.get("position") is Vector3 or not prior_public.get("footprint") is Vector2:
         return false
@@ -124,7 +129,7 @@ func play_committed(action:String,before:Dictionary,result:Dictionary,viewer:int
     var damage:int=old["hp"]-remaining
     if damage<=0 or remaining<0 or result.get("damage")!=damage or result.get("remaining_hp")!=remaining or result.get("destroyed")!=(remaining==0):
         return false
-    if remaining>0 and _public_model(scene,cell,kind,old["owner"])==null:
+    if remaining>0 and _public_model(scene,cell,kind,old["owner"],viewer)==null:
         return false
     if remaining==0 and not current.is_empty():
         return false
