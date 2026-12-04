@@ -15,6 +15,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
+const CampPlayback = preload("res://scripts/ui/CampOrderPlayback3D.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -1194,7 +1195,9 @@ func _confirm_3d_order() -> void:
                     "faction":_viewing_side}
                 break
     var before_scene: Node3D=_scene
-    var committed: bool = Orders.confirm(_live_board,_order_quote)
+    # Confirm exactly once; the camp bridge only captures public visual data.
+    var confirmation:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
+    var committed:bool=confirmation["committed"]
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
@@ -1231,6 +1234,7 @@ func _confirm_3d_order() -> void:
     if committed:
         _order_note.text = str(_live_board.get("message"))
         _play_m07_results(m07_captured,m07_effects)
+        CampPlayback.play(_live_board,_scene,_viewing_side,confirmation["playback"])
         # Playback is AFTER the authoritative engine commit and scene rebuild.
         # Failed orders and hidden units never animate; defeated aircraft
         # are no longer units, only the isolated, short-lived crash effect.
