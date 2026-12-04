@@ -1,0 +1,56 @@
+name: TARVOKA Engineer LOD8 isolated accessory QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/InfantryEngineerLod8AccessoryReview.gd'
+      - 'tests/test_engineer_lod8_accessory_review.gd'
+      - '.github/workflows/engineer-lod8-accessory-qa.yml'
+      - 'scripts/ui/InfantryEngineerSmoothV13.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and native Mesa
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/engineer-lod8-accessory
+          sha256sum scripts/ui/InfantryEngineerLod8AccessoryReview.gd scripts/ui/InfantryEngineerSmoothV13.gd scripts/ui/InfantryEngineerOuterArmorV17.gd scripts/ui/UnitModels3D.gd tests/test_engineer_lod8_accessory_review.gd tests/test_engineer_v17_outer_armor.gd > build/qa/engineer-lod8-accessory/source.sha256
+          git rev-parse HEAD > build/qa/engineer-lod8-accessory/source-commit.txt
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/infantry-published-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
+          fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/engineer-lod8-accessory/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/engineer-lod8-accessory/import.log; then exit 1; fi
+      - name: Verify isolated native accessory geometry, eight factions and poses
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          timeout --signal=TERM --kill-after=5s 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+            /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . \
+            --script res://tests/test_engineer_lod8_accessory_review.gd 2>&1 | tee build/qa/engineer-lod8-accessory/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/engineer-lod8-accessory/native.log; then exit 1; fi
+          grep -Fq 'PASS ENGINEER LOD8 ACCESSORY:' build/qa/engineer-lod8-accessory/native.log
+          test "$(find build/qa/engineer-lod8-accessory -name '*.png' | wc -l)" -eq 16
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engineer-lod8-accessory-review
+          path: build/qa/engineer-lod8-accessory/
+          if-no-files-found: warn

@@ -1,0 +1,187 @@
+extends "res://tests/test_engineer_v17_outer_armor.gd"
+
+const Review=preload("res://scripts/ui/InfantryEngineerLod8AccessoryReview.gd")
+const REVIEW_OUT: String="res://build/qa/engineer-lod8-accessory"
+var records: Array[Dictionary]=[]
+var captures: Array[Dictionary]=[]
+
+func _visible_snapshot(model: Node3D)->Dictionary:
+    var rows: Dictionary={}
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        rows[str(model.get_path_to(part))]={"part":part,"mesh":part.mesh,
+            "transform":part.transform,"material":part.get_active_material(0),
+            "faces":int(part.mesh.get_faces().size()/3)}
+    return rows
+
+func _triangles(rows: Dictionary)->int:
+    var sum: int=0
+    for row in rows.values():
+        sum+=int(row["faces"])
+    return sum
+
+# Built-in SphereMesh has degenerate pole faces; ignore only zero-area
+# triangles and require every remaining geometric edge exactly twice.
+func _closed_sphere(mesh: Mesh)->bool:
+    var faces: PackedVector3Array=mesh.get_faces()
+    var edges: Dictionary={}
+    var volume: float=0.0
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        if (b-a).cross(c-a).length_squared()<1e-16:
+            continue
+        var keys: Array[String]=[_key(a),_key(b),_key(c)]
+        if keys[0]==keys[1] or keys[1]==keys[2] or keys[2]==keys[0]:
+            continue
+        volume-=a.dot(b.cross(c))/6.0
+        for j in range(3):
+            var edge: Array[String]=[keys[j],keys[(j+1)%3]]
+            edge.sort()
+            var key: String=edge[0]+"|"+edge[1]
+            edges[key]=int(edges.get(key,0))+1
+    if volume<=0.0 or edges.is_empty():
+        return false
+    for count in edges.values():
+        if int(count)!=2:
+            return false
+    return true
+
+func _rects(plan: Dictionary,camera: Camera3D)->Array[Dictionary]:
+    var result: Array[Dictionary]=[]
+    for label in Review.PARTS:
+        var entry: Dictionary=plan[label]
+        var part: MeshInstance3D=entry["part"] as MeshInstance3D
+        var low:=Vector2(INF,INF)
+        var high:=Vector2(-INF,-INF)
+        for key in ["before","after"]:
+            var mesh: Mesh=entry[key] as Mesh
+            for i in range(8):
+                var p: Vector2=camera.unproject_position(part.global_transform*mesh.get_aabb().get_endpoint(i))
+                low=low.min(p)
+                high=high.max(p)
+        result.append({"part":label,"rect":[low.x,low.y,high.x,high.y]})
+    return result
+
+func _photo(view: SubViewport,label: String)->void:
+    await process_frame
+    await process_frame
+    var image: Image=view.get_texture().get_image()
+    check(image!=null and not image.is_empty(),"real candidate frame "+label)
+    if image!=null and not image.is_empty():
+        check(image.save_png(REVIEW_OUT+"/"+label+".png")==OK,"write "+label)
+        photos+=1
+
+func _run()->void:
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(REVIEW_OUT))==OK,"candidate output directory")
+    var view:=SubViewport.new()
+    view.size=Vector2i(840,700)
+    view.own_world_3d=true
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(view)
+    var world:=WorldEnvironment.new()
+    var env:=Environment.new()
+    env.background_mode=Environment.BG_COLOR
+    env.background_color=Color("#182a39")
+    env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color=Color("#e7eff4")
+    env.ambient_light_energy=0.83
+    world.environment=env
+    view.add_child(world)
+    var sun:=DirectionalLight3D.new()
+    sun.rotation_degrees=Vector3(-50,-38,0)
+    sun.light_energy=2.45
+    view.add_child(sun)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=3.6
+    view.add_child(camera)
+    camera.current=true
+    for role in ["line","infantry_logistic","infantry_medic","infantry_sniper","infantry_commando"]:
+        var other: Node3D=Models.build(role,0,true,8)
+        check(other!=null and Review.prepare(other).is_empty(),"reject other infantry "+role)
+        if other!=null:
+            other.free()
+    var hero: Node3D=Models.build("infantry_engineer",0,true,13)
+    check(hero!=null and Review.prepare(hero).is_empty(),"reject hero detail")
+    if hero!=null:
+        hero.free()
+    for faction in range(8):
+        var model: Node3D=Models.build("infantry_engineer",faction,true,8)
+        check(model!=null,"build real engineer")
+        if model==null:
+            continue
+        view.add_child(model)
+        Models.restore_model_pose("infantry_engineer",model)
+        var before: Dictionary=_visible_snapshot(model)
+        var plan: Dictionary=Review.prepare(model)
+        check(plan.size()==8,"exact eight approved secondary parts F%d"%faction)
+        if plan.size()!=8:
+            model.free()
+            continue
+        for label in Review.PARTS:
+            var entry: Dictionary=plan[label]
+            var replacement: Mesh=entry["after"] as Mesh
+            check(closed_outward(replacement) if replacement is ArrayMesh else _closed_sphere(replacement),"closed outward replacement "+label)
+            check((entry["before"] as Mesh).get_aabb().size.distance_to(replacement.get_aabb().size)<0.02,"local envelope remains close "+label)
+        # One invalid entry must not leave the other seven changed.
+        var invalid: Dictionary=plan.duplicate()
+        invalid.erase(Review.PARTS[0])
+        check(not Review.switch(invalid,true),"reject incomplete atomic plan")
+        check(_triangles(_visible_snapshot(model))==_triangles(before),"invalid plan did not modify geometry")
+        check(Review.switch(plan,true),"enable candidate")
+        var after: Dictionary=_visible_snapshot(model)
+        check(before.size()==after.size() and before.size()==226,"same visible mesh count")
+        check(_triangles(before)==33548 and _triangles(after)==33068,"exact measured baseline and 480 saved triangles")
+        var changed: int=0
+        for path in before:
+            check(after.has(path),"same hierarchy "+str(path))
+            if not after.has(path):
+                continue
+            var b: Dictionary=before[path]
+            var a: Dictionary=after[path]
+            check(b["part"]==a["part"] and b["transform"]==a["transform"] and b["material"]==a["material"],"same instance, transform and active material "+str(path))
+            if b["mesh"]!=a["mesh"]:
+                changed+=1
+                check(str((a["part"] as MeshInstance3D).name) in Review.PARTS,"only named accessory changes")
+        check(changed==8,"exact eight changed mesh resources")
+        for spec in [["move",0.375],["aim",0.8],["attack",0.22],["repair",0.25],["capture",0.5]]:
+            check(Models.pose_model("infantry_engineer",model,str(spec[0]),float(spec[1])),"same native pose "+str(spec[0]))
+            for label in Review.PARTS:
+                check((plan[label]["part"] as MeshInstance3D).mesh==plan[label]["after"],"pose retains candidate mesh "+label)
+        check(DamageFamily.set_damage(model,3) and Models.pose_model("infantry_engineer",model,"idle",0.0),"existing damage path")
+        Models.restore_model_pose("infantry_engineer",model)
+        check(Review.switch(plan,false),"restore exact baseline")
+        if faction in [0,5]:
+            for spec in [["front",Vector3(0,2.2,-4.7),3.6],["side",Vector3(-4.1,2.25,-2.6),3.6],["rear",Vector3(0,2.25,4.8),3.6],["tactical",Vector3(-4.1,2.25,-2.6),8.4]]:
+                camera.position=spec[1]
+                camera.size=float(spec[2])
+                camera.look_at(Vector3(0,1.40,0),Vector3.UP)
+                var label: String="f%d_%s"%[faction,str(spec[0])]
+                var rects: Array[Dictionary]=_rects(plan,camera)
+                await _photo(view,"before_"+label)
+                check(Review.switch(plan,true),"candidate frame "+label)
+                await _photo(view,"after_"+label)
+                check(Review.switch(plan,false),"baseline frame restored "+label)
+                captures.append({"name":label,"rects":rects})
+        var restored: Dictionary=_visible_snapshot(model)
+        check(restored.size()==before.size() and _triangles(restored)==_triangles(before),"baseline triangles restored")
+        for label in Review.PARTS:
+            check((plan[label]["part"] as MeshInstance3D).mesh==plan[label]["before"],"exact original resource restored "+label)
+        records.append({"faction":faction,"before":_triangles(before),"after":_triangles(after),"changed":changed})
+        model.free()
+    check(records.size()==8 and photos==16 and captures.size()==8,"complete faction and camera evidence")
+    var file: FileAccess=FileAccess.open(REVIEW_OUT+"/native-receipt.json",FileAccess.WRITE)
+    check(file!=null,"write native receipt")
+    if file!=null:
+        file.store_string(JSON.stringify({"schema":1,"records":records,"captures":captures,"size":[840,700],"source_commit":OS.get_environment("TARVOKA_QA_SOURCE")},"  "))
+        file.close()
+    if failed>0:
+        push_error("FAIL ENGINEER LOD8 ACCESSORY: %d"%failed)
+        quit(1)
+    else:
+        print("PASS ENGINEER LOD8 ACCESSORY: 8 factions; 16 native PNG; 480 fewer triangles")
+        quit(0)

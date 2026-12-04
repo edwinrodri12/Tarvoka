@@ -1,0 +1,86 @@
+extends RefCounted
+class_name TarvokaEngineerLod8AccessoryReview
+
+# Isolated A/B candidate. Never called from UnitModels3D.build or Studio.
+# The real production geometry, metadata, rig and materials are retained.
+const V13=preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
+const V17=preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
+const PARTS: Array[String]=[
+    "V2_OrejeraMoldeada_-1","V2_OrejeraMoldeada_1",
+    "V7_ProteccionOido_-1","V7_ProteccionOido_1",
+    "V9_CubiertaAuricularPerfil_-1","V9_CubiertaAuricularPerfil_1",
+    "V7_PunteraBotaReforzada_-1","V7_PunteraBotaReforzada_1"]
+const ORIGINAL_TRIANGLES: int=252
+const EXPECTED_SAVING: int=480
+
+static func profile(label: String)->Array:
+    if label.begins_with("V7_ProteccionOido_"):
+        return [Vector3(0.030,-0.134,0.080),Vector3(0.055,-0.105,0.116),
+            Vector3(0.060,-0.015,0.125),Vector3(0.056,0.095,0.110),
+            Vector3(0.030,0.134,0.070)]
+    if label.begins_with("V9_CubiertaAuricularPerfil_"):
+        return [Vector3(0.022,-0.100,0.052),Vector3(0.043,-0.073,0.087),
+            Vector3(0.047,0.006,0.100),Vector3(0.042,0.070,0.084),
+            Vector3(0.021,0.100,0.052)]
+    return []
+
+static func prepare(model: Node3D)->Dictionary:
+    if not V17.has_model(model) or bool(model.get_meta("tarvoka_engineer_v17_hero",true)) or not bool(model.get_meta("tarvoka_engineer_v17_visible",false)):
+        return {}
+    var result: Dictionary={}
+    var saving: int=0
+    for label in PARTS:
+        var part: MeshInstance3D=model.find_child(label,true,false) as MeshInstance3D
+        if part==null or part.mesh==null or not part.visible or part.mesh.get_surface_count()!=1:
+            return {}
+        var original: Mesh=part.mesh
+        if int(original.get_faces().size()/3)!=ORIGINAL_TRIANGLES:
+            return {}
+        var replacement: Mesh=null
+        var rings: Array=profile(label)
+        if rings.is_empty():
+            if not original is SphereMesh:
+                return {}
+            var sphere: SphereMesh=original as SphereMesh
+            if sphere.radial_segments!=14 or sphere.rings!=8 or sphere.is_hemisphere:
+                return {}
+            var reduced: SphereMesh=sphere.duplicate() as SphereMesh
+            reduced.radial_segments=12
+            reduced.rings=6
+            replacement=reduced
+        else:
+            if not original is ArrayMesh:
+                return {}
+            # Fail closed if approved art changed since the measured baseline.
+            var reference: ArrayMesh=V13._lathe_uncached(rings,false)
+            if original.surface_get_arrays(0)!=reference.surface_get_arrays(0):
+                return {}
+            var reduced: ArrayMesh=V13._lathe_uncached(rings,false,0.0,12)
+            reduced.surface_set_material(0,original.surface_get_material(0))
+            replacement=reduced
+        if replacement==null or replacement.get_surface_count()!=1:
+            return {}
+        var count: int=int(replacement.get_faces().size()/3)
+        if count!=(168 if rings.is_empty() else 216):
+            return {}
+        saving+=ORIGINAL_TRIANGLES-count
+        result[label]={"part":part,"before":original,"after":replacement}
+    return result if saving==EXPECTED_SAVING else {}
+
+static func switch(plan: Dictionary,candidate: bool)->bool:
+    if plan.size()!=PARTS.size():
+        return false
+    var from_key: String="before" if candidate else "after"
+    var to_key: String="after" if candidate else "before"
+    # Validate every entry before touching any part: no partial replacement.
+    for label in PARTS:
+        if not plan.has(label):
+            return false
+        var entry: Dictionary=plan[label]
+        var part: MeshInstance3D=entry.get("part") as MeshInstance3D
+        if not is_instance_valid(part) or str(part.name)!=label or part.mesh!=entry.get(from_key) or not entry.get(to_key) is Mesh:
+            return false
+    for label in PARTS:
+        var entry: Dictionary=plan[label]
+        (entry["part"] as MeshInstance3D).mesh=entry[to_key] as Mesh
+    return true
