@@ -85,6 +85,7 @@ func _initialize() -> void:
     _check_placement_limits(map, profile)
     _check_recon_contact_lifecycle(map)
     _check_invalid_recon_sources(map)
+    _check_configured_recon_profiles(map)
     _check_defensive_cover_authority()
     print("PASS camps tactical core: specialist action, paid deployment, save, defensive combat, fog")
     quit(0)
@@ -229,6 +230,70 @@ func _check_invalid_recon_sources(map:Array)->void:
         assert(Visibility.visible_cells(no_fog,side).size()==80)
         assert(Codec.decode(Codec.encode(Visibility.update_exploration(valid)))==Visibility.update_exploration(valid))
     print("PASS camp recon invalid sources: 36 cases, unchanged unit sight and legacy visibility")
+
+
+# Individually legal-looking HP/radius values are not necessarily legal
+# for a configured scenario. They must not grant hidden intelligence.
+func _check_configured_recon_profiles(map:Array)->void:
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    for side in [0,1]:
+        var cell:=Vector2i(7 if side==0 else 2,5)
+        var base:Dictionary=Session.start([
+            Roles.make_unit("watch",side,Vector2i(1 if side==0 else 8,1),"line"),
+            Roles.make_unit("enemy",1-side,cell+Vector2i(0,1),"line")
+        ],map,side,true,false,true)
+        var configured:Dictionary=Session.configure_camps(base,rules)
+        assert(configured["valid"])
+        base=configured["state"]
+        var baseline:Dictionary=Visibility.visible_cells(base,side)
+        var valid:Dictionary=base.duplicate(true)
+        valid["camps"]=[{"kind":"reconocimiento","owner":side,"pos":cell,
+            "hp":3,"max_hp":5,"vision":2}]
+        assert(Camps.valid(valid))
+        assert(Visibility.is_unit_visible(valid,side,"enemy"))
+        assert(Visibility.observed_state(valid,side)["camps"]==valid["camps"])
+        assert(Visibility.observed_state(valid,1-side)["camps"]==valid["camps"])
+        for reason in ["radius_larger","radius_smaller","max_hp","bad_policy","null_policy"]:
+            var bad:Dictionary=valid.duplicate(true)
+            match reason:
+                "radius_larger":
+                    bad["camps"][0]["vision"]=8
+                "radius_smaller":
+                    bad["camps"][0]["vision"]=1
+                "max_hp":
+                    bad["camps"][0]["max_hp"]=6
+                "bad_policy":
+                    bad[Camps.RULES_FIELD]["construction"].erase("medico")
+                "null_policy":
+                    bad[Camps.RULES_FIELD]=null
+            var before:Dictionary=bad.duplicate(true)
+            assert(not Camps.valid(bad))
+            assert(Visibility.visible_cells(bad,side)==baseline)
+            assert(not Visibility.is_unit_visible(bad,side,"enemy"))
+            assert(Visibility.observed_state(bad,side)["camps"].is_empty())
+            assert(Visibility.observed_state(bad,1-side)["camps"].is_empty())
+            assert(Visibility.observed_state(bad,side)["units"].size()==1)
+            assert(bad==before)
+        # Keep another valid source even when one camp is malformed.
+        var extra:Dictionary=valid.duplicate(true)
+        extra["camps"].append({"kind":"reconocimiento","owner":side,
+            "pos":Vector2i(5,1),"hp":5,"max_hp":5,"vision":8})
+        assert(Visibility.visible_cells(extra,side)==Visibility.visible_cells(valid,side))
+        assert(Visibility.observed_state(extra,side)["camps"]==valid["camps"])
+        # Legacy explicit camps and fog-disabled maps retain their contracts.
+        var legacy:Dictionary=valid.duplicate(true)
+        legacy.erase(Camps.RULES_FIELD)
+        assert(Visibility.visible_cells(legacy,side)==Visibility.visible_cells(valid,side))
+        assert(Visibility.observed_state(legacy,side)["camps"]==valid["camps"])
+        var unfogged:Dictionary=valid.duplicate(true)
+        unfogged["fog_enabled"]=false
+        assert(Visibility.visible_cells(unfogged,side).size()==80)
+        var saved:Dictionary=Visibility.update_exploration(valid)
+        assert(Codec.decode(Codec.encode(saved))==saved)
+    print("PASS camp recon profile authority: both factions, ten invalid profiles, independent valid source and legacy parity")
 
 
 func _check_placement_limits(map: Array, profile: Dictionary) -> void:
