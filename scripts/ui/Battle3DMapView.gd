@@ -64,6 +64,7 @@ var _mouse_start := Vector2.ZERO
 var _mouse_last := Vector2.ZERO
 var _mouse_dragged: bool = false
 var _live_board: Control = null
+var _m07_ai_receipt: Dictionary = {}
 var _order_quote: Dictionary = {}
 var _order_note: Label
 var _confirm_order_button: Button
@@ -381,6 +382,88 @@ func _set_immersive_mode(enabled: bool) -> void:
 
 # Reuse the Main summary hash, but invalidate it per live view opening.
 # Hidden enemy actions never trigger expensive visible scene rebuilds.
+# Observe the existing authoritative board event, never execute an AI
+# command here. The signal is synchronous; playback is deferred to the
+# normal visible sync so the board completes its own effect bookkeeping.
+func _disconnect_m07_ai_events() -> void:
+    _m07_ai_receipt={}
+    if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_m07_ai_attack):
+        _live_board.disconnect("tactical_action_committed",_record_m07_ai_attack)
+
+func _record_m07_ai_attack(facts: Dictionary) -> void:
+    # Each new authoritative action supersedes any older unplayed receipt.
+    _m07_ai_receipt={}
+    if not visible or not is_instance_valid(_live_board) or not is_instance_valid(_scene) or _viewing_side!=0:
+        return
+    if not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("_ai_running")) or not bool(_live_board.get("_ai_last_action_observable")):
+        return
+    if str(facts.get("kind",""))!="attack":
+        return
+    var result: Variant=facts.get("result")
+    if not result is Dictionary or result.get("valid")!=true or not result.get("state") is Dictionary:
+        return
+    var after: Dictionary=result["state"]
+    # The board may already have ended the human turn before Main has
+    # refreshed this scene. Trust the exact committed enemy-turn receipt,
+    # not the older presentation snapshot's active faction.
+    if not is_same(after,_current_state()) or after.get("terrain")!=_state_snapshot.get("terrain") or int(after.get("faction",-1))!=1 or str(result.get("action",""))!="attack":
+        return
+    var attacker: String=str(result.get("attacker_id",""))
+    var defender: String=str(result.get("defender_id",""))
+    if attacker.is_empty() or defender.is_empty() or attacker==defender or str(facts.get("unit_id",""))!=attacker:
+        return
+    # Verify both authoritative participants belong to the opposing sides.
+    # Their positions are not copied to any visual receipt.
+    var attacker_matches: int=0
+    var defender_matches: int=0
+    for unit in after.get("units",[]):
+        if not unit is Dictionary:
+            continue
+        if str(unit.get("id",""))==attacker:
+            if int(unit.get("faction",-1))!=1:
+                return
+            attacker_matches+=1
+        elif str(unit.get("id",""))==defender:
+            if int(unit.get("faction",-1))!=0:
+                return
+            defender_matches+=1
+    if attacker_matches!=1 or defender_matches!=1:
+        return
+    var captured: Dictionary=_capture_m07_order({"kind":"attack","unit_id":attacker,"target_id":defender},_state_snapshot)
+    var participants: Dictionary=captured["participants"]
+    # Limit evidence to public models and positive HP losses actually
+    # supported by the committed exchange. No source position is retained.
+    var supported: Dictionary={}
+    for id in participants:
+        var record: Dictionary=participants[id]
+        var damage: Variant=result.get("damage" if id==defender else "counter_damage",0)
+        if not damage is int or int(damage)<=0:
+            continue
+        var matching: Array=[]
+        for unit in after.get("units",[]):
+            if unit is Dictionary and str(unit.get("id",""))==id:
+                matching.append(unit)
+        if matching.size()!=1:
+            continue
+        var unit: Dictionary=matching[0]
+        if str(unit.get("role",""))!="landing_ship" or unit.get("pos")!=record["cell"] or int(unit.get("faction",-1))!=int(record["faction"]) or not unit.get("hp") is int:
+            continue
+        var loss: int=int(record["hp"])-int(unit["hp"])
+        if int(unit["hp"])>=0 and loss>0 and loss<=int(damage):
+            supported[id]=record
+    if not supported.is_empty():
+        captured["participants"]=supported
+        # Keep only an identity reference to the exact committed snapshot,
+        # not a second private copy or a queue of hidden AI actions.
+        _m07_ai_receipt={"after":after,"captured":captured}
+
+func _consume_m07_ai_attack(current: Dictionary) -> Dictionary:
+    var receipt: Dictionary=_m07_ai_receipt
+    _m07_ai_receipt={}
+    if receipt.is_empty() or not is_same(receipt.get("after"),current):
+        return {}
+    return receipt.get("captured",{})
+
 func sync_live_battle(sync_key: int) -> void:
     if not visible or not is_instance_valid(_live_board):
         return
@@ -395,7 +478,14 @@ func sync_live_battle(sync_key: int) -> void:
             close_view()
             return
         _drop_3d_quote()
+        var m07_ai: Dictionary=_consume_m07_ai_attack(current)
+        var effects: Dictionary={"hits":[],"wrecks":[]}
+        if not m07_ai.is_empty():
+            effects=_collect_m07_results(m07_ai,_scene,current)
         _refresh_from_board(true)
+        _adopt_m07_wrecks(effects["wrecks"])
+        if not m07_ai.is_empty():
+            _play_m07_results(m07_ai,effects)
         return
     _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
@@ -558,6 +648,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
+    _disconnect_m07_ai_events()
     _live_board = null
     _live_sync_key = null
     _order_quote.clear()
@@ -659,6 +750,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges):
         return false
     _live_board = board
+    if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m07_ai_attack):
+        board.connect("tactical_action_committed",_record_m07_ai_attack)
     _live_sync_key = null
     # Fullscreen map-first mode is exclusive to a live game, never to a
     # detached 3D studio preview (where execution must remain impossible).
@@ -1614,6 +1707,7 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    _disconnect_m07_ai_events()
     _drop_3d_quote()
     if unit_detail_panel != null:
         unit_detail_panel.hide()

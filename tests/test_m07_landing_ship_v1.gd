@@ -10,6 +10,8 @@ const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Board = preload("res://scripts/ui/TouchBoard.gd")
 const LiveView = preload("res://scripts/ui/Battle3DMapView.gd")
+const AI = preload("res://scripts/core/BasicAI.gd")
+const BattleVisibility = preload("res://scripts/core/Visibility.gd")
 var failures: int=0
 var workload: Array[Dictionary]=[]
 var geometry_by_lod: Dictionary={}
@@ -193,6 +195,7 @@ func check_tactical_scene() -> void:
     check_confirmed_hit(sea)
     check_defeated_wreck(sea)
     await check_live_orders(sea)
+    await check_observed_ai_attack(sea)
     print("M07 BATTLE VISUAL: 11 ships, bounded LODs, HP, factions, fog, real movement, state parity")
     print("M07 BATTLE FX: ambient batch limits, confirmed-move playback API, impact isolation, no state mutation")
 
@@ -710,6 +713,110 @@ func capture_m07_live(view: Control, actions: BattleTerrain.LandingActions, boar
     else:
         viewport.size=rest_viewport
     check(board.get("state")==before,"M07 framebuffer capture is read-only "+label)
+
+# The real board advances one AI action and emits its committed receipt.
+# Presentation must not invent impacts from a later replacement snapshot.
+func check_observed_ai_attack(sea: Array) -> void:
+    for mode in ["hit","sink","hidden_sink","replaced","first"]:
+        var victim: Dictionary=Roles.make_unit("M07-ai-target",0,Vector2i(2,3),"landing_ship")
+        if mode in ["sink","hidden_sink"]:
+            victim["hp"]=1
+        var enemy: Dictionary=Roles.make_unit("M07-ai-patrol",1,Vector2i(3,3),"patrol")
+        # Visible defeat needs independent friendly sight after HP reaches 0.
+        # The distant reserve intentionally leaves the destroyed cell hidden.
+        var reserve_cell:=Vector2i(2,5) if mode=="sink" else Vector2i(9,7)
+        var reserve: Dictionary=Roles.make_unit("M07-ai-reserve",0,reserve_cell,"patrol")
+        var before: Dictionary=BattleSession.start([victim,enemy,reserve],sea,0 if mode=="first" else 1,true)
+        var ai_before: Dictionary=before
+        if mode=="first":
+            var turn: Dictionary=BattleSession.end_turn(before)
+            check(turn.get("valid",false),"M07 first AI attack reference end turn")
+            if not turn.get("valid",false):
+                continue
+            ai_before=turn["state"]
+        var expected: Dictionary=AI.step(ai_before)
+        check(expected.get("valid",false) and expected.get("action")=="attack" and expected.get("defender_id")=="M07-ai-target","M07 deterministic actual AI attack fixture "+mode)
+        if not expected.get("valid",false) or expected.get("action")!="attack" or expected.get("defender_id")!="M07-ai-target":
+            continue
+        var public_after: Dictionary=BattleVisibility.visible_cells(expected["state"],0)
+        check(public_after.has(Vector2i(2,3))!=(mode=="hidden_sink"),"M07 AI postcombat visibility fixture "+mode)
+        var board: Control=Board.new()
+        board.set("autosave_enabled",false)
+        root.add_child(board)
+        board.set_process(false)
+        board.set("autosave_enabled",false)
+        board.set("ai_enabled",true)
+        board.set("state",before.duplicate(true))
+        board.set("selected_id","")
+        var view: Control=LiveView.new()
+        root.add_child(view)
+        if not view.open_from_board(board):
+            check(false,"M07 AI live view opens "+mode)
+            view.free()
+            board.free()
+            continue
+        var scene: Node3D=view.get("_scene") as Node3D
+        var prior: Node3D=scene.get_node_or_null("Unidad3D_M07-ai-target") as Node3D
+        check(prior!=null,"M07 AI prior public target "+mode)
+        if prior==null:
+            view.free()
+            board.free()
+            continue
+        var original_id: int=prior.get_instance_id()
+        if mode=="first":
+            board.set("ai_detailed",true)
+            board.call("finish_turn")
+            check(bool(board.get("_ai_running")) and board.get("state")==ai_before,"M07 actual turn change starts AI before scene refresh")
+            check(int((view.get("_state_snapshot") as Dictionary)["faction"])==0,"M07 first attack starts from older human-turn presentation")
+        else:
+            check(bool(board.call("_begin_ai_turn")),"M07 starts actual board AI "+mode)
+        check(bool(board.call("_advance_ai_action")),"M07 commits actual AI attack "+mode)
+        check(board.get("state")==expected["state"],"M07 AI authoritative state matches independent engine "+mode)
+        check(not (view.get("_m07_ai_receipt") as Dictionary).is_empty(),"M07 records actual observed AI receipt "+mode)
+        if mode=="replaced":
+            # Equality is insufficient: a replaced snapshot must not
+            # impersonate the exact action event.
+            board.set("state",expected["state"].duplicate(true))
+        view.sync_live_battle(101)
+        scene=view.get("_scene") as Node3D
+        var actions:=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+        if mode=="hidden_sink":
+            check(scene.get_node_or_null("EfectoHundimientoM07_M07-ai-target")==null and not is_instance_valid(prior),"M07 loss of sight removes defeated model without exposing wreck")
+            check(scene.get_node_or_null("Unidad3D_M07-ai-target")==null,"M07 hidden defeat no live ghost")
+            check(actions==null or actions.wreck_count()==0,"M07 hidden defeat creates no active wreck")
+        else:
+            check(actions!=null,"M07 AI playback controller "+mode)
+        if actions!=null:
+            actions.set_process(false)
+            if mode=="sink":
+                var wreck: Node3D=scene.get_node_or_null("EfectoHundimientoM07_M07-ai-target") as Node3D
+                check(wreck!=null and wreck.get_instance_id()==original_id and actions.wreck_count()==1,"M07 actual AI defeat reuses prior public node")
+                check(scene.get_node_or_null("Unidad3D_M07-ai-target")==null,"M07 AI defeat no live ghost")
+                actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME*0.25)
+                if wreck!=null:
+                    await capture_m07_live(view,actions,board,"m07-ai-sinking",wreck.position)
+                actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME)
+                actions.advance_wrecks(BattleTerrain.LandingActions.SINK_TIME)
+                check(actions.wreck_count()==0,"M07 AI sink completes")
+            elif mode in ["hit","first"]:
+                var model: Node3D=scene.get_node_or_null("Unidad3D_M07-ai-target") as Node3D
+                check(actions.hit_count()==1 and model!=null,"M07 actual AI hit playback")
+                if model!=null:
+                    actions.advance(0.10)
+                    check((model.get_node("Buque/Impactos") as Node3D).visible,"M07 actual AI impact visible")
+                    await capture_m07_live(view,actions,board,"m07-ai-first-impact" if mode=="first" else "m07-ai-impact",model.position)
+                actions.advance(1.0)
+                check(actions.hit_count()==0,"M07 AI impact completes")
+            else:
+                check(actions.hit_count()==0 and actions.wreck_count()==0,"M07 replaced snapshot cannot replay stale AI receipt")
+        check((view.get("_m07_ai_receipt") as Dictionary).is_empty(),"M07 AI receipt consumed once "+mode)
+        view.sync_live_battle(102)
+        check(board.get("state")==expected["state"],"M07 AI presentation never mutates state "+mode)
+        view.call("close_view")
+        check(not board.is_connected("tactical_action_committed",Callable(view,"_record_m07_ai_attack")),"M07 AI observer disconnected on close "+mode)
+        view.free()
+        board.free()
+    print("M07 AI ATTACKS: observed hit/sink, hidden defeat, first-turn attack, exact receipt and disconnect")
 
 func _initialize() -> void:
     call_deferred("_run")
