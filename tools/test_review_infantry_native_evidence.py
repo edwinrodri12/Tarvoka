@@ -104,8 +104,10 @@ class NativeAuditTest(unittest.TestCase):
         self.assertEqual(result['roles']['line']['triangle_nonreduced_factions'], [])
         self.assertEqual(result['roles']['infantry_engineer']['triangle_nonreduced_factions'], list(range(8)))
         self.assertEqual(result['roles']['infantry_engineer']['metrics']['active_material_resources']['lod8_higher_factions'], [4])
-        self.assertEqual(result['tactical_triangle_cost_order'][0], 'infantry_engineer')
-        self.assertEqual(result['tactical_triangle_cost_order'][-1], 'line')
+        self.assertEqual(result['core_lod8_triangle_cost_order'][0], 'infantry_engineer')
+        self.assertEqual(result['core_lod8_triangle_cost_order'][-1], 'line')
+        self.assertEqual(set(result['core_lod8_triangle_cost_order']), set(audit.CORE_ROLES))
+        self.assertEqual(set(result['archived_lod8_triangle_cost_order']), set(audit.ROLES)-set(audit.CORE_ROLES))
         self.assertEqual(result['metrics_sha256'], evidence['metrics_sha256'])
         recompressed = copy.deepcopy(evidence)
         recompressed['archive_sha256'] = 'different-zip-encoding'

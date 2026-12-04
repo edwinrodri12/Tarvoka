@@ -22,6 +22,9 @@ FIELDS = ('visible_triangles', 'visible_meshes', 'visible_surfaces',
 ROLES = ('infantry_antitank', 'infantry_commando', 'infantry_defense',
          'infantry_engineer', 'infantry_logistic', 'infantry_medic',
          'infantry_sniper', 'infantry_urban', 'line', 'scout')
+# Approved art/UI identities, not a declaration of tactical availability.
+CORE_ROLES = ('line', 'infantry_commando', 'infantry_sniper', 'infantry_engineer',
+              'infantry_logistic', 'infantry_medic')
 EXPECTED = {f'{role}:{faction}:{lod}' for role in ROLES
             for faction in range(8) for lod in (8, 13)}
 MACROS = ('infantry-v2/v66_medic_hip_pouch.png',
@@ -239,7 +242,8 @@ def resource_summary(evidence):
             'image_set_sha256': sha(json.dumps({name: row['sha256'] for name, row in evidence['images'].items()},
                                               sort_keys=True, separators=(',', ':')).encode('utf-8')),
             'configurations': len(models), 'fields': list(FIELDS), 'roles': roles,
-            'tactical_triangle_cost_order': order,
+            'core_lod8_triangle_cost_order': [role for role in order if role in CORE_ROLES],
+            'archived_lod8_triangle_cost_order': [role for role in order if role not in CORE_ROLES],
             'measurement_scope': 'visible rest-pose MeshInstance3D resources; not FPS, draw calls or GPU memory',
             'budget_status': 'unrated: no approved device budget supplied'}
 
