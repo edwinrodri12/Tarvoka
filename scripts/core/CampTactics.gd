@@ -63,6 +63,30 @@ static func valid_rules(rules:Variant) -> bool:
                 return false
     return medical.get("medical_hp") is int and medical.get("medical_cost") is int and int(medical["medical_hp"])>0 and int(medical["medical_hp"])<=MAX_HP and int(medical["medical_cost"])>0 and int(medical["medical_cost"])<=MAX_CREDITS
 
+# Shared local public-entry contract for fog, observation and renderers.
+# Callers validate optional scenario profiles once; no whole-map scan or
+# hidden economy/ownership checks. Independent of the replaceable LOS engine.
+static func valid_public_entry(camp:Variant,terrain:Array,profiles:Dictionary={}) -> bool:
+    if not camp is Dictionary or camp.size()!=6 or not camp.get("kind") is String or camp["kind"] not in KINDS:
+        return false
+    if not camp.get("owner") is int or camp["owner"] not in [0,1]:
+        return false
+    if not camp.get("hp") is int or not camp.get("max_hp") is int or camp["hp"]<=0 or camp["hp"]>camp["max_hp"] or camp["max_hp"]>MAX_HP:
+        return false
+    if not camp.get("pos") is Vector2i or terrain.is_empty():
+        return false
+    var center:Vector2i=camp["pos"]
+    if not Rules.inside(center,terrain) or not terrain[center.y] is Array or center.x>=terrain[center.y].size():
+        return false
+    var tile:Variant=terrain[center.y][center.x]
+    if not tile is String or Rules.movement_cost(tile)<0 or not camp.get("vision") is int:
+        return false
+    if not profiles.is_empty():
+        var profile:Dictionary=profiles[camp["kind"]]
+        if camp["max_hp"]!=profile["hp"] or camp["vision"]!=profile.get("vision",0):
+            return false
+    return camp["vision"]>=1 and camp["vision"]<=MAX_VISION if camp["kind"]=="reconocimiento" else camp["vision"]==0
+
 static func configure(state:Dictionary,rules:Dictionary) -> Dictionary:
     var denied: Dictionary={"valid":false,"state":state.duplicate(true)}
     if not valid_rules(rules) or not valid(state):
