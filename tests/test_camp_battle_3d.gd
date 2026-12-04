@@ -112,6 +112,17 @@ func _check_native_actions(map:Array)->void:
     controller.stop()
     assert(controller.active_count()==0 and model.get_meta("visual_deploy_progress")==1.0)
     assert(not model.has_meta(CampActions.FLAG))
+    # Runtime frames can arrive late on mobile. Show an intermediate
+    # deployment pose before expiry, without changing explicit advance.
+    assert(controller.play_committed("deploy_camp",state,built,0))
+    controller._process(0.0)
+    assert(model.get_meta("visual_deploy_progress")==0.0)
+    controller._process(CampActions.DEPLOY_TIME+0.1)
+    assert(controller.active_count()==1)
+    assert(is_equal_approx(model.get_meta("visual_deploy_progress"),0.5))
+    controller._process(CampActions.DEPLOY_TIME+0.1)
+    assert(controller.active_count()==0 and model.get_meta("visual_deploy_progress")==1.0)
+    assert(not model.has_meta(CampActions.FLAG))
     assert(built["state"]==deployed and Codec.decode(Codec.encode(deployed))==deployed)
     scene.free()
     # All four approved shapes have a real tactical mesh. One structural
@@ -165,6 +176,16 @@ func _check_native_actions(map:Array)->void:
             fx.advance(0.25)
             assert(effect.get_node("Humo").visible)
             fx.advance(CampActions.DESTROY_TIME+0.1)
+            assert(fx.active_count()==0 and fx.get_child_count()==0)
+            # A slow first render step must show both flash and smoke,
+            # for surviving and destroyed camps; a second step expires.
+            assert(fx.play_committed("attack_camp",start,hit,0,captured))
+            var duration:float=CampActions.DESTROY_TIME if lethal else CampActions.HIT_TIME
+            fx._process(duration+0.1)
+            assert(fx.active_count()==1 and fx.get_child_count()==1)
+            var delayed:Node3D=fx.get_child(0)
+            assert(delayed.get_node("Destello").visible and delayed.get_node("Humo").visible)
+            fx._process(duration+0.1)
             assert(fx.active_count()==0 and fx.get_child_count()==0)
             assert(hit["state"]==exact and exact["units"][1]==start["units"][1])
             next.free()
@@ -227,6 +248,7 @@ func _check_native_actions(map:Array)->void:
     assert(bounded.active_count()==0 and bounded.get_child_count()==0)
     assert(fleet==final_state)
     final_scene.free()
+    print("PASS camp slow first frame: deployment and eight structural impacts retain visible phase then expire")
     print("PASS camp native actions: actual deployment, eleven structural hits, expiry, budget and hidden targets")
 
 

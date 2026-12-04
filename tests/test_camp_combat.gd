@@ -199,6 +199,44 @@ func _check_platform_domains(map:Array) -> void:
     assert(Combat.quotes(naval,"boat").is_empty())
     assert(not Session.attack_camp(naval,"boat",cell)["valid"])
     assert(naval==before_naval)
+    # Modern profiles must not acquire an invented ground-target ability.
+    # The naval fixture has a valid sea origin and sufficient ammunition,
+    # so the unregistered targeting capability is the only new defect.
+    for side in [0,1]:
+        var fleet:Dictionary=Session.start([
+            Roles.make_unit("boat",side,Vector2i(3,2),"usv"),
+            Roles.make_unit("opponent",1-side,cell,"line")
+        ],sea,side,false,false,true,true)
+        fleet["camps"]=[_camp("defensivo",cell,1-side,1)]
+        var forged:Dictionary=fleet.duplicate(true)
+        forged["units"][0]["target_domains"]=["ground"]
+        assert(Camps.valid(forged))
+        assert(Codec.encode(forged).is_empty())
+        var snapshot:Dictionary=forged.duplicate(true)
+        assert(not Combat.quote(forged,"boat",cell)["valid"])
+        assert(Combat.quotes(forged,"boat").is_empty())
+        assert(Hints.camp_targets(forged,"boat").is_empty())
+        assert(not Session.attack_camp(forged,"boat",cell)["valid"])
+        assert(forged==snapshot)
+        var drone:Dictionary=Session.start([
+            Roles.make_unit("drone",side,Vector2i(3,2),"fpv"),
+            Roles.make_unit("opponent",1-side,cell,"line")
+        ],map,side,false,false,true,true)
+        drone["camps"]=[_camp("defensivo",cell,1-side,1)]
+        assert(Combat.quote(drone,"drone",cell)["valid"])
+        for spec in [["domain","ground"],["role",12],["role","unregistered"],["target_domains",["ground","air","naval"]],["target_domains","ground"],["target_domains",["ground","ground"]],["target_domains",[7]]]:
+            var altered:Dictionary=drone.duplicate(true)
+            altered["units"][0][spec[0]]=spec[1]
+            var before:Dictionary=altered.duplicate(true)
+            assert(Codec.encode(altered).is_empty())
+            assert(not Combat.quote(altered,"drone",cell)["valid"])
+            assert(Combat.quotes(altered,"drone").is_empty())
+            var denied:Dictionary=Session.attack_camp(altered,"drone",cell)
+            assert(not denied["valid"] and denied["state"]==before and altered==before)
+        var actual:Dictionary=Session.attack_camp(drone,"drone",cell)
+        assert(actual["valid"] and actual["consumed_unit_id"]=="drone")
+        assert(Codec.decode(Codec.encode(actual["state"]))==actual["state"])
+    print("PASS camp platform authority: sixteen forged profiles rejected, both factions, real one-way consumption preserved")
     print("PASS camp platforms: disposable consumption, terminal save, reusable aircraft and naval domain")
 
 # Reject malformed authoritative inputs before computing any combat quote.

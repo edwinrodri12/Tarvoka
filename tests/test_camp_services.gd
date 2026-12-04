@@ -216,7 +216,7 @@ func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
         assert(Services.plan_services(observed,side,policy)==forecast)
         var invalid_cases:Array=[]
         for reason in ["missing_id","empty_id","duplicate_id","duplicate_surface","invalid_hp",
-            "invalid_faction","out_of_bounds","invalid_stock","not_unit","invalid_domain"]:
+            "invalid_faction","out_of_bounds","invalid_stock","not_unit","invalid_domain","excessive_hp","ragged_row"]:
             var bad:Dictionary=state.duplicate(true)
             match reason:
                 "missing_id":
@@ -239,6 +239,10 @@ func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
                     bad["units"].append(null)
                 "invalid_domain":
                     bad["units"][0]["domain"]="invalid"
+                "excessive_hp":
+                    bad["units"][3]["hp"]=10001
+                "ragged_row":
+                    bad["terrain"][6].resize(8)
             invalid_cases.append(bad)
         for bad in invalid_cases:
             var unchanged:Dictionary=bad.duplicate(true)
@@ -249,6 +253,32 @@ func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
             assert(not Services.quote(bad,bad["camps"][0],bad["units"][0],policy)["valid"])
             assert(Services.apply_end_turn(bad,policy)==unchanged)
             assert(bad==unchanged)
+        # The actual map must reject living ground units on water, even
+        # away from the camp. The masked planner intentionally does not
+        # infer terrain passability from its observation.
+        var impassable:Dictionary=state.duplicate(true)
+        impassable["terrain"][6][8]="water"
+        assert(Camps.valid(impassable) and Economy.valid(impassable["economy"],impassable["terrain"]))
+        var unchanged:Dictionary=impassable.duplicate(true)
+        assert(Codec.encode(impassable).is_empty())
+        assert(Services.plan_services(impassable,side,policy)==forecast)
+        assert(Services.authoritative_plan(impassable,side,policy)["quotes"].is_empty())
+        assert(Hints.camp_service_summary(impassable,"patient",side).is_empty())
+        assert(not Services.quote(impassable,impassable["camps"][0],impassable["units"][0],policy)["valid"])
+        assert(Services.apply_end_turn(impassable,policy)==unchanged and impassable==unchanged)
+        # Air over water is legal, and a defeated ground unit retained
+        # on water does not block services or become a living occupant.
+        var air_water:Dictionary=impassable.duplicate(true)
+        air_water["units"][3]["pos"]=Vector2i(8,5)
+        var dead_water:Dictionary=impassable["units"][3].duplicate(true)
+        dead_water["id"]="dead-water"
+        dead_water["hp"]=0
+        air_water["units"].append(dead_water)
+        air_water["units"][2]["pos"]=Vector2i(8,6)
+        air_water=Visibility.update_exploration(air_water)
+        assert(Services.authoritative_plan(air_water,side,policy)==forecast)
+        assert(Codec.decode(Codec.encode(air_water))==air_water)
+        assert(Services.apply_end_turn(air_water,policy)["economy"]["credits"][side]==40)
         # A dead unit on the same surface does not block a living occupant.
         var corpse:Dictionary=state.duplicate(true)
         var dead:Dictionary=Roles.make_unit("dead",side,Vector2i(3,2),"line")
@@ -258,7 +288,8 @@ func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
         assert(Services.authoritative_plan(corpse,side,policy)==forecast)
         assert(Codec.decode(Codec.encode(corpse))==corpse)
         assert(state==before)
-    print("PASS camp service roster: 20 malformed cases, unique IDs, air layers and dead occupants")
+    print("PASS camp service terrain authority: both sides, living ground on water rejected, air/dead allowed and masked bill preserved")
+    print("PASS camp service roster: 24 malformed cases, unique IDs, air layers and dead occupants")
 
 func _initialize() -> void:
     var map: Array=[]
