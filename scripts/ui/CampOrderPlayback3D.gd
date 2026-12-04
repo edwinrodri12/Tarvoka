@@ -7,6 +7,7 @@ class_name TarvokaCampOrderPlayback3D
 # the normal scene refresh. No rule is repeated and no preview animates.
 const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
 const Actions=preload("res://scripts/ui/CampBattleActions3D.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
 const CONTROLLER_NAME:String="Camp_AccionesBatalla"
 
 static func confirm(board:Control,quote:Dictionary,scene:Node,viewer:int)->Dictionary:
@@ -42,6 +43,41 @@ static func confirm(board:Control,quote:Dictionary,scene:Node,viewer:int)->Dicti
     response["playback"]={"kind":order["kind"],"viewer":viewer,
         "before":before.duplicate(true),"result":result,"target":target}
     return response
+
+# Capture an actual detailed AI action while its old public scene still
+# exists. The board supplies the exact pre-action snapshot, not an older
+# render approximation. Hidden/fast actions never produce a receipt.
+static func capture_ai(board:Control,scene:Node,viewer:int,event:Dictionary)->Dictionary:
+    if not is_instance_valid(board) or not is_instance_valid(scene) or scene.is_queued_for_deletion():
+        return {}
+    if viewer!=0 or scene.get_meta("viewer",-1)!=viewer or not bool(scene.get_meta("visual_only",false)):
+        return {}
+    if not bool(board.get("ai_enabled")) or not bool(board.get("ai_detailed")) or not bool(board.get("_ai_running")):
+        return {}
+    if not bool(board.get("_ai_last_action_observable")):
+        return {}
+    var kind:Variant=event.get("kind")
+    var before:Variant=event.get("camp_visual_before")
+    var result:Variant=event.get("result")
+    if not kind is String or kind not in ["deploy_camp","attack_camp"] or not before is Dictionary or not result is Dictionary:
+        return {}
+    if before.get("faction",-1)!=1 or not result.get("valid",false) or result.get("action")!=kind:
+        return {}
+    if not result.get("state") is Dictionary or result["state"]!=board.get("state"):
+        return {}
+    if not result.get("camp_pos") is Vector2i or not result.get("camp_kind") is String:
+        return {}
+    var cell:Vector2i=result["camp_pos"]
+    var target:Dictionary={}
+    if kind=="attack_camp":
+        target=Actions.capture_public_target(scene,before,cell,viewer)
+        if target.is_empty():
+            return {}
+    else:
+        if Visibility.enabled(result["state"]) and not Visibility.visible_cells(result["state"],viewer).has(cell):
+            return {}
+    return {"kind":kind,"viewer":viewer,"before":before.duplicate(true),
+        "result":result.duplicate(true),"target":target}
 
 # Must be called synchronously after the scene rebuild. Never retain or
 # transfer this receipt over turns, load, close, or another confirmation.
