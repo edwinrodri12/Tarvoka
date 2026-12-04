@@ -926,6 +926,102 @@ func _confirmed_patrol_hits(order: Dictionary, before: Node3D, prior: Dictionary
             break
     return hits
 
+# M07 effects are a read-only projection of confirmed orders. Capture only
+# models already visible in the old scene; never synthesize private actors.
+func _capture_m07_order(order: Dictionary, prior: Dictionary) -> Dictionary:
+    var captured: Dictionary={"move":{},"participants":{}}
+    if not is_instance_valid(_scene):
+        return captured
+    var actions:=_scene.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null:
+        return captured
+    var kind: String=str(order.get("kind",""))
+    if kind not in ["move","attack"]:
+        return captured
+    var actor: String=str(order.get("unit_id",""))
+    var target: String=str(order.get("target_id",""))
+    for unit in prior.get("units",[]):
+        if not unit is Dictionary or str(unit.get("role",""))!="landing_ship" or int(unit.get("hp",0))<=0:
+            continue
+        var id: String=str(unit.get("id",""))
+        if id.is_empty() or (kind=="move" and id!=actor) or (kind=="attack" and id not in [actor,target]):
+            continue
+        var model: Node3D=actions._model_for(id)
+        if model==null or unit.get("pos")!=model.get_meta("cell",null) or int(unit.get("faction",-1))!=int(model.get_meta("faction",-2)):
+            continue
+        var cell: Vector2i=unit["pos"]
+        var faction: int=int(unit["faction"])
+        if kind=="move":
+            if faction!=_viewing_side or not order.get("cell") is Vector2i:
+                continue
+            var origin: Vector3=Terrain.world_at(cell)+Vector3(0,Terrain.height_at(_cells,cell)-0.04,0)
+            captured["move"]={"id":id,"origin":cell,"target":order["cell"],"world":origin,"faction":faction}
+        else:
+            captured["participants"][id]={"hp":int(unit["hp"]),"cell":cell,"faction":faction}
+    return captured
+
+# Run only after Orders.confirm succeeds and before the old scene is freed.
+func _collect_m07_results(captured: Dictionary, before: Node3D, after: Dictionary) -> Dictionary:
+    var effects: Dictionary={"hits":[],"wrecks":[]}
+    if not is_instance_valid(before):
+        return effects
+    var actions:=before.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null:
+        return effects
+    var participants: Dictionary=captured.get("participants",{})
+    for unit in after.get("units",[]):
+        if not unit is Dictionary or str(unit.get("role",""))!="landing_ship":
+            continue
+        var id: String=str(unit.get("id",""))
+        if not participants.has(id):
+            continue
+        var record: Dictionary=participants[id]
+        if unit.get("pos")!=record["cell"] or int(unit.get("faction",-1))!=int(record["faction"]):
+            continue
+        var hp: int=int(unit.get("hp",-1))
+        var loss: int=int(record["hp"])-hp
+        if hp==0 and loss>0:
+            var wreck: Dictionary=actions.take_defeated(id,after)
+            if not wreck.is_empty():
+                effects["wrecks"].append(wreck)
+        elif hp>0 and loss>0:
+            # Cosmetic intensity only; not a new weapon classification.
+            effects["hits"].append({"id":id,"kind":"explosive" if loss>=4 else "bullet"})
+    # New confirmed defeats take priority over carried effects at the cap.
+    effects["wrecks"].append_array(actions.take_wrecks_for_refresh())
+    return effects
+
+func _adopt_m07_wrecks(entries: Array) -> void:
+    if entries.is_empty():
+        return
+    var actions: Terrain.LandingActions
+    if is_instance_valid(_scene) and _live_board!=null:
+        actions=Terrain.ensure_landing_actions(_scene)
+    for entry in entries:
+        var reference: Variant=entry.get("model")
+        if not is_instance_valid(reference) or not reference is Node3D:
+            continue
+        var wreck: Node3D=reference as Node3D
+        if (actions==null or not actions.adopt_wreck(entry)) and wreck.get_parent()==null:
+            wreck.free()
+
+func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
+    if not is_instance_valid(_scene) or _live_board==null:
+        return
+    var actions:=_scene.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null:
+        return
+    var move: Dictionary=captured.get("move",{})
+    if not move.is_empty():
+        for unit in _current_state().get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=str(move["id"]):
+                continue
+            if str(unit.get("role",""))=="landing_ship" and int(unit.get("hp",0))>0 and int(unit.get("faction",-1))==int(move["faction"]) and unit.get("pos")==move["target"]:
+                actions.play_move(str(move["id"]),move["origin"],move["world"])
+            break
+    for hit in effects.get("hits",[]):
+        actions.play_hit(str(hit["id"]),str(hit["kind"]))
+
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
         return
@@ -934,6 +1030,7 @@ func _confirm_3d_order() -> void:
     var visual: Dictionary={}
     var order: Dictionary=_order_quote.get("order",{})
     var command_id: String=str(order.get("unit_id",""))
+    var m07_captured: Dictionary=_capture_m07_order(order,_order_quote.get("state",{}))
     var a07_pre_hp: Dictionary={}
     var a07_public_models: Dictionary={}
     var a08_pre_hp: Dictionary={}
@@ -1005,6 +1102,7 @@ func _confirm_3d_order() -> void:
     var patrol_hits: Array[Dictionary]=[]
     var carried_patrol_wrecks: Array[Dictionary]=[]
     var a08_wrecks: Array[Dictionary]=[]
+    var m07_effects: Dictionary={"hits":[],"wrecks":[]}
     if is_instance_valid(before_scene):
         var old_a08:=before_scene.get_node_or_null("A08_CrashEffects") as Terrain.BomberWrecks
         if old_a08!=null:
@@ -1013,6 +1111,7 @@ func _confirm_3d_order() -> void:
         a08_wrecks.append_array(_take_a08_confirmed_wrecks(a08_public_models,a08_pre_hp))
         wrecks=_take_a07_confirmed_wrecks(a07_public_models,a07_pre_hp)
         var after: Dictionary=_current_state()
+        m07_effects=_collect_m07_results(m07_captured,before_scene,after)
         patrol_hits=_confirmed_patrol_hits(order,before_scene,_order_quote.get("state",{}),after)
         patrol_wrecks=_take_defeated_patrols(order,before_scene,after)
         if is_instance_valid(before_scene):
@@ -1025,10 +1124,12 @@ func _confirm_3d_order() -> void:
     _adopt_a08_public_wrecks(a08_wrecks)
     _show_defeated_patrols(patrol_wrecks)
     _resume_patrol_wrecks(carried_patrol_wrecks)
+    _adopt_m07_wrecks(m07_effects["wrecks"])
     if _live_board == null:
         return
     if committed:
         _order_note.text = str(_live_board.get("message"))
+        _play_m07_results(m07_captured,m07_effects)
         # Playback is AFTER the authoritative engine commit and scene rebuild.
         # Failed orders and hidden units never animate; defeated aircraft
         # are no longer units, only the isolated, short-lived crash effect.
