@@ -15,6 +15,8 @@ const Rules=preload("res://scripts/core/Rules.gd")
 const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 const Domains=preload("res://scripts/core/Domains.gd")
 const Relays=preload("res://scripts/core/RelayControl.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 
 # Internal read-only context: validation and unit lookup occur once per
 # query, regardless of how many camps are being evaluated. No shared
@@ -59,6 +61,17 @@ static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary
         return {}
     if not attacker.get("attack_range",1) is int or not attacker.get("attack_min_range",1) is int:
         return {}
+    # A modern platform must retain its registered domain and targets.
+    # Otherwise a forged naval/air profile can bypass structural targeting
+    # or the one-way consumption contract. Role-less legacy units remain
+    # supported, as in SaveCodec.
+    if attacker.has("role") and (not attacker["role"] is String or not Roles.valid(attacker["role"])):
+        return {}
+    var role:String=str(attacker.get("role",""))
+    if Arsenal.valid(role):
+        var profile:Dictionary=Arsenal.profile(role)
+        if attacker.get("domain")!=profile["domain"] or attacker.get("target_domains")!=profile["target_domains"]:
+            return {}
     if not Turns.can_act(attacker,side) or not Logistics.valid_unit(attacker) or not Logistics.can_fire(attacker):
         return {}
     if not attacker.get("pos") is Vector2i or not Rules.inside(attacker["pos"],state["terrain"]):
