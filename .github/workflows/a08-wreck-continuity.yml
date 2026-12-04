@@ -11,7 +11,7 @@ on:
       - 'tests/test_a08_wreck_multi.gd'
       - '.github/workflows/a08-wreck-continuity.yml'
   push:
-    branches: [main, 'qa/a08-wreck-lifecycle-permanent-20261204']
+    branches: [main, 'integration/a08-wreck-lifecycle-20261204', 'qa/a08-wreck-lifecycle-permanent-20261204']
     paths:
       - 'scripts/ui/A08WreckContinuity.gd'
       - 'scripts/ui/Battle3DMapView.gd'

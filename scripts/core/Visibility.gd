@@ -44,12 +44,19 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
     # Recon camps use exactly the optimized unit sight predicate, without
     # needing a unit on the tile; only the owning faction receives vision.
     var camps:Variant=state.get("camps",[])
-    if not camps is Array:
+    if not camps is Array or camps.is_empty():
         return visible
+    # Configured recon sources must match their scenario-owned profiles.
+    # Validate the tiny table once, without reading hidden objectives.
+    var profiles:Dictionary={}
+    if state.has(Camps.RULES_FIELD):
+        if not Camps.valid_rules(state[Camps.RULES_FIELD]):
+            return visible
+        profiles=state[Camps.RULES_FIELD]["construction"]
     for camp in camps:
         if not camp is Dictionary or not camp.get("kind") is String or camp["kind"]!="reconocimiento":
             continue
-        if not _valid_camp_entry(camp,terrain) or camp["owner"]!=faction:
+        if not _valid_camp_entry(camp,terrain,profiles) or camp["owner"]!=faction:
             continue
         var center:Vector2i=camp["pos"]
         var radius:int=camp["vision"]
@@ -63,7 +70,7 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
 
 # Local structural contract for sight and observation. Do not scan the
 # whole map a second time or validate masked enemy economy/ownership.
-static func _valid_camp_entry(camp:Variant,terrain:Array) -> bool:
+static func _valid_camp_entry(camp:Variant,terrain:Array,profiles:Dictionary={}) -> bool:
     if not camp is Dictionary or camp.size()!=6 or not camp.get("kind") is String or camp["kind"] not in Camps.KINDS:
         return false
     if not camp.get("owner") is int or camp["owner"] not in [0,1]:
@@ -78,6 +85,10 @@ static func _valid_camp_entry(camp:Variant,terrain:Array) -> bool:
     var tile:Variant=terrain[center.y][center.x]
     if not tile is String or Rules.movement_cost(tile)<0 or not camp.get("vision") is int:
         return false
+    if not profiles.is_empty():
+        var profile:Dictionary=profiles[camp["kind"]]
+        if camp["max_hp"]!=profile["hp"] or camp["vision"]!=profile.get("vision",0):
+            return false
     return camp["vision"]>=1 and camp["vision"]<=MAX_VISION if camp["kind"]=="reconocimiento" else camp["vision"]==0
 
 # Godot-grid Bresenham: a mountain on an intermediate tile blocks sight.
@@ -240,9 +251,12 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     observed["units"] = units
     if observed.has("camps"):
         var known_camps: Array=[]
-        if observed["camps"] is Array and observed.get("terrain") is Array:
+        var has_profiles:bool=observed.has(Camps.RULES_FIELD)
+        var profiles_valid:bool=not has_profiles or Camps.valid_rules(observed[Camps.RULES_FIELD])
+        var profiles:Dictionary=observed[Camps.RULES_FIELD]["construction"] if has_profiles and profiles_valid else {}
+        if profiles_valid and observed["camps"] is Array and observed.get("terrain") is Array:
             for camp in observed["camps"]:
-                if _valid_camp_entry(camp,observed["terrain"]) and (camp["owner"]==faction or visible.has(camp["pos"])):
+                if _valid_camp_entry(camp,observed["terrain"],profiles) and (camp["owner"]==faction or visible.has(camp["pos"])):
                     known_camps.append(camp)
         observed["camps"]=known_camps
     # Relay locations are public mission objectives, but the CURRENT owner
