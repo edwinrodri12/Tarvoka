@@ -188,6 +188,78 @@ func _test_full_turn_ledger(map:Array,policy:Dictionary)->void:
     assert(state==original and restored==red)
     print("PASS camp full turn ledger: exact bills, opposing income, air upkeep and deterministic resume")
 
+# Invalid IDs and overlapping ground occupants can make an ID-keyed
+# forecast disagree with payment. Reject the whole bill before charging,
+# while allowing legal air layers, dead units and masked enemy stocks.
+func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},"medical":policy}
+    for side in [0,1]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("patient",side,Vector2i(3,2),"line"),
+            Roles.make_unit("tank",side,Vector2i(6,2),"tank"),
+            Roles.make_unit("air",side,Vector2i(3,2),"fighter"),
+            Roles.make_unit("enemy",1-side,Vector2i(8,6),"line")
+        ],map,side,true,false,true,true)
+        state=Session.configure_camps(state,rules)["state"]
+        state["camps"]=[_camp("medico",Vector2i(3,2),side),_camp("suministros",Vector2i(6,2),side)]
+        state["units"][0]["hp"]-=2
+        state["units"][1]["ammo"]-=1
+        state["economy"]["credits"][side]=100
+        var before:Dictionary=state.duplicate(true)
+        var forecast:Dictionary=Services.authoritative_plan(state,side,policy)
+        assert(forecast["quotes"].size()==2 and forecast["cost"]==60)
+        var observed:Dictionary=Visibility.observed_state(state,side)
+        assert(Services.plan_services(observed,side,policy)==forecast)
+        var invalid_cases:Array=[]
+        for reason in ["missing_id","empty_id","duplicate_id","duplicate_surface","invalid_hp",
+            "invalid_faction","out_of_bounds","invalid_stock","not_unit","invalid_domain"]:
+            var bad:Dictionary=state.duplicate(true)
+            match reason:
+                "missing_id":
+                    bad["units"][0].erase("id")
+                "empty_id":
+                    bad["units"][0]["id"]=""
+                "duplicate_id":
+                    bad["units"][1]["id"]="patient"
+                "duplicate_surface":
+                    bad["units"][1]["pos"]=Vector2i(3,2)
+                "invalid_hp":
+                    bad["units"][0]["hp"]="8"
+                "invalid_faction":
+                    bad["units"][0]["faction"]=str(side)
+                "out_of_bounds":
+                    bad["units"][3]["pos"]=Vector2i(-1,0)
+                "invalid_stock":
+                    bad["units"][0]["ammo"]=-1
+                "not_unit":
+                    bad["units"].append(null)
+                "invalid_domain":
+                    bad["units"][0]["domain"]="invalid"
+            invalid_cases.append(bad)
+        for bad in invalid_cases:
+            var unchanged:Dictionary=bad.duplicate(true)
+            assert(Codec.encode(bad).is_empty())
+            assert(Services.plan_services(bad,side,policy)["quotes"].is_empty())
+            assert(Services.authoritative_plan(bad,side,policy)["quotes"].is_empty())
+            assert(Hints.camp_service_summary(bad,"patient",side).is_empty())
+            assert(not Services.quote(bad,bad["camps"][0],bad["units"][0],policy)["valid"])
+            assert(Services.apply_end_turn(bad,policy)==unchanged)
+            assert(bad==unchanged)
+        # A dead unit on the same surface does not block a living occupant.
+        var corpse:Dictionary=state.duplicate(true)
+        var dead:Dictionary=Roles.make_unit("dead",side,Vector2i(3,2),"line")
+        dead["hp"]=0
+        Logistics.equip(dead)
+        corpse["units"].append(dead)
+        assert(Services.authoritative_plan(corpse,side,policy)==forecast)
+        assert(Codec.decode(Codec.encode(corpse))==corpse)
+        assert(state==before)
+    print("PASS camp service roster: 20 malformed cases, unique IDs, air layers and dead occupants")
+
 func _initialize() -> void:
     var map: Array=[]
     for y in range(8):
@@ -252,5 +324,6 @@ func _initialize() -> void:
     _test_symmetric_forecast(map,policy)
     _test_authoritative_forecast(map,policy)
     _test_full_turn_ledger(map,policy)
+    _test_service_roster_integrity(map,policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
