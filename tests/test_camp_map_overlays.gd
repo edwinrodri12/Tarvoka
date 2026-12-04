@@ -365,6 +365,61 @@ func _check_structural_effect_handoff(board:Control,map:Array)->void:
     print("PASS camp impact handoff: both factions, failed load isolation and successful save restoration")
 
 
+# The 2D marker and radar must use the same profile authority as the
+# fog observation, even when a caller passes a precomputed sight map.
+func _check_marker_profiles(state:Dictionary)->void:
+    var configured:Dictionary=state.duplicate(true)
+    configured[Camps.RULES_FIELD]={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    assert(Camps.valid(configured))
+    for viewer in [0,1]:
+        for fog in [false,true]:
+            var valid:Dictionary=configured.duplicate(true)
+            valid["fog_enabled"]=fog
+            valid=Visibility.update_exploration(valid)
+            var all_sight:Dictionary=Visibility.visible_cells(configured,viewer)
+            var baseline:Array=Overlay.snapshots(valid,viewer,all_sight)
+            assert(baseline.size()==4)
+            assert(Radar.safe_snapshot(valid,viewer)["camps"]==Overlay.snapshots(valid,viewer))
+            for index in range(4):
+                var removed:Dictionary=valid.duplicate(true)
+                removed["camps"].remove_at(index)
+                var expected:Array=Overlay.snapshots(removed,viewer)
+                var expected_override:Array=Overlay.snapshots(removed,viewer,all_sight)
+                for defect in ["hp_profile","vision_profile","extra_field"]:
+                    var bad:Dictionary=valid.duplicate(true)
+                    var camp:Dictionary=bad["camps"][index]
+                    match defect:
+                        "hp_profile":
+                            camp["max_hp"]=6
+                        "vision_profile":
+                            camp["vision"]=3 if camp["kind"]=="reconocimiento" else 1
+                        "extra_field":
+                            camp["invalid"]=true
+                    var before:Dictionary=bad.duplicate(true)
+                    assert(not Camps.valid(bad))
+                    assert(Overlay.snapshots(bad,viewer)==expected)
+                    assert(Overlay.snapshots(bad,viewer,all_sight)==expected_override)
+                    assert(Radar.safe_snapshot(bad,viewer)["camps"]==expected)
+                    assert(bad==before)
+            var malformed:Dictionary=valid.duplicate(true)
+            malformed[Camps.RULES_FIELD]=null
+            assert(Overlay.snapshots(malformed,viewer,all_sight).is_empty())
+            assert(Radar.safe_snapshot(malformed,viewer)["camps"].is_empty())
+            # Terminal review still shows valid structures but must not
+            # turn malformed data into a public marker.
+            var terminal:Dictionary=valid.duplicate(true)
+            terminal["winner"]=viewer
+            assert(Overlay.snapshots(terminal,viewer).size()==4)
+            terminal["camps"][0]["max_hp"]=6
+            assert(Overlay.snapshots(terminal,viewer).size()==3)
+    print("PASS camp marker profile parity: 48 malformed entries, both viewers, fog/radar/terminal and override")
+
+
 func _run()->void:
     var state:Dictionary=Session.start([
         Roles.make_unit("guard",0,Vector2i(3,2),"line"),
@@ -377,6 +432,7 @@ func _run()->void:
         _camp("reconocimiento",Vector2i(8,6),1)]
     assert(Camps.valid(state))
     _check_marker_integrity(state)
+    _check_marker_profiles(state)
     var original:Dictionary=state.duplicate(true)
     assert(Overlay.snapshots(state,0).size()==4)
     assert(Radar.safe_snapshot(state,0)["camps"]==Overlay.snapshots(state,0))

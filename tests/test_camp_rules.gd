@@ -344,6 +344,7 @@ func _initialize() -> void:
     assert(Codec.decode(Codec.encode(original))==original)
     _test_service_summary_fast_path(rules)
     _check_destroyed_service(map,rules)
+    _check_atomic_service_turn(map,rules)
     print("PASS camp rules: scenario authority, immutable profiles, paid deployment, saved services and legacy weather")
     quit(0)
 
@@ -438,3 +439,68 @@ func _check_destroyed_service(map:Array,rules:Dictionary)->void:
         assert(paid["state"]["control"]==unpaid["state"]["control"])
         assert(Codec.decode(Codec.encode(unpaid["state"]))==unpaid["state"])
     print("PASS camp service destruction: mirrored combat, saved forecast removal and exact billing")
+
+
+# Reject the entire configured phase before logistics, billing, relay
+# scoring and climate progression. Empty camps are not an authority bypass.
+func _check_atomic_service_turn(map:Array,rules:Dictionary)->void:
+    for side in [0,1]:
+        var cell:=Vector2i(3,2)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("patient",side,cell,"line"),
+            Roles.make_unit("ally",side,Vector2i(3,3),"line"),
+            Roles.make_unit("enemy",1-side,Vector2i(8,6),"line"),
+            Roles.make_unit("plane",side,cell,"fighter")
+        ],map,side,true,true,true,true,false,"rain",true)
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["units"][0]["hp"]-=2
+        state["economy"]["credits"][side]=100
+        state["camps"]=[{"kind":"medico","owner":side,"pos":cell,"hp":5,"max_hp":5,"vision":0}]
+        assert(Codec.decode(Codec.encode(state))==state)
+        var expected:Dictionary=Session.end_turn(state)
+        assert(expected["valid"] and expected["state"]["faction"]==1-side)
+        assert(expected["state"]["units"][0]["hp"]==state["units"][0]["hp"]+2)
+        assert(expected["state"]["economy"]["credits"][side]==60)
+        assert(expected["state"]["units"][3]["fuel"]==state["units"][3]["fuel"]-1)
+        assert(Codec.decode(Codec.encode(expected["state"]))==expected["state"])
+        var bad_states:Array=[]
+        for spec in [["winner",[]],["winner",0.0],["faction",str(side)],
+            ["units",{}],["economy",{}],["control",{}],["camps",null]]:
+            var bad:Dictionary=state.duplicate(true)
+            bad[spec[0]]=spec[1]
+            bad_states.append(bad)
+        for spec in [["id","patient"],["hp","7"],["hp",10001],
+            ["faction",2],["pos",cell],["pos",Vector2i(-1,0)],["ammo",-1]]:
+            var bad:Dictionary=state.duplicate(true)
+            bad["units"][1][spec[0]]=spec[1]
+            bad_states.append(bad)
+        var water:Dictionary=state.duplicate(true)
+        water["terrain"][3][3]="water"
+        bad_states.append(water)
+        for empty_camps in [false,true]:
+            for bad in bad_states:
+                var candidate:Dictionary=bad.duplicate(true)
+                if empty_camps and candidate["camps"] is Array:
+                    candidate["camps"].clear()
+                var before:Dictionary=candidate.duplicate(true)
+                var rejected:Dictionary=Session.end_turn(candidate)
+                assert(not rejected["valid"] and rejected["state"]==before and candidate==before)
+                rejected["state"]["terrain"][0][0]="water"
+                assert(candidate==before)
+        var no_camps:Dictionary=state.duplicate(true)
+        no_camps["camps"].clear()
+        var ended_empty:Dictionary=Session.end_turn(no_camps)
+        assert(ended_empty["valid"] and ended_empty["state"]["units"][0]["hp"]==state["units"][0]["hp"])
+        assert(ended_empty["state"]["economy"]["credits"][side]==100)
+        var legacy:Dictionary=state.duplicate(true)
+        legacy.erase(Camps.RULES_FIELD)
+        assert(Session.end_turn(legacy,rules["medical"])["state"]==_without_camp_rules(expected["state"]))
+        assert(Session.end_turn(legacy)["state"]["units"][0]["hp"]==state["units"][0]["hp"])
+    print("PASS camp atomic service turn: 60 mirrored malformed phases, empty camps, legacy and exact ledger")
+
+func _without_camp_rules(state:Dictionary)->Dictionary:
+    var copy:Dictionary=state.duplicate(true)
+    copy.erase(Camps.RULES_FIELD)
+    return copy

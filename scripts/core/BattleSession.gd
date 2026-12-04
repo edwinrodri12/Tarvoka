@@ -116,15 +116,22 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
     return action
 
 static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
-    if not _active(state):
-        return {"valid": false, "state": state.duplicate(true)}
+    # Configured camp phases and explicit legacy service requests are
+    # atomic: validate before any upkeep or end-turn side effect.
     if state.has(Camps.RULES_FIELD):
-        if not Camps.valid(state):
+        if not Camps.valid_rules(state[Camps.RULES_FIELD]):
             return {"valid":false,"state":state.duplicate(true)}
         var authoritative: Dictionary=state[Camps.RULES_FIELD]["medical"]
         if not camp_service_policy.is_empty() and camp_service_policy!=authoritative:
             return {"valid":false,"state":state.duplicate(true)}
         camp_service_policy=authoritative
+    if state.has(Camps.RULES_FIELD) or (state.has("camps") and CampServices.valid_policy(camp_service_policy)):
+        if not CampServices.valid_turn_authority(state,camp_service_policy):
+            return {"valid":false,"state":state.duplicate(true)}
+        if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
+            return {"valid":false,"state":state.duplicate(true)}
+    elif not _active(state):
+        return {"valid":false,"state":state.duplicate(true)}
     var next: Dictionary = Logistics.apply_turn_upkeep(state)
     if next.has("camps") and CampServices.valid_policy(camp_service_policy):
         next=CampServices.apply_end_turn(next,camp_service_policy)
