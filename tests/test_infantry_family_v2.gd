@@ -621,6 +621,125 @@ func check_logistic_pack_v94(model: Node3D,role: String,faction: int,hero: bool)
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.0,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects duplicate grid coordinates")
             check(Specialist._logistic_pack_grid_v94(pack,part,PackedFloat32Array([0.1,0.0]),PackedFloat32Array([0.0,0.1]))==null,"V94 rejects reversed grid coordinates")
 
+# V95: independent lower-to-upper ray through the actual module.
+func canteen_mount_interval_v95(faces: PackedVector3Array,x: float,z: float)->Vector2:
+    var low: float=INF
+    var high: float=-INF
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.ray_intersects_triangle(Vector3(x,-2,z),Vector3.UP,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            low=minf(low,hit.y)
+            high=maxf(high,hit.y)
+    return Vector2(low,high)
+
+func check_logistic_canteens_v95(model: Node3D,role: String,faction: int,hero: bool)->void:
+    var expected: bool=role=="infantry_logistic" and hero
+    check(int(model.get_meta(Specialist.LOGISTIC_CANTEEN_V95,0))==(2 if expected else 0),"V95 canteens only on detailed logistic")
+    if role!="infantry_logistic":
+        return
+    var shared_mesh: Mesh=null
+    var shared_material: Material=null
+    for side in [-1,1]:
+        var part: MeshInstance3D=model.find_child("V4_CantimploraSuministro_%d"%side,true,false) as MeshInstance3D
+        if not expected:
+            check(part==null,"V95 mobile no extra canteens")
+            continue
+        var module: MeshInstance3D=model.find_child("V4_ModuloSuministro_%d"%side,true,false) as MeshInstance3D
+        check(part!=null and module!=null,"V95 real canteen and support")
+        if part==null or module==null or part.mesh==null or module.mesh==null:
+            continue
+        check(part.visible and part.get_parent()==module.get_parent() and part.mesh is ArrayMesh and closed_solid(part.mesh),"V95 sealed bottle on existing torso rig")
+        if not part.mesh is ArrayMesh:
+            continue
+        var raw: PackedVector3Array=logistic_raw_vertices_v94(part.mesh)
+        check(raw.size()==1728 and int(part.get_meta("tarvoka_v95_legacy_triangles",0))==144,"V95 exact 576 triangles replacing 144")
+        var bounds: AABB=part.mesh.get_aabb()
+        check(bounds.position.is_equal_approx(Vector3(-0.060,-0.120,-0.043)) and bounds.end.is_equal_approx(Vector3(0.060,0.125,0.043)),"V95 compact bottle bounds")
+        check(absf(part.position.y+bounds.position.y+0.48)<0.00001,"V95 preserves original lowest height")
+        var colors: PackedColorArray=part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+        var tones: Dictionary={}
+        for color in colors:
+            tones[color.to_rgba32()]=true
+        check(colors.size()==raw.size() and tones.size()==3,"V95 three real vertex color zones")
+        var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+        check(mat!=null and mat.vertex_color_use_as_albedo and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and part.has_meta(Finish.STAGE_MATS),"V95 opaque shared PBR and damage materials")
+        if shared_mesh!=null:
+            check(shared_mesh==part.mesh and shared_material==part.material_override,"V95 both canteens reuse geometry and material")
+        shared_mesh=part.mesh
+        shared_material=part.material_override
+        var relative: Transform3D=module.transform.affine_inverse()*part.transform
+        var faces: PackedVector3Array=logistic_raw_vertices_v94(module.mesh)
+        var unique: Dictionary={}
+        for v in raw:
+            if absf(v.y-0.125)<0.000001:
+                unique[v]=true
+        check(unique.size()==17,"V95 top stem has seventeen independent contact vertices")
+        for v in unique:
+            var q: Vector3=relative*v
+            var interval: Vector2=canteen_mount_interval_v95(faces,q.x,q.z)
+            check(is_finite(interval.x) and is_finite(interval.y) and q.y-interval.x>=0.01 and q.y-interval.x<=0.05 and q.y<interval.y,"V95 top stem truly embeds in lower module")
+        if side==1 and faction==0:
+            var detached: Transform3D=relative
+            detached.origin.y-=0.10
+            check(not Specialist._canteen_mount_v95(module,detached,part.mesh as ArrayMesh),"V95 detached canteen cannot pass support test")
+
+# V95 movement checks use the real posed transforms in the viewport.
+# For the closed upper thigh, independently test the front/rear interval
+# at each unique canteen vertex. This is sampled penetration QA, not a
+# full swept-volume collision solver.
+func canteen_thigh_clear_v95(part: MeshInstance3D,thigh: MeshInstance3D)->bool:
+    var bounds: AABB=thigh.mesh.get_aabb()
+    var relative: Transform3D=thigh.global_transform.affine_inverse()*part.global_transform
+    if not bounds.intersects(relative*part.mesh.get_aabb()):
+        return true
+    var raw: PackedVector3Array=logistic_raw_vertices_v94(thigh.mesh)
+    var reversed:=PackedVector3Array()
+    for point in raw:
+        reversed.append(Vector3(point.x,point.y,-point.z))
+    var tested: Dictionary={}
+    for vertex in logistic_raw_vertices_v94(part.mesh):
+        if tested.has(vertex):
+            continue
+        tested[vertex]=true
+        var p: Vector3=relative*vertex
+        if not bounds.has_point(p):
+            continue
+        var front: float=-logistic_shell_z_v94(reversed,p.x,p.y)
+        var back: float=logistic_shell_z_v94(raw,p.x,p.y)
+        if is_finite(front) and is_finite(back) and p.z>front+0.001 and p.z<back-0.001:
+            print("V95 sampled thigh penetration %s/%s %s"%[part.name,thigh.name,p])
+            return false
+    return true
+
+func check_logistic_canteen_motion_v95(model: Node3D)->void:
+    var bottles: Array[MeshInstance3D]=[]
+    var thighs: Array[MeshInstance3D]=[]
+    var anchors: Array[Transform3D]=[]
+    for side in [-1,1]:
+        var part: MeshInstance3D=model.find_child("V4_CantimploraSuministro_%d"%side,true,false) as MeshInstance3D
+        var thigh: MeshInstance3D=model.find_child("V2_MusloTaper_%d"%side,true,false) as MeshInstance3D
+        if part==null or thigh==null or not part.mesh is ArrayMesh or not thigh.mesh is ArrayMesh:
+            check(false,"V95 posed physical meshes are required")
+            return
+        bottles.append(part)
+        thighs.append(thigh)
+        anchors.append(part.transform)
+    var palette: Array=bottles[0].get_meta(Finish.STAGE_MATS,[])
+    check(palette.size()==5,"V95 five reversible damage materials")
+    if palette.size()!=5:
+        return
+    for action in ["idle","move","run","work","aim","attack","hit_bullet"]:
+        for phase in [0.0,0.25,0.5,0.75,1.0]:
+            check(Models.pose_model("infantry_logistic",model,action,phase),"V95 real motion "+action)
+            for i in range(bottles.size()):
+                check(bottles[i].transform.is_equal_approx(anchors[i]) and canteen_thigh_clear_v95(bottles[i],thighs[i]),"V95 bottle stays anchored without sampled thigh penetration "+action+" "+str(phase))
+    for stage in range(1,5):
+        check(Infantry.set_damage(model,stage) and Models.pose_model("infantry_logistic",model,"move",0.25),"V95 persistent damage stage "+str(stage))
+        for i in range(bottles.size()):
+            check(bottles[i].material_override==palette[stage] and bottles[i].transform.is_equal_approx(anchors[i]),"V95 exact staged canteen material and anchor")
+    Models.restore_model_pose("infantry_logistic",model)
+    check(Infantry.damage_stage(model)==0 and bottles[0].material_override==palette[0] and bottles[1].material_override==palette[0],"V95 clean restoration")
+
 func _run() -> void:
     check_v19_surfaces()
     check(DirAccess.make_dir_recursive_absolute(
@@ -682,6 +801,8 @@ func _run() -> void:
             family_receipts[receipt_key(role,faction,8)]=mobile_receipt
             check_logistic_pack_v94(hero,role,faction,true)
             check_logistic_pack_v94(mobile,role,faction,false)
+            check_logistic_canteens_v95(hero,role,faction,true)
+            check_logistic_canteens_v95(mobile,role,faction,false)
             if role=="infantry_engineer":
                 check(int(hero_receipt["visible_triangles"])==96584-int(hero.get_meta("tarvoka_v19_hidden_forearm_triangles",0)) and int(hero_receipt["small_hardware_lod_count"])==0,
                     "G05 hero triangles change only by hidden duplicate forearms")
@@ -2765,6 +2886,8 @@ func _run() -> void:
             # and rear, plus 7 extra faction profiles of G01.
             if faction==0 or (role=="line" and faction>0):
                 view.add_child(hero)
+                if role=="infantry_logistic" and faction==0:
+                    check_logistic_canteen_motion_v95(hero)
                 hero.rotation_degrees.y=180
                 await save_frame(view,"v2_%s_f%d_front"%[role,faction])
                 if faction==0:
@@ -2862,6 +2985,16 @@ func _run() -> void:
                                     camera.position=v94_center+hero.global_transform.basis*Vector3(float(v94_side)*1.35,0.10,2.6)
                                     camera.look_at(v94_center,Vector3.UP)
                                     await save_frame(view,"v94_logistic_pack_%d"%v94_side)
+                                var v95_left: Node3D=hero.find_child("V4_CantimploraSuministro_-1",true,false) as Node3D
+                                var v95_right: Node3D=hero.find_child("V4_CantimploraSuministro_1",true,false) as Node3D
+                                check(v95_left!=null and v95_right!=null,"V95 real canteen macro targets")
+                                if v95_left!=null and v95_right!=null:
+                                    var v95_center: Vector3=(v95_left.global_position+v95_right.global_position)*0.5
+                                    camera.size=0.76
+                                    for v95_side in [-1,0,1]:
+                                        camera.position=v95_center+hero.global_transform.basis*Vector3(float(v95_side)*1.2,-0.05,2.4)
+                                        camera.look_at(v95_center,Vector3.UP)
+                                        await save_frame(view,"v95_logistic_canteens_%d"%v95_side)
                             camera.transform=v94_camera
                             camera.size=v94_size
                             hero.rotation_degrees=v94_rotation
@@ -3219,7 +3352,7 @@ func _run() -> void:
     await save_frame(view,"v15_six_official_rear")
     for unit in lineup:
         unit.free()
-    check(rendered==324,"324 real 3D comparison / tactical frames (321 V93 baseline + 3 V94 supply pack macros)")
+    check(rendered==327,"327 real 3D comparison / tactical frames (324 V94 + 3 V95 canteen macros)")
     check(family_receipts.size()==160,"performance receipt includes every model configuration")
     for receipt in family_receipts.values():
         check(receipt.has("move_pose_us"),"receipt includes existing movement pose "+str(receipt.get("role","")))
@@ -3241,5 +3374,5 @@ func _run() -> void:
         push_error("FAIL INFANTRY V2 NATIVE 3D: %d failures"%failed)
         quit(1)
     else:
-        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 324 true PNG")
+        print("PASS INFANTRY V2 NATIVE 3D: 160 models (6 core + 4 legacy), 8 factions, 2 LOD, 327 true PNG")
         quit(0)

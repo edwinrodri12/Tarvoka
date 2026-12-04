@@ -1998,7 +1998,7 @@ static func _finish_kind(label: String) -> String:
     if label in ["V4_CapaCamuflajePrecision","V4_BolsaSuministros","V4_KitMedicoVerde",
             "V4_BotiquinCintura","V4_FundaInstrumentos","V9_MedicalHarness"] or label.begins_with("V2_Bolsillo") or label.begins_with("V2_CinchaPortaequipo_") or label.begins_with("V9_CargaCincha_"):
         return "fabric"
-    if label.begins_with("V4_ModuloSuministro_") or label.begins_with("V4_HombreraEspecial_") or label=="V9_FS24_Radio":
+    if label.begins_with("V4_ModuloSuministro_") or label.begins_with("V4_CantimploraSuministro_") or label.begins_with("V4_HombreraEspecial_") or label=="V9_FS24_Radio":
         return "armor"
     return ""
 
