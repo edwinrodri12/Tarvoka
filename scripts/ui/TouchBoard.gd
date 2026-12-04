@@ -1587,7 +1587,12 @@ func _advance_ai_action() -> bool:
     state = result["state"]
     _ai_last_action_observable = _ai_action_observable(prior_state,result)
     var kind: String = str(result.get("action",""))
-    tactical_action_committed.emit({"kind":kind,"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result})
+    var committed_event:Dictionary={"kind":kind,"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result}
+    # Internal, synchronous presentation context only. Hidden and fast AI
+    # orders must not allocate a receipt or extend the presentation pause.
+    if ai_detailed and _ai_last_action_observable and kind in ["deploy_camp","attack_camp"]:
+        committed_event["camp_visual_before"]=prior_state
+    tactical_action_committed.emit(committed_event)
     if kind == "attack":
         _record_attack_effect(prior_state, result, str(result.get("attacker_id", "")), str(result.get("defender_id", "")))
     elif kind=="attack_camp":
