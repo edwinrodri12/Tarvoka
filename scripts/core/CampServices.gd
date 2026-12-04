@@ -75,6 +75,14 @@ static func _valid_authority(state:Dictionary,policy:Dictionary) -> bool:
         return false
     return state.get("camps",[]).is_empty() or _valid_service_units(state["units"],state["terrain"],true)
 
+# Unlike a quote, an end-turn request must validate the whole army even
+# when the last camp was destroyed. A rejected phase cannot spend fuel,
+# change the treasury, advance weather, or pass control to the opponent.
+static func valid_turn_authority(state:Dictionary,policy:Dictionary)->bool:
+    if not _valid_authority(state,policy):
+        return false
+    return not state.get("camps",[]).is_empty() or _valid_service_units(state["units"],state["terrain"],true)
+
 static func authoritative_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
     if not _valid_authority(state,policy) or side!=state["faction"]:
         return {"cost":0,"occupants":{},"quotes":{}}
