@@ -272,5 +272,45 @@ func _initialize()->void:
     var purchased:Dictionary=AI.step(recruit)
     assert(purchased["valid"] and purchased["action"]=="produce")
     assert(purchased["state"]["economy"]["credits"][0]>=40)
+    _check_last_platform()
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)
+
+
+# The real combat engine allows manual sacrifice. Only the autonomous
+# structural planner avoids spending the last living unit on a building.
+func _check_last_platform()->void:
+    for side in [0,1]:
+        for role in ["fpv","loitering"]:
+            var state:Dictionary=Session.start([
+                Roles.make_unit("drone",side,Vector2i(3,2),role),
+                Roles.make_unit("foe",1-side,Vector2i(8,6),"tank")
+            ],_map(),side,true,false,true,true)
+            state=Session.configure_camps(state,_rules())["state"]
+            var target:=Vector2i(4,2)
+            state["camps"]=[{"kind":"medico","owner":1-side,"pos":target,"hp":1,"max_hp":5,"vision":0}]
+            state=Visibility.update_exploration(state)
+            assert(Camps.valid(state))
+            var before:Dictionary=state.duplicate(true)
+            var observed:Dictionary=Observe.for_faction(state,side)
+            var projected:Dictionary=observed.duplicate(true)
+            var manual:Dictionary=Session.attack_camp(state,"drone",target)
+            assert(manual["valid"] and manual["destroyed"] and manual["state"]["winner"]==1-side)
+            assert(not Planner.step(state,observed,[observed["units"][0]],[])["valid"])
+            assert(state==before and observed==projected)
+            # An already-acted friendly survivor still counts; do not use
+            # the list of actionable units as the count of living units.
+            var backed:Dictionary=state.duplicate(true)
+            backed["units"].append(Roles.make_unit("survivor",side,Vector2i(1,1),"line"))
+            backed["units"][2]["acted"]=true
+            backed=Visibility.update_exploration(backed)
+            var info:Dictionary=Observe.for_faction(backed,side)
+            var attack:Dictionary=Planner.step(backed,info,[info["units"][0]],[])
+            assert(attack["valid"] and attack["action"]=="attack_camp")
+            assert(attack["destroyed"] and attack["state"]["winner"]==-1)
+            assert(attack["state"]["units"][2]["hp"]>0)
+            # A dead ally in the observation is not a living survivor.
+            backed["units"][2]["hp"]=0
+            info=Observe.for_faction(backed,side)
+            assert(not Planner.step(backed,info,[info["units"][0]],[])["valid"])
+    print("PASS camp AI last platform: avoids immediate defeat, counts acted living allies")
