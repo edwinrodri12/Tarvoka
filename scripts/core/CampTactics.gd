@@ -10,6 +10,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
 
 const BUILDERS := {
     "engineer": "defensivo",
@@ -171,15 +172,32 @@ static func deployment_quote(state: Dictionary, builder_id: String, kind: String
         return denied
     if economy["credits"][side] < profile["cost"]:
         return denied
+    # Construction must not charge or create a structure from an invalid
+    # army snapshot. Keep the same occupancy planes as combat and saves.
     var builder: Dictionary = {}
-    var matching: int = 0
+    var ids: Dictionary = {}
+    var occupied: Dictionary = {}
     for unit in state["units"]:
-        if unit is Dictionary and unit.get("id", "") == builder_id:
-            matching += 1
-            builder = unit
-    if matching != 1 or builder_id.is_empty() or not Turns.can_act(builder, int(side)):
+        if not unit is Dictionary or not unit.get("id") is String or unit["id"].is_empty() or unit["id"].length()>64 or ids.has(unit["id"]):
+            return denied
+        ids[unit["id"]]=true
+        if not unit.get("faction") is int or unit["faction"] not in [0,1] or not unit.get("hp") is int or unit["hp"]<0 or unit["hp"]>10000:
+            return denied
+        if not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]) or Domains.domain(unit).is_empty():
+            return denied
+        if unit.has("vision") and (not unit["vision"] is int or unit["vision"]<1 or unit["vision"]>MAX_VISION):
+            return denied
+        if unit["hp"]>0:
+            var cell:Vector2i=unit["pos"]
+            var key:=Vector3i(cell.x,cell.y,1 if Domains.layer(unit)==Domains.AIR else 0)
+            if occupied.has(key) or Rules.movement_cost_for(str(state["terrain"][cell.y][cell.x]),Domains.domain(unit))<0:
+                return denied
+            occupied[key]=true
+        if unit["id"]==builder_id:
+            builder=unit
+    if builder.is_empty() or not builder.get("acted") is bool or not Turns.can_act(builder, int(side)) or not Logistics.valid_unit(builder):
         return denied
-    if kind_for(str(builder.get("role", ""))) != kind or Domains.domain(builder) != Domains.GROUND:
+    if not builder.get("role") is String or kind_for(builder["role"]) != kind or Domains.domain(builder) != Domains.GROUND:
         return denied
     var pos: Variant = builder.get("pos", null)
     if not pos is Vector2i or not Rules.inside(pos, state["terrain"]) or _reserved(state, pos):
