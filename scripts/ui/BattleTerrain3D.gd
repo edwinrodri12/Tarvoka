@@ -171,7 +171,7 @@ class LandingActions extends Node:
     # The caller separately verifies both cells in the prior scene.
     func play_observed_move(id: String, origin: Vector2i, from_position: Vector3) -> bool:
         var model: Node3D=_model_for(id)
-        if model==null or not from_position.is_finite() or model.has_meta(HIT_FLAG):
+        if model==null or not from_position.is_finite() or model.has_meta(HIT_FLAG) or model.has_meta(MOVE_FLAG):
             return false
         var viewer: int=int(get_parent().get_meta("viewer",-1))
         if viewer not in [0,1] or int(model.get_meta("faction",-1))!=1-viewer:
