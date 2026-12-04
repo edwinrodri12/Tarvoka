@@ -36,6 +36,8 @@ on:
       - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/SniperStudio*Review.gd"
       - "scripts/ui/LogisticStudioPackReview.gd"
+      - "scripts/ui/LogisticStudioCanteenReview.gd"
+      - "tools/check_logistic_v95_webgl.cjs"
       - "scripts/ui/G13MobileAirDefenseV1.gd"
       - "scripts/ui/G13MaterialRealismV53.gd"
       - "scripts/ui/G13RubberSculptV54.gd"
@@ -288,6 +290,8 @@ on:
       - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/SniperStudio*Review.gd"
       - "scripts/ui/LogisticStudioPackReview.gd"
+      - "scripts/ui/LogisticStudioCanteenReview.gd"
+      - "tools/check_logistic_v95_webgl.cjs"
       - "scripts/ui/InfantryEngineerFinishV6.gd"
       - "scripts/ui/InfantryEngineerCompletenessV7.gd"
       - "scripts/ui/InfantryEngineerPremiumV8.gd"
@@ -459,6 +463,12 @@ jobs:
           test -s hq-android-v15/scripts/ui/LogisticStudioPackReview.gd
           cp hq-android-v15/scripts/ui/LogisticStudioPackReview.gd scripts/ui/LogisticStudioPackReview.gd
           cmp hq-android-v15/scripts/ui/LogisticStudioPackReview.gd scripts/ui/LogisticStudioPackReview.gd
+          # Older pinned snapshots retain V94.5 and do not require V95.
+          if grep -Fq 'res://scripts/ui/LogisticStudioCanteenReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            test -s hq-android-v15/scripts/ui/LogisticStudioCanteenReview.gd
+            cp hq-android-v15/scripts/ui/LogisticStudioCanteenReview.gd scripts/ui/
+            cmp hq-android-v15/scripts/ui/LogisticStudioCanteenReview.gd scripts/ui/LogisticStudioCanteenReview.gd
+          fi
           for sniper_part in SniperStudioSculptReview.gd SniperStudioKitReview.gd; do
             test -s "hq-android-v15/scripts/ui/$sniper_part"
             cp "hq-android-v15/scripts/ui/$sniper_part" "scripts/ui/$sniper_part"
@@ -843,6 +853,11 @@ jobs:
             cp "hq-android-v15/tools/$qa_file" "/tmp/tarvoka-logistic-qa/$qa_file"
             cmp "hq-android-v15/tools/$qa_file" "/tmp/tarvoka-logistic-qa/$qa_file"
           done
+          if test -s scripts/ui/LogisticStudioCanteenReview.gd; then
+            test -s hq-android-v15/tools/check_logistic_v95_webgl.cjs
+            cp hq-android-v15/tools/check_logistic_v95_webgl.cjs /tmp/tarvoka-logistic-qa/
+            cmp hq-android-v15/tools/check_logistic_v95_webgl.cjs /tmp/tarvoka-logistic-qa/check_logistic_v95_webgl.cjs
+          fi
           (cd /tmp/tarvoka-logistic-qa && sha256sum *.cjs > source.sha256)
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
@@ -3115,6 +3130,12 @@ jobs:
               info['m07_status'] = 'EN REVISION'
               info['m07_source_sha256'] = hashlib.sha256(landing_art).hexdigest()
               info['m07_controls_sha256'] = hashlib.sha256(landing_controls).hexdigest()
+          canteen = Path('scripts/ui/LogisticStudioCanteenReview.gd')
+          if canteen.is_file():
+              assert 'LogisticStudioCanteenReview.gd' in adapter_text
+              info['logistic_v95_revision'] = 'V95-review'
+              info['logistic_v95_entry'] = '?unidad=logistico&arte=v95'
+              info['logistic_v95_kit_sha256'] = hashlib.sha256(canteen.read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -3134,6 +3155,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
               + ' · <a style="color:inherit" href="?unidad=medico&amp;vista=casco" aria-label="Acercamiento de la cabeza del médico">Casco médico</a>'
               + ' · <a style="color:inherit" href="?unidad=logistico" aria-label="Revisar logístico a pie en el mismo visor">Logístico V94.5</a>'
+              + (' · <a style="color:inherit" href="?unidad=logistico&amp;arte=v95" aria-label="Comparar candidato logístico V95 en el mismo visor">Logístico V95 · revisión</a>' if 'logistic_v95_revision' in info else '')
               + ' · <a style="color:inherit" href="?unidad=francotirador" aria-label="Revisar francotirador V97 en el mismo visor">Francotirador V97 · revisión</a>'
               + ' · <a style="color:inherit" href="studio-version.json">versión</a></div>'
           )
@@ -3532,6 +3554,10 @@ jobs:
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           node build/qa/logistic-browser/check_logistic_webgl.cjs
+          if test -s build/qa/logistic-browser/check_logistic_v95_webgl.cjs; then
+            node build/qa/logistic-browser/check_logistic_v95_webgl.cjs --self-test
+            node build/qa/logistic-browser/check_logistic_v95_webgl.cjs
+          fi
       - name: Archive exact logistic browser evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -3539,6 +3565,14 @@ jobs:
           name: tarvoka-logistic-shared-studio-browser
           path: build/qa/logistic-browser/
           if-no-files-found: error
+          retention-days: 14
+      - name: Archive V95 candidate browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-logistic-v95-shared-studio-browser
+          path: build/qa/logistic-v95-browser/
+          if-no-files-found: ignore
           retention-days: 14
       - name: Archive real G05 WebGL evidence
         if: always()
@@ -4312,6 +4346,11 @@ jobs:
           (cd /tmp/logistic-tested && sha256sum -c source.sha256)
           node --test /tmp/logistic-tested/test_logistic_webgl_pixels.cjs
           node /tmp/logistic-tested/check_logistic_webgl.cjs
+          if test -s /tmp/logistic-tested/check_logistic_v95_webgl.cjs; then
+            cp /tmp/logistic-tested/studio-version.json /tmp/logistic-public-evidence/studio-version.json
+            node /tmp/logistic-tested/check_logistic_v95_webgl.cjs --self-test
+            LOGISTIC_BASELINE_DIR=/tmp/logistic-public-evidence LOGISTIC_V95_EVIDENCE_DIR=/tmp/logistic-v95-public-evidence node /tmp/logistic-tested/check_logistic_v95_webgl.cjs
+          fi
       - name: Archive actual public logistic evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -4319,6 +4358,15 @@ jobs:
           name: tarvoka-logistic-public-studio-confirmation
           path: /tmp/logistic-public-evidence/
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Archive actual public V95 comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-logistic-v95-public-studio-confirmation
+          path: /tmp/logistic-v95-public-evidence/
+          if-no-files-found: ignore
           retention-days: 14
 
       - name: Retrieve the exact A07 WebGL test used before deployment
