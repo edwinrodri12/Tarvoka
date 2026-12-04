@@ -8,7 +8,7 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.9"
+const REVISION := "1.9.1"
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 const MAX_BATCHES:int=64
@@ -377,6 +377,14 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
             _ring(0.31,0.218,0.071,sides,-0.129),
             _ring(0.48,0.209,0.053,sides,-0.130)]
         _loft(body.get_node("Nacelle_1"),"CriticalVentralChar",ventral_burn,char,true)
+        # The left engine cowl is naturally hidden by the wing from rear
+        # oblique viewpoints. Place a small asymmetric closed char patch
+        # on the exposed upper wing skin, outside the fin and smoke cloud.
+        var left_burn: Array[PackedVector3Array]=[
+            _wing_ring(-0.66,0.38,0.73,0.012,0.111),
+            _wing_ring(-0.87,0.30,0.80,0.013,0.098),
+            _wing_ring(-1.04,0.43,0.71,0.010,0.088)]
+        _loft(body.get_node("Wing_-1"),"CriticalLeftChar",left_burn,char)
     var flash: Array[PackedVector3Array]=[
         _ring(-0.08,0.07,0.07,8),_ring(0,0.16,0.12,8),_ring(0.18,0.03,0.03,8)]
     _loft(effects,"Impact",flash,fire).position=Vector3(-0.86,0.23,0.23)
@@ -416,7 +424,7 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
     var critical:=body.get_node_or_null("Wing_1/CriticalScorch") as Node3D
     if critical!=null:
         critical.visible=damage>=3 or destroyed
-    for path in ["Nacelle_-1/CriticalAftHeat","Nacelle_1/CriticalVentralChar"]:
+    for path in ["Nacelle_-1/CriticalAftHeat","Nacelle_1/CriticalVentralChar","Wing_-1/CriticalLeftChar"]:
         var heat_mark:=body.get_node_or_null(path) as Node3D
         if heat_mark!=null:
             heat_mark.visible=damage>=3 or destroyed
