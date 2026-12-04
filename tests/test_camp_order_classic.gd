@@ -3,6 +3,7 @@ const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Scenarios=preload("res://scripts/core/Scenarios.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Visibility=preload("res://scripts/core/Visibility.gd")
 const Report=preload("res://scripts/ui/BattleReport.gd")
 const TurnReadout=preload("res://scripts/ui/BattleTurnReadout.gd")
 
@@ -68,6 +69,59 @@ func _check_stale_orders(board:Control,build_state:Dictionary,attack_state:Dicti
     assert(Codec.decode(Codec.encode(board.state))==board.state)
     board.tactical_action_committed.disconnect(listener)
     print("PASS camp stale orders: nine changed previews rejected, no events or spending, valid retry")
+
+# Run a real AI structure attack through the board's paced action path.
+# The exact same engine result may be visible or hidden to Blue; only
+# actual sight determines the presentation pause and the public report.
+func _check_ai_structure_privacy(board:Control,rules:Dictionary)->void:
+    var map:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        row.resize(10)
+        row.fill("plain")
+        map.append(row)
+    var cell:=Vector2i(7,5)
+    var event_log:Array=[]
+    var listener:Callable=func(event:Dictionary): event_log.append(event)
+    board.tactical_action_committed.connect(listener)
+    board.ai_enabled=true
+    for mode in ["hidden","visible","no_fog"]:
+        var fog:bool=mode!="no_fog"
+        var observer:=Vector2i(1,1) if mode=="hidden" else Vector2i(7,3)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("observer",0,observer,"line"),
+            Roles.make_unit("raider",1,Vector2i(8,5),"line")
+        ],map,1,fog)
+        state=Session.configure_camps(state,rules)["state"]
+        state["camps"]=[{"kind":"defensivo","owner":0,"pos":cell,"hp":5,"max_hp":7,"vision":0}]
+        if fog:
+            state=Visibility.update_exploration(state)
+        assert(Visibility.visible_cells(state,0).has(cell)==(mode!="hidden"))
+        var snapshot:Dictionary=state.duplicate(true)
+        var expected:Dictionary=Session.attack_camp(state,"raider",cell)
+        assert(expected["valid"] and expected["destroyed"])
+        board.state=state
+        event_log.clear()
+        assert(board._begin_ai_turn())
+        assert(board._advance_ai_action())
+        assert(board._ai_last_action_observable==(mode!="hidden"))
+        assert(board._ai_counts["attack_camp"]==1 and board._ai_counts["attack"]==0)
+        assert(board.state==expected["state"] and state==snapshot)
+        assert(event_log.size()==1 and event_log[0]["kind"]=="attack_camp")
+        assert(board.state["units"][0]==state["units"][0])
+        # A no-fog observer can receive the exact public action count.
+        # In fog, even a visible action must not disclose total enemy orders.
+        board._complete_ai_turn()
+        assert(not board._ai_running and board.state["faction"]==0)
+        if fog:
+            assert(board.last_enemy_turn_report=="Turno enemigo finalizado. Inteligencia limitada por niebla.")
+        else:
+            assert(board.last_enemy_turn_report.contains("0 campamentos construidos, 1 atacados."))
+        assert(board.state==Session.end_turn(expected["state"])["state"])
+        assert(Codec.decode(Codec.encode(board.state))==board.state)
+    board.tactical_action_committed.disconnect(listener)
+    board.ai_enabled=false
+    print("PASS camp AI presentation: actual hidden/visible attacks, pacing, private report and state parity")
 
 func _run()->void:
     var main:Control=load("res://scenes/Main.tscn").instantiate()
@@ -139,6 +193,7 @@ func _run()->void:
     assert(board.pending_order.is_empty() and not hud.camp_confirm_button.visible)
     assert(Codec.decode(Codec.encode(board.state))==board.state)
     _check_stale_orders(board,before,pre_hit)
+    _check_ai_structure_privacy(board,rules)
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
