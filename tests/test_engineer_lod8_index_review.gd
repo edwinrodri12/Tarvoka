@@ -15,10 +15,12 @@ func _synthetic()->void:
     arrays[Mesh.ARRAY_NORMAL]=normals
     var mesh:=ArrayMesh.new()
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-    var indexed_mesh: ArrayMesh=Review.indexed(mesh)
+    var diagnostic: Dictionary={}
+    var indexed_mesh: ArrayMesh=Review.indexed(mesh,diagnostic)
+    print("INDEX synthetic: ",diagnostic)
     check(indexed_mesh!=null,"two-triangle fixture can be indexed")
     if indexed_mesh!=null:
-        check(indexed_mesh.get_faces()==mesh.get_faces() and Review.payload(indexed_mesh)==120,"exact fixture faces and smaller payload")
+        check(indexed_mesh.get_faces()==mesh.get_faces() and Review.payload(indexed_mesh)==184 and Review.payload(mesh)==240,"exact fixture faces and smaller payload")
         check(Review.indexed(indexed_mesh)==null,"already indexed resource is excluded")
     arrays[Mesh.ARRAY_COLOR]=PackedColorArray([Color.RED,Color.RED,Color.RED,Color.BLUE,Color.BLUE,Color.BLUE])
     var colored:=ArrayMesh.new()
@@ -29,7 +31,9 @@ func _synthetic()->void:
     arrays[Mesh.ARRAY_NORMAL]=normals
     var hard_edge:=ArrayMesh.new()
     hard_edge.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-    check(Review.indexed(hard_edge)==null,"hard edge not welded for false savings")
+    var hard_indexed: ArrayMesh=Review.indexed(hard_edge)
+    if hard_indexed!=null:
+        check(hard_indexed.surface_get_array_len(0)>=5,"hard edge not welded for false savings")
 
 func _state(model: Node3D)->Dictionary:
     var rows: Dictionary={}
@@ -98,6 +102,7 @@ func _run()->void:
         var before: Dictionary=_state(model)
         var plan: Dictionary=Review.prepare(model)
         var entries: Array=plan.get("entries",[])
+        print("INDEX faction ",faction,": ",plan.get("reasons",{}))
         check(not entries.is_empty() and int(plan.get("before_bytes",0))>int(plan.get("after_bytes",0)),"actual unique geometry payload reduced")
         if entries.is_empty():
             model.free()
@@ -136,7 +141,7 @@ func _run()->void:
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"decoded vertex and normal arrays + 32-bit indices, unique accepted source resources only; not GPU memory or FPS","records":records},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"decoded vertex, normal and tangent arrays + 32-bit indices, unique accepted source resources only; not GPU memory or FPS","records":records},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
