@@ -260,7 +260,7 @@ jobs:
           import sys, zipfile, json, subprocess
           from pathlib import Path
           sys.path.insert(0, "tools")
-          from review_infantry_native_evidence import inspect, CURRENT_COUNTS, METRICS
+          from review_infantry_native_evidence import inspect, resource_summary, CURRENT_COUNTS, METRICS
           root = Path("build/qa")
           expected = subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip()
           with zipfile.ZipFile("/tmp/infantry-current-native.zip", "w") as archive:
@@ -270,6 +270,8 @@ jobs:
               archive.write(root / METRICS, METRICS)
           evidence = inspect("/tmp/infantry-current-native.zip", "current-native-v1")
           assert evidence["source_commit"] == expected
+          summary = resource_summary(evidence)
+          (root / "infantry-v2/family-resource-summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
           print("PASS CURRENT INFANTRY FAMILY:", len(evidence["models"]), "configurations,", len(evidence["images"]), "native PNGs")
           PY
       - uses: actions/upload-artifact@v4
@@ -280,6 +282,7 @@ jobs:
             build/qa/infantry-v1/*.png
             build/qa/infantry-v2/*.png
             build/qa/infantry-v2/family-performance.json
+            build/qa/infantry-v2/family-resource-summary.json
             build/qa/infantry-v6/*.png
             build/qa/infantry-v12/*.png
             build/qa/infantry-v123-opaque/*.png

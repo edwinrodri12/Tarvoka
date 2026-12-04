@@ -90,6 +90,28 @@ class NativeAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'capture coverage'):
             audit.inspect(self.archive(), "current-native-v1")
 
+    def test_resource_summary_pairs_same_faction_and_ranks_tactical_cost(self):
+        evidence = audit.inspect(self.archive())
+        for faction in range(8):
+            evidence['models'][f'line:{faction}:8']['visible_triangles'] = 50 + faction
+            evidence['models'][f'line:{faction}:13']['visible_triangles'] = 100 + faction*2
+        evidence['models']['infantry_engineer:4:8']['visible_triangles'] = 120
+        evidence['models']['infantry_engineer:4:8']['active_material_resources'] = 6
+        result = audit.resource_summary(evidence)
+        self.assertEqual(result['configurations'], 160)
+        self.assertEqual(len(result['roles']), 10)
+        self.assertEqual(result['roles']['line']['triangle_reduction_percent'], {'min':50.0,'median':50.0,'max':50.0})
+        self.assertEqual(result['roles']['line']['triangle_nonreduced_factions'], [])
+        self.assertEqual(result['roles']['infantry_engineer']['triangle_nonreduced_factions'], list(range(8)))
+        self.assertEqual(result['roles']['infantry_engineer']['metrics']['active_material_resources']['lod8_higher_factions'], [4])
+        self.assertEqual(result['tactical_triangle_cost_order'][0], 'infantry_engineer')
+        self.assertEqual(result['tactical_triangle_cost_order'][-1], 'line')
+        self.assertEqual(result['metrics_sha256'], evidence['metrics_sha256'])
+        self.assertIn('not FPS', result['measurement_scope'])
+        del evidence['models']['line:0:8']
+        with self.assertRaisesRegex(ValueError, 'incomplete family summary'):
+            audit.resource_summary(evidence)
+
     def test_archive_coverage(self):
         del self.files[audit.MACROS[0]]
         with self.assertRaisesRegex(ValueError, 'required medical macro'):

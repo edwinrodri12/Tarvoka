@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import re
+from statistics import median
 import warnings
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -206,6 +207,39 @@ def visual_scope(before_path, after_path, before, after, max_other_changed_pixel
                 need(row['changed_pixels'] <= max_other_changed_pixels,
                      f'outside medical scope: {name}: {row["changed_pixels"]} changed pixels')
     return report
+
+
+def resource_summary(evidence):
+    """Report paired LOD costs, not a device FPS or GPU memory estimate."""
+    models = evidence['models']
+    need(set(models) == EXPECTED, 'incomplete family summary configurations')
+
+    def stats(values):
+        return {'min': min(values), 'median': median(values), 'max': max(values)}
+
+    roles = {}
+    for role in ROLES:
+        rows = {}
+        for field in FIELDS:
+            tactical = [models[f'{role}:{f}:8'][field] for f in range(8)]
+            hero = [models[f'{role}:{f}:13'][field] for f in range(8)]
+            rows[field] = {'lod8': stats(tactical), 'lod13': stats(hero),
+                           'lod8_minus_lod13': stats([a-b for a, b in zip(tactical, hero)]),
+                           'lod8_higher_factions': [f for f in range(8) if tactical[f] > hero[f]]}
+        tactical = [models[f'{role}:{f}:8']['visible_triangles'] for f in range(8)]
+        hero = [models[f'{role}:{f}:13']['visible_triangles'] for f in range(8)]
+        need(all(n > 0 for n in hero), 'invalid hero triangle count')
+        reductions = [round(100*(b-a)/b, 2) for a,b in zip(tactical,hero)]
+        roles[role] = {'metrics': rows, 'triangle_reduction_percent': stats(reductions),
+                       'triangle_nonreduced_factions': [f for f in range(8) if tactical[f] >= hero[f]]}
+    order = sorted(ROLES, key=lambda r: (-roles[r]['metrics']['visible_triangles']['lod8']['max'], r))
+    return {'schema': 1, 'profile': evidence.get('profile', 'legacy'),
+            'source_commit': evidence.get('source_commit'),
+            'metrics_sha256': evidence['metrics_sha256'], 'archive_sha256': evidence['archive_sha256'],
+            'configurations': len(models), 'fields': list(FIELDS), 'roles': roles,
+            'tactical_triangle_cost_order': order,
+            'measurement_scope': 'visible rest-pose MeshInstance3D resources; not FPS, draw calls or GPU memory',
+            'budget_status': 'unrated: no approved device budget supplied'}
 
 
 def compare(before, after, allow_medic_hero_resources=False):
