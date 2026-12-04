@@ -417,12 +417,14 @@ func _play_a08_ai_impacts(participants:Dictionary) -> void:
         if int(record.get("after_hp",0))<=0:
             continue
         var heading:Vector2i=record.get("attack_heading",Vector2i.ZERO)
+        var damaged:bool=int(record.get("hp",0))>int(record["after_hp"])
+        var primary:bool=false
         if heading!=Vector2i.ZERO:
             var model:=_scene.get_node_or_null("Unidad3D_"+str(id)) as Node3D
             if is_instance_valid(model):
-                actions.play(str(id),"attack",model.position,heading)
-        if int(record.get("hp",0))>int(record["after_hp"]):
-            actions.queue_impact(str(id),0.22)
+                primary=actions.play_observed_attack(str(id),model.position,heading,damaged)
+        if damaged:
+            actions.queue_observed_impact(str(id),primary)
 
 func _disconnect_m07_ai_events() -> void:
     _m07_ai_receipt={}

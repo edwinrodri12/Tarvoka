@@ -65,7 +65,12 @@ func _run() -> void:
         var scene:=view.get("_scene") as Node3D
         var prior:=scene.get_node_or_null("Unidad3D_A08-enemy") as Node3D
         check(Art.has_model(prior)==(mode!="hidden"),"source visibility "+mode)
-        check(bool(board.call("_begin_ai_turn")) and bool(board.call("_advance_ai_action")),"actual board commits attack "+mode)
+        check(bool(board.call("_begin_ai_turn")),"start actual board AI "+mode)
+        if mode=="fast":
+            check(bool(board.call("_advance_ai_action")),"fast AI commit")
+        else:
+            board.call("_process",0.0)
+            check(is_equal_approx(float(board.get("_ai_delay")),Board.AI_PRESENTATION_INTERVAL),"real board starts fixed presentation window "+mode)
         check(board.state==expected["state"],"exact combat state "+mode)
         var receipt:Dictionary=view.get("_a08_ai_receipt")
         if mode in ["hidden","fast"]:
@@ -95,20 +100,26 @@ func _run() -> void:
             check(actions!=null and actions.active() and Art.has_model(model),"actual offensive playback "+mode)
             if actions!=null and model!=null:
                 actions.set_process(false)
-                actions.advance(0.55)
+                var primary_time:float=Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if mode=="counter" else Terrain.BomberActions.AI_ATTACK_TIME
+                check(primary_time+(Terrain.BomberActions.AI_COUNTER_IMPACT_TIME if mode=="counter" else 0.0)<Board.AI_PRESENTATION_INTERVAL,"visual budget fits fixed board cadence")
+                actions.advance(primary_time*0.5)
                 var door:=model.get_node("Airframe/Bay/Door_1") as Node3D
                 check(door.rotation.z>0.8 and model.has_meta("tarvoka_a08_live_action"),"real payload bay opens "+mode)
                 check(absf(angle_difference(model.rotation.y,PI*0.5))<0.01,"faces public target "+mode)
-                actions.advance(0.56)
+                actions.advance(primary_time*0.5+0.005)
                 check(not actions.active() and absf(door.rotation.z)<0.001,"primary attack restored "+mode)
                 if mode=="counter":
                     check(actions.impact_active(),"queued counter-impact survives primary animation")
-                    actions.advance(0.28)
+                    actions.advance(0.08)
                     check(model.has_meta("tarvoka_a08_live_hit"),"counter-impact actual model pose")
-                    actions.advance(0.6)
+                    actions.advance(0.125)
                     check(not actions.impact_active() and not model.has_meta("tarvoka_a08_live_hit"),"counter-impact completes")
                 else:
                     check(not actions.impact_active(),"no invented counterdamage")
+                # Advance the real board clock without granting a visual-only
+                # delay. No extra engine order occurs inside the 0.60 s slot.
+                board.call("_process",Board.AI_PRESENTATION_INTERVAL-0.01)
+                check(board.state==authority,"animation fits actual board clock "+mode)
         else:
             check(actions==null or (not actions.active() and not actions.impact_active()),"no unsupported playback "+mode)
             if mode=="hidden":

@@ -116,9 +116,10 @@ func _run() -> void:
                 check(actions!=null and actions.impact_active() and Art.has_model(model),"actual queued impact "+mode)
                 if actions!=null and model!=null:
                     actions.set_process(false)
+                    check(Terrain.BomberActions.AI_IMPACT_DELAY+Terrain.BomberActions.AI_IMPACT_TIME<Board.AI_PRESENTATION_INTERVAL,"defensive impact fits fixed board cadence")
                     actions.advance(0.28)
                     check(model.has_meta("tarvoka_a08_live_hit"),"actual model impact pose "+mode)
-                    actions.advance(0.6)
+                    actions.advance(0.21)
                     check(not actions.impact_active() and not model.has_meta("tarvoka_a08_live_hit"),"impact stops "+mode)
             else:
                 check(wrecks==null and (actions==null or not actions.impact_active()),"no stale or fast visual "+mode)
