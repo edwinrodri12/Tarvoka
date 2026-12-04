@@ -3,6 +3,7 @@ class_name TarvokaBattleReport
 
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
+const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
 
 # Faction-aware facts for the landscape command dashboard. This is a
 # display-only observer: the owning side can see its full army, while enemy
@@ -98,6 +99,45 @@ static func terminal_summary(state: Dictionary, viewer: int = 0) -> String:
         ]
     return report
 
+# Read only the structure on an explicitly inspected public tile. A
+# hidden hostile marker must not expose even its existence or HP.
+# Prefilter the cell before calculating a visibility snapshot.
+static func camp_inspection(state:Dictionary,viewer:int,cell:Vector2i)->Dictionary:
+    if viewer not in [0,1] or not state.get("camps",[]) is Array or cell.x<0 or cell.y<0:
+        return {}
+    var found:Dictionary={}
+    for camp in state.get("camps",[]):
+        if not camp is Dictionary or not camp.get("pos") is Vector2i or camp["pos"]!=cell:
+            continue
+        if not found.is_empty():
+            return {} # Ambiguous structural target.
+        found=camp
+    if found.is_empty():
+        return {}
+    for marker in CampOverlay.snapshots(state,viewer):
+        if marker["pos"]==cell:
+            return {"kind":marker["kind"],"owner":marker["owner"],
+                "hp":found["hp"],"max_hp":found["max_hp"]}
+    return {}
+
+static func camp_inspection_label(info:Dictionary,viewer:int)->String:
+    if info.is_empty():
+        return ""
+    return "%s %s · %d/%d PV" % [str(info["kind"]).capitalize(),
+        "aliado" if info["owner"]==viewer else "rival",info["hp"],info["max_hp"]]
+
+# Use the very same legal structural quote as the real action. The
+# remaining HP is not inferred from a stale scene or hidden unit.
+static func camp_attack_readout(intent:Dictionary)->String:
+    if intent.get("kind")!="attack_camp" or not intent.get("details") is Dictionary:
+        return ""
+    var detail:Dictionary=intent["details"]
+    if not detail.get("valid",false):
+        return ""
+    return "%s · %d→%d PV%s" % [intent["target_id"],
+        int(detail["remaining_hp"])+int(detail["damage"]),int(detail["remaining_hp"]),
+        " · destrucción" if detail["destroyed"] else ""]
+
 static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
     if pending.is_empty():
         return ""
@@ -113,7 +153,7 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
         var details:Dictionary=intent["details"]
         if kind=="deploy_camp":
             return "CONSTRUCCIÓN PREPARADA: %s · %d créditos. Confirma o cancela." % [intent["target_id"],int(details["cost"])]
-        return "ATAQUE ESTRUCTURAL PREPARADO: %s · -%d PV previstos. Confirma o cancela." % [intent["target_id"],int(details["damage"])]
+        return "ATAQUE ESTRUCTURAL PREPARADO: %s · -%d PV previstos. Confirma o cancela." % [camp_attack_readout(intent),int(details["damage"])]
     var hints: Dictionary = TacticalHints.for_unit(state, unit_id)
     if str(pending.get("kind", "")) == "attack":
         if not hints["attacks"].has(cell):

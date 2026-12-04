@@ -1,0 +1,50 @@
+name: TARVOKA A08 multiview damage readability
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'tests/test_a08_damage_multiview.gd'
+      - 'tests/test_a08_inspection_isolation.gd'
+      - 'tools/review_a08_damage_multiview.py'
+      - '.github/workflows/a08-damage-multiview.yml'
+  push:
+    branches: ['qa/a08-v18-multiview-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact baseline and Godot GL
+        run: |
+          set -euo pipefail
+          git show 4608d546b62977a990b4253f8b2707e1b059d53f:scripts/ui/A08BomberV1.gd >/tmp/a08-v16.gd
+          echo 'b226661decd3cd2a9f9ac8ee2f8a9781839f6d4a52034f90b1eadd5c1b937a9b  /tmp/a08-v16.gd' | sha256sum -c -
+          sed '/^class_name TarvokaA08BomberV1$/d' /tmp/a08-v16.gd >tests/_a08_v16_multiview_baseline.gd
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Six views in both revisions
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a08-multiview
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a08-multiview/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-multiview/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_damage_multiview.gd 2>&1 | tee build/qa/a08-multiview/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-multiview/native.log; then exit 1; fi
+          grep -F 'PASS A08 MULTIVIEW NATIVE: 24 real frames, 12 exact D0 restorations' build/qa/a08-multiview/native.log
+          /usr/bin/python3 tools/review_a08_damage_multiview.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-multiview
+          path: build/qa/a08-multiview/
+          if-no-files-found: warn
+          retention-days: 14

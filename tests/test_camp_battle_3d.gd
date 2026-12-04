@@ -5,6 +5,11 @@ const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Camps=preload("res://scripts/core/CampTactics.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
+const CampActions=preload("res://scripts/ui/CampBattleActions3D.gd")
+const Playback=preload("res://scripts/ui/CampOrderPlayback3D.gd")
+const Board=preload("res://scripts/ui/TouchBoard.gd")
+const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -72,6 +77,351 @@ func _check_render_lifecycle(map:Array)->void:
         restored_scene.free()
         assert(state==before)
     print("PASS camp native lifecycle: both factions, air layer, ground occupancy, damage, removal and restore")
+
+
+# Visual-only controller receives real authoritative results and an
+# existing public model snapshot. It is not yet wired to the shared 3D
+# order controller, which has a separate concurrent reservation.
+func _check_native_actions(map:Array)->void:
+    var cell:=Vector2i(3,2)
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var state:Dictionary=Session.start([
+        Roles.make_unit("eng",0,cell,"engineer"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"line")
+    ],map,0,true,false,true,true)
+    var configured:Dictionary=Session.configure_camps(state,rules)
+    assert(configured["valid"])
+    state=configured["state"]
+    var before:Dictionary=state.duplicate(true)
+    var built:Dictionary=Session.deploy_camp(state,"eng","defensivo")
+    assert(built["valid"] and state==before)
+    var scene:Node3D=Terrain.build(built["state"],"",0)
+    root.add_child(scene)
+    var controller:Node=CampActions.new()
+    scene.add_child(controller)
+    var model:Node3D=scene.get_node("CampamentoTactico_defensivo_3_2")
+    var deployed:Dictionary=built["state"].duplicate(true)
+    assert(not controller.play_committed("deploy_camp",state,{"valid":false},0))
+    assert(controller.play_committed("deploy_camp",state,built,0))
+    assert(controller.active_count()==1 and model.get_meta("visual_deploy_progress")==0.0)
+    controller.advance(CampActions.DEPLOY_TIME*0.5)
+    assert(is_equal_approx(model.get_meta("visual_deploy_progress"),0.5))
+    controller.stop()
+    assert(controller.active_count()==0 and model.get_meta("visual_deploy_progress")==1.0)
+    assert(not model.has_meta(CampActions.FLAG))
+    assert(built["state"]==deployed and Codec.decode(Codec.encode(deployed))==deployed)
+    scene.free()
+    # All four approved shapes have a real tactical mesh. One structural
+    # attack leaves HP, another destroys it; never animate the occupant.
+    for kind in ["defensivo","reconocimiento","suministros","medico"]:
+        for lethal in [false,true]:
+            var target:=Vector2i(4,2)
+            var start:Dictionary=Session.start([
+                Roles.make_unit("attacker",0,Vector2i(3,2),"line"),
+                Roles.make_unit("occupant",1,target,"line")
+            ],map,0,true)
+            start["camps"]=[{"kind":kind,"owner":1,"pos":target,
+                "hp":1 if lethal else 7,"max_hp":7,"vision":2 if kind=="reconocimiento" else 0}]
+            start=Visibility.update_exploration(start)
+            var old_scene:Node3D=Terrain.build(start,"",0)
+            var captured:Dictionary=CampActions.capture_public_target(old_scene,start,target,0)
+            assert(not captured.is_empty() and captured["viewer"]==0)
+            assert(CampActions.capture_public_target(old_scene,start,target,1).is_empty())
+            var hit:Dictionary=Session.attack_camp(start,"attacker",target)
+            assert(hit["valid"] and hit["destroyed"]==lethal)
+            old_scene.free() # Snapshot survives the normal scene rebuild.
+            var next:Node3D=Terrain.build(hit["state"],"",0)
+            root.add_child(next)
+            var fx:Node=CampActions.new()
+            next.add_child(fx)
+            var exact:Dictionary=hit["state"].duplicate(true)
+            assert(not fx.play_committed("attack_camp",start,hit,0,{}))
+            # A stale receipt cannot cross hotseat/viewer changes, even
+            # for a destroyed camp with no model in the rebuilt scene.
+            var wrong_viewer:Dictionary=captured.duplicate(true)
+            wrong_viewer["viewer"]=1
+            assert(not fx.play_committed("attack_camp",start,hit,0,wrong_viewer))
+            assert(not fx.play_committed("attack_camp",start,hit,1,captured))
+            var cells:Dictionary=next.get_meta("public_cells")
+            var public_tile:Dictionary=cells[target].duplicate(true)
+            cells[target]["visible"]=false
+            assert(not fx.play_committed("attack_camp",start,hit,0,captured))
+            cells[target]=public_tile
+            assert(fx.active_count()==0 and fx.get_child_count()==0)
+            var forged:Dictionary=hit.duplicate(true)
+            forged["damage"]+=1
+            assert(not fx.play_committed("attack_camp",start,forged,0,captured))
+            assert(fx.play_committed("attack_camp",start,hit,0,captured))
+            assert(fx.active_count()==1 and fx.get_child_count()==1)
+            var effect:Node3D=fx.get_child(0)
+            assert(effect.get_meta("visual_only") and effect.get_meta("structural_damage")==hit["damage"])
+            assert(effect.get_meta("destroyed")==lethal)
+            assert(effect.get_child_count()==2)
+            assert(next.get_node_or_null("CampamentoTactico_%s_4_2" % kind)==null if lethal else next.get_node_or_null("CampamentoTactico_%s_4_2" % kind)!=null)
+            assert(next.get_node_or_null("Unidad3D_occupant")!=null)
+            fx.advance(0.25)
+            assert(effect.get_node("Humo").visible)
+            fx.advance(CampActions.DESTROY_TIME+0.1)
+            assert(fx.active_count()==0 and fx.get_child_count()==0)
+            assert(hit["state"]==exact and exact["units"][1]==start["units"][1])
+            next.free()
+    var hidden_cell:=Vector2i(7,5)
+    var hidden:Dictionary=Session.start([
+        Roles.make_unit("watch",0,Vector2i(1,1),"line"),
+        Roles.make_unit("raider",1,Vector2i(8,5),"line")
+    ],map,1,true)
+    hidden["camps"]=[{"kind":"defensivo","owner":0,"pos":hidden_cell,
+        "hp":1,"max_hp":7,"vision":0}]
+    hidden=Visibility.update_exploration(hidden)
+    var fog_scene:Node3D=Terrain.build(hidden,"",0)
+    assert(CampActions.capture_public_target(fog_scene,hidden,hidden_cell,0).is_empty())
+    var hidden_hit:Dictionary=Session.attack_camp(hidden,"raider",hidden_cell)
+    assert(hidden_hit["valid"] and hidden_hit["destroyed"])
+    fog_scene.free()
+    var fog_after:Node3D=Terrain.build(hidden_hit["state"],"",0)
+    root.add_child(fog_after)
+    var fog_fx:Node=CampActions.new()
+    fog_after.add_child(fog_fx)
+    assert(not fog_fx.play_committed("attack_camp",hidden,hidden_hit,0,{"cell":hidden_cell}))
+    assert(fog_fx.active_count()==0 and fog_fx.get_child_count()==0)
+    fog_after.free()
+    # Three real targets in one scene exercise eviction without allocating
+    # any additional persistent meshes or leaving detached active effects.
+    var fleet:Dictionary=Session.start([
+        Roles.make_unit("a",0,Vector2i(3,3),"line"),
+        Roles.make_unit("b",0,Vector2i(5,3),"line"),
+        Roles.make_unit("c",0,Vector2i(7,3),"line"),
+        Roles.make_unit("foe",1,Vector2i(9,6),"line")
+    ],map,0,false)
+    var targets:Array[Vector2i]=[Vector2i(3,2),Vector2i(5,2),Vector2i(7,2)]
+    fleet["camps"]=[]
+    for target in targets:
+        fleet["camps"].append({"kind":"defensivo","owner":1,"pos":target,
+            "hp":7,"max_hp":7,"vision":0})
+    var initial:Node3D=Terrain.build(fleet,"",0)
+    var captures:Array=[]
+    var histories:Array=[]
+    var hits:Array=[]
+    for i in range(targets.size()):
+        captures.append(CampActions.capture_public_target(initial,fleet,targets[i],0))
+        histories.append(fleet)
+        var hit:Dictionary=Session.attack_camp(fleet,["a","b","c"][i],targets[i])
+        assert(hit["valid"] and not hit["destroyed"])
+        hits.append(hit)
+        fleet=hit["state"]
+    initial.free()
+    var final_scene:Node3D=Terrain.build(fleet,"",0)
+    root.add_child(final_scene)
+    var bounded:Node=CampActions.new()
+    final_scene.add_child(bounded)
+    var final_state:Dictionary=fleet.duplicate(true)
+    for i in range(targets.size()):
+        assert(bounded.play_committed("attack_camp",histories[i],hits[i],0,captures[i]))
+        assert(bounded.active_count()==mini(i+1,CampActions.MAX_ACTIVE))
+        assert(bounded.get_child_count()==bounded.active_count())
+    assert(final_scene.get_meta("render_stats")["camps"]==3)
+    bounded.stop()
+    assert(bounded.active_count()==0 and bounded.get_child_count()==0)
+    assert(fleet==final_state)
+    final_scene.free()
+    print("PASS camp native actions: actual deployment, eleven structural hits, expiry, budget and hidden targets")
+
+
+# Independent pixel evidence from the real battle terrain and approved
+# camp mesh. The post-attack state is identical for all four frames.
+# This tests the isolated visual controller, not the live order bridge.
+func _action_frame(view:SubViewport)->Image:
+    for frame in range(5):
+        await process_frame
+    await RenderingServer.frame_post_draw
+    var image:Image=view.get_texture().get_image()
+    assert(image!=null and not image.is_empty())
+    return image
+
+func _action_pixels(a:Image,b:Image,center:Vector2i)->int:
+    assert(a.get_size()==b.get_size())
+    var count:int=0
+    for y in range(maxi(0,center.y-75),mini(a.get_height(),center.y+76)):
+        for x in range(maxi(0,center.x-75),mini(a.get_width(),center.x+76)):
+            var before:Color=a.get_pixel(x,y)
+            var after:Color=b.get_pixel(x,y)
+            if maxf(absf(before.r-after.r),maxf(absf(before.g-after.g),absf(before.b-after.b)))>0.09:
+                count+=1
+    return count
+
+func _check_native_action_pixels(map:Array)->void:
+    if DisplayServer.get_name()=="headless":
+        return
+    var target:=Vector2i(4,2)
+    var state:Dictionary=Session.start([
+        Roles.make_unit("attacker",0,Vector2i(3,2),"line"),
+        Roles.make_unit("reserve",1,Vector2i(8,6),"line")
+    ],map,0,false)
+    state["camps"]=[{"kind":"defensivo","owner":1,"pos":target,
+        "hp":1,"max_hp":7,"vision":0}]
+    var old_scene:Node3D=Terrain.build(state,"",0)
+    var receipt:Dictionary=CampActions.capture_public_target(old_scene,state,target,0)
+    assert(not receipt.is_empty())
+    var hit:Dictionary=Session.attack_camp(state,"attacker",target)
+    assert(hit["valid"] and hit["destroyed"])
+    old_scene.free()
+    var after:Dictionary=hit["state"].duplicate(true)
+    var scene:Node3D=Terrain.build(after,"",0)
+    var holder:=SubViewportContainer.new()
+    holder.size=Vector2(640,400)
+    root.add_child(holder)
+    var view:=SubViewport.new()
+    view.size=Vector2i(640,400)
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    holder.add_child(view)
+    view.add_child(scene)
+    var camera:=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.size=4.8
+    view.add_child(camera)
+    var focus:Vector3=receipt["position"]+Vector3(0.0,0.18,0.0)
+    camera.position=focus+Vector3(4.0,5.0,6.0)
+    camera.look_at(focus,Vector3.UP)
+    camera.current=true
+    var sun:=DirectionalLight3D.new()
+    sun.rotation_degrees=Vector3(-55,24,0)
+    sun.light_energy=1.5
+    view.add_child(sun)
+    var fx:Node=CampActions.new()
+    scene.add_child(fx)
+    var baseline:Image=await _action_frame(view)
+    assert(fx.play_committed("attack_camp",state,hit,0,receipt))
+    fx.set_process(false)
+    var flash:Image=await _action_frame(view)
+    fx.advance(CampActions.DESTROY_TIME*0.42)
+    fx.set_process(false)
+    var smoke:Image=await _action_frame(view)
+    fx.stop()
+    var clean:Image=await _action_frame(view)
+    var center:=Vector2i(camera.unproject_position(focus))
+    var flash_pixels:int=_action_pixels(baseline,flash,center)
+    var smoke_pixels:int=_action_pixels(baseline,smoke,center)
+    assert(flash_pixels>3 and smoke_pixels>3,
+        "Structural visual pixels: flash=%d smoke=%d" % [flash_pixels,smoke_pixels])
+    assert(fx.active_count()==0 and fx.get_child_count()==0)
+    assert(scene.get_node_or_null("CampamentoTactico_defensivo_4_2")==null)
+    assert(hit["state"]==after and Codec.decode(Codec.encode(after))==after)
+    for frame in [{"name":"baseline","image":baseline},{"name":"flash","image":flash},
+        {"name":"smoke","image":smoke},{"name":"clean","image":clean}]:
+        assert(frame["image"].save_png("res://artifacts/tarvoka_camp_action_%s.png" % frame["name"])==OK)
+    print("PASS camp native impact pixels: flash=%d smoke=%d; four real viewport frames" % [flash_pixels,smoke_pixels])
+    holder.free()
+    await process_frame
+
+# Exercise the actual board command signal and the same quote bridge
+# used by the shared map. Rebuild a real public scene between confirmation
+# and playback. No second simulation is performed by the visual bridge.
+func _check_confirmed_playback(map:Array)->void:
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var board:Control=Board.new()
+    board.autosave_enabled=false
+    board.ai_enabled=false
+    root.add_child(board)
+    board.require_order_confirmation=true
+    board.set_process(false)
+    var events:Array[Dictionary]=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    for side in [0,1]:
+        var build_cell:=Vector2i(3 if side==0 else 6,2)
+        var target:=build_cell+Vector2i(1 if side==0 else -1,0)
+        var guard:=target+Vector2i(0,1)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("eng",side,build_cell,"engineer"),
+            Roles.make_unit("guard",side,guard,"line"),
+            Roles.make_unit("enemy",1-side,Vector2i(8 if side==0 else 1,6),"line")
+        ],map,side,false,false,true,true)
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["economy"]["credits"][side]=80
+        state["camps"]=[{"kind":"defensivo","owner":1-side,"pos":target,
+            "hp":1,"max_hp":7,"vision":0}]
+        board.state=state.duplicate(true)
+        var scene:Node3D=Terrain.build(board.state,"",side)
+        var before:Dictionary=board.state.duplicate(true)
+        events.clear()
+        assert(Orders.select(board,"eng"))
+        var intent:Dictionary=Hints.camp_intent(board.state,"eng",build_cell)
+        var quote:Dictionary=Orders.request_preview(board,intent)
+        assert(not quote.is_empty() and board.state==before)
+        Orders.cancel_preview(board,quote)
+        var cancelled:Dictionary=Playback.confirm(board,quote,scene,side)
+        assert(not cancelled["committed"] and cancelled["playback"].is_empty())
+        assert(events.is_empty() and board.state==before)
+        quote=Orders.request_preview(board,intent)
+        board.state["economy"]["credits"][side]=79
+        var poor:Dictionary=board.state.duplicate(true)
+        var stale:Dictionary=Playback.confirm(board,quote,scene,side)
+        assert(not stale["committed"] and stale["playback"].is_empty())
+        assert(events.is_empty() and board.state==poor)
+        board.state=before.duplicate(true)
+        quote=Orders.request_preview(board,intent)
+        var expected:Dictionary=Session.deploy_camp(before,"eng","defensivo")
+        assert(expected["valid"])
+        var confirmed:Dictionary=Playback.confirm(board,quote,scene,side)
+        assert(confirmed["committed"] and not confirmed["playback"].is_empty())
+        assert(events.size()==1 and events[0]["result"]==expected)
+        assert(board.state==expected["state"])
+        assert(not Playback.play(board,scene,side,confirmed["playback"].duplicate()))
+        scene.free()
+        scene=Terrain.build(board.state,"",side)
+        root.add_child(scene)
+        assert(Playback.play(board,scene,side,confirmed["playback"]))
+        assert(confirmed["playback"].is_empty())
+        var fx:Node=scene.get_node(Playback.CONTROLLER_NAME)
+        fx.set_process(false)
+        assert(fx.active_count()==1)
+        assert(not Playback.play(board,scene,side,confirmed["playback"]))
+        fx.stop()
+        var deployed:Dictionary=board.state.duplicate(true)
+        assert(Orders.select(board,"guard"))
+        intent=Hints.camp_intent(board.state,"guard",target)
+        quote=Orders.request_preview(board,intent)
+        expected=Session.attack_camp(deployed,"guard",target)
+        assert(expected["valid"] and expected["destroyed"])
+        confirmed=Playback.confirm(board,quote,scene,side)
+        assert(confirmed["committed"] and events.size()==2)
+        assert(events[1]["result"]==expected and board.state==expected["state"])
+        scene.free()
+        scene=Terrain.build(board.state,"",side)
+        root.add_child(scene)
+        var wrong:Dictionary=confirmed["playback"].duplicate()
+        assert(not Playback.play(board,scene,1-side,wrong) and wrong.is_empty())
+        assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
+        var hit_state:Dictionary=board.state.duplicate(true)
+        board.state=deployed.duplicate(true)
+        var outdated:Dictionary=confirmed["playback"].duplicate()
+        assert(not Playback.play(board,scene,side,outdated) and outdated.is_empty())
+        board.state=hit_state
+        assert(Playback.play(board,scene,side,confirmed["playback"]))
+        fx=scene.get_node(Playback.CONTROLLER_NAME)
+        fx.stop()
+        assert(fx.active_count()==0 and events.size()==2)
+        assert(board.state==expected["state"] and Codec.decode(Codec.encode(board.state))==board.state)
+        assert(scene.get_node_or_null("CampamentoTactico_defensivo_%d_%d" % [target.x,target.y])==null)
+        scene.free()
+        # Lack of an eligible public scene must not block a legal order.
+        board.state=before.duplicate(true)
+        assert(Orders.select(board,"eng"))
+        quote=Orders.request_preview(board,Hints.camp_intent(board.state,"eng",build_cell))
+        var no_scene:Dictionary=Playback.confirm(board,quote,null,side)
+        assert(no_scene["committed"] and no_scene["playback"].is_empty() and events.size()==3)
+        assert(board.state==deployed)
+    board.tactical_action_committed.disconnect(listener)
+    board.free()
+    print("PASS camp confirmed playback: both factions, exact board events, cancellation, stale receipts and scene rebuild")
 
 
 func _run() -> void:
@@ -156,5 +506,8 @@ func _run() -> void:
     masked.free()
     assert(state==original)
     _check_render_lifecycle(map)
+    _check_native_actions(map)
+    await _check_native_action_pixels(map)
+    _check_confirmed_playback(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)
