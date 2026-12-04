@@ -131,7 +131,7 @@ static func camp_intent(state:Dictionary,unit_id:String,cell:Vector2i) -> Dictio
 # Only the active player's own occupying unit receives a private service
 # forecast. Enemy previews and normal battles remain unchanged.
 static func camp_service_summary(state:Dictionary,unit_id:String,viewer:int) -> String:
-    if viewer not in [0,1] or unit_id.is_empty() or state.get("faction")!=viewer or not state.get(Camps.RULES_FIELD) is Dictionary:
+    if viewer not in [0,1] or unit_id.is_empty() or not state.get("faction") is int or state["faction"]!=viewer or not state.get(Camps.RULES_FIELD) is Dictionary:
         return ""
     # A unit outside a friendly service camp cannot receive a service bill.
     # This is only an early negative filter: all possible quotes still pass
@@ -141,14 +141,14 @@ static func camp_service_summary(state:Dictionary,unit_id:String,viewer:int) -> 
         return ""
     var service_cells:Dictionary={}
     for camp in camps:
-        if camp is Dictionary and camp.get("owner")==viewer and camp.get("kind") in ["medico","suministros"] and camp.get("pos") is Vector2i:
+        if camp is Dictionary and camp.get("owner") is int and camp["owner"]==viewer and camp.get("kind") is String and camp["kind"] in ["medico","suministros"] and camp.get("pos") is Vector2i:
             service_cells[camp["pos"]]=true
     if service_cells.is_empty():
         return ""
     var possible:bool=false
     for unit in state["units"]:
-        if unit is Dictionary and unit.get("id")==unit_id:
-            possible=unit.get("faction")==viewer and unit.get("hp") is int and unit["hp"]>0 and Domains.domain(unit)==Domains.GROUND and service_cells.has(unit.get("pos"))
+        if unit is Dictionary and unit.get("id") is String and unit["id"]==unit_id:
+            possible=unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and Domains.domain(unit)==Domains.GROUND and unit.get("pos") is Vector2i and service_cells.has(unit["pos"])
             break
     if not possible:
         return ""
