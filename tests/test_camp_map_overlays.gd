@@ -214,8 +214,10 @@ func _check_structural_feedback(board:Control,view:SubViewport,map:Array)->void:
     var initial:Dictionary=Session.start([
         Roles.make_unit("attacker",0,Vector2i(3,2),"line"),
         Roles.make_unit("occupant",1,target,"line")
-    ],map,0,true)
-    initial=Session.configure_camps(initial,rules)["state"]
+    ],map,0,true,false,true)
+    var configured:Dictionary=Session.configure_camps(initial,rules)
+    assert(configured["valid"])
+    initial=configured["state"]
     initial["camps"]=[{"kind":"defensivo","owner":1,"pos":target,
         "hp":7,"max_hp":7,"vision":0}]
     initial=Visibility.update_exploration(initial)
