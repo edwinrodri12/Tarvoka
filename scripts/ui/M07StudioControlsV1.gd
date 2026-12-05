@@ -188,7 +188,12 @@ func _process(delta: float) -> void:
         if _action=="move":
             _phase=fposmod(_phase+delta*0.75,1.0)
         else:
-            _phase=minf(1.0,_phase+delta*(0.42 if _action=="sink" else 0.75))
+            var next_action_phase: float=minf(1.0,_phase+delta*(0.42 if _action=="sink" else 0.75))
+            # A delayed initial frame must show a sinking hull before it
+            # disappears. Subsequent frames still complete normally.
+            if _action=="sink" and _phase==0.0 and next_action_phase>=1.0:
+                next_action_phase=0.5
+            _phase=next_action_phase
             _playing=_phase<1.0
         _apply_pose()
         if not _playing and _action=="recover" and _queued_action=="move":
