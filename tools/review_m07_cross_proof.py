@@ -147,8 +147,9 @@ def check_manual_selection(row, required=False):
     return True
 
 
-def audit(native_path, web_path, candidate, diagnostic=False, require_manual=False):
+def audit(native_path, web_path, candidate, diagnostic=False, require_manual=False, require_rgb=False):
     need(not (diagnostic and require_manual), 'manual selector proof requires strict mode')
+    need(not (diagnostic and require_rgb), 'decoded RGB proof requires strict mode')
     need(bool(re.fullmatch('[a-f0-9]{40}', candidate)), 'invalid candidate SHA')
     with ZipFile(native_path) as native, ZipFile(web_path) as web:
         for archive in (native, web):
@@ -195,7 +196,7 @@ def audit(native_path, web_path, candidate, diagnostic=False, require_manual=Fal
             need(all(sha(native.read(n)) == digest for n,digest in png_hashes.items()), 'native frame hash mismatch')
         report = read_json(web, 'report.json')
         need(isinstance(report, list) and len(report)==4 and all(isinstance(row, dict) for row in report), 'expected four browser cases')
-        declared_rgb = rgb_receipt_coverage(report, 'browser')
+        declared_rgb = rgb_receipt_coverage(report, 'browser', required=require_rgb)
         expected = {(1280,720,0),(1280,720,3),(844,390,0),(844,390,3)}
         counts = []
         frame_hashes = {}
@@ -233,13 +234,13 @@ def audit(native_path, web_path, candidate, diagnostic=False, require_manual=Fal
         return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'manual_selector_cases':manual_cases,'browser_rgb_receipts':declared_rgb,'art_sha256':art,'controls_sha256':controls}
 
 
-def audit_public(native_path, web_path, public_path, candidate, require_manual=False):
+def audit_public(native_path, web_path, public_path, candidate, require_manual=False, require_rgb=False):
     """Verify archived public replay against the exact pre-deployment bundle.
 
     The browser CI must still succeed; this does not contact the live site.
     Animated damage captures may differ between runs, unlike identity/counts.
     """
-    result = audit(native_path, web_path, candidate, require_manual=require_manual)
+    result = audit(native_path, web_path, candidate, require_manual=require_manual, require_rgb=require_rgb)
     with ZipFile(web_path) as web, ZipFile(public_path) as public:
         manifest = read_json(web, 'studio-version.json')
         expected = {(r['width'], r['height'], r['stage']): r for r in read_json(web, 'report.json')}
@@ -305,10 +306,17 @@ def main():
     parser.add_argument('--public', type=Path, help='exact post-deployment public replay ZIP')
     parser.add_argument('--require-manual-selector', action='store_true',
                         help='require both healthy browser cases to include real popup round-trip proof')
+    parser.add_argument('--require-rgb-receipts', action='store_true',
+                        help='require all decoded RGB receipts before and after deployment')
     args = parser.parse_args()
-    if (args.public or args.require_manual_selector) and args.diagnostic:
-        parser.error('public or manual selector proof requires strict native proof, not --diagnostic')
-    result = audit_public(args.native, args.webgl, args.public, args.candidate, args.require_manual_selector) if args.public else audit(args.native, args.webgl, args.candidate, args.diagnostic, args.require_manual_selector)
+    if (args.public or args.require_manual_selector or args.require_rgb_receipts) and args.diagnostic:
+        parser.error('public, manual selector or decoded RGB proof requires strict native proof, not --diagnostic')
+    if args.public:
+        result = audit_public(args.native, args.webgl, args.public, args.candidate,
+                              require_manual=args.require_manual_selector, require_rgb=args.require_rgb_receipts)
+    else:
+        result = audit(args.native, args.webgl, args.candidate, diagnostic=args.diagnostic,
+                       require_manual=args.require_manual_selector, require_rgb=args.require_rgb_receipts)
     print(json.dumps(result, indent=2))
 
 
