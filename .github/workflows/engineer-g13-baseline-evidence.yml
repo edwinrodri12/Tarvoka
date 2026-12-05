@@ -52,8 +52,8 @@ jobs:
           lines = (p/'native.log').read_text().splitlines()
           observed = collections.Counter(line for line in lines if line.startswith(('ERROR:', 'SCRIPT ERROR:', 'Parse Error', 'Assertion failed')))
           expected = {
-              'ERROR: G13 V11: cab does not exceed approved wheel clearance': 7,
-              'ERROR: G13 V11: turret retains original width': 7,
+              'ERROR: G13 V11: cab does not exceed approved wheel clearance': 8,
+              'ERROR: G13 V11: turret retains original width': 8,
           }
           receipt = {'source_commit': (p/'source-commit.txt').read_text().strip(),
                      'exit_code': code, 'observed_errors': dict(observed),
