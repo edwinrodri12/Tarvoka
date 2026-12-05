@@ -55,6 +55,10 @@ jobs:
           sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify independent evidence auditor fixtures
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -m unittest discover -s tools -p test_review_a08_live_evidence.py -v
       - name: Cold-load production scripts before editor import
         run: |
           set -euo pipefail
@@ -177,6 +181,19 @@ jobs:
           (root/'evidence.json').write_text(json.dumps({'hashes':hashes,'pixel_differences':differences},indent=2))
           print('PASS A08 VIEWPORT EVIDENCE:', len(hashes), 'native frames', differences)
           PY
+      - name: Independently audit exact evidence archive before upload
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('build/qa/a08-ai-live')
+          with ZipFile('/tmp/a08-independent-proof.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.iterdir()):
+                  assert path.is_file(), path
+                  archive.write(path, path.name)
+          PY
+          /usr/bin/python3 tools/review_a08_live_evidence.py /tmp/a08-independent-proof.zip --stage wreck
       - uses: actions/upload-artifact@v4
         if: always()
         with:
