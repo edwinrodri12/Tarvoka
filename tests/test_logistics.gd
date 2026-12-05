@@ -149,6 +149,7 @@ func _initialize() -> void:
 
     _check_resupply_identity()
     _check_resupply_ledger()
+    _check_resupply_participants()
     print("PASS logistics: 32 capacities, legacy saves, fuel paths, ammo depletion, paid base and truck resupply, no cheating")
     quit(0)
 
@@ -292,3 +293,84 @@ func _check_resupply_ledger() -> void:
             assert(Codec.decode(Codec.encode(supplied["state"])) == supplied["state"])
     assert(checked == 56)
     print("PASS logistics ledger authority: 56 malformed transactions rejected, four zero-credit field deliveries")
+
+# A supply quote must not treat invalid cells or coerced actor fields
+# as authority. Shared air/surface occupancy remains legitimate.
+func _check_resupply_participants() -> void:
+    var checked := 0
+    for side in [0,1]:
+        var edge: int = 0 if side == 0 else 9
+        var dx: int = 1 if side == 0 else -1
+        var pos := Vector2i(edge+2*dx,2)
+        for fog in [false,true]:
+            var map: Array = []
+            for y in range(8):
+                var row: Array = []
+                row.resize(10)
+                row.fill("plain")
+                map.append(row)
+            var army: Array = [
+                Roles.make_unit("T",side,pos,"tank"),
+                Roles.make_unit("L",side,pos+Vector2i(dx,0),"logistics"),
+                Roles.make_unit("E",1-side,Vector2i(9-edge-dx,6),"line")
+            ]
+            var state: Dictionary = Session.start(army,map,side,fog,false,true,true)
+            state["units"][0]["ammo"] = 0
+            state["units"][0]["fuel"] = 0
+            assert(Logistics.quote(state,"T")["valid"])
+            for kind in ["recipient_side","recipient_hp","recipient_acted","recipient_domain","source_side","source_hp","source_acted","source_domain","outside_pair","negative_pair","source_water","recipient_water","shared_surface","long_id","missing_terrain","invalid_row"]:
+                var bad: Dictionary = state.duplicate(true)
+                match kind:
+                    "recipient_side": bad["units"][0]["faction"] = str(side)
+                    "recipient_hp": bad["units"][0]["hp"] = 1.5
+                    "recipient_acted": bad["units"][0]["acted"] = 0
+                    "recipient_domain": bad["units"][0]["domain"] = 1
+                    "source_side": bad["units"][1]["faction"] = str(side)
+                    "source_hp": bad["units"][1]["hp"] = 1.5
+                    "source_acted": bad["units"][1]["acted"] = 0
+                    "source_domain": bad["units"][1]["domain"] = "air"
+                    "outside_pair":
+                        bad["units"][0]["pos"] = Vector2i(10,2)
+                        bad["units"][1]["pos"] = Vector2i(11,2)
+                    "negative_pair":
+                        bad["units"][0]["pos"] = Vector2i(-1,2)
+                        bad["units"][1]["pos"] = Vector2i(-2,2)
+                    "source_water": bad["terrain"][pos.y][pos.x+dx] = "water"
+                    "recipient_water": bad["terrain"][pos.y][pos.x] = "water"
+                    "shared_surface": bad["units"][1]["pos"] = pos
+                    "long_id": bad["units"][2]["id"] = "x".repeat(65)
+                    "missing_terrain": bad.erase("terrain")
+                    "invalid_row": bad["terrain"][pos.y] = null
+                var frozen: Dictionary = bad.duplicate(true)
+                assert(not Logistics.quote(bad,"T")["valid"],kind)
+                var denied: Dictionary = Logistics.resupply(bad,"T")
+                assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
+                denied["state"]["units"][0]["ammo"] = 99
+                assert(bad == frozen)
+                checked += 1
+            var field: Dictionary = Session.start([
+                Roles.make_unit("H",side,pos,"attack_heli"),
+                Roles.make_unit("L",side,pos,"logistics"),
+                army[2]
+            ],map,side,fog,false,true,true)
+            field["units"][0]["ammo"] = 0
+            field["units"][0]["fuel"] = 0
+            var service: Dictionary = Session.resupply(field,"H")
+            assert(service["valid"] and service["source_kind"] == "truck")
+            assert(Codec.decode(Codec.encode(service["state"])) == service["state"])
+            var base: Dictionary = Session.start([
+                Roles.make_unit("T",side,Vector2i(edge,1),"tank"),
+                army[2]
+            ],map,side,fog,false,true,true)
+            base["units"][0]["ammo"] = 0
+            base["units"][0]["fuel"] = 0
+            assert(Logistics.quote(base,"T")["valid"])
+            for site in base["economy"]["sites"]:
+                if site["pos"] == Vector2i(edge,1):
+                    site["owner"] = str(side)
+            var frozen_base: Dictionary = base.duplicate(true)
+            assert(not Logistics.quote(base,"T")["valid"])
+            assert(not Logistics.resupply(base,"T")["valid"] and base == frozen_base)
+            checked += 1
+    assert(checked == 68)
+    print("PASS logistics participant authority: 68 invalid transactions rejected and four shared-plane deliveries")

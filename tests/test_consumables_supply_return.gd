@@ -98,6 +98,7 @@ func _initialize() -> void:
     assert(altered["destination"] == first["destination"])
 
     _check_submarine_return_reserve()
+    _check_long_submarine_return()
     _check_legacy_truck_dispatch()
     print("PASS one-use drones and supply return: three expendables, reusable UCAV, two-leg routing, fuel reserve and fog")
     quit(0)
@@ -226,3 +227,73 @@ func _check_legacy_truck_dispatch() -> void:
                 checked += 1
     assert(checked == 8)
     print("PASS legacy truck dispatch: 8 equivalent routes and deliveries, 24 rejected sources")
+
+# A lone submarine on a surveyed sea lane can spend at most its sight
+# radius of displacement per fog-limited turn. Allied observers restore
+# the ordinary four-cell movement allowance when they cover the lane.
+func _check_long_submarine_return() -> void:
+    var checked := 0
+    for dims in [Vector2i(24,18),Vector2i(40,30)]:
+        var map: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("water" if y == 0 else "plain")
+            map.append(row)
+        for side in [0,1]:
+            var direction: int = 1 if side == 0 else -1
+            var port := Vector2i(0 if side == 0 else dims.x-1,0)
+            for variant in [[13,false,false],[16,false,false],[13,true,false],[16,true,false],[13,true,true]]:
+                var distance: int = variant[0]
+                var fog: bool = variant[1]
+                var supported: bool = variant[2]
+                var origin := port+Vector2i(direction*distance,0)
+                var army: Array = [
+                    Roles.make_unit("S",side,origin,"submarine"),
+                    Roles.make_unit("E",1-side,Vector2i(dims.x/2,dims.y-1),"line")
+                ]
+                if supported:
+                    var observer: Dictionary = Roles.make_unit("O",side,port+Vector2i(direction*6,1),"line")
+                    observer["vision"] = 8
+                    army.append(observer)
+                var state: Dictionary = Session.start(army,map,side,fog,false,true,true)
+                assert(state.has("economy"))
+                if fog:
+                    var explored: Array[Vector2i] = []
+                    for x in range(dims.x):
+                        explored.append(Vector2i(x,0))
+                    state["explored"][str(side)] = explored
+                    state = Visibility.update_exploration(state)
+                var legs: int = ceili(float(distance)/float(3 if fog and not supported else 4))
+                var exact_fuel: int = distance+2*(legs-1)
+                state["units"][0]["ammo"] = 0
+                state["units"][0]["fuel"] = exact_fuel
+                var insufficient: Dictionary = state.duplicate(true)
+                insufficient["units"][0]["fuel"] -= 1
+                assert(not Navigation.plan(insufficient,Visibility.observed_state(insufficient,side),insufficient["units"][0])["valid"])
+                var original_hp: int = state["units"][0]["hp"]
+                for leg in range(legs):
+                    var frozen: Dictionary = state.duplicate(true)
+                    var plan: Dictionary = Navigation.plan(state,Visibility.observed_state(state,side),state["units"][0])
+                    assert(plan["valid"] and plan["site"] == port)
+                    var move: Dictionary = Session.move(state,"S",plan["destination"])
+                    assert(move["valid"] and state == frozen)
+                    state = Codec.decode(Codec.encode(move["state"]))
+                    assert(state == move["state"])
+                    if leg < legs-1:
+                        assert(state["units"][0]["pos"] != port)
+                        var remaining: int = state["units"][0]["fuel"]
+                        var other: Dictionary = Session.end_turn(state)
+                        assert(other["valid"] and other["state"]["units"][0]["fuel"] == remaining-2)
+                        var own: Dictionary = Session.end_turn(other["state"])
+                        assert(own["valid"] and own["state"]["faction"] == side)
+                        state = Codec.decode(Codec.encode(own["state"]))
+                        assert(state == own["state"])
+                assert(state["units"][0]["pos"] == port and state["units"][0]["fuel"] == 0)
+                assert(state["units"][0]["hp"] == original_hp)
+                var service: Dictionary = Session.resupply(state,"S")
+                assert(service["valid"] and service["source_kind"] == "base")
+                assert(Codec.decode(Codec.encode(service["state"])) == service["state"])
+                checked += 1
+    assert(checked == 20)
+    print("PASS long submarine return: 20 exact routes and 20 insufficient-fuel rejections, including allied sight")
