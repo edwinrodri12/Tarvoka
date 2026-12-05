@@ -217,12 +217,51 @@ static func last_known_contacts(state: Dictionary, faction: int) -> Dictionary:
             result[str(enemy_id)] = pos
     return result
 
+# Projection accepts old states that omit the optional systems. A present
+# system must have safe collection shapes before reading or masking it.
+# Do not inspect hidden ownership/treasury values to decide a legal order.
+static func _projectable_collections(state:Dictionary)->bool:
+    if state.has("economy"):
+        var economy:Variant=state["economy"]
+        if not economy is Dictionary or not economy.get("credits") is Array or economy["credits"].size()!=2 or not economy.get("sites") is Array:
+            return false
+        for credit in economy["credits"]:
+            if not credit is int:
+                return false
+        for site in economy["sites"]:
+            if not site is Dictionary or not site.get("pos") is Vector2i or not site.get("kind") is String or not site.get("owner") is int:
+                return false
+            if site.has("produced_turn") and not site["produced_turn"] is int:
+                return false
+        for field in ["turn","next_unit"]:
+            if economy.has(field) and not economy[field] is int:
+                return false
+        if economy.has("modern") and not economy["modern"] is bool:
+            return false
+    if state.has("control"):
+        var control:Variant=state["control"]
+        if not control is Dictionary or not control.get("nodes") is Array:
+            return false
+        for node in control["nodes"]:
+            if not node is Dictionary or not node.get("pos") is Vector2i or not node.get("owner") is int:
+                return false
+        if control.has("scores"):
+            if not control["scores"] is Array or control["scores"].size()!=2:
+                return false
+            for score in control["scores"]:
+                if not score is int:
+                    return false
+        for field in ["target","turns"]:
+            if control.has(field) and not control[field] is int:
+                return false
+    return true
+
 # A faction must not receive hidden unit locations through AI observation.
 # Terrain is public for the prototype; enemy positions outside vision are not.
 static func observed_state(state: Dictionary, faction: int) -> Dictionary:
+    if faction not in [0, 1] or not state.get("units") is Array or not _projectable_collections(state):
+        return {}
     var observed: Dictionary = state.duplicate(true)
-    if faction not in [0, 1] or not state.get("units") is Array:
-        return observed
     if observed.has("camps"):
         observed["camps"]=Camps.public_entries(observed)
     if not enabled(state):
