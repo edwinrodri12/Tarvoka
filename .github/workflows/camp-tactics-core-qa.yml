@@ -128,10 +128,14 @@ jobs:
           done <<'REQUIRED_CAMP_EVIDENCE'
           camp_tactics_core|recon profile authority
           camp_tactics_core|ordinary combat authority
+          camp_tactics_core|invalid public terrain
           camp_services|service vision authority
+          camp_services|service platform authority
           camp_rules|atomic vision authority
           camp_rules|atomic service turn
+          camp_rules|construction platform authority
           camp_combat|platform authority
+          camp_combat|complete roster authority
           camp-battle-3d|slow first frame
           camp-battle-3d|human receipt identity
           camp-battle-3d|AI receipt identity
@@ -145,7 +149,7 @@ jobs:
           camp_map_overlays|ambiguous public cells
           camp_order_classic|human signal replacement
           REQUIRED_CAMP_EVIDENCE
-          echo 'PASS camp integrated evidence: 18 mandatory scenario receipts'
+          echo 'PASS camp integrated evidence: 22 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
