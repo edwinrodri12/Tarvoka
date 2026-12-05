@@ -127,6 +127,7 @@ jobs:
             grep -Fq "PASS camp ${marker}:" "/tmp/tarvoka-${log}.log"
           done <<'REQUIRED_CAMP_EVIDENCE'
           camp_tactics_core|recon profile authority
+          camp_tactics_core|ordinary combat authority
           camp_services|service vision authority
           camp_rules|atomic vision authority
           camp_rules|atomic service turn
@@ -142,7 +143,7 @@ jobs:
           camp_map_overlays|marker profile parity
           camp_order_classic|human signal replacement
           REQUIRED_CAMP_EVIDENCE
-          echo 'PASS camp integrated evidence: 15 mandatory scenario receipts'
+          echo 'PASS camp integrated evidence: 16 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
