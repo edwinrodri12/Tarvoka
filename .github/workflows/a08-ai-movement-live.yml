@@ -178,6 +178,8 @@ jobs:
                   d = ImageChops.difference(x.convert('RGB'),y.convert('RGB')).convert('L')
                   differences[a+' -> '+b] = sum(d.histogram()[9:])
           assert min(differences.values()) > 8, differences
+          for label in ("payload-target","payload-counter-target"):
+              assert differences[label+"-smoke -> "+label+"-rest"] > 350, differences
           (root/'evidence.json').write_text(json.dumps({'hashes':hashes,'pixel_differences':differences},indent=2))
           print('PASS A08 VIEWPORT EVIDENCE:', len(hashes), 'native frames', differences)
           PY

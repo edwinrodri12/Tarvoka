@@ -170,8 +170,11 @@ func advance(delta:float,preserve_first_visible_frame:bool=false) -> void:
     _flash.visible=t<0.55
     _flash.scale=Vector3.ONE*maxf(0.01,0.52*(0.75+1.2*t)*(1.0-t))
     _smoke.visible=t>0.08
-    _smoke.position=Vector3.UP*(0.12+0.36*t)
-    _smoke.scale=Vector3.ONE*maxf(0.01,0.36*(0.5+t)*(1.0-t))
+    # Hold a recognizable three-lobe silhouette through the smoke-only
+    # phase, then collapse it inside the original 0.20 s pulse deadline.
+    var cloud:float=smoothstep(0.08,0.42,t)*(1.0-smoothstep(0.78,1.0,t))
+    _smoke.position=Vector3.UP*(0.09+0.22*t)
+    _smoke.scale=Vector3.ONE*maxf(0.01,0.42*cloud)
 
 func _process(delta:float) -> void:
     advance(delta,true)

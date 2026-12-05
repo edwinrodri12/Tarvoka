@@ -83,7 +83,7 @@ def audit(path, stage, expected_sha=None):
         for a, b in pairs:
             diff = ImageChops.difference(images[a + ".png"], images[b + ".png"]).convert("L")
             count = sum(diff.histogram()[9:])
-            threshold = 30 if (a, b) in PAIRS["wreck"] else 8
+            threshold = 30 if (a, b) in PAIRS["wreck"] else (350 if a.endswith("-smoke") and b.endswith("-rest") else 8)
             require(count > threshold, f"insufficient visual difference: {a} -> {b}: {count}")
             differences[a + " -> " + b] = count
         recorded = manifest["pixel_differences"]

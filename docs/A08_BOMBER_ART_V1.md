@@ -155,3 +155,7 @@ Agregar tools/review_a08_live_evidence.py para revalidar archivos descargados si
 El auditor y su suite se verificaron localmente con identidad de blob Git exacta: 8b27f57b641401966d0ae512127c82bc24056cad y 9a0ce20e573202ae483fe47feffbfe667a3359dc; unittest 3/3 (5 etapas, 7 manipulaciones y hash incorrecto), además de los tres ZIP reales. Integrar la suite de fixtures y una auditoría independiente del ZIP temporal antes de subir evidencia nativa en la rama wreck. No cambiar nombres ni archivos del artifact; el ZIP temporal no es el ZIP final de GitHub. QA completa aún pendiente de activar.
 
 Facetado 19533b2 run 47497640282 SUCCESS: 896 controles, 20 PNG, humo-only 155 px en tanque y G13, destello 1516 px. Activar candidato de restos con 22 PNG y auditoría independiente; conservar tiempos y reglas.
+
+
+### Segundo ajuste de legibilidad del humo
+19533b2 aprobado con 20 PNG, 896 controles. ZIP real 15923727379: revisión visual confirmó estrella facetada legible pero humo pequeño y claro (155 píxeles tanque/G13). Candidato descendiente del gate de restos aaefd807: mantener dos mallas y 0.20 s, paleta humo gris más oscura, escala 0.42 con crecimiento/sostenido/colapso y menor elevación adicional. Exigir >350 px humo-only vs reposo en ambos objetivos, más comprobación de escala 0.40–0.43. Auditor endurecido sólo en esta rama: los ZIP históricos facetado con 155 px no cumplen este nuevo estándar, conservar la revisión anterior para auditarlos. No activar hasta ver resultado de restos ni declarar mejora visual antes de render.

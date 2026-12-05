@@ -67,7 +67,7 @@ static func _puff(st:SurfaceTool,center:Vector3,extent:Vector3,phase:float) -> v
         _ring(center+Vector3.DOWN*extent.y*0.46,Vector3(extent.x*0.87,0,extent.z*0.87),8,phase),
         _ring(center+Vector3.UP*extent.y*0.42,Vector3(extent.x*0.89,0,extent.z*0.89),8,phase+0.13)]
     _shell(st,rings,center+Vector3.DOWN*extent.y,center+Vector3.UP*extent.y,center,
-        [Color("#514b48"),Color("#77706a"),Color("#aaa39b")])
+        [Color("#343436"),Color("#4e5052"),Color("#737577")])
 
 static func smoke_mesh() -> ArrayMesh:
     if _smoke==null:
