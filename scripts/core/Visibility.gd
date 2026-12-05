@@ -46,17 +46,9 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
     var camps:Variant=state.get("camps",[])
     if not camps is Array or camps.is_empty():
         return visible
-    # Configured recon sources must match their scenario-owned profiles.
-    # Validate the tiny table once, without reading hidden objectives.
-    var profiles:Dictionary={}
-    if state.has(Camps.RULES_FIELD):
-        if not Camps.valid_rules(state[Camps.RULES_FIELD]):
-            return visible
-        profiles=state[Camps.RULES_FIELD]["construction"]
-    for camp in camps:
-        if not camp is Dictionary or not camp.get("kind") is String or camp["kind"]!="reconocimiento":
-            continue
-        if not Camps.valid_public_entry(camp,terrain,profiles) or camp["owner"]!=faction:
+    # Public entries have legal profiles and unambiguous coordinates.
+    for camp in Camps.public_entries(state):
+        if camp["kind"]!="reconocimiento" or camp["owner"]!=faction:
             continue
         var center:Vector2i=camp["pos"]
         var radius:int=camp["vision"]
@@ -214,7 +206,11 @@ static func last_known_contacts(state: Dictionary, faction: int) -> Dictionary:
 # Terrain is public for the prototype; enemy positions outside vision are not.
 static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     var observed: Dictionary = state.duplicate(true)
-    if not enabled(state) or faction not in [0, 1] or not state.get("units") is Array:
+    if faction not in [0, 1] or not state.get("units") is Array:
+        return observed
+    if observed.has("camps"):
+        observed["camps"]=Camps.public_entries(observed)
+    if not enabled(state):
         return observed
     var visible := visible_cells(state, faction)
     var units: Array = []
@@ -228,13 +224,9 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     observed["units"] = units
     if observed.has("camps"):
         var known_camps: Array=[]
-        var has_profiles:bool=observed.has(Camps.RULES_FIELD)
-        var profiles_valid:bool=not has_profiles or Camps.valid_rules(observed[Camps.RULES_FIELD])
-        var profiles:Dictionary=observed[Camps.RULES_FIELD]["construction"] if has_profiles and profiles_valid else {}
-        if profiles_valid and observed["camps"] is Array and observed.get("terrain") is Array:
-            for camp in observed["camps"]:
-                if Camps.valid_public_entry(camp,observed["terrain"],profiles) and (camp["owner"]==faction or visible.has(camp["pos"])):
-                    known_camps.append(camp)
+        for camp in observed["camps"]:
+            if camp["owner"]==faction or visible.has(camp["pos"]):
+                known_camps.append(camp)
         observed["camps"]=known_camps
     # Relay locations are public mission objectives, but the CURRENT owner
     # of a relay outside sight is not. Mask it in the AI observation just
