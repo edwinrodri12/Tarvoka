@@ -201,8 +201,10 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
         return invalid
     if not ledger[side] is int or ledger[side] < 0:
         return invalid
-    if not economy.get("sites") is Array:
+    if not economy.get("sites") is Array or not state.get("terrain") is Array:
         return invalid
+    var terrain: Array = state["terrain"]
+    var bounds := Rect2i(Vector2i.ZERO,Rules.map_size(terrain))
     var recipient: Dictionary = {}
     var seen_ids: Dictionary = {}
     # resupply applies the quote by ID. Never quote an ambiguous roster:
@@ -211,20 +213,18 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
         if not unit is Dictionary:
             return invalid
         var uid: Variant = unit.get("id",null)
-        if not uid is String or uid.is_empty() or seen_ids.has(uid):
+        if not uid is String or uid.is_empty() or uid.length() > 64 or seen_ids.has(uid):
             return invalid
         seen_ids[uid] = true
         if uid == unit_id:
             recipient = unit
-    if recipient.is_empty() or int(recipient.get("hp", 0)) <= 0 or int(recipient.get("faction", -1)) != side or bool(recipient.get("acted", true)):
-        return invalid
-    if not recipient.get("pos") is Vector2i or not recipient.has("ammo") or not valid_unit(recipient):
+    if not _service_actor(recipient,side,terrain,bounds) or not recipient.has("ammo") or not valid_unit(recipient):
         return invalid
     var credits: int = ledger[side]
     var pos: Vector2i = recipient["pos"]
     var domain: String = str(recipient.get("domain", "ground"))
     for site in state["economy"].get("sites", []):
-        if not site is Dictionary or site.get("pos") != pos or int(site.get("owner", -1)) != side:
+        if not site is Dictionary or site.get("pos") != pos or not site.get("owner") is int or site["owner"] != side:
             continue
         var kind: String = str(site.get("kind", ""))
         var appropriate: bool = (domain == "ground" and kind in ["factory", "armor_plant", "artillery_depot"])
@@ -239,9 +239,9 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
     var best: Dictionary = invalid
     var best_units := 0
     for truck in state["units"]:
-        if not truck is Dictionary or str(truck.get("role", "")) != "logistics" or int(truck.get("faction", -1)) != side:
+        if not truck is Dictionary or truck.get("role") != "logistics" or truck.get("domain","ground") != "ground":
             continue
-        if int(truck.get("hp", 0)) <= 0 or bool(truck.get("acted", true)) or bool(truck.get("supply_used", false)):
+        if not _service_actor(truck,side,terrain,bounds) or bool(truck.get("supply_used", false)):
             continue
         if str(truck.get("id", "")) == unit_id:
             continue
@@ -254,7 +254,7 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
         if not truck.get("pos") is Vector2i or not truck.has("ammo") or not valid_unit(truck):
             continue
         var truck_pos: Vector2i = truck["pos"]
-        if absi(pos.x - truck_pos.x) + absi(pos.y - truck_pos.y) > 1:
+        if absi(pos.x - truck_pos.x) + absi(pos.y - truck_pos.y) > 1 or (pos == truck_pos and domain == "ground"):
             continue
         var proposed: Dictionary = _calculate_quote(recipient, credits, "truck", str(truck["id"]), int(truck.get("supply_ammo", TRUCK_AMMO_CAP)), int(truck.get("supply_fuel", TRUCK_FUEL_CAP)))
         var count: int = int(proposed.get("ammo", 0)) + int(proposed.get("fuel", 0))
@@ -262,6 +262,24 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
             best = proposed
             best_units = count
     return best
+
+# Validate only transaction participants, without scanning every map cell
+# or reading the opposing faction's private resource fields.
+static func _service_actor(unit: Dictionary, side: int, terrain: Array, bounds: Rect2i) -> bool:
+    if not unit.get("faction") is int or unit["faction"] != side:
+        return false
+    if not unit.get("hp") is int or unit["hp"] <= 0 or unit["hp"] > 10000:
+        return false
+    if not unit.get("acted") is bool or unit["acted"]:
+        return false
+    if not unit.get("pos") is Vector2i or not bounds.has_point(unit["pos"]):
+        return false
+    var pos: Vector2i = unit["pos"]
+    if not terrain[pos.y] is Array or pos.x >= terrain[pos.y].size():
+        return false
+    if not terrain[pos.y][pos.x] is String or not unit.get("domain","ground") is String:
+        return false
+    return Rules.movement_cost_for(terrain[pos.y][pos.x],unit.get("domain","ground")) >= 0
 
 static func _calculate_quote(unit: Dictionary, credits: int, source: String, source_id: String, stock_ammo: int, stock_fuel: int) -> Dictionary:
     var role: String = str(unit.get("role", ""))
