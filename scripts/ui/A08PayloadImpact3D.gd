@@ -31,7 +31,7 @@ static func capture_player(events:Array[Dictionary],order:Dictionary,before:Dict
         return {}
     var event:Dictionary=events[0]
     var result:Variant=event.get("result")
-    if event.get("kind")!="attack" or not result is Dictionary or result.get("valid")!=true or result.get("action")!="attack" or not is_same(result.get("state"),after):
+    if event.get("kind")!="attack" or not result is Dictionary or result.get("valid")!=true or not is_same(result.get("state"),after):
         return {}
     var source:Variant=order.get("unit_id")
     var target:Variant=order.get("target_id")
