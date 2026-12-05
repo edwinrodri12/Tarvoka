@@ -63,10 +63,27 @@ function controlCenter(rect,canvas){
   assert((rect[2]-rect[0])*canvas.width>=24&&(rect[3]-rect[1])*canvas.height>=24,'Native control too clipped for input');
   return {x:canvas.x+canvas.width*(rect[0]+rect[2])/2,y:canvas.y+canvas.height*(rect[1]+rect[3])/2};
 }
+function outsideInteractionPixels(before,after,holder,rects,canvas){
+  assert(before.width===after.width&&before.height===after.height,'Different interaction raster sizes');
+  const view=[Math.ceil(canvas.x+canvas.width*holder[0]-1e-7),Math.ceil(canvas.y+canvas.height*holder[1]-1e-7),Math.floor(canvas.x+canvas.width*holder[2]+1e-7),Math.floor(canvas.y+canvas.height*holder[3]+1e-7)];
+  const [l,t,r,b]=view;
+  assert(l>=0&&t>=0&&r<=after.width&&b<=after.height&&l<r&&t<b,'Invalid interaction viewport');
+  let changed=0,outside=0;
+  for(let y=t;y<b;y++)for(let x=l;x<r;x++){
+    const i=4*(y*after.width+x);
+    assert(before.data[i+3]===255&&after.data[i+3]===255,'Transparent interaction viewport');
+    if(Math.abs(before.data[i]-after.data[i])+Math.abs(before.data[i+1]-after.data[i+1])+Math.abs(before.data[i+2]-after.data[i+2])<=24)continue;
+    changed++;
+    if(!rects.some(([a,c,d,e])=>x>=a-4&&x<d+4&&y>=c-4&&y<e+4))outside++;
+  }
+  assert.equal(outside,0,'Unexpected changed body pixels after actual click');
+  return {changed_viewport_pixels:changed,changed_outside_canteens:outside,allowed_margin_pixels:4};
+}
 function interactionPixels(before,after,baseline,restored,manifest,canvas,menu){
   verifyReceipt(restored,baseline,manifest);
   assert(!Object.hasOwn(baseline,'canteens'),'Baseline retains stale V95 geometry');
-  return restored.canteens.map(b=>({side:b.side,...changedPixels(before,after,bounds(restored.holder_normalized,b.rect,canvas,after,menu))}));
+  const canteens=restored.canteens.map(b=>({side:b.side,...changedPixels(before,after,bounds(restored.holder_normalized,b.rect,canvas,after,menu))}));
+  return {canteens,isolation:outsideInteractionPixels(before,after,restored.holder_normalized,canteens.map(b=>b.rect),canvas)};
 }
 async function verifyRealComparisonInput(page,mobile,manifest,initial,out,name,PNG){
   const read=()=>page.evaluate(()=>window.__tarvokaLogisticEntry);
@@ -83,6 +100,8 @@ async function verifyRealComparisonInput(page,mobile,manifest,initial,out,name,P
     return p;
   };
   const first=await wait('V95-review',0,'camera');
+  assert.match(first.model_instance_id,/^[0-9]+$/);
+  assert.equal(first.model_instance_id,initial.model_instance_id);
   const cameraPoint=await click(first,'camera');
   const candidate=await wait('V95-review',1,'baseline');
   assert.equal(candidate.faction,initial.faction);
@@ -91,6 +110,7 @@ async function verifyRealComparisonInput(page,mobile,manifest,initial,out,name,P
   receipt(baseline,manifest);
   assert(!Object.hasOwn(baseline,'canteens'),'Baseline retains stale V95 geometry');
   assert.equal(baseline.faction,initial.faction);
+  assert.equal(baseline.model_instance_id,initial.model_instance_id,'Baseline recreated body');
   const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   await settle();
   const before=PNG.sync.read(await page.screenshot({path:path.join(out,'interaction-v94-'+name+'.png')}));
@@ -98,11 +118,12 @@ async function verifyRealComparisonInput(page,mobile,manifest,initial,out,name,P
   const restored=await wait('V95-review',1,'baseline');
   verifyReceipt(restored,baseline,manifest);
   assert.equal(restored.faction,initial.faction);
+  assert.equal(restored.model_instance_id,initial.model_instance_id,'Candidate recreated body');
   await settle();
   const after=PNG.sync.read(await page.screenshot({path:path.join(out,'interaction-v95-'+name+'.png')}));
   const canvas=await page.locator('#canvas').boundingBox(),menu=await page.locator('#tarvoka-a02-compact-nav').boundingBox();
-  const canteens=interactionPixels(before,after,baseline,restored,manifest,canvas,menu);
-  return {input:mobile?'touch':'mouse',sequence:['V95-review','V94.5','V95-review'],cameraPoint,baselinePoint,candidatePoint,baseline,restored,canteens};
+  const proof=interactionPixels(before,after,baseline,restored,manifest,canvas,menu);
+  return {input:mobile?'touch':'mouse',sequence:['V95-review','V94.5','V95-review'],cameraPoint,baselinePoint,candidatePoint,baseline,restored,...proof};
 }
 function selfTest(){
   const make=()=>({width:32,height:32,data:Buffer.from(Array.from({length:1024},()=>[20,35,45,255]).flat())});
@@ -117,6 +138,11 @@ function selfTest(){
   assert.throws(()=>bounds(holder,[.25,.25,.26,.26],canvas,after,menu));
   assert.throws(()=>bounds(holder,[.25,.25,.625,.625],canvas,after,null));
   console.log('PASS V95 raster controls: 8');
+  assert.equal(outsideInteractionPixels(before,after,holder,[rect],canvas).changed_outside_canteens,0);
+  const outside={...after,data:Buffer.from(after.data)};
+  outside.data[4*(1*32+1)]=200;
+  assert.throws(()=>outsideInteractionPixels(before,outside,holder,[rect],canvas));
+  console.log('PASS V95 click isolation controls: 2');
   assert.deepEqual(controlCenter([.25,.25,.75,.75],{x:10,y:20,width:100,height:100}),{x:60,y:70});
   assert.throws(()=>controlCenter([],{x:0,y:0,width:100,height:100}));
   assert.throws(()=>controlCenter([.9,.9,1,1],{x:0,y:0,width:100,height:100}));
@@ -176,4 +202,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module){if(process.argv.includes('--self-test'))selfTest();else main().catch(e=>{console.error(e);process.exitCode=1;});}
-module.exports={bounds,changedPixels,verifyManifest,verifyReceipt,interactionPixels};
+module.exports={bounds,changedPixels,verifyManifest,verifyReceipt,interactionPixels,outsideInteractionPixels};
