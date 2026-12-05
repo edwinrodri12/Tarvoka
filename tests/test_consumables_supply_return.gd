@@ -98,6 +98,7 @@ func _initialize() -> void:
     assert(altered["destination"] == first["destination"])
 
     _check_submarine_return_reserve()
+    _check_legacy_truck_dispatch()
     print("PASS one-use drones and supply return: three expendables, reusable UCAV, two-leg routing, fuel reserve and fog")
     quit(0)
 
@@ -163,3 +164,65 @@ func _check_submarine_return_reserve() -> void:
                 checked += 1
     assert(checked == 8)
     print("PASS submarine return reserve: 8 exact-budget routes and 8 insufficient-fuel rejections")
+
+# Legacy equipped trucks have the same dispatch eligibility as a modern
+# full truck. They materialize the finite cargo only on actual delivery.
+func _check_legacy_truck_dispatch() -> void:
+    var map: Array = []
+    for y in range(8):
+        var row: Array = []
+        row.resize(10)
+        row.fill("plain")
+        map.append(row)
+    var checked := 0
+    for side in [0,1]:
+        var x: int = 1 if side == 0 else 8
+        var dx: int = 1 if side == 0 else -1
+        for fog in [false,true]:
+            for weather in ["clear","snow"]:
+                var state: Dictionary = Session.start([
+                    Roles.make_unit("T",side,Vector2i(x+3*dx,3),"tank"),
+                    Roles.make_unit("L",side,Vector2i(x,3),"logistics"),
+                    Roles.make_unit("E",1-side,Vector2i(9-x,7),"line")
+                ],map,side,fog,false,true,true,false,weather)
+                state["units"][0]["ammo"] = 0
+                state["units"][0]["fuel"] = 0
+                var normal: Dictionary = state.duplicate(true)
+                for key in ["supply_ammo","supply_fuel","supply_used"]:
+                    state["units"][1].erase(key)
+                state = Codec.decode(Codec.encode(state))
+                assert(not state.is_empty())
+                var before: Dictionary = state.duplicate(true)
+                var observed: Dictionary = Visibility.observed_state(state,side)
+                var expected: Dictionary = Navigation.plan_truck_delivery(normal,Visibility.observed_state(normal,side),normal["units"][1])
+                var planned: Dictionary = Navigation.plan_truck_delivery(state,observed,state["units"][1])
+                assert(planned["valid"] and planned == expected and planned["recipient_id"] == "T")
+                assert(state == before)
+                var dispatch: Dictionary = AI.step(state)
+                assert(dispatch["valid"] and dispatch["action"] == "move" and dispatch["reason"] == "field_supply")
+                assert(dispatch["unit_id"] == "L" and dispatch["destination"] == planned["destination"])
+                var moved: Dictionary = Codec.decode(Codec.encode(dispatch["state"]))
+                assert(moved == dispatch["state"] and not moved["units"][1].has("supply_ammo"))
+                var supplied: Dictionary = Session.resupply(moved,"T")
+                assert(supplied["valid"] and supplied["source_id"] == "L" and supplied["cost"] == 0)
+                assert(supplied["state"]["units"][1]["supply_ammo"]+supplied["ammo"] == Logistics.TRUCK_AMMO_CAP)
+                assert(supplied["state"]["units"][1]["supply_fuel"]+supplied["fuel"] == Logistics.TRUCK_FUEL_CAP)
+                assert(Codec.decode(Codec.encode(supplied["state"])) == supplied["state"])
+                for variant in ["unequipped","partial","used"]:
+                    var bad: Dictionary = state.duplicate(true)
+                    match variant:
+                        "unequipped":
+                            bad["units"][1].erase("ammo")
+                            bad["units"][1].erase("fuel")
+                        "partial":
+                            bad["units"][1]["supply_ammo"] = 5
+                        "used":
+                            bad["units"][1]["supply_ammo"] = 5
+                            bad["units"][1]["supply_fuel"] = 20
+                            bad["units"][1]["supply_used"] = true
+                    var frozen: Dictionary = bad.duplicate(true)
+                    assert(not Navigation.plan_truck_delivery(bad,Visibility.observed_state(bad,side),bad["units"][1])["valid"])
+                    assert(bad == frozen)
+                checked += 1
+    assert(checked == 8)
+    print("PASS legacy truck dispatch: 8 equivalent routes and deliveries, 24 rejected sources")
