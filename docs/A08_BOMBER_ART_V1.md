@@ -103,3 +103,7 @@ PR #1167 integrado en main 39e1d14; sus 4 hunks mapa y 1 terreno reproducidos y 
 
 ### Corrección de oclusión del impacto en objetivo
 416dcdc run 47493547849 SUCCESS, A08 533+38 controles, M07 V1.5 27 variantes/135 estados/16 vistas y navegación IA; campamentos, 12 PNG. f58e241 run 47493628943 FALLÓ en comparación de captura de objetivo. Artifact 15922775615 descargado: impacto y reposo idénticos (0 píxeles), tanque oculta destello de altura fija. Corregir con anclaje derivado sólo del modelo público exacto: AABB de mallas visibles transformadas al espacio del mapa, ID/celda/bando/viewer verificados, altura máxima de antes y después si sobrevive, conservar altura previa si derrota confirmada. Destello 0.24 sobre superficie, no mover XZ ni alterar autoridad. Mantener umbral y capturas; no declarar validación hasta CI. Si pasa, aplicar delta equivalente al candidato jugador y a énfasis táctico aislado, sin tocar M07.
+
+
+### Impacto verificado en tanque; corrección de cota G13
+c996f42 run 47495699040 falla sólo en creación de pulso contra G13, no en la evidencia del tanque. Artifact 15922083778 verificado localmente: 900x650, 1832 píxeles de diferencia luminancia >8 objetivo impacto/reposo (antes 0). La cota fija de 2.40 puede excluir G13 V27 (pivote 1.36, radar elevado, escala 0.83 y desplazamiento terrestre +0.43). Adoptar límite de superficie de 1.5*CELL, mantener anclaje de malla real y +0.24, rechazar valores excesivos/no finitos; imprimir top real y suelo del objetivo en ambos casos para confirmar. Pendiente regresión, no fusionar experimental.

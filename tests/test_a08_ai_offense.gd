@@ -102,6 +102,10 @@ func _run() -> void:
         var model:=scene.get_node_or_null("Unidad3D_A08-enemy") as Node3D
         var actions:=scene.get_node_or_null("A08_AccionesBatalla") as Terrain.BomberActions
         var pulse:=scene.get_node_or_null(Payload.CONTROLLER) as Node3D
+        if mode in ["attack","counter"]:
+            var measured:Dictionary=Anchor.capture(scene,"target",Vector2i(2,3),0,0)
+            var ground:float=Terrain.height_at(scene.get_meta("public_cells",{}),Vector2i(2,3))
+            print("A08 TARGET ANCHOR ",mode,": post=",measured," ground=",ground," effect=",pulse!=null)
         check((pulse!=null)==(mode in ["attack","counter"]),"target pulse only after confirmed public release "+mode)
         if mode in ["attack","counter"]:
             check(actions!=null and actions.active() and Art.has_model(model),"actual offensive playback "+mode)
