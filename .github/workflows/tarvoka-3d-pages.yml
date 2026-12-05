@@ -3226,7 +3226,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','francotirador','sniper','infantry_sniper'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -3288,6 +3288,27 @@ jobs:
           const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
           const {PNG}=require(process.cwd()+'/node_modules/pngjs');
           const fs=require('node:fs');
+          async function compactEngineerMenu(page,mobile=false){
+            const menu=page.locator('#tarvoka-a02-compact-nav');
+            const summary=menu.locator('summary');
+            await menu.waitFor({state:'visible',timeout:10000});
+            const closed=await menu.evaluate(el=>({
+              open:el.open,
+              navCount:el.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]').length,
+              outsideNavs:document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]').length-el.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]').length,
+              links:[...el.querySelectorAll('nav a')].map(a=>a.getAttribute('href')),
+              badge:!!el.querySelector('#tarvoka-engineer-build')
+            }));
+            const bounds=await menu.boundingBox();
+            if(closed.open||closed.navCount<6||closed.outsideNavs!==0||!closed.badge||!bounds||bounds.height>45||bounds.width>220)throw Error('Engineer compact navigation failed: '+JSON.stringify({closed,bounds}));
+            for(const href of ['batalla/','batalla-g09/','apc/'])if(!closed.links.includes(href))throw Error('Lost original Studio destination '+href);
+            const toggle=async()=>mobile?summary.tap():summary.click();
+            await toggle();
+            if(!await menu.evaluate(el=>el.open)||!await menu.locator('nav a').first().isVisible())throw Error('Engineer navigation cannot expand');
+            await toggle();
+            if(await menu.evaluate(el=>el.open)||await menu.locator('nav a').first().isVisible())throw Error('Engineer navigation cannot collapse');
+            return {...closed,bounds,expanded_and_collapsed:true};
+          }
           (async()=>{
             const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -3306,11 +3327,12 @@ jobs:
                 throw Error('Actual WebGL entry does not load current G05');
               if(expected!=='V17'&&(info.engineer_art_revision!==expected||!info.engineer_compact_hands||(expected==='V19'&&!info.engineer_compact_arms)))
                 throw Error('Actual WebGL G05 does not apply the expected anatomy: '+JSON.stringify({expected,info}));
+              const menu=await compactEngineerMenu(page);
               await page.waitForTimeout(1500);
               const png=await page.screenshot({path:'build/qa/engineer-browser/g05-v17-real-webgl.png'});
               const image=PNG.sync.read(png);
               if(image.width!==1280||image.height!==720)throw Error('Bad screenshot dimensions');
-              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,errors},null,2));
+              fs.writeFileSync('build/qa/engineer-browser/report.json',JSON.stringify({info,expected_revision:expected,source_commit:manifest.source_commit,errors,menu},null,2));
               if(errors.length)throw Error(errors.join('\n'));
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
               await page.close();
@@ -3335,11 +3357,12 @@ jobs:
                     }
                   }
                   if(info.transparent_meshes.length)throw Error('Unexpected transparent tactical engineer parts');
+                  const menu=await compactEngineerMenu(tactical,name==='mobile');
                   await tactical.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
                   const screenshot=await tactical.screenshot({path:'build/qa/engineer-browser/g05-lod8-'+name+'.png'});
                   const image=PNG.sync.read(screenshot);
                   if(image.width!==width||image.height!==height||errors.length)throw Error('Invalid tactical screenshot or WebGL errors: '+errors.join('\n'));
-                  rows.push({name,info,errors});
+                  rows.push({name,info,errors,menu});
                   await tactical.close();
                 }
                 fs.writeFileSync('build/qa/engineer-browser/lod8-report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.engineer_lod8_accessory_sha256,rows},null,2));
