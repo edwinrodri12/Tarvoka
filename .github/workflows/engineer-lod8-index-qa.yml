@@ -42,7 +42,7 @@ jobs:
             --script res://tests/test_engineer_lod8_index_review.gd 2>&1 | tee build/qa/engineer-lod8-index/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/engineer-lod8-index/native.log; then exit 1; fi
           grep -Fq 'PASS ENGINEER LOD8 LOSSLESS INDEX:' build/qa/engineer-lod8-index/native.log
-          test "$(find build/qa/engineer-lod8-index -name '*.png' | wc -l)" -eq 68
+          test "$(find build/qa/engineer-lod8-index -name '*.png' | wc -l)" -eq 76
           sha256sum -c build/qa/engineer-lod8-index/source.sha256
       - uses: actions/setup-python@v5
         with:
@@ -61,7 +61,8 @@ jobs:
                   if path.suffix == '.png' or path.name in ('native-receipt.json', 'source.sha256'):
                       archive.write(path, path.relative_to(root).as_posix())
           PY
-          python -B tools/audit_engineer_lod8_index.py /tmp/engineer-index-evidence.zip --expected-commit "$(git rev-parse HEAD)" --source-root . --require-retention --require-alias-retention > build/qa/engineer-lod8-index/independent-receipt.json
+          python -B -c 'import sys; sys.path.insert(0, "tools"); from audit_engineer_lod8_index import multi_self_test; multi_self_test()'
+          python -B tools/audit_engineer_lod8_index.py /tmp/engineer-index-evidence.zip --expected-commit "$(git rev-parse HEAD)" --source-root . --require-retention --require-alias-retention --require-multi-index --require-shared-index --require-shared-rasters > build/qa/engineer-lod8-index/independent-receipt.json
           sha256sum tools/audit_engineer_lod8_index.py > build/qa/engineer-lod8-index/independent-auditor.sha256
       - uses: actions/upload-artifact@v4
         if: always()
