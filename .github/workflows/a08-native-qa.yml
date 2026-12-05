@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/A08InspectionFinishV110.gd'
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
@@ -12,9 +13,10 @@ on:
       - 'tests/test_a08_bomber_v1.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
-    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204']
+    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'art/a08-v110-bastion-detail-20261205']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/A08InspectionFinishV110.gd'
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
@@ -59,6 +61,7 @@ jobs:
           root = Path('build/qa/a08-v1')
           files = sorted(root.glob('*.png'))
           expected = {f"a08_view_{i}.png" for i in range(6)} | {f"a08_damage_{i}.png" for i in range(5)} | {f"a08_faction_{i}.png" for i in range(8)} | {"a08_bay_open.png","a08_impact.png","a08_impact_rest.png","a08_macro_nose.png","a08_macro_engine.png","a08_macro_bay.png"}
+          expected |= {f"a08_finish_{i}_{v}.png" for i in range(4) for v in ("old","new")}
           assert {p.name for p in files} == expected, "incorrect image inventory"
           hashes = {}
           for path in files:
@@ -77,6 +80,7 @@ jobs:
           pairs=[(f"a08_damage_{i}.png",f"a08_damage_{i+1}.png") for i in range(4)]
           pairs += [("a08_impact_rest.png","a08_impact.png")]
           pairs += [(f"a08_faction_{i}.png",f"a08_faction_{j}.png") for i in range(8) for j in range(i+1,8)]
+          pairs += [(f"a08_finish_{i}_old.png",f"a08_finish_{i}_new.png") for i in range(4)]
           diffs={a+" -> "+b:difference(a,b) for a,b in pairs}
           print(json.dumps(diffs,indent=2),flush=True)
           (root/'pixel-differences.json').write_text(json.dumps(diffs,indent=2))

@@ -2,6 +2,7 @@ extends SceneTree
 
 const Art = preload("res://scripts/ui/A08BomberV1.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Finish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 var failures: int=0
 
 func _initialize() -> void:
@@ -37,9 +38,11 @@ func closed(part: MeshInstance3D) -> void:
 
 func variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
+    check(model.has_meta(Finish.FLAG)==(lod==13),"inspection refinement isolated")
     var shell := model.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
     var paint := shell.material_override as StandardMaterial3D
     check(paint.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Art.STEEL),"official paint")
+    check((paint.albedo_texture!=null)==(lod==13) and (paint.roughness_texture!=null)==(lod==13),"inspection PBR isolation")
     var triangles: int=0
     for item in model.find_children("*","MeshInstance3D",true,false):
         var mesh := item as MeshInstance3D
@@ -114,6 +117,13 @@ func _run() -> void:
         var medium: int=variant(faction,8)
         var high: int=variant(faction,13)
         check(low<medium and medium<high and high<4500,"LOD budget order")
+    var legacy:Node3D=Art.build(0,13,false)
+    var refined:Node3D=Art.build(0,13,true)
+    var legacy_count:int=legacy.find_children("*","MeshInstance3D",true,false).size()
+    check(refined.find_children("*","MeshInstance3D",true,false).size()==legacy_count+13,"bounded thirteen new physical parts")
+    check(not legacy.has_meta(Finish.FLAG) and refined.has_meta(Finish.FLAG),"actual baseline and revised model")
+    legacy.free()
+    refined.free()
     var a: Node3D=Art.build(0,13)
     var b: Node3D=Art.build(1,13)
     var am := a.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
@@ -200,9 +210,21 @@ func _run() -> void:
         view.add_child(model)
         await capture(view,folder+"/a08_faction_%d.png"%faction)
         model.free()
+    # Same lighting/camera: baseline and candidate on actual model build.
+    for i in range(4):
+        var points:Array[Vector3]=[Vector3(4,4,-6),Vector3(2.5,1.8,-4),Vector3(2.6,1.5,4),Vector3(3.5,5.0,2)]
+        var centers:Array[Vector3]=[Vector3.ZERO,Vector3(0,0.13,-0.70),Vector3(0,0,0.80),Vector3(0,0.12,0.1)]
+        camera.position=points[i]
+        camera.look_at(centers[i])
+        camera.size=4.45 if i==0 else 2.4
+        for enabled in [false,true]:
+            model=Art.build(0,13,enabled)
+            view.add_child(model)
+            await capture(view,folder+"/a08_finish_%d_%s.png"%[i,"new" if enabled else "old"])
+            model.free()
     view.queue_free()
     if failures==0:
-        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 25 native renders")
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 33 native renders")
     quit(0 if failures==0 else 1)
 
 func capture(view: SubViewport, path: String) -> void:

@@ -8,7 +8,8 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.9.1"
+const REVISION := "1.10"
+const Finish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 const MAX_BATCHES:int=64
@@ -139,7 +140,7 @@ static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array
         _loft_cache[key]=result
     return _mesh(parent,label,result,mat)
 
-static func build(faction: int=-1, detail: int=8) -> Node3D:
+static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true) -> Node3D:
     var lod: int=6 if detail<=6 else (13 if detail>=13 else 8)
     var sides: int=8 if lod==6 else (16 if lod==13 else 12)
     var root := Node3D.new()
@@ -388,6 +389,8 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     var flash: Array[PackedVector3Array]=[
         _ring(-0.08,0.07,0.07,8),_ring(0,0.16,0.12,8),_ring(0.18,0.03,0.03,8)]
     _loft(effects,"Impact",flash,fire).position=Vector3(-0.86,0.23,0.23)
+    if lod==13 and inspection_finish:
+        Finish.apply(root,skin,armor,enamel,trim)
     pose(root,"idle",0.0,0)
     return root
 
