@@ -233,7 +233,11 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
             continue
         # Preserve the legacy default cargo contract, but never use an
         # explicitly malformed stock or a non-cell source position.
-        if not truck.get("pos") is Vector2i or not valid_unit(truck):
+        # A pre-logistics unit may legally omit every supply field. It
+        # cannot be a source: adding cargo alone creates an invalid save.
+        # Equipped legacy trucks with all cargo fields absent retain the
+        # historical default stock, materialized on the first delivery.
+        if not truck.get("pos") is Vector2i or not truck.has("ammo") or not valid_unit(truck):
             continue
         var truck_pos: Vector2i = truck["pos"]
         if absi(pos.x - truck_pos.x) + absi(pos.y - truck_pos.y) > 1:
