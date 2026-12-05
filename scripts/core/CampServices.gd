@@ -12,6 +12,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 
 # Explicit infantry roster; zero fuel alone is NOT sufficient (e.g. legacy
 # artillery). Engineer and assault are the current playable identities.
@@ -29,22 +30,6 @@ static func _maximum_hp(unit: Dictionary) -> int:
         return int(Arsenal.profile(role)["hp"])
     return 0
 
-# The service authority must agree with SaveCodec and structural combat.
-# Old role-less units may omit domain/targets; modern platforms may not
-# forge a surface profile to obtain a ground-only paid service.
-static func _valid_service_platform(unit:Dictionary)->bool:
-    if unit.has("role") and (not unit["role"] is String or not Roles.valid(unit["role"])):
-        return false
-    if unit.has("domain") and not Domains.valid_domain(unit["domain"]):
-        return false
-    if unit.has("target_domains") and not Domains.valid_targets(unit["target_domains"]):
-        return false
-    var role:String=str(unit.get("role",""))
-    if Arsenal.valid(role):
-        var profile:Dictionary=Arsenal.profile(role)
-        return unit.get("domain")==profile["domain"] and unit.get("target_domains")==profile["target_domains"]
-    return true
-
 # A service bill is keyed by unique unit ID. Reject ambiguous rosters
 # before collecting any payment, including duplicate living occupants.
 # Masked AI terrain/stock is allowed: validate bounds but only require
@@ -52,27 +37,17 @@ static func _valid_service_platform(unit:Dictionary)->bool:
 static func _valid_service_units(units:Array,terrain:Array,authority:bool=false) -> bool:
     var ids:Dictionary={}
     var occupied:Dictionary={}
-    if terrain.is_empty():
+    if terrain.is_empty() or units.size()>Roster.MAX_UNITS:
         return false
     for unit in units:
-        if not unit is Dictionary or not unit.get("id") is String:
+        if not unit is Dictionary or not Roster.valid_fields(unit):
             return false
         var uid:String=unit["id"]
-        if uid.is_empty() or uid.length()>64 or ids.has(uid):
+        if ids.has(uid):
             return false
         ids[uid]=true
-        if not unit.get("faction") is int or unit["faction"] not in [0,1]:
-            return false
-        if not unit.get("hp") is int or unit["hp"]<0 or unit["hp"]>10000 or not unit.get("pos") is Vector2i:
-            return false
-        if not _valid_service_platform(unit):
-            return false
-        # End-turn exploration reads every living unit's vision. Match
-        # the saved-state and construction/combat contracts before upkeep.
-        if unit.has("vision") and (not unit["vision"] is int or unit["vision"]<1 or unit["vision"]>Camps.MAX_VISION):
-            return false
         var pos:Vector2i=unit["pos"]
-        if not Rules.inside(pos,terrain) or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size() or Domains.domain(unit).is_empty() or not Logistics.valid_unit(unit):
+        if not Rules.inside(pos,terrain) or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size():
             return false
         if unit["hp"]>0:
             if authority and Rules.movement_cost_for(str(terrain[pos.y][pos.x]),Domains.domain(unit))<0:
@@ -129,7 +104,7 @@ static func quote(state: Dictionary, camp: Dictionary, unit: Dictionary, policy:
 # still must pass authoritative ownership, occupancy and state validation.
 static func quote_unit(kind:String,unit:Dictionary,modern:bool,credits:int,policy:Dictionary) -> Dictionary:
     var invalid:Dictionary={"valid":false}
-    if not valid_policy(policy) or credits<0 or not unit.get("hp") is int or unit["hp"]<=0 or Domains.domain(unit)!=Domains.GROUND or not Logistics.valid_unit(unit) or not _valid_service_platform(unit):
+    if not valid_policy(policy) or credits<0 or not unit.get("hp") is int or unit["hp"]<=0 or Domains.domain(unit)!=Domains.GROUND or not Logistics.valid_unit(unit) or not Roster.valid_profile(unit):
         return invalid
     match kind:
         "suministros":
