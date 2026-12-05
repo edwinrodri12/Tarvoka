@@ -188,3 +188,75 @@ static func switch(plan: Dictionary,candidate: bool)->bool:
     for entry in entries:
         (entry["part"] as MeshInstance3D).mesh=entry[target_key] as Mesh
     return true
+
+# QA-only alias-preserving installation. Native lifetime evidence showed
+# switching just active meshes increased the live selected buffer total.
+# Repoint ONLY exact resource aliases in known historical mesh slots.
+# Preserve all metadata keys, transforms, and other revision resources.
+const ALIAS_META: Array[String]=[
+    "tarvoka_engineer_outer_armor_v17_sculpt",
+    "tarvoka_engineer_outer_armor_v17_original",
+    "tarvoka_v14_anatomic_geometry",
+    "tarvoka_v17_link_anatomic",
+    "tarvoka_engineer_gear_v15_sculpt"]
+
+static func _replacement(value: Variant,by_id: Dictionary)->ArrayMesh:
+    if value is ArrayMesh:
+        return by_id.get(value.get_instance_id()) as ArrayMesh
+    return null
+
+static func install_aliases(model: Node3D,plan: Dictionary)->Dictionary:
+    if not is_instance_valid(model) or not V17.has_model(model):
+        return {}
+    var entries: Array=plan.get("entries",[])
+    if entries.is_empty():
+        return {}
+    var by_id: Dictionary={}
+    for row in entries:
+        var part: MeshInstance3D=row.get("part") as MeshInstance3D
+        var old: ArrayMesh=row.get("before") as ArrayMesh
+        var new: ArrayMesh=row.get("after") as ArrayMesh
+        if not is_instance_valid(part) or old==null or new==null or part.mesh!=old or not model.is_ancestor_of(part):
+            return {}
+        if by_id.has(old.get_instance_id()) and by_id[old.get_instance_id()]!=new:
+            return {}
+        by_id[old.get_instance_id()]=new
+    var edits: Array[Dictionary]=[]
+    var mesh_slots: int=0
+    var meta_slots: int=0
+    # Inspect hidden tool/hand meshes too; the exact original resource may
+    # also be used by a different pose. Reject excluded assemblies.
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        var replacement: ArrayMesh=_replacement(part.mesh,by_id)
+        if replacement!=null:
+            if excluded_scope(part,model):
+                return {}
+            edits.append({"part":part,"key":"","value":replacement})
+            mesh_slots+=1
+        for key in part.get_meta_list():
+            var value: Variant=part.get_meta(key)
+            var direct: ArrayMesh=_replacement(value,by_id)
+            var nested: ArrayMesh=null
+            if value is Dictionary:
+                nested=_replacement(value.get("mesh"),by_id)
+            if direct==null and nested==null:
+                continue
+            if str(key) not in ALIAS_META or excluded_scope(part,model):
+                return {}
+            var updated: Variant=direct
+            if nested!=null:
+                updated=value.duplicate()
+                updated["mesh"]=nested
+            edits.append({"part":part,"key":str(key),"value":updated})
+            meta_slots+=1
+    if mesh_slots<entries.size() or meta_slots==0:
+        return {}
+    # All validation precedes mutation; no awaits or external callbacks.
+    for edit in edits:
+        var part: MeshInstance3D=edit["part"] as MeshInstance3D
+        if str(edit["key"]).is_empty():
+            part.mesh=edit["value"] as Mesh
+        else:
+            part.set_meta(edit["key"],edit["value"])
+    return {"mesh_slots":mesh_slots,"metadata_slots":meta_slots,"unique_resources":by_id.size()}
