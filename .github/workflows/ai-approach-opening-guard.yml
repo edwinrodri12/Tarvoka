@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/core/BasicAI.gd'
       - 'tests/test_ai_decisions.gd'
+      - 'tests/test_basic_ai.gd'
       - 'tests/test_real_opening_balance.gd'
       - '.github/workflows/ai-approach-opening-guard.yml'
   workflow_dispatch:
@@ -28,13 +29,14 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/approach-guard
           git rev-parse HEAD > /tmp/approach-guard/commit.txt
-          for suite in test_ai_decisions test_real_opening_balance; do
+          for suite in test_ai_decisions test_real_opening_balance test_basic_ai; do
             log="/tmp/approach-guard/$suite.log"
             timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$log"; then exit 1; fi
             grep -F 'PASS ' "$log"
           done
           test "$(grep -c '^OPENING_CASE ' /tmp/approach-guard/test_real_opening_balance.log)" -eq 20
+          grep -Fq 'PASS AI board preflight: 52 malformed boards/phases' /tmp/approach-guard/test_basic_ai.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
