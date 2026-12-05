@@ -8,6 +8,7 @@ on:
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
       - "scripts/ui/A08BomberV1.gd"
+      - "scripts/ui/A08InspectionFinishV110.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
       - "tests/test_a02_fpv_art_v1.gd"
@@ -265,6 +266,7 @@ on:
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
       - "scripts/ui/A08BomberV1.gd"
+      - "scripts/ui/A08InspectionFinishV110.gd"
       - "tests/test_a08_shared_studio.gd"
       - "tools/check_a08_shared_webgl.cjs"
       - "tests/test_a02_fpv_art_v1.gd"
@@ -420,6 +422,13 @@ jobs:
             test -s hq-android-v15/scripts/ui/A08BomberV1.gd
             cp hq-android-v15/scripts/ui/A08BomberV1.gd scripts/ui/
             cmp -s hq-android-v15/scripts/ui/A08BomberV1.gd scripts/ui/A08BomberV1.gd
+            # V1.10+ has a separate inspection finish dependency. Keep it
+            # byte-exact with the model; legacy snapshots need no extra file.
+            if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
+              test -s hq-android-v15/scripts/ui/A08InspectionFinishV110.gd
+              cp hq-android-v15/scripts/ui/A08InspectionFinishV110.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/A08InspectionFinishV110.gd scripts/ui/A08InspectionFinishV110.gd
+            fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
             cp hq-android-v15/tests/test_a08_shared_studio.gd tests/
           fi
@@ -840,6 +849,10 @@ jobs:
             cmp -s hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-check-a08.cjs
             sha256sum /tmp/tarvoka-check-a08.cjs > /tmp/tarvoka-a08-auditor.sha256
             sha256sum scripts/ui/A08BomberV1.gd > /tmp/tarvoka-a08-model.sha256
+            if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" scripts/ui/A08BomberV1.gd; then
+              test -s scripts/ui/A08InspectionFinishV110.gd
+              sha256sum scripts/ui/A08InspectionFinishV110.gd >> /tmp/tarvoka-a08-model.sha256
+            fi
           fi
           # Preserve exact M01 proof sources alongside the other QA helper.
           cp hq-android-v15/tools/check_m01_studio.cjs /tmp/tarvoka-check-m01.cjs
