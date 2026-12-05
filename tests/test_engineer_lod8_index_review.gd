@@ -228,6 +228,11 @@ func _run()->void:
     check(other!=null and Review.prepare(other).is_empty(),"other role excluded")
     if other!=null:
         other.free()
+    # Measure before the A/B loop: its per-faction snapshots may retain
+    # shared originals until the enclosing coroutine finishes.
+    var retention: Dictionary=await _retention_probe(view)
+    check(not retention.is_empty(),"complete selected-resource lifetime receipt")
+    print("INDEX retention selected byte delta: ",retention.get("selected_encoded_byte_delta","unavailable"))
     var records: Array[Dictionary]=[]
     for faction in range(8):
         var model: Node3D=Models.build("infantry_engineer",faction,true,8)
@@ -293,9 +298,6 @@ func _run()->void:
         records.append(row)
         model.free()
     check(records.size()==8 and photos==32,"complete eight-faction pixel evidence")
-    var retention: Dictionary=await _retention_probe(view)
-    check(not retention.is_empty(),"complete selected-resource lifetime receipt")
-    print("INDEX retention selected byte delta: ",retention.get("selected_encoded_byte_delta","unavailable"))
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
