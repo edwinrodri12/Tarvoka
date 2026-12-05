@@ -152,8 +152,10 @@ static func can_purchase(state: Dictionary, factory_pos: Vector2i, role: String)
 static func _purchase_serial(state: Dictionary, factory_pos: Vector2i, role: String) -> int:
     if not state.get("economy") is Dictionary or not state.get("terrain") is Array or not state.get("units") is Array:
         return -1
-    var faction: int = int(state.get("faction", -1))
-    if faction not in [0,1] or int(state.get("winner", -1)) != -1 or not Rules.inside(factory_pos,state["terrain"]):
+    if not state.get("faction") is int or not state.get("winner") is int:
+        return -1
+    var faction: int = state["faction"]
+    if faction not in [0,1] or state["winner"] != -1 or not Rules.inside(factory_pos,state["terrain"]):
         return -1
     if cost(role) <= 0 or state["units"].size() >= MAX_UNITS:
         return -1
@@ -178,14 +180,25 @@ static func _purchase_serial(state: Dictionary, factory_pos: Vector2i, role: Str
         return -1
     var layer: String = Domains.layer(probe)
     var existing: Dictionary = {}
+    var bounds := Rect2i(Vector2i.ZERO,Rules.map_size(state["terrain"]))
     for unit in state["units"]:
         if not unit is Dictionary:
             return -1
         var uid: Variant = unit.get("id",null)
-        if not uid is String or uid.is_empty() or existing.has(uid):
+        if not uid is String or uid.is_empty() or uid.length() > 64 or existing.has(uid):
+            return -1
+        # Occupancy is authoritative only for typed, bounded roster cells.
+        # Coercing a malformed HP or position can hide an existing unit.
+        if not unit.get("hp") is int or unit["hp"] < 0 or unit["hp"] > 10000:
+            return -1
+        if not unit.get("faction") is int or unit["faction"] not in [0,1]:
+            return -1
+        if not unit.get("pos") is Vector2i or not bounds.has_point(unit["pos"]):
+            return -1
+        if unit.has("domain") and not Domains.valid_domain(unit["domain"]):
             return -1
         existing[uid] = true
-        if int(unit.get("hp", 0)) > 0 and Domains.layer(unit) == layer and unit.get("pos") == factory_pos:
+        if unit["hp"] > 0 and Domains.layer(unit) == layer and unit["pos"] == factory_pos:
             return -1
     var serial: int = int(state["economy"]["next_unit"])
     while serial < 99999 and existing.has("N%d" % serial):
