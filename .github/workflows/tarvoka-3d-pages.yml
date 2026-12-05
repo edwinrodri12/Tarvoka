@@ -848,6 +848,47 @@ jobs:
             cmp -s hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
             cp hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
           fi
+          # The current BattleTerrain3D calls the authoritative CampTactics
+          # core. The pinned legacy Studio predates this dependency.
+          # Copy its complete literal core-script closure, not just the
+          # first missing file. All bytes must come from the exact same
+          # checkout as BattleTerrain3D; never import old rule substitutes.
+          if grep -Fq 'res://scripts/core/CampTactics.gd' scripts/ui/BattleTerrain3D.gd; then
+            python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import re
+          import shutil
+
+          source = Path('hq-android-v15').resolve()
+          target = Path('.').resolve()
+          pending = ['scripts/core/CampTactics.gd']
+          visited = set()
+          pattern = re.compile(r"""(?:\b(?:preload|load)\s*\(\s*|\bextends\s+)["']res://([^"']+)["']""")
+          while pending:
+              name = pending.pop()
+              if name in visited:
+                  continue
+              assert re.fullmatch(r'scripts/core/[A-Za-z0-9_]+\.gd', name), f'Unexpected CampTactics dependency: {name}'
+              original = source / name
+              assert original.is_file() and not original.is_symlink() and original.resolve().is_relative_to(source), f'Missing exact core source: {name}'
+              text = original.read_text(encoding='utf-8')
+              pending.extend(pattern.findall(text))
+              visited.add(name)
+          hashes = []
+          for name in sorted(visited):
+              original, destination = source / name, target / name
+              assert destination.resolve().is_relative_to(target) and not destination.is_symlink(), f'Unsafe export target: {name}'
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(original, destination)
+              payload = original.read_bytes()
+              assert destination.read_bytes() == payload, f'Core overlay differs: {name}'
+              hashes.append(f'{hashlib.sha256(payload).hexdigest()}  {name}')
+          Path('/tmp/tarvoka-camp-core-source.sha256').write_text('\n'.join(hashes) + '\n', encoding='utf-8')
+          print(f'PASS exact CampTactics closure: {len(visited)} core scripts')
+          PY
+            sha256sum -c /tmp/tarvoka-camp-core-source.sha256
+          fi
           # Preserve exact logistic browser QA before deleting the overlay checkout.
           mkdir -p /tmp/tarvoka-logistic-qa
           for qa_file in check_logistic_webgl.cjs logistic_webgl_pixels.cjs test_logistic_webgl_pixels.cjs; do
