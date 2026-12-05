@@ -25,6 +25,7 @@ on:
       - 'tests/test_a08_ai_move_receipt.gd'
       - 'tests/test_a08_ai_live_movement.gd'
       - 'tests/test_a08_main_ai_sequence.gd'
+      - 'tests/test_a08_cold_load.gd'
       - 'tests/A08LiveFrameCapture.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/core/BasicAI.gd'
@@ -49,6 +50,13 @@ jobs:
           sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
+      - name: Cold-load production scripts before editor import
+        run: |
+          set -euo pipefail
+          test ! -e .godot/global_script_class_cache.cfg
+          timeout 60s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_a08_cold_load.gd 2>&1 | tee /tmp/a08-cold.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Compile Error:|Parse Error:' /tmp/a08-cold.log; then exit 1; fi
+          grep -F 'PASS A08 COLD LOAD:' /tmp/a08-cold.log
       - name: Validate actual engine attack receipts and visibility
         run: |
           set -euo pipefail

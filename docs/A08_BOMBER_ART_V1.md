@@ -91,3 +91,7 @@ Pages 47415656429: build y deploy/confirmación públicos SUCCESS; marcador PASS
 
 ### Corrección determinista de evidencia y secuencia real Main
 0281ed7 run 47435874612 SUCCESS, 53 checks. 83607cd y 1b17f2a fallaron en captura del contra-impacto, recibos y defensa aprobados. advance() reactiva _process durante await; congelar ambos controladores antes de cada captura. Incorporar suavizado de rumbo aún no validado y prueba Main aprobada. Repetir CI completa y evidencia de 12 PNG sin rebajar umbrales. No fusionar antes de validar.
+
+
+### Corrección de compilación en arranque frío y derribo continuo
+Candidato de evidencia 2b20bde run 47492163602 SUCCESS (532 controles y 12 PNG verificados). Reconciliación 822b7c3 run 47492328891 SUCCESS con HUD de campamentos, PR #1188. c83f1c0 run 47492585023 SUCCESS: impacto inicial visible durante DELAY=0.22, conserva etapa previa y modelo no seleccionable, caída/vida sin cambiar, 38 checks de continuidad y derribos múltiples. En CI general del PR, UI smoke, HUD y rules fallaron al compilar `TarvokaBattleTerrain3D` desde su propia clase anidada sin cache global; G11 también afectado. Inyectar cell_span=CELL desde el constructor de terreno (sin referencia global propia), probar carga fría ANTES del import. No rebajar guardas de privacidad ni declarar aprobación hasta CI nueva. La mejora de pulso de objetivo está en rama separada; no fusionar hasta validación.

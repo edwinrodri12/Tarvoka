@@ -411,6 +411,8 @@ class BomberActions extends Node:
     const AI_COUNTER_IMPACT_TIME:float=0.20
     const AI_IMPACT_DELAY:float=0.10
     const AI_IMPACT_TIME:float=0.38
+    # Injected from the owning terrain builder; no global class cache needed.
+    var cell_span:float=0.0
     var _active: Dictionary={}
     var _hits: Dictionary={}
     var _damaged: Array[Node3D]=[]
@@ -464,8 +466,10 @@ class BomberActions extends Node:
         var delta:Vector2i=target-origin
         if delta==Vector2i.ZERO or (delta.x!=0 and delta.y!=0) or heading!=Vector2i(signi(delta.x),signi(delta.y)):
             return false
-        var expected:Vector3=TarvokaBattleTerrain3D.world_at(origin)
-        if not is_equal_approx(world.x,expected.x) or not is_equal_approx(world.z,expected.z):
+        if not is_finite(cell_span) or cell_span<=0.0:
+            return false
+        var expected:Vector2=Vector2(origin)*cell_span
+        if not Vector2(world.x,world.z).is_equal_approx(expected):
             return false
         if not play(id,"move",world,heading):
             return false
@@ -2170,6 +2174,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
         counters["g13_v70_visual_actions"] = false
     if int(counters["units"].get("bomber_visible",0))>0:
         var bomber_actions:=BomberActions.new()
+        bomber_actions.cell_span=CELL
         bomber_actions.name="A08_AccionesBatalla"
         scene.add_child(bomber_actions)
         counters["a08_visual_actions"]=true
