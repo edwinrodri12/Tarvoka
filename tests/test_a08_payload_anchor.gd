@@ -3,6 +3,7 @@ const Anchor=preload("res://scripts/ui/A08PayloadAnchor.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Payload=preload("res://scripts/ui/A08PayloadImpact3D.gd")
+const FxArt=preload("res://scripts/ui/A08PayloadFxArt.gd")
 var failures:int=0
 var checks:int=0
 
@@ -24,7 +25,46 @@ func box(parent:Node3D,at:Vector3,dimensions:Vector3) -> MeshInstance3D:
     part.position=at
     return part
 
+func _check_fx_mesh(mesh:ArrayMesh,triangles:int,label:String) -> void:
+    check(mesh!=null and mesh.get_surface_count()==1,"one surface "+label)
+    if mesh==null or mesh.get_surface_count()!=1:
+        return
+    var data:Array=mesh.surface_get_arrays(0)
+    var vertices:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
+    var normals:PackedVector3Array=data[Mesh.ARRAY_NORMAL]
+    var colors:PackedColorArray=data[Mesh.ARRAY_COLOR]
+    check(vertices.size()==triangles*3 and normals.size()==vertices.size() and colors.size()==vertices.size(),"bounded complete vertex attributes "+label)
+    var edges:Dictionary={}
+    var valid:bool=true
+    var palette:Dictionary={}
+    for i in range(0,vertices.size(),3):
+        var a:Vector3=vertices[i]
+        var b:Vector3=vertices[i+1]
+        var c:Vector3=vertices[i+2]
+        var cross:Vector3=(b-a).cross(c-a)
+        valid=valid and a.is_finite() and b.is_finite() and c.is_finite() and cross.length_squared()>0.0000001 and cross.dot(normals[i])<0.0
+        palette[colors[i]]=true
+        for pair in [[a,b],[b,c],[c,a]]:
+            var u:Vector3i=Vector3i((pair[0]*100000.0).round())
+            var v:Vector3i=Vector3i((pair[1]*100000.0).round())
+            var left:String=str(u)
+            var right:String=str(v)
+            var key:String=left+"|"+right if left<right else right+"|"+left
+            edges[key]=int(edges.get(key,0))+1
+    check(valid,"finite nondegenerate clockwise faces "+label)
+    check(palette.size()>=3,"faceted vertex palette "+label)
+    var closed:bool=true
+    for count in edges.values():
+        closed=closed and count==2
+    check(closed,"closed mesh edges "+label)
+    check(mesh.get_aabb().size.x<=1.25 and mesh.get_aabb().size.y<=1.0 and mesh.get_aabb().size.z<=1.25,"bounded physical envelope "+label)
+
 func _run() -> void:
+    _check_fx_mesh(FxArt.flash_mesh(),72,"flash")
+    _check_fx_mesh(FxArt.smoke_mesh(),96,"smoke")
+    check(is_same(FxArt.flash_mesh(),FxArt.flash_mesh()) and is_same(FxArt.smoke_mesh(),FxArt.smoke_mesh()),"shared immutable geometry")
+    check(is_same(FxArt.material(true),FxArt.material(true)) and is_same(FxArt.material(false),FxArt.material(false)),"shared materials")
+    check(FxArt.material(true).vertex_color_use_as_albedo and FxArt.material(false).vertex_color_use_as_albedo,"vertex palettes enabled")
     var origin:=Vector2i(3,3)
     var target:=Vector2i(2,3)
     var cells:Dictionary={}
@@ -126,6 +166,8 @@ func _run() -> void:
         effect.set_process(false)
         effect.call("_process",0.43)
         var flash:=effect.get_node("Destello") as MeshInstance3D
+        var smoke:=effect.get_node("Humo") as MeshInstance3D
+        check(effect.get_child_count()==2 and is_same(flash.mesh,FxArt.flash_mesh()) and is_same(smoke.mesh,FxArt.smoke_mesh()),"real pulse uses exactly two shared mesh instances")
         check(effect.visible and flash.visible and is_equal_approx(float(effect.get("_elapsed")),0.43),"late first frame remains readable without rewinding time")
         effect.call("_process",0.046)
         check(not effect.visible and effect.is_queued_for_deletion(),"late first frame preserves original expiry")

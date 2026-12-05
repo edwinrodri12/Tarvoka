@@ -4,6 +4,7 @@ extends Node3D
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Anchor=preload("res://scripts/ui/A08PayloadAnchor.gd")
+const FxArt=preload("res://scripts/ui/A08PayloadFxArt.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Domains=preload("res://scripts/core/Domains.gd")
 const CONTROLLER:String="A08_ImpactoObjetivo"
@@ -120,24 +121,16 @@ func _configure(delay:float,origin:Vector2i,target:Vector2i,viewer:int) -> void:
     _origin=origin
     _target=target
     _viewer=viewer
-    var sphere:=SphereMesh.new()
-    sphere.radial_segments=8
-    sphere.rings=4
-    _flash=_part("Destello",sphere,Color("#FFC16D"),true)
-    _smoke=_part("Humo",sphere,Color("#5C5754"),false)
+    _flash=_part("Destello",FxArt.flash_mesh(),true)
+    _smoke=_part("Humo",FxArt.smoke_mesh(),false)
     visible=false
     set_process(true)
 
-func _part(label:String,mesh:SphereMesh,color:Color,unshaded:bool) -> MeshInstance3D:
+func _part(label:String,mesh:Mesh,flash:bool) -> MeshInstance3D:
     var part:=MeshInstance3D.new()
     part.name=label
     part.mesh=mesh
-    var material:=StandardMaterial3D.new()
-    material.albedo_color=color
-    material.roughness=1.0
-    if unshaded:
-        material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-    part.material_override=material
+    part.material_override=FxArt.material(flash)
     part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(part)
     return part

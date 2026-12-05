@@ -131,3 +131,7 @@ En el candidato visual aislado, cada actualización comprueba que ambos extremos
 
 ### Consolidación visual sobre roster público actualizado
 82e6a72 run 47496291815 SUCCESS: 559 controles + 38 continuidad, 14 PNG artifact 15922768326; altura G13 post 2.78798294, terreno 0.23, diferencia 2.55798 supera cota anterior 2.40; pulso creado. Tanque diferencia 1832 píxeles. Combinar todos los efectos candidatos con roster integrado #1197 mediante hunk exacto reversible, conservar pruebas nativas A08, M07, camp HUD y paridad pública, 18 PNG, 12 combates y suite de anclaje temporal. CI pendiente. No fusionar ni afirmar jugador validado hasta ejecución.
+
+
+### Candidato de acabado facetado del impacto
+Separado del candidato completo 517a9e8 hasta validar sus 18 capturas y 12 combates. Reemplazar esferas por destello de tres anillos festoneados con paleta cálida y humo de tres lóbulos facetados en una sola malla; dos superficies, dos instancias por pulso, 72+96 triángulos, materiales y mallas reutilizados. Sin luces dinámicas, partículas GPU, nuevas reglas o extensión temporal. Validar caras cerradas, orientación, límites, atributos, reutilización y uso real; repetir evidencia de objetivo y revisar capturas para aprobar acabado. No tocar Studio V1.9.1 ni publicar antes de CI.

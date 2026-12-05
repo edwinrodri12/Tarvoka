@@ -30,6 +30,7 @@ on:
       - 'tests/test_a08_payload_domains.gd'
       - 'tests/test_a08_payload_anchor.gd'
       - 'scripts/ui/A08PayloadAnchor.gd'
+      - 'scripts/ui/A08PayloadFxArt.gd'
       - 'tests/A08LiveFrameCapture.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/core/BasicAI.gd'
