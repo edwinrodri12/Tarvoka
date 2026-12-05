@@ -254,6 +254,16 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     # Unexplored topology is not public knowledge in fog mode. Present it to
     # the planner as unknown/impassable, never as its actual forest/road/water.
     # The authoritative state still owns true movement validation.
+    # A malformed board grants no sight. Do not index its irregular rows
+    # or preserve stale explored tiles; return a non-playable projection.
+    # A nonempty sight result already proves the authoritative map valid.
+    if not observed.get("terrain") is Array or (visible.is_empty() and not Rules.valid_terrain(observed["terrain"])):
+        observed["terrain"]=[]
+        if observed.has("camps"):
+            observed["camps"]=[]
+        observed.erase("explored")
+        observed.erase("contacts")
+        return observed
     var known: Dictionary = _merge_explored(state,faction,visible.duplicate())
     # observed is already a deep copy of the authoritative terrain.
     var terrain: Array = observed["terrain"]
