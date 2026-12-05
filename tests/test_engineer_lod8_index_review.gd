@@ -202,6 +202,75 @@ func _retention_probe(view: SubViewport,aliases: bool=false)->Dictionary:
         "selected_encoded_byte_delta":total-baseline,"alias_edits":probe["aliases"],
         "scope":"WeakRef lifetime of selected ArrayMesh objects; not measured GPU allocation or device RAM"}
 
+# Same native model and camera, before/after alias-preserving install.
+# Include hidden/tool meshes so repairing does not reintroduce a duplicate.
+func _all_face_states(model: Node3D)->Dictionary:
+    var rows: Dictionary={}
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null:
+            continue
+        var mat: Material=part.get_active_material(0)
+        rows[str(model.get_path_to(part))]={"faces":part.mesh.get_faces(),
+            "transform":part.transform,"visible":part.visible,
+            "material":mat.get_instance_id() if mat!=null else 0}
+    return rows
+
+func _history_frame(view: SubViewport,model: Node3D,mode: String)->Dictionary:
+    Models.restore_model_pose("infantry_engineer",model)
+    check(V17.show_finish(model,mode!="historical"),"apply actual V17 state "+mode)
+    match mode:
+        "repair":
+            check(Models.pose_model("infantry_engineer",model,"repair",0.5),"repair pose")
+        "damaged_move":
+            check(DamageFamily.set_damage(model,3),"D3 state")
+            check(Models.pose_model("infantry_engineer",model,"move",0.375),"D3 move")
+        "destroyed":
+            check(DamageFamily.set_damage(model,4),"D4 state")
+            check(Models.pose_model("infantry_engineer",model,"idle",0.0),"D4 pose")
+    await process_frame
+    await process_frame
+    var image: Image=view.get_texture().get_image()
+    check(image!=null and not image.is_empty(),"native history frame "+mode)
+    return {"faces":_all_face_states(model),"rgba":image.get_data() if image!=null else PackedByteArray()}
+
+func _alias_history_probe(view: SubViewport,faction: int)->Dictionary:
+    var model: Node3D=Models.build("infantry_engineer",faction,true,8)
+    check(model!=null,"build alias history model")
+    if model==null:
+        return {}
+    view.add_child(model)
+    var states: Array[String]=["rest","historical","repair","damaged_move","destroyed","rest"]
+    var baseline: Array[Dictionary]=[]
+    for state in states:
+        baseline.append(await _history_frame(view,model,state))
+    var plan: Dictionary=Review.prepare(model)
+    var entries: Array=plan.get("entries",[])
+    if entries.is_empty():
+        model.free()
+        return {}
+    # Prove that an unexpected resource alias is rejected without mutation.
+    var first: MeshInstance3D=entries[0]["part"] as MeshInstance3D
+    first.set_meta("qa_unknown_resource_alias",entries[0]["before"])
+    var before: Dictionary=_all_face_states(model)
+    check(Review.install_aliases(model,plan).is_empty(),"reject unknown alias")
+    check(_all_face_states(model)==before and first.mesh==entries[0]["before"],"rejected alias leaves all meshes intact")
+    first.remove_meta("qa_unknown_resource_alias")
+    var installed: Dictionary=Review.install_aliases(model,plan)
+    check(not installed.is_empty(),"install actual alias graph")
+    var matches: int=0
+    for i in range(states.size()):
+        var current: Dictionary=await _history_frame(view,model,states[i])
+        var same: bool=current==baseline[i]
+        check(same,"exact history/pose/damage all-mesh and raster equality F%d %s"%[faction,states[i]])
+        if same:
+            matches+=1
+    var originals: Dictionary=_mesh_weak_receipts(entries,"before")
+    check(_model_retained_refs(model,originals)["count"]==0,"history transitions do not restore original aliases")
+    var result: Dictionary={"faction":faction,"states":states,"exact_matches":matches,"installed":installed}
+    model.free()
+    return result
+
 func _run()->void:
     _synthetic()
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(INDEX_OUT))==OK,"QA output")
@@ -246,6 +315,11 @@ func _run()->void:
     var alias_retention: Dictionary=await _retention_probe(view,true)
     check(not alias_retention.is_empty(),"complete alias lifetime receipt")
     print("INDEX alias retention selected byte delta: ",alias_retention.get("selected_encoded_byte_delta","unavailable"))
+    var history: Array[Dictionary]=[]
+    for faction in [0,5]:
+        var row: Dictionary=await _alias_history_probe(view,faction)
+        check(not row.is_empty(),"complete alias history receipt")
+        history.append(row)
     var records: Array[Dictionary]=[]
     for faction in range(8):
         var model: Node3D=Models.build("infantry_engineer",faction,true,8)
@@ -314,7 +388,7 @@ func _run()->void:
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention,"alias_history":history},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
