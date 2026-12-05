@@ -124,11 +124,14 @@ static func payload(mesh: ArrayMesh)->int:
 
 # The actual F5 A/B image had one changed pixel on the articulated
 # rear shield despite exact encoded/decoded streams. Keep that entire
-# layered assembly untouched; do not relax the pixel equality gate.
+# layered assembly untouched, including its fixed mounting hinge and bracket.
+# Physical ray evidence 15921189830 puts those two surfaces only 0.0001435
+# world units apart at the exact residual pixel. Do not relax pixel equality.
 static func excluded_scope(part: MeshInstance3D,model: Node3D)->bool:
     var cursor: Node=part
     while cursor!=null and cursor!=model:
-        if str(cursor.name)=="V6_BarreraArticuladaRig":
+        var label: String=str(cursor.name)
+        if label=="V6_BarreraArticuladaRig" or label.begins_with("V6_EjeFijoBisagra_") or label.begins_with("V6_EscuadraFija_"):
             return true
         cursor=cursor.get_parent()
     return false
