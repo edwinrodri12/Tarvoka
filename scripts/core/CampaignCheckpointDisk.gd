@@ -6,7 +6,7 @@ class_name TarvokaCampaignCheckpointDisk
 const MAX_BYTES := 262144
 
 static func valid_path(path: String, chapter: String) -> bool:
-    if chapter not in ["c02","c03","c04","c05"]:
+    if chapter not in ["c02","c03","c04","c05","c06"]:
         return false
     var prefix: String = "user://tarvoka_campaign_"+chapter+"_"
     if not path.begins_with(prefix) or not path.ends_with(".json"):
