@@ -1,0 +1,128 @@
+name: TARVOKA A08 permanent AI tactical animation QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/A08*.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'tests/test_a08_*.gd'
+      - 'tests/A08LiveFrameCapture.gd'
+      - '.github/workflows/a08-ai-movement-live.yml'
+  push:
+    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205']
+    paths:
+      - 'scripts/ui/A08AIAttackReceipt.gd'
+      - 'tests/test_a08_ai_receipt.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'tests/test_a08_ai_live_playback.gd'
+      - 'tests/test_a08_ai_offense.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/A08AIMoveReceipt.gd'
+      - 'tests/test_a08_ai_move_receipt.gd'
+      - 'tests/test_a08_ai_live_movement.gd'
+      - 'tests/test_a08_main_ai_sequence.gd'
+      - 'tests/A08LiveFrameCapture.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'scripts/core/BattleSession.gd'
+      - '.github/workflows/a08-ai-movement-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot and native OpenGL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Validate actual engine attack receipts and visibility
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-ai-receipt-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-ai-receipt-import.log; then exit 1; fi
+          timeout 120s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ai_receipt.gd 2>&1 | tee /tmp/a08-ai-receipt.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-ai-receipt.log; then exit 1; fi
+          grep -F 'PASS A08 AI RECEIPT:' /tmp/a08-ai-receipt.log
+      - name: Validate real board, actual 3D impact and wreck, privacy and stale events
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ai_live_playback.gd 2>&1 | tee /tmp/a08-ai-live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-ai-live.log; then exit 1; fi
+          grep -F 'PASS A08 AI LIVE PLAYBACK:' /tmp/a08-ai-live.log
+      - name: Verify confirmed offensive animation and counter-impact
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ai_offense.gd 2>&1 | tee /tmp/a08-ai-offense.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-ai-offense.log; then exit 1; fi
+          grep -F 'PASS A08 AI OFFENSE:' /tmp/a08-ai-offense.log
+      - name: Verify test_a08_ai_move_receipt.gd
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ai_move_receipt.gd 2>&1 | tee /tmp/test_a08_ai_move_receipt.gd.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_ai_move_receipt.gd.log; then exit 1; fi
+          grep -F 'PASS A08 AI MOVEMENT RECEIPT:' /tmp/test_a08_ai_move_receipt.gd.log
+      - name: Verify test_a08_ai_live_movement.gd
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_ai_live_movement.gd 2>&1 | tee /tmp/test_a08_ai_live_movement.gd.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_ai_live_movement.gd.log; then exit 1; fi
+          grep -F 'PASS A08 AI LIVE MOVEMENT:' /tmp/test_a08_ai_live_movement.gd.log
+      - name: Verify test_a08_live_battle_actions.gd
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_live_battle_actions.gd 2>&1 | tee /tmp/test_a08_live_battle_actions.gd.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/test_a08_live_battle_actions.gd.log; then exit 1; fi
+          grep -F 'PASS A08 real confirmed battle orders' /tmp/test_a08_live_battle_actions.gd.log
+      - name: Validate actual Main move and attack sequence
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_main_ai_sequence.gd 2>&1 | tee /tmp/a08-main-sequence.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-main-sequence.log; then exit 1; fi
+          grep -F 'PASS A08 MAIN AI SEQUENCE:' /tmp/a08-main-sequence.log
+      - name: Verify exact viewport inventory and hash evidence
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json
+          from PIL import Image, ImageChops
+          root = Path('build/qa/a08-ai-live')
+          expected = {'flight-start','flight-mid','flight-end','attack-bay-closed','attack-bay-open','counter-bay-closed','counter-bay-open','counter-impact','wreck-delay','wreck-falling','hit-rest','hit-active'}
+          files = sorted(root.glob('*.png'))
+          assert {p.stem for p in files} == expected
+          hashes = {}
+          for p in files:
+              with Image.open(p) as im:
+                  assert im.size == (900,650), p
+                  assert any(lo != hi for lo, hi in im.convert('RGB').getextrema()), p
+              hashes[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
+          pairs = [('flight-start','flight-mid'),('flight-mid','flight-end'),('attack-bay-closed','attack-bay-open'),('counter-bay-closed','counter-bay-open'),('counter-bay-closed','counter-impact'),('wreck-delay','wreck-falling'),('hit-rest','hit-active')]
+          differences = {}
+          for a,b in pairs:
+              with Image.open(root/(a+'.png')) as x, Image.open(root/(b+'.png')) as y:
+                  d = ImageChops.difference(x.convert('RGB'),y.convert('RGB')).convert('L')
+                  differences[a+' -> '+b] = sum(d.histogram()[9:])
+          assert min(differences.values()) > 8, differences
+          (root/'evidence.json').write_text(json.dumps({'hashes':hashes,'pixel_differences':differences},indent=2))
+          print('PASS A08 VIEWPORT EVIDENCE:', len(hashes), 'native frames', differences)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-ai-live-viewport
+          path: build/qa/a08-ai-live/
+          if-no-files-found: error
