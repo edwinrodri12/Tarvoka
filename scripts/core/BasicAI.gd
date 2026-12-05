@@ -22,15 +22,22 @@ const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
 # Never changes the input state. One legal action at most per call.
 # Fog decisions use only currently visible units and previously explored terrain.
 static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
-    if not state.has("units") or not state["units"] is Array or not state.has("terrain"):
+    if not state.get("units") is Array or not state.get("terrain") is Array:
         return _idle_snapshot(state)
-    if int(state.get("winner", -1)) != -1 or not Opening.can_order(state):
+    if not state.get("winner",-1) is int or state.get("winner",-1)!=-1:
         return _idle_snapshot(state)
-    var faction := int(state.get("faction", -1))
-    if faction not in [0, 1]:
+    if not state.get("faction") is int or state["faction"] not in [0,1] or not Opening.can_order(state):
+        return _idle_snapshot(state)
+    var faction:int=state["faction"]
+    # Fog observation already validates the board while obtaining sight and
+    # returns an empty terrain on malformed input. Without fog, observation
+    # does not scan the board, so validate it once here before planning.
+    if not Visibility.enabled(state) and not Rules.valid_terrain(state["terrain"]):
         return _idle_snapshot(state)
     # Decide from the currently observable units; do not inspect hidden targets.
     var knowledge: Dictionary = Observation.for_faction(state, faction)
+    if not knowledge.get("terrain") is Array or knowledge["terrain"].is_empty():
+        return _idle_snapshot(state)
     var friends: Array = []
     var enemies: Array = []
     var occupied: Array[Vector2i] = []
