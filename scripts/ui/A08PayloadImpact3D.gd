@@ -12,6 +12,10 @@ const MAX_SURFACE_HEIGHT:float=Terrain.CELL*1.5
 const CLEARANCE:float=0.24
 var _delay:float=0.0
 var _elapsed:float=0.0
+var _shown:bool=false
+var _origin:Vector2i
+var _target:Vector2i
+var _viewer:int=-1
 var _flash:MeshInstance3D
 var _smoke:MeshInstance3D
 
@@ -108,11 +112,14 @@ static func start(scene:Node3D,source_id:String,origin:Vector2i,target:Vector2i,
     effect.set_meta("tarvoka_a08_payload_effect",true)
     effect.position=Terrain.world_at(target)+Vector3(0,top+CLEARANCE,0)
     scene.add_child(effect)
-    effect.call("_configure",primary_time*0.5)
+    effect.call("_configure",primary_time*0.5,origin,target,viewer)
     return effect
 
-func _configure(delay:float) -> void:
+func _configure(delay:float,origin:Vector2i,target:Vector2i,viewer:int) -> void:
     _delay=delay
+    _origin=origin
+    _target=target
+    _viewer=viewer
     var sphere:=SphereMesh.new()
     sphere.radial_segments=8
     sphere.rings=4
@@ -135,18 +142,37 @@ func _part(label:String,mesh:SphereMesh,color:Color,unshaded:bool) -> MeshInstan
     add_child(part)
     return part
 
-func advance(delta:float) -> void:
+func _still_public() -> bool:
+    var scene:=get_parent() as Node3D
+    if not is_instance_valid(scene) or scene.is_queued_for_deletion() or not scene.is_inside_tree() or not bool(scene.get_meta("visual_only",false)) or scene.get_meta("viewer",-1)!=_viewer:
+        return false
+    var cells:Variant=scene.get_meta("public_cells",{})
+    return cells is Dictionary and _public(cells,_origin) and _public(cells,_target)
+
+func _retire() -> void:
+    visible=false
+    set_process(false)
+    queue_free()
+
+func advance(delta:float,preserve_first_visible_frame:bool=false) -> void:
     if not is_finite(delta) or delta<0.0 or is_queued_for_deletion():
+        return
+    if not _still_public():
+        _retire()
         return
     _elapsed+=delta
     if _elapsed<_delay:
         return
     var t:float=clampf((_elapsed-_delay)/PULSE_TIME,0.0,1.0)
     if t>=1.0:
-        visible=false
-        set_process(false)
-        queue_free()
+        _retire()
         return
+    # A delayed Android frame can skip the whole flash phase while the
+    # pulse is still active. Render one early pose on that first frame,
+    # but retain real elapsed time and NEVER extend the expiry deadline.
+    if preserve_first_visible_frame and not _shown:
+        t=minf(t,0.25)
+    _shown=true
     visible=true
     _flash.visible=t<0.55
     _flash.scale=Vector3.ONE*maxf(0.01,0.52*(0.75+1.2*t)*(1.0-t))
@@ -155,4 +181,4 @@ func advance(delta:float) -> void:
     _smoke.scale=Vector3.ONE*maxf(0.01,0.36*(0.5+t)*(1.0-t))
 
 func _process(delta:float) -> void:
-    advance(delta)
+    advance(delta,true)

@@ -119,3 +119,7 @@ Ampliar la suite de dominios a 12 combates reales: ambos jugadores, suelo y mar,
 
 ### Cota de radar elevado y evidencia adicional
 c996f42 run 47495699040 sólo falla en pulso G13, artifact 15922083778 confirma 1832 píxeles de cambio en objetivo tanque. 82e6a72 candidato aislado eleva cota de geometría pública a 1.5*CELL, conserva margen +0.24 y umbral de diferencia. Incorporar misma corrección aquí, capturar también destello/reposo del G13 (18 PNG totales) y restablecer cámara original para contraimpacto del bombardero. Añadir caso sintético de malla alta real, mantener rechazo de valores extremos. Pendiente CI; no cambiar perfiles ni modelos G13/M07.
+
+
+### Robustez temporal del pulso en Android
+En el candidato visual aislado, cada actualización comprueba que ambos extremos sigan siendo públicos y que el visor sea el original; si la escena o visibilidad cambia, retira el efecto inmediatamente. Si el primer frame lento salta la fase brillante pero aún está dentro de los 0.20 s de vida, presenta una pose temprana sin rebobinar el reloj ni extender el vencimiento. Si ya venció, no reaparece. Añadir pruebas deterministas 0.43/0.476 s, frame expirado y niebla antes/durante el pulso. No altera cadencia de IA ni autoridad. Pendiente de CI nativo, rama separada.

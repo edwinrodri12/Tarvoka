@@ -118,6 +118,42 @@ func _run() -> void:
     cells[target]["visible"]=false
     check(Payload.start(scene,"bomber",origin,target,"ground",0.55,receipt)==null,"post-defeat hidden cell rejects effect")
     cells[target]["visible"]=true
+    # A slow first render must show the flash if the visual window has
+    # not expired; it cannot extend the authoritative presentation clock.
+    effect=Payload.start(scene,"bomber",origin,target,"ground",0.55,receipt)
+    check(effect!=null,"slow-frame fixture")
+    if effect!=null:
+        effect.set_process(false)
+        effect.call("_process",0.43)
+        var flash:=effect.get_node("Destello") as MeshInstance3D
+        check(effect.visible and flash.visible and is_equal_approx(float(effect.get("_elapsed")),0.43),"late first frame remains readable without rewinding time")
+        effect.call("_process",0.046)
+        check(not effect.visible and effect.is_queued_for_deletion(),"late first frame preserves original expiry")
+        effect.free()
+    effect=Payload.start(scene,"bomber",origin,target,"ground",0.55,receipt)
+    if effect!=null:
+        effect.set_process(false)
+        effect.call("_process",0.50)
+        check(not effect.visible and effect.is_queued_for_deletion(),"expired frame never resurrects old flash")
+        effect.free()
+    effect=Payload.start(scene,"bomber",origin,target,"ground",0.55,receipt)
+    if effect!=null:
+        effect.set_process(false)
+        cells[origin]["visible"]=false
+        effect.call("_process",0.30)
+        check(not effect.visible and effect.is_queued_for_deletion(),"source hidden before release retires pulse")
+        effect.free()
+        cells[origin]["visible"]=true
+    effect=Payload.start(scene,"bomber",origin,target,"ground",0.55,receipt)
+    if effect!=null:
+        effect.set_process(false)
+        effect.call("_process",0.30)
+        check(effect.visible,"public active pulse")
+        cells[target]["visible"]=false
+        effect.call("_process",0.01)
+        check(not effect.visible and effect.is_queued_for_deletion(),"target hidden during pulse retires immediately")
+        effect.free()
+        cells[target]["visible"]=true
     model.free()
     scene.free()
     await process_frame
