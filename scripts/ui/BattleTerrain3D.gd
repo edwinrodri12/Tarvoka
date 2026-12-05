@@ -596,7 +596,9 @@ class BomberActions extends Node:
                 _hits.erase(key)
             elif elapsed>=0.0:
                 actor.set_meta("tarvoka_a08_live_hit",true)
-                Art.pose(actor,"impact",maxf(0.01,elapsed/hit_duration),Art.stage(actor))
+                var phase:float=maxf(0.01,elapsed/hit_duration)
+                Art.pose(actor,"impact",phase,Art.stage(actor))
+                Art.emphasize_tactical_impact(actor,phase)
         _refresh()
 
     func _process(delta: float) -> void:
@@ -660,7 +662,9 @@ class BomberWrecks extends Node3D:
         actor.visible=true
         actor.position=origin.lerp(target,t*t)
         if elapsed<DELAY:
-            Art.pose(actor,"impact",0.05+0.60*elapsed/DELAY,int(record["prior_stage"]))
+            var phase:float=0.05+0.60*elapsed/DELAY
+            Art.pose(actor,"impact",phase,int(record["prior_stage"]))
+            Art.emphasize_tactical_impact(actor,phase)
             return
         Art.pose(actor,"destroy",t,4)
         if t>=1.0:

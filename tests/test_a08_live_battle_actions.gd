@@ -134,6 +134,8 @@ func _run() -> void:
         wrecks.set_process(false)
         var wreck := wrecks.get_child(0) as Node3D
         check(wreck.get_instance_id()==old_id and not wreck.has_meta("cell") and wreck.visible and Art.stage(wreck)==old_stage,"same old public mesh remains visible without tactical identity")
+        var flash:=wreck.get_node("Effects/Impact") as Node3D
+        check(flash.scale.x>=1.40 and flash.scale.x<=2.10,"bounded player tactical flash")
         check((wreck.get_node("Effects/Impact") as Node3D).visible,"actual initial defeat impact")
         var inherited_cursor:=view.get("_cursor") as MeshInstance3D
         check(inherited_cursor!=null and not inherited_cursor.visible,"newly defeated A08 does not retain inspection ring")

@@ -428,7 +428,21 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
         var heat_mark:=body.get_node_or_null(path) as Node3D
         if heat_mark!=null:
             heat_mark.visible=damage>=3 or destroyed
-    (effects.get_node("Impact") as Node3D).visible=action=="impact" and t>0.0 and t<0.65
+    var impact:=effects.get_node("Impact") as Node3D
+    impact.visible=action=="impact" and t>0.0 and t<0.65
+    impact.scale=Vector3.ONE
+    return true
+
+# Tactical readability only: reuse the existing flash mesh, with a
+# bounded pulse after pose(). Studio LODs and material/geometry stay intact.
+static func emphasize_tactical_impact(root:Node3D,phase:float) -> bool:
+    if not has_model(root) or not is_finite(phase) or int(root.get_meta("a08_lod",0)) not in [6,8]:
+        return false
+    var impact:=root.get_node("Effects/Impact") as Node3D
+    if not impact.visible:
+        return false
+    var t:float=clampf(phase/0.65,0.0,1.0)
+    impact.scale=Vector3.ONE*(1.40+0.70*sin(PI*t))
     return true
 
 # Bounded ambient tick does not overwrite action/body transforms.
