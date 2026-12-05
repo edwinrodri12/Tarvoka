@@ -55,6 +55,32 @@ func _capture(view: SubViewport,label: String)->Image:
         photos+=1
     return photo
 
+# Diagnose the reproducible residual at (545,325) without changing the
+# approved artwork or tolerances. Report closest *physical* triangles on
+# the pixel ray; this does not assume they are the GPU winner.
+func _depth_candidates(model: Node3D,camera: Camera3D)->Array[Dictionary]:
+    var pixel:=Vector2(545.5,325.5)
+    var origin: Vector3=camera.project_ray_origin(pixel)
+    var direction: Vector3=camera.project_ray_normal(pixel)
+    var hits: Array[Dictionary]=[]
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var faces: PackedVector3Array=part.mesh.get_faces()
+        var transform: Transform3D=part.global_transform
+        for i in range(0,faces.size(),3):
+            var hit: Variant=Geometry3D.ray_intersects_triangle(origin,direction,
+                transform*faces[i],transform*faces[i+1],transform*faces[i+2])
+            if hit is Vector3:
+                var point: Vector3=hit
+                hits.append({"part":str(model.get_path_to(part)),"face":i/3,
+                    "depth":origin.distance_to(point),"point":[point.x,point.y,point.z]})
+    hits.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return float(a["depth"])<float(b["depth"]))
+    if hits.size()>12:
+        hits.resize(12)
+    return hits
+
 func _run()->void:
     _synthetic()
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(INDEX_OUT))==OK,"QA output")
@@ -111,6 +137,10 @@ func _run()->void:
         for entry in entries:
             check(not Review.excluded_scope(entry["part"] as MeshInstance3D,model),"no indexed shield part")
         var photo_before: Image=await _capture(view,"before_f%d"%faction)
+        var photo_repeat: Image=await _capture(view,"baseline_repeat_f%d"%faction)
+        var ray_before: Array[Dictionary]=_depth_candidates(model,camera)
+        var aa_equal: bool=photo_before!=null and photo_repeat!=null and photo_before.get_data()==photo_repeat.get_data()
+        check(aa_equal,"baseline A/A repeat is exact F%d"%faction)
         check(Review.switch(plan,true),"atomic index candidate swap")
         var after: Dictionary=_state(model)
         check(before.size()==after.size(),"same visible hierarchy")
@@ -122,7 +152,15 @@ func _run()->void:
             var a: Dictionary=after[path]
             check(b["node"]==a["node"] and b["transform"]==a["transform"] and b["material"]==a["material"] and b["faces"]==a["faces"],"exact real face stream, material and transform "+str(path))
         var photo_after: Image=await _capture(view,"after_f%d"%faction)
-        check(photo_before!=null and photo_after!=null and photo_before.get_data()==photo_after.get_data(),"exact same-camera native pixels F%d"%faction)
+        var ab_equal: bool=photo_before!=null and photo_after!=null and photo_before.get_data()==photo_after.get_data()
+        check(ab_equal,"exact same-camera native pixels F%d"%faction)
+        var ray_after: Array[Dictionary]=_depth_candidates(model,camera)
+        check(ray_before==ray_after,"closest physical pixel ray intersections unchanged")
+        check(Review.switch(plan,false),"restore baseline immediately for A/B/A control")
+        var photo_restored: Image=await _capture(view,"baseline_restored_f%d"%faction)
+        var restore_equal: bool=photo_before!=null and photo_restored!=null and photo_before.get_data()==photo_restored.get_data()
+        check(restore_equal,"baseline A/B/A restoration exact F%d"%faction)
+        check(Review.switch(plan,true),"reapply index candidate for pose proof")
         for spec in [["move",0.375],["aim",0.8],["attack",0.22],["repair",0.25],["capture",0.5]]:
             check(Models.pose_model("infantry_engineer",model,str(spec[0]),float(spec[1])),"real pose "+str(spec[0]))
             for entry in entries:
@@ -135,9 +173,15 @@ func _run()->void:
         row.erase("entries")
         row["faction"]=faction
         row["replaced_instances"]=entries.size()
+        row["diagnostic"]={"aa_equal":aa_equal,"ab_equal":ab_equal,
+            "restore_equal":restore_equal,"ray_before":ray_before,"ray_after":ray_after}
+        if photo_before!=null and photo_repeat!=null and photo_after!=null and photo_restored!=null:
+            row["diagnostic"]["pixel_rgba"]=[photo_before.get_pixel(545,325).to_html(),
+                photo_repeat.get_pixel(545,325).to_html(),photo_after.get_pixel(545,325).to_html(),
+                photo_restored.get_pixel(545,325).to_html()]
         records.append(row)
         model.free()
-    check(records.size()==8 and photos==16,"complete eight-faction pixel evidence")
+    check(records.size()==8 and photos==32,"complete eight-faction pixel evidence")
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
@@ -147,5 +191,5 @@ func _run()->void:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
         quit(1)
     else:
-        print("PASS ENGINEER LOD8 LOSSLESS INDEX: 8 factions; 16 native PNG; exact face streams and pixels")
+        print("PASS ENGINEER LOD8 LOSSLESS INDEX: 8 factions; 32 native PNG; exact face streams and pixels")
         quit(0)
