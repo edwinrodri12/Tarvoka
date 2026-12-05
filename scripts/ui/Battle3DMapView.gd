@@ -47,6 +47,8 @@ var _camera_size: float = 28.0
 var _state_snapshot: Dictionary = {}
 # Per-view invalidation, independent of the Main HUD cache and prior match.
 var _live_sync_key: Variant = null
+# One short-lived receipt for the last public detailed AI camp action.
+var _camp_ai_receipt: Dictionary = {}
 var _viewing_side: int = 0
 var _selected_hint_unit_id: String = ""
 var _ranges_node: Node3D = null
@@ -397,7 +399,8 @@ func _record_m07_ai_attack(facts: Dictionary) -> void:
         return
     if not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("_ai_running")) or not bool(_live_board.get("_ai_last_action_observable")):
         return
-    if str(facts.get("kind",""))!="attack":
+    var kind: String=str(facts.get("kind",""))
+    if kind not in ["attack","move"]:
         return
     var result: Variant=facts.get("result")
     if not result is Dictionary or result.get("valid")!=true or not result.get("state") is Dictionary:
@@ -406,7 +409,10 @@ func _record_m07_ai_attack(facts: Dictionary) -> void:
     # The board may already have ended the human turn before Main has
     # refreshed this scene. Trust the exact committed enemy-turn receipt,
     # not the older presentation snapshot's active faction.
-    if not is_same(after,_current_state()) or after.get("terrain")!=_state_snapshot.get("terrain") or int(after.get("faction",-1))!=1 or str(result.get("action",""))!="attack":
+    if not is_same(after,_current_state()) or after.get("terrain")!=_state_snapshot.get("terrain") or int(after.get("faction",-1))!=1 or str(result.get("action",""))!=kind:
+        return
+    if kind=="move":
+        _record_m07_observed_move(facts,result,after)
         return
     var attacker: String=str(result.get("attacker_id",""))
     var defender: String=str(result.get("defender_id",""))
@@ -457,12 +463,55 @@ func _record_m07_ai_attack(facts: Dictionary) -> void:
         # not a second private copy or a queue of hidden AI actions.
         _m07_ai_receipt={"after":after,"captured":captured}
 
+# The prior public scene and the rebuilt public scene must agree on
+# visibility of both endpoints. No long-route or contact-arrival replay.
+func _record_m07_observed_move(facts: Dictionary, result: Dictionary, after: Dictionary) -> void:
+    var id: String=str(result.get("unit_id",""))
+    if id.is_empty() or str(facts.get("unit_id",""))!=id or not result.get("destination") is Vector2i:
+        return
+    var actions:=_scene.get_node_or_null("M07_AccionesBatalla") as Terrain.LandingActions
+    if actions==null:
+        return
+    var model: Node3D=actions._model_for(id)
+    if model==null or int(model.get_meta("faction",-1))!=1:
+        return
+    var origin: Vector2i=model.get_meta("cell")
+    var target: Vector2i=result["destination"]
+    if not Terrain.LandingActions.can_interpolate(_cells,origin,target):
+        return
+    for snapshot in [_state_snapshot,after]:
+        var matches: int=0
+        for unit in snapshot.get("units",[]):
+            if not unit is Dictionary or str(unit.get("id",""))!=id:
+                continue
+            matches+=1
+            var expected: Vector2i=origin if is_same(snapshot,_state_snapshot) else target
+            if str(unit.get("role",""))!="landing_ship" or int(unit.get("faction",-1))!=1 or int(unit.get("hp",0))<=0 or unit.get("pos")!=expected:
+                return
+        if matches!=1:
+            return
+    var world: Vector3=Terrain.world_at(origin)+Vector3(0,Terrain.height_at(_cells,origin)-0.04,0)
+    _m07_ai_receipt={"after":after,"captured":{"participants":{},"move":{
+        "id":id,"origin":origin,"target":target,"world":world,"faction":1,"observed_ai":true}}}
+
 func _consume_m07_ai_attack(current: Dictionary) -> Dictionary:
     var receipt: Dictionary=_m07_ai_receipt
     _m07_ai_receipt={}
     if receipt.is_empty() or not is_same(receipt.get("after"),current):
         return {}
     return receipt.get("captured",{})
+
+func _disconnect_camp_ai() -> void:
+    _camp_ai_receipt={}
+    if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_on_camp_board_action):
+        _live_board.disconnect("tactical_action_committed",_on_camp_board_action)
+
+func _on_camp_board_action(event:Dictionary) -> void:
+    # Every newer action supersedes any prior unplayed camp receipt.
+    _camp_ai_receipt={}
+    if not visible or not is_instance_valid(_live_board):
+        return
+    _camp_ai_receipt=CampPlayback.capture_ai(_live_board,_scene,_viewing_side,event)
 
 func sync_live_battle(sync_key: int) -> void:
     if not visible or not is_instance_valid(_live_board):
@@ -473,11 +522,15 @@ func sync_live_battle(sync_key: int) -> void:
     var current: Dictionary = _current_state()
     if current != _state_snapshot:
         if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
+            _camp_ai_receipt={}
             return
         if int(current.get("winner",-1)) != -1:
             close_view()
             return
         _drop_3d_quote()
+        # Transfer both independent receipts across the single scene refresh.
+        var camp_receipt:Dictionary=_camp_ai_receipt
+        _camp_ai_receipt={}
         var m07_ai: Dictionary=_consume_m07_ai_attack(current)
         var effects: Dictionary={"hits":[],"wrecks":[]}
         if not m07_ai.is_empty():
@@ -486,7 +539,9 @@ func sync_live_battle(sync_key: int) -> void:
         _adopt_m07_wrecks(effects["wrecks"])
         if not m07_ai.is_empty():
             _play_m07_results(m07_ai,effects)
+        CampPlayback.play(_live_board,_scene,_viewing_side,camp_receipt)
         return
+    _camp_ai_receipt={}
     _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()
@@ -649,6 +704,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
     _disconnect_m07_ai_events()
+    _disconnect_camp_ai()
     _live_board = null
     _live_sync_key = null
     _order_quote.clear()
@@ -752,6 +808,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     _live_board = board
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m07_ai_attack):
         board.connect("tactical_action_committed",_record_m07_ai_attack)
+    if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_on_camp_board_action):
+        board.connect("tactical_action_committed",_on_camp_board_action)
     _live_sync_key = null
     # Fullscreen map-first mode is exclusive to a live game, never to a
     # detached 3D studio preview (where execution must remain impossible).
@@ -1119,7 +1177,10 @@ func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
             if not unit is Dictionary or str(unit.get("id",""))!=str(move["id"]):
                 continue
             if str(unit.get("role",""))=="landing_ship" and int(unit.get("hp",0))>0 and int(unit.get("faction",-1))==int(move["faction"]) and unit.get("pos")==move["target"]:
-                actions.play_move(str(move["id"]),move["origin"],move["world"])
+                if bool(move.get("observed_ai",false)):
+                    actions.play_observed_move(str(move["id"]),move["origin"],move["world"])
+                else:
+                    actions.play_move(str(move["id"]),move["origin"],move["world"])
             break
     for hit in effects.get("hits",[]):
         actions.play_hit(str(hit["id"]),str(hit["kind"]))
@@ -1708,6 +1769,7 @@ func _on_viewport_input(event: InputEvent) -> void:
 
 func close_view(restore_map_focus: bool = true) -> void:
     _disconnect_m07_ai_events()
+    _disconnect_camp_ai()
     _drop_3d_quote()
     if unit_detail_panel != null:
         unit_detail_panel.hide()

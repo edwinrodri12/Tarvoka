@@ -49,6 +49,10 @@ static func _valid_service_units(units:Array,terrain:Array,authority:bool=false)
             return false
         if not unit.get("hp") is int or unit["hp"]<0 or unit["hp"]>10000 or not unit.get("pos") is Vector2i:
             return false
+        # End-turn exploration reads every living unit's vision. Match
+        # the saved-state and construction/combat contracts before upkeep.
+        if unit.has("vision") and (not unit["vision"] is int or unit["vision"]<1 or unit["vision"]>Camps.MAX_VISION):
+            return false
         var pos:Vector2i=unit["pos"]
         if not Rules.inside(pos,terrain) or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size() or Domains.domain(unit).is_empty() or not Logistics.valid_unit(unit):
             return false

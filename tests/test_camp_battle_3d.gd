@@ -610,6 +610,88 @@ func _check_ai_deployment_playback(map:Array)->void:
     board.free()
     print("PASS camp AI deployment playback: real build, hidden/fast suppression and exact service ledger")
 
+# Render-side profile validation must agree with the classic/radar
+# marker contract, not silently coerce a malformed owner or damage state.
+func _check_3d_public_profiles(map:Array)->void:
+    var state:Dictionary=Session.start([
+        Roles.make_unit("watch",0,Vector2i(3,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"line")
+    ],map,0,false,false,true,true)
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var configured:Dictionary=Session.configure_camps(state,rules)
+    assert(configured["valid"])
+    state=configured["state"]
+    state["camps"]=[
+        _camp("suministros",Vector2i(3,2),0),
+        _camp("medico",Vector2i(4,2),0,2),
+        _camp("defensivo",Vector2i(6,3),1,3),
+        _camp("reconocimiento",Vector2i(8,6),1)]
+    assert(Camps.valid(state))
+    var original:Dictionary=state.duplicate(true)
+    for viewer in [0,1]:
+        var baseline:Node3D=Terrain.build(state,"",viewer)
+        assert(baseline.get_meta("render_stats")["camps"]==4)
+        var cells:Dictionary=baseline.get_meta("public_cells")
+        for index in range(4):
+            var source:Dictionary=state["camps"][index]
+            var cell:Vector2i=source["pos"]
+            var name:String="CampamentoTactico_%s_%d_%d" % [source["kind"],cell.x,cell.y]
+            assert(baseline.get_node_or_null(name)!=null)
+            for reason in ["owner_string","hp_array","hp_above_max","profile_hp","profile_vision","extra_field"]:
+                var bad:Dictionary=state.duplicate(true)
+                var entry:Dictionary=bad["camps"][index]
+                match reason:
+                    "owner_string":
+                        entry["owner"]=str(viewer)
+                    "hp_array":
+                        entry["hp"]=[5]
+                    "hp_above_max":
+                        entry["hp"]=6
+                    "profile_hp":
+                        entry["max_hp"]=6
+                    "profile_vision":
+                        entry["vision"]=3 if entry["kind"]=="reconocimiento" else 1
+                    "extra_field":
+                        entry["invalid"]=true
+                var before:Dictionary=bad.duplicate(true)
+                assert(not Camps.valid(bad))
+                var parent:=Node3D.new()
+                assert(Terrain._make_camps(parent,bad,cells,viewer)==3)
+                assert(parent.get_node_or_null(name)==null)
+                assert(parent.get_child_count()==3 and bad==before)
+                parent.free()
+        var invalid_policy:Dictionary=state.duplicate(true)
+        invalid_policy[Camps.RULES_FIELD]=null
+        var rejected:=Node3D.new()
+        assert(Terrain._make_camps(rejected,invalid_policy,cells,viewer)==0)
+        assert(rejected.get_child_count()==0)
+        rejected.free()
+        # Full scene path, not just the helper, with malformed enemy entry.
+        var bad_scene:Dictionary=state.duplicate(true)
+        var index:int=2 if viewer==0 else 0
+        var target:Dictionary=bad_scene["camps"][index]
+        target["owner"]=str(viewer)
+        var target_cell:Vector2i=target["pos"]
+        var name:String="CampamentoTactico_%s_%d_%d" % [target["kind"],target_cell.x,target_cell.y]
+        var rendered:Node3D=Terrain.build(bad_scene,"",viewer)
+        assert(rendered.get_meta("render_stats")["camps"]==3 and rendered.get_node_or_null(name)==null)
+        rendered.free()
+        # Legacy states with explicit camps retain the same visual models.
+        var legacy:Dictionary=state.duplicate(true)
+        legacy.erase(Camps.RULES_FIELD)
+        var legacy_parent:=Node3D.new()
+        assert(Terrain._make_camps(legacy_parent,legacy,cells,viewer)==4)
+        legacy_parent.free()
+        baseline.free()
+    assert(state==original and Codec.decode(Codec.encode(state))==state)
+    print("PASS camp 3D profile parity: 48 malformed entries, both viewers, full scene and legacy")
+
+
 func _run() -> void:
     var map: Array=[]
     for y in range(8):
@@ -691,6 +773,8 @@ func _run() -> void:
     assert(masked.get_meta("render_stats")["camps"]==2)
     masked.free()
     assert(state==original)
+    _check_3d_public_profiles(map)
+    _check_3d_ambiguous_cells(map)
     _check_render_lifecycle(map)
     _check_native_actions(map)
     await _check_native_action_pixels(map)
@@ -699,3 +783,43 @@ func _run() -> void:
     _check_ai_deployment_playback(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)
+
+func _check_3d_ambiguous_cells(map:Array)->void:
+    var state:Dictionary=Session.start([
+        Roles.make_unit("watch",0,Vector2i(3,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"line")
+    ],map,0)
+    state["camps"]=[
+        _camp("suministros",Vector2i(3,2),0),
+        _camp("medico",Vector2i(4,2),0),
+        _camp("defensivo",Vector2i(6,3),1),
+        _camp("reconocimiento",Vector2i(8,6),1)]
+    assert(Camps.valid(state))
+    for viewer in [0,1]:
+        var baseline:Node3D=Terrain.build(state,"",viewer)
+        var cells:Dictionary=baseline.get_meta("public_cells")
+        assert(baseline.get_meta("render_stats")["camps"]==4)
+        for index in range(4):
+            var source:Dictionary=state["camps"][index]
+            var cell:Vector2i=source["pos"]
+            var label:String="CampamentoTactico_%s_%d_%d" % [source["kind"],cell.x,cell.y]
+            for defect in ["identical","opposite","malformed"]:
+                var bad:Dictionary=state.duplicate(true)
+                var sibling:Dictionary=source.duplicate(true)
+                if defect=="opposite":
+                    sibling["owner"]=1-source["owner"]
+                elif defect=="malformed":
+                    sibling["hp"]="5"
+                bad["camps"].append(sibling)
+                var before:Dictionary=bad.duplicate(true)
+                var parent:=Node3D.new()
+                assert(Terrain._make_camps(parent,bad,cells,viewer)==3)
+                assert(parent.get_child_count()==3 and parent.get_node_or_null(label)==null)
+                assert(bad==before)
+                parent.free()
+                if index==3 and defect=="opposite":
+                    var rendered:Node3D=Terrain.build(bad,"",viewer)
+                    assert(rendered.get_meta("render_stats")["camps"]==3 and rendered.get_node_or_null(label)==null)
+                    rendered.free()
+        baseline.free()
+    print("PASS camp ambiguous 3D cells: 24 duplicate cases, both viewers and full scene")

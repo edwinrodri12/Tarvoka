@@ -182,23 +182,45 @@ static func field_air_service_allowed(state: Dictionary, unit: Dictionary) -> bo
 # Partial orders are allowed when funds or truck stocks cannot cover full demand.
 static func quote(state: Dictionary, unit_id: String) -> Dictionary:
     var invalid := {"valid": false}
-    if not state.get("economy") is Dictionary or not bool(state["economy"].get("modern", false)):
+    if not state.get("economy") is Dictionary:
         return invalid
-    if int(state.get("winner", -1)) != -1 or not state.get("units") is Array:
+    var economy: Dictionary = state["economy"]
+    if not economy.get("modern") is bool or not economy["modern"]:
         return invalid
-    var side: int = int(state.get("faction", -1))
+    if not state.get("winner",-1) is int or state.get("winner",-1) != -1 or not state.get("units") is Array:
+        return invalid
+    if not state.get("faction") is int:
+        return invalid
+    var side: int = state["faction"]
     if side not in [0, 1] or unit_id.is_empty():
         return invalid
+    # Validate the ledger before indexing or debiting it. Zero credits
+    # remains legal for prepaid truck deliveries; invalid types do not.
+    var ledger: Variant = economy.get("credits",null)
+    if not ledger is Array or ledger.size() != 2:
+        return invalid
+    if not ledger[side] is int or ledger[side] < 0:
+        return invalid
+    if not economy.get("sites") is Array:
+        return invalid
     var recipient: Dictionary = {}
+    var seen_ids: Dictionary = {}
+    # resupply applies the quote by ID. Never quote an ambiguous roster:
+    # a duplicate recipient/source could otherwise be changed twice.
     for unit in state["units"]:
-        if unit is Dictionary and str(unit.get("id", "")) == unit_id:
+        if not unit is Dictionary:
+            return invalid
+        var uid: Variant = unit.get("id",null)
+        if not uid is String or uid.is_empty() or seen_ids.has(uid):
+            return invalid
+        seen_ids[uid] = true
+        if uid == unit_id:
             recipient = unit
-            break
     if recipient.is_empty() or int(recipient.get("hp", 0)) <= 0 or int(recipient.get("faction", -1)) != side or bool(recipient.get("acted", true)):
         return invalid
-    if not recipient.has("ammo") or not valid_unit(recipient):
+    if not recipient.get("pos") is Vector2i or not recipient.has("ammo") or not valid_unit(recipient):
         return invalid
-    var credits: int = int(state["economy"]["credits"][side])
+    var credits: int = ledger[side]
     var pos: Vector2i = recipient["pos"]
     var domain: String = str(recipient.get("domain", "ground"))
     for site in state["economy"].get("sites", []):
@@ -222,6 +244,14 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
         if int(truck.get("hp", 0)) <= 0 or bool(truck.get("acted", true)) or bool(truck.get("supply_used", false)):
             continue
         if str(truck.get("id", "")) == unit_id:
+            continue
+        # Preserve the legacy default cargo contract, but never use an
+        # explicitly malformed stock or a non-cell source position.
+        # A pre-logistics unit may legally omit every supply field. It
+        # cannot be a source: adding cargo alone creates an invalid save.
+        # Equipped legacy trucks with all cargo fields absent retain the
+        # historical default stock, materialized on the first delivery.
+        if not truck.get("pos") is Vector2i or not truck.has("ammo") or not valid_unit(truck):
             continue
         var truck_pos: Vector2i = truck["pos"]
         if absi(pos.x - truck_pos.x) + absi(pos.y - truck_pos.y) > 1:

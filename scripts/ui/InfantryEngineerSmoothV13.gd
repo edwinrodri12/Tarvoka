@@ -169,9 +169,11 @@ static func _lathe(rings: Array, hero: bool,
     return _remember_tactical(key,_lathe_uncached(rings,hero,z_shift))
 
 static func _lathe_uncached(rings: Array, hero: bool,
-        z_shift: float=0.0) -> ArrayMesh:
+        z_shift: float=0.0,tactical_slices: int=14) -> ArrayMesh:
     var sections: int=3 if hero else 2
-    var slices: int=24 if hero else 14
+    # The default and cached production path are unchanged. A detached
+    # QA-only candidate may request a lower circumferential sample count.
+    var slices: int=24 if hero else (12 if tactical_slices==12 else 14)
     var smooth: Array[Vector3]=[]
     for i in range(rings.size()-1):
         for k in range(sections):
