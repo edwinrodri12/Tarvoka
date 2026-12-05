@@ -57,7 +57,7 @@ func _run() -> void:
     pivot.position.y=0.30
     pivot.rotation.z=PI*0.5
     pivot.scale=Vector3(1.5,0.5,1)
-    var surface:=box(pivot,Vector3.ZERO,Vector3(0.8,0.2,0.2))
+    box(pivot,Vector3.ZERO,Vector3(0.8,0.2,0.2))
     var hidden:=box(model,Vector3.UP*8,Vector3.ONE)
     hidden.hide()
     var discarded:=box(model,Vector3.UP*10,Vector3.ONE)

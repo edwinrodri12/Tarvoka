@@ -20,29 +20,47 @@ func check(ok:bool,label:String) -> void:
         failures+=1
         push_error("A08 payload domain: "+label)
 
-func fixture(side:int,naval:bool) -> Dictionary:
+func fixture(side:int,naval:bool,lethal:bool) -> Dictionary:
     var tiles:Array=[]
     for y in range(8):
         var row:Array=[]
         row.resize(10)
         row.fill("water" if naval else "plain")
         tiles.append(row)
+    var target:Dictionary=Roles.make_unit("target",1-side,Vector2i(2,3),"landing_ship" if naval else "tank")
+    if lethal:
+        target["hp"]=1
     return Session.start([
         Roles.make_unit("source",side,Vector2i(3,3),"bomber"),
-        Roles.make_unit("target",1-side,Vector2i(2,3),"landing_ship" if naval else "tank"),
+        target,
         Roles.make_unit("reserve",1-side,Vector2i(9,7),"landing_ship" if naval else "line")],tiles,side,false)
 
 func _run() -> void:
     root.size=Vector2i(1152,648)
-    for spec in [[0,false,false],[1,false,false],[0,true,false],[1,true,false],[1,true,true]]:
+    # Each legal terrain domain is exercised with both sides and a real
+    # survivor or defeat. Include AI attacks on both domains too.
+    var specs:Array=[]
+    for side in [0,1]:
+        for naval in [false,true]:
+            for lethal in [false,true]:
+                specs.append([side,naval,false,lethal])
+                if side==1:
+                    specs.append([side,naval,true,lethal])
+    for spec in specs:
         var side:int=spec[0]
         var naval:bool=spec[1]
         var is_ai:bool=spec[2]
-        var initial:Dictionary=fixture(side,naval)
+        var lethal:bool=spec[3]
+        var initial:Dictionary=fixture(side,naval,lethal)
         var expected:Dictionary=Session.attack(initial,"source","target")
         check(expected.get("valid",false),"actual engine legal strike "+str(spec))
         if not expected.get("valid",false):
             continue
+        var expected_hp:int=-1
+        for unit in expected["state"]["units"]:
+            if unit.get("id")=="target":
+                expected_hp=int(unit["hp"])
+        check(expected_hp>=0 and (expected_hp==0)==lethal,"actual engine intended survival/defeat "+str(spec))
         var board:=Board.new()
         board.autosave_enabled=false
         root.add_child(board)
@@ -55,6 +73,8 @@ func _run() -> void:
         root.add_child(view)
         check(view.open_from_board(board),"actual live view "+str(spec))
         var scene:=view.get("_scene") as Node3D
+        var prior:Dictionary=Anchor.capture(scene,"target",Vector2i(2,3),1-side,0 if is_ai else side)
+        check(not prior.is_empty(),"exact prior target surface "+str(spec))
         if not is_ai:
             check(Orders.select(board,"source"),"select bomber")
             var intent:Dictionary=Orders.legal_intent(board.state,"source",Vector2i(2,3))
@@ -87,9 +107,14 @@ func _run() -> void:
             var world:Vector3=Terrain.world_at(target)
             check(Vector2(pulse.position.x,pulse.position.z).is_equal_approx(Vector2(world.x,world.z)),"exact target grid anchor")
             var surface:Dictionary=Anchor.capture(scene,"target",target,1-side,0 if is_ai else side)
-            check(not surface.is_empty(),"actual surviving target public geometry")
-            if not surface.is_empty():
-                check(pulse.position.y>=float(surface["top"])+0.23,"flash clears actual target mesh in both domains")
+            check(surface.is_empty()==lethal,"surviving model present, defeated model absent")
+            if not prior.is_empty():
+                var expected_top:float=float(prior["top"])
+                if not surface.is_empty():
+                    expected_top=maxf(expected_top,float(surface["top"]))
+                check(is_equal_approx(pulse.position.y,expected_top+0.24),"exact maximum prior/current public geometry plus flash clearance")
+            if lethal:
+                check(scene.get_node_or_null("Unidad3D_target")==null,"no selectable defeated target resurrected")
             check(pulse.position.y<=Terrain.height_at(cells,target)+2.64,"bounded tactical altitude")
             check(not pulse.visible and not pulse.has_meta("cell") and pulse.get_meta("visual_only",false),"delayed and not selectable")
             var delay:float=float(pulse.get("_delay"))

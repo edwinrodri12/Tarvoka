@@ -111,3 +111,7 @@ El run 47493628943 falló en evidencia visual del objetivo: 0 píxeles de difere
 
 ### Prueba adversarial de geometría y recibo humano
 Añadir suite aislada para anclaje con transformación anidada rotada/escalada, escena desplazada, mallas ocultas o en cola de borrado, ID/celda/bando/viewer incorrectos, capa aérea, niebla, valores no finitos/excesivos, superviviente con malla post más alta, desaparición confirmada y rechazo cuando el supuesto derrotado aún existe. Capturar copia profunda del evento humano y referencia exacta al estado en listener; exigir identidad en puente y equivalencia de copia en módulo, y facción posterior igual. No cambia reglas; no ejecutar otra ola de CI antes de resultado de c996f42. Pendiente validación.
+
+
+### Cobertura de derrota confirmada
+Ampliar la suite de dominios a 12 combates reales: ambos jugadores, suelo y mar, supervivencia y derrota; IA en ambos dominios y ambas condiciones. Se comprueba resultado independiente del motor, ID público previo, desaparición del modelo derrotado, altura exacta previa o máximo previa/posterior, límites y limpieza; no resucitar unidad para mostrar efecto. La prueba de mallas se ejecutará en OpenGL nativo para evitar que el renderer dummy invalide AABB. Pendiente CI.
