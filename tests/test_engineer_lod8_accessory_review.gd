@@ -131,8 +131,76 @@ func _battle_factory()->void:
     check(not parent.has_node("Unidad3D_hidden") and not parent.has_node("Unidad3D_dead"),"no hidden/dead model leaked")
     parent.free()
 
+# Exercise cross-faction cache reuse while the second unit is alive.
+# Damage, pose, historical finish and destruction of A may not mutate B.
+func _cache_unit_state(model: Node3D)->Dictionary:
+    var result: Dictionary={}
+    for label in Review.PARTS:
+        var part: MeshInstance3D=model.find_child(label,true,false) as MeshInstance3D
+        if part==null or part.mesh==null or part.material_override==null:
+            continue
+        var mat: StandardMaterial3D=part.material_override as StandardMaterial3D
+        if mat==null:
+            continue
+        result[label]={"mesh":part.mesh.get_instance_id(),"faces":part.mesh.get_faces(),
+            "material":mat.get_instance_id(),"color":mat.albedo_color,
+            "roughness":mat.roughness,"metallic":mat.metallic,"transform":part.transform,
+            "visible":part.visible}
+    return result
+
+func _cache_cross_faction()->Dictionary:
+    var parent:=Node3D.new()
+    root.add_child(parent)
+    var a: Node3D=Models.build("infantry_engineer",0,true,8)
+    var b: Node3D=Models.build("infantry_engineer",5,true,8)
+    if a==null or b==null:
+        if a!=null:
+            a.free()
+        if b!=null:
+            b.free()
+        parent.free()
+        check(false,"both real cache isolation units built")
+        return {}
+    parent.add_child(a)
+    parent.add_child(b)
+    Models.restore_model_pose("infantry_engineer",a)
+    Models.restore_model_pose("infantry_engineer",b)
+    var first: Dictionary=_cache_unit_state(a)
+    var second: Dictionary=_cache_unit_state(b)
+    check(first.size()==8 and second.size()==8,"eight cached parts per faction")
+    var shared: int=0
+    for label in Review.PARTS:
+        if not first.has(label) or not second.has(label):
+            continue
+        check(first[label]["mesh"]==second[label]["mesh"],"cross-faction geometry shared "+label)
+        if first[label]["mesh"]==second[label]["mesh"]:
+            shared+=1
+    var exact: int=0
+    for stage in range(1,5):
+        check(DamageFamily.set_damage(a,stage),"first unit damage D%d"%stage)
+        check(Models.pose_model("infantry_engineer",a,"move",0.375),"first unit damaged pose")
+        check(DamageFamily.damage_stage(a)==stage and DamageFamily.damage_stage(b)==0,"damage stays on first soldier")
+        var same: bool=_cache_unit_state(b)==second
+        check(same,"second unit unchanged at D%d"%stage)
+        if same:
+            exact+=1
+    Models.restore_model_pose("infantry_engineer",a)
+    check(V17.show_finish(a,false),"first unit historical finish off")
+    check(_cache_unit_state(b)==second,"second unit unaffected by historical finish off")
+    check(V17.show_finish(a,true),"first unit historical finish on")
+    check(_cache_unit_state(a)==first and _cache_unit_state(b)==second,"both units retain exact resource state")
+    a.free()
+    check(_cache_unit_state(b)==second,"second unit survives first unit free")
+    check(_triangles(_visible_snapshot(b))==33068,"second unit retains optimized geometry")
+    var receipt: Dictionary={"factions":[0,5],"shared_accessories":shared,
+        "damage_isolation_checks":exact,"historical_toggle":true,"surviving_triangles":_triangles(_visible_snapshot(b))}
+    parent.free()
+    return receipt
+
 func _run()->void:
     _battle_factory()
+    var cross_faction: Dictionary=_cache_cross_faction()
+    check(not cross_faction.is_empty(),"cross-faction receipt")
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(REVIEW_OUT))==OK,"candidate output directory")
     var view:=SubViewport.new()
     view.size=Vector2i(840,700)
@@ -279,7 +347,7 @@ func _run()->void:
     var file: FileAccess=FileAccess.open(REVIEW_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"write native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"records":records,"captures":captures,"size":[840,700],"source_commit":OS.get_environment("TARVOKA_QA_SOURCE")},"  "))
+        file.store_string(JSON.stringify({"schema":1,"records":records,"captures":captures,"cache_cross_faction":cross_faction,"size":[840,700],"source_commit":OS.get_environment("TARVOKA_QA_SOURCE")},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 ACCESSORY: %d"%failed)

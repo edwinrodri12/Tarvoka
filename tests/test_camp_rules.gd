@@ -181,6 +181,7 @@ func _test_construction_roster(map:Array,rules:Dictionary)->void:
         assert(legacy_built["state"]["economy"]["credits"][side]==0)
         assert(Codec.decode(Codec.encode(legacy_built["state"]))==legacy_built["state"])
     print("PASS camp construction roster: 46 malformed cases, exact spend, legacy air layer and fog refresh")
+    _test_construction_platform_authority(map,rules)
 
 func _initialize() -> void:
     var map: Array=[]
@@ -523,3 +524,40 @@ func _without_camp_rules(state:Dictionary)->Dictionary:
     var copy:Dictionary=state.duplicate(true)
     copy.erase(Camps.RULES_FIELD)
     return copy
+
+# Construction must not commit a roster that cannot be serialized.
+func _test_construction_platform_authority(map:Array,rules:Dictionary)->void:
+    for side in [0,1]:
+        var cell:=Vector2i(3 if side==0 else 6,2)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("eng",side,cell,"engineer"),
+            Roles.make_unit("air",side,cell+Vector2i(0,1),"fighter"),
+            Roles.make_unit("enemy",1-side,Vector2i(8 if side==0 else 1,6),"line")
+        ],map,side,true,false,true,true)
+        state=Session.configure_camps(state,rules)["state"]
+        state["economy"]["credits"][side]=80
+        var expected:Dictionary=Camps.deployment_quote(state,"eng","defensivo")
+        assert(expected["valid"])
+        assert(Codec.decode(Codec.encode(state))==state)
+        for spec in [["role","unknown"],["role",7],["domain","ground"],
+            ["target_domains",["ground"]],["target_domains",["air","air"]],
+            ["acted",0],["moved",1],["reacted","false"],["ammo",-1],
+            ["fuel",10001],["attack_range",9],["attack_min_range",0],
+            ["move_points",-1],["attack",10001],["defense","1"],["cover",null]]:
+            var bad:Dictionary=state.duplicate(true)
+            bad["units"][1][spec[0]]=spec[1]
+            var before:Dictionary=bad.duplicate(true)
+            assert(Codec.encode(bad).is_empty())
+            assert(not Camps.deployment_quote(bad,"eng","defensivo")["valid"])
+            assert(Hints.camp_intent(bad,"eng",cell).is_empty())
+            var rejected:Dictionary=Session.deploy_camp(bad,"eng","defensivo")
+            assert(not rejected["valid"] and rejected["state"]==before and bad==before)
+        var legacy:Dictionary=state.duplicate(true)
+        for key in ["role","ammo","fuel","attack_range","attack_min_range","vision","moved","reacted"]:
+            legacy["units"][2].erase(key)
+        assert(Codec.decode(Codec.encode(legacy))==legacy)
+        assert(Camps.deployment_quote(legacy,"eng","defensivo")==expected)
+        var built:Dictionary=Session.deploy_camp(legacy,"eng","defensivo")
+        assert(built["valid"] and built["state"]["economy"]["credits"][side]==0)
+        assert(Codec.decode(Codec.encode(built["state"]))==built["state"])
+    print("PASS camp construction platform authority: 32 malformed unrelated units, exact spend and legacy save parity")

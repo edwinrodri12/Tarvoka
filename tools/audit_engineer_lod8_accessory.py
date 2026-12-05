@@ -68,7 +68,38 @@ def compare(before, after, rects):
             'allowed_pixels': allowed.histogram()[255], 'changed_bounds': changed.getbbox()}
 
 
-def audit(root, expected_commit):
+def audit_cache_evidence(receipt, require_cross_faction=False):
+    """Validate optional newer receipts without invalidating historical schema 1."""
+    records = receipt['records']
+    cached = ['cached_pixel_checks' in row for row in records]
+    has_cross = 'cache_cross_faction' in receipt
+    need(not any(cached) or all(cached), 'partial cached pixel evidence')
+    need(not (require_cross_faction or has_cross) or all(cached),
+         'missing cached pixel evidence')
+    if all(cached):
+        for row in records:
+            expected = 4 if row['faction'] in (0, 5) else 0
+            need(type(row['cached_pixel_checks']) is int and
+                 row['cached_pixel_checks'] == expected, 'wrong cached pixel evidence')
+    need(not require_cross_faction or has_cross, 'missing cross-faction cache evidence')
+    if has_cross:
+        cross = receipt['cache_cross_faction']
+        need(type(cross) is dict, 'invalid cross-faction cache evidence')
+        factions = cross.get('factions')
+        need(type(factions) is list and len(factions) == 2 and
+             all(type(f) is int for f in factions) and factions == [0, 5],
+             'wrong cross-faction identities')
+        for key, expected in (('shared_accessories', 8),
+                              ('damage_isolation_checks', 4),
+                              ('surviving_triangles', 33068)):
+            need(type(cross.get(key)) is int and cross[key] == expected,
+                 f'wrong cross-faction {key}')
+        need(cross.get('historical_toggle') is True, 'missing historical toggle evidence')
+    return {'cached_pixel_pairs': 8 if all(cached) else None,
+            'cross_faction_verified': has_cross}
+
+
+def audit(root, expected_commit, require_cross_faction=False):
     root = Path(root)
     raw = (root/'native-receipt.json').read_bytes()
     receipt = json.loads(raw, object_pairs_hook=unique)
@@ -82,6 +113,7 @@ def audit(root, expected_commit):
     for row in records:
         need(type(row['faction']) is int and row['before'] == 33548 and row['after'] == 33068 and
              row['changed'] == 8, 'wrong native reduction receipt')
+    cache_evidence = audit_cache_evidence(receipt, require_cross_faction)
     captures = receipt['captures']
     need(len(captures) == 8 and {r['name'] for r in captures} == CAPTURES, 'missing views')
     expected_names = {f'{version}_{name}.png' for version in ('before', 'after') for name in CAPTURES}
@@ -98,7 +130,55 @@ def audit(root, expected_commit):
                  if name.startswith(f'f{faction}_') and not name.endswith('_tactical')) > 0,
              'no material visual change for faction')
     return {'source_commit': expected_commit, 'native_receipt_sha256': hashlib.sha256(raw).hexdigest(),
-            'factions': 8, 'saved_triangles': 480, 'views': results, 'pass': True}
+            'factions': 8, 'saved_triangles': 480, 'views': results, 'pass': True, **cache_evidence}
+
+
+def cache_self_test():
+    from copy import deepcopy
+
+    old = {'records': [{'faction': f} for f in range(8)]}
+    cached = deepcopy(old)
+    for row in cached['records']:
+        row['cached_pixel_checks'] = 4 if row['faction'] in (0, 5) else 0
+    complete = deepcopy(cached)
+    complete['cache_cross_faction'] = {
+        'factions': [0, 5], 'shared_accessories': 8,
+        'damage_isolation_checks': 4, 'historical_toggle': True,
+        'surviving_triangles': 33068,
+    }
+    need(audit_cache_evidence(old) == {'cached_pixel_pairs': None,
+         'cross_faction_verified': False}, 'legacy receipt rejected')
+    need(audit_cache_evidence(cached) == {'cached_pixel_pairs': 8,
+         'cross_faction_verified': False}, 'cached receipt rejected')
+    need(audit_cache_evidence(complete, True) == {'cached_pixel_pairs': 8,
+         'cross_faction_verified': True}, 'complete receipt rejected')
+    negatives = [(old, True), (cached, True)]
+    partial = deepcopy(cached)
+    del partial['records'][0]['cached_pixel_checks']
+    negatives.append((partial, False))
+    for faction, value in ((0, 3), (5, 4.0), (1, False), (7, 1)):
+        bad = deepcopy(complete)
+        bad['records'][faction]['cached_pixel_checks'] = value
+        negatives.append((bad, True))
+    for key, value in (('factions', [False, 5]), ('factions', [5, 0]),
+                       ('shared_accessories', 7), ('damage_isolation_checks', 3),
+                       ('historical_toggle', 1), ('surviving_triangles', 33548)):
+        bad = deepcopy(complete)
+        bad['cache_cross_faction'][key] = value
+        negatives.append((bad, True))
+    bad = deepcopy(complete)
+    bad['cache_cross_faction'] = None
+    negatives.append((bad, False))
+    bad = deepcopy(old)
+    bad['cache_cross_faction'] = complete['cache_cross_faction']
+    negatives.append((bad, False))
+    for invalid, strict in negatives:
+        try:
+            audit_cache_evidence(invalid, strict)
+        except ValueError:
+            continue
+        raise AssertionError('invalid cache receipt passed')
+    print(f'PASS: {3 + len(negatives)} engineer cache receipt controls')
 
 
 def self_test():
@@ -130,6 +210,7 @@ def self_test():
         else:
             raise AssertionError('transparent PNG passed')
     print('PASS: 6 engineer accessory raster controls')
+    cache_self_test()
 
 
 if __name__ == '__main__':
@@ -137,9 +218,11 @@ if __name__ == '__main__':
     parser.add_argument('root', type=Path, nargs='?')
     parser.add_argument('--expected-commit')
     parser.add_argument('--self-test', action='store_true')
+    parser.add_argument('--require-cross-faction', action='store_true',
+                        help='reject historical receipts missing cross-faction cache proof')
     args = parser.parse_args()
     if args.self_test:
         self_test()
     else:
         need(args.root is not None and args.expected_commit is not None, 'root and expected commit required')
-        print(json.dumps(audit(args.root, args.expected_commit), indent=2, sort_keys=True))
+        print(json.dumps(audit(args.root, args.expected_commit, args.require_cross_faction), indent=2, sort_keys=True))

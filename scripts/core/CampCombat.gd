@@ -33,6 +33,8 @@ static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary
         return {}
     if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
         return {}
+    if state["units"].size()>256:
+        return {}
     var side:int=state["faction"]
     var attacker:Dictionary={}
     # All entries feed winner calculation and fog refresh after a shot.
@@ -47,6 +49,29 @@ static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary
             return {}
         if not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],state["terrain"]) or Domains.domain(unit).is_empty():
             return {}
+        # Every roster entry survives into the saved result, not only
+        # the selected attacker. Match the portable unit contract before
+        # any structural shot may spend ammunition or refresh visibility.
+        if not unit.get("acted") is bool or (unit.has("moved") and not unit["moved"] is bool) or (unit.has("reacted") and not unit["reacted"] is bool):
+            return {}
+        if unit.has("role") and (not unit["role"] is String or not Roles.valid(unit["role"])):
+            return {}
+        if unit.has("target_domains") and not Domains.valid_targets(unit["target_domains"]):
+            return {}
+        if not Logistics.valid_unit(unit):
+            return {}
+        var role:String=str(unit.get("role",""))
+        if Arsenal.valid(role):
+            var profile:Dictionary=Arsenal.profile(role)
+            if unit.get("domain")!=profile["domain"] or unit.get("target_domains")!=profile["target_domains"]:
+                return {}
+        if unit.has("attack_range") and (not unit["attack_range"] is int or unit["attack_range"]<1 or unit["attack_range"]>8):
+            return {}
+        if unit.has("attack_min_range") and (not unit["attack_min_range"] is int or unit["attack_min_range"]<1 or unit["attack_min_range"]>int(unit.get("attack_range",1))):
+            return {}
+        for stat in ["move_points","attack","defense","cover"]:
+            if not unit.get(stat) is int or unit[stat]<0 or unit[stat]>10000:
+                return {}
         if unit.has("vision") and (not unit["vision"] is int or unit["vision"]<1 or unit["vision"]>Visibility.MAX_VISION):
             return {}
         if unit["hp"]>0:
@@ -57,26 +82,8 @@ static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary
             occupied[key]=true
         if unit["id"]==attacker_id:
             attacker=unit
-    if attacker.is_empty() or not attacker.get("acted") is bool or not attacker.get("attack") is int or attacker["attack"]<=0 or attacker["attack"]>10000:
-        return {}
-    if not attacker.get("attack_range",1) is int or not attacker.get("attack_min_range",1) is int:
-        return {}
-    # A modern platform must retain its registered domain and targets.
-    # Otherwise a forged naval/air profile can bypass structural targeting
-    # or the one-way consumption contract. Role-less legacy units remain
-    # supported, as in SaveCodec.
-    if attacker.has("role") and (not attacker["role"] is String or not Roles.valid(attacker["role"])):
-        return {}
-    var role:String=str(attacker.get("role",""))
-    if Arsenal.valid(role):
-        var profile:Dictionary=Arsenal.profile(role)
-        if not attacker.get("domain") is String or not attacker.get("target_domains") is Array:
-            return {}
-        if not Domains.valid_targets(attacker["target_domains"]) or attacker["domain"]!=profile["domain"] or attacker["target_domains"]!=profile["target_domains"]:
-            return {}
-    if not Turns.can_act(attacker,side) or not Logistics.valid_unit(attacker) or not Logistics.can_fire(attacker):
-        return {}
-    if not attacker.get("pos") is Vector2i or not Rules.inside(attacker["pos"],state["terrain"]):
+    # Roster validation already established scalar/profile/stock authority.
+    if attacker.is_empty() or attacker["attack"]<=0 or not Turns.can_act(attacker,side) or not Logistics.can_fire(attacker):
         return {}
     var fog:bool=Visibility.enabled(state)
     return {"attacker":attacker,"side":side,"fog":fog,

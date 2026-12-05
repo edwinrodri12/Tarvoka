@@ -64,6 +64,7 @@ func _initialize() -> void:
         quit(1)
         return
     _check_structural_corruption(state,raw)
+    _check_integer_and_collection_bounds(terrain,units)
     print("PASS save codec: roundtrip, immutability, version, invalid JSON, bounds, IDs")
     quit(0)
 
@@ -169,3 +170,55 @@ func _check_structural_corruption(state: Dictionary, raw: String) -> void:
         checked += 1
     assert(checked == 39 and state == frozen and Codec.decode(raw) == frozen)
     print("PASS save structural consolidation: 39 malformed inputs rejected; valid snapshot unchanged")
+
+# Before converting JSON doubles to int64, reject non-integral or
+# out-of-range values. Keep ordinary integer/whole-double v1 compatibility.
+func _check_integer_and_collection_bounds(terrain: Array, units: Array) -> void:
+    var state: Dictionary = Session.start(units,terrain,0,true,true,true,false,true,"rain",true)
+    var raw: String = Codec.encode(state)
+    assert(not raw.is_empty() and Codec.decode(raw) == state)
+    var frozen: Dictionary = state.duplicate(true)
+    var checked := 0
+    for field in ["hp","attack","faction","winner","opening","relay","score","credit","serial","site_owner","weather_clock","version"]:
+        for value in [1.0e100,-1.0e100,9223372036854775808.0,-9223372036854777856.0,true,0.25]:
+            var bad: Dictionary = JSON.parse_string(raw)
+            match field:
+                "hp": bad["units"][0]["hp"] = value
+                "attack": bad["units"][0]["attack"] = value
+                "faction": bad["faction"] = value
+                "winner": bad["winner"] = value
+                "opening": bad["opening"]["used"] = value
+                "relay": bad["control"]["turns"] = value
+                "score": bad["control"]["scores"][0] = value
+                "credit": bad["economy"]["credits"][0] = value
+                "serial": bad["economy"]["next_unit"] = value
+                "site_owner": bad["economy"]["sites"][0]["owner"] = value
+                "weather_clock": bad["weather_cycle"]["remaining"] = value
+                "version": bad["version"] = value
+            assert(Codec.decode(JSON.stringify(bad)).is_empty(),field)
+            assert(state == frozen and Codec.decode(raw) == frozen)
+            checked += 1
+    for kind in ["units","nodes","sites","credits","fog_numeric","fog_string"]:
+        var bad: Dictionary = JSON.parse_string(raw)
+        match kind:
+            "units":
+                bad["units"].resize(257)
+            "nodes":
+                bad["control"]["nodes"].resize(9)
+            "sites":
+                bad["economy"]["sites"].resize(17)
+            "credits":
+                bad["economy"]["credits"].append(0)
+            "fog_numeric":
+                bad["fog_enabled"] = 1
+            "fog_string":
+                bad["fog_enabled"] = "true"
+        assert(Codec.decode(JSON.stringify(bad)).is_empty(),kind)
+        assert(state == frozen and Codec.decode(raw) == frozen)
+        checked += 1
+    for value in [-1,0,1,10000,999999,1.0,-1.0,-9223372036854775808.0]:
+        assert(Codec._whole(value))
+    for value in [true,false,null,"1",0.25,1.0e100,-1.0e100,9223372036854775808.0,INF,NAN]:
+        assert(not Codec._whole(value))
+    assert(checked == 78)
+    print("PASS save integer bounds: 78 malformed inputs rejected before conversion; valid snapshot unchanged")
