@@ -1,10 +1,17 @@
 name: TARVOKA Naval Base playable 3D marine QA
 on:
   push:
-    branches: [feat/naval-base-real-battle-v1-20261121]
+    # Run the exact naval candidate on push as well as PR updates. A missing
+    # pull_request run must never leave lifecycle evidence untested.
+    branches: [feat/naval-base-real-battle-v1-20261121, qa/m07-shipyard-lifecycle-20261205]
     paths:
       - "scripts/ui/NavalBase*.gd"
       - "scripts/ui/BattleTerrain3D.gd"
+      - "scripts/ui/M07LandingShipV1.gd"
+      - "scripts/core/BattleSession.gd"
+      - "scripts/core/UrbanEconomy.gd"
+      - "scripts/core/Logistics.gd"
+      - "scripts/core/SaveCodec.gd"
       - "tests/test_naval_base_playable_v1.gd"
       - "tools/review_naval_base_lifecycle.py"
       - "tools/test_review_naval_base_lifecycle.py"
@@ -14,6 +21,11 @@ on:
     paths:
       - "scripts/ui/NavalBase*.gd"
       - "scripts/ui/BattleTerrain3D.gd"
+      - "scripts/ui/M07LandingShipV1.gd"
+      - "scripts/core/BattleSession.gd"
+      - "scripts/core/UrbanEconomy.gd"
+      - "scripts/core/Logistics.gd"
+      - "scripts/core/SaveCodec.gd"
       - "tests/test_naval_base_playable_v1.gd"
       - "tools/review_naval_base_lifecycle.py"
       - "tools/test_review_naval_base_lifecycle.py"
