@@ -124,6 +124,21 @@ func _run() -> void:
                         await Frame.prepare(view,wreck.position,Vector3(4.0,5.8,4.0),5.0)
                         var grounded:Image=await Frame.capture(view,"wreck-grounded")
                         check(grounded!=null,"native grounded wreck framebuffer")
+                        var smoke:=wreck.get_node("Effects/Smoke") as Node3D
+                        var flame:=wreck.get_node("Effects/Fire") as Node3D
+                        var core:=wreck.get_node("Effects/FireCore") as Node3D
+                        check(smoke.position.y>flame.position.y and smoke.scale.x>=2.30 and absf(flame.rotation.x+PI*0.5)<0.01,"upright visible grounded plume, bounded existing effects")
+                        smoke.hide()
+                        var fire_only:Image=await Frame.capture(view,"wreck-grounded-fire")
+                        check(fire_only!=null and Frame.changed(grounded,fire_only)>30,"actual grounded smoke visible in native pixels")
+                        flame.hide()
+                        core.hide()
+                        var no_fx:Image=await Frame.capture(view,"wreck-grounded-no-fx")
+                        check(no_fx!=null and Frame.changed(fire_only,no_fx)>30,"actual grounded fire visible in native pixels")
+                        smoke.show()
+                        flame.show()
+                        core.show()
+                        check(not Art.emphasize_tactical_wreck(wreck,NAN,1.5),"invalid visual phase rejected")
                         wrecks.advance(0.51)
                         await process_frame
                         check(not is_instance_valid(wreck),"AI wreck expires")

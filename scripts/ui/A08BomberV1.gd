@@ -445,6 +445,30 @@ static func emphasize_tactical_impact(root:Node3D,phase:float) -> bool:
     impact.scale=Vector3.ONE*(1.40+0.70*sin(PI*t))
     return true
 
+# Tactical wreck only. Reuse the original nacelle fire/smoke meshes;
+# the upright plume must remain readable when the fuselage tilts into
+# the ground. This is not invoked on living or Studio models.
+static func emphasize_tactical_wreck(root:Node3D,fall:float,seconds:float) -> bool:
+    if not has_model(root) or stage(root)!=4 or not is_finite(fall) or not is_finite(seconds) or int(root.get_meta("a08_lod",0)) not in [6,8] or not bool(root.get_meta("tarvoka_a08_crash_visual_only",false)):
+        return false
+    var t:float=clampf(fall,0.0,1.0)
+    var effects:=root.get_node("Effects") as Node3D
+    var body:=root.get_node("Airframe") as Node3D
+    # Blend only the effect frame, not the crashed aircraft pose.
+    effects.transform=body.transform.interpolate_with(Transform3D.IDENTITY,t)
+    var smoke:=effects.get_node("Smoke") as Node3D
+    var flame:=effects.get_node("Fire") as Node3D
+    var core:=effects.get_node("FireCore") as Node3D
+    smoke.position=Vector3(0.64,0.12,0.68).lerp(Vector3(0.58,0.67,0.70),t)
+    smoke.scale=Vector3.ONE*(lerpf(1.0,2.45,t)+0.12*sin(seconds*4.0))
+    flame.position=Vector3(0.76,0.23,0.93).lerp(Vector3(0.58,0.34,0.70),t)
+    core.position=Vector3(0.76,0.32,0.99).lerp(Vector3(0.58,0.40,0.70),t)
+    flame.rotation.x=-PI*0.5*t
+    core.rotation.x=-PI*0.5*t
+    flame.scale=Vector3.ONE*(lerpf(1.0,2.15,t)+0.08*sin(seconds*11.0))
+    core.scale=Vector3.ONE*(lerpf(1.0,2.10,t)+0.08*sin(seconds*11.0))
+    return true
+
 # Bounded ambient tick does not overwrite action/body transforms.
 static func ambient(root: Node3D,seconds: float) -> bool:
     if not has_model(root) or not is_finite(seconds) or stage(root)<2:

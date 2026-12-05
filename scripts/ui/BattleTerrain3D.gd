@@ -667,8 +667,7 @@ class BomberWrecks extends Node3D:
             Art.emphasize_tactical_impact(actor,phase)
             return
         Art.pose(actor,"destroy",t,4)
-        if t>=1.0:
-            Art.ambient(actor,elapsed)
+        Art.emphasize_tactical_wreck(actor,t,elapsed)
 
     func advance(delta: float) -> void:
         if not is_finite(delta) or delta<0.0:
