@@ -64,9 +64,42 @@ def verify_alias_retention(receipt, baseline, indexed):
     states = ['rest', 'historical', 'repair', 'damaged_move', 'destroyed', 'rest']
     for row in history:
         need(row['states'] == states and row['exact_matches'] == len(states) and
-             row['installed'] == edits, 'alias history or pose mismatch')
+             row['repeat_matches'] == len(states) and row['installed'] == edits,
+             'alias history or pose mismatch')
+        for field in ('repeat_diffs', 'candidate_diffs'):
+            need(len(row[field]) == len(states) and all(
+                diff == {'rgba_equal': True, 'added': [], 'removed': [], 'changed': []}
+                for diff in row[field]), 'alias all-mesh state differs')
     return {'retention': alias, 'native_history_comparisons': sum(r['exact_matches'] for r in history),
             'saved_live_selected_encoded_bytes': baseline-total}
+
+
+def history_png_names():
+    return {f'history/f{f}_{i}_{kind}.png' for f in (0, 5) for i in range(6)
+            for kind in ('baseline', 'repeat', 'candidate')}
+
+
+def verify_history_rasters(z):
+    rows = []
+    for f in (0, 5):
+        for i in range(6):
+            images, hashes = [], {}
+            for kind in ('baseline', 'repeat', 'candidate'):
+                name = f'history/f{f}_{i}_{kind}.png'
+                payload = z.read(name)
+                with Image.open(io.BytesIO(payload)) as raw:
+                    need(raw.format == 'PNG' and raw.size == (840, 700) and
+                         raw.mode in ('RGB', 'RGBA'), 'invalid history raster')
+                    img = raw.convert('RGBA')
+                need(img.getchannel('A').getextrema() == (255, 255) and
+                     any(lo != hi for lo, hi in img.convert('RGB').getextrema()),
+                     'transparent or blank history raster')
+                images.append(img.tobytes())
+                hashes[kind] = sha(payload)
+            need(images[0] == images[1] == images[2], f'history raster drift: faction {f} state {i}')
+            rows.append({'faction': f, 'state_index': i, 'rgba_sha256': sha(images[0]),
+                         'png_sha256': hashes, 'exact_comparisons': 2})
+    return {'png_count': 36, 'exact_comparisons': 24, 'states': rows}
 
 
 def audit(archive, expected_commit, source_root=None, require_retention=False,
@@ -90,6 +123,8 @@ def audit(archive, expected_commit, source_root=None, require_retention=False,
             for name, digest in hashes.items():
                 need(sha((Path(source_root)/name).read_bytes()) == digest, f'source hash mismatch: {name}')
         expected_png = {f'{v}_f{f}.png' for v in VERSIONS for f in range(8)}
+        if require_alias_retention or 'alias_retention' in receipt:
+            expected_png |= history_png_names()
         need({n for n in names if n.endswith('.png')} == expected_png, 'wrong PNG coverage')
         rows = receipt['records']
         need(len(rows) == 8 and {r['faction'] for r in rows} == set(range(8)), 'wrong faction coverage')
@@ -139,9 +174,10 @@ def audit(archive, expected_commit, source_root=None, require_retention=False,
         alias = None
         if require_alias_retention or 'alias_retention' in receipt:
             alias = verify_alias_retention(receipt, results[0]['before_bytes'], results[0]['after_bytes'])
+            alias['independent_history_rasters'] = verify_history_rasters(z)
         return {'source_commit': expected_commit, 'source_files_checked': source_root is not None,
                 'source_sha256': hashes, 'native_receipt_sha256': sha(raw), 'factions': results,
-                'exact_comparisons': 24, 'png_count': 32, 'retention': retention, 'alias_proof': alias,
+                'exact_comparisons': 24, 'png_count': len(expected_png), 'retention': retention, 'alias_proof': alias,
                 'scope': 'selected encoded buffers and exact raster evidence; not device RAM, GPU allocation or FPS'}
 
 
