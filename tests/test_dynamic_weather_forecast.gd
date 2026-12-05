@@ -146,6 +146,7 @@ func _run() -> void:
         assert(changed["weather"] == "clear")
         assert(Rules.map_size(changed["terrain"]) == dims)
 
+    _check_forecast_authority()
     # Real mobile / desktop UI and visual crossfade are presentation-only.
     var main: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(main)
@@ -190,3 +191,59 @@ func _run() -> void:
     main.queue_free()
     print("PASS dynamic climate: two-round public forecast, symmetry, strict save restore, AI movement, mobile/desktop HUD, smooth render")
     quit(0)
+
+# Public forecasts and actual transition guards must agree, including
+# malformed metadata. The fixed-weather fallback never invents a cycle.
+func _check_forecast_authority() -> void:
+    var rejected := 0
+    for ticks in [1,2,3,4]:
+        for invalid in [null,"","storm",1,true,[],{}]:
+            var source := {"weather":invalid,"weather_cycle":{"remaining":ticks},"turn":21}
+            var snapshot: Dictionary = source.duplicate(true)
+            assert(Weather.forecast(source) == {"dynamic":false,"current":"clear","next":"","remaining":0})
+            assert(Weather.advance_after_turn(source) == snapshot and source == snapshot)
+            rejected += 1
+        var missing := {"weather_cycle":{"remaining":ticks},"turn":21}
+        var frozen: Dictionary = missing.duplicate(true)
+        assert(Weather.forecast(missing) == {"dynamic":false,"current":"clear","next":"","remaining":0})
+        assert(Weather.advance_after_turn(missing) == frozen and missing == frozen)
+        rejected += 1
+    for mode in ["clear","rain","snow"]:
+        for invalid_cycle in [null,[],{},{"remaining":0},{"remaining":5},{"remaining":-1},{"remaining":"2"},{"remaining":true},{"remaining":2.0},{"remaining":2,"extra":true}]:
+            var source := {"weather":mode,"weather_cycle":invalid_cycle,"turn":21}
+            var snapshot: Dictionary = source.duplicate(true)
+            assert(Weather.forecast(source) == {"dynamic":false,"current":mode,"next":"","remaining":0})
+            assert(Weather.advance_after_turn(source) == snapshot and source == snapshot)
+            rejected += 1
+    var phases := 0
+    var fixed_phases := 0
+    var modes := ["clear","rain","snow"]
+    for start in range(modes.size()):
+        for side in [0,1]:
+            for fog in [false,true]:
+                var state: Dictionary = Session.start(_army(),_terrain(),side,fog,false,false,false,false,modes[start],true)
+                var fixed: Dictionary = Session.start(_army(),_terrain(),side,fog,false,false,false,false,modes[start],false)
+                for phase in range(12):
+                    var index: int = (start+int(phase/4))%3
+                    var forecast: Dictionary = {"dynamic":true,"current":modes[index],"next":modes[(index+1)%3],"remaining":4-phase%4}
+                    var snapshot: Dictionary = state.duplicate(true)
+                    assert(Weather.forecast(state) == forecast)
+                    for observer in [0,1]:
+                        assert(Weather.forecast(Visibility.observed_state(state,observer)) == forecast)
+                    var advanced: Dictionary = Session.end_turn(state)
+                    assert(advanced["valid"] and state == snapshot)
+                    assert(advanced["state"]["faction"] == 1-state["faction"])
+                    state = Codec.decode(Codec.encode(advanced["state"]))
+                    assert(state == advanced["state"])
+                    phases += 1
+                    var legacy_snapshot: Dictionary = fixed.duplicate(true)
+                    assert(Weather.forecast(fixed) == {"dynamic":false,"current":modes[start],"next":"","remaining":0})
+                    var legacy_next: Dictionary = Session.end_turn(fixed)
+                    assert(legacy_next["valid"] and fixed == legacy_snapshot)
+                    fixed = Codec.decode(Codec.encode(legacy_next["state"]))
+                    assert(fixed == legacy_next["state"] and not fixed.has("weather_cycle"))
+                    fixed_phases += 1
+                assert(Weather.forecast(state) == {"dynamic":true,"current":modes[start],"next":modes[(start+1)%3],"remaining":4})
+                assert(state["faction"] == side and fixed["faction"] == side)
+    assert(rejected == 62 and phases == 144 and fixed_phases == 144)
+    print("PASS weather forecast authority: 62 malformed metadata cases, 144 dynamic and 144 fixed saved phases")
