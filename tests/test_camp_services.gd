@@ -253,6 +253,22 @@ func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
             assert(not Services.quote(bad,bad["camps"][0],bad["units"][0],policy)["valid"])
             assert(Services.apply_end_turn(bad,policy)==unchanged)
             assert(bad==unchanged)
+        # A bad vision radius in any roster entry cannot generate a bill
+        # or reach a subsequent exploration refresh.
+        for value in [-1,0,9,"3",[],null,1.5]:
+            var bad:Dictionary=state.duplicate(true)
+            bad["units"][3]["vision"]=value
+            var unchanged:Dictionary=bad.duplicate(true)
+            assert(Codec.encode(bad).is_empty())
+            assert(Services.plan_services(bad,side,policy)["quotes"].is_empty())
+            assert(Services.authoritative_plan(bad,side,policy)["quotes"].is_empty())
+            assert(Hints.camp_service_summary(bad,"patient",side).is_empty())
+            assert(not Services.quote(bad,bad["camps"][0],bad["units"][0],policy)["valid"])
+            assert(Services.apply_end_turn(bad,policy)==unchanged and bad==unchanged)
+        var omitted:Dictionary=state.duplicate(true)
+        omitted["units"][3].erase("vision")
+        assert(Services.authoritative_plan(omitted,side,policy)==forecast)
+        assert(Services.plan_services(omitted,side,policy)==forecast)
         # The actual map must reject living ground units on water, even
         # away from the camp. The masked planner intentionally does not
         # infer terrain passability from its observation.
@@ -290,6 +306,7 @@ func _test_service_roster_integrity(map:Array,policy:Dictionary)->void:
         assert(state==before)
     print("PASS camp service terrain authority: both sides, living ground on water rejected, air/dead allowed and masked bill preserved")
     print("PASS camp service roster: 24 malformed cases, unique IDs, air layers and dead occupants")
+    print("PASS camp service vision authority: 14 malformed radii, quotes and masked planner, legacy omission")
 
 func _initialize() -> void:
     var map: Array=[]

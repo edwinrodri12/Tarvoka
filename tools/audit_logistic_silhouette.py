@@ -232,6 +232,41 @@ def compare_raster(before, after, rect):
             "foreground_ratio": foreground / count, "color_bins": len(colors)}
 
 
+def compare_outside_canteens(before, after, holder, rects):
+    """V95 must not alter the remaining body in the matched fixed-camera views."""
+    if before.size != after.size or len(rects) != 2:
+        raise ValueError("invalid isolated comparison")
+    viewport = projected_rect(holder, [0, 0, 1, 1], after.size)
+    left, top, right, bottom = viewport
+    # Four screenshot pixels cover antialiasing around each projected mesh.
+    margin = 4
+    allowed = []
+    for rect in rects:
+        if (not isinstance(rect, list) or len(rect) != 4
+                or any(type(n) is not int for n in rect)
+                or not (left <= rect[0] < rect[2] <= right and top <= rect[1] < rect[3] <= bottom)):
+            raise ValueError("canteen region outside comparison viewport")
+        a, b, c, d = rect
+        allowed.append((max(left, a-margin), max(top, b-margin),
+                        min(right, c+margin), min(bottom, d+margin)))
+    old = before.convert("RGBA").crop(viewport)
+    new = after.convert("RGBA").crop(viewport)
+    changed = outside = 0
+    for index, (p, q) in enumerate(zip(old.getdata(), new.getdata())):
+        if p[3] != 255 or q[3] != 255:
+            raise ValueError("transparent viewport comparison")
+        if sum(abs(p[i] - q[i]) for i in range(3)) <= 24:
+            continue
+        changed += 1
+        x, y = left + index % old.width, top + index // old.width
+        if not any(a <= x < c and b <= y < d for a, b, c, d in allowed):
+            outside += 1
+    if outside:
+        raise ValueError(f"unexpected V95 raster changes outside canteens: {outside}")
+    return {"changed_viewport_pixels": changed, "changed_outside_canteens": outside,
+            "allowed_margin_pixels": margin}
+
+
 def verify_v95_receipt(model, baseline):
     verify_native_receipt(baseline)
     if model.get("revision") != "V95-review" or model.get("physical_canteens") is not True or type(model.get("damage_stage")) is not int or model["damage_stage"] != 0:
@@ -317,7 +352,8 @@ def audit_v95(directory, baseline, expected_commit, predeploy=None):
                     if type(value) not in (int, float) or not math.isfinite(value) or abs(measurement[key] - value) > 1e-9:
                         raise ValueError("browser pixel ratio differs: " + key)
                 measurements.append(dict(measurement, side=bottle["side"]))
-            results[name] = {"silhouette": body, "canteens": measurements, "pass": True}
+            isolation = compare_outside_canteens(before, after, holder, [item["rect"] for item in measurements])
+            results[name] = {"silhouette": body, "canteens": measurements, "isolation": isolation, "pass": True}
     return results
 
 
@@ -347,6 +383,15 @@ def v95_comparison_self_test():
     after.putpixel((8, 8), (100, 130, 70, 0))
     rejects(lambda: compare_raster(before, after, rect))
     print("PASS: 10 V95 independent raster controls")
+    after.putpixel((8, 8), (80, 130, 70, 255))
+    other = [22, 22, 28, 28]
+    assert compare_outside_canteens(before, after, [0, 0, 1, 1], [rect, other])["changed_outside_canteens"] == 0
+    after.putpixel((1, 1), (255, 255, 255, 255))
+    rejects(lambda: compare_outside_canteens(before, after, [0, 0, 1, 1], [rect, other]))
+    after.putpixel((1, 1), (*BACKGROUND, 255))
+    rejects(lambda: compare_outside_canteens(before, after, [0, 0, 1, 1], [rect, [-1, 1, 5, 5]]))
+    rejects(lambda: compare_outside_canteens(before, after, [0, 0, 1, 1], [rect]))
+    print("PASS: 4 V95 isolated viewport regression controls")
 
 
 def self_test():

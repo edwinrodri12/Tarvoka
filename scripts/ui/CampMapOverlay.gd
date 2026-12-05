@@ -21,27 +21,23 @@ static func snapshots(state:Dictionary,viewer:int=0,visible_override:Variant=nul
     # marker must never appear on a missing or invalid map instead.
     if not Rules.supported_size(Rules.map_size(terrain)):
         return result
+    var profiles:Dictionary={}
+    if state.has(Camps.RULES_FIELD):
+        if not Camps.valid_rules(state[Camps.RULES_FIELD]):
+            return result
+        profiles=state[Camps.RULES_FIELD]["construction"]
     var fog:bool=Review.fog_active(state)
     var visible:Dictionary={}
     if fog:
         visible=visible_override if visible_override is Dictionary else Visibility.visible_cells(state,viewer)
     for camp in state["camps"]:
-        if not camp is Dictionary or not camp.get("pos") is Vector2i:
-            continue
-        # Do not coerce untrusted owner/HP values: a string "0" must not
-        # make an enemy or invalid marker look like a friendly structure.
-        if not camp.get("owner") is int or camp["owner"] not in [0,1] or not camp.get("kind") is String or camp["kind"] not in Camps.KINDS:
-            continue
-        if not camp.get("hp") is int or not camp.get("max_hp") is int or camp["hp"]<=0 or camp["hp"]>camp["max_hp"] or camp["max_hp"]>Camps.MAX_HP:
+        # Use the same local entry contract as sight and AI observation.
+        # Do not inspect private economy data or coerce malformed fields.
+        if not Camps.valid_public_entry(camp,terrain,profiles):
             continue
         var cell:Vector2i=camp["pos"]
         var owner:int=camp["owner"]
         var kind:String=camp["kind"]
-        if not Rules.inside(cell,terrain) or not terrain[cell.y] is Array or cell.x>=terrain[cell.y].size():
-            continue
-        var tile:Variant=terrain[cell.y][cell.x]
-        if not tile is String or Rules.movement_cost(tile)<0:
-            continue
         if fog and owner!=viewer and not visible.has(cell):
             continue
         # Never disclose a hidden enemy camp from explored terrain. The

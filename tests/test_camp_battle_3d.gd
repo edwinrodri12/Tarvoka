@@ -422,10 +422,15 @@ func _check_confirmed_playback(map:Array)->void:
         var wrong:Dictionary=confirmed["playback"].duplicate()
         assert(not Playback.play(board,scene,1-side,wrong) and wrong.is_empty())
         assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
-        var hit_state:Dictionary=board.state.duplicate(true)
+        var hit_state:Dictionary=board.state
         board.state=deployed.duplicate(true)
         var outdated:Dictionary=confirmed["playback"].duplicate()
         assert(not Playback.play(board,scene,side,outdated) and outdated.is_empty())
+        board.state=hit_state.duplicate(true)
+        assert(board.state==hit_state and not is_same(board.state,hit_state))
+        var replaced:Dictionary=confirmed["playback"].duplicate()
+        assert(not Playback.play(board,scene,side,replaced) and replaced.is_empty())
+        assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
         board.state=hit_state
         assert(Playback.play(board,scene,side,confirmed["playback"]))
         fx=scene.get_node(Playback.CONTROLLER_NAME)
@@ -444,6 +449,7 @@ func _check_confirmed_playback(map:Array)->void:
     board.tactical_action_committed.disconnect(listener)
     board.free()
     print("PASS camp confirmed playback: both factions, exact board events, cancellation, stale receipts and scene rebuild")
+    print("PASS camp human receipt identity: both factions reject equal replacement before playback")
 
 
 # Detailed AI must supply the actual pre-action context to visual
@@ -459,7 +465,7 @@ func _check_ai_confirmed_playback(map:Array)->void:
     root.add_child(board)
     board.ai_enabled=true
     board.set_process(false)
-    for mode in ["hidden","visible","no_fog","fast"]:
+    for mode in ["hidden","visible","no_fog","fast","replaced","mode_changed"]:
         var target:=Vector2i(7,5)
         var observer:=Vector2i(1,1) if mode=="hidden" else Vector2i(7,3)
         var state:Dictionary=Session.start([
@@ -491,7 +497,7 @@ func _check_ai_confirmed_playback(map:Array)->void:
         assert(events.size()==1 and receipts.size()==1)
         assert(events[0]["kind"]=="attack_camp")
         assert(board.state==expected["state"] and state==initial)
-        var public_effect:bool=mode in ["visible","no_fog"]
+        var public_effect:bool=mode in ["visible","no_fog","replaced","mode_changed"]
         assert(events[0].has("camp_visual_before")==public_effect)
         var receipt:Dictionary=receipts[0]
         assert(receipt.is_empty()!=public_effect)
@@ -501,6 +507,10 @@ func _check_ai_confirmed_playback(map:Array)->void:
             var incomplete:Dictionary=events[0].duplicate()
             incomplete.erase("camp_visual_before")
             assert(Playback.capture_ai(board,scene,0,incomplete).is_empty())
+            var copied_event:Dictionary=events[0].duplicate(true)
+            assert(copied_event["result"]["state"]==board.state)
+            assert(not is_same(copied_event["result"]["state"],board.state))
+            assert(Playback.capture_ai(board,scene,0,copied_event).is_empty())
             # The captured receipt owns its state and must not follow
             # subsequent mutations of the live board or event.
             var saved_hp:int=board.state["units"][0]["hp"]
@@ -511,9 +521,16 @@ func _check_ai_confirmed_playback(map:Array)->void:
         scene=Terrain.build(board.state,"",0)
         root.add_child(scene)
         var later:Dictionary=receipt.duplicate()
-        assert(Playback.play(board,scene,0,receipt)==public_effect)
+        var should_play:bool=mode in ["visible","no_fog"]
+        if mode=="replaced":
+            var actual:Dictionary=board.state
+            board.state=actual.duplicate(true)
+            assert(board.state==actual and not is_same(board.state,actual))
+        elif mode=="mode_changed":
+            board.ai_detailed=false
+        assert(Playback.play(board,scene,0,receipt)==should_play)
         assert(receipt.is_empty())
-        if public_effect:
+        if should_play:
             var controller:Node=scene.get_node(Playback.CONTROLLER_NAME)
             assert(controller.active_count()==1 and controller.get_child(0).get_meta("destroyed"))
             controller.stop()
@@ -526,6 +543,154 @@ func _check_ai_confirmed_playback(map:Array)->void:
         scene.free()
     board.free()
     print("PASS camp AI playback receipts: visible, hidden, fast, exact prior state and stale turn rejection")
+    print("PASS camp AI receipt identity: copied event, identical replacement and changed presentation mode rejected")
+
+# Actual AI construction is a different receipt path from structural
+# attacks: it has no prior camp model to capture. Mirror the established
+# planner fixture, with an engineer facing a ranged threat and no move left.
+func _check_ai_deployment_playback(map:Array)->void:
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var board:Control=Board.new()
+    board.autosave_enabled=false
+    root.add_child(board)
+    board.ai_enabled=true
+    board.set_process(false)
+    var cell:=Vector2i(6,2)
+    for mode in ["visible","hidden","no_fog","fast"]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("engineer",1,cell,"engineer"),
+            Roles.make_unit("artillery",0,Vector2i(6,4),"artillery")
+        ],map,1,mode!="no_fog",false,true,true)
+        for site in state["economy"]["sites"]:
+            site["owner"]=1
+        state=Session.configure_camps(state,rules)["state"]
+        state["units"][0]["moved"]=true
+        state["units"][1]["vision"]=1 if mode=="hidden" else 3
+        state=Visibility.update_exploration(state)
+        var initial:Dictionary=state.duplicate(true)
+        var expected:Dictionary=Session.deploy_camp(state,"engineer","defensivo")
+        assert(expected["valid"])
+        board.state=state
+        board.ai_detailed=mode!="fast"
+        var scene:Node3D=Terrain.build(state,"",0)
+        var events:Array[Dictionary]=[]
+        var receipts:Array[Dictionary]=[]
+        var listener:Callable=func(event:Dictionary):
+            events.append(event)
+            receipts.append(Playback.capture_ai(board,scene,0,event))
+        board.tactical_action_committed.connect(listener)
+        assert(board._begin_ai_turn() and board._advance_ai_action())
+        board.tactical_action_committed.disconnect(listener)
+        assert(events.size()==1 and receipts.size()==1)
+        assert(events[0]["kind"]=="deploy_camp" and board.state==expected["state"])
+        var public_effect:bool=mode in ["visible","no_fog"]
+        assert(events[0].has("camp_visual_before")==public_effect)
+        var receipt:Dictionary=receipts[0]
+        assert(receipt.is_empty()!=public_effect)
+        scene.free()
+        scene=Terrain.build(board.state,"",0)
+        root.add_child(scene)
+        assert(Playback.play(board,scene,0,receipt)==public_effect and receipt.is_empty())
+        if public_effect:
+            var controller:Node=scene.get_node(Playback.CONTROLLER_NAME)
+            var model:Node3D=scene.get_node("CampamentoTactico_defensivo_6_2")
+            assert(controller.active_count()==1 and model.get_meta("visual_deploy_progress")==0.0)
+            controller.advance(CampActions.DEPLOY_TIME)
+            assert(controller.active_count()==0 and model.get_meta("visual_deploy_progress")==1.0)
+        else:
+            assert(scene.get_node_or_null(Playback.CONTROLLER_NAME)==null)
+        assert(state==initial and board.state==expected["state"])
+        assert(Codec.decode(Codec.encode(board.state))==board.state)
+        board._complete_ai_turn()
+        assert(board.state==Session.end_turn(expected["state"])["state"])
+        scene.free()
+    board.free()
+    print("PASS camp AI deployment playback: real build, hidden/fast suppression and exact service ledger")
+
+# Render-side profile validation must agree with the classic/radar
+# marker contract, not silently coerce a malformed owner or damage state.
+func _check_3d_public_profiles(map:Array)->void:
+    var state:Dictionary=Session.start([
+        Roles.make_unit("watch",0,Vector2i(3,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"line")
+    ],map,0,false,false,true,true)
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var configured:Dictionary=Session.configure_camps(state,rules)
+    assert(configured["valid"])
+    state=configured["state"]
+    state["camps"]=[
+        _camp("suministros",Vector2i(3,2),0),
+        _camp("medico",Vector2i(4,2),0,2),
+        _camp("defensivo",Vector2i(6,3),1,3),
+        _camp("reconocimiento",Vector2i(8,6),1)]
+    assert(Camps.valid(state))
+    var original:Dictionary=state.duplicate(true)
+    for viewer in [0,1]:
+        var baseline:Node3D=Terrain.build(state,"",viewer)
+        assert(baseline.get_meta("render_stats")["camps"]==4)
+        var cells:Dictionary=baseline.get_meta("public_cells")
+        for index in range(4):
+            var source:Dictionary=state["camps"][index]
+            var cell:Vector2i=source["pos"]
+            var name:String="CampamentoTactico_%s_%d_%d" % [source["kind"],cell.x,cell.y]
+            assert(baseline.get_node_or_null(name)!=null)
+            for reason in ["owner_string","hp_array","hp_above_max","profile_hp","profile_vision","extra_field"]:
+                var bad:Dictionary=state.duplicate(true)
+                var entry:Dictionary=bad["camps"][index]
+                match reason:
+                    "owner_string":
+                        entry["owner"]=str(viewer)
+                    "hp_array":
+                        entry["hp"]=[5]
+                    "hp_above_max":
+                        entry["hp"]=6
+                    "profile_hp":
+                        entry["max_hp"]=6
+                    "profile_vision":
+                        entry["vision"]=3 if entry["kind"]=="reconocimiento" else 1
+                    "extra_field":
+                        entry["invalid"]=true
+                var before:Dictionary=bad.duplicate(true)
+                assert(not Camps.valid(bad))
+                var parent:=Node3D.new()
+                assert(Terrain._make_camps(parent,bad,cells,viewer)==3)
+                assert(parent.get_node_or_null(name)==null)
+                assert(parent.get_child_count()==3 and bad==before)
+                parent.free()
+        var invalid_policy:Dictionary=state.duplicate(true)
+        invalid_policy[Camps.RULES_FIELD]=null
+        var rejected:=Node3D.new()
+        assert(Terrain._make_camps(rejected,invalid_policy,cells,viewer)==0)
+        assert(rejected.get_child_count()==0)
+        rejected.free()
+        # Full scene path, not just the helper, with malformed enemy entry.
+        var bad_scene:Dictionary=state.duplicate(true)
+        var index:int=2 if viewer==0 else 0
+        var target:Dictionary=bad_scene["camps"][index]
+        target["owner"]=str(viewer)
+        var target_cell:Vector2i=target["pos"]
+        var name:String="CampamentoTactico_%s_%d_%d" % [target["kind"],target_cell.x,target_cell.y]
+        var rendered:Node3D=Terrain.build(bad_scene,"",viewer)
+        assert(rendered.get_meta("render_stats")["camps"]==3 and rendered.get_node_or_null(name)==null)
+        rendered.free()
+        # Legacy states with explicit camps retain the same visual models.
+        var legacy:Dictionary=state.duplicate(true)
+        legacy.erase(Camps.RULES_FIELD)
+        var legacy_parent:=Node3D.new()
+        assert(Terrain._make_camps(legacy_parent,legacy,cells,viewer)==4)
+        legacy_parent.free()
+        baseline.free()
+    assert(state==original and Codec.decode(Codec.encode(state))==state)
+    print("PASS camp 3D profile parity: 48 malformed entries, both viewers, full scene and legacy")
+
 
 func _run() -> void:
     var map: Array=[]
@@ -608,10 +773,12 @@ func _run() -> void:
     assert(masked.get_meta("render_stats")["camps"]==2)
     masked.free()
     assert(state==original)
+    _check_3d_public_profiles(map)
     _check_render_lifecycle(map)
     _check_native_actions(map)
     await _check_native_action_pixels(map)
     _check_confirmed_playback(map)
     _check_ai_confirmed_playback(map)
+    _check_ai_deployment_playback(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)

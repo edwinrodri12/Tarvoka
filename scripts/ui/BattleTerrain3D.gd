@@ -24,6 +24,7 @@ const CivilianCity = preload("res://scripts/ui/CivilianCityBattle3D.gd")
 const Headquarters3D = preload("res://scripts/ui/HeadquartersBattle3D.gd")
 const CityDistance = preload("res://scripts/ui/CivilianCityDistanceLODV6.gd")
 const CampArt = preload("res://scripts/ui/CampModels3DV1.gd")
+const CampRules = preload("res://scripts/core/CampTactics.gd")
 const APCTactical = preload("res://scripts/ui/APCTacticalLOD8.gd")
 const APCCameraLOD = preload("res://scripts/ui/APCDistanceLODControllerV9.gd")
 const G11BattleLOD = preload("res://scripts/ui/G11BattleLODControllerV25.gd")
@@ -161,6 +162,37 @@ class LandingActions extends Node:
         model.position=_start
         if step!=Vector2i.ZERO:
             model.rotation.y=atan2(-float(step.x),-float(step.y))
+        model.set_meta(MOVE_FLAG,true)
+        Art.pose(model,"move",0.0)
+        _refresh_processing()
+        return true
+
+    # Enemy movement is a distinct visual API: it may only replay an
+    # adjacent step between two public water cells, never infer a route.
+    # The caller separately verifies both cells in the prior scene.
+    func play_observed_move(id: String, origin: Vector2i, from_position: Vector3) -> bool:
+        var model: Node3D=_model_for(id)
+        if model==null or not from_position.is_finite() or model.has_meta(HIT_FLAG) or model.has_meta(MOVE_FLAG):
+            return false
+        var viewer: int=int(get_parent().get_meta("viewer",-1))
+        if viewer not in [0,1] or int(model.get_meta("faction",-1))!=1-viewer:
+            return false
+        var target: Vector2i=model.get_meta("cell")
+        var cells: Dictionary=get_parent().get_meta("public_cells",{})
+        if cell_span<=0.0 or not can_interpolate(cells,origin,target):
+            return false
+        var step: Vector2i=target-origin
+        var expected: Vector3=model.position-Vector3(float(step.x)*cell_span,0,float(step.y)*cell_span)
+        if not from_position.is_equal_approx(expected):
+            return false
+        stop_move()
+        _moving=model
+        _end=model.position
+        _start=expected
+        _rest_yaw=model.rotation.y
+        _move_elapsed=0.0
+        model.position=_start
+        model.rotation.y=atan2(-float(step.x),-float(step.y))
         model.set_meta(MOVE_FLAG,true)
         Art.pose(model,"move",0.0)
         _refresh_processing()
@@ -1526,8 +1558,14 @@ static func _camp_bounds(root: Node3D) -> AABB:
     return bounds
 
 static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewer: int) -> int:
-    if not state.get("camps",[]) is Array or viewer not in [0,1]:
+    if not state.get("camps",[]) is Array or state.get("camps",[]).is_empty() or viewer not in [0,1] or not state.get("terrain") is Array:
         return 0
+    var terrain:Array=state["terrain"]
+    var profiles:Dictionary={}
+    if state.has(CampRules.RULES_FIELD):
+        if not CampRules.valid_rules(state[CampRules.RULES_FIELD]):
+            return 0
+        profiles=state[CampRules.RULES_FIELD]["construction"]
     var occupied: Dictionary = {}
     for unit in state.get("units",[]):
         if unit is Dictionary and int(unit.get("hp",0))>0 and Domains.domain(unit)==Domains.GROUND:
@@ -1536,12 +1574,14 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
                 occupied[pos]=true
     var count: int=0
     for camp in state.get("camps",[]):
-        if not camp is Dictionary or int(camp.get("hp",0))<=0 or int(camp.get("max_hp",0))<=0:
+        # Same public structural contract as the classic map and fog.
+        # Never coerce a malformed enemy owner or HP into a public model.
+        if not CampRules.valid_public_entry(camp,terrain,profiles):
             continue
-        var cell: Variant=camp.get("pos")
-        var owner: int=int(camp.get("owner",-1))
-        var kind: String=str(camp.get("kind",""))
-        if not cell is Vector2i or not cells.has(cell) or owner not in [0,1] or kind not in CampArt.CAMPS:
+        var cell:Vector2i=camp["pos"]
+        var owner:int=camp["owner"]
+        var kind:String=camp["kind"]
+        if not cells.has(cell) or kind not in CampArt.CAMPS:
             continue
         # Camps are removable, not permanent landmarks: a stale explored
         # tile MUST NOT reveal the existence, owner or health of a new camp.

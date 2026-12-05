@@ -60,5 +60,54 @@ func _initialize() -> void:
     terminal["units"][1]["hp"] = 0
     terminal["winner"] = 0
     assert(Codec.decode(Codec.encode(terminal)) == terminal)
+    if not _check_coordinate_bounds(terrain,units):
+        quit(1)
+        return
     print("PASS save codec: roundtrip, immutability, version, invalid JSON, bounds, IDs")
     quit(0)
+
+# All six serialized coordinate fields must reject values that would
+# otherwise alias a valid Vector2i after narrowing to signed 32 bits.
+func _check_coordinate_bounds(terrain: Array, units: Array) -> bool:
+    var army: Array = units.duplicate(true)
+    army[1]["pos"] = Vector2i(3,2)
+    var state: Dictionary = Session.start(army,terrain,0,true,true,true)
+    state["camps"] = [{"kind":"defensivo","owner":0,"pos":Vector2i(2,6),
+        "hp":5,"max_hp":5,"vision":0}]
+    var encoded: String = Codec.encode(state)
+    assert(not encoded.is_empty() and Codec.decode(encoded) == state)
+    assert(state["contacts"]["0"].has("b"))
+    var snapshot: Dictionary = state.duplicate(true)
+    var checked := 0
+    for field in ["unit","relay","site","camp","explored","contact"]:
+        for axis in [0,1]:
+            # The +/- 2^32 values alias the original cell on a narrowing
+            # conversion. Also exercise range, fractional, boolean and
+            # huge floating-point rejection without an unsafe int cast.
+            for kind in ["wrap_positive","wrap_negative","negative","boundary","fraction","boolean","huge"]:
+                var damaged: Dictionary = JSON.parse_string(encoded)
+                var coordinate: Array = []
+                match field:
+                    "unit": coordinate = damaged["units"][0]["pos"]
+                    "relay": coordinate = damaged["control"]["nodes"][0]["pos"]
+                    "site": coordinate = damaged["economy"]["sites"][0]["pos"]
+                    "camp": coordinate = damaged["camps"][0]["pos"]
+                    "explored": coordinate = damaged["explored"]["0"][0]
+                    "contact": coordinate = damaged["contacts"]["0"]["b"]
+                var old: float = float(coordinate[axis])
+                match kind:
+                    "wrap_positive": coordinate[axis] = old + 4294967296.0
+                    "wrap_negative": coordinate[axis] = old - 4294967296.0
+                    "negative": coordinate[axis] = -1
+                    "boundary": coordinate[axis] = 10 if axis == 0 else 8
+                    "fraction": coordinate[axis] = old + 0.25
+                    "boolean": coordinate[axis] = true
+                    "huge": coordinate[axis] = 1.0e100
+                if not Codec.decode(JSON.stringify(damaged)).is_empty():
+                    push_error("Invalid saved coordinate accepted: %s axis %d %s" % [field,axis,kind])
+                    return false
+                assert(Codec.decode(encoded) == snapshot and state == snapshot)
+                checked += 1
+    assert(checked == 84)
+    print("PASS save coordinates: 84 malformed fields rejected before narrowing")
+    return true

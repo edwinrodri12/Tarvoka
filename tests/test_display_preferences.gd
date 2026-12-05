@@ -30,6 +30,17 @@ func _run() -> void:
     invalid.set_value("display","isometric",false)
     assert(invalid.save(local_path) == OK)
     assert(Preferences.load_config(true,local_path)["isometric"] == true)
+    # A matching-looking string and a composite version used to bypass
+    # validation or abort loading. CI must exercise both through ConfigFile.
+    invalid.set_value("display","battery_saver",true)
+    for malformed_version in [str(Preferences.VERSION), [Preferences.VERSION]]:
+        invalid.set_value("display","version",malformed_version)
+        assert(invalid.save(local_path) == OK)
+        if Preferences.load_config(true,local_path) != Preferences.defaults(true):
+            push_error("Malformed display preference version did not restore defaults: %s" % var_to_str(malformed_version))
+            _remove(local_path)
+            quit(1)
+            return
     invalid.set_value("display","version",Preferences.VERSION)
     invalid.set_value("display","isometric","yes")
     assert(invalid.save(local_path) == OK)

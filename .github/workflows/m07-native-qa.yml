@@ -8,6 +8,10 @@ on:
       - 'scripts/ui/Battle3DMapView.gd'
       - 'scripts/ui/Battle3DOrders.gd'
       - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'scripts/ui/CampOrderPlayback3D.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
       - 'tools/review_m07_evidence.py'
       - 'tools/review_m01_evidence.py'
@@ -15,6 +19,8 @@ on:
       - 'tools/test_review_m07_evidence.py'
       - 'tools/review_m07_cross_proof.py'
       - 'tools/test_review_m07_cross_proof.py'
+      - 'tools/review_m07_tactical_proof.py'
+      - 'tools/test_review_m07_tactical_proof.py'
       - 'tools/check_m07_studio.cjs'
       - '.github/workflows/m07-native-qa.yml'
   push:
@@ -26,6 +32,10 @@ on:
       - 'scripts/ui/Battle3DMapView.gd'
       - 'scripts/ui/Battle3DOrders.gd'
       - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'scripts/ui/CampOrderPlayback3D.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
       - 'tools/review_m07_evidence.py'
       - 'tools/review_m01_evidence.py'
@@ -33,6 +43,8 @@ on:
       - 'tools/test_review_m07_evidence.py'
       - 'tools/review_m07_cross_proof.py'
       - 'tools/test_review_m07_cross_proof.py'
+      - 'tools/review_m07_tactical_proof.py'
+      - 'tools/test_review_m07_tactical_proof.py'
       - 'tools/check_m07_studio.cjs'
       - '.github/workflows/m07-native-qa.yml'
   workflow_dispatch:
@@ -61,10 +73,13 @@ jobs:
             scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
             scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd \
             scripts/ui/Battle3DOrders.gd scripts/ui/TouchBoard.gd \
+            scripts/core/BasicAI.gd scripts/core/BattleSession.gd \
+            scripts/core/Visibility.gd scripts/ui/CampOrderPlayback3D.gd \
             tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
             tools/test_review_m07_evidence.py tools/review_m07_cross_proof.py \
             tools/test_review_m07_cross_proof.py tools/review_m01_evidence.py \
             scripts/ui/VisualStyle.gd tools/check_m07_studio.cjs \
+            tools/review_m07_tactical_proof.py tools/test_review_m07_tactical_proof.py \
             .github/workflows/m07-native-qa.yml
           {
             printf 'candidate_head=%s\n' "$CANDIDATE_HEAD"
@@ -72,10 +87,13 @@ jobs:
             sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
               scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd \
               scripts/ui/Battle3DOrders.gd scripts/ui/TouchBoard.gd \
+              scripts/core/BasicAI.gd scripts/core/BattleSession.gd \
+              scripts/core/Visibility.gd scripts/ui/CampOrderPlayback3D.gd \
               tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
               tools/test_review_m07_evidence.py tools/review_m01_evidence.py scripts/ui/VisualStyle.gd \
               tools/review_m07_cross_proof.py tools/test_review_m07_cross_proof.py \
-              tools/check_m07_studio.cjs .github/workflows/m07-native-qa.yml
+              tools/check_m07_studio.cjs tools/review_m07_tactical_proof.py \
+              tools/test_review_m07_tactical_proof.py .github/workflows/m07-native-qa.yml
           } > build/qa/m07-diagnostics/source-identity.txt
       - name: Test independent evidence auditor
         run: |
@@ -121,6 +139,44 @@ jobs:
           for file in /tmp/m07-import.log /tmp/m07.log; do
             if test -s "$file"; then cp "$file" build/qa/m07-diagnostics/; fi
           done
+      - name: Independently pair native art and tactical evidence before upload
+        env:
+          CANDIDATE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from zipfile import ZipFile
+          from review_m07_tactical_proof import audit
+
+          native = Path("build/qa/m07-v1")
+          diag = Path("build/qa/m07-diagnostics")
+          # Require navigation when the runtime supports it, not when a
+          # success marker happens to appear in the log.
+          runtime = Path("scripts/ui/Battle3DMapView.gd").read_text()
+          stage = "ai_navigation" if "func _record_m07_observed_move(" in runtime else "ai_attack"
+          with TemporaryDirectory() as temp:
+              archives = []
+              for folder in (native, diag):
+                  archive = Path(temp) / (folder.name + ".zip")
+                  with ZipFile(archive, "w") as zipped:
+                      for entry in sorted(folder.iterdir()):
+                          if not entry.is_file():
+                              raise ValueError("unexpected evidence directory: " + str(entry))
+                          zipped.write(entry, entry.name)
+                  archives.append(archive)
+              report = audit(*archives, os.environ["CANDIDATE_HEAD"], stage)
+          # The temporary ZIP hashes are not GitHub artifact archive hashes.
+          report.pop("native_archive_sha256")
+          report.pop("diagnostics_archive_sha256")
+          report["mode"] = "pre-upload local evidence pairing"
+          output = json.dumps(report, indent=2) + "\n"
+          (diag / "tactical-pair-report.json").write_text(output)
+          print(output, end="")
+          PY
       - name: Archive native diagnostic logs and source identity
         if: always()
         uses: actions/upload-artifact@v4
