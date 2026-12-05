@@ -6,6 +6,7 @@ const Session=preload("res://scripts/core/BattleSession.gd")
 const AI=preload("res://scripts/core/BasicAI.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
+const Frame=preload("res://tests/A08LiveFrameCapture.gd")
 var checks:int=0
 var failures:int=0
 
@@ -19,6 +20,7 @@ func check(ok:bool,label:String) -> void:
         push_error("A08 AI live movement: "+label)
 
 func frame(view:Control,label:String) -> Image:
+    Frame.freeze(view)
     var viewport:=view.get("preview") as SubViewport
     await process_frame
     await process_frame
@@ -113,6 +115,7 @@ func _run() -> void:
             var dest_world:Vector3=Terrain.world_at(target)+Vector3(0,Terrain.height_at(cells,target)+2.45,0)
             if positive:
                 var start_world:Vector3=model.position
+                var rest_yaw:float=model.rotation.y
                 check(is_equal_approx(start_world.x,Terrain.world_at(origin).x),"flight starts at actual prior cell")
                 check(model.get_meta("cell")==target and model.has_meta("tarvoka_a08_live_action"),"visual interpolation does not change identity")
                 check(not actions.play_observed_move("A08-enemy",origin,target,start_world,Vector2i.RIGHT),"active duplicate rejected")
@@ -136,7 +139,12 @@ func _run() -> void:
                 else:
                     actions.advance(Terrain.BomberActions.AI_MOVE_TIME*0.5)
                 check(model.position.x>start_world.x and model.position.x<dest_world.x and model.position.y>2.0,"actual midflight pose")
-                actions.advance(Terrain.BomberActions.AI_MOVE_TIME*0.5+0.005)
+                var heading:float=-PI*0.5
+                check(absf(angle_difference(model.rotation.y,heading))<0.01,"cruise faces public destination")
+                actions.advance(Terrain.BomberActions.AI_MOVE_TIME*0.45)
+                check(actions.active() and absf(angle_difference(model.rotation.y,rest_yaw))<0.15,"arrival eases to rest before completion")
+                actions.advance(Terrain.BomberActions.AI_MOVE_TIME*0.05+0.005)
+                check(absf(angle_difference(model.rotation.y,rest_yaw))<0.001,"no final heading snap")
                 check(not actions.active() and not model.has_meta("tarvoka_a08_live_action"),"flight completes")
                 check(Terrain.BomberActions.AI_MOVE_TIME<Board.AI_PRESENTATION_INTERVAL,"flight fits board cadence")
                 if mode=="visible":

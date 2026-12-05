@@ -469,6 +469,10 @@ class BomberActions extends Node:
         if not play(id,"move",world,heading):
             return false
         _active["duration"]=AI_MOVE_TIME
+        # Preserve the canonical idle orientation while easing into and out
+        # of the public movement heading. No orientation is saved in state.
+        _active["observed_heading"]=actor.rotation.y
+        advance(0.0)
         return true
 
     func play_observed_attack(id:String,origin:Vector3,heading:Vector2i,has_counter:bool) -> bool:
@@ -524,6 +528,10 @@ class BomberActions extends Node:
                 var origin: Vector3=_active["origin"]
                 var dest: Vector3=_active["dest"]
                 actor.position=origin.lerp(dest,t*t*(3.0-2.0*t))+Vector3(0,0.15*sin(PI*t),0)
+                if _active.has("observed_heading"):
+                    var rest:Vector3=_active["rot"]
+                    var weight:float=smoothstep(0.0,0.18,t)*(1.0-smoothstep(0.70,1.0,t))
+                    actor.rotation.y=lerp_angle(rest.y,float(_active["observed_heading"]),weight)
             Art.pose(actor,kind,t,Art.stage(actor))
             if t>=1.0:
                 _finish()

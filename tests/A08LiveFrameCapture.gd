@@ -1,7 +1,18 @@
 extends RefCounted
 ## Capture the actual live tactical SubViewport, never a reconstructed model.
 ## Caller freezes its real action controller and board before rendering.
+static func freeze(view:Control) -> void:
+    # advance() may reactivate processing. Freeze before every awaited frame.
+    var scene:=view.get("_scene") as Node3D
+    if not is_instance_valid(scene):
+        return
+    for name in ["A08_AccionesBatalla","A08_CrashEffects"]:
+        var controller:=scene.get_node_or_null(name)
+        if controller!=null:
+            controller.set_process(false)
+
 static func prepare(view:Control,focus:Vector3,angle:Vector3,zoom:float) -> void:
+    freeze(view)
     var holder:=view.get("holder") as SubViewportContainer
     var viewport:=view.get("preview") as SubViewport
     var camera:=view.get("camera") as Camera3D
@@ -15,6 +26,7 @@ static func prepare(view:Control,focus:Vector3,angle:Vector3,zoom:float) -> void
     camera.look_at(focus)
 
 static func capture(view:Control,label:String) -> Image:
+    freeze(view)
     var viewport:=view.get("preview") as SubViewport
     await view.get_tree().process_frame
     await view.get_tree().process_frame
