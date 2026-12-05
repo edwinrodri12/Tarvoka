@@ -490,6 +490,7 @@ func _check_invalid_public_terrain(map:Array)->void:
         state["camps"]=[{"kind":"reconocimiento","owner":side,"pos":Vector2i(2,2),"hp":5,"max_hp":5,"vision":2}]
         assert(Camps.valid(state))
         state["explored"]={str(side):[own_cell,enemy_cell]}
+        state["contacts"]={str(side):{"enemy":enemy_cell}}
         var short_row:Array=map.duplicate(true)
         short_row[3].resize(1)
         var scalar_row:Array=map.duplicate(true)
@@ -505,6 +506,10 @@ func _check_invalid_public_terrain(map:Array)->void:
             bad["terrain"]=board
             var before:Dictionary=bad.duplicate(true)
             assert(Visibility.visible_cells(bad,side).is_empty())
+            assert(Visibility.explored_cells(bad,side).is_empty())
+            assert(Visibility.last_known_contacts(bad,side).is_empty())
+            var refreshed:Dictionary=Visibility.update_exploration(bad)
+            assert(refreshed["explored"]=={"0":[],"1":[]} and refreshed["contacts"]=={"0":{},"1":{}})
             var observation:Dictionary=Visibility.observed_state(bad,side)
             assert(observation["terrain"].is_empty() and observation["camps"].is_empty())
             assert(observation["units"].size()==1 and observation["units"][0]["id"]=="own")
@@ -512,6 +517,9 @@ func _check_invalid_public_terrain(map:Array)->void:
         var missing:Dictionary=state.duplicate(true)
         missing.erase("terrain")
         assert(Visibility.observed_state(missing,side)["terrain"].is_empty())
+        assert(Visibility.explored_cells(missing,side).is_empty() and Visibility.last_known_contacts(missing,side).is_empty())
+        var cleared:Dictionary=Visibility.update_exploration(missing)
+        assert(cleared["explored"]=={"0":[],"1":[]} and cleared["contacts"]=={"0":{},"1":{}})
         var unsupported:Dictionary=state.duplicate(true)
         unsupported["terrain"]=narrow
         unsupported["fog_enabled"]=false
@@ -521,7 +529,11 @@ func _check_invalid_public_terrain(map:Array)->void:
         zero["units"][0]["hp"]=0
         zero["camps"]=[]
         assert(Visibility.visible_cells(zero,side).is_empty())
+        assert(Visibility.explored_cells(zero,side).has(own_cell))
+        assert(Visibility.last_known_contacts(zero,side)=={"enemy":enemy_cell})
+        var retained:Dictionary=Visibility.update_exploration(zero)
+        assert(retained["explored"][str(side)].has(own_cell) and retained["contacts"][str(side)]=={"enemy":enemy_cell})
         var known:Dictionary=Visibility.observed_state(zero,side)
         assert(known["terrain"].size()==8 and known["terrain"][own_cell.y][own_cell.x]=="plain")
         assert(known["terrain"][0][0]=="water" and known["units"].size()==1)
-    print("PASS camp invalid public terrain: 16 malformed fog boards, unsupported dimensions and legal zero sight")
+    print("PASS camp invalid public terrain: 16 malformed fog boards, stale intel rejection, unsupported dimensions and legal zero sight")

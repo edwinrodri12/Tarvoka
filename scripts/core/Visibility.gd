@@ -91,6 +91,12 @@ static func _clear_los_one_way(terrain: Array, source: Vector2i, destination: Ve
             return false
     return true
 
+# Nonempty sight has already passed the full terrain validator. Only
+# ambiguous zero-sight states need a second check; empty terrain must not
+# fall back to Rules.inside's legacy default board dimensions.
+static func _usable_sight_board(state:Dictionary,visible:Dictionary)->bool:
+    return state.get("terrain") is Array and (not visible.is_empty() or Rules.valid_terrain(state["terrain"]))
+
 static func explored_cells(state: Dictionary, faction: int) -> Dictionary:
     return _merge_explored(state,faction,visible_cells(state,faction))
 
@@ -99,6 +105,8 @@ static func explored_cells(state: Dictionary, faction: int) -> Dictionary:
 static func _merge_explored(state: Dictionary, faction: int, visible: Dictionary) -> Dictionary:
     if not enabled(state) or faction not in [0, 1]:
         return visible
+    if not _usable_sight_board(state,visible):
+        return {}
     var explored = state.get("explored", {})
     if not explored is Dictionary:
         return visible
@@ -129,11 +137,17 @@ static func update_exploration(state: Dictionary) -> Dictionary:
     var result: Dictionary = state.duplicate(true)
     if not enabled(result):
         return result
+    # Collect both already-validated sight snapshots before reading any
+    # saved coordinates. A malformed board cannot acquire or keep intel.
+    var visibility_by_side:Dictionary={0:visible_cells(result,0),1:visible_cells(result,1)}
+    if not _usable_sight_board(result,visibility_by_side[0]) and not _usable_sight_board(result,visibility_by_side[1]):
+        result["explored"]={"0":[],"1":[]}
+        result["contacts"]={"0":{},"1":{}}
+        return result
     var explored = result.get("explored", {})
     if not explored is Dictionary:
         explored = {}
     var next_explored: Dictionary = {}
-    var visibility_by_side: Dictionary = {}
     for faction in [0, 1]:
         var existing: Dictionary = {}
         var old = explored.get(str(faction), [])
@@ -141,8 +155,7 @@ static func update_exploration(state: Dictionary) -> Dictionary:
             for cell in old:
                 if cell is Vector2i and Rules.inside(cell,result.get("terrain",[])):
                     existing[cell] = true
-        var currently: Dictionary = visible_cells(result, faction)
-        visibility_by_side[faction] = currently
+        var currently: Dictionary = visibility_by_side[faction]
         for cell in currently:
             existing[cell] = true
         var ordered: Array[Vector2i] = []
@@ -196,6 +209,8 @@ static func last_known_contacts(state: Dictionary, faction: int) -> Dictionary:
     if not side is Dictionary:
         return result
     var currently: Dictionary = visible_cells(state, faction)
+    if not _usable_sight_board(state,currently):
+        return result
     for enemy_id in side:
         var pos = side[enemy_id]
         if pos is Vector2i and Rules.inside(pos,state.get("terrain",[])) and not currently.has(pos):
@@ -257,7 +272,7 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     # A malformed board grants no sight. Do not index its irregular rows
     # or preserve stale explored tiles; return a non-playable projection.
     # A nonempty sight result already proves the authoritative map valid.
-    if not observed.get("terrain") is Array or (visible.is_empty() and not Rules.valid_terrain(observed["terrain"])):
+    if not _usable_sight_board(observed,visible):
         observed["terrain"]=[]
         if observed.has("camps"):
             observed["camps"]=[]
