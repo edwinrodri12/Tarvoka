@@ -7,6 +7,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
 
 func _signature(order: Dictionary) -> Array:
     return [order.get("valid",false),order.get("action",""),order.get("reason",""),
@@ -112,6 +113,8 @@ func _check_collection_shapes(terrain:Array)->void:
                 assert(Codec.encode(bad).is_empty())
                 assert(Visibility.observed_state(bad,side).is_empty())
                 assert(Observation.for_faction(bad,side).is_empty())
+                assert(Hints.for_unit(bad,"own")["attacks"].is_empty())
+                assert(not Hints.inspect_enemy(bad,"opponent",side)["valid"])
                 var denied:Dictionary=AI.step(bad)
                 assert(not denied["valid"] and denied["action"]=="none")
                 assert(denied["state"]==before and bad==before)
