@@ -311,6 +311,117 @@ func _alias_history_probe(view: SubViewport,faction: int)->Dictionary:
     model.free()
     return result
 
+# Measure the actual eight-unit detailed battle budget simultaneously.
+# Count each selected original or indexed resource once across the group.
+# No strong plan/mesh references survive this function.
+func _begin_multi_index_probe(view: SubViewport)->Dictionary:
+    var parent:=Node3D.new()
+    view.add_child(parent)
+    var models: Array[Node3D]=[]
+    var plans: Array[Dictionary]=[]
+    var original_refs: Dictionary={}
+    var indexed_refs: Dictionary={}
+    var total_individual_before: int=0
+    var total_individual_after: int=0
+    var factions: Array[int]=[0,5,1,6,2,7,3,4]
+    for faction in factions:
+        var model: Node3D=Models.build("infantry_engineer",faction,true,8)
+        if model==null:
+            parent.free()
+            check(false,"build eight simultaneous detailed engineers")
+            return {}
+        parent.add_child(model)
+        Models.restore_model_pose("infantry_engineer",model)
+        models.append(model)
+    var started: int=Time.get_ticks_usec()
+    for model in models:
+        var plan: Dictionary=Review.prepare(model)
+        var entries: Array=plan.get("entries",[])
+        if entries.is_empty():
+            parent.free()
+            check(false,"prepare each simultaneous LOD8 index plan")
+            return {}
+        plans.append(plan)
+        original_refs.merge(_mesh_weak_receipts(entries,"before"))
+        indexed_refs.merge(_mesh_weak_receipts(entries,"after"))
+        total_individual_before+=int(plan["before_bytes"])
+        total_individual_after+=int(plan["after_bytes"])
+    var prepare_us: int=Time.get_ticks_usec()-started
+    var original_payload: Dictionary=_alive_mesh_payload(original_refs)
+    var indexed_payload: Dictionary=_alive_mesh_payload(indexed_refs)
+    check(int(original_payload["encoded_bytes"])<=total_individual_before,"deduplicate original resource identities")
+    check(int(indexed_payload["encoded_bytes"])<=total_individual_after,"deduplicate indexed resource identities")
+    var untouched: Dictionary=_all_face_states(models[1])
+    var install_us: int=0
+    for i in range(models.size()):
+        var before: Dictionary=_all_face_states(models[i])
+        started=Time.get_ticks_usec()
+        var installed: Dictionary=Review.install_aliases(models[i],plans[i])
+        install_us+=Time.get_ticks_usec()-started
+        if installed.is_empty():
+            parent.free()
+            check(false,"install aliases independently in unit %d"%i)
+            return {}
+        check(_all_face_states(models[i])==before,"same faces, materials and transforms after install %d"%i)
+        if i==0:
+            check(_all_face_states(models[1])==untouched,"unoptimized second faction unchanged by first installation")
+        check(int(_model_retained_refs(models[i],original_refs)["count"])==0,"no selected original aliases in unit %d"%i)
+    return {"parent":parent,"models":models,"factions":factions,
+        "original_refs":original_refs,"indexed_refs":indexed_refs,
+        "original_payload":original_payload,"indexed_payload":indexed_payload,
+        "individual_before":total_individual_before,"individual_after":total_individual_after,
+        "prepare_us":prepare_us,"install_us":install_us}
+
+func _multi_index_probe(view: SubViewport)->Dictionary:
+    var probe: Dictionary=_begin_multi_index_probe(view)
+    if probe.is_empty():
+        return {}
+    await process_frame
+    await process_frame
+    var original_live: Dictionary=_alive_mesh_payload(probe["original_refs"])
+    var indexed_live: Dictionary=_alive_mesh_payload(probe["indexed_refs"])
+    var baseline: int=int(probe["original_payload"]["encoded_bytes"])
+    var total: int=int(original_live["encoded_bytes"])+int(indexed_live["encoded_bytes"])
+    check(indexed_live==probe["indexed_payload"],"all eight selected indexed payloads survive release of plans")
+    var models: Array=probe["models"]
+    var first: Node3D=models[0] as Node3D
+    var second: Node3D=models[1] as Node3D
+    var survivor: Dictionary=_all_face_states(second)
+    var isolation: int=0
+    for stage in range(1,5):
+        check(DamageFamily.set_damage(first,stage),"simultaneous first unit damage D%d"%stage)
+        check(Models.pose_model("infantry_engineer",first,"move",0.375),"simultaneous damaged move")
+        var unchanged: bool=_all_face_states(second)==survivor and DamageFamily.damage_stage(second)==0
+        check(unchanged,"second faction unchanged during first damage D%d"%stage)
+        if unchanged:
+            isolation+=1
+    Models.restore_model_pose("infantry_engineer",first)
+    check(V17.show_finish(first,false) and V17.show_finish(first,true),"simultaneous historical finish round trip")
+    check(_all_face_states(second)==survivor,"second faction unchanged during historical round trip")
+    first.free()
+    await process_frame
+    await process_frame
+    var after_one: Dictionary=_alive_mesh_payload(probe["indexed_refs"])
+    check(int(after_one["count"])<int(indexed_live["count"]),"first indexed model releases its private resources")
+    check(_all_face_states(second)==survivor,"remaining faction unchanged after freeing first")
+    var parent: Node3D=probe["parent"] as Node3D
+    parent.free()
+    await process_frame
+    await process_frame
+    var after_all: Dictionary=_alive_mesh_payload(probe["indexed_refs"])
+    var original_after_all: Dictionary=_alive_mesh_payload(probe["original_refs"])
+    check(int(after_all["count"])==0,"all eight indexed models release selected resources")
+    var delta: int=total-baseline
+    print("INDEX eight-live selected byte delta: ",delta,"; original unique ",baseline,"; live ",total)
+    check(delta<0,"eight simultaneous detailed units must reduce unique live selected bytes before production")
+    return {"factions":probe["factions"],"units":8,"baseline_unique":probe["original_payload"],
+        "original_live":original_live,"indexed_live":indexed_live,"selected_live_encoded_bytes":total,
+        "selected_encoded_byte_delta":delta,"individual_before":probe["individual_before"],
+        "individual_after":probe["individual_after"],"damage_isolation_checks":isolation,
+        "indexed_after_one_free":after_one,"indexed_after_all_free":after_all,
+        "original_after_all_free":original_after_all,"prepare_us":probe["prepare_us"],
+        "install_us":probe["install_us"],"scope":"unique selected encoded mesh buffers only; host timings diagnostic, not Android FPS or RAM"}
+
 func _run()->void:
     _synthetic()
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(INDEX_OUT+"/history"))==OK,"QA output")
@@ -355,6 +466,8 @@ func _run()->void:
     var alias_retention: Dictionary=await _retention_probe(view,true)
     check(not alias_retention.is_empty(),"complete alias lifetime receipt")
     print("INDEX alias retention selected byte delta: ",alias_retention.get("selected_encoded_byte_delta","unavailable"))
+    var multi_index: Dictionary=await _multi_index_probe(view)
+    check(not multi_index.is_empty(),"complete eight-live index receipt")
     var history: Array[Dictionary]=[]
     for faction in [0,5]:
         var row: Dictionary=await _alias_history_probe(view,faction)
@@ -428,7 +541,7 @@ func _run()->void:
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention,"alias_history":history},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention,"alias_history":history,"multi_index":multi_index},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
