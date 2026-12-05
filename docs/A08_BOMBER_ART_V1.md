@@ -99,3 +99,7 @@ Candidato de evidencia 2b20bde run 47492163602 SUCCESS (532 controles y 12 PNG v
 
 ### Reconciliación posterior al roster público de campamentos
 6abdb6e run 47495776719 SUCCESS, 533 controles, 38 continuidad, 12 PNG artifact 15923027261, camp HUD y M07 V1.5 27 variantes/135 estados/16 vistas. Main a4046760 incorpora #1197 (public_entries, niebla, overlay). Su hunk exacto _make_camps reproduce el terreno de main desde c9bf02b y se revierte byte a byte sobre 6abdb6e; 8a1a529 merge con dos padres, mantiene los otros 19 archivos A08 exactos y 16 archivos concurrentes (incluyendo terreno reconciliado). Rama preparación, sin actualizar #1188 mientras su CI está en curso; añadir regresión real de camp_battle_3d y camp_map_overlays (24+48 duplicados, perfiles malformed, fog, renderer nativo) a la QA conjunta. No relajar procedencia M07. Pendiente CI de este candidato exacto.
+
+
+### Reconciliación tras CI completa de #1188
+6cff833: 30/30 flujos PR aprobados; listo para revisión, pero GitHub rechazó fusión con HTTP 405 Base branch was modified. No forzar. Candidato c54cdc8 con padres 6cff833 y main 7cf74ff, los 20 blobs A08 exactos y los 40 cambios concurrentes intactos. Nueva QA conjunta sobre esta base porque BasicAI, campamentos y dependencias de Studio/M07 cambiaron. No adelantar #1188 mientras no haya resultado, no duplicar #1161. V1.10 y efectos avanzados permanecen independientes.
