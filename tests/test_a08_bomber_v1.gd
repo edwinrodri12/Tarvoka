@@ -111,7 +111,57 @@ func variant(faction: int, lod: int) -> int:
     model.free()
     return triangles
 
+func _surface_fit(model:Node3D) -> void:
+    var fitted:int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.has_meta("a08_v110_support"):
+            continue
+        fitted+=1
+        var support:=part.get_parent().get_node_or_null(NodePath(str(part.get_meta("a08_v110_support")))) as MeshInstance3D
+        check(support!=null,"exact supporting mesh "+str(part.name))
+        if support==null:
+            continue
+        var top_count:int=0
+        var bottom_count:int=0
+        for v in part.mesh.get_faces():
+            var p:Vector3=part.transform*v
+            var y:float=Finish.surface_y(support,p.x,p.z)
+            check(is_finite(y),"finite actual surface "+str(part.name))
+            if is_finite(y):
+                var delta:float=p.y-y
+                check(absf(delta+0.003)<0.0001 or absf(delta-0.011)<0.0001,"seated conformal geometry "+str(part.name))
+                if delta>0.0:
+                    top_count+=1
+                else:
+                    bottom_count+=1
+        check(top_count>0 and bottom_count>0,"physical overlap and exposed face "+str(part.name))
+    check(fitted==6,"six conformal joints and catches")
+
+func _tactical_parity() -> void:
+    for lod in [6,8]:
+        for faction in range(-1,8):
+            var before:Node3D=Art.build(faction,lod,false)
+            var after:Node3D=Art.build(faction,lod,true)
+            for action in ["idle","move","attack","impact","destroy"]:
+                var phase:float=0.5
+                var damage:int=4 if action=="destroy" else (1 if action=="impact" else 0)
+                check(Art.pose(before,action,phase,damage) and Art.pose(after,action,phase,damage),"tactical pose parity")
+                var aa:Array[Node]=before.find_children("*","MeshInstance3D",true,false)
+                var bb:Array[Node]=after.find_children("*","MeshInstance3D",true,false)
+                check(aa.size()==bb.size(),"tactical mesh inventory parity")
+                for j in range(mini(aa.size(),bb.size())):
+                    var x:=aa[j] as MeshInstance3D
+                    var y:=bb[j] as MeshInstance3D
+                    check(before.get_path_to(x)==after.get_path_to(y) and x.transform==y.transform and x.visible==y.visible and x.mesh.get_faces()==y.mesh.get_faces(),"unchanged tactical mesh and pose")
+                    var xm:=x.material_override as StandardMaterial3D
+                    var ym:=y.material_override as StandardMaterial3D
+                    check(xm.albedo_color==ym.albedo_color and xm.roughness==ym.roughness and xm.metallic==ym.metallic and xm.albedo_texture==ym.albedo_texture and xm.roughness_texture==ym.roughness_texture,"unchanged tactical material")
+            before.free()
+            after.free()
+
 func _run() -> void:
+    _tactical_parity()
     for faction in range(-1,8):
         var low: int=variant(faction,6)
         var medium: int=variant(faction,8)
@@ -122,6 +172,7 @@ func _run() -> void:
     var legacy_count:int=legacy.find_children("*","MeshInstance3D",true,false).size()
     check(refined.find_children("*","MeshInstance3D",true,false).size()==legacy_count+13,"bounded thirteen new physical parts")
     check(not legacy.has_meta(Finish.FLAG) and refined.has_meta(Finish.FLAG),"actual baseline and revised model")
+    _surface_fit(refined)
     legacy.free()
     refined.free()
     var a: Node3D=Art.build(0,13)
