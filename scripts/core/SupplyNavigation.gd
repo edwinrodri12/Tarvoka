@@ -11,6 +11,25 @@ const Weather = preload("res://scripts/core/Weather.gd")
 # Conservative route-to-base planner. Uses observed terrain, own installations
 # and visible/known cells only. It never reads hidden enemy units or map tiles.
 # No teleportation: the resulting destination is always one legal move away.
+# Y-first, then faction-relative X: identical priorities on mirrored maps.
+static func _prefer_route_tie(cell: Vector2i, current: Vector2i, side: int) -> bool:
+    if current.x < 0:
+        return true
+    if cell.y != current.y:
+        return cell.y < current.y
+    return cell.x < current.x if side == 0 else cell.x > current.x
+
+static func _prefer_delivery_tie(cell: Vector2i, staging: Vector2i, recipient: Vector2i, previous: Vector2i, previous_staging: Vector2i, previous_recipient: Vector2i, recipient_domain: String, previous_domain: String, side: int) -> bool:
+    if cell != previous:
+        return _prefer_route_tie(cell,previous,side)
+    if staging != previous_staging:
+        return _prefer_route_tie(staging,previous_staging,side)
+    if recipient != previous_recipient:
+        return _prefer_route_tie(recipient,previous_recipient,side)
+    # A landing-capable aircraft may share the surface recipient cell.
+    # Only for identical geometry and cost, prefer the surface recipient.
+    return recipient_domain == Domains.GROUND and previous_domain == Domains.AIR
+
 static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> Dictionary:
     var none := {"valid":false}
     var faction: int = int(state.get("faction", -1))
@@ -68,6 +87,7 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
     var destinations: Dictionary = Rules.reachable(origin, move_budget, observed["terrain"], blocked, domain, Logistics.road_fast(unit), transit_only, Weather.from_state(observed), Weather.traction(unit))
     var best := none
     var best_distance := 1000000
+    var best_target := Vector2i(-1,-1)
     for site in observed["economy"]["sites"]:
         if not site is Dictionary or int(site.get("owner", -1)) != faction:
             continue
@@ -84,7 +104,7 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
         # upkeep. Reserve actual intermediate-turn costs per candidate.
         if fuel_cap > 0 and total > current_fuel:
             continue
-        if total >= best_distance:
+        if total > best_distance:
             continue
         var candidate := Vector2i(-1,-1)
         var remainder := 1000000
@@ -112,10 +132,11 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
                 reserve = future_turns * (2 if role == "submarine" else 1)
             if left >= total or (fuel_cap > 0 and spent + left + reserve > current_fuel):
                 continue
-            if left < remainder or (left == remainder and (candidate.x < 0 or cell.y < candidate.y or (cell.y == candidate.y and cell.x < candidate.x))):
+            if left < remainder or (left == remainder and _prefer_route_tie(cell,candidate,faction)):
                 remainder = left
                 candidate = cell
-        if candidate.x >= 0:
+        if candidate.x >= 0 and (total < best_distance or _prefer_route_tie(target,best_target,faction)):
+            best_target = target
             best = {"valid":true, "destination":candidate, "site":target, "total_cost":total, "remaining_cost":remainder}
             best_distance = total
     return best
@@ -161,6 +182,10 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
     var reach: Dictionary = Rules.reachable(origin, mini(Logistics.movement_budget(truck), usable_fuel), observed["terrain"], blocked, Domains.GROUND, Logistics.road_fast(truck), transit_only, Weather.from_state(observed), Weather.traction(truck))
     var best := none
     var best_cost := 1000000
+    var best_destination := Vector2i(-1,-1)
+    var best_staging := Vector2i(-1,-1)
+    var best_recipient := Vector2i(-1,-1)
+    var best_recipient_domain := ""
     for recipient in observed["units"]:
         if not recipient is Dictionary or str(recipient.get("id","")) == str(truck.get("id","")) or int(recipient.get("hp",0)) <= 0:
             continue
@@ -188,7 +213,7 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
             if not distances.has(origin):
                 continue
             var whole: int = int(distances[origin])
-            if whole > usable_fuel or whole >= best_cost:
+            if whole > usable_fuel or whole > best_cost:
                 continue
             var next_cell := Vector2i(-1,-1)
             var remaining := 1000000
@@ -199,11 +224,15 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
                 var spent: int = int(reach[cell])
                 if left >= whole or spent + left > usable_fuel:
                     continue
-                if left < remaining or (left == remaining and (next_cell.x < 0 or cell.y < next_cell.y or (cell.y == next_cell.y and cell.x < next_cell.x))):
+                if left < remaining or (left == remaining and _prefer_route_tie(cell,next_cell,side)):
                     remaining = left
                     next_cell = cell
-            if next_cell.x >= 0:
+            if next_cell.x >= 0 and (whole < best_cost or _prefer_delivery_tie(next_cell,staging,needy,best_destination,best_staging,best_recipient,Domains.domain(recipient),best_recipient_domain,side)):
                 best_cost = whole
+                best_destination = next_cell
+                best_staging = staging
+                best_recipient = needy
+                best_recipient_domain = Domains.domain(recipient)
                 best = {"valid":true, "destination":next_cell, "recipient_id":str(recipient["id"]), "total_cost":whole, "remaining_cost":remaining}
     return best
 
