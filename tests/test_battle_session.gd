@@ -168,7 +168,7 @@ func _check_ordinary_turn_authority(terrain:Array)->void:
             var legacy:Dictionary=state.duplicate(true)
             legacy.erase("economy")
             legacy.erase("control")
-            for key in ["role","vision","attack_range","attack_min_range","moved","reacted"]:
+            for key in ["role","ammo","fuel","vision","attack_range","attack_min_range","moved","reacted"]:
                 legacy["units"][1].erase(key)
             assert(Codec.decode(Codec.encode(legacy))==legacy)
             assert(Session.end_turn(legacy)["valid"])
