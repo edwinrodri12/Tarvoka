@@ -373,6 +373,7 @@ func _initialize() -> void:
     _test_authoritative_forecast(map,policy)
     _test_full_turn_ledger(map,policy)
     _test_service_roster_integrity(map,policy)
+    _test_service_platform_authority(map,policy)
     _test_observed_service_authority(map,policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
@@ -439,3 +440,78 @@ func _test_observed_service_authority(map:Array,policy:Dictionary)->void:
         assert(Services.authoritative_plan(masked,side,policy)["quotes"].is_empty())
         assert(observed==original)
     print("PASS camp observed service authority: 28 invalid projections, exact private bill and no mutation")
+
+# A valid domain label alone does not make a platform a ground unit.
+# Reflect the full-state, forecast, HUD and atomic turn contracts.
+func _test_service_platform_authority(map:Array,policy:Dictionary)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},"medical":policy}
+    for side in [0,1]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("patient",side,Vector2i(3,2),"line"),
+            Roles.make_unit("tank",side,Vector2i(6,2),"tank"),
+            Roles.make_unit("air",side,Vector2i(5,2),"fighter"),
+            Roles.make_unit("enemy",1-side,Vector2i(8,6),"line")
+        ],map,side,true,false,true,true)
+        var configured:Dictionary=Session.configure_camps(state,rules)
+        assert(configured["valid"])
+        state=configured["state"]
+        state["camps"]=[_camp("medico",Vector2i(3,2),side),_camp("suministros",Vector2i(6,2),side)]
+        state["units"][0]["hp"]-=2
+        state["units"][1]["ammo"]-=1
+        state["units"][2]["ammo"]-=1
+        state["economy"]["credits"][side]=100
+        var forecast:Dictionary=Services.authoritative_plan(state,side,policy)
+        assert(forecast["cost"]==60 and forecast["quotes"].size()==2)
+        assert(Services.plan_services(Visibility.observed_state(state,side),side,policy)==forecast)
+        assert(Codec.decode(Codec.encode(state))==state)
+        for reason in ["unknown_role","non_string_role","legacy_bad_targets","air_as_ground",
+            "air_missing_domain","air_bad_targets","air_missing_targets","duplicate_targets"]:
+            var bad:Dictionary=state.duplicate(true)
+            var air:Dictionary=bad["units"][2]
+            var other:Dictionary=bad["units"][3]
+            match reason:
+                "unknown_role","non_string_role":
+                    other.erase("ammo")
+                    other.erase("fuel")
+                    if reason=="unknown_role":
+                        other["role"]="unknown"
+                    else:
+                        other["role"]=7
+                "legacy_bad_targets":
+                    bad["units"][0]["target_domains"]=[42]
+                "air_as_ground":
+                    bad["units"][1]["pos"]=Vector2i(6,3)
+                    air["pos"]=Vector2i(6,2)
+                    air["domain"]="ground"
+                    assert(not Services.quote_unit("suministros",air,true,100,policy)["valid"])
+                "air_missing_domain":
+                    air.erase("domain")
+                    assert(not Services.quote_unit("suministros",air,true,100,policy)["valid"])
+                "air_bad_targets":
+                    air["target_domains"]=["ground"]
+                "air_missing_targets":
+                    air.erase("target_domains")
+                "duplicate_targets":
+                    bad["units"][1]["target_domains"]=["ground","ground"]
+                    assert(not Services.quote_unit("suministros",bad["units"][1],true,100,policy)["valid"])
+            var before:Dictionary=bad.duplicate(true)
+            assert(Codec.encode(bad).is_empty())
+            assert(Services.plan_services(bad,side,policy)["quotes"].is_empty())
+            assert(Services.authoritative_plan(bad,side,policy)["quotes"].is_empty())
+            assert(Hints.camp_service_summary(bad,"patient",side).is_empty())
+            assert(not Services.quote(bad,bad["camps"][0],bad["units"][0],policy)["valid"])
+            assert(Services.apply_end_turn(bad,policy)==before)
+            var ended:Dictionary=Session.end_turn(bad)
+            assert(not ended["valid"] and ended["state"]==before and bad==before)
+        # A role-less old unit may lack modern stock and targeting fields.
+        var legacy:Dictionary=state.duplicate(true)
+        legacy["units"][3].erase("role")
+        legacy["units"][3].erase("ammo")
+        legacy["units"][3].erase("fuel")
+        assert(Services.authoritative_plan(legacy,side,policy)==forecast)
+        assert(Services.plan_services(legacy,side,policy)==forecast)
+    print("PASS camp service platform authority: 16 malformed roles/domains/targets, atomic turn and legacy compatibility")
