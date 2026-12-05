@@ -129,13 +129,14 @@ func select_damage(stage: int) -> void:
 func play_action(action: String) -> void:
     if not is_instance_valid(_model) or action not in ["move","deploy","recover","sink"]:
         return
+    # Rejected commands must not reset a running sinking transition.
+    if _stage==4 and action!="sink":
+        return
     _queued_action=""
     _action_started=false
     if action=="sink":
         select_damage(4)
         _phase=0.0
-    elif _stage==4:
-        return
     elif action in ["deploy","recover"]:
         var deployed: float=clampf(float(_model.get_meta("m07_ramp_phase",0.0)),0.0,1.0)
         _phase=deployed if action=="deploy" else 1.0-deployed
