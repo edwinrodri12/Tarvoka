@@ -87,6 +87,30 @@ static func valid_public_entry(camp:Variant,terrain:Array,profiles:Dictionary={}
             return false
     return camp["vision"]>=1 and camp["vision"]<=MAX_VISION if camp["kind"]=="reconocimiento" else camp["vision"]==0
 
+# Read-only public roster. An ambiguous cell never grants sight or a
+# model, including when one sibling is malformed. Independent valid
+# cells remain visible; no hidden economy or ownership scan.
+static func public_entries(state:Dictionary)->Array:
+    var entries:Variant=state.get("camps",[])
+    if not entries is Array or entries.is_empty() or not state.get("terrain") is Array:
+        return []
+    var terrain:Array=state["terrain"]
+    var profiles:Dictionary={}
+    if state.has(RULES_FIELD):
+        if not valid_rules(state[RULES_FIELD]):
+            return []
+        profiles=state[RULES_FIELD]["construction"]
+    var counts:Dictionary={}
+    for entry in entries:
+        if entry is Dictionary and entry.get("pos") is Vector2i:
+            var cell:Vector2i=entry["pos"]
+            counts[cell]=int(counts.get(cell,0))+1
+    var result:Array=[]
+    for entry in entries:
+        if valid_public_entry(entry,terrain,profiles) and counts[entry["pos"]]==1:
+            result.append(entry)
+    return result
+
 static func configure(state:Dictionary,rules:Dictionary) -> Dictionary:
     var denied: Dictionary={"valid":false,"state":state.duplicate(true)}
     if not valid_rules(rules) or not valid(state):

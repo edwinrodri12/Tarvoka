@@ -61,6 +61,10 @@ static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> D
 static func attack(state: Dictionary, attacker_id: String, defender_id: String) -> Dictionary:
     if not _active(state) or not Opening.can_order(state):
         return {"valid": false, "state": state.duplicate(true)}
+    # Unit combat consumes the same authoritative camp roster as structural
+    # combat. A malformed profile must never grant defensive cover.
+    if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
+        return {"valid": false, "state": state.duplicate(true)}
     if Visibility.enabled(state) and not Visibility.is_unit_visible(state, int(state["faction"]), defender_id):
         return {"valid": false, "state": state.duplicate(true)}
     # A defender cannot magically shoot an attacker outside its own faction

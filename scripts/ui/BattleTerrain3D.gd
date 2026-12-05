@@ -1623,12 +1623,9 @@ static func _camp_bounds(root: Node3D) -> AABB:
 static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewer: int) -> int:
     if not state.get("camps",[]) is Array or state.get("camps",[]).is_empty() or viewer not in [0,1] or not state.get("terrain") is Array:
         return 0
-    var terrain:Array=state["terrain"]
-    var profiles:Dictionary={}
-    if state.has(CampRules.RULES_FIELD):
-        if not CampRules.valid_rules(state[CampRules.RULES_FIELD]):
-            return 0
-        profiles=state[CampRules.RULES_FIELD]["construction"]
+    var public_camps:Array=CampRules.public_entries(state)
+    if public_camps.is_empty():
+        return 0
     var occupied: Dictionary = {}
     for unit in state.get("units",[]):
         if unit is Dictionary and int(unit.get("hp",0))>0 and Domains.domain(unit)==Domains.GROUND:
@@ -1636,11 +1633,8 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
             if cells.has(pos) and (int(unit.get("faction",-1))==viewer or bool(cells[pos].get("visible",false))):
                 occupied[pos]=true
     var count: int=0
-    for camp in state.get("camps",[]):
-        # Same public structural contract as the classic map and fog.
-        # Never coerce a malformed enemy owner or HP into a public model.
-        if not CampRules.valid_public_entry(camp,terrain,profiles):
-            continue
+    # Same unambiguous public roster as the classic map and fog.
+    for camp in public_camps:
         var cell:Vector2i=camp["pos"]
         var owner:int=camp["owner"]
         var kind:String=camp["kind"]
