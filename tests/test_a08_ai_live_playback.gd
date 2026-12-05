@@ -98,7 +98,9 @@ func _run() -> void:
                     wrecks.set_process(false)
                     var wreck:=wrecks.get_child(0) as Node3D
                     check(wreck.get_instance_id()==original_id and not wreck.has_meta("cell"),"same old public aircraft, no tactical identity")
-                    check(wreck.visible and Art.stage(wreck)<4 and (wreck.get_node("Effects/Impact") as Node3D).visible,"visible initial defeat impact, no disappearance")
+                    var flash:=wreck.get_node("Effects/Impact") as Node3D
+                    check(wreck.visible and Art.stage(wreck)<4 and flash.visible,"visible initial defeat impact, no disappearance")
+                    check(flash.scale.x>=1.40 and flash.scale.x<=2.10,"bounded tactical lead-in flash")
                     var altitude:float=wreck.position.y
                     await Frame.prepare(view,wreck.position,Vector3(4.0,5.8,4.0),6.0)
                     var before_wreck:Image=await Frame.capture(view,"wreck-delay")
@@ -114,9 +116,19 @@ func _run() -> void:
                     check(wrecks!=null and wrecks.count()==1 and is_instance_valid(wreck) and wreck.position.is_equal_approx(position),"AI wreck survives ordinary refresh")
                     if wrecks!=null:
                         wrecks.set_process(false)
-                        wrecks.advance(1.31)
+                        wrecks.advance(0.80)
+                        var cells:Dictionary=scene.get_meta("public_cells",{})
+                        check(is_instance_valid(wreck) and Art.stage(wreck)==4 and is_equal_approx(wreck.position.y,Terrain.height_at(cells,Vector2i(2,3))+0.23),"grounded wreck at confirmed terrain height")
+                        check((wreck.get_node("Effects/Smoke") as Node3D).visible and (wreck.get_node("Effects/Fire") as Node3D).visible and (wreck.get_node("Effects/FireCore") as Node3D).visible,"grounded wreck actual smoke and fire")
+                        check(not flash.visible and flash.scale.is_equal_approx(Vector3.ONE),"flash reset after impact")
+                        await Frame.prepare(view,wreck.position,Vector3(4.0,5.8,4.0),5.0)
+                        var grounded:Image=await Frame.capture(view,"wreck-grounded")
+                        check(grounded!=null,"native grounded wreck framebuffer")
+                        wrecks.advance(0.51)
                         await process_frame
                         check(not is_instance_valid(wreck),"AI wreck expires")
+                        var cleared:Image=await Frame.capture(view,"wreck-cleared")
+                        check(cleared!=null and Frame.changed(grounded,cleared)>30,"native removal of wreck and smoke")
             elif mode=="hidden_defeat":
                 check(wrecks==null and model==null and not is_instance_valid(prior),"hidden defeat exposes neither model nor wreck")
             elif mode in ["hit","first_turn"]:
@@ -132,11 +144,14 @@ func _run() -> void:
                         check(rest!=null,"actual rest framebuffer")
                     actions.advance(0.28)
                     check(model.has_meta("tarvoka_a08_live_hit"),"actual model impact pose "+mode)
+                    var flash:=model.get_node("Effects/Impact") as Node3D
+                    check(flash.visible and flash.scale.x>=1.40 and flash.scale.x<=2.10,"tactical flash readability "+mode)
                     if mode=="hit":
                         var struck:Image=await Frame.capture(view,"hit-active")
                         check(struck!=null and Frame.changed(rest,struck)>8,"actual defensive impact framebuffer")
                     actions.advance(0.21)
                     check(not actions.impact_active() and not model.has_meta("tarvoka_a08_live_hit"),"impact stops "+mode)
+                    check(not flash.visible and flash.scale.is_equal_approx(Vector3.ONE),"flash reset on surviving aircraft "+mode)
             else:
                 check(wrecks==null and (actions==null or not actions.impact_active()),"no stale or fast visual "+mode)
         check((view.get("_a08_ai_receipt") as Dictionary).is_empty(),"one-time receipt "+mode)

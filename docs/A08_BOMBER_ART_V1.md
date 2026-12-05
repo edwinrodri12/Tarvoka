@@ -97,5 +97,37 @@ Pages 47415656429: build y deploy/confirmación públicos SUCCESS; marcador PASS
 Candidato de evidencia 2b20bde run 47492163602 SUCCESS (532 controles y 12 PNG verificados). Reconciliación 822b7c3 run 47492328891 SUCCESS con HUD de campamentos, PR #1188. c83f1c0 run 47492585023 SUCCESS: impacto inicial visible durante DELAY=0.22, conserva etapa previa y modelo no seleccionable, caída/vida sin cambiar, 38 checks de continuidad y derribos múltiples. En CI general del PR, UI smoke, HUD y rules fallaron al compilar `TarvokaBattleTerrain3D` desde su propia clase anidada sin cache global; G11 también afectado. Inyectar cell_span=CELL desde el constructor de terreno (sin referencia global propia), probar carga fría ANTES del import. No rebajar guardas de privacidad ni declarar aprobación hasta CI nueva. La mejora de pulso de objetivo está en rama separada; no fusionar hasta validación.
 
 
+### Reconciliación M07 y pulso de objetivo
+PR #1167 integrado en main 39e1d14; sus 4 hunks mapa y 1 terreno reproducidos y revertidos exactamente sobre A08. c1eb231 corrige prueba de arranque frío: can_instantiate es método de recurso Script, no estático de clase; HUD general anterior ya pasó. d681559 run 47492924688 SUCCESS 550 checks (109 ofensivos), 12 PNG, campamentos y órdenes jugador; pulso de objetivo confirmado visible. Incorporar cambios aprobados al candidato M07, sumar dos capturas auténticas del impacto en objetivo y reposo, umbral de diferencia y hash, mantener pruebas de continuidad 38 y arranque frío. CI nueva pendiente, no afirmar merge.
+
+
+### Revisión de legibilidad y evidencia de destrucción (candidato aislado)
+La evidencia del arranque frío c1eb231, run 47493407878 SUCCESS, artifact 15921598970, ZIP SHA256 b7c7e4501ec91fd526f277c4dc48b4690827781e2234c15d3bf93325d83b705f, se descargó y verificó de forma independiente: 12 PNG 900x650, 7 diferencias exactas. En el fotograma de impacto defensivo se observa un destello pequeño (240 píxeles con diferencia de luminancia >8). Se prepara énfasis visual exclusivamente LOD táctico 6/8, reutiliza malla existente, escala acotada 1.40–2.10, reset al pose normal; no cambia mallas, facciones, revisión de arte, estadísticas o duración. Se añaden controles de humo/fuego, suelo y eliminación, y dos capturas grounded/cleared (16 totales junto con candidato payload). Rama aislada sin activar push CI adicional hasta que terminen las ejecuciones anteriores; no afirmar aprobación ni fusionar todavía.
+
+
+### Anclaje del impacto para ambos bandos
+El run 47493628943 falló en evidencia visual del objetivo: 0 píxeles de diferencia porque el destello quedaba dentro del tanque. 47493894582 también falló en ese paso, antes de validar ataques del jugador. Incorporar el anclaje de c996f42 al candidato aislado: el recibo humano captura únicamente la malla pública del defensor exacto; al reproducir, comprobar bando/viewer y altura real. Reemplazar la comprobación de altura fija por coincidencia XZ, margen sobre geometría y cota superior, sin bajar el umbral de captura. Mantener pendiente el candidato combinado hasta que c996f42 y pruebas correspondientes pasen.
+
+
+### Prueba adversarial de geometría y recibo humano
+Añadir suite aislada para anclaje con transformación anidada rotada/escalada, escena desplazada, mallas ocultas o en cola de borrado, ID/celda/bando/viewer incorrectos, capa aérea, niebla, valores no finitos/excesivos, superviviente con malla post más alta, desaparición confirmada y rechazo cuando el supuesto derrotado aún existe. Capturar copia profunda del evento humano y referencia exacta al estado en listener; exigir identidad en puente y equivalencia de copia en módulo, y facción posterior igual. No cambia reglas; no ejecutar otra ola de CI antes de resultado de c996f42. Pendiente validación.
+
+
+### Cobertura de derrota confirmada
+Ampliar la suite de dominios a 12 combates reales: ambos jugadores, suelo y mar, supervivencia y derrota; IA en ambos dominios y ambas condiciones. Se comprueba resultado independiente del motor, ID público previo, desaparición del modelo derrotado, altura exacta previa o máximo previa/posterior, límites y limpieza; no resucitar unidad para mostrar efecto. La prueba de mallas se ejecutará en OpenGL nativo para evitar que el renderer dummy invalide AABB. Pendiente CI.
+
+
+### Cota de radar elevado y evidencia adicional
+c996f42 run 47495699040 sólo falla en pulso G13, artifact 15922083778 confirma 1832 píxeles de cambio en objetivo tanque. 82e6a72 candidato aislado eleva cota de geometría pública a 1.5*CELL, conserva margen +0.24 y umbral de diferencia. Incorporar misma corrección aquí, capturar también destello/reposo del G13 (18 PNG totales) y restablecer cámara original para contraimpacto del bombardero. Añadir caso sintético de malla alta real, mantener rechazo de valores extremos. Pendiente CI; no cambiar perfiles ni modelos G13/M07.
+
+
+### Robustez temporal del pulso en Android
+En el candidato visual aislado, cada actualización comprueba que ambos extremos sigan siendo públicos y que el visor sea el original; si la escena o visibilidad cambia, retira el efecto inmediatamente. Si el primer frame lento salta la fase brillante pero aún está dentro de los 0.20 s de vida, presenta una pose temprana sin rebobinar el reloj ni extender el vencimiento. Si ya venció, no reaparece. Añadir pruebas deterministas 0.43/0.476 s, frame expirado y niebla antes/durante el pulso. No altera cadencia de IA ni autoridad. Pendiente de CI nativo, rama separada.
+
+
 ### Reconciliación posterior al roster público de campamentos
 6abdb6e run 47495776719 SUCCESS, 533 controles, 38 continuidad, 12 PNG artifact 15923027261, camp HUD y M07 V1.5 27 variantes/135 estados/16 vistas. Main a4046760 incorpora #1197 (public_entries, niebla, overlay). Su hunk exacto _make_camps reproduce el terreno de main desde c9bf02b y se revierte byte a byte sobre 6abdb6e; 8a1a529 merge con dos padres, mantiene los otros 19 archivos A08 exactos y 16 archivos concurrentes (incluyendo terreno reconciliado). Rama preparación, sin actualizar #1188 mientras su CI está en curso; añadir regresión real de camp_battle_3d y camp_map_overlays (24+48 duplicados, perfiles malformed, fog, renderer nativo) a la QA conjunta. No relajar procedencia M07. Pendiente CI de este candidato exacto.
+
+
+### Consolidación visual sobre roster público actualizado
+82e6a72 run 47496291815 SUCCESS: 559 controles + 38 continuidad, 14 PNG artifact 15922768326; altura G13 post 2.78798294, terreno 0.23, diferencia 2.55798 supera cota anterior 2.40; pulso creado. Tanque diferencia 1832 píxeles. Combinar todos los efectos candidatos con roster integrado #1197 mediante hunk exacto reversible, conservar pruebas nativas A08, M07, camp HUD y paridad pública, 18 PNG, 12 combates y suite de anclaje temporal. CI pendiente. No fusionar ni afirmar jugador validado hasta ejecución.
