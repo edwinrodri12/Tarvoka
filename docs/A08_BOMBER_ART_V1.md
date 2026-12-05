@@ -139,3 +139,7 @@ Separado del candidato completo 517a9e8 hasta validar sus 18 capturas y 12 comba
 
 ### Evidencia del humo del objetivo
 El candidato facetado exige ahora 20 PNG nativos: añadir humo sin destello para tanque y G13, misma cámara y pose congelada de escena, y comparar impacto→humo→reposo con el umbral existente >8 píxeles. Esto distingue humo visible real de una mera propiedad del nodo. No cambia tiempo ni prueba anterior. Mantener rama aislada hasta resultado de 517a9e8.
+
+
+### Validación del candidato completo anterior al pulido
+517a9e8 run 47497064050 SUCCESS: 874 controles (71+126+119+84+118+53+38+27+238), 12 combates reales, M07 y campamentos, 18 PNG y 10 pares. Artifact 15923525339 ZIP SHA256 14ae04aa62d828c765ac186bf7dfdb5549aae00f162dc853d718f536cc53249a; descargado y verificado localmente todos hashes y diferencias. Tanque/G13 1832 px cada uno, impacto recibido 802 px (antes 240), retirada restos 20859 px. Revisión visual: esfera visible y transición correcta, pero demasiado simple; restos en suelo se ven limpios pese a flags de humo/fuego, revisar acabado sin confundir flags con píxeles. Activar QA del candidato facetado 930a6df y sus 20 PNG, no tocar PR estable hasta su CI. Pendiente Android físico.
