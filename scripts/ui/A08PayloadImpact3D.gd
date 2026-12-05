@@ -3,6 +3,7 @@ extends Node3D
 ## No projectile path is inferred, no splash damage or new combat state.
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
+const Anchor=preload("res://scripts/ui/A08PayloadAnchor.gd")
 const CONTROLLER:String="A08_ImpactoObjetivo"
 const PULSE_TIME:float=0.20
 var _delay:float=0.0
@@ -14,7 +15,7 @@ static func _public(cells:Dictionary,cell:Vector2i) -> bool:
     var tile:Variant=cells.get(cell)
     return tile is Dictionary and bool(tile.get("seen",false)) and bool(tile.get("visible",false))
 
-static func start(scene:Node3D,source_id:String,origin:Vector2i,target:Vector2i,domain:String,primary_time:float) -> Node3D:
+static func start(scene:Node3D,source_id:String,origin:Vector2i,target:Vector2i,domain:String,primary_time:float,anchor:Dictionary) -> Node3D:
     if not is_instance_valid(scene) or scene.is_queued_for_deletion() or not bool(scene.get_meta("visual_only",false)) or scene.get_meta("viewer",-1)!=0:
         return null
     if scene.has_node(CONTROLLER) or source_id.is_empty() or origin==target or domain not in ["ground","naval"] or not is_finite(primary_time) or primary_time<=0.0 or primary_time>0.60:
@@ -25,11 +26,29 @@ static func start(scene:Node3D,source_id:String,origin:Vector2i,target:Vector2i,
     var actor:=scene.get_node_or_null("Unidad3D_"+source_id) as Node3D
     if not Art.has_model(actor) or actor.is_queued_for_deletion() or not actor.visible or actor.get_meta("cell")!=origin or actor.get_meta("faction",-1)!=1 or actor.get_meta("tarvoka_a08_live_action","")!="attack":
         return null
+    if not anchor.get("id") is String or anchor["id"].is_empty() or anchor.get("cell")!=target or anchor.get("side")!=0 or anchor.get("viewer")!=0 or not anchor.get("after_hp") is int or anchor["after_hp"]<0:
+        return null
+    if not (anchor.get("top") is float or anchor.get("top") is int) or not is_finite(float(anchor["top"])):
+        return null
+    var top:float=float(anchor["top"])
+    var target_model:=scene.get_node_or_null("Unidad3D_"+anchor["id"]) as Node3D
+    if anchor["after_hp"]>0:
+        var current:Dictionary=Anchor.capture(scene,anchor["id"],target,0,0)
+        if current.is_empty():
+            return null
+        top=maxf(top,float(current["top"]))
+    elif target_model!=null:
+        return null
+    var ground:float=Terrain.height_at(cells,target)
+    # Keep the whole initial flash above the public mesh. A fixed
+    # terrain offset hid it inside tanks; no inferred private position.
+    if top<ground-0.25 or top>ground+2.40:
+        return null
     var effect:Node3D=load("res://scripts/ui/A08PayloadImpact3D.gd").new()
     effect.name=CONTROLLER
     effect.set_meta("visual_only",true)
     effect.set_meta("tarvoka_a08_payload_effect",true)
-    effect.position=Terrain.world_at(target)+Vector3(0,Terrain.height_at(cells,target)+(0.52 if domain=="ground" else 0.28),0)
+    effect.position=Terrain.world_at(target)+Vector3(0,top+0.24,0)
     scene.add_child(effect)
     effect.call("_configure",primary_time*0.5)
     return effect

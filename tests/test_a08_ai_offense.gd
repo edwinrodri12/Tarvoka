@@ -10,6 +10,7 @@ const Visibility=preload("res://scripts/core/Visibility.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
 const Frame=preload("res://tests/A08LiveFrameCapture.gd")
 const Payload=preload("res://scripts/ui/A08PayloadImpact3D.gd")
+const Anchor=preload("res://scripts/ui/A08PayloadAnchor.gd")
 var failures:int=0
 var checks:int=0
 
@@ -80,6 +81,8 @@ func _run() -> void:
         else:
             var record:Dictionary=receipt.get("participants",{}).get("A08-enemy",{})
             check(record.get("attack_heading")==Vector2i(-1,0),"confirmed public attack heading "+mode)
+            var surface:Dictionary=record.get("target_anchor",{})
+            check(not surface.is_empty() and surface.get("id")=="target" and surface.get("cell")==Vector2i(2,3),"exact prior public target anchor "+mode)
             if mode=="counter":
                 check(int(record.get("hp",0))>int(record.get("after_hp",0)),"counterdamage kept")
             else:
@@ -108,7 +111,10 @@ func _run() -> void:
                     pulse.set_process(false)
                     check(not pulse.visible and pulse.get_meta("visual_only",false) and not pulse.has_meta("cell"),"delayed visual-only target effect")
                     check(pulse.position.x==Terrain.world_at(Vector2i(2,3)).x and pulse.position.z==Terrain.world_at(Vector2i(2,3)).z,"exact confirmed target cell")
-                    check(Payload.start(scene,"A08-enemy",Vector2i(3,3),Vector2i(2,3),"ground",0.55)==null,"duplicate target pulse rejected")
+                    var surface:Dictionary=Anchor.capture(scene,"target",Vector2i(2,3),0,0)
+                    if not surface.is_empty():
+                        check(pulse.position.y>=float(surface["top"])+0.23,"flash clears actual target mesh")
+                    check(Payload.start(scene,"A08-enemy",Vector2i(3,3),Vector2i(2,3),"ground",0.55,{})==null,"duplicate target pulse rejected")
                 var primary_time:float=Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if mode=="counter" else Terrain.BomberActions.AI_ATTACK_TIME
                 check(primary_time+(Terrain.BomberActions.AI_COUNTER_IMPACT_TIME if mode=="counter" else 0.0)<Board.AI_PRESENTATION_INTERVAL,"visual budget fits fixed board cadence")
                 await Frame.prepare(view,model.position,Vector3(4.0,-1.1,4.0),5.0)

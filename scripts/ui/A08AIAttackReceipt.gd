@@ -6,6 +6,7 @@ extends RefCounted
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
 const Domains=preload("res://scripts/core/Domains.gd")
+const Anchor=preload("res://scripts/ui/A08PayloadAnchor.gd")
 
 static func _unique(state:Dictionary,id:String) -> Dictionary:
     var found:Dictionary={}
@@ -73,6 +74,10 @@ static func capture(facts:Dictionary,before:Dictionary,current:Dictionary,scene:
         if heading!=Vector2i.ZERO:
             participants[id]["attack_target"]=cell+heading
             participants[id]["target_domain"]=target_domain
+            var anchor:Dictionary=Anchor.capture(scene,defender,cell+heading,0,viewer)
+            if not anchor.is_empty():
+                anchor["after_hp"]=target_after["hp"]
+                participants[id]["target_anchor"]=anchor
     if participants.is_empty():
         return {}
     return {"after":after,"after_snapshot":after.duplicate(true),"participants":participants}
