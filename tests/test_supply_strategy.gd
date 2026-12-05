@@ -50,7 +50,9 @@ func _initialize() -> void:
     assert(planned["valid"] and planned["destination"] == Vector2i(0,1))
     assert(planned["recipient_id"] == "T" and planned["total_cost"] == 2 and planned["remaining_cost"] == 0)
     var replay: Dictionary = Session.move(return_state,dispatch["unit_id"],Vector2i(0,1))
-    assert(replay["valid"] and replay["cost"] == 2 and replay["state"] == dispatch["state"])
+    assert(replay["valid"] and replay["state"] == dispatch["state"])
+    # Session exposes persistent state, not the internal MoveActions cost.
+    assert(return_state["units"].back()["fuel"]-replay["state"]["units"].back()["fuel"] == 2)
     var supplied: Dictionary = AI.step(dispatch["state"])
     assert(supplied["valid"] and supplied["action"] == "resupply" and supplied["cost"] == 0)
     assert(supplied["unit_id"] == "T" and supplied["source_kind"] == "truck")
