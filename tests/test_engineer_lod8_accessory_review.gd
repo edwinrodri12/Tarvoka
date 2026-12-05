@@ -1,6 +1,7 @@
 extends "res://tests/test_engineer_v17_outer_armor.gd"
 
 const Review=preload("res://scripts/ui/InfantryEngineerLod8AccessoryReview.gd")
+const Battle=preload("res://scripts/ui/BattleTerrain3D.gd")
 const REVIEW_OUT: String="res://build/qa/engineer-lod8-accessory"
 var records: Array[Dictionary]=[]
 var captures: Array[Dictionary]=[]
@@ -75,7 +76,48 @@ func _photo(view: SubViewport,label: String)->void:
         check(image.save_png(REVIEW_OUT+"/"+label+".png")==OK,"write "+label)
         photos+=1
 
+# Exercise the actual playable map factory and its existing fog/LOD cap.
+# No gameplay state, faction mapping or detailed-unit budget may change.
+func _battle_factory()->void:
+    var parent:=Node3D.new()
+    root.add_child(parent)
+    var units: Array[Dictionary]=[]
+    var cells: Dictionary={}
+    for i in range(9):
+        var cell:=Vector2i(i,0)
+        units.append({"id":"g05_%d"%i,"role":"engineer","faction":0,"hp":10,"pos":cell})
+        cells[cell]={"kind":"plain","visible":true,"seen":true,"details":true}
+    var hidden_cell:=Vector2i(0,1)
+    cells[hidden_cell]={"kind":"plain","visible":false,"seen":true,"details":false}
+    units.append({"id":"hidden","role":"engineer","faction":1,"hp":10,"pos":hidden_cell})
+    var dead_cell:=Vector2i(1,1)
+    cells[dead_cell]={"kind":"plain","visible":true,"seen":true,"details":true}
+    units.append({"id":"dead","role":"engineer","faction":1,"hp":0,"pos":dead_cell})
+    var state: Dictionary={"units":units,"visual_factions":{"0":"legion_ambar","1":"pacto_escarlata"}}
+    var saved: Dictionary=state.duplicate(true)
+    var saved_cells: Dictionary=cells.duplicate(true)
+    var report: Dictionary=Battle._make_units(parent,state,cells,"g05_0",0)
+    check(state==saved and cells==saved_cells,"real map render is read-only")
+    check(int(report.get("visible",-1))==9 and int(report.get("detailed",-1))==Battle.MAX_DETAILED_UNITS and int(report.get("hidden_enemies",-1))==1,"existing fog and detailed cap preserved")
+    var total: int=0
+    for i in range(8):
+        var art: Node3D=parent.get_node_or_null("Unidad3D_g05_%d"%i) as Node3D
+        check(art!=null and int(art.get_meta(Review.INSTALLED,0))==480,"actual battle G05 optimized "+str(i))
+        if art==null:
+            continue
+        check(str(art.get_meta("tarvoka_engineer_game_role",""))=="engineer" and int(art.get_meta("tarvoka_engineer_visual_faction",-1))==5,"real battle identity and faction")
+        check(bool(art.get_meta("selected",false))==(i==0),"existing selection marker")
+        var n: int=_triangles(_visible_snapshot(art))
+        check(n==33068,"actual battle G05 measured geometry")
+        total+=n
+    check(total==8*33068,"3840 fewer triangles across the existing eight detailed slots")
+    var fallback: Node3D=parent.get_node_or_null("Unidad3D_g05_8") as Node3D
+    check(fallback!=null and not fallback.has_meta(Review.INSTALLED),"existing ninth-unit fallback unchanged")
+    check(not parent.has_node("Unidad3D_hidden") and not parent.has_node("Unidad3D_dead"),"no hidden/dead model leaked")
+    parent.free()
+
 func _run()->void:
+    _battle_factory()
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(REVIEW_OUT))==OK,"candidate output directory")
     var view:=SubViewport.new()
     view.size=Vector2i(840,700)
