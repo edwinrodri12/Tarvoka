@@ -10,6 +10,8 @@ const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Scenarios=preload("res://scripts/core/Scenarios.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Logistics=preload("res://scripts/core/Logistics.gd")
 const OUTPUT:String="res://artifacts/naval_base_battle_v1"
 
 func _initialize() -> void:
@@ -26,6 +28,177 @@ func capture(view:SubViewport,key:String) -> void:
     var image:Image=view.get_texture().get_image()
     assert(image!=null and image.get_size()==view.size)
     assert(image.save_png(OUTPUT+"/"+key+".png")==OK)
+
+# Exercise the existing shipyard authority and actual M07 render branch
+# across purchase, serialization, two turn changes and legal navigation.
+# No cargo behavior or new tactical rule is assumed.
+func check_m07_production(sea:Array) -> Array:
+    var outcomes:Array=[]
+    for side in [0,1]:
+        var game:Dictionary=Session.start([
+            Roles.make_unit("AL",0,Vector2i(1,2),"line"),
+            Roles.make_unit("EN",1,Vector2i(8,5),"line")
+        ],sea,side,false,false,true,true)
+        var dock:=Vector2i(0,0) if side==0 else Vector2i(9,0)
+        var other_dock:=Vector2i(9,0) if side==0 else Vector2i(0,0)
+        var destination:=dock+Vector2i(1 if side==0 else -1,0)
+        var dry:=dock+Vector2i(0,1)
+        var before:Dictionary=game.duplicate(true)
+        assert(not Session.purchase(game,other_dock,"landing_ship")["valid"])
+        assert(Economy.can_purchase(game,dock,"landing_ship"))
+        var purchase:Dictionary=Session.purchase(game,dock,"landing_ship")
+        assert(purchase.get("valid",false) and purchase["cost"]==900)
+        assert(game==before,"M07 purchase mutated original state")
+        var state:Dictionary=purchase["state"]
+        var uid:String=purchase["unit_id"]
+        var recruit:Dictionary=state["units"].back()
+        assert(recruit["id"]==uid and recruit["role"]=="landing_ship")
+        assert(recruit["faction"]==side and recruit["pos"]==dock)
+        assert(recruit["hp"]==14 and recruit["attack"]==0)
+        assert(recruit["acted"] and recruit["moved"])
+        assert(state["economy"]["credits"][side]==before["economy"]["credits"][side]-900)
+        assert(not Session.purchase(state,dock,"landing_ship")["valid"])
+        assert(not Session.move(state,uid,destination)["valid"],"New M07 cannot move in production turn")
+        var restored:Dictionary=Codec.decode(Codec.encode(state))
+        assert(restored==state,"M07 purchase must round-trip in existing save format")
+        var scene:Node3D=Terrain.build(restored,uid,side)
+        var model:=scene.get_node_or_null("Unidad3D_"+uid) as Node3D
+        assert(model!=null and model.get_meta("tarvoka_m07_game_role")=="landing_ship")
+        assert(model.get_meta("cell")==dock and model.get_meta("faction")==side)
+        assert(int(model.get_meta("m07_damage",-1))==0)
+        assert(find_naval(scene,dock)!=null,"M07 uses existing naval facility")
+        assert(restored==state,"M07 scene mutated the saved production state")
+        scene.free()
+        for _turn in range(2):
+            var next:Dictionary=Session.end_turn(state)
+            assert(next.get("valid",false))
+            state=next["state"]
+        assert(state["faction"]==side)
+        var ready:Dictionary=state.duplicate(true)
+        assert(not Session.move(state,uid,dry)["valid"],"M07 cannot navigate onto dry land")
+        var sailed:Dictionary=Session.move(state,uid,destination)
+        assert(sailed.get("valid",false),"Existing M07 can navigate after the next turn")
+        assert(state==ready,"M07 movement mutated input state")
+        var final_state:Dictionary=sailed["state"]
+        assert(Codec.decode(Codec.encode(final_state))==final_state)
+        var final_copy:Dictionary=final_state.duplicate(true)
+        scene=Terrain.build(final_state,uid,side)
+        model=scene.get_node_or_null("Unidad3D_"+uid) as Node3D
+        assert(model!=null and model.get_meta("cell")==destination)
+        assert(model.get_meta("tarvoka_m07_game_role")=="landing_ship" and model.get_meta("faction")==side)
+        assert(final_state==final_copy)
+        scene.free()
+        outcomes.append({"side":side,"role":"landing_ship","cost":purchase["cost"],
+            "save_roundtrip":true,"rendered_at_dock":true,"rendered_after_move":true})
+    assert(outcomes.size()==2)
+    print("PASS M07 SHIPYARD LIFECYCLE: both factions, purchase lock, save, water-only move and native models")
+    return outcomes
+
+# The M07 already participates in the modern fuel system. Exercise its
+# existing naval authority without adding passenger or cargo mechanics.
+func check_m07_supply(sea:Array) -> Array:
+    var outcomes:Array=[]
+    for side in [0,1]:
+        var dock:=Vector2i(0,0) if side==0 else Vector2i(9,0)
+        var hostile_dock:=Vector2i(9,0) if side==0 else Vector2i(0,0)
+        var delta:=Vector2i(1 if side==0 else -1,0)
+        var offshore:=dock+delta
+        var enemy_cell:=hostile_dock-delta
+        var state:Dictionary=Session.start([
+            Roles.make_unit("M07-service",side,dock,"landing_ship"),
+            Roles.make_unit("M07-truck",side,offshore+Vector2i(0,1),"logistics"),
+            Roles.make_unit("M07-enemy",1-side,enemy_cell,"patrol")
+        ],sea,side,false,false,true,true)
+        var cap:int=Logistics.fuel_capacity("landing_ship")
+        assert(cap>0 and state["units"][0]["fuel"]==cap and state["units"][0]["ammo"]==0)
+        assert(not Logistics.quote(state,"M07-service")["valid"],"Full M07 cannot buy phantom ammo")
+        state["units"][0]["fuel"]=0
+        assert(not Session.move(state,"M07-service",offshore)["valid"])
+        var full:Dictionary=state.duplicate(true)
+        full["economy"]["credits"][side]=cap*Logistics.FUEL_PRICE
+        var original:Dictionary=full.duplicate(true)
+        var supplied:Dictionary=Session.resupply(full,"M07-service")
+        assert(supplied["valid"] and supplied["source_kind"]=="base")
+        assert(supplied["fuel"]==cap and supplied["ammo"]==0 and supplied["cost"]==cap*Logistics.FUEL_PRICE)
+        assert(supplied["state"]["economy"]["credits"][side]==0 and full==original)
+        assert(Codec.decode(Codec.encode(supplied["state"]))==supplied["state"])
+
+        state["economy"]["credits"][side]=Logistics.MIN_SERVICE_PRICE
+        var before:Dictionary=state.duplicate(true)
+        var partial:Dictionary=Session.resupply(state,"M07-service")
+        var delivered:int=Logistics.MIN_SERVICE_PRICE/Logistics.FUEL_PRICE
+        assert(partial["valid"] and partial["fuel"]==delivered and partial["ammo"]==0)
+        assert(partial["cost"]==Logistics.MIN_SERVICE_PRICE and state==before)
+        state=partial["state"]
+        assert(state["units"][0]["fuel"]==delivered and state["units"][0]["hp"]==14)
+        assert(state["economy"]["credits"][side]==0)
+        assert(not Session.resupply(state,"M07-service")["valid"])
+        assert(not Session.move(state,"M07-service",offshore)["valid"],"Resupply consumes action")
+        for _turn in range(2):
+            var next:Dictionary=Session.end_turn(state)
+            assert(next["valid"])
+            state=next["state"]
+        assert(state["faction"]==side and state["units"][0]["fuel"]==delivered)
+        assert(state["units"][0]["hp"]==14,"Friendly dock prevents upkeep, not free refueling")
+        assert(Codec.decode(Codec.encode(state))==state)
+        var sailed:Dictionary=Session.move(state,"M07-service",offshore)
+        assert(sailed["valid"])
+        state=sailed["state"]
+        assert(state["units"][0]["fuel"]==delivered-1)
+        assert(not Logistics.quote(state,"M07-service")["valid"],"Adjacent ground truck cannot supply naval vessel")
+        var at_sea:Dictionary=Session.end_turn(state)
+        assert(at_sea["valid"] and at_sea["state"]["units"][0]["fuel"]==delivered-2)
+        var next_own:Dictionary=Session.end_turn(at_sea["state"])
+        assert(next_own["valid"])
+        state=next_own["state"]
+        assert(state["faction"]==side and state["units"][0]["fuel"]==delivered-2)
+        state["units"][0]["fuel"]=0
+        var stranded:Dictionary=state.duplicate(true)
+        assert(not Session.move(state,"M07-service",dock)["valid"])
+        assert(not Logistics.quote(state,"M07-service")["valid"])
+        var worn:Dictionary=Session.end_turn(state)
+        assert(worn["valid"] and state==stranded)
+        assert(worn["state"]["units"][0]["hp"]==14-Logistics.STRANDING_DAMAGE)
+        assert(Codec.decode(Codec.encode(worn["state"]))==worn["state"])
+
+        # Attrition is an authoritative rule, not a visual-only damage event.
+        # Cross a damage threshold and then exhaust HP on a separate state.
+        var critical:Dictionary=stranded.duplicate(true)
+        critical["units"][0]["hp"]=4
+        var hurt:Dictionary=Session.end_turn(critical)
+        assert(hurt["valid"] and critical["units"][0]["hp"]==4)
+        assert(hurt["state"]["units"][0]["hp"]==4-Logistics.STRANDING_DAMAGE)
+        var hurt_copy:Dictionary=hurt["state"].duplicate(true)
+        var damaged_scene:Node3D=Terrain.build(hurt["state"],"",side)
+        var damaged_model:=damaged_scene.get_node_or_null("Unidad3D_M07-service") as Node3D
+        assert(damaged_model!=null and int(damaged_model.get_meta("m07_damage",-1))==3)
+        assert(damaged_model.get_meta("cell")==offshore and hurt["state"]==hurt_copy)
+        damaged_scene.free()
+        var doomed:Dictionary=stranded.duplicate(true)
+        doomed["units"][0]["hp"]=Logistics.STRANDING_DAMAGE
+        var lost:Dictionary=Session.end_turn(doomed)
+        assert(lost["valid"] and lost["state"]["units"][0]["hp"]==0)
+        assert(lost["state"]["winner"]==-1,"Friendly ground reserve remains alive")
+        assert(doomed["units"][0]["hp"]==Logistics.STRANDING_DAMAGE)
+        var loss_save:Dictionary=Codec.decode(Codec.encode(lost["state"]))
+        assert(loss_save==lost["state"])
+        var lost_scene:Node3D=Terrain.build(loss_save,"",side)
+        assert(lost_scene.get_node_or_null("Unidad3D_M07-service")==null,"Stranded vessel has no living model")
+        assert(loss_save==lost["state"])
+        lost_scene.free()
+
+        var hostile:Dictionary=stranded.duplicate(true)
+        hostile["units"][0]["pos"]=hostile_dock
+        hostile["economy"]["credits"][side]=1000
+        assert(not Logistics.quote(hostile,"M07-service")["valid"],"Enemy dock cannot refuel M07")
+        assert(not Session.attack(hostile,"M07-service","M07-enemy")["valid"],"M07 has no naval attack")
+        assert(Codec.decode(Codec.encode(hostile))==hostile)
+        outcomes.append({"side":side,"fuel_capacity":cap,"partial_fuel":delivered,
+            "dock_upkeep_protected":true,"field_supply_rejected":true,"stranding_damage":Logistics.STRANDING_DAMAGE,
+            "critical_damage_rendered":true,"defeated_model_removed":true,"defeat_save_roundtrip":true})
+    assert(outcomes.size()==2)
+    print("PASS M07 SUPPLY LIFECYCLE: both sides, dock fuel, partial service, upkeep, stranding, no hostile supply")
+    return outcomes
 
 func _run() -> void:
     assert(DirAccess.make_dir_recursive_absolute(
@@ -73,6 +246,8 @@ func _run() -> void:
     land3d.free()
 
     var sea:Array=Scenarios.terrain(3)
+    var m07_production:Array=check_m07_production(sea)
+    var m07_supply:Array=check_m07_supply(sea)
     var game:Dictionary=Session.start(Roles.experimental_armies(),
         sea,0,false,false,true,true)
     assert(bool(game["economy"].get("modern",false)))
@@ -196,7 +371,9 @@ func _run() -> void:
         "land_producers":0,
         "variants":combos,
         "battle_state_unchanged":game==original,
-        "naval_camera_lod":outcomes
+        "naval_camera_lod":outcomes,
+        "m07_production_lifecycle":m07_production,
+        "m07_supply_lifecycle":m07_supply
     }
     var file:=FileAccess.open(OUTPUT+"/report.json",FileAccess.WRITE)
     assert(file!=null)
