@@ -1115,7 +1115,8 @@ func _logistic_preview_report()->Dictionary:
         "pack_parts":count,"pack_triangles":triangles,"visible_meshes":visible,"transparent_meshes":transparent,
         "rear_alignment":rear,"pack_rect":box,"holder_normalized":holder,
         "viewport_width":preview.size.x,"viewport_height":preview.size.y,"framing":_logistic_framing_evidence(),
-        "review_controls":_logistic_review_controls()}
+        "review_controls":_logistic_review_controls(),
+        "model_instance_id":str(model_root.get_instance_id())}
     if model_root.has_meta(LogisticCanteenReview.LOGISTIC_CANTEEN_V95):
         var bottles: Array[Dictionary]=[]
         for side in [-1,1]:
@@ -2946,7 +2947,19 @@ func _logistic_compare_v95(enabled: bool)->bool:
     var previous: bool=_logistic_v95_requested
     var was_tactical: bool=infantry_review_lod==8
     _logistic_v95_requested=enabled
-    if not _infantry_review_rebuild(true,13):
+    if infantry_review_v2 and infantry_review_lod==13 and bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)):
+        # A revision click only touches the two actual canteens. Avoid
+        # recreating the body/render resources and possible coplanar flicker.
+        if not LogisticCanteenReview.set_live_candidate(model_root,enabled):
+            _logistic_v95_requested=previous
+            return false
+        _logistic_cancel_motion()
+        P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
+        _update_camera()
+        _update_details()
+        _refresh_unified_studio_navigation()
+        _medic_web_entry_report.call_deferred()
+    elif not _infantry_review_rebuild(true,13):
         _logistic_v95_requested=previous
         return false
     # Selecting a detailed revision from tactical distance is a LOD change.

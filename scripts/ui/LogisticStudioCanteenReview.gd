@@ -1,7 +1,7 @@
 extends RefCounted
 class_name TarvokaLogisticStudioCanteenReview
 
-# Isolated candidate: never called by the published Studio or tactical factory.
+# Explicit Studio review only; never called by the tactical factory.
 # Geometry source: InfantryVariantsV4.gd at ac0bb3598d73c032a444290dde6702d4151ea0c4
 # (blob 45ef0f523b4930940760cf47ca182f3c91808dfe).
 # The V94.5 pack, V93 medical snapshot and V97 sniper remain unmodified.
@@ -11,33 +11,94 @@ const Sculpt = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const Rig = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const PREVIEW_FLAG := "tarvoka_logistic_studio_preview_v94"
 
-# Only accept a disposable clean V94.5 review instance. A failed finish
-# must be discarded by the caller, never substituted for a published model.
-static func apply_candidate(model: Node3D)->bool:
-    if model==null or not bool(model.get_meta(PREVIEW_FLAG,false)) or str(model.get_meta("tarvoka_infantry_role",""))!="infantry_logistic" or Rig.damage_stage(model)!=0:
-        return false
-    if model.has_meta(LOGISTIC_CANTEEN_V95) or not Pack.logistic_pack_visible_v94(model):
-        return false
-    var bottles: Array[MeshInstance3D]=[]
+# The tactical factory never invokes this helper. Direct-link construction
+# still accepts only a clean disposable model; the explicit live switch
+# retains the same existing body, camera, rig and current damage stage.
+const BASELINE_META := "tarvoka_logistic_v95_baseline_canteens"
+const LEGACY_TRIANGLES_META := "tarvoka_v95_legacy_triangles"
+
+static func _eligible(model: Node3D)->bool:
+    return is_instance_valid(model) and bool(model.get_meta(PREVIEW_FLAG,false)) and str(model.get_meta("tarvoka_infantry_role",""))=="infantry_logistic" and int(model.get_meta("tarvoka_infantry_lod",0))==13 and Pack.logistic_pack_visible_v94(model) and Rig.damage_stage(model) in [0,1,2,3,4]
+
+static func _snapshot_canteens(model: Node3D)->Array[Dictionary]:
+    var rows: Array[Dictionary]=[]
     for side in [-1,1]:
-        var part: MeshInstance3D=Kit._node(model,"V4_CantimploraSuministro_%d"%side) as MeshInstance3D
-        # Published V93's classifier deliberately has no canteen branch.
-        # Do not require or mutate its absent damage palette.
+        var label: String="V4_CantimploraSuministro_%d"%side
+        var part: MeshInstance3D=Kit._node(model,label) as MeshInstance3D
         if part==null or not part.mesh is CylinderMesh or not part.material_override is StandardMaterial3D or part.has_meta(Sculpt.STAGE_MATS):
+            return []
+        var saved_meta: Dictionary={}
+        for key in [LOGISTIC_CANTEEN_V95,LEGACY_TRIANGLES_META,Sculpt.CLEAN_MAT,Sculpt.STAGE_MATS]:
+            if part.has_meta(key):
+                saved_meta[key]=part.get_meta(key)
+        rows.append({"label":label,"mesh":part.mesh,"transform":part.transform,
+            "material":part.material_override,"metadata":saved_meta})
+    return rows
+
+static func _restore_canteens(model: Node3D,rows: Array)->bool:
+    if rows.size()!=2:
+        return false
+    var parts: Array[MeshInstance3D]=[]
+    for i in range(2):
+        var row: Dictionary=rows[i]
+        var label: String="V4_CantimploraSuministro_%d"%(-1 if i==0 else 1)
+        var part: MeshInstance3D=Kit._node(model,label) as MeshInstance3D
+        if part==null or row.get("label","")!=label or not row.get("mesh") is CylinderMesh or not row.get("material") is StandardMaterial3D or not row.get("transform") is Transform3D or not row.get("metadata") is Dictionary:
             return false
-        bottles.append(part)
-    # Original mesh function validates both physical supports before changing either.
+        parts.append(part)
+    for i in range(2):
+        var row: Dictionary=rows[i]
+        var part: MeshInstance3D=parts[i]
+        part.mesh=row["mesh"] as Mesh
+        part.transform=row["transform"]
+        part.material_override=row["material"] as Material
+        var saved_meta: Dictionary=row["metadata"]
+        for key in [LOGISTIC_CANTEEN_V95,LEGACY_TRIANGLES_META,Sculpt.CLEAN_MAT,Sculpt.STAGE_MATS]:
+            if saved_meta.has(key):
+                part.set_meta(key,saved_meta[key])
+            elif part.has_meta(key):
+                part.remove_meta(key)
+    for key in [LOGISTIC_CANTEEN_V95,BASELINE_META]:
+        if model.has_meta(key):
+            model.remove_meta(key)
+    return true
+
+static func _enable_live(model: Node3D)->bool:
+    if not _eligible(model) or model.has_meta(LOGISTIC_CANTEEN_V95) or model.has_meta(BASELINE_META):
+        return false
+    var rows: Array[Dictionary]=_snapshot_canteens(model)
+    if rows.size()!=2:
+        return false
+    # The original geometry function validates both physical mounts first.
     if not _refine_logistic_canteens_v95(model,"infantry_logistic",true):
         return false
-    # Apply only the new V95 armor material branch; never edit the pinned
-    # V93 classifier or run its global finish pass again.
-    var clean: StandardMaterial3D=bottles[0].material_override as StandardMaterial3D
+    var left: MeshInstance3D=Kit._node(model,"V4_CantimploraSuministro_-1") as MeshInstance3D
+    var clean: StandardMaterial3D=left.material_override as StandardMaterial3D
     var palette: Array[StandardMaterial3D]=_stage_canteen_material(clean)
-    for bottle in bottles:
-        bottle.material_override=palette[0]
+    var stage: int=Rig.damage_stage(model)
+    for row in rows:
+        var bottle: MeshInstance3D=Kit._node(model,str(row["label"])) as MeshInstance3D
+        bottle.material_override=palette[stage]
         bottle.set_meta(Sculpt.CLEAN_MAT,palette[0])
         bottle.set_meta(Sculpt.STAGE_MATS,palette)
-    return candidate_visible(model)
+    if not candidate_visible(model):
+        _restore_canteens(model,rows)
+        return false
+    model.set_meta(BASELINE_META,rows)
+    return true
+
+static func apply_candidate(model: Node3D)->bool:
+    return _eligible(model) and Rig.damage_stage(model)==0 and _enable_live(model)
+
+static func set_live_candidate(model: Node3D,enabled: bool)->bool:
+    if not _eligible(model):
+        return false
+    if enabled:
+        return candidate_visible(model) if model.has_meta(LOGISTIC_CANTEEN_V95) else _enable_live(model)
+    if not model.has_meta(LOGISTIC_CANTEEN_V95):
+        return not model.has_meta(BASELINE_META)
+    var rows: Array=model.get_meta(BASELINE_META,[])
+    return _restore_canteens(model,rows)
 
 # Exact armor/hero subset of V95's finish pipeline (8fbf3a21).
 # Shared V93 texture and normal caches; five materials for both bottles.
