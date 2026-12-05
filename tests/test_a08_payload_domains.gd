@@ -6,6 +6,7 @@ const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Payload=preload("res://scripts/ui/A08PayloadImpact3D.gd")
+const Anchor=preload("res://scripts/ui/A08PayloadAnchor.gd")
 const AI=preload("res://scripts/core/BasicAI.gd")
 var checks:int=0
 var failures:int=0
@@ -83,8 +84,13 @@ func _run() -> void:
             pulse.set_process(false)
             var cells:Dictionary=scene.get_meta("public_cells",{})
             var target:=Vector2i(2,3)
-            var world:Vector3=Terrain.world_at(target)+Vector3(0,Terrain.height_at(cells,target)+(0.28 if naval else 0.52),0)
-            check(pulse.position.is_equal_approx(world),"exact domain-specific target altitude")
+            var world:Vector3=Terrain.world_at(target)
+            check(Vector2(pulse.position.x,pulse.position.z).is_equal_approx(Vector2(world.x,world.z)),"exact target grid anchor")
+            var surface:Dictionary=Anchor.capture(scene,"target",target,1-side,0 if is_ai else side)
+            check(not surface.is_empty(),"actual surviving target public geometry")
+            if not surface.is_empty():
+                check(pulse.position.y>=float(surface["top"])+0.23,"flash clears actual target mesh in both domains")
+            check(pulse.position.y<=Terrain.height_at(cells,target)+2.64,"bounded tactical altitude")
             check(not pulse.visible and not pulse.has_meta("cell") and pulse.get_meta("visual_only",false),"delayed and not selectable")
             var delay:float=float(pulse.get("_delay"))
             pulse.call("advance",delay+0.01)

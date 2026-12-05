@@ -453,9 +453,9 @@ func _play_a08_ai_impacts(participants:Dictionary) -> void:
             var model:=_scene.get_node_or_null("Unidad3D_"+str(id)) as Node3D
             if is_instance_valid(model):
                 primary=actions.play_observed_attack(str(id),model.position,heading,damaged)
-                if primary and record.get("attack_target") is Vector2i:
+                if primary and record.get("attack_target") is Vector2i and record.get("target_anchor") is Dictionary:
                     A08Payload.start(_scene,str(id),record["cell"],record["attack_target"],str(record.get("target_domain","")),
-                        Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if damaged else Terrain.BomberActions.AI_ATTACK_TIME)
+                        Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if damaged else Terrain.BomberActions.AI_ATTACK_TIME,record["target_anchor"])
         if damaged:
             actions.queue_observed_impact(str(id),primary)
 
@@ -1431,7 +1431,7 @@ func _confirm_3d_order() -> void:
                         var played:bool=bool(actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin))
                         if played and not player_payload.is_empty():
-                            A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,_viewing_side,_viewing_side)
+                            A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,player_payload["target_anchor"],_viewing_side,_viewing_side)
                     else:
                         actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin)
