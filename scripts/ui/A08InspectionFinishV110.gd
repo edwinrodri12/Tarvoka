@@ -2,6 +2,8 @@ extends RefCounted
 ## Inspection-only finish inspired by Bastion's physical joins and PBR grain.
 ## No changes to the silhouette, tactical mesh, actions or faction palette.
 const FLAG:String="a08_inspection_finish_v110"
+const REAR_FLAG:String="a08_inspection_finish_v1101"
+static var _rim: ArrayMesh
 static var _grain_texture:ImageTexture
 static var _rough_texture:ImageTexture
 static var _fastener: CylinderMesh
@@ -119,7 +121,34 @@ static func _canopy_band() -> ArrayMesh:
     st.generate_normals()
     return st.commit()
 
-static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,enamel:StandardMaterial3D,trim:StandardMaterial3D) -> bool:
+# A shallow closed annular trim seated in the existing opaque exhaust
+# face. No exposed interior, no changes to the underlying engine model.
+static func _rear_rim() -> ArrayMesh:
+    if _rim!=null:
+        return _rim
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(-1)
+    var rings:Array[PackedVector3Array]=[]
+    for section in [Vector3(0.114,0.085,0.882),Vector3(0.112,0.083,0.902),Vector3(0.081,0.060,0.902),Vector3(0.083,0.062,0.882)]:
+        var ring:=PackedVector3Array()
+        for i in range(12):
+            var angle:float=TAU*float(i)/12.0
+            ring.append(Vector3(section.x*cos(angle),section.y*sin(angle),section.z))
+        rings.append(ring)
+    for i in range(12):
+        var j:int=(i+1)%12
+        var normal:Vector3=Vector3(cos(TAU*(float(i)+0.5)/12.0),sin(TAU*(float(i)+0.5)/12.0),0)
+        for k in range(4):
+            var next:int=(k+1)%4
+            var outside:Vector3=normal if k==0 else (Vector3.BACK if k==1 else (-normal if k==2 else Vector3.FORWARD))
+            _face(st,rings[k][i],rings[k][j],rings[next][j],outside)
+            _face(st,rings[k][i],rings[next][j],rings[next][i],outside)
+    st.generate_normals()
+    _rim=st.commit()
+    return _rim
+
+static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,enamel:StandardMaterial3D,trim:StandardMaterial3D,rear_finish:bool=true) -> bool:
     if not is_instance_valid(root) or root.get_meta("a08_lod",0)!=13 or root.has_meta(FLAG):
         return false
     # Materials belong to this model; only grayscale textures are shared.
@@ -143,5 +172,22 @@ static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,e
     var spine:=body.get_node("DorsalSpine") as MeshInstance3D
     for side in [-1,1]:
         _fitted_plate(body,"V110_SpineJoint_%d"%side,spine,Vector2(float(side)*0.105,0.20),Vector2(0.012,0.38),trim)
+    if rear_finish:
+        var seam_material:=armor.duplicate() as StandardMaterial3D
+        seam_material.albedo_color=Color("#46545e")
+        seam_material.roughness=0.78
+        var rim_material:=trim.duplicate() as StandardMaterial3D
+        rim_material.albedo_color=Color("#7d8990")
+        rim_material.metallic=0.62
+        rim_material.roughness=0.58
+        for side in [-1,1]:
+            var s:float=float(side)
+            var wing:=body.get_node("Wing_%d"%side) as Node3D
+            var shell:=wing.get_node("WingShell") as MeshInstance3D
+            _fitted_plate(wing,"V1101_PanelJoinForward",shell,Vector2(s*0.97,0.18),Vector2(0.016,0.24),seam_material)
+            _fitted_plate(wing,"V1101_PanelJoinAft",shell,Vector2(s*0.95,0.62),Vector2(0.23,0.016),seam_material)
+            var engine:=body.get_node("Nacelle_%d"%side) as Node3D
+            _part(engine,"V1101_ExhaustLiner",_rear_rim(),rim_material,Vector3.ZERO)
+        root.set_meta(REAR_FLAG,true)
     root.set_meta(FLAG,true)
     return true

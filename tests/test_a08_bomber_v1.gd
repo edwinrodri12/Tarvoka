@@ -136,7 +136,7 @@ func _surface_fit(model:Node3D) -> void:
                 else:
                     bottom_count+=1
         check(top_count>0 and bottom_count>0,"physical overlap and exposed face "+str(part.name))
-    check(fitted==6,"six conformal joints and catches")
+    check(fitted==(10 if model.has_meta(Finish.REAR_FLAG) else 6),"all conformal joints and catches")
 
 func _tactical_parity() -> void:
     for lod in [6,8]:
@@ -170,7 +170,16 @@ func _run() -> void:
     var legacy:Node3D=Art.build(0,13,false)
     var refined:Node3D=Art.build(0,13,true)
     var legacy_count:int=legacy.find_children("*","MeshInstance3D",true,false).size()
-    check(refined.find_children("*","MeshInstance3D",true,false).size()==legacy_count+13,"bounded thirteen new physical parts")
+    var previous:Node3D=Art.build(0,13,true,false)
+    check(previous.find_children("*","MeshInstance3D",true,false).size()==legacy_count+13,"preserve thirteen V1.10 parts")
+    check(refined.find_children("*","MeshInstance3D",true,false).size()==legacy_count+19,"bounded six additional V1.10.1 parts")
+    check(not previous.has_meta(Finish.REAR_FLAG) and refined.has_meta(Finish.REAR_FLAG),"independent rear finish switch")
+    _surface_fit(previous)
+    for side in [-1,1]:
+        var liner:=refined.get_node("Airframe/Nacelle_%d/V1101_ExhaustLiner"%side) as MeshInstance3D
+        check(liner.mesh.get_faces().size()/3==96 and liner.mesh.get_aabb().size.z<=0.021,"closed shallow exhaust liner budget")
+        check(liner.mesh.get_aabb().position.z<0.89 and liner.mesh.get_aabb().end.z>0.89,"liner overlaps original exhaust face")
+    previous.free()
     check(not legacy.has_meta(Finish.FLAG) and refined.has_meta(Finish.FLAG),"actual baseline and revised model")
     _surface_fit(refined)
     legacy.free()
@@ -273,9 +282,18 @@ func _run() -> void:
             view.add_child(model)
             await capture(view,folder+"/a08_finish_%d_%s.png"%[i,"new" if enabled else "old"])
             model.free()
+    for i in range(2):
+        camera.position=Vector3(-3.1,1.8,5.0) if i==0 else Vector3(3.0,8.0,-2.0)
+        camera.look_at(Vector3(0,0,0.8) if i==0 else Vector3.ZERO)
+        camera.size=2.6 if i==0 else 4.45
+        for enabled in [false,true]:
+            model=Art.build(0,13,true,enabled)
+            view.add_child(model)
+            await capture(view,folder+"/a08_rear_%d_%s.png"%[i,"new" if enabled else "old"])
+            model.free()
     view.queue_free()
     if failures==0:
-        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 33 native renders")
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 37 native renders")
     quit(0 if failures==0 else 1)
 
 func capture(view: SubViewport, path: String) -> void:
