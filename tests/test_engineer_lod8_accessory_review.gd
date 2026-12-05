@@ -67,7 +67,7 @@ func _rects(plan: Dictionary,camera: Camera3D)->Array[Dictionary]:
         result.append({"part":label,"rect":[low.x,low.y,high.x,high.y]})
     return result
 
-func _photo(view: SubViewport,label: String)->void:
+func _photo(view: SubViewport,label: String)->Image:
     await process_frame
     await process_frame
     var image: Image=view.get_texture().get_image()
@@ -75,6 +75,7 @@ func _photo(view: SubViewport,label: String)->void:
     if image!=null and not image.is_empty():
         check(image.save_png(REVIEW_OUT+"/"+label+".png")==OK,"write "+label)
         photos+=1
+    return image
 
 # Exercise the actual playable map factory and its existing fog/LOD cap.
 # No gameplay state, faction mapping or detailed-unit budget may change.
@@ -211,7 +212,10 @@ func _run()->void:
         check(DamageFamily.set_damage(model,3) and Models.pose_model("infantry_engineer",model,"idle",0.0),"existing damage path")
         Models.restore_model_pose("infantry_engineer",model)
         check(Review.switch(plan,false),"restore exact baseline")
+        var cache_pixel_checks: int=0
         if faction in [0,5]:
+            var shared_plan: Dictionary=Review.prepare(model,true)
+            check(shared_plan.size()==8,"cached and private A/B plans available")
             for spec in [["front",Vector3(0,2.2,-4.7),3.6],["side",Vector3(-4.1,2.25,-2.6),3.6],["rear",Vector3(0,2.25,4.8),3.6],["tactical",Vector3(-4.1,2.25,-2.6),8.4]]:
                 camera.position=spec[1]
                 camera.size=float(spec[2])
@@ -220,9 +224,20 @@ func _run()->void:
                 var rects: Array[Dictionary]=_rects(plan,camera)
                 await _photo(view,"before_"+label)
                 check(Review.switch(plan,true),"candidate frame "+label)
-                await _photo(view,"after_"+label)
+                var private_image: Image=await _photo(view,"after_"+label)
                 check(Review.switch(plan,false),"baseline frame restored "+label)
+                if shared_plan.size()==8:
+                    check(Review.switch(shared_plan,true),"real cached mesh swap "+label)
+                    await process_frame
+                    await process_frame
+                    var shared_image: Image=view.get_texture().get_image()
+                    var same: bool=private_image!=null and shared_image!=null and private_image.get_data()==shared_image.get_data()
+                    check(same,"cached/private same-camera native pixels "+label)
+                    if same:
+                        cache_pixel_checks+=1
+                    check(Review.switch(shared_plan,false),"restore cached comparison "+label)
                 captures.append({"name":label,"rects":rects})
+            check(cache_pixel_checks==4,"four exact cached/private image pairs per test faction")
         var restored: Dictionary=_visible_snapshot(model)
         check(restored.size()==before.size() and _triangles(restored)==_triangles(before),"baseline triangles restored")
         for label in Review.PARTS:
@@ -258,7 +273,7 @@ func _run()->void:
                 check(untouched!=null and not untouched.has_meta(Review.INSTALLED),"historical/non-LOD8 factory unchanged %d"%level)
                 if untouched!=null:
                     untouched.free()
-        records.append({"faction":faction,"before":_triangles(before),"after":_triangles(after),"changed":changed})
+        records.append({"faction":faction,"before":_triangles(before),"after":_triangles(after),"changed":changed,"cached_pixel_checks":cache_pixel_checks})
         model.free()
     check(records.size()==8 and photos==16 and captures.size()==8,"complete faction and camera evidence")
     var file: FileAccess=FileAccess.open(REVIEW_OUT+"/native-receipt.json",FileAccess.WRITE)
