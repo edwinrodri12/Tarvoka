@@ -145,40 +145,56 @@ static func site_at(economy: Dictionary, position: Vector2i) -> Dictionary:
 # as the authoritative state transition. Production consumes one factory
 # phase and spawns the unit on its appropriate surface/air plane.
 static func can_purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> bool:
-    if not state.has("economy") or not state.has("terrain") or not state.get("units") is Array:
-        return false
+    return _purchase_serial(state,factory_pos,role) >= 1
+
+# One authority for availability and the actual ID allocation. A successful
+# quote must not create an unsavable army or promise an exhausted serial.
+static func _purchase_serial(state: Dictionary, factory_pos: Vector2i, role: String) -> int:
+    if not state.get("economy") is Dictionary or not state.get("terrain") is Array or not state.get("units") is Array:
+        return -1
     var faction: int = int(state.get("faction", -1))
     if faction not in [0,1] or int(state.get("winner", -1)) != -1 or not Rules.inside(factory_pos,state["terrain"]):
-        return false
+        return -1
     if cost(role) <= 0 or state["units"].size() >= MAX_UNITS:
-        return false
+        return -1
     if not valid(state["economy"], state["terrain"]):
-        return false
+        return -1
     if int(state["economy"]["credits"][faction]) < cost(role):
-        return false
+        return -1
     var modern: bool = bool(state["economy"].get("modern", false))
     var producer: String = producer_for(role, modern)
     if producer.is_empty():
-        return false
+        return -1
     var site: Dictionary = site_at(state["economy"], factory_pos)
     if site.is_empty() or str(site["kind"]) != producer:
-        return false
+        return -1
     if int(site["owner"]) != faction or int(site["produced_turn"]) == int(state["economy"]["turn"]):
-        return false
+        return -1
     var probe: Dictionary = Roles.make_unit("PROBE", faction, factory_pos, role)
     if probe.is_empty():
-        return false
+        return -1
     var domain: String = Domains.domain(probe)
     if Rules.movement_cost_for(str(state["terrain"][factory_pos.y][factory_pos.x]), domain) < 0:
-        return false
+        return -1
     var layer: String = Domains.layer(probe)
+    var existing: Dictionary = {}
     for unit in state["units"]:
+        if not unit is Dictionary:
+            return -1
+        var uid: Variant = unit.get("id",null)
+        if not uid is String or uid.is_empty() or existing.has(uid):
+            return -1
+        existing[uid] = true
         if int(unit.get("hp", 0)) > 0 and Domains.layer(unit) == layer and unit.get("pos") == factory_pos:
-            return false
-    return true
+            return -1
+    var serial: int = int(state["economy"]["next_unit"])
+    while serial < 99999 and existing.has("N%d" % serial):
+        serial += 1
+    return serial if serial < 99999 else -1
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
-    if not can_purchase(state, factory_pos, role):
+    var serial: int = _purchase_serial(state,factory_pos,role)
+    if serial < 1:
         return {"valid":false, "state":state.duplicate(true)}
     # Every later rejection occurs before any state mutation. Reuse the
     # detached snapshot instead of allocating a second whole battle.
@@ -190,16 +206,7 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
     var selected: Dictionary = site_at(next["economy"], factory_pos)
     if selected.is_empty():
         return denied
-    var serial: int = int(next["economy"]["next_unit"])
-    var existing: Dictionary = {}
-    for unit in next["units"]:
-        existing[str(unit["id"])] = true
     var id := "N%d" % serial
-    while existing.has(id) and serial < 99999:
-        serial += 1
-        id = "N%d" % serial
-    if existing.has(id) or serial >= 99999:
-        return denied
     var fresh: Dictionary = Roles.make_unit(id, side, factory_pos, role)
     if fresh.is_empty():
         return denied
