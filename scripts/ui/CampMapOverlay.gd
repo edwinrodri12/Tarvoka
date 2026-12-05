@@ -21,20 +21,12 @@ static func snapshots(state:Dictionary,viewer:int=0,visible_override:Variant=nul
     # marker must never appear on a missing or invalid map instead.
     if not Rules.supported_size(Rules.map_size(terrain)):
         return result
-    var profiles:Dictionary={}
-    if state.has(Camps.RULES_FIELD):
-        if not Camps.valid_rules(state[Camps.RULES_FIELD]):
-            return result
-        profiles=state[Camps.RULES_FIELD]["construction"]
     var fog:bool=Review.fog_active(state)
     var visible:Dictionary={}
     if fog:
         visible=visible_override if visible_override is Dictionary else Visibility.visible_cells(state,viewer)
-    for camp in state["camps"]:
-        # Use the same local entry contract as sight and AI observation.
-        # Do not inspect private economy data or coerce malformed fields.
-        if not Camps.valid_public_entry(camp,terrain,profiles):
-            continue
+    # Same unambiguous public roster as sight and AI observation.
+    for camp in Camps.public_entries(state):
         var cell:Vector2i=camp["pos"]
         var owner:int=camp["owner"]
         var kind:String=camp["kind"]

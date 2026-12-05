@@ -4,6 +4,7 @@ const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 static func _grid(size: Vector2i) -> Array:
     var output: Array = []
@@ -43,5 +44,66 @@ func _initialize() -> void:
         var reverse: Dictionary = Terrain.modifiers(hostile,friendly,arena,{},initial["units"])
         assert(int(reverse["attack_bonus"]) == -1)
         assert(int(reverse["defense_cover"]) == 2)
+    _check_safe_lookup()
     print("PASS full-map terrain tactics: 24x18 and 40x30 mountain, forest, uphill, counter-position and actual combat")
     quit(0)
+
+# Regression recovered from #598; current tile_at already implements the fix.
+static func _bad_maps() -> void:
+    # Legacy Rules.inside(empty terrain) explicitly assumes a 10x8
+    # movement grid. It may return true for (2,2) even without any rows.
+    # Tile lookup must NOT turn that implicit movement convention into
+    # an out-of-bounds Array access in combat previews.
+    var absent: Array = []
+    assert(Rules.inside(Vector2i(2,2),absent))
+    assert(Terrain.tile_at(absent,Vector2i(2,2)) == "")
+    assert(Terrain.tile_at(absent,Vector2i(0,0)) == "")
+    assert(Terrain.tile_at(absent,Vector2i(-1,0)) == "")
+    assert(Terrain.tile_at(absent,Vector2i(0,-1)) == "")
+
+    var ragged: Array = [
+        ["forest","plain","road"],["mountain"],[],
+        ["water","plain"]]
+    var unchanged: Array = ragged.duplicate(true)
+    assert(Terrain.tile_at(ragged,Vector2i(0,0)) == "forest")
+    assert(Terrain.tile_at(ragged,Vector2i(2,0)) == "road")
+    assert(Terrain.tile_at(ragged,Vector2i(0,1)) == "mountain")
+    assert(Terrain.tile_at(ragged,Vector2i(1,1)) == "")
+    assert(Terrain.tile_at(ragged,Vector2i(0,2)) == "")
+    assert(Terrain.tile_at(ragged,Vector2i(0,3)) == "water")
+    assert(Terrain.tile_at(ragged,Vector2i(0,4)) == "")
+    assert(Terrain.tile_at(ragged,Vector2i(3,3)) == "")
+    assert(ragged == unchanged)
+
+    var malformed: Array = [["plain"],42,{},null,["road"]]
+    assert(Terrain.tile_at(malformed,Vector2i(0,0)) == "plain")
+    assert(Terrain.tile_at(malformed,Vector2i(0,1)) == "")
+    assert(Terrain.tile_at(malformed,Vector2i(0,2)) == "")
+    assert(Terrain.tile_at(malformed,Vector2i(0,3)) == "")
+    assert(Terrain.tile_at(malformed,Vector2i(0,4)) == "road")
+
+static func _valid_map(width: int, height: int, seed: int) -> int:
+    var size := Vector2i(width,height)
+    var terrain: Array = Scenarios.seeded_terrain(seed,size)
+    assert(Rules.valid_terrain(terrain))
+    var original: Array = terrain.duplicate(true)
+    var verified := 0
+    for y in range(height):
+        for x in range(width):
+            var cell := Vector2i(x,y)
+            assert(Terrain.tile_at(terrain,cell) == str(terrain[y][x]))
+            verified += 1
+    for outside in [Vector2i(-1,0),Vector2i(0,-1),
+            Vector2i(width,0),Vector2i(0,height),
+            Vector2i(width,height)]:
+        assert(Terrain.tile_at(terrain,outside) == "")
+    assert(original == terrain)
+    return verified
+
+func _check_safe_lookup() -> void:
+    _bad_maps()
+    var checked := _valid_map(10,8,634)
+    checked += _valid_map(24,18,635)
+    checked += _valid_map(40,30,636)
+    assert(checked == 1712)
+    print("PASS terrain safe lookup: 1712 valid cells, absent and malformed rows, immutable inputs")
