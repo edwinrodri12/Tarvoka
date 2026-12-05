@@ -62,5 +62,88 @@ func _initialize() -> void:
     assert(Store.load(path).is_empty())
     DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
     assert(Store.load(path).is_empty())
+    _check_interrupted_writes(state)
     print("PASS save store: roundtrip, rejected invalid state/path, malformed and missing file")
     quit(0)
+
+# Use actual filesystem failures rather than mocking a successful write.
+# A unique nested fixture also verifies that slots cannot affect each other.
+func _write_fixture(path: String, contents: String) -> void:
+    var file := FileAccess.open(path,FileAccess.WRITE)
+    assert(file != null)
+    file.store_string(contents)
+    file.close()
+
+func _check_interrupted_writes(initial: Dictionary) -> void:
+    var folder := "user://tarvoka_save_recovery_" + str(Time.get_ticks_usec())
+    var path := folder + "/battle.json"
+    var manual := folder + "/manual.json"
+    var tmp := path + ".tmp"
+    var backup := path + ".bak"
+    assert(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder)) == OK)
+    var next: Dictionary = initial.duplicate(true)
+    next["units"][0]["hp"] = 9
+    var newest: Dictionary = initial.duplicate(true)
+    newest["units"][0]["hp"] = 8
+    assert(Store.save(initial,manual))
+    assert(Store.save(initial,path))
+    var checked := 0
+
+    # A directory occupying the temporary file path prevents a write.
+    # The valid primary must remain untouched.
+    assert(DirAccess.make_dir_absolute(ProjectSettings.globalize_path(tmp)) == OK)
+    assert(not Store.save(next,path))
+    assert(Store.load_report(path) == {"state":initial,"recovered":false})
+    assert(not FileAccess.file_exists(backup))
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp)) == OK)
+    checked += 1
+
+    # A nonempty directory occupying the backup path prevents rotation.
+    # The old primary and the independent manual save must survive.
+    assert(DirAccess.make_dir_absolute(ProjectSettings.globalize_path(backup)) == OK)
+    _write_fixture(backup+"/marker.txt","do not remove")
+    assert(not Store.save(next,path))
+    assert(Store.load_report(path) == {"state":initial,"recovered":false})
+    assert(FileAccess.file_exists(backup+"/marker.txt"))
+    assert(not FileAccess.file_exists(tmp))
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(backup+"/marker.txt")) == OK)
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(backup)) == OK)
+    checked += 1
+
+    assert(Store.save(next,path))
+    assert(Store.load_report(path) == {"state":next,"recovered":false})
+    # A crash can leave a valid temporary file and no primary after
+    # rotation. Recover the committed backup, never the unpromoted file.
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
+    assert(Store.save(newest,folder+"/unpromoted.json"))
+    assert(DirAccess.rename_absolute(ProjectSettings.globalize_path(folder+"/unpromoted.json"),ProjectSettings.globalize_path(tmp)) == OK)
+    assert(Store.load_report(path) == {"state":initial,"recovered":true})
+    checked += 1
+
+    # Oversized or malformed primaries cannot replace a good backup.
+    _write_fixture(path," ".repeat(Store.MAX_BYTES+1))
+    assert(Store.load_report(path) == {"state":initial,"recovered":true})
+    checked += 1
+    _write_fixture(path,"{broken")
+    assert(Store.load_report(path) == {"state":initial,"recovered":true})
+    checked += 1
+    assert(Store.save(newest,path))
+    assert(Store.load_report(path) == {"state":newest,"recovered":false})
+    _write_fixture(path,"{broken again")
+    assert(Store.load_report(path) == {"state":initial,"recovered":true})
+    checked += 1
+
+    # An intentional new game drops the previous recovery history.
+    assert(Store.save(next,path,false))
+    assert(not FileAccess.file_exists(backup))
+    assert(Store.load_report(path) == {"state":next,"recovered":false})
+    _write_fixture(path,"{broken new game")
+    assert(Store.load_report(path) == {"state":{},"recovered":false})
+    assert(Store.load(manual) == initial)
+    checked += 1
+    for slot in [path,manual]:
+        for suffix in ["",".bak",".tmp"]:
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(slot+suffix))
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(folder)) == OK)
+    assert(checked == 7)
+    print("PASS save recovery interruption: seven filesystem scenarios, independent manual save preserved")
