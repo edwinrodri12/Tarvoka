@@ -8,6 +8,8 @@ const Camps=preload("res://scripts/core/CampTactics.gd")
 const Hints=preload("res://scripts/core/TacticalHints.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Economy=preload("res://scripts/core/UrbanEconomy.gd")
+const Roster=preload("res://scripts/core/UnitRosterContract.gd")
+const Observation=preload("res://scripts/core/AIObservation.gd")
 
 func _camp(kind:String,cell:Vector2i,side:int=0) -> Dictionary:
     return {"kind":kind,"pos":cell,"owner":side,"hp":5,"max_hp":5,"vision":0}
@@ -374,6 +376,7 @@ func _initialize() -> void:
     _test_full_turn_ledger(map,policy)
     _test_service_roster_integrity(map,policy)
     _test_service_platform_authority(map,policy)
+    _test_service_field_contract(map,policy)
     _test_observed_service_authority(map,policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
@@ -515,3 +518,56 @@ func _test_service_platform_authority(map:Array,policy:Dictionary)->void:
         assert(Services.authoritative_plan(legacy,side,policy)==forecast)
         assert(Services.plan_services(legacy,side,policy)==forecast)
     print("PASS camp service platform authority: 16 malformed roles/domains/targets, atomic turn and legacy compatibility")
+
+# Reject invalid public combat/turn fields before upkeep even after the
+# last camp is destroyed. The AI still receives the same masked bill.
+func _test_service_field_contract(map:Array,policy:Dictionary)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},"medical":policy}
+    for side in [0,1]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("patient",side,Vector2i(3,2),"line"),
+            Roles.make_unit("plane",side,Vector2i(5,2),"fighter"),
+            Roles.make_unit("enemy",1-side,Vector2i(4,2),"line")
+        ],map,side,true,false,true,true)
+        state=Session.configure_camps(state,rules)["state"]
+        state["camps"]=[_camp("medico",Vector2i(3,2),side)]
+        state["units"][0]["hp"]-=2
+        state["economy"]["credits"][side]=100
+        var expected:Dictionary=Services.authoritative_plan(state,side,policy)
+        assert(expected["cost"]==40)
+        var observed:Dictionary=Observation.for_faction(state,side)
+        assert(observed["units"].size()==3 and not observed["units"][2].has("ammo"))
+        assert(Services.plan_services(observed,side,policy)==expected)
+        for unit in observed["units"]:
+            assert(Roster.valid_fields(unit))
+        var specs:Array=[["acted",0],["moved",1],["reacted","false"],
+            ["attack_range",9],["attack_min_range",0],["move_points",-1],
+            ["attack",10001],["defense","1"],["cover",null]]
+        for empty_camps in [false,true]:
+            for spec in specs:
+                var bad:Dictionary=state.duplicate(true)
+                if empty_camps:
+                    bad["camps"].clear()
+                bad["units"][1][spec[0]]=spec[1]
+                var before:Dictionary=bad.duplicate(true)
+                assert(not Roster.valid_fields(bad["units"][1]))
+                assert(Codec.encode(bad).is_empty())
+                assert(not Services.valid_turn_authority(bad,policy))
+                assert(Services.authoritative_plan(bad,side,policy)["quotes"].is_empty())
+                assert(Services.plan_services(bad,side,policy)["quotes"].is_empty())
+                var ended:Dictionary=Session.end_turn(bad)
+                assert(not ended["valid"] and ended["state"]==before and bad==before)
+                ended["state"]["units"][0]["hp"]=0
+                assert(bad==before)
+        var legacy:Dictionary=state.duplicate(true)
+        for key in ["role","ammo","fuel","vision","attack_range","attack_min_range","moved","reacted"]:
+            legacy["units"][2].erase(key)
+        assert(Roster.valid_fields(legacy["units"][2]))
+        assert(Codec.decode(Codec.encode(legacy))==legacy)
+        assert(Services.authoritative_plan(legacy,side,policy)==expected)
+        assert(Session.end_turn(legacy)["valid"])
+    print("PASS camp shared unit fields: 36 malformed turn phases, empty camps, masked stock and legacy parity")
