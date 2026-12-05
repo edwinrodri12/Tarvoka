@@ -2,6 +2,11 @@ extends SceneTree
 
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
 
 func _initialize() -> void:
     var terrain: Array = []
@@ -65,6 +70,7 @@ func _initialize() -> void:
         return
     _check_structural_corruption(state,raw)
     _check_integer_and_collection_bounds(terrain,units)
+    _check_shared_unit_contract(terrain)
     print("PASS save codec: roundtrip, immutability, version, invalid JSON, bounds, IDs")
     quit(0)
 
@@ -222,3 +228,46 @@ func _check_integer_and_collection_bounds(terrain: Array, units: Array) -> void:
         assert(not Codec._whole(value))
     assert(checked == 78)
     print("PASS save integer bounds: 78 malformed inputs rejected before conversion; valid snapshot unchanged")
+
+# Matrix over every registered role, both sides and equipped/legacy stock.
+# The scalar contract and portable encoder agree; map rules remain separate.
+func _check_shared_unit_contract(terrain:Array)->void:
+    var legal:=0
+    var rejected:=0
+    var roster:Array=Roles.ORDER+Arsenal.ORDER
+    var specs:Array=[["id",null],["faction",2],["hp",10001],
+        ["role","unknown"],["domain","invalid"],["target_domains",["ground","ground"]],
+        ["acted",0],["moved",1],["reacted",1],["move_points",-1],
+        ["attack_range",9],["attack_min_range",0],["attack",-1],
+        ["defense","1"],["cover",null],["vision",0],["fuel",-1],["ammo",-1]]
+    for role in roster:
+        for side in [0,1]:
+            for stocked in [false,true]:
+                var map:Array=terrain.duplicate(true)
+                var unit:Dictionary=Roles.make_unit("unit",side,Vector2i(3,2),role)
+                if Domains.domain(unit)==Domains.NAVAL:
+                    map[2][3]="water"
+                if stocked:
+                    Logistics.equip(unit)
+                var state:Dictionary=Session.start([
+                    unit,Roles.make_unit("opponent",1-side,Vector2i(8,6),"line")
+                ],map,side)
+                assert(Roster.valid_fields(state["units"][0]))
+                var raw:String=Codec.encode(state)
+                assert(not raw.is_empty() and Codec.decode(raw)==state)
+                legal+=1
+                for spec in specs:
+                    var invalid:Dictionary=state.duplicate(true)
+                    invalid["units"][0][spec[0]]=spec[1]
+                    var before:Dictionary=invalid.duplicate(true)
+                    assert(not Roster.valid_fields(invalid["units"][0]))
+                    assert(Codec.encode(invalid).is_empty() and invalid==before)
+                    rejected+=1
+                var legacy:Dictionary=state.duplicate(true)
+                for key in ["vision","attack_range","attack_min_range","moved","reacted"]:
+                    legacy["units"][0].erase(key)
+                assert(Roster.valid_fields(legacy["units"][0]))
+                assert(Codec.decode(Codec.encode(legacy))==legacy)
+                legal+=1
+    assert(legal==roster.size()*8 and rejected==roster.size()*4*specs.size())
+    print("PASS shared roster codec parity: %d legal roundtrips, %d invalid field cases, %d registered roles" % [legal,rejected,roster.size()])
