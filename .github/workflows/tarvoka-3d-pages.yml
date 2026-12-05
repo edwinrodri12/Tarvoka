@@ -3315,6 +3315,8 @@ jobs:
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
               await page.close();
               if(manifest.engineer_lod8_accessory_sha256){
+                if(info.lod!==13||info.optimized_accessory_saving!==0)throw Error('Default engineer detail entry changed');
+                if(!/^[0-9a-f]{64}$/.test(manifest.engineer_lod8_accessory_sha256))throw Error('Missing exact helper provenance');
                 const rows=[];
                 for(const [name,width,height] of [['desktop',1280,720],['mobile',844,390]]){
                   const tactical=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name==='mobile'});
