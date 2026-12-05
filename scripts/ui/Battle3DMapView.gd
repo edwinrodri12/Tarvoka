@@ -1345,9 +1345,22 @@ func _confirm_3d_order() -> void:
                     "faction":_viewing_side}
                 break
     var before_scene: Node3D=_scene
+    # Listen only for this one confirmed player bomber attack. No duplicate
+    # Session call and no change to the camp confirmation bridge.
+    var payload_events:Array[Dictionary]=[]
+    var payload_listener:Callable=func(event:Dictionary): payload_events.append(event)
+    var wants_payload:bool=order_kind=="attack" and visual.get("role")=="bomber" and _live_board.has_signal("tactical_action_committed")
+    var payload_listening:bool=false
+    if wants_payload:
+        payload_listening=_live_board.connect("tactical_action_committed",payload_listener)==OK
     # Confirm exactly once; the camp bridge only captures public visual data.
     var confirmation:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
+    if payload_listening and is_instance_valid(_live_board) and _live_board.is_connected("tactical_action_committed",payload_listener):
+        _live_board.disconnect("tactical_action_committed",payload_listener)
     var committed:bool=confirmation["committed"]
+    var player_payload:Dictionary={}
+    if committed and payload_listening:
+        player_payload=A08Payload.capture_player(payload_events,order,_order_quote.get("state",{}),_current_state(),before_scene,_viewing_side)
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
@@ -1415,8 +1428,10 @@ func _confirm_3d_order() -> void:
                         actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"]))
                     else:
-                        actions.call("play",str(visual["unit_id"]),
-                            str(visual["kind"]),start_at,target-origin)
+                        var played:bool=bool(actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin))
+                        if played and not player_payload.is_empty() and str(visual["role"])=="bomber":
+                            A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,_viewing_side,_viewing_side)
                 break
         if _scene!=null and not patrol_hits.is_empty():
             var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")
