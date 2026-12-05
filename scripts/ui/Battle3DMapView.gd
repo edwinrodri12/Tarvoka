@@ -460,12 +460,15 @@ func _disconnect_m07_ai_events() -> void:
     if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_m07_ai_attack):
         _live_board.disconnect("tactical_action_committed",_record_m07_ai_attack)
 
+func _m07_detailed_ai_active() -> bool:
+    # Fast AI shares the authoritative action signal but has no visual replay.
+    # Match A08's capture/consume lifecycle without changing battle rules.
+    return visible and is_instance_valid(_live_board) and is_instance_valid(_scene) and _viewing_side==0 and bool(_live_board.get("ai_enabled")) and bool(_live_board.get("ai_detailed")) and bool(_live_board.get("_ai_running")) and bool(_live_board.get("_ai_last_action_observable"))
+
 func _record_m07_ai_attack(facts: Dictionary) -> void:
     # Each new authoritative action supersedes any older unplayed receipt.
     _m07_ai_receipt={}
-    if not visible or not is_instance_valid(_live_board) or not is_instance_valid(_scene) or _viewing_side!=0:
-        return
-    if not bool(_live_board.get("ai_enabled")) or not bool(_live_board.get("_ai_running")) or not bool(_live_board.get("_ai_last_action_observable")):
+    if not _m07_detailed_ai_active():
         return
     var kind: String=str(facts.get("kind",""))
     if kind not in ["attack","move"]:
@@ -565,7 +568,7 @@ func _record_m07_observed_move(facts: Dictionary, result: Dictionary, after: Dic
 func _consume_m07_ai_attack(current: Dictionary) -> Dictionary:
     var receipt: Dictionary=_m07_ai_receipt
     _m07_ai_receipt={}
-    if receipt.is_empty() or not is_same(receipt.get("after"),current):
+    if not _m07_detailed_ai_active() or receipt.is_empty() or not is_same(receipt.get("after"),current):
         return {}
     return receipt.get("captured",{})
 
