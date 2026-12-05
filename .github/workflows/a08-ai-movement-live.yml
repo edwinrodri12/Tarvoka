@@ -13,7 +13,7 @@ on:
       - 'tests/A08LiveFrameCapture.gd'
       - '.github/workflows/a08-ai-movement-live.yml'
   push:
-    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205', 'integration/a08-camp-reconciled-20261205', 'qa/a08-wreck-visible-transition-20261205', 'integration/a08-m07-reconciled-20261205']
+    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205', 'integration/a08-camp-reconciled-20261205', 'qa/a08-wreck-visible-transition-20261205', 'integration/a08-m07-reconciled-20261205', 'integration/a08-camp-public-roster-20261205']
     paths:
       - 'scripts/ui/A08AIAttackReceipt.gd'
       - 'tests/test_a08_ai_receipt.gd'
@@ -38,7 +38,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -117,6 +117,17 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-camp-hud.log; then exit 1; fi
           grep -F 'PASS camp live AI playback:' /tmp/a08-camp-hud.log
           grep -F 'PASS camp order HUD:' /tmp/a08-camp-hud.log
+      - name: Verify integrated camp public roster and native overlay parity
+        run: |
+          set -euo pipefail
+          for name in camp_battle_3d camp_map_overlays; do
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_${name}.gd" 2>&1 | tee "/tmp/a08-${name}.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/a08-${name}.log"; then exit 1; fi
+          done
+          grep -F 'PASS camp ambiguous 3D cells:' /tmp/a08-camp_battle_3d.log
+          grep -F 'PASS native tactical camps:' /tmp/a08-camp_battle_3d.log
+          grep -F 'PASS camp ambiguous public cells:' /tmp/a08-camp_map_overlays.log
+          grep -F 'PASS camp map overlays:' /tmp/a08-camp_map_overlays.log
       - name: Verify integrated M07 native tactical navigation
         run: |
           set -euo pipefail
