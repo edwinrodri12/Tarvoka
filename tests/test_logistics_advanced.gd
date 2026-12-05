@@ -170,5 +170,48 @@ func _initialize() -> void:
     assert(ai_order["state"]["economy"]["credits"][0] < 2500)
     assert(Codec.decode(Codec.encode(ai_order["state"])) == ai_order["state"])
 
+    _check_legacy_truck_sources()
     print("PASS advanced logistics: finite stock, partial credit buys, truck refill, fair AI, air/naval upkeep, saves")
     quit(0)
+
+# Older saves may omit all logistics fields. Such a unit is valid to load,
+# but cannot materialize free cargo without the ammunition/fuel contract.
+# Equipped trucks missing only legacy cargo retain the documented defaults.
+func _check_legacy_truck_sources() -> void:
+    var checked := 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var x: int = 1 if side == 0 else 8
+            var dx: int = 1 if side == 0 else -1
+            var state: Dictionary = Session.start([
+                Roles.make_unit("T",side,Vector2i(x,2),"tank"),
+                Roles.make_unit("L",side,Vector2i(x+dx,2),"logistics"),
+                Roles.make_unit("E",1-side,Vector2i(x,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true,true)
+            state["units"][0]["ammo"] = 0
+            state["units"][0]["fuel"] = 0
+            for key in ["supply_ammo","supply_fuel","supply_used"]:
+                state["units"][1].erase(key)
+            var old: Dictionary = Codec.decode(Codec.encode(state))
+            assert(old == state and Logistics.valid_unit(old["units"][1]))
+            var before: Dictionary = old.duplicate(true)
+            var restored: Dictionary = Session.resupply(old,"T")
+            assert(restored["valid"] and restored["source_id"] == "L" and restored["cost"] == 0)
+            assert(restored["state"]["units"][1]["supply_ammo"] + restored["ammo"] == Logistics.TRUCK_AMMO_CAP)
+            assert(restored["state"]["units"][1]["supply_fuel"] + restored["fuel"] == Logistics.TRUCK_FUEL_CAP)
+            assert(Codec.decode(Codec.encode(restored["state"])) == restored["state"])
+            assert(old == before)
+            old["units"][1].erase("ammo")
+            old["units"][1].erase("fuel")
+            var unequipped: Dictionary = Codec.decode(Codec.encode(old))
+            assert(unequipped == old and Logistics.valid_unit(unequipped["units"][1]))
+            var frozen: Dictionary = unequipped.duplicate(true)
+            assert(not Logistics.quote(unequipped,"T")["valid"])
+            var denied: Dictionary = Session.resupply(unequipped,"T")
+            assert(not denied["valid"] and denied["state"] == frozen and unequipped == frozen)
+            assert(Codec.decode(Codec.encode(denied["state"])) == frozen)
+            denied["state"]["units"][0]["fuel"] = 9
+            assert(unequipped == frozen)
+            checked += 1
+    assert(checked == 4)
+    print("PASS legacy truck source authority: 4 valid equipped defaults and 4 unequipped denials")
