@@ -138,6 +138,7 @@ func _initialize() -> void:
     _check_platform_domains(map)
     _check_combat_authority(state,target,map)
     _check_roster_authority(state,target)
+    _check_complete_roster_profiles(map)
     _check_session_attack_authority(map)
     print("PASS camp combat: legal structural target, ammo, damage, destruction, fog and save")
     quit(0)
@@ -405,3 +406,44 @@ func _check_session_attack_authority(map:Array)->void:
         assert(not Session.attack_camp(session["state"],"guard",target)["valid"])
         assert(Codec.decode(Codec.encode(session["state"]))==session["state"])
     print("PASS camp attack session authority: 24 malformed or exhausted states, exact opening and legacy parity")
+
+# An unrelated unit cannot poison an otherwise legal structural attack.
+# Preserve the exact valid quote, both factions and legacy omission.
+func _check_complete_roster_profiles(map:Array)->void:
+    var cell:=Vector2i(4,2)
+    for side in [0,1]:
+        var state:Dictionary=Session.start([
+            Roles.make_unit("guard",side,Vector2i(3,2),"line"),
+            Roles.make_unit("foe",1-side,cell,"line"),
+            Roles.make_unit("air",1-side,Vector2i(8,6),"fighter")
+        ],map,side,true,false,true,true)
+        state["camps"]=[_camp("defensivo",cell,1-side,7)]
+        state=Visibility.update_exploration(state)
+        var expected:Dictionary=Combat.quote(state,"guard",cell)
+        assert(expected["valid"] and expected["damage"]==5)
+        assert(Codec.decode(Codec.encode(state))==state)
+        var cases:Array=[
+            ["role","unknown"],["role",7],["domain","ground"],
+            ["target_domains",["ground"]],["target_domains",["air","air"]],
+            ["acted",0],["moved",1],["reacted","false"],
+            ["ammo",-1],["fuel",10001],["attack_range",9],
+            ["attack_min_range",0],["move_points",-1],["attack",10001],
+            ["defense","1"],["cover",null]]
+        for spec in cases:
+            var bad:Dictionary=state.duplicate(true)
+            bad["units"][2][spec[0]]=spec[1]
+            var before:Dictionary=bad.duplicate(true)
+            assert(Codec.encode(bad).is_empty())
+            assert(not Combat.quote(bad,"guard",cell)["valid"])
+            assert(Combat.quotes(bad,"guard").is_empty())
+            assert(Hints.camp_targets(bad,"guard").is_empty())
+            var denied:Dictionary=Session.attack_camp(bad,"guard",cell)
+            assert(not denied["valid"] and denied["state"]==before and bad==before)
+        var legacy:Dictionary=state.duplicate(true)
+        for key in ["role","ammo","fuel","attack_range","attack_min_range","vision","moved","reacted"]:
+            legacy["units"][1].erase(key)
+        assert(Codec.decode(Codec.encode(legacy))==legacy)
+        assert(Combat.quote(legacy,"guard",cell)==expected)
+        var shot:Dictionary=Session.attack_camp(legacy,"guard",cell)
+        assert(shot["valid"] and Codec.decode(Codec.encode(shot["state"]))==shot["state"])
+    print("PASS camp complete roster authority: 32 malformed unrelated profiles, exact quote and legacy save parity")
