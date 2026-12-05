@@ -61,7 +61,7 @@ jobs:
                   if path.suffix == '.png' or path.name in ('native-receipt.json', 'source.sha256'):
                       archive.write(path, path.name)
           PY
-          python -B tools/audit_engineer_lod8_index.py /tmp/engineer-index-evidence.zip --expected-commit "$(git rev-parse HEAD)" --source-root . --require-retention > build/qa/engineer-lod8-index/independent-receipt.json
+          python -B tools/audit_engineer_lod8_index.py /tmp/engineer-index-evidence.zip --expected-commit "$(git rev-parse HEAD)" --source-root . --require-retention --require-alias-retention > build/qa/engineer-lod8-index/independent-receipt.json
           sha256sum tools/audit_engineer_lod8_index.py > build/qa/engineer-lod8-index/independent-auditor.sha256
       - uses: actions/upload-artifact@v4
         if: always()

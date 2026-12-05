@@ -36,7 +36,41 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def audit(archive, expected_commit, source_root=None, require_retention=False):
+def verify_alias_retention(receipt, baseline, indexed):
+    alias = receipt['alias_retention']
+    need(alias['baseline_selected_encoded_bytes'] == baseline and
+         alias['indexed_resources_live']['encoded_bytes'] == indexed,
+         'alias lifetime differs from measured selection')
+    original = alias['original_resources_still_live']
+    need(original == alias['original_resources_after_model_free'] and
+         type(original['count']) is int and original['count'] >= 0 and
+         type(original['encoded_bytes']) is int and original['encoded_bytes'] >= 0,
+         'unexpected retained original resources')
+    need(alias['original_refs_in_model'] == {'count': 0, 'encoded_bytes': 0, 'locations': []},
+         'original mesh alias still retained inside model')
+    total = original['encoded_bytes'] + indexed
+    need(alias['selected_live_encoded_bytes'] == total < baseline and
+         alias['selected_encoded_byte_delta'] == total-baseline,
+         'alias installation did not reduce live selected buffers')
+    need(alias['indexed_resources_after_model_free'] == {'count': 0, 'encoded_bytes': 0},
+         'indexed alias leak')
+    edits = alias['alias_edits']
+    need(all(type(edits[k]) is int and edits[k] > 0
+             for k in ('mesh_slots', 'metadata_slots', 'unique_resources')),
+         'incomplete alias edit accounting')
+    history = receipt['alias_history']
+    need(len(history) == 2 and {r['faction'] for r in history} == {0, 5},
+         'missing alias history factions')
+    states = ['rest', 'historical', 'repair', 'damaged_move', 'destroyed', 'rest']
+    for row in history:
+        need(row['states'] == states and row['exact_matches'] == len(states) and
+             row['installed'] == edits, 'alias history or pose mismatch')
+    return {'retention': alias, 'native_history_comparisons': sum(r['exact_matches'] for r in history),
+            'saved_live_selected_encoded_bytes': baseline-total}
+
+
+def audit(archive, expected_commit, source_root=None, require_retention=False,
+          require_alias_retention=False):
     need(re.fullmatch(r'[0-9a-f]{40}', expected_commit), 'invalid expected commit')
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
@@ -91,7 +125,7 @@ def audit(archive, expected_commit, source_root=None, require_retention=False):
             results.append({**{k: row[k] for k in fields}, 'saved_encoded_bytes': row['before_bytes']-row['after_bytes'],
                             'exact_comparisons': 3, 'rgba_sha256': sha(images[0]), 'png_sha256': png_hashes})
         retention = receipt.get('retention')
-        need(not require_retention or isinstance(retention, dict), 'missing retention receipt')
+        need(not (require_retention or require_alias_retention) or isinstance(retention, dict), 'missing retention receipt')
         if retention is not None:
             before = retention['baseline_selected_encoded_bytes']
             indexed = retention['indexed_resources_live']['encoded_bytes']
@@ -102,9 +136,12 @@ def audit(archive, expected_commit, source_root=None, require_retention=False):
             need(retention['selected_live_encoded_bytes'] == original+indexed and
                  retention['selected_encoded_byte_delta'] == original+indexed-before, 'wrong retained byte arithmetic')
             need(retention['indexed_resources_after_model_free'] == {'count': 0, 'encoded_bytes': 0}, 'indexed resource leak')
+        alias = None
+        if require_alias_retention or 'alias_retention' in receipt:
+            alias = verify_alias_retention(receipt, results[0]['before_bytes'], results[0]['after_bytes'])
         return {'source_commit': expected_commit, 'source_files_checked': source_root is not None,
                 'source_sha256': hashes, 'native_receipt_sha256': sha(raw), 'factions': results,
-                'exact_comparisons': 24, 'png_count': 32, 'retention': retention,
+                'exact_comparisons': 24, 'png_count': 32, 'retention': retention, 'alias_proof': alias,
                 'scope': 'selected encoded buffers and exact raster evidence; not device RAM, GPU allocation or FPS'}
 
 
@@ -114,5 +151,6 @@ if __name__ == '__main__':
     parser.add_argument('--expected-commit', required=True)
     parser.add_argument('--source-root', type=Path)
     parser.add_argument('--require-retention', action='store_true')
+    parser.add_argument('--require-alias-retention', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(audit(args.archive, args.expected_commit, args.source_root, args.require_retention), indent=2, sort_keys=True))
+    print(json.dumps(audit(args.archive, args.expected_commit, args.source_root, args.require_retention, args.require_alias_retention), indent=2, sort_keys=True))
