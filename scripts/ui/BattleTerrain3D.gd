@@ -167,6 +167,37 @@ class LandingActions extends Node:
         _refresh_processing()
         return true
 
+    # Enemy movement is a distinct visual API: it may only replay an
+    # adjacent step between two public water cells, never infer a route.
+    # The caller separately verifies both cells in the prior scene.
+    func play_observed_move(id: String, origin: Vector2i, from_position: Vector3) -> bool:
+        var model: Node3D=_model_for(id)
+        if model==null or not from_position.is_finite() or model.has_meta(HIT_FLAG) or model.has_meta(MOVE_FLAG):
+            return false
+        var viewer: int=int(get_parent().get_meta("viewer",-1))
+        if viewer not in [0,1] or int(model.get_meta("faction",-1))!=1-viewer:
+            return false
+        var target: Vector2i=model.get_meta("cell")
+        var cells: Dictionary=get_parent().get_meta("public_cells",{})
+        if cell_span<=0.0 or not can_interpolate(cells,origin,target):
+            return false
+        var step: Vector2i=target-origin
+        var expected: Vector3=model.position-Vector3(float(step.x)*cell_span,0,float(step.y)*cell_span)
+        if not from_position.is_equal_approx(expected):
+            return false
+        stop_move()
+        _moving=model
+        _end=model.position
+        _start=expected
+        _rest_yaw=model.rotation.y
+        _move_elapsed=0.0
+        model.position=_start
+        model.rotation.y=atan2(-float(step.x),-float(step.y))
+        model.set_meta(MOVE_FLAG,true)
+        Art.pose(model,"move",0.0)
+        _refresh_processing()
+        return true
+
     func stop_move() -> void:
         if moving() and _moving.get_parent()==get_parent():
             _moving.position=_end

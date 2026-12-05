@@ -196,6 +196,7 @@ func check_tactical_scene() -> void:
     check_defeated_wreck(sea)
     await check_live_orders(sea)
     await check_observed_ai_attack(sea)
+    await check_observed_ai_navigation(sea)
     print("M07 BATTLE VISUAL: 11 ships, bounded LODs, HP, factions, fog, real movement, state parity")
     print("M07 BATTLE FX: ambient batch limits, confirmed-move playback API, impact isolation, no state mutation")
 
@@ -817,6 +818,78 @@ func check_observed_ai_attack(sea: Array) -> void:
         view.free()
         board.free()
     print("M07 AI ATTACKS: observed hit/sink, hidden defeat, first-turn attack, exact receipt and disconnect")
+
+# Real AI chooses its own legal destination. The small movement budget
+# is a test fixture only, not an alteration of the commercial M07 profile.
+func check_observed_ai_navigation(sea: Array) -> void:
+    for mode in ["adjacent","arrival","long"]:
+        var origin:=Vector2i(5,3)
+        var observer: Dictionary=Roles.make_unit("M07-watch",0,Vector2i(2,3),"patrol")
+        observer["vision"]=2 if mode=="arrival" else 5
+        var ship: Dictionary=Roles.make_unit("M07-ai-sail",1,origin,"landing_ship")
+        ship["move_points"]=3 if mode=="long" else 1
+        ship["vision"]=5
+        var initial: Dictionary=BattleSession.start([observer,ship],sea,1,true)
+        var expected: Dictionary=AI.step(initial)
+        check(expected.get("valid",false) and expected.get("action")=="move" and expected.get("unit_id")=="M07-ai-sail" and expected.get("destination") is Vector2i,"M07 actual AI navigation fixture "+mode)
+        if not expected.get("valid",false) or expected.get("action")!="move" or expected.get("unit_id")!="M07-ai-sail" or not expected.get("destination") is Vector2i:
+            continue
+        var target: Vector2i=expected["destination"]
+        var steps: int=absi(target.x-origin.x)+absi(target.y-origin.y)
+        check(steps>1 if mode=="long" else steps==1,"M07 actual movement distance fixture "+mode)
+        var board: Control=Board.new()
+        board.set("autosave_enabled",false)
+        root.add_child(board)
+        board.set_process(false)
+        board.set("autosave_enabled",false)
+        board.set("ai_enabled",true)
+        board.set("state",initial.duplicate(true))
+        board.set("selected_id","")
+        var view: Control=LiveView.new()
+        root.add_child(view)
+        if not view.open_from_board(board):
+            check(false,"M07 AI navigation opens "+mode)
+            view.free()
+            board.free()
+            continue
+        var scene: Node3D=view.get("_scene") as Node3D
+        var old: Node3D=scene.get_node_or_null("Unidad3D_M07-ai-sail") as Node3D
+        check((old==null)==(mode=="arrival"),"M07 AI prior public contact "+mode)
+        var world: Vector3=BattleTerrain.world_at(origin)+Vector3(0,BattleTerrain.WATER_LEVEL-0.04,0)
+        check(bool(board.call("_begin_ai_turn")) and bool(board.call("_advance_ai_action")),"M07 real AI commits navigation "+mode)
+        check(board.get("state")==expected["state"],"M07 AI navigation matches independent engine "+mode)
+        var receipt: Dictionary=view.get("_m07_ai_receipt")
+        check(receipt.is_empty()!=(mode=="adjacent"),"M07 records only previously public adjacent navigation "+mode)
+        view.sync_live_battle(201)
+        scene=view.get("_scene") as Node3D
+        var actions:=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
+        var model:=scene.get_node_or_null("Unidad3D_M07-ai-sail") as Node3D
+        check(actions!=null and model!=null,"M07 public destination rendered "+mode)
+        if actions!=null and model!=null:
+            actions.set_process(false)
+            var end: Vector3=BattleTerrain.world_at(target)+Vector3(0,BattleTerrain.WATER_LEVEL-0.04,0)
+            var wake:=model.get_node("Estela") as Node3D
+            if mode=="adjacent":
+                check(actions.moving() and model.position.is_equal_approx(world) and wake.visible,"M07 actual public AI sailing starts")
+                check(not actions.play_observed_move("M07-ai-sail",origin,world),"M07 duplicate active observed move rejected")
+                check(not actions.play_move("M07-ai-sail",origin,world),"M07 own-only API still rejects enemy move")
+                actions.advance(BattleTerrain.LandingActions.MOVE_TIME*0.5)
+                check(model.position.is_equal_approx(world.lerp(end,0.5)),"M07 actual AI halfway frame")
+                await capture_m07_live(view,actions,board,"m07-ai-navigation",model.position)
+                actions.advance(BattleTerrain.LandingActions.MOVE_TIME)
+                check(not actions.moving() and model.position.is_equal_approx(end) and not wake.visible,"M07 AI sailing cleans up")
+                check(not actions.play_observed_move("M07-ai-sail",origin,world+Vector3(1,0,0)),"M07 wrong observed origin rejected")
+                var cells: Dictionary=scene.get_meta("public_cells")
+                cells[origin]["visible"]=false
+                scene.set_meta("public_cells",cells)
+                check(not actions.play_observed_move("M07-ai-sail",origin,world),"M07 observed move rejects now-hidden origin")
+            else:
+                check(not actions.moving() and model.position.is_equal_approx(end) and not wake.visible,"M07 no reconstructed path for arrival or long move "+mode)
+        check(board.get("state")==expected["state"],"M07 AI navigation is read-only "+mode)
+        view.call("close_view")
+        view.free()
+        board.free()
+    print("M07 AI NAVIGATION: real observed adjacent movement, hidden arrival and unknown long-route rejection")
 
 func _initialize() -> void:
     call_deferred("_run")
