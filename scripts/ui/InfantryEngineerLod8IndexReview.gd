@@ -122,6 +122,17 @@ static func payload(mesh: ArrayMesh)->int:
     var index_data: PackedByteArray=row.get("index_data",PackedByteArray())
     return vertex_data.size()+index_data.size()
 
+# The actual F5 A/B image had one changed pixel on the articulated
+# rear shield despite exact encoded/decoded streams. Keep that entire
+# layered assembly untouched; do not relax the pixel equality gate.
+static func excluded_scope(part: MeshInstance3D,model: Node3D)->bool:
+    var cursor: Node=part
+    while cursor!=null and cursor!=model:
+        if str(cursor.name)=="V6_BarreraArticuladaRig":
+            return true
+        cursor=cursor.get_parent()
+    return false
+
 static func prepare(model: Node3D)->Dictionary:
     if not V17.has_model(model) or bool(model.get_meta("tarvoka_engineer_v17_hero",true)) or not bool(model.get_meta("tarvoka_engineer_v17_visible",false)):
         return {}
@@ -133,9 +144,13 @@ static func prepare(model: Node3D)->Dictionary:
     var after_vertices: int=0
     var accepted: int=0
     var reasons: Dictionary={}
+    var excluded_instances: int=0
     for item in model.find_children("*","MeshInstance3D",true,false):
         var part: MeshInstance3D=item as MeshInstance3D
         if not part.is_visible_in_tree() or not part.mesh is ArrayMesh:
+            continue
+        if excluded_scope(part,model):
+            excluded_instances+=1
             continue
         var source: ArrayMesh=part.mesh as ArrayMesh
         var id: int=source.get_instance_id()
@@ -155,7 +170,7 @@ static func prepare(model: Node3D)->Dictionary:
         if replacement!=null:
             entries.append({"part":part,"before":source,"after":replacement})
     return {"entries":entries,"unique_resources":accepted,"before_bytes":before_bytes,
-        "after_bytes":after_bytes,"before_vertices":before_vertices,"after_vertices":after_vertices,"reasons":reasons}
+        "after_bytes":after_bytes,"before_vertices":before_vertices,"after_vertices":after_vertices,"reasons":reasons,"excluded_shield_instances":excluded_instances}
 
 static func switch(plan: Dictionary,candidate: bool)->bool:
     var entries: Array=plan.get("entries",[])

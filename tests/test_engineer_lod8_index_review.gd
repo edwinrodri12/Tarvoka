@@ -107,9 +107,10 @@ func _run()->void:
         if entries.is_empty():
             model.free()
             continue
-        var photo_before: Image=null
-        if faction in [0,5]:
-            photo_before=await _capture(view,"before_f%d"%faction)
+        check(int(plan.get("excluded_shield_instances",0))>0,"articulated shield exclusion exercised")
+        for entry in entries:
+            check(not Review.excluded_scope(entry["part"] as MeshInstance3D,model),"no indexed shield part")
+        var photo_before: Image=await _capture(view,"before_f%d"%faction)
         check(Review.switch(plan,true),"atomic index candidate swap")
         var after: Dictionary=_state(model)
         check(before.size()==after.size(),"same visible hierarchy")
@@ -120,9 +121,8 @@ func _run()->void:
             var b: Dictionary=before[path]
             var a: Dictionary=after[path]
             check(b["node"]==a["node"] and b["transform"]==a["transform"] and b["material"]==a["material"] and b["faces"]==a["faces"],"exact real face stream, material and transform "+str(path))
-        if faction in [0,5]:
-            var photo_after: Image=await _capture(view,"after_f%d"%faction)
-            check(photo_before!=null and photo_after!=null and photo_before.get_data()==photo_after.get_data(),"exact same-camera native pixels")
+        var photo_after: Image=await _capture(view,"after_f%d"%faction)
+        check(photo_before!=null and photo_after!=null and photo_before.get_data()==photo_after.get_data(),"exact same-camera native pixels F%d"%faction)
         for spec in [["move",0.375],["aim",0.8],["attack",0.22],["repair",0.25],["capture",0.5]]:
             check(Models.pose_model("infantry_engineer",model,str(spec[0]),float(spec[1])),"real pose "+str(spec[0]))
             for entry in entries:
@@ -137,7 +137,7 @@ func _run()->void:
         row["replaced_instances"]=entries.size()
         records.append(row)
         model.free()
-    check(records.size()==8 and photos==4,"complete faction and pixel evidence")
+    check(records.size()==8 and photos==16,"complete eight-faction pixel evidence")
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
@@ -147,5 +147,5 @@ func _run()->void:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
         quit(1)
     else:
-        print("PASS ENGINEER LOD8 LOSSLESS INDEX: 8 factions; 4 native PNG; exact face streams and pixels")
+        print("PASS ENGINEER LOD8 LOSSLESS INDEX: 8 factions; 16 native PNG; exact face streams and pixels")
         quit(0)
