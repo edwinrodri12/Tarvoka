@@ -1427,11 +1427,14 @@ func _confirm_3d_order() -> void:
                     if str(visual["role"])=="patrol":
                         actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"]))
-                    else:
+                    elif str(visual["role"])=="bomber":
                         var played:bool=bool(actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin))
-                        if played and not player_payload.is_empty() and str(visual["role"])=="bomber":
+                        if played and not player_payload.is_empty():
                             A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,_viewing_side,_viewing_side)
+                    else:
+                        actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin)
                 break
         if _scene!=null and not patrol_hits.is_empty():
             var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")
