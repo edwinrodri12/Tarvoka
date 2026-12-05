@@ -12,7 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile
 from urllib.parse import parse_qs, urlsplit
 
-from review_m01_evidence import png_size
+from review_m01_evidence import _png_scanlines, png_size
 
 
 def need(condition, message):
@@ -22,6 +22,49 @@ def need(condition, message):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def opaque_rgb_sha(frame):
+    """Hash reconstructed RGB, independent of compression and PNG filters.
+
+    Use the existing strict decoder for format, CRC and stream validation.
+    Browser captures are opaque; RGB and fully opaque RGBA are equivalent.
+    No dependency on Pillow or on the native 900x650 smoke viewport.
+    """
+    width, height, channels, raw = _png_scanlines(frame)
+    row_bytes = width * channels
+    stride = row_bytes + 1
+    previous = bytearray(row_bytes)
+    digest = hashlib.sha256()
+    for y in range(height):
+        start = y * stride
+        filter_type = raw[start]
+        row = bytearray(raw[start + 1:start + stride])
+        if filter_type:
+            for i in range(row_bytes):
+                left = row[i - channels] if i >= channels else 0
+                above = previous[i]
+                corner = previous[i - channels] if i >= channels else 0
+                if filter_type == 1:
+                    predictor = left
+                elif filter_type == 2:
+                    predictor = above
+                elif filter_type == 3:
+                    predictor = (left + above) // 2
+                else:
+                    p = left + above - corner
+                    pa, pb, pc = abs(p - left), abs(p - above), abs(p - corner)
+                    predictor = left if pa <= pb and pa <= pc else above if pb <= pc else corner
+                row[i] = (row[i] + predictor) & 255
+        if channels == 4:
+            need(all(v == 255 for v in row[3::4]), 'browser framebuffer is not opaque')
+            rgb = bytearray(width * 3)
+            rgb[0::3], rgb[1::3], rgb[2::3] = row[0::4], row[1::4], row[2::4]
+            digest.update(rgb)
+        else:
+            digest.update(row)
+        previous = row
+    return digest.hexdigest()
 
 
 def read_json(archive, name):
@@ -147,6 +190,7 @@ def audit(native_path, web_path, candidate, diagnostic=False, require_manual=Fal
         expected = {(1280,720,0),(1280,720,3),(844,390,0),(844,390,3)}
         counts = []
         frame_hashes = {}
+        pixel_hashes = {}
         manual_cases = 0
         seen = set()
         for row in report:
@@ -166,12 +210,15 @@ def audit(native_path, web_path, candidate, diagnostic=False, require_manual=Fal
             need(digest == row.get('png_sha256'), 'browser screenshot hash mismatch')
             need(png_size(frame) == case[:2], 'browser screenshot dimensions mismatch')
             frame_hashes[case] = digest
-            counts.append({'width':case[0],'height':case[1],'damage':case[2],'triangles':info['triangles'],'meshes':info['visible_meshes']})
+            pixel_hashes[case] = opaque_rgb_sha(frame)
+            counts.append({'width':case[0],'height':case[1],'damage':case[2],'triangles':info['triangles'],'meshes':info['visible_meshes'],'rgb_sha256':pixel_hashes[case]})
         need(seen == expected, 'missing browser case')
         need(manual_cases in (0, 2), 'incomplete manual selector coverage')
         for width, height in ((1280, 720), (844, 390)):
             need(frame_hashes[width,height,0] != frame_hashes[width,height,3],
                  'browser damage screenshots identical')
+            need(pixel_hashes[width,height,0] != pixel_hashes[width,height,3],
+                 'browser damage pixels identical after decoding')
         return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'manual_selector_cases':manual_cases,'art_sha256':art,'controls_sha256':controls}
 
 
@@ -192,7 +239,7 @@ def audit_public(native_path, web_path, public_path, candidate, require_manual=F
         need(public.testzip() is None, 'public archive CRC failure')
         report = read_json(public, 'report.json')
         need(isinstance(report, list) and len(report) == len(expected), 'wrong public browser case count')
-        seen, hashes, cases = set(), {}, []
+        seen, hashes, pixels, cases = set(), {}, {}, []
         public_manual_cases = 0
         for row in report:
             case = (row['width'], row['height'], row['stage'])
@@ -221,12 +268,14 @@ def audit_public(native_path, web_path, public_path, candidate, require_manual=F
             need(digest == row.get('png_sha256'), 'public screenshot hash mismatch')
             need(png_size(frame) == (w, h), 'public screenshot dimensions mismatch')
             hashes[case] = digest
+            pixels[case] = opaque_rgb_sha(frame)
             cases.append({'width': w, 'height': h, 'damage': d, 'url': row['url'],
                           'triangles': info['triangles'], 'meshes': info['visible_meshes'],
-                          'png_sha256': digest, 'same_png_as_predeploy': digest == previous['png_sha256']})
+                          'png_sha256': digest, 'rgb_sha256': pixels[case], 'same_png_as_predeploy': digest == previous['png_sha256']})
         need(seen == set(expected), 'missing public browser case')
         for w, h in ((1280, 720), (844, 390)):
             need(hashes[w,h,0] != hashes[w,h,3], 'public damage screenshots identical')
+            need(pixels[w,h,0] != pixels[w,h,3], 'public damage pixels identical after decoding')
     result.update(mode='public-cross-proof', bundle_sha256=manifest['bundle_sha256'],
                   public_archive_sha256=sha(Path(public_path).read_bytes()), public_cases=cases,
                   public_manual_selector_cases=public_manual_cases)
