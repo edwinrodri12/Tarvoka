@@ -48,7 +48,8 @@ def audit(report, log):
         cap, partial, damage = (row.get(k) for k in ("fuel_capacity", "partial_fuel", "stranding_damage"))
         require(all(type(v) is int for v in (cap, partial, damage))
                 and 0 < partial < cap and damage > 0, "invalid M07 fuel evidence")
-        require(row.get("dock_upkeep_protected") is True and row.get("field_supply_rejected") is True,
+        require(all(row.get(key) is True for key in ("dock_upkeep_protected", "field_supply_rejected",
+                    "critical_damage_rendered", "defeated_model_removed", "defeat_save_roundtrip")),
                 "incomplete M07 supply coverage")
     return {"variants": 120, "production_cases": 2, "supply_cases": 2,
             "android_hardware_fps_measured": False}

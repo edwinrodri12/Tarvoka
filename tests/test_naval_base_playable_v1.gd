@@ -161,6 +161,32 @@ func check_m07_supply(sea:Array) -> Array:
         assert(worn["state"]["units"][0]["hp"]==14-Logistics.STRANDING_DAMAGE)
         assert(Codec.decode(Codec.encode(worn["state"]))==worn["state"])
 
+        # Attrition is an authoritative rule, not a visual-only damage event.
+        # Cross a damage threshold and then exhaust HP on a separate state.
+        var critical:Dictionary=stranded.duplicate(true)
+        critical["units"][0]["hp"]=4
+        var hurt:Dictionary=Session.end_turn(critical)
+        assert(hurt["valid"] and critical["units"][0]["hp"]==4)
+        assert(hurt["state"]["units"][0]["hp"]==4-Logistics.STRANDING_DAMAGE)
+        var hurt_copy:Dictionary=hurt["state"].duplicate(true)
+        var damaged_scene:Node3D=Terrain.build(hurt["state"],"",side)
+        var damaged_model:=damaged_scene.get_node_or_null("Unidad3D_M07-service") as Node3D
+        assert(damaged_model!=null and int(damaged_model.get_meta("m07_damage",-1))==3)
+        assert(damaged_model.get_meta("cell")==offshore and hurt["state"]==hurt_copy)
+        damaged_scene.free()
+        var doomed:Dictionary=stranded.duplicate(true)
+        doomed["units"][0]["hp"]=Logistics.STRANDING_DAMAGE
+        var lost:Dictionary=Session.end_turn(doomed)
+        assert(lost["valid"] and lost["state"]["units"][0]["hp"]==0)
+        assert(lost["state"]["winner"]==-1,"Friendly ground reserve remains alive")
+        assert(doomed["units"][0]["hp"]==Logistics.STRANDING_DAMAGE)
+        var loss_save:Dictionary=Codec.decode(Codec.encode(lost["state"]))
+        assert(loss_save==lost["state"])
+        var lost_scene:Node3D=Terrain.build(loss_save,"",side)
+        assert(lost_scene.get_node_or_null("Unidad3D_M07-service")==null,"Stranded vessel has no living model")
+        assert(loss_save==lost["state"])
+        lost_scene.free()
+
         var hostile:Dictionary=stranded.duplicate(true)
         hostile["units"][0]["pos"]=hostile_dock
         hostile["economy"]["credits"][side]=1000
@@ -168,7 +194,8 @@ func check_m07_supply(sea:Array) -> Array:
         assert(not Session.attack(hostile,"M07-service","M07-enemy")["valid"],"M07 has no naval attack")
         assert(Codec.decode(Codec.encode(hostile))==hostile)
         outcomes.append({"side":side,"fuel_capacity":cap,"partial_fuel":delivered,
-            "dock_upkeep_protected":true,"field_supply_rejected":true,"stranding_damage":Logistics.STRANDING_DAMAGE})
+            "dock_upkeep_protected":true,"field_supply_rejected":true,"stranding_damage":Logistics.STRANDING_DAMAGE,
+            "critical_damage_rendered":true,"defeated_model_removed":true,"defeat_save_roundtrip":true})
     assert(outcomes.size()==2)
     print("PASS M07 SUPPLY LIFECYCLE: both sides, dock fuel, partial service, upkeep, stranding, no hostile supply")
     return outcomes

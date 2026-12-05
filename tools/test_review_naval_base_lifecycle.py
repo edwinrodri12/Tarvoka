@@ -13,7 +13,9 @@ class NavalLifecycleEvidenceTests(unittest.TestCase):
                  "rendered_at_dock": True, "rendered_after_move": True} for side in (0, 1)],
             "m07_supply_lifecycle": [
                 {"side": side, "fuel_capacity": 72, "partial_fuel": 5, "stranding_damage": 2,
-                 "dock_upkeep_protected": True, "field_supply_rejected": True} for side in (0, 1)],
+                 "dock_upkeep_protected": True, "field_supply_rejected": True,
+                 "critical_damage_rendered": True, "defeated_model_removed": True,
+                 "defeat_save_roundtrip": True} for side in (0, 1)],
         }
         self.log = "\n".join(marker + " fixture" for marker in MARKERS)
 
@@ -51,6 +53,11 @@ class NavalLifecycleEvidenceTests(unittest.TestCase):
     def test_invalid_capacity(self):
         self.report["m07_supply_lifecycle"][0]["partial_fuel"] = 72
         with self.assertRaisesRegex(ValueError, "invalid M07 fuel"):
+            audit(self.report, self.log)
+
+    def test_missing_defeat_evidence(self):
+        del self.report["m07_supply_lifecycle"][1]["defeated_model_removed"]
+        with self.assertRaisesRegex(ValueError, "incomplete M07 supply"):
             audit(self.report, self.log)
 
     def test_no_unmeasured_android_claim(self):
