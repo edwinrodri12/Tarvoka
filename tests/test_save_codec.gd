@@ -2,6 +2,11 @@ extends SceneTree
 
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
 
 func _initialize() -> void:
     var terrain: Array = []
@@ -65,6 +70,8 @@ func _initialize() -> void:
         return
     _check_structural_corruption(state,raw)
     _check_integer_and_collection_bounds(terrain,units)
+    _check_shared_unit_contract(terrain)
+    _check_board_roster_contract(terrain)
     print("PASS save codec: roundtrip, immutability, version, invalid JSON, bounds, IDs")
     quit(0)
 
@@ -222,3 +229,96 @@ func _check_integer_and_collection_bounds(terrain: Array, units: Array) -> void:
         assert(not Codec._whole(value))
     assert(checked == 78)
     print("PASS save integer bounds: 78 malformed inputs rejected before conversion; valid snapshot unchanged")
+
+# Matrix over every registered role, both sides and equipped/legacy stock.
+# The scalar contract and portable encoder agree; map rules remain separate.
+func _check_shared_unit_contract(terrain:Array)->void:
+    var legal:=0
+    var rejected:=0
+    var roster:Array=Roles.ORDER+Arsenal.ORDER
+    var specs:Array=[["id",null],["faction",2],["hp",10001],
+        ["role","unknown"],["domain","invalid"],["target_domains",["ground","ground"]],
+        ["acted",0],["moved",1],["reacted",1],["move_points",-1],
+        ["attack_range",9],["attack_min_range",0],["attack",-1],
+        ["defense","1"],["cover",null],["vision",0],["fuel",-1],["ammo",-1]]
+    for role in roster:
+        for side in [0,1]:
+            for stocked in [false,true]:
+                var map:Array=terrain.duplicate(true)
+                var unit:Dictionary=Roles.make_unit("unit",side,Vector2i(3,2),role)
+                if Domains.domain(unit)==Domains.NAVAL:
+                    map[2][3]="water"
+                if stocked:
+                    Logistics.equip(unit)
+                var state:Dictionary=Session.start([
+                    unit,Roles.make_unit("opponent",1-side,Vector2i(8,6),"line")
+                ],map,side)
+                assert(Roster.valid_fields(state["units"][0]))
+                var raw:String=Codec.encode(state)
+                assert(not raw.is_empty() and Codec.decode(raw)==state)
+                legal+=1
+                for spec in specs:
+                    var invalid:Dictionary=state.duplicate(true)
+                    invalid["units"][0][spec[0]]=spec[1]
+                    var before:Dictionary=invalid.duplicate(true)
+                    assert(not Roster.valid_fields(invalid["units"][0]))
+                    assert(Codec.encode(invalid).is_empty() and invalid==before)
+                    rejected+=1
+                var legacy:Dictionary=state.duplicate(true)
+                for key in ["vision","attack_range","attack_min_range","moved","reacted"]:
+                    legacy["units"][0].erase(key)
+                assert(Roster.valid_fields(legacy["units"][0]))
+                assert(Codec.decode(Codec.encode(legacy))==legacy)
+                legal+=1
+    assert(legal==roster.size()*8 and rejected==roster.size()*4*specs.size())
+    print("PASS shared roster codec parity: %d legal roundtrips, %d invalid field cases, %d registered roles" % [legal,rejected,roster.size()])
+
+# Shared authoritative occupancy: air may share a surface cell, a dead
+# unit may share a cell but not an ID, and exactly 256 entries are legal.
+func _check_board_roster_contract(terrain:Array)->void:
+    for side in [0,1]:
+        var map:Array=terrain.duplicate(true)
+        map[2][6]="water"
+        var state:Dictionary=Session.start([
+            Roles.make_unit("ground",side,Vector2i(3,2),"line"),
+            Roles.make_unit("air",side,Vector2i(3,2),"fighter"),
+            Roles.make_unit("ship",1-side,Vector2i(6,2),"patrol"),
+            Roles.make_unit("enemy_air",1-side,Vector2i(6,2),"fighter")
+        ],map,side)
+        var dead:Dictionary=Roles.make_unit("dead",side,Vector2i(3,2),"line")
+        dead["hp"]=0
+        state["units"].append(dead)
+        assert(Roster.valid_army_on_board(state["units"],map))
+        assert(Roster.find_unit_on_board(state["units"],map,"ground")==state["units"][0])
+        assert(Roster.find_unit_on_board(state["units"],map,"dead")==dead)
+        assert(Roster.find_unit_on_board(state["units"],map,"missing").is_empty())
+        assert(Roster.find_unit_on_board(state["units"],map,"").is_empty())
+        assert(Codec.decode(Codec.encode(state))==state)
+        var cases:Array=[]
+        for spec in [[1,"domain","ground"],[2,"pos",Vector2i(5,2)],
+            [3,"pos",Vector2i(3,2)],[4,"id","ground"],
+            [4,"pos",Vector2i(-1,0)],[4,"hp",1],
+            [4,"defense",null],[2,"pos",Vector2i(10,2)]]:
+            var bad:Dictionary=state.duplicate(true)
+            bad["units"][spec[0]][spec[1]]=spec[2]
+            cases.append(bad)
+        var full:Dictionary=state.duplicate(true)
+        for i in range(251):
+            var corpse:Dictionary=dead.duplicate(true)
+            corpse["id"]="dead_%d"%i
+            full["units"].append(corpse)
+        assert(full["units"].size()==256 and Roster.valid_army_on_board(full["units"],map))
+        assert(Codec.decode(Codec.encode(full))==full)
+        var excess:Dictionary=full.duplicate(true)
+        var extra:Dictionary=dead.duplicate(true)
+        extra["id"]="extra"
+        excess["units"].append(extra)
+        cases.append(excess)
+        for bad in cases:
+            var before:Dictionary=bad.duplicate(true)
+            assert(not Roster.valid_army_on_board(bad["units"],map))
+            # Lookup must not return the early legal actor if a later
+            # unit violates the persistent army contract.
+            assert(Roster.find_unit_on_board(bad["units"],map,"ground").is_empty())
+            assert(Codec.encode(bad).is_empty() and bad==before)
+    print("PASS shared board roster: 18 invalid armies, 256-unit limit, layered occupancy and full-scan lookup")

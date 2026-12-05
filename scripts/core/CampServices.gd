@@ -35,6 +35,10 @@ static func _maximum_hp(unit: Dictionary) -> int:
 # Masked AI terrain/stock is allowed: validate bounds but only require
 # terrain passability for full authoritative states. Legacy stock stays valid.
 static func _valid_service_units(units:Array,terrain:Array,authority:bool=false) -> bool:
+    if authority:
+        return Roster.valid_army_on_board(units,terrain)
+    # Observed water can stand for unknown terrain: validate shape and
+    # occupancy, not authoritative movement cost, in a planner snapshot.
     var ids:Dictionary={}
     var occupied:Dictionary={}
     if terrain.is_empty() or units.size()>Roster.MAX_UNITS:
@@ -50,8 +54,6 @@ static func _valid_service_units(units:Array,terrain:Array,authority:bool=false)
         if not Rules.inside(pos,terrain) or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size():
             return false
         if unit["hp"]>0:
-            if authority and Rules.movement_cost_for(str(terrain[pos.y][pos.x]),Domains.domain(unit))<0:
-                return false
             var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
             if occupied.has(key):
                 return false

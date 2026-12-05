@@ -49,23 +49,36 @@ static func valid_fields(unit:Dictionary)->bool:
             return false
     return not unit.has("vision") or (unit["vision"] is int and unit["vision"]>=1 and unit["vision"]<=MAX_VISION)
 
-# Authoritative board only. Callers must validate terrain first; never
-# apply this passability check to fog-masked planning projections.
+# Authoritative board only. Callers validate terrain first; never apply
+# real passability to a fog-masked planning projection.
 static func valid_army_on_board(units:Array,terrain:Array)->bool:
+    return _scan_board(units,terrain,"").get("valid",false)
+
+# Read-only lookup: no reference escapes to public action receipts.
+# Validate the entire army even after locating the selected unit.
+static func find_unit_on_board(units:Array,terrain:Array,unit_id:String)->Dictionary:
+    if unit_id.is_empty():
+        return {}
+    return _scan_board(units,terrain,unit_id).get("unit",{})
+
+static func _scan_board(units:Array,terrain:Array,unit_id:String)->Dictionary:
     if units.size()>MAX_UNITS or terrain.is_empty():
-        return false
+        return {}
+    var selected:Dictionary={}
     var ids:Dictionary={}
     var occupied:Dictionary={}
     for unit in units:
         if not unit is Dictionary or not valid_fields(unit) or ids.has(unit["id"]):
-            return false
+            return {}
         ids[unit["id"]]=true
         var pos:Vector2i=unit["pos"]
         if not Rules.inside(pos,terrain) or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size():
-            return false
+            return {}
         if unit["hp"]>0:
             var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
             if occupied.has(key) or not terrain[pos.y][pos.x] is String or Rules.movement_cost_for(terrain[pos.y][pos.x],Domains.domain(unit))<0:
-                return false
+                return {}
             occupied[key]=true
-    return true
+        if unit["id"]==unit_id:
+            selected=unit
+    return {"valid":true,"unit":selected}

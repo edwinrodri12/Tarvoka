@@ -11,6 +11,7 @@ const V5=preload("res://scripts/ui/G16PremiumMaterialsDamageV5.gd")
 const V6=preload("res://scripts/ui/G16DeployableSupplyHardwareV6.gd")
 const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const Supply=preload("res://scripts/core/Logistics.gd")
+const Rules=preload("res://scripts/core/Rules.gd")
 const PATH="res://build/qa/g16-v3"
 var errors:int=0
 var images:int=0
@@ -71,11 +72,37 @@ func audit_live_g16_supply()->void:
         "G16 and allied armor use real playable fuel/ammunition inventories")
     var starting_ammo:int=int(truck["supply_ammo"])
     var starting_fuel:int=int(truck["supply_fuel"])
+    # The authoritative supply engine now requires actual bounded, passable
+    # terrain for both participants. Keep a real supported land map rather
+    # than weakening the engine to accept this historical art-only fixture.
+    var terrain:Array=[]
+    for y in range(Rules.HEIGHT):
+        var row:Array=[]
+        row.resize(Rules.WIDTH)
+        row.fill("plain")
+        terrain.append(row)
+    check(Rules.valid_terrain(terrain),"G16 supply fixture uses a supported map")
     var state:Dictionary={
         "faction":0,"winner":-1,
         "economy":{"modern":true,"credits":[1000,1000],"sites":[]},
-        "units":[truck,ally]
+        "units":[truck,ally],"terrain":terrain
     }
+    var missing:Dictionary=state.duplicate(true)
+    missing.erase("terrain")
+    check(not Supply.quote(missing,"ally").get("valid",false),
+        "G16 rejects missing terrain")
+    var flooded:Dictionary=state.duplicate(true)
+    flooded["terrain"][4][4]="water"
+    check(not Supply.quote(flooded,"ally").get("valid",false),
+        "G16 rejects a ground source stranded on water")
+    flooded=state.duplicate(true)
+    flooded["terrain"][3][4]="water"
+    check(not Supply.quote(flooded,"ally").get("valid",false),
+        "G16 rejects a ground recipient on water")
+    var outside:Dictionary=state.duplicate(true)
+    outside["units"][0]["pos"]=Vector2i(Rules.WIDTH,4)
+    check(not Supply.resupply(outside,"ally").get("valid",false),
+        "G16 rejects off-map source without applying supplies")
     var quote:Dictionary=Supply.quote(state,"ally")
     check(bool(quote.get("valid",false)) and
         str(quote.get("source_kind",""))=="truck" and
