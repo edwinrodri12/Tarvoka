@@ -774,6 +774,7 @@ func _run() -> void:
     masked.free()
     assert(state==original)
     _check_3d_public_profiles(map)
+    _check_3d_ambiguous_cells(map)
     _check_render_lifecycle(map)
     _check_native_actions(map)
     await _check_native_action_pixels(map)
@@ -782,3 +783,43 @@ func _run() -> void:
     _check_ai_deployment_playback(map)
     print("PASS native tactical camps: approved meshes, bounded placement, occupancy, damage and fog")
     quit(0)
+
+func _check_3d_ambiguous_cells(map:Array)->void:
+    var state:Dictionary=Session.start([
+        Roles.make_unit("watch",0,Vector2i(3,2),"line"),
+        Roles.make_unit("foe",1,Vector2i(8,6),"line")
+    ],map,0)
+    state["camps"]=[
+        _camp("suministros",Vector2i(3,2),0),
+        _camp("medico",Vector2i(4,2),0),
+        _camp("defensivo",Vector2i(6,3),1),
+        _camp("reconocimiento",Vector2i(8,6),1)]
+    assert(Camps.valid(state))
+    for viewer in [0,1]:
+        var baseline:Node3D=Terrain.build(state,"",viewer)
+        var cells:Dictionary=baseline.get_meta("public_cells")
+        assert(baseline.get_meta("render_stats")["camps"]==4)
+        for index in range(4):
+            var source:Dictionary=state["camps"][index]
+            var cell:Vector2i=source["pos"]
+            var label:String="CampamentoTactico_%s_%d_%d" % [source["kind"],cell.x,cell.y]
+            for defect in ["identical","opposite","malformed"]:
+                var bad:Dictionary=state.duplicate(true)
+                var sibling:Dictionary=source.duplicate(true)
+                if defect=="opposite":
+                    sibling["owner"]=1-source["owner"]
+                elif defect=="malformed":
+                    sibling["hp"]="5"
+                bad["camps"].append(sibling)
+                var before:Dictionary=bad.duplicate(true)
+                var parent:=Node3D.new()
+                assert(Terrain._make_camps(parent,bad,cells,viewer)==3)
+                assert(parent.get_child_count()==3 and parent.get_node_or_null(label)==null)
+                assert(bad==before)
+                parent.free()
+                if index==3 and defect=="opposite":
+                    var rendered:Node3D=Terrain.build(bad,"",viewer)
+                    assert(rendered.get_meta("render_stats")["camps"]==3 and rendered.get_node_or_null(label)==null)
+                    rendered.free()
+        baseline.free()
+    print("PASS camp ambiguous 3D cells: 24 duplicate cases, both viewers and full scene")
