@@ -8,6 +8,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
+const Battle = preload("res://scripts/core/BattleActions.gd")
 
 func _signature(order: Dictionary) -> Array:
     return [order.get("valid",false),order.get("action",""),order.get("reason",""),
@@ -69,6 +70,7 @@ func _initialize() -> void:
             assert(Observation.for_faction(own_dry,side)["units"][0]["ammo"] == 0)
             assert(not Session.attack(own_dry,"A","X")["valid"])
     _check_collection_shapes(terrain)
+    _check_public_exchange_stock(terrain)
     assert(Observation.for_faction({},-1).is_empty())
     print("PASS AI observation stock boundary: mirrored fog/clear, own stock intact, actual counterattack and save unchanged")
     quit(0)
@@ -126,3 +128,38 @@ func _check_collection_shapes(terrain:Array)->void:
             assert(not Observation.for_faction(legal,side).is_empty())
             assert(AI.step(legal)["valid"] and state==snapshot)
     print("PASS AI observation collections: 92 malformed systems, mirrored fog/clear and no private fallback")
+
+# A public damage forecast must not read private defender ammunition,
+# even through a numeric conversion. Actual attacks remain authoritative.
+func _check_public_exchange_stock(terrain:Array)->void:
+    var checks:=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var state:Dictionary=Session.start(Logistics.equip_army([
+                Roles.make_unit("own",side,Vector2i(3,2),"tank"),
+                Roles.make_unit("enemy",1-side,Vector2i(4,2),"tank")
+            ]),terrain,side,fog)
+            var expected:Dictionary=Battle.public_preview_exchange(state["units"][0],state["units"][1],terrain,{},state["units"])
+            assert(expected["valid"] and expected["counter_damage"]>0)
+            var hud:Dictionary=Hints.for_unit(state,"own")
+            assert(hud["attacks"][Vector2i(4,2)]["counter_damage"]==expected["counter_damage"])
+            for spec in [["ammo",null],["ammo",[]],["ammo",{}],["ammo","invalid"],
+                ["ammo",false],["ammo",-1],["ammo",0],["ammo",100000],
+                ["fuel",null],["fuel",[]],["fuel",0],["reacted",true],
+                ["reacted",[]],["supply_ammo",[]],["supply_fuel",{}],["supply_used",null]]:
+                var altered:Dictionary=state.duplicate(true)
+                altered["units"][1][spec[0]]=spec[1]
+                var before:Dictionary=altered.duplicate(true)
+                var quote:Dictionary=Battle.public_preview_exchange(altered["units"][0],altered["units"][1],terrain,{},altered["units"])
+                assert(quote==expected)
+                assert(Hints.for_unit(altered,"own")==hud)
+                assert(altered==before)
+                checks+=1
+            var dry:Dictionary=state.duplicate(true)
+            dry["units"][1]["ammo"]=0
+            dry["units"][1]["reacted"]=true
+            var actual:Dictionary=Session.attack(dry,"own","enemy")
+            assert(actual["valid"] and actual["counter_damage"]==0)
+            assert(Hints.for_unit(dry,"own")==hud)
+    assert(checks==64)
+    print("PASS public exchange stock privacy: 64 private variants, HUD parity and real counterattack")
