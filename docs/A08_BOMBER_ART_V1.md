@@ -75,3 +75,31 @@ V1.9 cb61482: native 47400443381 success; multivista 47400443438 produjo 24 capt
 
 ### V1.9.1 — validaciones y candidato conjunto
 Native 47401641860 success; multivista 47401641943 success (24 capturas, 12 restauraciones, artifact 15877799625). D2→D3 píxeles en seis vistas: 3918/4462/4104/1840/6599/7766, todos superan umbrales sin rebaja. Aislamiento 47402466451 success: 108 pares, 270 checks de marcas, 9 instancias y 234 comparaciones tácticas exactas. Se conserva geometría visible precrítica V1.8 y LOD6/8 V1.6. Candidato sobre bf5f952f612a68eb6948797ca620ec6153664e29, preserva 6 archivos concurrentes sin solapamiento. Nuevas pruebas PR; no declarar publicación ni aprobación artística antes de verificar WebGL público. V1.8 integrada 2162510; Pages 47401844147 aún pendiente. No modificar publicador compartido reservado por frente de visor/infantería.
+
+
+### Candidato conjunto de continuidad y cursor A08
+05852cf033d007d9b176c69161f1335da45106eb: corrección cursor b0bbe336 aprobada 47416608811; filtro aislado a8ddbc8 aprobado 47417402777 (32 checks). #1150 integrado b08f55b, 4/4. Este candidato conecta los recibos visuales al refresco real, registra identidad/facción/viewer solo en el recibo, filtra ambos snapshots, restaura un solo controlador, evita doble detach en confirmación, conserva inspección explícita, elimina efectos al perder visibilidad. Pruebas reales de refresh a tiempo cero y 0.7, mismo mesh/posición, expiración restante y pérdida de visión. Los frentes #1156/#1157 comparten mapa; NO fusionar sin reconciliar. No cambia reglas ni publicador. CI pendiente.
+
+
+### Continuidad conjunta: actualización de base y regresiones permanentes
+PR #1161 92d845a: 20/20 CI aprobadas. Run 47423654911 success (job 145358408347): 32 checks de continuidad; dos derribos reales, un controlador, expiración escalonada, reapertura explícita. Se conservan las pruebas permanentes de 3fe7566 y se actualiza base a 02a385a37ba5cfc8c756a7c9b329e92f8c637623 con 15 archivos ajenos sin solapamiento. Main incorporó validación de perfiles de reconocimiento/visibilidad de campamentos: se requiere repetir pruebas de privacidad con esa implementación, sin rebajar criterios. Se preserva el historial del candidato y QA. No modificar candidatos M07 #1156 ni campamentos #1157; reconciliar sus cambios de mapa antes de fusión definitiva. Sin cambios artísticos, reglas ni publicación. V1.9.1 integrada, Pages 47415656429 aún pendiente.
+
+
+### A08 V1.9.1 — WebGL público y candidato de animación IA consolidado
+Pages 47415656429: build y deploy/confirmación públicos SUCCESS; marcador PASS A08 REAL UNIFIED WEBGL 1.9.1, artifact 15893068928. Enlace directo ?unidad=a08 confirmado. Estado artístico sigue EN REVISION, no aprobación final ni Android físico. Continuidad #1161 9b71693 21/21 CI; recibo/defensa/ofensa/cadencia c05dd335 run 47429656739 SUCCESS (71+111+86=268 checks); módulo de movimiento bdfde15 run 47430152309 SUCCESS (84 checks). 41ef554 conecta desplazamiento enemigo recto público al mapa y prueba vuelo real, run 47435310103 en cola al crear este candidato. Se traslada a main 901a580 sin solapamiento de archivos; conserva Visibility y todos los cambios externos. Se excluyen tres workflows de experimentos anteriores, se mantiene QA permanente de movimiento/ataque/recibos/impacto y pruebas de jugador, se añade captura real de 12 frames (vuelo, bodega, contra-impacto, impacto, derribo), verificación de inventario, diferencias de píxel y hashes. Nuevo candidato requiere CI propia, reconciliar #1157/#1167 y comprobar evidencia antes de merge. No se cambia modelo, balance ni motor de combate; sin pausa adicional de IA.
+
+
+### Corrección determinista de evidencia y secuencia real Main
+0281ed7 run 47435874612 SUCCESS, 53 checks. 83607cd y 1b17f2a fallaron en captura del contra-impacto, recibos y defensa aprobados. advance() reactiva _process durante await; congelar ambos controladores antes de cada captura. Incorporar suavizado de rumbo aún no validado y prueba Main aprobada. Repetir CI completa y evidencia de 12 PNG sin rebajar umbrales. No fusionar antes de validar.
+
+
+### Corrección de compilación en arranque frío y derribo continuo
+Candidato de evidencia 2b20bde run 47492163602 SUCCESS (532 controles y 12 PNG verificados). Reconciliación 822b7c3 run 47492328891 SUCCESS con HUD de campamentos, PR #1188. c83f1c0 run 47492585023 SUCCESS: impacto inicial visible durante DELAY=0.22, conserva etapa previa y modelo no seleccionable, caída/vida sin cambiar, 38 checks de continuidad y derribos múltiples. En CI general del PR, UI smoke, HUD y rules fallaron al compilar `TarvokaBattleTerrain3D` desde su propia clase anidada sin cache global; G11 también afectado. Inyectar cell_span=CELL desde el constructor de terreno (sin referencia global propia), probar carga fría ANTES del import. No rebajar guardas de privacidad ni declarar aprobación hasta CI nueva. La mejora de pulso de objetivo está en rama separada; no fusionar hasta validación.
+
+
+### Reconciliación posterior al roster público de campamentos
+6abdb6e run 47495776719 SUCCESS, 533 controles, 38 continuidad, 12 PNG artifact 15923027261, camp HUD y M07 V1.5 27 variantes/135 estados/16 vistas. Main a4046760 incorpora #1197 (public_entries, niebla, overlay). Su hunk exacto _make_camps reproduce el terreno de main desde c9bf02b y se revierte byte a byte sobre 6abdb6e; 8a1a529 merge con dos padres, mantiene los otros 19 archivos A08 exactos y 16 archivos concurrentes (incluyendo terreno reconciliado). Rama preparación, sin actualizar #1188 mientras su CI está en curso; añadir regresión real de camp_battle_3d y camp_map_overlays (24+48 duplicados, perfiles malformed, fog, renderer nativo) a la QA conjunta. No relajar procedencia M07. Pendiente CI de este candidato exacto.
+
+
+### Reconciliación tras CI completa de #1188
+6cff833: 30/30 flujos PR aprobados; listo para revisión, pero GitHub rechazó fusión con HTTP 405 Base branch was modified. No forzar. Candidato c54cdc8 con padres 6cff833 y main 7cf74ff, los 20 blobs A08 exactos y los 40 cambios concurrentes intactos. Nueva QA conjunta sobre esta base porque BasicAI, campamentos y dependencias de Studio/M07 cambiaron. No adelantar #1188 mientras no haya resultado, no duplicar #1161. V1.10 y efectos avanzados permanecen independientes.
