@@ -18,6 +18,7 @@ const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const CampPlayback = preload("res://scripts/ui/CampOrderPlayback3D.gd")
 const A08Continuity = preload("res://scripts/ui/A08WreckContinuity.gd")
 const A08AIReceipt = preload("res://scripts/ui/A08AIAttackReceipt.gd")
+const A08Payload = preload("res://scripts/ui/A08PayloadImpact3D.gd")
 const A08MoveReceipt = preload("res://scripts/ui/A08AIMoveReceipt.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
@@ -452,6 +453,9 @@ func _play_a08_ai_impacts(participants:Dictionary) -> void:
             var model:=_scene.get_node_or_null("Unidad3D_"+str(id)) as Node3D
             if is_instance_valid(model):
                 primary=actions.play_observed_attack(str(id),model.position,heading,damaged)
+                if primary and record.get("attack_target") is Vector2i:
+                    A08Payload.start(_scene,str(id),record["cell"],record["attack_target"],str(record.get("target_domain","")),
+                        Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if damaged else Terrain.BomberActions.AI_ATTACK_TIME)
         if damaged:
             actions.queue_observed_impact(str(id),primary)
 

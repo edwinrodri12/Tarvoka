@@ -16,6 +16,7 @@ on:
     branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205', 'integration/a08-camp-reconciled-20261205', 'qa/a08-wreck-visible-transition-20261205', 'integration/a08-m07-reconciled-20261205']
     paths:
       - 'scripts/ui/A08AIAttackReceipt.gd'
+      - 'scripts/ui/A08PayloadImpact3D.gd'
       - 'tests/test_a08_ai_receipt.gd'
       - 'scripts/ui/Battle3DMapView.gd'
       - 'tests/test_a08_ai_live_playback.gd'
@@ -130,7 +131,7 @@ jobs:
           import hashlib, json
           from PIL import Image, ImageChops
           root = Path('build/qa/a08-ai-live')
-          expected = {'flight-start','flight-mid','flight-end','attack-bay-closed','attack-bay-open','counter-bay-closed','counter-bay-open','counter-impact','wreck-delay','wreck-falling','hit-rest','hit-active'}
+          expected = {'flight-start','flight-mid','flight-end','attack-bay-closed','attack-bay-open','counter-bay-closed','counter-bay-open','counter-impact','wreck-delay','wreck-falling','hit-rest','hit-active','payload-target-impact','payload-target-rest'}
           files = sorted(root.glob('*.png'))
           assert {p.stem for p in files} == expected
           hashes = {}
@@ -139,7 +140,7 @@ jobs:
                   assert im.size == (900,650), p
                   assert any(lo != hi for lo, hi in im.convert('RGB').getextrema()), p
               hashes[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
-          pairs = [('flight-start','flight-mid'),('flight-mid','flight-end'),('attack-bay-closed','attack-bay-open'),('counter-bay-closed','counter-bay-open'),('counter-bay-closed','counter-impact'),('wreck-delay','wreck-falling'),('hit-rest','hit-active')]
+          pairs = [('flight-start','flight-mid'),('flight-mid','flight-end'),('attack-bay-closed','attack-bay-open'),('counter-bay-closed','counter-bay-open'),('counter-bay-closed','counter-impact'),('wreck-delay','wreck-falling'),('hit-rest','hit-active'),('payload-target-rest','payload-target-impact')]
           differences = {}
           for a,b in pairs:
               with Image.open(root/(a+'.png')) as x, Image.open(root/(b+'.png')) as y:
