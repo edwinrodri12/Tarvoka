@@ -17,9 +17,11 @@ var _action: String="idle"
 var _phase: float=0.0
 var _ambient: float=0.0
 var _playing: bool=false
+var _action_started: bool=false
 var _queued_action: String=""
 var _impact_kind: String=""
 var _impact_phase: float=0.0
+var _impact_started: bool=false
 
 func _ready() -> void:
     if faction_picker!=null:
@@ -100,9 +102,11 @@ func attach_model(model: Node3D) -> bool:
 func detach_model() -> void:
     _model=null
     _playing=false
+    _action_started=false
     _queued_action=""
     _impact_kind=""
     _impact_phase=0.0
+    _impact_started=false
 
 func select_damage(stage: int) -> void:
     if stage<0 or stage>4:
@@ -112,9 +116,11 @@ func select_damage(stage: int) -> void:
     _phase=0.5 if stage==4 else 0.0
     _ambient=0.0
     _playing=false
+    _action_started=false
     _queued_action=""
     _impact_kind=""
     _impact_phase=0.0
+    _impact_started=false
     if damage_picker!=null:
         damage_picker.select(stage)
     if is_instance_valid(_model):
@@ -123,12 +129,14 @@ func select_damage(stage: int) -> void:
 func play_action(action: String) -> void:
     if not is_instance_valid(_model) or action not in ["move","deploy","recover","sink"]:
         return
+    # Rejected commands must not reset a running sinking transition.
+    if _stage==4 and action!="sink":
+        return
     _queued_action=""
+    _action_started=false
     if action=="sink":
         select_damage(4)
         _phase=0.0
-    elif _stage==4:
-        return
     elif action in ["deploy","recover"]:
         var deployed: float=clampf(float(_model.get_meta("m07_ramp_phase",0.0)),0.0,1.0)
         _phase=deployed if action=="deploy" else 1.0-deployed
@@ -149,11 +157,13 @@ func play_action(action: String) -> void:
 
 func stop() -> void:
     _playing=false
+    _action_started=false
     _queued_action=""
     if not _impact_kind.is_empty() and is_instance_valid(_model):
         Art.pose_impact(_model,_impact_kind,1.0)
     _impact_kind=""
     _impact_phase=0.0
+    _impact_started=false
     if _action=="move":
         _action="idle"
         _phase=0.0
@@ -164,6 +174,7 @@ func play_impact(kind: String) -> void:
         return
     _impact_kind=kind
     _impact_phase=0.0
+    _impact_started=false
     Art.pose_impact(_model,kind,0.0)
 
 func _apply_pose() -> void:
@@ -183,7 +194,15 @@ func _process(delta: float) -> void:
         if _action=="move":
             _phase=fposmod(_phase+delta*0.75,1.0)
         else:
-            _phase=minf(1.0,_phase+delta*(0.42 if _action=="sink" else 0.75))
+            var next_action_phase: float=minf(1.0,_phase+delta*(0.42 if _action=="sink" else 0.75))
+            # Every finite transition must present an intermediate pose
+            # when its first frame would skip all remaining travel. Preserve
+            # reversal continuity by bisecting the actual remaining phase,
+            # not restarting the ramp at a hard-coded absolute midpoint.
+            if not _action_started and _phase<1.0 and next_action_phase>=1.0:
+                next_action_phase=lerpf(_phase,1.0,0.5)
+            _action_started=true
+            _phase=next_action_phase
             _playing=_phase<1.0
         _apply_pose()
         if not _playing and _action=="recover" and _queued_action=="move":
@@ -196,8 +215,16 @@ func _process(delta: float) -> void:
         _ambient=fposmod(_ambient+delta*0.65,1.0)
         Art.animate_damage(_model,_ambient)
     if not _impact_kind.is_empty():
-        _impact_phase=minf(1.0,_impact_phase+delta*(2.0 if _impact_kind=="bullet" else 1.0))
+        var end_phase: float=0.35 if _impact_kind=="bullet" else 1.0
+        var next_phase: float=minf(1.0,_impact_phase+delta*(2.0 if _impact_kind=="bullet" else 1.0))
+        # A resumed or slow frame must not skip the entire visible impact.
+        # Present one representative phase, then allow ordinary expiration.
+        if not _impact_started and next_phase>=end_phase:
+            next_phase=0.10 if _impact_kind=="bullet" else 0.25
+        _impact_started=true
+        _impact_phase=next_phase
         Art.pose_impact(_model,_impact_kind,_impact_phase)
-        if _impact_phase>=1.0 or (_impact_kind=="bullet" and _impact_phase>=0.35):
+        if _impact_phase>=end_phase:
             _impact_kind=""
             _impact_phase=0.0
+            _impact_started=false
