@@ -190,13 +190,21 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
     if side not in [0, 1] or unit_id.is_empty():
         return invalid
     var recipient: Dictionary = {}
+    var seen_ids: Dictionary = {}
+    # resupply applies the quote by ID. Never quote an ambiguous roster:
+    # a duplicate recipient/source could otherwise be changed twice.
     for unit in state["units"]:
-        if unit is Dictionary and str(unit.get("id", "")) == unit_id:
+        if not unit is Dictionary:
+            return invalid
+        var uid: Variant = unit.get("id",null)
+        if not uid is String or uid.is_empty() or seen_ids.has(uid):
+            return invalid
+        seen_ids[uid] = true
+        if uid == unit_id:
             recipient = unit
-            break
     if recipient.is_empty() or int(recipient.get("hp", 0)) <= 0 or int(recipient.get("faction", -1)) != side or bool(recipient.get("acted", true)):
         return invalid
-    if not recipient.has("ammo") or not valid_unit(recipient):
+    if not recipient.get("pos") is Vector2i or not recipient.has("ammo") or not valid_unit(recipient):
         return invalid
     var credits: int = int(state["economy"]["credits"][side])
     var pos: Vector2i = recipient["pos"]
@@ -222,6 +230,10 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
         if int(truck.get("hp", 0)) <= 0 or bool(truck.get("acted", true)) or bool(truck.get("supply_used", false)):
             continue
         if str(truck.get("id", "")) == unit_id:
+            continue
+        # Preserve the legacy default cargo contract, but never use an
+        # explicitly malformed stock or a non-cell source position.
+        if not truck.get("pos") is Vector2i or not valid_unit(truck):
             continue
         var truck_pos: Vector2i = truck["pos"]
         if absi(pos.x - truck_pos.x) + absi(pos.y - truck_pos.y) > 1:
