@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/ui/InfantryEngineerLod8IndexReview.gd'
       - 'tests/test_engineer_lod8_index_review.gd'
+      - 'tools/audit_engineer_lod8_index.py'
       - '.github/workflows/engineer-lod8-index-qa.yml'
   workflow_dispatch:
 permissions:
@@ -43,6 +44,25 @@ jobs:
           grep -Fq 'PASS ENGINEER LOD8 LOSSLESS INDEX:' build/qa/engineer-lod8-index/native.log
           test "$(find build/qa/engineer-lod8-index -name '*.png' | wc -l)" -eq 32
           sha256sum -c build/qa/engineer-lod8-index/source.sha256
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Independently replay native index raster and lifetime receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check Pillow==11.3.0
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('build/qa/engineer-lod8-index')
+          with ZipFile('/tmp/engineer-index-evidence.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.iterdir()):
+                  if path.suffix == '.png' or path.name in ('native-receipt.json', 'source.sha256'):
+                      archive.write(path, path.name)
+          PY
+          python -B tools/audit_engineer_lod8_index.py /tmp/engineer-index-evidence.zip --expected-commit "$(git rev-parse HEAD)" --source-root . --require-retention > build/qa/engineer-lod8-index/independent-receipt.json
+          sha256sum tools/audit_engineer_lod8_index.py > build/qa/engineer-lod8-index/independent-auditor.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
