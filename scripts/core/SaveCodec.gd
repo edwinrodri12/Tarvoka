@@ -9,18 +9,16 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
-const Roles = preload("res://scripts/core/UnitRoles.gd")
-const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
-const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
-const MAX_UNITS := 256
-const MAX_STAT := 10000
+const MAX_UNITS := Roster.MAX_UNITS
+const MAX_STAT := Roster.MAX_STAT
 
 # Portable JSON snapshot; never serialize Godot-specific Vector2i directly.
 static func encode(state: Dictionary) -> String:
@@ -323,48 +321,11 @@ static func _valid_state(state: Dictionary) -> bool:
     var ids: Dictionary = {}
     var positions: Dictionary = {}
     for unit in state["units"]:
-        if not unit is Dictionary:
-            return false
-        if not unit.get("id") is String or unit["id"].is_empty() or unit["id"].length() > 64 or ids.has(unit["id"]):
+        if not unit is Dictionary or not Roster.valid_fields(unit) or ids.has(unit["id"]):
             return false
         ids[unit["id"]] = true
-        if not unit.get("pos") is Vector2i:
-            return false
         var pos: Vector2i = unit["pos"]
         if not Rules.inside(pos,state["terrain"]):
-            return false
-        if not unit.get("faction") is int or unit["faction"] not in [0, 1]:
-            return false
-        if not unit.get("hp") is int or unit["hp"] < 0 or unit["hp"] > MAX_STAT:
-            return false
-        if not unit.get("acted") is bool:
-            return false
-        if unit.has("moved") and not unit["moved"] is bool:
-            return false
-        if unit.has("reacted") and not unit["reacted"] is bool:
-            return false
-        if unit.has("role") and (not unit["role"] is String or not Roles.valid(unit["role"])):
-            return false
-        if unit.has("domain") and not Domains.valid_domain(unit["domain"]):
-            return false
-        if unit.has("target_domains") and not Domains.valid_targets(unit["target_domains"]):
-            return false
-        if not Logistics.valid_unit(unit):
-            return false
-        if Arsenal.valid(str(unit.get("role", ""))):
-            var spec: Dictionary = Arsenal.profile(str(unit["role"]))
-            if unit.get("domain") != spec["domain"] or unit.get("target_domains") != spec["target_domains"]:
-                return false
-        # Optional fields retain compatibility with every v1 save: missing
-        # values mean infantry-style melee range 1..1 and unused movement.
-        if unit.has("attack_range") and (not unit["attack_range"] is int or unit["attack_range"] < 1 or unit["attack_range"] > 8):
-            return false
-        if unit.has("attack_min_range") and (not unit["attack_min_range"] is int or unit["attack_min_range"] < 1 or unit["attack_min_range"] > int(unit.get("attack_range", 1))):
-            return false
-        for key in ["move_points", "attack", "defense", "cover"]:
-            if not unit.get(key) is int or unit[key] < 0 or unit[key] > MAX_STAT:
-                return false
-        if unit.has("vision") and (not unit["vision"] is int or unit["vision"] < 1 or unit["vision"] > Visibility.MAX_VISION):
             return false
         if unit["hp"] > 0:
             var plane: int = 1 if Domains.layer(unit) == Domains.AIR else 0
