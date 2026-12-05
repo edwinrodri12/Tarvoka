@@ -103,3 +103,29 @@ Candidato de evidencia 2b20bde run 47492163602 SUCCESS (532 controles y 12 PNG v
 
 ### Reconciliación tras CI completa de #1188
 6cff833: 30/30 flujos PR aprobados; listo para revisión, pero GitHub rechazó fusión con HTTP 405 Base branch was modified. No forzar. Candidato c54cdc8 con padres 6cff833 y main 7cf74ff, los 20 blobs A08 exactos y los 40 cambios concurrentes intactos. Nueva QA conjunta sobre esta base porque BasicAI, campamentos y dependencias de Studio/M07 cambiaron. No adelantar #1188 mientras no haya resultado, no duplicar #1161. V1.10 y efectos avanzados permanecen independientes.
+
+
+## V1.10 candidato — refinamiento de detalle al estándar Bastion
+Solicitud del usuario 5 dic: falta un poco de detalle, comparar con Bastion. Referencias reales P06 V25: APCMicrodetailV20 (uniones y cierres físicos), APCMaterialFinishV21 (grano PBR triplanar), APCWeatherFinishV22 (materiales diferenciados). No copiar piezas ni rediseñar A08. Candidato exclusivamente LOD13: marco transversal cerrado de cabina, seis tornillos hexagonales en carriles existentes, cuatro cierres pequeños de acceso alar, dos juntas de espina, grano procedural de 48x48 para metal/pintura con texturas compartidas y color oficial intacto. 13 piezas nuevas; conservar LOD6/8, presupuesto <4500 triángulos y mecánicas. Comparar 4 pares de capturas mismas cámaras (general, cabina, motor, superior) y pruebas nativas previas, 33 PNG + Studio. Base main 2280703, rama independiente de PR #1188 y FX; no publicar hasta inspección visual. Decisión: incremento sutil, sin cambiar silueta ni añadir hardware ficticio funcional.
+
+
+### Ajuste físico de microdetalles V1.10
+Preparar candidato hijo de 57675f3 sin sustituir su CI. Seis cierres/juntas se construyen como placas cerradas adaptadas a las caras reales de AccessCover y DorsalSpine mediante intersección de rayos en coordenadas locales; cada esquina penetra 0.003 y emerge 0.011. No añadir piezas ni ampliar huella horizontal. QA comprueba los seis soportes, caras finitas y asiento en cada vértice; añade comparación exacta de geometría, pose, visibilidad y materiales con refinamiento activado/desactivado en LOD6/8 para nueve pigmentos y cinco acciones. No es prueba de igualdad contra código histórico, sino de aislamiento del interruptor de acabado. Pendiente Godot; no activar nueva CI hasta conocer el primer candidato.
+
+
+### Comparación directa con Bastion en visor real
+Seis capturas nuevas independientes del comparativo old/new: seleccionar apc V25 y bomber V1.10 LOD13 por OptionButton real, facción 0, D0, mismo SubViewport/iluminación, tres direcciones comunes con encuadre ortográfico normalizado por cajas de mallas visibles; métricas de geometría/materiales informativas, no puntuación de calidad. No modificar adaptador compartido. Análisis independiente de los seis apoyos curvos: 2646 muestras de triángulos según anillos fuente, error máximo interpolado 0.00010035 unidades (<0.003 de asiento); análisis matemático, no ejecución Godot. Mantener rama separada hasta CI del primer V1.10.
+
+V1.10 base 57675f3 run 47498505660 SUCCESS: 27 variantes, 33 PNG, shared Studio, órdenes reales; cuatro comparaciones 2353/5111/4041/4999 px. Activar QA del asiento y comparación P06 sobre este descendiente, sin reemplazar aún modelo público.
+
+
+## V1.10.1 — refinamiento posterior y alar
+V1.10 ajustado aea8885 run 47502417162 SUCCESS, 27 variantes, 33 PNG + 6 comparativas Bastion real, 37 pares verificados. Artifact 15925785255 SHA256 85a82232d0329e8e4abd0ef8236a5e44d8df98cc6ee683eb27beb2fbbb60141e. Inspección comparada: A08 aún tiene grandes superficies lisas y motores traseros poco diferenciados. No perseguir el número de triángulos de P06 (133397 vs A08 3280 visibles): son clases distintas, usar detalle localizado. Añadir cuatro juntas de panel sobre WingShell real y dos aros anulares cerrados de 96 triángulos cada uno, apoyados en cara opaca de escape existente. 240 tris adicionales previstos en LOD13, conservar <4500 total, silueta, color y LOD6/8. Dos nuevos pares de renders contra V1.10 exacto mediante interruptor, inventario 37 PNG + seis de Bastion. QA aún pendiente; no publicar. No modificar Bastion ni adaptador.
+
+
+### Candidato conjunto núcleo y V1.10.1 con iluminación comparable
+240864e run 47582460552 SUCCESS: 27 variantes, 37 PNG + 6 catálogo, 39 pares; ZIP artifact 15959725789 SHA256 f154f5bc38909334bede943271d5bf1acfd6d1d2797d0cbf7b2fe404ddfc7b41; hashes y diferencias verificados localmente. Motor posterior 1913 px, superior 398 px; 3520 triángulos visibles y 75 mallas vs 3280/69 V1.10. Inspección confirma juntas/remates, aún superficies lisas respecto P06; no perseguir 133397 triángulos de Bastion. Detectado que visor aplica iluminación distinta por rol (fondos diferentes): corregir prueba, no afirmar comparación anterior con luz idéntica. Nueva comparación usa cámara con Environment neutro y dos DirectionalLight3D comunes, oculta luces del rol durante captura, restaura después; exige mismo fondo y seis hashes. Conservar 18 blobs exactos núcleo, 3 arte, y reconciliar dos archivos compartidos append-only más test de comparación. Base main 5b427a1c405fc73904aaff424cd549735eddfa45, padres núcleo y arte; no integrar hasta CI. Mantener #1188 intacto hasta validación actual.
+
+
+### Preparación del PR artístico después de integración estable
+#1188 fusionado 54dc830e2b7a323b1173150296b9decb6c27faa9 tras 30/30. #1161 cerrado sin fusionar, respaldo intacto. Construir candidato sobre main integrado, sólo seis ficheros arte (workflow y bitácora append-only preservan núcleo), no reintroducir 20 archivos tácticos. No abrir PR hasta resultado de 47583428001 de comparación neutra; conservar QA general y publicación posterior.
