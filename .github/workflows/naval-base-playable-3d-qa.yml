@@ -6,6 +6,8 @@ on:
       - "scripts/ui/NavalBase*.gd"
       - "scripts/ui/BattleTerrain3D.gd"
       - "tests/test_naval_base_playable_v1.gd"
+      - "tools/review_naval_base_lifecycle.py"
+      - "tools/test_review_naval_base_lifecycle.py"
       - ".github/workflows/naval-base-playable-3d-qa.yml"
   pull_request:
     branches: [main]
@@ -13,6 +15,8 @@ on:
       - "scripts/ui/NavalBase*.gd"
       - "scripts/ui/BattleTerrain3D.gd"
       - "tests/test_naval_base_playable_v1.gd"
+      - "tools/review_naval_base_lifecycle.py"
+      - "tools/test_review_naval_base_lifecycle.py"
       - ".github/workflows/naval-base-playable-3d-qa.yml"
   workflow_dispatch:
 permissions:
@@ -28,6 +32,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Record exact checkout and test evidence validator
+        shell: bash
+        env:
+          CANDIDATE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          {
+            printf 'candidate_head=%s\n' "$CANDIDATE_HEAD"
+            printf 'checkout=%s\n' "$(git rev-parse HEAD)"
+            sha256sum tests/test_naval_base_playable_v1.gd tools/review_naval_base_lifecycle.py tools/test_review_naval_base_lifecycle.py scripts/core/BattleSession.gd scripts/core/UrbanEconomy.gd scripts/core/Logistics.gd scripts/core/SaveCodec.gd scripts/ui/BattleTerrain3D.gd scripts/ui/M07LandingShipV1.gd
+          } > /tmp/naval-source-identity.txt
+          python3 -m unittest discover -s tools -p test_review_naval_base_lifecycle.py -v 2>&1 | tee /tmp/naval-validator-tests.log
       - name: Install official Godot 4.3 for real 3D tests
         shell: bash
         run: |
@@ -57,6 +74,11 @@ jobs:
           grep -F 'PASS NAVAL BASE PLAYABLE 3D:' /tmp/naval-native.log
           test -s artifacts/naval_base_battle_v1/report.json
           test "$(find artifacts/naval_base_battle_v1/ -name '*.png' | wc -l)" -eq 2
+      - name: Require native M07 production and fuel lifecycle evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/review_naval_base_lifecycle.py artifacts/naval_base_battle_v1/report.json /tmp/naval-native.log
       - name: Upload capture files and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -68,3 +90,5 @@ jobs:
             artifacts/naval_base_battle_v1/
             /tmp/naval-import.log
             /tmp/naval-native.log
+            /tmp/naval-source-identity.txt
+            /tmp/naval-validator-tests.log
