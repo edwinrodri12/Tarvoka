@@ -19,12 +19,16 @@ static func _prefer_route_tie(cell: Vector2i, current: Vector2i, side: int) -> b
         return cell.y < current.y
     return cell.x < current.x if side == 0 else cell.x > current.x
 
-static func _prefer_delivery_tie(cell: Vector2i, staging: Vector2i, recipient: Vector2i, previous: Vector2i, previous_staging: Vector2i, previous_recipient: Vector2i, side: int) -> bool:
+static func _prefer_delivery_tie(cell: Vector2i, staging: Vector2i, recipient: Vector2i, previous: Vector2i, previous_staging: Vector2i, previous_recipient: Vector2i, recipient_domain: String, previous_domain: String, side: int) -> bool:
     if cell != previous:
         return _prefer_route_tie(cell,previous,side)
     if staging != previous_staging:
         return _prefer_route_tie(staging,previous_staging,side)
-    return _prefer_route_tie(recipient,previous_recipient,side)
+    if recipient != previous_recipient:
+        return _prefer_route_tie(recipient,previous_recipient,side)
+    # A landing-capable aircraft may share the surface recipient cell.
+    # Only for identical geometry and cost, prefer the surface recipient.
+    return recipient_domain == Domains.GROUND and previous_domain == Domains.AIR
 
 static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> Dictionary:
     var none := {"valid":false}
@@ -181,6 +185,7 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
     var best_destination := Vector2i(-1,-1)
     var best_staging := Vector2i(-1,-1)
     var best_recipient := Vector2i(-1,-1)
+    var best_recipient_domain := ""
     for recipient in observed["units"]:
         if not recipient is Dictionary or str(recipient.get("id","")) == str(truck.get("id","")) or int(recipient.get("hp",0)) <= 0:
             continue
@@ -222,11 +227,12 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
                 if left < remaining or (left == remaining and _prefer_route_tie(cell,next_cell,side)):
                     remaining = left
                     next_cell = cell
-            if next_cell.x >= 0 and (whole < best_cost or _prefer_delivery_tie(next_cell,staging,needy,best_destination,best_staging,best_recipient,side)):
+            if next_cell.x >= 0 and (whole < best_cost or _prefer_delivery_tie(next_cell,staging,needy,best_destination,best_staging,best_recipient,Domains.domain(recipient),best_recipient_domain,side)):
                 best_cost = whole
                 best_destination = next_cell
                 best_staging = staging
                 best_recipient = needy
+                best_recipient_domain = Domains.domain(recipient)
                 best = {"valid":true, "destination":next_cell, "recipient_id":str(recipient["id"]), "total_cost":whole, "remaining_cost":remaining}
     return best
 
