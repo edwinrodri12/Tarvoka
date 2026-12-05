@@ -17,6 +17,7 @@ var _action: String="idle"
 var _phase: float=0.0
 var _ambient: float=0.0
 var _playing: bool=false
+var _action_started: bool=false
 var _queued_action: String=""
 var _impact_kind: String=""
 var _impact_phase: float=0.0
@@ -101,6 +102,7 @@ func attach_model(model: Node3D) -> bool:
 func detach_model() -> void:
     _model=null
     _playing=false
+    _action_started=false
     _queued_action=""
     _impact_kind=""
     _impact_phase=0.0
@@ -114,6 +116,7 @@ func select_damage(stage: int) -> void:
     _phase=0.5 if stage==4 else 0.0
     _ambient=0.0
     _playing=false
+    _action_started=false
     _queued_action=""
     _impact_kind=""
     _impact_phase=0.0
@@ -127,6 +130,7 @@ func play_action(action: String) -> void:
     if not is_instance_valid(_model) or action not in ["move","deploy","recover","sink"]:
         return
     _queued_action=""
+    _action_started=false
     if action=="sink":
         select_damage(4)
         _phase=0.0
@@ -152,6 +156,7 @@ func play_action(action: String) -> void:
 
 func stop() -> void:
     _playing=false
+    _action_started=false
     _queued_action=""
     if not _impact_kind.is_empty() and is_instance_valid(_model):
         Art.pose_impact(_model,_impact_kind,1.0)
@@ -189,10 +194,13 @@ func _process(delta: float) -> void:
             _phase=fposmod(_phase+delta*0.75,1.0)
         else:
             var next_action_phase: float=minf(1.0,_phase+delta*(0.42 if _action=="sink" else 0.75))
-            # A delayed initial frame must show a sinking hull before it
-            # disappears. Subsequent frames still complete normally.
-            if _action=="sink" and _phase==0.0 and next_action_phase>=1.0:
-                next_action_phase=0.5
+            # Every finite transition must present an intermediate pose
+            # when its first frame would skip all remaining travel. Preserve
+            # reversal continuity by bisecting the actual remaining phase,
+            # not restarting the ramp at a hard-coded absolute midpoint.
+            if not _action_started and _phase<1.0 and next_action_phase>=1.0:
+                next_action_phase=lerpf(_phase,1.0,0.5)
+            _action_started=true
             _phase=next_action_phase
             _playing=_phase<1.0
         _apply_pose()
