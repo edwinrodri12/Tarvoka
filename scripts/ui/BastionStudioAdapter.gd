@@ -406,7 +406,11 @@ func _ready() -> void:
     if OS.has_feature("web") and launch_role=="infantry_logistic":
         _logistic_entry_rear()
     if OS.has_feature("web") and launch_role=="infantry_engineer":
-        _engineer_web_entry_report.call_deferred()
+        var engineer_lod: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('lod') || ''",true)
+        if str(engineer_lod)=="8":
+            _infantry_review_lod(8)
+        else:
+            _engineer_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="fpv":
         _a02_web_entry_report.call_deferred()
     if launch_role=="fighter":
@@ -666,12 +670,14 @@ func _engineer_web_entry_report() -> void:
     if _role!="infantry_engineer" or model_root==null:
         return
     var visible_meshes: int=0
+    var visible_triangles: int=0
     var transparent_meshes: Array[String]=[]
     for item in model_root.find_children("*","MeshInstance3D",true,false):
         var part: MeshInstance3D=item as MeshInstance3D
         if not part.is_visible_in_tree() or part.mesh==null:
             continue
         visible_meshes+=1
+        visible_triangles+=int(part.mesh.get_faces().size()/3)
         for surface in range(part.mesh.get_surface_count()):
             var mat: Material=part.get_active_material(surface)
             if mat is StandardMaterial3D:
@@ -679,7 +685,19 @@ func _engineer_web_entry_report() -> void:
                 if pbr.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or pbr.albedo_color.a<0.999:
                     transparent_meshes.append(str(part.name))
     var evidence: Dictionary={"role":_role,"edition":_infantry_review_edition(),
-        "visible_meshes":visible_meshes,"transparent_meshes":transparent_meshes}
+        "visible_meshes":visible_meshes,"visible_triangles":visible_triangles,
+        "transparent_meshes":transparent_meshes,"lod":infantry_review_lod,
+        "faction":_faction,"damage_stage":InfantryV1.damage_stage(model_root),
+        "optimized_accessory_saving":int(model_root.get_meta("tarvoka_engineer_lod8_accessory_optimized",0))}
+    var accessory_faces: Dictionary={}
+    for label in ["V2_OrejeraMoldeada","V7_PunteraBotaReforzada",
+            "V7_ProteccionOido","V9_CubiertaAuricularPerfil"]:
+        for side in [-1,1]:
+            var name_key: String="%s_%d"%[label,side]
+            var part: MeshInstance3D=model_root.find_child(name_key,true,false) as MeshInstance3D
+            if part!=null and part.mesh!=null and part.is_visible_in_tree():
+                accessory_faces[name_key]=int(part.mesh.get_faces().size()/3)
+    evidence["accessory_triangles"]=accessory_faces
     # Certify the applied rig pass without changing the legacy A/B edition.
     var compact_hands: bool=bool(model_root.get_meta("tarvoka_engineer_compact_hands_v18",false))
     var compact_arms: bool=bool(model_root.get_meta("tarvoka_engineer_compact_arms_v19",false))
@@ -3023,6 +3041,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     if _role in ["infantry_medic","infantry_logistic"]:
         _refresh_unified_studio_navigation()
         _medic_web_entry_report.call_deferred()
+    elif _role=="infantry_engineer" and OS.has_feature("web"):
+        _engineer_web_entry_report.call_deferred()
     return true
 
 func _infantry_review_version(latest: bool) -> void:

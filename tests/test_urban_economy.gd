@@ -122,6 +122,7 @@ func _initialize() -> void:
     malformed["economy"]["sites"][0]["pos"] = [99,0]
     assert(Codec.decode(JSON.stringify(malformed)).is_empty())
     _check_purchase_serial_authority()
+    _check_purchase_roster_types()
     print("PASS urban economy: capture, exact income, factory purchases, ownership, fog privacy, JSON v1 compatibility")
     quit(0)
 
@@ -194,3 +195,59 @@ func _check_purchase_serial_authority() -> void:
             assert(Codec.decode(Codec.encode(final["state"])) == final["state"])
     assert(checked == 40)
     print("PASS purchase serial authority: 40 invalid states, 8 collision and boundary purchases")
+
+# Availability and execution share the same typed occupancy authority.
+# No payment or serial advance may occur on a malformed active roster.
+func _check_purchase_roster_types() -> void:
+    var checked := 0
+    for side in [0,1]:
+        for modern in [false,true]:
+            var edge: int = 0 if side == 0 else 9
+            var dx: int = 1 if side == 0 else -1
+            var factory := Vector2i(edge,3)
+            var base: Dictionary = Session.start([
+                Roles.make_unit("A",side,Vector2i(edge+dx,2),"line"),
+                Roles.make_unit("E",1-side,Vector2i(9-edge-dx,2),"line")
+            ],Scenarios.terrain(0),side,false,false,true,modern)
+            var original: Dictionary = base.duplicate(true)
+            for kind in ["missing_faction","string_faction","float_faction","bool_faction","missing_winner","string_winner","float_winner","long_id","missing_hp","negative_hp","fractional_hp","boolean_hp","large_hp","missing_unit_faction","string_unit_faction","invalid_unit_faction","missing_position","array_position","outside_position","negative_position","invalid_domain"]:
+                var bad: Dictionary = base.duplicate(true)
+                match kind:
+                    "missing_faction": bad.erase("faction")
+                    "string_faction": bad["faction"] = str(side)
+                    "float_faction": bad["faction"] = float(side)
+                    "bool_faction": bad["faction"] = bool(side)
+                    "missing_winner": bad.erase("winner")
+                    "string_winner": bad["winner"] = "-1"
+                    "float_winner": bad["winner"] = -1.0
+                    "long_id": bad["units"][0]["id"] = "x".repeat(65)
+                    "missing_hp": bad["units"][0].erase("hp")
+                    "negative_hp": bad["units"][0]["hp"] = -1
+                    "fractional_hp": bad["units"][0]["hp"] = 0.5
+                    "boolean_hp": bad["units"][0]["hp"] = false
+                    "large_hp": bad["units"][0]["hp"] = 10001
+                    "missing_unit_faction": bad["units"][0].erase("faction")
+                    "string_unit_faction": bad["units"][0]["faction"] = str(side)
+                    "invalid_unit_faction": bad["units"][0]["faction"] = 2
+                    "missing_position": bad["units"][0].erase("pos")
+                    "array_position": bad["units"][0]["pos"] = [edge,3]
+                    "outside_position": bad["units"][0]["pos"] = Vector2i(10,3)
+                    "negative_position": bad["units"][0]["pos"] = Vector2i(-1,3)
+                    "invalid_domain": bad["units"][0]["domain"] = "invalid"
+                var frozen: Dictionary = bad.duplicate(true)
+                assert(not Economy.can_purchase(bad,factory,"scout"),kind)
+                var denied: Dictionary = Economy.purchase(bad,factory,"scout")
+                assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
+                denied["state"]["economy"]["credits"][side] = 0
+                assert(bad == frozen)
+                checked += 1
+            assert(base == original and Economy.can_purchase(base,factory,"scout"))
+            var corpse: Dictionary = Roles.make_unit("x".repeat(64),side,factory,"line")
+            corpse["hp"] = 0
+            base["units"].append(corpse)
+            assert(Economy.can_purchase(base,factory,"scout"))
+            var bought: Dictionary = Session.purchase(base,factory,"scout")
+            assert(bought["valid"] and bought["unit_id"] == "N1")
+            assert(Codec.decode(Codec.encode(bought["state"])) == bought["state"])
+    assert(checked == 84)
+    print("PASS purchase roster types: 84 malformed states rejected, four legal boundary purchases")

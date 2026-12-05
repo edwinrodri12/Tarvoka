@@ -3,7 +3,7 @@ on:
   push:
     # Run the exact naval candidate on push as well as PR updates. A missing
     # pull_request run must never leave lifecycle evidence untested.
-    branches: [feat/naval-base-real-battle-v1-20261121, qa/m07-shipyard-lifecycle-20261205]
+    branches: [main, feat/naval-base-real-battle-v1-20261121, qa/m07-shipyard-lifecycle-20261205]
     paths:
       - "scripts/ui/NavalBase*.gd"
       - "scripts/ui/BattleTerrain3D.gd"

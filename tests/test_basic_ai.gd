@@ -57,6 +57,7 @@ func _initialize() -> void:
     var invalid: Dictionary = AI.step({})
     assert(not invalid["valid"] and invalid["action"] == "none")
     _check_midturn_replay(terrain)
+    _check_invalid_board_preflight(terrain)
     print("PASS basic AI: adjacent attack, win, deterministic move, spent unit, immutability")
     quit(0)
 
@@ -117,3 +118,45 @@ func _check_midturn_replay(terrain: Array) -> void:
                 scenarios += 1
     assert(scenarios == 8 and actions > 0 and checked >= scenarios)
     print("PASS AI midturn replay: %d scenarios, %d decisions, %d committed actions" % [scenarios,checked,actions])
+
+# Both projections must refuse non-playable boards before tactical scoring,
+# routing or production. An idle denial owns a detached copy of the input.
+func _check_invalid_board_preflight(terrain:Array)->void:
+    for side in [0,1]:
+        for fog in [false,true]:
+            var state:Dictionary=Session.start([
+                Roles.make_unit("ally",side,Vector2i(3,2),"line"),
+                Roles.make_unit("enemy",1-side,Vector2i(4,2),"line")
+            ],terrain,side,fog,false,true,true)
+            assert(AI.step(state)["valid"])
+            var short_row:Array=terrain.duplicate(true)
+            short_row[2].resize(3)
+            var scalar_row:Array=terrain.duplicate(true)
+            scalar_row[2]=42
+            var invalid_tile:Array=terrain.duplicate(true)
+            invalid_tile[2][3]="invalid"
+            var unsupported:Array=terrain.duplicate(true)
+            for row in unsupported:
+                row.resize(9)
+            var cases:Array=[]
+            for board in [null,42,[],short_row,scalar_row,invalid_tile,unsupported]:
+                var bad:Dictionary=state.duplicate(true)
+                bad["terrain"]=board
+                cases.append(bad)
+            var missing:Dictionary=state.duplicate(true)
+            missing.erase("terrain")
+            cases.append(missing)
+            for spec in [["faction",str(side)],["faction",float(side)],
+                ["winner","-1"],["winner",-1.0],["faction",2]]:
+                var bad:Dictionary=state.duplicate(true)
+                bad[spec[0]]=spec[1]
+                cases.append(bad)
+            for bad in cases:
+                var before:Dictionary=bad.duplicate(true)
+                var denied:Dictionary=AI.step(bad)
+                assert(not denied["valid"] and denied["action"]=="none")
+                assert(denied["state"]==before and bad==before)
+                denied["state"]["units"][0]["hp"]=0
+                assert(bad==before)
+            assert(AI.step(state)["valid"])
+    print("PASS AI board preflight: 52 malformed boards/phases, both factions and fog modes, detached denial")

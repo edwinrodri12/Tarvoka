@@ -98,9 +98,9 @@ static func decode(raw: String) -> Dictionary:
     if parser.parse(raw) != OK:
         return {}
     var data: Variant = parser.data
-    if not data is Dictionary or data.get("version") != VERSION:
+    if not data is Dictionary or not _whole(data.get("version")) or data["version"] != VERSION:
         return {}
-    if not data.get("units") is Array or not data.get("terrain") is Array:
+    if not data.get("units") is Array or data["units"].size() > MAX_UNITS or not data.get("terrain") is Array:
         return {}
     # Validate untrusted dimensions before converting positions. Existing
     # 10x8 saves retain version 1 and the same JSON layout.
@@ -151,7 +151,7 @@ static func decode(raw: String) -> Dictionary:
         state["map_seed"] = int(state["map_seed"])
     if state.has("control"):
         var objective = state["control"]
-        if not objective is Dictionary or not objective.get("nodes") is Array:
+        if not objective is Dictionary or not objective.get("nodes") is Array or objective["nodes"].size() > Relays.MAX_NODES:
             return {}
         for node in objective["nodes"]:
             if not node is Dictionary or not node.get("pos") is Array:
@@ -177,7 +177,7 @@ static func decode(raw: String) -> Dictionary:
             objective["scores"][i] = int(objective["scores"][i])
     if state.has("economy"):
         var urban = state["economy"]
-        if not urban is Dictionary or not urban.get("sites") is Array or not urban.get("credits") is Array:
+        if not urban is Dictionary or not urban.get("sites") is Array or urban["sites"].size() > Economy.MAX_SITES or not urban.get("credits") is Array or urban["credits"].size() != 2:
             return {}
         for key in ["turn", "next_unit"]:
             if not _whole(urban.get(key)):
@@ -232,7 +232,7 @@ static func decode(raw: String) -> Dictionary:
                     return {}
                 camp[key] = int(camp[key])
     if state.has("fog_enabled"):
-        if state["fog_enabled"] != true or not state.get("explored") is Dictionary:
+        if not state["fog_enabled"] is bool or not state["fog_enabled"] or not state.get("explored") is Dictionary:
             return {}
         var result_explored: Dictionary = {}
         for faction in [0, 1]:
@@ -381,7 +381,7 @@ static func _valid_state(state: Dictionary) -> bool:
         return false
     # Fog saves must include coherent, bounded exploration for both factions.
     if state.has("fog_enabled"):
-        if state["fog_enabled"] != true or not state.get("explored") is Dictionary:
+        if not state["fog_enabled"] is bool or not state["fog_enabled"] or not state.get("explored") is Dictionary:
             return false
         for faction in [0, 1]:
             var cells = state["explored"].get(str(faction), null)
@@ -452,4 +452,11 @@ static func _raw_coordinate_valid(value: Variant, limit: int) -> bool:
 
 # Godot JSON parser can represent integral JSON numbers as float.
 static func _whole(value: Variant) -> bool:
-    return (value is int or value is float) and is_finite(float(value)) and float(int(value)) == float(value)
+    if value is int:
+        return true
+    if not value is float or not is_finite(value):
+        return false
+    # JSON numerics arrive as doubles. Reject out-of-range values before
+    # conversion to signed int64 (the upper endpoint 2^63 is exclusive).
+    # Individual schema fields retain their much narrower domain bounds.
+    return value >= -9223372036854775808.0 and value < 9223372036854775808.0 and floor(value) == value

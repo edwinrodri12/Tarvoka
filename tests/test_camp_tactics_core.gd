@@ -89,6 +89,7 @@ func _initialize() -> void:
     _check_configured_recon_profiles(map)
     _check_defensive_cover_authority()
     _check_unit_combat_camp_authority(map)
+    _check_invalid_public_terrain(map)
     print("PASS camps tactical core: specialist action, paid deployment, save, defensive combat, fog")
     quit(0)
 
@@ -476,3 +477,63 @@ func _check_unit_combat_camp_authority(map:Array)->void:
             assert(uncovered["valid"] and uncovered["terrain_defense_cover"]==0)
             assert(Hints.for_unit(bare,"attacker")["attacks"][cell]["damage"]==uncovered["damage"])
     print("PASS camp ordinary combat authority: 32 malformed states, both sides, fog parity and legal legacy cover")
+
+# The public roster and fog projection must not treat malformed boards as
+# playable or read stale explored terrain. Keep the valid zero-sight case.
+func _check_invalid_public_terrain(map:Array)->void:
+    for side in [0,1]:
+        var own_cell:=Vector2i(1,1) if side==0 else Vector2i(8,6)
+        var enemy_cell:=Vector2i(8,6) if side==0 else Vector2i(1,1)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("own",side,own_cell,"line"),
+            Roles.make_unit("enemy",1-side,enemy_cell,"line")],map,side,true)
+        state["camps"]=[{"kind":"reconocimiento","owner":side,"pos":Vector2i(2,2),"hp":5,"max_hp":5,"vision":2}]
+        assert(Camps.valid(state))
+        state["explored"]={str(side):[own_cell,enemy_cell]}
+        state["contacts"]={str(side):{"enemy":enemy_cell}}
+        var short_row:Array=map.duplicate(true)
+        short_row[3].resize(1)
+        var scalar_row:Array=map.duplicate(true)
+        scalar_row[3]=42
+        var invalid_tile:Array=map.duplicate(true)
+        invalid_tile[3][3]=42
+        var narrow:Array=map.duplicate(true)
+        for row in narrow:
+            row.resize(9)
+        var boards:Array=[null,42,[],short_row,scalar_row,invalid_tile,narrow]
+        for board in boards:
+            var bad:Dictionary=state.duplicate(true)
+            bad["terrain"]=board
+            var before:Dictionary=bad.duplicate(true)
+            assert(Visibility.visible_cells(bad,side).is_empty())
+            assert(Visibility.explored_cells(bad,side).is_empty())
+            assert(Visibility.last_known_contacts(bad,side).is_empty())
+            var refreshed:Dictionary=Visibility.update_exploration(bad)
+            assert(refreshed["explored"]=={"0":[],"1":[]} and refreshed["contacts"]=={"0":{},"1":{}})
+            var observation:Dictionary=Visibility.observed_state(bad,side)
+            assert(observation["terrain"].is_empty() and observation["camps"].is_empty())
+            assert(observation["units"].size()==1 and observation["units"][0]["id"]=="own")
+            assert(not observation.has("explored") and not observation.has("contacts") and bad==before)
+        var missing:Dictionary=state.duplicate(true)
+        missing.erase("terrain")
+        assert(Visibility.observed_state(missing,side)["terrain"].is_empty())
+        assert(Visibility.explored_cells(missing,side).is_empty() and Visibility.last_known_contacts(missing,side).is_empty())
+        var cleared:Dictionary=Visibility.update_exploration(missing)
+        assert(cleared["explored"]=={"0":[],"1":[]} and cleared["contacts"]=={"0":{},"1":{}})
+        var unsupported:Dictionary=state.duplicate(true)
+        unsupported["terrain"]=narrow
+        unsupported["fog_enabled"]=false
+        assert(Camps.public_entries(unsupported).is_empty())
+        assert(Visibility.observed_state(unsupported,side)["camps"].is_empty())
+        var zero:Dictionary=state.duplicate(true)
+        zero["units"][0]["hp"]=0
+        zero["camps"]=[]
+        assert(Visibility.visible_cells(zero,side).is_empty())
+        assert(Visibility.explored_cells(zero,side).has(own_cell))
+        assert(Visibility.last_known_contacts(zero,side)=={"enemy":enemy_cell})
+        var retained:Dictionary=Visibility.update_exploration(zero)
+        assert(retained["explored"][str(side)].has(own_cell) and retained["contacts"][str(side)]=={"enemy":enemy_cell})
+        var known:Dictionary=Visibility.observed_state(zero,side)
+        assert(known["terrain"].size()==8 and known["terrain"][own_cell.y][own_cell.x]=="plain")
+        assert(known["terrain"][0][0]=="water" and known["units"].size()==1)
+    print("PASS camp invalid public terrain: 16 malformed fog boards, stale intel rejection, unsupported dimensions and legal zero sight")
