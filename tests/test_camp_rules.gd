@@ -489,6 +489,24 @@ func _check_atomic_service_turn(map:Array,rules:Dictionary)->void:
                 assert(not rejected["valid"] and rejected["state"]==before and candidate==before)
                 rejected["state"]["terrain"][0][0]="water"
                 assert(candidate==before)
+        # Explicit malformed vision must fail before consumption or fog
+        # recomputation, even for a distant unit and an empty camp roster.
+        for empty_camps in [false,true]:
+            for value in [-1,0,9,"3",[],null,1.5]:
+                var candidate:Dictionary=state.duplicate(true)
+                if empty_camps:
+                    candidate["camps"].clear()
+                candidate["units"][2]["vision"]=value
+                var before:Dictionary=candidate.duplicate(true)
+                var rejected:Dictionary=Session.end_turn(candidate)
+                assert(not rejected["valid"] and rejected["state"]==before and candidate==before)
+                assert(Codec.encode(candidate).is_empty())
+                rejected["state"]["units"][0]["hp"]=0
+                assert(candidate==before)
+        # Legacy omission is not an invalid explicit radius.
+        var legacy_vision:Dictionary=state.duplicate(true)
+        legacy_vision["units"][2].erase("vision")
+        assert(Session.end_turn(legacy_vision)["valid"])
         var no_camps:Dictionary=state.duplicate(true)
         no_camps["camps"].clear()
         var ended_empty:Dictionary=Session.end_turn(no_camps)
@@ -499,6 +517,7 @@ func _check_atomic_service_turn(map:Array,rules:Dictionary)->void:
         assert(Session.end_turn(legacy,rules["medical"])["state"]==_without_camp_rules(expected["state"]))
         assert(Session.end_turn(legacy)["state"]["units"][0]["hp"]==state["units"][0]["hp"])
     print("PASS camp atomic service turn: 60 mirrored malformed phases, empty camps, legacy and exact ledger")
+    print("PASS camp atomic vision authority: 28 malformed radii, empty camps and legacy omission")
 
 func _without_camp_rules(state:Dictionary)->Dictionary:
     var copy:Dictionary=state.duplicate(true)
