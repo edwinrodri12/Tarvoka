@@ -20,6 +20,7 @@ var _playing: bool=false
 var _queued_action: String=""
 var _impact_kind: String=""
 var _impact_phase: float=0.0
+var _impact_started: bool=false
 
 func _ready() -> void:
     if faction_picker!=null:
@@ -103,6 +104,7 @@ func detach_model() -> void:
     _queued_action=""
     _impact_kind=""
     _impact_phase=0.0
+    _impact_started=false
 
 func select_damage(stage: int) -> void:
     if stage<0 or stage>4:
@@ -115,6 +117,7 @@ func select_damage(stage: int) -> void:
     _queued_action=""
     _impact_kind=""
     _impact_phase=0.0
+    _impact_started=false
     if damage_picker!=null:
         damage_picker.select(stage)
     if is_instance_valid(_model):
@@ -154,6 +157,7 @@ func stop() -> void:
         Art.pose_impact(_model,_impact_kind,1.0)
     _impact_kind=""
     _impact_phase=0.0
+    _impact_started=false
     if _action=="move":
         _action="idle"
         _phase=0.0
@@ -164,6 +168,7 @@ func play_impact(kind: String) -> void:
         return
     _impact_kind=kind
     _impact_phase=0.0
+    _impact_started=false
     Art.pose_impact(_model,kind,0.0)
 
 func _apply_pose() -> void:
@@ -196,8 +201,16 @@ func _process(delta: float) -> void:
         _ambient=fposmod(_ambient+delta*0.65,1.0)
         Art.animate_damage(_model,_ambient)
     if not _impact_kind.is_empty():
-        _impact_phase=minf(1.0,_impact_phase+delta*(2.0 if _impact_kind=="bullet" else 1.0))
+        var end_phase: float=0.35 if _impact_kind=="bullet" else 1.0
+        var next_phase: float=minf(1.0,_impact_phase+delta*(2.0 if _impact_kind=="bullet" else 1.0))
+        # A resumed or slow frame must not skip the entire visible impact.
+        # Present one representative phase, then allow ordinary expiration.
+        if not _impact_started and next_phase>=end_phase:
+            next_phase=0.10 if _impact_kind=="bullet" else 0.25
+        _impact_started=true
+        _impact_phase=next_phase
         Art.pose_impact(_model,_impact_kind,_impact_phase)
-        if _impact_phase>=1.0 or (_impact_kind=="bullet" and _impact_phase>=0.35):
+        if _impact_phase>=end_phase:
             _impact_kind=""
             _impact_phase=0.0
+            _impact_started=false
