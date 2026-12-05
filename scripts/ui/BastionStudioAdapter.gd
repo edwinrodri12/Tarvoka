@@ -8,6 +8,7 @@ const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
+const LogisticCanteenReview = preload("res://scripts/ui/LogisticStudioCanteenReview.gd")
 const EngineerFinishV6 = preload("res://scripts/ui/InfantryEngineerFinishV6.gd")
 const EngineerFinishV9 = preload("res://scripts/ui/InfantryEngineerFinishV9.gd")
 const EngineerMechanicsV11 = preload("res://scripts/ui/InfantryEngineerMechanicsV11.gd")
@@ -309,6 +310,9 @@ var infantry_review_lod: int = 13
 var _infantry_helmet_focus: bool = false
 var _medic_camera_owned: bool = false
 var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
+var _logistic_v95_requested: bool = false
+var _logistic_v95_panel: VBoxContainer
+var _engineer_history_panel: VBoxContainer
 var _logistic_camera_owned: bool = false
 var _logistic_camera_saved: Transform3D = Transform3D.IDENTITY
 var _sniper_camera_owned: bool = false
@@ -388,6 +392,9 @@ func _ready() -> void:
     # A review link targets the SAME native Godot Web Studio and selector.
     # Other navigation and all Android/non-Web launches keep P06 as default.
     var launch_role: String=_studio_web_entry_role()
+    if OS.has_feature("web") and launch_role=="infantry_logistic":
+        var art: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
+        _logistic_v95_requested=str(art).strip_edges().to_lower()=="v95"
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -1021,6 +1028,43 @@ func _medic_preview_report()->Dictionary:
 # Read-only evidence from the real sniper mesh tree, not a URL or label.
 # Read-only evidence from the live native viewport. No second viewer or
 # metadata-only screenshot certification. A non-logistic role clears it.
+# Read-only QA geometry: browser input must click the actual Godot controls,
+# never call a model-changing command through JavaScript.
+func _logistic_control_rect(button: Button)->Array[float]:
+    if not is_instance_valid(button) or not button.is_visible_in_tree() or button.disabled:
+        return []
+    var viewport_rect: Rect2=get_viewport().get_visible_rect()
+    if viewport_rect.size.x<=0.0 or viewport_rect.size.y<=0.0:
+        return []
+    var transform: Transform2D=button.get_global_transform_with_canvas()
+    var visible_rect: Rect2=Rect2(transform*Vector2.ZERO,transform*button.size-transform*Vector2.ZERO).abs()
+    visible_rect=visible_rect.intersection(viewport_rect)
+    var ancestor: Node=button.get_parent()
+    while ancestor!=null:
+        if ancestor is Control:
+            var control: Control=ancestor as Control
+            if control.clip_contents or control is ScrollContainer:
+                var clipping_transform: Transform2D=control.get_global_transform_with_canvas()
+                var clip: Rect2=Rect2(clipping_transform*Vector2.ZERO,clipping_transform*control.size-clipping_transform*Vector2.ZERO).abs()
+                visible_rect=visible_rect.intersection(clip)
+        ancestor=ancestor.get_parent()
+    if not visible_rect.has_area():
+        return []
+    var start: Vector2=(visible_rect.position-viewport_rect.position)/viewport_rect.size
+    var end: Vector2=(visible_rect.end-viewport_rect.position)/viewport_rect.size
+    return [start.x,start.y,end.x,end.y]
+
+func _logistic_review_controls()->Dictionary:
+    var result: Dictionary={"tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"baseline":[],"candidate":[]}
+    if is_instance_valid(_logistic_v95_panel):
+        for item in _logistic_v95_panel.find_children("*","Button",true,false):
+            var button: Button=item as Button
+            if button.text=="V94.5 · actual":
+                result["baseline"]=_logistic_control_rect(button)
+            elif button.text=="V95 · revisión":
+                result["candidate"]=_logistic_control_rect(button)
+    return result
+
 func _logistic_preview_report()->Dictionary:
     if _role!="infantry_logistic" or not is_instance_valid(model_root) or not is_instance_valid(preview) or not is_instance_valid(camera) or (category_picker!=null and category_picker.selected!=0):
         return {}
@@ -1065,12 +1109,31 @@ func _logistic_preview_report()->Dictionary:
             low=low.min(p)
             high=high.max(p)
         box=[low.x,low.y,high.x,high.y]
-    return {"role":_role,"revision":_infantry_review_edition(),"lod":lod,"faction":_faction,
+    var report: Dictionary={"role":_role,"revision":_infantry_review_edition(),"lod":lod,"faction":_faction,
         "review_only":bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)),
         "native_viewport":model_root.get_parent()==preview,"physical_pack":fitted,"faction_paint_valid":exact_paint,
         "pack_parts":count,"pack_triangles":triangles,"visible_meshes":visible,"transparent_meshes":transparent,
         "rear_alignment":rear,"pack_rect":box,"holder_normalized":holder,
-        "viewport_width":preview.size.x,"viewport_height":preview.size.y,"framing":_logistic_framing_evidence()}
+        "viewport_width":preview.size.x,"viewport_height":preview.size.y,"framing":_logistic_framing_evidence(),
+        "review_controls":_logistic_review_controls(),
+        "model_instance_id":str(model_root.get_instance_id())}
+    if model_root.has_meta(LogisticCanteenReview.LOGISTIC_CANTEEN_V95):
+        var bottles: Array[Dictionary]=[]
+        for side in [-1,1]:
+            var part: MeshInstance3D=model_root.find_child("V4_CantimploraSuministro_%d"%side,true,false) as MeshInstance3D
+            if part==null or not part.mesh is ArrayMesh or not part.is_visible_in_tree():
+                continue
+            var low:=Vector2(INF,INF)
+            var high:=Vector2(-INF,-INF)
+            for i in range(8):
+                var p: Vector2=camera.unproject_position(part.global_transform*part.get_aabb().get_endpoint(i))/Vector2(preview.size)
+                low=low.min(p)
+                high=high.max(p)
+            bottles.append({"side":side,"triangles":int(part.mesh.surface_get_array_len(0)/3),"rect":[low.x,low.y,high.x,high.y]})
+        report["physical_canteens"]=LogisticCanteenReview.candidate_visible(model_root)
+        report["canteens"]=bottles
+        report["damage_stage"]=InfantryV1.damage_stage(model_root)
+    return report
 
 # Bind logistic inspection callbacks to the model that started them.
 # Paused tweens are valid even when is_running() is false.
@@ -1414,26 +1477,39 @@ func _install_unified_studio_navigation() -> void:
         "Giro 360°",_infantry_review_spin)
     _add_paired(infantry_360_panel,"Comparar V1",func(): _infantry_review_version(false),
         "Ver última",func(): _infantry_review_version(true))
-    _add_paired(infantry_360_panel,"Ingeniero V11",func(): _engineer_v12_compare(false),
+    _engineer_history_panel=VBoxContainer.new()
+    _engineer_history_panel.name="IngenieroHistorialInspeccion"
+    _engineer_history_panel.add_theme_constant_override("separation",6)
+    infantry_360_panel.add_child(_engineer_history_panel)
+    _add_paired(_engineer_history_panel,"Ingeniero V11",func(): _engineer_v12_compare(false),
         "Ingeniero V12",func(): _engineer_v12_compare(true))
-    _add_paired(infantry_360_panel,"V12.2 · ver antes",
+    _add_paired(_engineer_history_panel,"V12.2 · ver antes",
         func(): _engineer_v123_compare(false),
         "V12.3 · modelo sellado",func(): _engineer_v123_compare(true))
-    _add_paired(infantry_360_panel,"V12.3 · poligonal",
+    _add_paired(_engineer_history_panel,"V12.3 · poligonal",
         func(): _engineer_v13_compare(false),
         "V13 · curvas suaves",func(): _engineer_v13_compare(true))
-    _add_paired(infantry_360_panel,"V13 · proporciones previas",
+    _add_paired(_engineer_history_panel,"V13 · proporciones previas",
         func(): _engineer_v14_compare(false),
         "V14 · anatomía refinada",func(): _engineer_v14_compare(true))
-    _add_paired(infantry_360_panel,"V14 · equipo previo",
+    _add_paired(_engineer_history_panel,"V14 · equipo previo",
         func(): _engineer_v15_compare(false),
         "V15 · equipo redondeado",func(): _engineer_v15_compare(true))
-    _add_paired(infantry_360_panel,"V15 · silueta previa",
+    _add_paired(_engineer_history_panel,"V15 · silueta previa",
         func(): _engineer_v16_compare(false),
         "V16 · anatomía integral",func(): _engineer_v16_compare(true))
-    _add_paired(infantry_360_panel,"V16 · coraza anterior",
+    _add_paired(_engineer_history_panel,"V16 · coraza anterior",
         func(): _engineer_v17_compare(false),
         "V17 · blindaje anatómico",func(): _engineer_v17_compare(true))
+    _engineer_history_panel.hide()
+    _logistic_v95_panel=VBoxContainer.new()
+    _logistic_v95_panel.name="LogisticoComparacionV95"
+    studio_camera_panel.add_child(_logistic_v95_panel)
+    studio_camera_panel.move_child(_logistic_v95_panel,0)
+    _logistic_v95_panel.add_theme_constant_override("separation",6)
+    _add_paired(_logistic_v95_panel,"V94.5 · actual",func(): _logistic_compare_v95(false),
+        "V95 · revisión",func(): _logistic_compare_v95(true))
+    _logistic_v95_panel.visible=false
     _add_paired(infantry_360_panel,"LOD13 · detalle",func(): _infantry_review_lod(13),
         "LOD8 · vista táctica",func(): _infantry_review_lod(8))
     _add_paired(infantry_360_panel,"Cuerpo completo",func(): _infantry_review_focus(false),
@@ -1564,6 +1640,8 @@ func _studio_select_tab(index: int) -> void:
         var button: Button=entry[0] as Button
         if button!=null:
             button.disabled=int(entry[1])==studio_active_tab
+    if _role=="infantry_logistic" and OS.has_feature("web"):
+        _medic_web_entry_report.call_deferred()
 
 func _studio_toggle_advanced() -> void:
     studio_advanced_expanded=not studio_advanced_expanded
@@ -2537,6 +2615,8 @@ func _infantry_review_edition() -> String:
     if _role=="infantry_medic" and is_instance_valid(model_root):
         return str(_medic_preview_report().get("revision","unverified"))
     if _role=="infantry_logistic" and is_instance_valid(model_root) and bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)):
+        if model_root.has_meta(LogisticCanteenReview.LOGISTIC_CANTEEN_V95):
+            return "V95-review" if LogisticCanteenReview.candidate_visible(model_root) else "unverified"
         return "V94.5" if LogisticPackReview.logistic_pack_visible_v94(model_root) else "unverified"
     if _role=="infantry_sniper" and is_instance_valid(model_root) and bool(model_root.get_meta("tarvoka_sniper_studio_preview_v97",false)) and bool(model_root.get_meta("tarvoka_sniper_rounded_crown_v97",false)):
         return "V97 · revisión"
@@ -2852,6 +2932,46 @@ func _a01_done(art:Node3D)->void:
 
 # Rebuild the actual native Godot mesh inside the existing SubViewport.
 # Preserve faction, damage, camera heading and comparison revision.
+func _build_infantry_review(role: String,faction: int,lod: int)->Node3D:
+    var art: Node3D=P06Models.build_studio_infantry(role,faction,lod)
+    if role=="infantry_logistic" and lod==13 and _logistic_v95_requested:
+        if art==null or not LogisticCanteenReview.apply_candidate(art):
+            if art!=null:
+                art.free()
+            return null
+    return art
+
+func _logistic_compare_v95(enabled: bool)->bool:
+    if _role!="infantry_logistic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return false
+    var previous: bool=_logistic_v95_requested
+    var was_tactical: bool=infantry_review_lod==8
+    _logistic_v95_requested=enabled
+    if infantry_review_v2 and infantry_review_lod==13 and bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)):
+        # A revision click only touches the two actual canteens. Avoid
+        # recreating the body/render resources and possible coplanar flicker.
+        if not LogisticCanteenReview.set_live_candidate(model_root,enabled):
+            _logistic_v95_requested=previous
+            return false
+        _logistic_cancel_motion()
+        P06Models.pose_model(_role,model_root,"idle",0.0,Vector2i(0,-1))
+        _update_camera()
+        _update_details()
+        _refresh_unified_studio_navigation()
+        _medic_web_entry_report.call_deferred()
+    elif not _infantry_review_rebuild(true,13):
+        _logistic_v95_requested=previous
+        return false
+    # Selecting a detailed revision from tactical distance is a LOD change.
+    # Preserve yaw and the user's hero zoom only for an actual hero comparison.
+    if was_tactical:
+        _infantry_helmet_focus=false
+        _zoom=1.0
+        _update_camera()
+    if status_label!=null:
+        status_label.text="Logístico · %s · misma cámara y visor"%_infantry_review_edition()
+    return true
+
 func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     if model_root==null or preview==null or not InfantryV1.supports(_role):
         return false
@@ -2872,7 +2992,7 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _infantry_tween.kill()
     var candidate: Node3D=null
     if latest:
-        candidate=P06Models.build_studio_infantry(_role,_faction,lod)
+        candidate=_build_infantry_review(_role,_faction,lod)
         if candidate==null or not bool(candidate.get_meta(
                 "tarvoka_infantry_sculpt_finish_v2",false)):
             if candidate!=null:
@@ -3614,6 +3734,10 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_six_panel.visible=not building and InfantryV1.supports(_role)
     if infantry_360_panel!=null:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
+    if _logistic_v95_panel!=null:
+        _logistic_v95_panel.visible=not building and _role=="infantry_logistic"
+    if _engineer_history_panel!=null:
+        _engineer_history_panel.visible=not building and _role=="infantry_engineer"
     if g16_360_panel!=null:
         g16_360_panel.visible=not building and _role=="logistics_mobile"
     if fighter_360_panel!=null:
@@ -6247,6 +6371,8 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    if role!="infantry_logistic":
+        _logistic_v95_requested=false
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
     if _role=="infantry_sniper":
@@ -6392,7 +6518,7 @@ func _display_role(role: String) -> void:
         if model_root!=null:
             preview.remove_child(model_root)
             model_root.queue_free()
-        model_root=P06Models.build_studio_infantry(role,_faction,13)
+        model_root=_build_infantry_review(role,_faction,13)
         if model_root==null or not InfantryV1.has_model(model_root) or not bool(model_root.get_meta("tarvoka_infantry_sculpt_finish_v2",false)):
             push_error("Infantry V2 organic native 3D finish missing in unified Studio")
             return
@@ -6585,6 +6711,8 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    if index!=0:
+        _logistic_v95_requested=false
     if _role=="infantry_logistic":
         _logistic_cancel_motion()
         _logistic_camera_release()
@@ -6661,11 +6789,17 @@ func _on_faction(index: int) -> void:
             return
         # Base Studio only repaints G09; V2 infantry needs brand-new
         # physical 3D armor with the selected palette, including at LOD8.
+        var previous_faction: int=_faction
         _faction=index
         if _infantry_review_rebuild(infantry_review_v2,infantry_review_lod):
             faction_picker.select(index)
             status_label.text="Infantería · facción %d · LOD%d · pintura 3D actualizada"%[
                 index,infantry_review_lod]
+        else:
+            # A rejected rebuild keeps the old physical model. Its selector
+            # and evidence must never claim a new faction that was not built.
+            _faction=previous_faction
+            faction_picker.select(previous_faction)
         return
     if _role=="logistics_mobile":
         if index<0 or index>=Factions.FACTIONS.size():

@@ -122,6 +122,7 @@ def audit(native_path, diagnostics_path, candidate, stage='ai_attack', expected_
             need(colors > 1, 'uniform tactical framebuffer: ' + name)
             result[name] = {'sha256': sha(data), 'sampled_colors': colors}
             sample_digests[name] = sha(bytes(channel for pixel in pixels for channel in pixel))
+            result[name]['sampled_rgb_sha256'] = sample_digests[name]
         for group in DISTINCT_ACTION_GROUPS:
             seen = {}
             for name in group:
