@@ -63,6 +63,8 @@ func _initialize() -> void:
     if not _check_coordinate_bounds(terrain,units):
         quit(1)
         return
+    _check_structural_corruption(state,raw)
+    _check_integer_and_collection_bounds(terrain,units)
     print("PASS save codec: roundtrip, immutability, version, invalid JSON, bounds, IDs")
     quit(0)
 
@@ -111,3 +113,112 @@ func _check_coordinate_bounds(terrain: Array, units: Array) -> bool:
     assert(checked == 84)
     print("PASS save coordinates: 84 malformed fields rejected before narrowing")
     return true
+
+# Consolidated historical #252/#410/#416 cases. Keep the same suite and
+# quiet parser rather than expecting deliberate parser errors in CI logs.
+func _check_structural_corruption(state: Dictionary, raw: String) -> void:
+    var frozen: Dictionary = state.duplicate(true)
+    var checked := 0
+    for key in ["version","units","terrain","faction","winner"]:
+        var bad: Dictionary = JSON.parse_string(raw)
+        bad.erase(key)
+        assert(Codec.decode(JSON.stringify(bad)).is_empty())
+        checked += 1
+    for kind in ["units_type","terrain_type","null_unit","missing_position","short_position","long_position","object_position","short_row","null_row","extra_row","unknown_tile","null_tile","extra_column","duplicate_unit","fractional_hp","boolean_attack","fractional_faction"]:
+        var bad: Dictionary = JSON.parse_string(raw)
+        match kind:
+            "units_type":
+                bad["units"] = {}
+            "terrain_type":
+                bad["terrain"] = "plain"
+            "null_unit":
+                bad["units"][0] = null
+            "missing_position":
+                bad["units"][0].erase("pos")
+            "short_position":
+                bad["units"][0]["pos"] = [1]
+            "long_position":
+                bad["units"][0]["pos"] = [1,2,3]
+            "object_position":
+                bad["units"][0]["pos"] = {"x":1,"y":2}
+            "short_row":
+                bad["terrain"][0].pop_back()
+            "null_row":
+                bad["terrain"][0] = null
+            "extra_row":
+                bad["terrain"].append(bad["terrain"][0].duplicate(true))
+            "unknown_tile":
+                bad["terrain"][3][4] = "unknown_untrusted_tile"
+            "null_tile":
+                bad["terrain"][2][3] = null
+            "extra_column":
+                bad["terrain"][1].append("plain")
+            "duplicate_unit":
+                bad["units"].append(bad["units"][0].duplicate(true))
+            "fractional_hp":
+                bad["units"][0]["hp"] = 7.5
+            "boolean_attack":
+                bad["units"][0]["attack"] = true
+            "fractional_faction":
+                bad["faction"] = 0.5
+        assert(Codec.decode(JSON.stringify(bad)).is_empty(),kind)
+        assert(state == frozen and Codec.decode(raw) == frozen)
+        checked += 1
+    for payload in ["","null","[]","{}","{","{\"version\":1}","{\"version\":2,\"terrain\":[],\"units\":[]}","{\"version\":1,\"terrain\":[],\"units\":[]}","{\"version\":1,\"terrain\":\"bad\",\"units\":[]}","{\"version\":1,\"terrain\":[],\"units\":\"bad\"}","{\"version\":1,\"terrain\":[],\"units\":[null]}","[1,2,3]","true","42","\"not a save\"","{\"version\":1,","{\"version\":1} trailing"]:
+        assert(Codec.decode(payload).is_empty())
+        assert(state == frozen and Codec.decode(raw) == frozen)
+        checked += 1
+    assert(checked == 39 and state == frozen and Codec.decode(raw) == frozen)
+    print("PASS save structural consolidation: 39 malformed inputs rejected; valid snapshot unchanged")
+
+# Before converting JSON doubles to int64, reject non-integral or
+# out-of-range values. Keep ordinary integer/whole-double v1 compatibility.
+func _check_integer_and_collection_bounds(terrain: Array, units: Array) -> void:
+    var state: Dictionary = Session.start(units,terrain,0,true,true,true,false,true,"rain",true)
+    var raw: String = Codec.encode(state)
+    assert(not raw.is_empty() and Codec.decode(raw) == state)
+    var frozen: Dictionary = state.duplicate(true)
+    var checked := 0
+    for field in ["hp","attack","faction","winner","opening","relay","score","credit","serial","site_owner","weather_clock","version"]:
+        for value in [1.0e100,-1.0e100,9223372036854775808.0,-9223372036854777856.0,true,0.25]:
+            var bad: Dictionary = JSON.parse_string(raw)
+            match field:
+                "hp": bad["units"][0]["hp"] = value
+                "attack": bad["units"][0]["attack"] = value
+                "faction": bad["faction"] = value
+                "winner": bad["winner"] = value
+                "opening": bad["opening"]["used"] = value
+                "relay": bad["control"]["turns"] = value
+                "score": bad["control"]["scores"][0] = value
+                "credit": bad["economy"]["credits"][0] = value
+                "serial": bad["economy"]["next_unit"] = value
+                "site_owner": bad["economy"]["sites"][0]["owner"] = value
+                "weather_clock": bad["weather_cycle"]["remaining"] = value
+                "version": bad["version"] = value
+            assert(Codec.decode(JSON.stringify(bad)).is_empty(),field)
+            assert(state == frozen and Codec.decode(raw) == frozen)
+            checked += 1
+    for kind in ["units","nodes","sites","credits","fog_numeric","fog_string"]:
+        var bad: Dictionary = JSON.parse_string(raw)
+        match kind:
+            "units":
+                bad["units"].resize(257)
+            "nodes":
+                bad["control"]["nodes"].resize(9)
+            "sites":
+                bad["economy"]["sites"].resize(17)
+            "credits":
+                bad["economy"]["credits"].append(0)
+            "fog_numeric":
+                bad["fog_enabled"] = 1
+            "fog_string":
+                bad["fog_enabled"] = "true"
+        assert(Codec.decode(JSON.stringify(bad)).is_empty(),kind)
+        assert(state == frozen and Codec.decode(raw) == frozen)
+        checked += 1
+    for value in [-1,0,1,10000,999999,1.0,-1.0,-9223372036854775808.0]:
+        assert(Codec._whole(value))
+    for value in [true,false,null,"1",0.25,1.0e100,-1.0e100,9223372036854775808.0,INF,NAN]:
+        assert(not Codec._whole(value))
+    assert(checked == 78)
+    print("PASS save integer bounds: 78 malformed inputs rejected before conversion; valid snapshot unchanged")

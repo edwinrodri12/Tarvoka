@@ -11,6 +11,7 @@ const Camps=preload("res://scripts/core/CampTactics.gd")
 const Iso=preload("res://scripts/ui/IsoProjection.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
 const VFX=preload("res://scripts/ui/BattleVFX.gd")
+const Report=preload("res://scripts/ui/BattleReport.gd")
 
 func _initialize()->void:
     call_deferred("_run")
@@ -433,6 +434,7 @@ func _run()->void:
     assert(Camps.valid(state))
     _check_marker_integrity(state)
     _check_marker_profiles(state)
+    _check_ambiguous_cells(state)
     var original:Dictionary=state.duplicate(true)
     assert(Overlay.snapshots(state,0).size()==4)
     assert(Radar.safe_snapshot(state,0)["camps"]==Overlay.snapshots(state,0))
@@ -563,3 +565,35 @@ func _run()->void:
         await process_frame
     print("PASS camp map overlays: public snapshot, no stale enemy, classic/iso/radar, no gameplay changes")
     quit(0)
+
+func _check_ambiguous_cells(state:Dictionary)->void:
+    for viewer in [0,1]:
+        for fog in [false,true]:
+            var baseline:Dictionary=state.duplicate(true)
+            if fog:
+                baseline["fog_enabled"]=true
+                baseline=Visibility.update_exploration(baseline)
+            var all_sight:Dictionary=Visibility.visible_cells(state,viewer)
+            for index in range(4):
+                var source:Dictionary=baseline["camps"][index]
+                var cell:Vector2i=source["pos"]
+                var removed:Dictionary=baseline.duplicate(true)
+                removed["camps"].remove_at(index)
+                for defect in ["identical","opposite","malformed"]:
+                    var bad:Dictionary=baseline.duplicate(true)
+                    var sibling:Dictionary=source.duplicate(true)
+                    if defect=="opposite":
+                        sibling["owner"]=1-source["owner"]
+                    elif defect=="malformed":
+                        sibling["hp"]="5"
+                    bad["camps"].append(sibling)
+                    var before:Dictionary=bad.duplicate(true)
+                    assert(not Camps.valid(bad) and Codec.encode(bad).is_empty())
+                    assert(Visibility.visible_cells(bad,viewer)==Visibility.visible_cells(removed,viewer))
+                    assert(Visibility.observed_state(bad,viewer)==Visibility.observed_state(removed,viewer))
+                    assert(Overlay.snapshots(bad,viewer)==Overlay.snapshots(removed,viewer))
+                    assert(Overlay.snapshots(bad,viewer,all_sight)==Overlay.snapshots(removed,viewer,all_sight))
+                    assert(Radar.safe_snapshot(bad,viewer)["camps"]==Radar.safe_snapshot(removed,viewer)["camps"])
+                    assert(Report.camp_inspection(bad,viewer,cell).is_empty())
+                    assert(bad==before)
+    print("PASS camp ambiguous public cells: 48 duplicate cases, sight, observation, radar, inspection and override")

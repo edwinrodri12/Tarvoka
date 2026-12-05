@@ -211,6 +211,56 @@ class NativeAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'resource drift'):
             audit.compare(before, after, True)
 
+    def test_exact_engineer_accessory_scope(self):
+        self.metrics.update(capture_profile="current-native-v1", factory="UnitModels3D.build",
+                            source_commit="a" * 40, part_receipt_version=1)
+        self.files = {name: self.image for name in audit.CURRENT_V2_NAMES}
+        for folder, count in audit.CURRENT_COUNTS.items():
+            if folder != "infantry-v2":
+                self.files.update({f"{folder}/test-{i}.png": self.image for i in range(count)})
+        for row in self.metrics['models'].values():
+            row['visible_part_groups'] = {'other': {'mesh_count': 10, 'triangles': 100}}
+        parts = {f'{prefix}_{side}': triangles for prefix, triangles in (
+            ('V2_OrejeraMoldeada', 168), ('V7_PunteraBotaReforzada', 168),
+            ('V7_ProteccionOido', 216), ('V9_CubiertaAuricularPerfil', 216))
+            for side in (-1, 1)}
+        for faction in range(8):
+            row = self.metrics['models'][f'infantry_engineer:{faction}:8']
+            row.update(visible_triangles=33548, visible_meshes=226, visible_surfaces=226)
+            row['visible_part_groups'] = {label: {'mesh_count': 1, 'triangles': 252}
+                                          for label in parts}
+            row['visible_part_groups']['other'] = {'mesh_count': 218, 'triangles': 31532}
+        before = audit.inspect(self.archive(), "current-native-v1")
+        self.metrics['source_commit'] = "b" * 40
+        for faction in range(8):
+            row = self.metrics['models'][f'infantry_engineer:{faction}:8']
+            row['visible_triangles'] = 33068
+            for label, count in parts.items():
+                row['visible_part_groups'][label]['triangles'] = count
+        after = audit.inspect(self.archive(), "current-native-v1")
+        report = audit.engineer_lod8_delta(before, after)
+        self.assertEqual(report['unchanged_metrics'], 952)
+        self.assertEqual(len(report['component_changes']), 64)
+        self.assertEqual(report['saved_triangles_per_model'], 480)
+        self.assertEqual(report['capture_count'], 199)
+        with self.assertRaisesRegex(ValueError, 'resource drift'):
+            audit.compare(before, after)
+        controls = [
+            ('hero resource drift', lambda x: x['models']['infantry_engineer:0:13'].__setitem__('visible_triangles', 1)),
+            ('other role drift', lambda x: x['models']['line:0:8'].__setitem__('visible_meshes', 1)),
+            ('wrong reduction', lambda x: x['models']['infantry_engineer:0:8'].__setitem__('visible_triangles', 33069)),
+            ('wrong component', lambda x: x['part_groups']['infantry_engineer:0:8']['V2_OrejeraMoldeada_-1'].__setitem__('triangles', 169)),
+            ('unexpected component drift', lambda x: x['part_groups']['infantry_engineer:0:8']['other'].__setitem__('triangles', 31531)),
+            ('missing group receipt', lambda x: x['part_groups'].pop('line:0:8')),
+            ('missing image', lambda x: x['images'].pop(next(iter(x['images'])))),
+            ('legacy profile', lambda x: x.__setitem__('profile', 'legacy')),
+        ]
+        for name, change in controls:
+            altered = copy.deepcopy(after)
+            change(altered)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                audit.engineer_lod8_delta(before, altered)
+
     def test_pixel_delta_distinguishes_encoding_from_visual_change(self):
         with Image.open(io.BytesIO(self.image)) as original:
             stream = io.BytesIO()
