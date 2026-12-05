@@ -111,10 +111,15 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
     var side: int = int(state.get("faction", -1))
     if side not in [0,1] or not observed.get("economy") is Dictionary or not bool(observed["economy"].get("modern", false)):
         return none
-    if str(truck.get("role","")) != "logistics" or not Turns.can_move(truck, side) or not truck.has("supply_ammo"):
+    if str(truck.get("role","")) != "logistics" or not Turns.can_move(truck, side):
         return none
-    var ammo_stock: int = int(truck.get("supply_ammo", 0))
-    var fuel_stock: int = int(truck.get("supply_fuel", 0))
+    # Match Logistics.quote and SupplyStrategy.assess: an equipped old
+    # truck with no cargo fields has the historical default stock.
+    # An unequipped or partially corrupted truck cannot deliver.
+    if not truck.has("ammo") or not Logistics.valid_unit(truck) or bool(truck.get("supply_used",false)):
+        return none
+    var ammo_stock: int = int(truck.get("supply_ammo", Logistics.TRUCK_AMMO_CAP))
+    var fuel_stock: int = int(truck.get("supply_fuel", Logistics.TRUCK_FUEL_CAP))
     if ammo_stock <= 0 and fuel_stock <= 0:
         return none
     var truck_fuel: int = int(truck.get("fuel", 0))
