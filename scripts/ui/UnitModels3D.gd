@@ -42,6 +42,7 @@ const InfantryEngineerV14 = preload("res://scripts/ui/InfantryEngineerContourV14
 const InfantryEngineerV15 = preload("res://scripts/ui/InfantryEngineerGearV15.gd")
 const InfantryEngineerV16 = preload("res://scripts/ui/InfantryEngineerSilhouetteV16.gd")
 const InfantryEngineerV17 = preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
+const EngineerLod8Accessory = preload("res://scripts/ui/InfantryEngineerLod8AccessoryReview.gd")
 const G16LogisticsV1 = preload("res://scripts/ui/G16ArmoredLogisticsV1.gd")
 const G16ExteriorV2 = preload("res://scripts/ui/G16LogisticsExteriorV2.gd")
 const G16MechanicsV3 = preload("res://scripts/ui/G16LogisticsMechanicsDamageV3.gd")
@@ -4788,7 +4789,7 @@ static func _patrol_finish(node: Node, detail: bool) -> void:
     for child in node.get_children():
         _patrol_finish(child,detail)
 
-static func build(role: String, faction: int = -1, finish_enabled: bool = true, art_level: int = 10) -> Node3D:
+static func build(role: String, faction: int = -1, finish_enabled: bool = true, art_level: int = 10, engineer_lod8_accessories: bool = true) -> Node3D:
     if not supports(role):
         return null
     if role=="bomber":
@@ -4854,6 +4855,10 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
                         push_warning("Engineer V16 unified torso, pelvis and leg silhouette missing")
                     elif not InfantryEngineerV17.apply(model,art_level>=13):
                         push_warning("Engineer V17 organic outer armor silhouette and closed knee pads missing")
+                    elif art_level==8 and engineer_lod8_accessories:
+                        # Fail closed to the existing approved LOD8 on art drift.
+                        if not EngineerLod8Accessory.install(model):
+                            push_warning("Engineer LOD8 measured accessory optimization skipped")
         "apc":
             # Art level 8 is a separate native lightweight *same silhouette*
             # profile for eight-player Android boards. Older art-level 6
