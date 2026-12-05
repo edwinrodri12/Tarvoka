@@ -138,7 +138,7 @@ func _model_retained_refs(model: Node3D,receipts: Dictionary)->Dictionary:
         locations.append({"encoded_bytes":receipts[identity]["bytes"],"references":hits[identity]})
     return {"count":hits.size(),"encoded_bytes":bytes,"locations":locations}
 
-func _begin_retention_probe(view: SubViewport)->Dictionary:
+func _begin_retention_probe(view: SubViewport,aliases: bool=false)->Dictionary:
     var model: Node3D=Models.build("infantry_engineer",0,true,8)
     if model==null:
         return {}
@@ -151,18 +151,24 @@ func _begin_retention_probe(view: SubViewport)->Dictionary:
         return {}
     var originals: Dictionary=_mesh_weak_receipts(entries,"before")
     var indexed: Dictionary=_mesh_weak_receipts(entries,"after")
-    if not Review.switch(plan,true):
+    var alias_report: Dictionary={}
+    if aliases:
+        alias_report=Review.install_aliases(model,plan)
+        if alias_report.is_empty():
+            model.free()
+            return {}
+    elif not Review.switch(plan,true):
         model.free()
         return {}
     var model_refs: Dictionary=_model_retained_refs(model,originals)
     # Return weak handles and scalars only; no A/B entries or strong mesh refs.
     return {"model":model,"originals":originals,"indexed":indexed,
         "model_refs":model_refs,"baseline_bytes":plan["before_bytes"],
-        "indexed_bytes":plan["after_bytes"]}
+        "indexed_bytes":plan["after_bytes"],"aliases":alias_report}
 
-func _retention_probe(view: SubViewport)->Dictionary:
+func _retention_probe(view: SubViewport,aliases: bool=false)->Dictionary:
     check(_transient_mesh_ref().get_ref()==null,"weak control does not retain mesh")
-    var probe: Dictionary=_begin_retention_probe(view)
+    var probe: Dictionary=_begin_retention_probe(view,aliases)
     check(not probe.is_empty(),"build actual retention probe")
     if probe.is_empty():
         return {}
@@ -185,11 +191,15 @@ func _retention_probe(view: SubViewport)->Dictionary:
     check(int(freed_originals["count"])<=int(live_originals["count"]),"original reference count cannot grow after model free")
     var baseline: int=int(probe["baseline_bytes"])
     var total: int=int(live_originals["encoded_bytes"])+int(live_indexed["encoded_bytes"])
+    if aliases:
+        check(int(refs["count"])==0,"no selected original reference in model after exact alias replacement")
+        check(total<baseline,"net live selected encoded bytes must decrease")
+        check(live_originals==freed_originals,"only externally retained originals remain after alias replacement")
     return {"baseline_selected_encoded_bytes":baseline,
         "indexed_resources_live":live_indexed,"original_resources_still_live":live_originals,
         "original_refs_in_model":refs,"original_resources_after_model_free":freed_originals,
         "indexed_resources_after_model_free":freed_indexed,"selected_live_encoded_bytes":total,
-        "selected_encoded_byte_delta":total-baseline,
+        "selected_encoded_byte_delta":total-baseline,"alias_edits":probe["aliases"],
         "scope":"WeakRef lifetime of selected ArrayMesh objects; not measured GPU allocation or device RAM"}
 
 func _run()->void:
@@ -233,6 +243,9 @@ func _run()->void:
     var retention: Dictionary=await _retention_probe(view)
     check(not retention.is_empty(),"complete selected-resource lifetime receipt")
     print("INDEX retention selected byte delta: ",retention.get("selected_encoded_byte_delta","unavailable"))
+    var alias_retention: Dictionary=await _retention_probe(view,true)
+    check(not alias_retention.is_empty(),"complete alias lifetime receipt")
+    print("INDEX alias retention selected byte delta: ",alias_retention.get("selected_encoded_byte_delta","unavailable"))
     var records: Array[Dictionary]=[]
     for faction in range(8):
         var model: Node3D=Models.build("infantry_engineer",faction,true,8)
@@ -301,7 +314,7 @@ func _run()->void:
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
