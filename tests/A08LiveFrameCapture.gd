@@ -6,7 +6,7 @@ static func freeze(view:Control) -> void:
     var scene:=view.get("_scene") as Node3D
     if not is_instance_valid(scene):
         return
-    for name in ["A08_AccionesBatalla","A08_CrashEffects"]:
+    for name in ["A08_AccionesBatalla","A08_CrashEffects","A08_ImpactoObjetivo"]:
         var controller:=scene.get_node_or_null(name)
         if controller!=null:
             controller.set_process(false)

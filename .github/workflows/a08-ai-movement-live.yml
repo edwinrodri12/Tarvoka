@@ -13,9 +13,10 @@ on:
       - 'tests/A08LiveFrameCapture.gd'
       - '.github/workflows/a08-ai-movement-live.yml'
   push:
-    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205', 'integration/a08-camp-reconciled-20261205']
+    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205', 'integration/a08-camp-reconciled-20261205', 'qa/a08-confirmed-payload-impact-20261205']
     paths:
       - 'scripts/ui/A08AIAttackReceipt.gd'
+      - 'scripts/ui/A08PayloadImpact3D.gd'
       - 'tests/test_a08_ai_receipt.gd'
       - 'scripts/ui/Battle3DMapView.gd'
       - 'tests/test_a08_ai_live_playback.gd'
