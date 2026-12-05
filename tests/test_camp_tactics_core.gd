@@ -7,6 +7,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Actions = preload("res://scripts/core/BattleActions.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
 
 func _initialize() -> void:
     var map: Array = []
@@ -87,6 +88,7 @@ func _initialize() -> void:
     _check_invalid_recon_sources(map)
     _check_configured_recon_profiles(map)
     _check_defensive_cover_authority()
+    _check_unit_combat_camp_authority(map)
     print("PASS camps tactical core: specialist action, paid deployment, save, defensive combat, fog")
     quit(0)
 
@@ -412,3 +414,65 @@ func _check_defensive_cover_authority()->void:
         assert(Camps.defensive_cover(attacker,defender,[camp,camp])==2)
         assert(Camps.defensive_cover(attacker,defender,[null,7,camp])==2)
     print("PASS camp defensive cover authority: both factions, malformed entries, no stacking and air exclusion")
+
+# The defender standing on a structure is still an ordinary unit target.
+# Its cover must agree with the configured roster, preview and save codec.
+func _check_unit_combat_camp_authority(map:Array)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    for side in [0,1]:
+        for fog in [false,true]:
+            var cell:=Vector2i(4,2)
+            var state:Dictionary=Session.start([
+                Roles.make_unit("attacker",side,Vector2i(3,2),"line"),
+                Roles.make_unit("defender",1-side,cell,"line"),
+                Roles.make_unit("reserve",1-side,Vector2i(8,6),"line")
+            ],map,side,fog,false,true,true)
+            var configured:Dictionary=Session.configure_camps(state,rules)
+            assert(configured["valid"])
+            state=configured["state"]
+            state["camps"]=[{"kind":"defensivo","owner":1-side,"pos":cell,"hp":3,"max_hp":5,"vision":0}]
+            assert(Camps.valid(state))
+            var snapshot:Dictionary=state.duplicate(true)
+            var valid:Dictionary=Session.attack(state,"attacker","defender")
+            var hints:Dictionary=Hints.for_unit(state,"attacker")
+            assert(valid["valid"] and valid["terrain_defense_cover"]==2)
+            assert(hints["attacks"][cell]["damage"]==valid["damage"])
+            assert(hints["attacks"][cell]["terrain_defense_cover"]==valid["terrain_defense_cover"])
+            assert(Codec.decode(Codec.encode(valid["state"]))==valid["state"] and state==snapshot)
+            var cases:Array=[]
+            for field in [["max_hp",6],["vision",1],["hp","3"],["owner",str(1-side)],["kind","invalid"]]:
+                var bad:Dictionary=state.duplicate(true)
+                bad["camps"][0][field[0]]=field[1]
+                cases.append(bad)
+            var duplicate:Dictionary=state.duplicate(true)
+            duplicate["camps"].append(duplicate["camps"][0].duplicate(true))
+            cases.append(duplicate)
+            var missing:Dictionary=state.duplicate(true)
+            missing["camps"]=null
+            cases.append(missing)
+            var invalid_policy:Dictionary=state.duplicate(true)
+            invalid_policy[Camps.RULES_FIELD]=null
+            cases.append(invalid_policy)
+            for bad in cases:
+                var before:Dictionary=bad.duplicate(true)
+                assert(not Camps.valid(bad) and Codec.encode(bad).is_empty())
+                var denied:Dictionary=Session.attack(bad,"attacker","defender")
+                assert(not denied["valid"] and denied["state"]==before and bad==before)
+                var preview:Dictionary=Hints.for_unit(bad,"attacker")
+                assert(preview["attacks"].is_empty() and preview["moves"]==hints["moves"])
+                denied["state"]["units"][0]["hp"]=0
+                assert(bad==before)
+            var legacy:Dictionary=state.duplicate(true)
+            legacy.erase(Camps.RULES_FIELD)
+            assert(Session.attack(legacy,"attacker","defender")["damage"]==valid["damage"])
+            var bare:Dictionary=state.duplicate(true)
+            bare["camps"].clear()
+            var uncovered:Dictionary=Session.attack(bare,"attacker","defender")
+            assert(uncovered["valid"] and uncovered["terrain_defense_cover"]==0)
+            assert(Hints.for_unit(bare,"attacker")["attacks"][cell]["damage"]==uncovered["damage"])
+    print("PASS camp ordinary combat authority: 32 malformed states, both sides, fog parity and legal legacy cover")

@@ -79,6 +79,10 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     var attacks: Dictionary = {}
     if not Logistics.can_fire(unit):
         return {"moves": moves, "attacks": attacks}
+    # Match Session.attack on malformed camp authority; keep legal movement
+    # hints and the no-camp fast path unchanged.
+    if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
+        return {"moves": moves, "attacks": attacks}
     var observed: Dictionary=Visibility.observed_state(state,faction)
     for enemy in units:
         if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
