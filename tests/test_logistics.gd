@@ -148,6 +148,7 @@ func _initialize() -> void:
     assert(Session.resupply(air,"H")["valid"])
 
     _check_resupply_identity()
+    _check_resupply_ledger()
     print("PASS logistics: 32 capacities, legacy saves, fuel paths, ammo depletion, paid base and truck resupply, no cheating")
     quit(0)
 
@@ -221,3 +222,73 @@ func _check_resupply_identity() -> void:
             checked += 1
     assert(checked == 28)
     print("PASS resupply identity: 28 malformed rosters rejected, mirrored stock conservation")
+
+# Both paid depots and prepaid trucks require a well-formed active ledger.
+# Invalid quotes are inert; a rejected transaction returns a detached copy.
+func _check_resupply_ledger() -> void:
+    var map: Array = Scenarios.terrain(0)
+    var checked := 0
+    for side in [0,1]:
+        var edge: int = 0 if side == 0 else 9
+        var dx: int = 1 if side == 0 else -1
+        for at_base in [false,true]:
+            var pos := Vector2i(edge,1) if at_base else Vector2i(edge+dx,2)
+            var army: Array = [
+                Roles.make_unit("T",side,pos,"tank"),
+                Roles.make_unit("L",side,pos+Vector2i(dx,0),"logistics"),
+                Roles.make_unit("E",1-side,Vector2i(edge+dx,6),"line")
+            ]
+            var state: Dictionary = Session.start(army,map,side,false,false,true,true)
+            state["units"][0]["ammo"] = 0
+            state["units"][0]["fuel"] = 0
+            var original: Dictionary = state.duplicate(true)
+            var valid_quote: Dictionary = Logistics.quote(state,"T")
+            assert(valid_quote["valid"] and valid_quote["source_kind"] == ("base" if at_base else "truck"))
+            for kind in ["missing_ledger","null_ledger","object_ledger","short_ledger","long_ledger","negative_credit","fractional_credit","string_credit","boolean_credit","missing_sites","object_sites","invalid_modern","invalid_faction","invalid_winner"]:
+                var bad: Dictionary = state.duplicate(true)
+                match kind:
+                    "missing_ledger":
+                        bad["economy"].erase("credits")
+                    "null_ledger":
+                        bad["economy"]["credits"] = null
+                    "object_ledger":
+                        bad["economy"]["credits"] = {"0":2500,"1":2500}
+                    "short_ledger":
+                        bad["economy"]["credits"] = [2500]
+                    "long_ledger":
+                        bad["economy"]["credits"] = [2500,2500,2500]
+                    "negative_credit":
+                        bad["economy"]["credits"][side] = -1
+                    "fractional_credit":
+                        bad["economy"]["credits"][side] = 2500.5
+                    "string_credit":
+                        bad["economy"]["credits"][side] = "2500"
+                    "boolean_credit":
+                        bad["economy"]["credits"][side] = true
+                    "missing_sites":
+                        bad["economy"].erase("sites")
+                    "object_sites":
+                        bad["economy"]["sites"] = {}
+                    "invalid_modern":
+                        bad["economy"]["modern"] = "true"
+                    "invalid_faction":
+                        bad["faction"] = str(side)
+                    "invalid_winner":
+                        bad["winner"] = "-1"
+                var frozen: Dictionary = bad.duplicate(true)
+                assert(not Logistics.quote(bad,"T")["valid"],kind)
+                var denied: Dictionary = Logistics.resupply(bad,"T")
+                assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
+                denied["state"]["units"][0]["ammo"] = 99
+                assert(bad == frozen)
+                checked += 1
+            assert(state == original)
+            state["economy"]["credits"][side] = 0
+            var free_quote: Dictionary = Logistics.quote(state,"T")
+            assert(free_quote["valid"] and free_quote["cost"] == 0)
+            var supplied: Dictionary = Session.resupply(state,"T")
+            assert(supplied["valid"] and supplied["source_kind"] == "truck" and supplied["cost"] == 0)
+            assert(supplied["state"]["economy"]["credits"][side] == 0)
+            assert(Codec.decode(Codec.encode(supplied["state"])) == supplied["state"])
+    assert(checked == 56)
+    print("PASS logistics ledger authority: 56 malformed transactions rejected, four zero-credit field deliveries")

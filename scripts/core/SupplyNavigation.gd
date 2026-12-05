@@ -41,16 +41,27 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
     var visible: Dictionary = Visibility.visible_cells(state, faction) if Visibility.enabled(state) else {}
     var blocked: Array[Vector2i] = []
     var transit_only: Array[Vector2i] = []
+    var other_observer := false
     for other in observed["units"]:
         if not other is Dictionary or int(other.get("hp",0)) <= 0:
             continue
         if str(other.get("id","")) == str(unit.get("id","")):
             continue
+        if int(other.get("faction",-1)) == faction:
+            other_observer = true
         if Domains.layer(other) == Domains.layer(unit):
             if int(other.get("faction",-1)) == faction:
                 transit_only.append(other["pos"])
             else:
                 blocked.append(other["pos"])
+    # A friendly recon camp is also a possible independent sight source.
+    # Do not assume future visibility assistance when the craft is alone.
+    for camp in observed.get("camps",[]):
+        if camp is Dictionary and camp.get("kind") == "reconocimiento" and int(camp.get("owner",-1)) == faction and int(camp.get("hp",0)) > 0:
+            other_observer = true
+            break
+    var isolated_fog: bool = Visibility.enabled(state) and not other_observer
+    var own_sight: int = clampi(int(unit.get("vision",Visibility.DEFAULT_VISION)),1,Visibility.MAX_VISION)
     var move_budget: int = Logistics.movement_budget(unit)
     if move_budget <= 0:
         return none
@@ -91,6 +102,13 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
             var reserve: int = 0
             if domain in [Domains.AIR, Domains.NAVAL] and left > 0:
                 var future_turns: int = ceili(float(left) / maxf(1.0,float(unit.get("move_points",1))))
+                if isolated_fog:
+                    # Sight constrains endpoint displacement, not path cost:
+                    # a winding channel can spend four movement points while
+                    # remaining inside a radius-three diamond. Combine two
+                    # lower bounds rather than treating path cost as distance.
+                    var displacement: int = absi(target.x-cell.x)+absi(target.y-cell.y)
+                    future_turns = maxi(future_turns,ceili(float(displacement)/float(own_sight)))
                 reserve = future_turns * (2 if role == "submarine" else 1)
             if left >= total or (fuel_cap > 0 and spent + left + reserve > current_fuel):
                 continue
@@ -111,10 +129,15 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
     var side: int = int(state.get("faction", -1))
     if side not in [0,1] or not observed.get("economy") is Dictionary or not bool(observed["economy"].get("modern", false)):
         return none
-    if str(truck.get("role","")) != "logistics" or not Turns.can_move(truck, side) or not truck.has("supply_ammo"):
+    if str(truck.get("role","")) != "logistics" or not Turns.can_move(truck, side):
         return none
-    var ammo_stock: int = int(truck.get("supply_ammo", 0))
-    var fuel_stock: int = int(truck.get("supply_fuel", 0))
+    # Match Logistics.quote and SupplyStrategy.assess: an equipped old
+    # truck with no cargo fields has the historical default stock.
+    # An unequipped or partially corrupted truck cannot deliver.
+    if not truck.has("ammo") or not Logistics.valid_unit(truck) or bool(truck.get("supply_used",false)):
+        return none
+    var ammo_stock: int = int(truck.get("supply_ammo", Logistics.TRUCK_AMMO_CAP))
+    var fuel_stock: int = int(truck.get("supply_fuel", Logistics.TRUCK_FUEL_CAP))
     if ammo_stock <= 0 and fuel_stock <= 0:
         return none
     var truck_fuel: int = int(truck.get("fuel", 0))

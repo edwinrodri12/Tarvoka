@@ -8,6 +8,8 @@ const AI = preload("res://scripts/core/BasicAI.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
+const Navigation = preload("res://scripts/core/SupplyNavigation.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 func _initialize() -> void:
     var tank: Dictionary = Roles.make_unit("T",0,Vector2i(1,1),"tank")
@@ -88,5 +90,104 @@ func _initialize() -> void:
     assert(depot_pressure["empty_trucks"] == 1)
     assert(depot_pressure["trucks"] == 1 and not depot_pressure["need_truck"])
 
+    _check_integrated_supply_cycle()
     print("PASS supply strategy: critical demand, first truck, remote delivery, no double spending, reserve, fog and healthy isolation")
     quit(0)
+
+# Exercise real production, finite transfers and paid return-to-depot on the
+# same saved battle. Each transaction must survive JSON reload unchanged.
+func _check_integrated_supply_cycle() -> void:
+    var checked := 0
+    var deliveries := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var map: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            map.append(row)
+        for side in [0,1]:
+            var edge: int = 0 if side == 0 else dims.x-1
+            var forward := Vector2i.RIGHT if side == 0 else Vector2i.LEFT
+            var factory := Vector2i(edge,Scenarios.scale_y(3,dims))
+            var staging: Vector2i = factory+forward
+            for fog in [false,true]:
+                for weather in ["clear","snow"]:
+                    var dead: Dictionary = Roles.make_unit("N1",side,factory,"line")
+                    dead["hp"] = 0
+                    var state: Dictionary = Session.start([
+                        Roles.make_unit("A",side,staging+forward,"tank"),
+                        Roles.make_unit("B",side,staging+Vector2i.UP,"tank"),
+                        Roles.make_unit("C",side,staging+Vector2i.DOWN,"tank"),
+                        dead,
+                        Roles.make_unit("E",1-side,Vector2i(dims.x-1-edge,dims.y-1),"line")
+                    ],map,side,fog,false,true,true,false,weather)
+                    for i in range(3):
+                        state["units"][i]["ammo"] = 0
+                        state["units"][i]["fuel"] = 0
+                    state = _supply_roundtrip(state)
+                    var original: Dictionary = state.duplicate(true)
+                    assert(Economy.can_purchase(state,factory,"logistics"))
+                    var built: Dictionary = Session.purchase(state,factory,"logistics")
+                    assert(built["valid"] and built["unit_id"] == "N2" and state == original)
+                    assert(built["state"]["economy"]["next_unit"] == 3)
+                    assert(built["state"]["economy"]["credits"][side] == original["economy"]["credits"][side]-built["cost"])
+                    assert(not Session.purchase(built["state"],factory,"logistics")["valid"])
+                    state = _supply_next_phase(_supply_roundtrip(built["state"]),side)
+                    var moved: Dictionary = Session.move(state,"N2",staging)
+                    assert(moved["valid"])
+                    state = _supply_roundtrip(moved["state"])
+                    for i in range(3):
+                        var target: String = state["units"][i]["id"]
+                        var frozen: Dictionary = state.duplicate(true)
+                        var truck: Dictionary = state["units"].back()
+                        var quote: Dictionary = Logistics.quote(state,target)
+                        assert(quote["valid"] and quote["source_id"] == "N2" and quote["cost"] == 0)
+                        var supplied: Dictionary = Session.resupply(state,target)
+                        assert(supplied["valid"] and state == frozen)
+                        var next: Dictionary = supplied["state"]
+                        var source: Dictionary = next["units"].back()
+                        assert(next["economy"]["credits"] == frozen["economy"]["credits"])
+                        assert(source["supply_ammo"]+supplied["ammo"] == truck["supply_ammo"])
+                        assert(source["supply_fuel"]+supplied["fuel"] == truck["supply_fuel"])
+                        assert(next["units"][i]["ammo"] == supplied["ammo"])
+                        assert(next["units"][i]["fuel"] == supplied["fuel"])
+                        assert(source["supply_used"] and source["acted"])
+                        state = _supply_roundtrip(next)
+                        if i < 2:
+                            assert(not Session.resupply(state,state["units"][i+1]["id"])["valid"])
+                        state = _supply_next_phase(state,side)
+                        deliveries += 1
+                    assert(state["units"].back()["supply_fuel"] == 0)
+                    assert(state["units"].back()["supply_ammo"] == 1)
+                    var retreat: Dictionary = Navigation.plan(state,Visibility.observed_state(state,side),state["units"].back())
+                    assert(retreat["valid"] and retreat["destination"] == factory and retreat["site"] == factory)
+                    var returned: Dictionary = Session.move(state,"N2",retreat["destination"])
+                    assert(returned["valid"])
+                    state = _supply_roundtrip(returned["state"])
+                    var before_service: Dictionary = state.duplicate(true)
+                    var paid: Dictionary = Session.resupply(state,"N2")
+                    assert(paid["valid"] and paid["source_kind"] == "base")
+                    var price: int = (paid["ammo"]+paid["cargo_ammo"])*Logistics.AMMO_PRICE+(paid["fuel"]+paid["cargo_fuel"])*Logistics.FUEL_PRICE
+                    assert(paid["cost"] == price and state == before_service)
+                    assert(paid["state"]["economy"]["credits"][side] == before_service["economy"]["credits"][side]-price)
+                    var loaded: Dictionary = _supply_roundtrip(paid["state"])
+                    assert(loaded["units"].back()["supply_ammo"] == Logistics.TRUCK_AMMO_CAP)
+                    assert(loaded["units"].back()["supply_fuel"] == Logistics.TRUCK_FUEL_CAP)
+                    assert(loaded["units"].back()["fuel"] == Logistics.fuel_capacity("logistics"))
+                    assert(not Session.resupply(loaded,"N2")["valid"])
+                    checked += 1
+    assert(checked == 24 and deliveries == 72)
+    print("PASS integrated supply cycle: 24 purchases, 72 finite deliveries, 24 paid depot returns")
+
+func _supply_roundtrip(state: Dictionary) -> Dictionary:
+    var loaded: Dictionary = Codec.decode(Codec.encode(state))
+    assert(loaded == state)
+    return loaded
+
+func _supply_next_phase(state: Dictionary, side: int) -> Dictionary:
+    var other: Dictionary = Session.end_turn(state)
+    assert(other["valid"] and other["state"]["faction"] == 1-side)
+    var own: Dictionary = Session.end_turn(_supply_roundtrip(other["state"]))
+    assert(own["valid"] and own["state"]["faction"] == side)
+    return _supply_roundtrip(own["state"])

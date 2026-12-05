@@ -320,13 +320,75 @@ def compare(before, after, allow_medic_hero_resources=False):
             'candidate_archive_sha256': after['archive_sha256']}
 
 
+def engineer_lod8_delta(before, after):
+    """Require the exact reviewed 480-triangle reduction, not a broad exemption.
+
+    Inputs are validated current-native-v1 receipts from inspect(). This is a
+    resource-scope gate, not a replacement for the isolated native raster audit.
+    """
+    need(before.get('profile') == after.get('profile') == 'current-native-v1',
+         'engineer delta requires current native profile')
+    targets = {f'infantry_engineer:{f}:8' for f in range(8)}
+    parts = {f'{prefix}_{side}': triangles for prefix, triangles in (
+        ('V2_OrejeraMoldeada', 168), ('V7_PunteraBotaReforzada', 168),
+        ('V7_ProteccionOido', 216), ('V9_CubiertaAuricularPerfil', 216))
+        for side in (-1, 1)}
+    need(set(before['models']) == set(after['models']) == EXPECTED,
+         'incomplete engineer comparison configurations')
+    old_groups, new_groups = before.get('part_groups'), after.get('part_groups')
+    need(isinstance(old_groups, dict) and isinstance(new_groups, dict) and
+         set(old_groups) == set(new_groups) == EXPECTED, 'missing complete component receipts')
+    need(set(before['images']) == set(after['images']) and len(before['images']) == 199,
+         'different engineer comparison capture set')
+    need(all(before['images'][name]['size'] == after['images'][name]['size']
+             for name in before['images']), 'changed capture dimensions')
+    changed = []
+    group_changes = []
+    for key in sorted(EXPECTED):
+        a, b = before['models'][key], after['models'][key]
+        for field in FIELDS:
+            if key in targets and field == 'visible_triangles':
+                need((a[field], b[field]) == (33548, 33068), f'wrong engineer reduction: {key}')
+                changed.append({'configuration': key, 'field': field, 'before': a[field], 'after': b[field]})
+            else:
+                need(a[field] == b[field], f'unexpected resource drift: {key}/{field}')
+        old, new = old_groups[key], new_groups[key]
+        need(set(old) == set(new), f'component names changed: {key}')
+        if key in targets:
+            need(set(parts) <= set(old), f'missing reviewed components: {key}')
+        for label in sorted(old):
+            if key in targets and label in parts:
+                need(old[label] == {'mesh_count': 1, 'triangles': 252} and
+                     new[label] == {'mesh_count': 1, 'triangles': parts[label]},
+                     f'wrong reviewed component: {key}/{label}')
+                group_changes.append({'configuration': key, 'part': label,
+                                      'before': 252, 'after': parts[label]})
+            else:
+                need(old[label] == new[label], f'unexpected component drift: {key}/{label}')
+    need(len(changed) == 8 and len(group_changes) == 64, 'incomplete reviewed changes')
+    return {'profile': 'current-native-v1', 'baseline_source_commit': before['source_commit'],
+            'candidate_source_commit': after['source_commit'],
+            'baseline_metrics_sha256': before['metrics_sha256'],
+            'candidate_metrics_sha256': after['metrics_sha256'],
+            'configurations': len(EXPECTED), 'unchanged_metrics': len(EXPECTED)*len(FIELDS)-len(changed),
+            'compared_component_groups': sum(len(rows) for rows in old_groups.values()),
+            'resource_changes': changed, 'component_changes': group_changes,
+            'saved_triangles_per_model': 480, 'capture_count': len(before['images']),
+            'changed_image_hashes': sum(before['images'][name]['sha256'] != after['images'][name]['sha256']
+                                        for name in before['images']),
+            'measurement_scope': 'resource isolation only; native raster and device performance are separate gates'}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
     parser.add_argument('candidate', type=Path)
     parser.add_argument('--profile', choices=("legacy", "current-native-v1"), default="legacy",
                         help="explicit archive contract; the default legacy gate is unchanged")
-    parser.add_argument('--allow-medic-hero-resources', action='store_true',
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--engineer-lod8-accessories', action='store_true',
+                       help='require exact reviewed 480-triangle LOD8 reduction and component isolation')
+    modes.add_argument('--allow-medic-hero-resources', action='store_true',
                         help='allow disclosed changes only to medic LOD13 resource counts')
     parser.add_argument('--max-other-changed-pixels', type=int, default=None,
                         help='optional per-image limit outside named medic/family captures; default reports only')
@@ -334,6 +396,11 @@ def main():
     if args.max_other_changed_pixels is not None and args.max_other_changed_pixels < 0:
         parser.error('--max-other-changed-pixels must be nonnegative')
     before, after = inspect(args.baseline, args.profile), inspect(args.candidate, args.profile)
+    if args.engineer_lod8_accessories:
+        if args.max_other_changed_pixels is not None:
+            parser.error('--max-other-changed-pixels is a separate medical-scope check')
+        print(json.dumps(engineer_lod8_delta(before, after), indent=2, sort_keys=True))
+        return
     report = compare(before, after, args.allow_medic_hero_resources)
     report['visual_scope'] = visual_scope(args.baseline, args.candidate, before, after,
                                           args.max_other_changed_pixels)
