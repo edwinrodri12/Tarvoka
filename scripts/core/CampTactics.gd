@@ -11,6 +11,8 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 
 const BUILDERS := {
     "engineer": "defensivo",
@@ -95,6 +97,9 @@ static func public_entries(state:Dictionary)->Array:
     if not entries is Array or entries.is_empty() or not state.get("terrain") is Array:
         return []
     var terrain:Array=state["terrain"]
+    # Reject unsupported boards consistently with the public map overlay.
+    if not Rules.supported_size(Rules.map_size(terrain)):
+        return []
     var profiles:Dictionary={}
     if state.has(RULES_FIELD):
         if not valid_rules(state[RULES_FIELD]):
@@ -188,7 +193,7 @@ static func _valid_profile(kind: String, profile: Dictionary) -> bool:
 # Validate the fields used by that refresh and the layer occupancy contract,
 # without rejecting optional legacy stats or requiring unfinished profiles.
 static func _validated_builder(units:Array,terrain:Array,builder_id:String)->Dictionary:
-    if builder_id.is_empty():
+    if builder_id.is_empty() or units.size()>256:
         return {}
     var ids:Dictionary={}
     var occupied:Dictionary={}
@@ -201,6 +206,29 @@ static func _validated_builder(units:Array,terrain:Array,builder_id:String)->Dic
             return {}
         if not unit.get("pos") is Vector2i or not Rules.inside(unit["pos"],terrain) or Domains.domain(unit).is_empty():
             return {}
+        # Match the portable roster contract before spending credits.
+        # All units persist through construction and fog refresh, not
+        # just the engineer. Legacy omissions remain valid.
+        if not unit.get("acted") is bool or (unit.has("moved") and not unit["moved"] is bool) or (unit.has("reacted") and not unit["reacted"] is bool):
+            return {}
+        if unit.has("role") and (not unit["role"] is String or not Roles.valid(unit["role"])):
+            return {}
+        if unit.has("target_domains") and not Domains.valid_targets(unit["target_domains"]):
+            return {}
+        if not Logistics.valid_unit(unit):
+            return {}
+        var role:String=str(unit.get("role",""))
+        if Arsenal.valid(role):
+            var profile:Dictionary=Arsenal.profile(role)
+            if unit.get("domain")!=profile["domain"] or unit.get("target_domains")!=profile["target_domains"]:
+                return {}
+        if unit.has("attack_range") and (not unit["attack_range"] is int or unit["attack_range"]<1 or unit["attack_range"]>8):
+            return {}
+        if unit.has("attack_min_range") and (not unit["attack_min_range"] is int or unit["attack_min_range"]<1 or unit["attack_min_range"]>int(unit.get("attack_range",1))):
+            return {}
+        for stat in ["move_points","attack","defense","cover"]:
+            if not unit.get(stat) is int or unit[stat]<0 or unit[stat]>MAX_HP:
+                return {}
         if unit.has("vision") and (not unit["vision"] is int or unit["vision"]<1 or unit["vision"]>MAX_VISION):
             return {}
         if unit["hp"]>0:
@@ -211,7 +239,7 @@ static func _validated_builder(units:Array,terrain:Array,builder_id:String)->Dic
             occupied[key]=true
         if unit["id"]==builder_id:
             builder=unit
-    if builder.is_empty() or not builder.get("acted") is bool or not Logistics.valid_unit(builder):
+    if builder.is_empty():
         return {}
     return builder
 

@@ -1,0 +1,262 @@
+extends RefCounted
+class_name TarvokaEngineerLod8IndexReview
+
+# Lossless candidate only. No call from the production game or Studio.
+# Restrict to single-surface, unindexed, procedural vertex/normal/tangent arrays.
+# Reject every unsupported channel instead of silently dropping attributes.
+const V17=preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
+
+# Godot 4.3 stores positions and octahedrally encoded normals/tangents
+# in separate contiguous blocks of the same buffer. Re-encoding decoded
+# attributes changed every real Engineer mesh in the preceding experiment.
+# The version-pinned serialized ArrayMesh surface property lets us preserve
+# the EXACT already encoded bytes. This remains QA-only until verified.
+static func _surface(mesh: ArrayMesh)->Dictionary:
+    if mesh==null or mesh.get_surface_count()!=1:
+        return {}
+    var raw: Variant=mesh.get("_surfaces")
+    if not raw is Array or (raw as Array).size()!=1 or not raw[0] is Dictionary:
+        return {}
+    return raw[0]
+
+static func indexed(source: ArrayMesh, diagnostic: Dictionary={})->ArrayMesh:
+    diagnostic["reason"]="engine_version"
+    var version: Dictionary=Engine.get_version_info()
+    if int(version.get("major",0))!=4 or int(version.get("minor",0))!=3:
+        return null
+    diagnostic["reason"]="surface_constraints"
+    if source==null or not source.resource_path.is_empty() or source.get_surface_count()!=1 or source.get_blend_shape_count()!=0 or source.shadow_mesh!=null or source.custom_aabb!=AABB():
+        return null
+    if source.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES or source.surface_get_array_index_len(0)>0:
+        return null
+    var raw: Dictionary=_surface(source)
+    diagnostic["reason"]="raw_layout"
+    if raw.is_empty() or not raw.get("vertex_data") is PackedByteArray:
+        return null
+    for key in ["attribute_data","skin_data","lods","bone_aabbs","blend_shapes","index_data","index_count","2d"]:
+        if raw.has(key):
+            return null
+    var count: int=int(raw.get("vertex_count",0))
+    var format: int=int(raw.get("format",0))
+    var channels: int=Mesh.ARRAY_FORMAT_VERTEX|Mesh.ARRAY_FORMAT_NORMAL|Mesh.ARRAY_FORMAT_TANGENT
+    if count<6 or count>65536 or count%3!=0 or count!=source.surface_get_array_len(0) or (format&((1<<Mesh.ARRAY_MAX)-1))!=channels:
+        return null
+    # Check the actual public layout queries before interpreting the
+    # serialized bytes. Reject compressed/2D/other layouts completely.
+    var vs: int=RenderingServer.mesh_surface_get_format_vertex_stride(format,count)
+    var ns: int=RenderingServer.mesh_surface_get_format_normal_tangent_stride(format,count)
+    if vs!=12 or ns!=8 or RenderingServer.mesh_surface_get_format_attribute_stride(format,count)!=0 or RenderingServer.mesh_surface_get_format_skin_stride(format,count)!=0:
+        return null
+    if RenderingServer.mesh_surface_get_format_offset(format,count,Mesh.ARRAY_VERTEX)!=0 or RenderingServer.mesh_surface_get_format_offset(format,count,Mesh.ARRAY_NORMAL)!=count*vs or RenderingServer.mesh_surface_get_format_offset(format,count,Mesh.ARRAY_TANGENT)!=count*vs+4:
+        return null
+    var buffer: PackedByteArray=raw["vertex_data"]
+    if buffer.size()!=count*(vs+ns):
+        return null
+    var positions:=PackedByteArray()
+    var shading:=PackedByteArray()
+    var indices:=PackedByteArray()
+    indices.resize(count*2)
+    var keys: Dictionary={}
+    for i in range(count):
+        var p: PackedByteArray=buffer.slice(i*vs,(i+1)*vs)
+        var n: PackedByteArray=buffer.slice(count*vs+i*ns,count*vs+(i+1)*ns)
+        var key_bytes: PackedByteArray=p.duplicate()
+        key_bytes.append_array(n)
+        var key: String=Marshalls.raw_to_base64(key_bytes)
+        if not keys.has(key):
+            keys[key]=keys.size()
+            positions.append_array(p)
+            shading.append_array(n)
+        indices.encode_u16(i*2,int(keys[key]))
+    diagnostic["reason"]="no_saving"
+    if positions.size()+shading.size()+indices.size()>=buffer.size():
+        return null
+    var reduced_buffer: PackedByteArray=positions.duplicate()
+    reduced_buffer.append_array(shading)
+    var row: Dictionary=raw.duplicate()
+    row["format"]=format|Mesh.ARRAY_FORMAT_INDEX
+    row["vertex_count"]=keys.size()
+    row["vertex_data"]=reduced_buffer
+    row["index_count"]=count
+    row["index_data"]=indices
+    var result:=ArrayMesh.new()
+    result.set("_surfaces",[row])
+    diagnostic["reason"]="raw_roundtrip_changed"
+    var actual: Dictionary=_surface(result)
+    if actual.get("vertex_data")!=reduced_buffer or actual.get("index_data")!=indices or int(actual.get("vertex_count",0))!=keys.size() or int(actual.get("index_count",0))!=count or int(actual.get("format",0))!=int(row["format"]):
+        return null
+    # Re-expand actual GPU-format bytes to the original ordered stream.
+    var actual_bytes: PackedByteArray=actual["vertex_data"]
+    var actual_index: PackedByteArray=actual["index_data"]
+    for i in range(count):
+        var ix: int=actual_index.decode_u16(i*2)
+        if ix>=keys.size():
+            return null
+        if actual_bytes.slice(ix*vs,(ix+1)*vs)!=buffer.slice(i*vs,(i+1)*vs):
+            return null
+        if actual_bytes.slice(keys.size()*vs+ix*ns,keys.size()*vs+(ix+1)*ns)!=buffer.slice(count*vs+i*ns,count*vs+(i+1)*ns):
+            return null
+    diagnostic["reason"]="face_or_bounds_changed"
+    if result.get_faces()!=source.get_faces() or result.get_aabb()!=source.get_aabb() or result.surface_get_material(0)!=source.surface_get_material(0) or result.surface_get_name(0)!=source.surface_get_name(0):
+        return null
+    # Independently check Godot's decoded attributes, as well as raw bytes.
+    var before: Array=source.surface_get_arrays(0)
+    var after: Array=result.surface_get_arrays(0)
+    var decoded_indices: PackedInt32Array=after[Mesh.ARRAY_INDEX]
+    diagnostic["reason"]="decoded_attribute_changed"
+    if decoded_indices.size()!=count:
+        return null
+    for i in range(count):
+        var ix: int=decoded_indices[i]
+        if ix!=actual_index.decode_u16(i*2) or before[Mesh.ARRAY_VERTEX][i]!=after[Mesh.ARRAY_VERTEX][ix] or before[Mesh.ARRAY_NORMAL][i]!=after[Mesh.ARRAY_NORMAL][ix]:
+            return null
+        for k in range(4):
+            if before[Mesh.ARRAY_TANGENT][i*4+k]!=after[Mesh.ARRAY_TANGENT][ix*4+k]:
+                return null
+    diagnostic["reason"]="accepted"
+    return result
+
+static func payload(mesh: ArrayMesh)->int:
+    var row: Dictionary=_surface(mesh)
+    var vertex_data: PackedByteArray=row.get("vertex_data",PackedByteArray())
+    var index_data: PackedByteArray=row.get("index_data",PackedByteArray())
+    return vertex_data.size()+index_data.size()
+
+# The actual F5 A/B image had one changed pixel on the articulated
+# rear shield despite exact encoded/decoded streams. Keep that entire
+# layered assembly untouched, including its fixed mounting hinge and bracket.
+# Physical ray evidence 15921189830 puts those two surfaces only 0.0001435
+# world units apart at the exact residual pixel. Do not relax pixel equality.
+static func excluded_scope(part: MeshInstance3D,model: Node3D)->bool:
+    var cursor: Node=part
+    while cursor!=null and cursor!=model:
+        var label: String=str(cursor.name)
+        if label=="V6_BarreraArticuladaRig" or label.begins_with("V6_EjeFijoBisagra_") or label.begins_with("V6_EscuadraFija_"):
+            return true
+        cursor=cursor.get_parent()
+    return false
+
+static func prepare(model: Node3D)->Dictionary:
+    if not V17.has_model(model) or bool(model.get_meta("tarvoka_engineer_v17_hero",true)) or not bool(model.get_meta("tarvoka_engineer_v17_visible",false)):
+        return {}
+    var entries: Array[Dictionary]=[]
+    var cache: Dictionary={}
+    var before_bytes: int=0
+    var after_bytes: int=0
+    var before_vertices: int=0
+    var after_vertices: int=0
+    var accepted: int=0
+    var reasons: Dictionary={}
+    var excluded_instances: int=0
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if not part.is_visible_in_tree() or not part.mesh is ArrayMesh:
+            continue
+        if excluded_scope(part,model):
+            excluded_instances+=1
+            continue
+        var source: ArrayMesh=part.mesh as ArrayMesh
+        var id: int=source.get_instance_id()
+        if not cache.has(id):
+            var diagnostic: Dictionary={}
+            var reduced: ArrayMesh=indexed(source,diagnostic)
+            var reason: String=diagnostic.get("reason","unknown")
+            reasons[reason]=int(reasons.get(reason,0))+1
+            cache[id]=reduced
+            if reduced!=null:
+                accepted+=1
+                before_bytes+=payload(source)
+                after_bytes+=payload(reduced)
+                before_vertices+=source.surface_get_array_len(0)
+                after_vertices+=reduced.surface_get_array_len(0)
+        var replacement: ArrayMesh=cache[id] as ArrayMesh
+        if replacement!=null:
+            entries.append({"part":part,"before":source,"after":replacement})
+    return {"entries":entries,"unique_resources":accepted,"before_bytes":before_bytes,
+        "after_bytes":after_bytes,"before_vertices":before_vertices,"after_vertices":after_vertices,"reasons":reasons,"excluded_shield_instances":excluded_instances}
+
+static func switch(plan: Dictionary,candidate: bool)->bool:
+    var entries: Array=plan.get("entries",[])
+    if entries.is_empty():
+        return false
+    var source_key: String="before" if candidate else "after"
+    var target_key: String="after" if candidate else "before"
+    for entry in entries:
+        var part: MeshInstance3D=entry.get("part") as MeshInstance3D
+        if not is_instance_valid(part) or part.mesh!=entry.get(source_key) or not entry.get(target_key) is ArrayMesh:
+            return false
+    for entry in entries:
+        (entry["part"] as MeshInstance3D).mesh=entry[target_key] as Mesh
+    return true
+
+# QA-only alias-preserving installation. Native lifetime evidence showed
+# switching just active meshes increased the live selected buffer total.
+# Repoint ONLY exact resource aliases in known historical mesh slots.
+# Preserve all metadata keys, transforms, and other revision resources.
+const ALIAS_META: Array[String]=[
+    "tarvoka_engineer_outer_armor_v17_sculpt",
+    "tarvoka_engineer_outer_armor_v17_original",
+    "tarvoka_v14_anatomic_geometry",
+    "tarvoka_v17_link_anatomic",
+    "tarvoka_engineer_gear_v15_sculpt"]
+
+static func _replacement(value: Variant,by_id: Dictionary)->ArrayMesh:
+    if value is ArrayMesh:
+        return by_id.get(value.get_instance_id()) as ArrayMesh
+    return null
+
+static func install_aliases(model: Node3D,plan: Dictionary)->Dictionary:
+    if not is_instance_valid(model) or not V17.has_model(model):
+        return {}
+    var entries: Array=plan.get("entries",[])
+    if entries.is_empty():
+        return {}
+    var by_id: Dictionary={}
+    for row in entries:
+        var part: MeshInstance3D=row.get("part") as MeshInstance3D
+        var old: ArrayMesh=row.get("before") as ArrayMesh
+        var new: ArrayMesh=row.get("after") as ArrayMesh
+        if not is_instance_valid(part) or old==null or new==null or part.mesh!=old or not model.is_ancestor_of(part):
+            return {}
+        if by_id.has(old.get_instance_id()) and by_id[old.get_instance_id()]!=new:
+            return {}
+        by_id[old.get_instance_id()]=new
+    var edits: Array[Dictionary]=[]
+    var mesh_slots: int=0
+    var meta_slots: int=0
+    # Inspect hidden tool/hand meshes too; the exact original resource may
+    # also be used by a different pose. Reject excluded assemblies.
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        var replacement: ArrayMesh=_replacement(part.mesh,by_id)
+        if replacement!=null:
+            if excluded_scope(part,model):
+                return {}
+            edits.append({"part":part,"key":"","value":replacement})
+            mesh_slots+=1
+        for key in part.get_meta_list():
+            var value: Variant=part.get_meta(key)
+            var direct: ArrayMesh=_replacement(value,by_id)
+            var nested: ArrayMesh=null
+            if value is Dictionary:
+                nested=_replacement(value.get("mesh"),by_id)
+            if direct==null and nested==null:
+                continue
+            if str(key) not in ALIAS_META or excluded_scope(part,model):
+                return {}
+            var updated: Variant=direct
+            if nested!=null:
+                updated=value.duplicate()
+                updated["mesh"]=nested
+            edits.append({"part":part,"key":str(key),"value":updated})
+            meta_slots+=1
+    if mesh_slots<entries.size() or meta_slots==0:
+        return {}
+    # All validation precedes mutation; no awaits or external callbacks.
+    for edit in edits:
+        var part: MeshInstance3D=edit["part"] as MeshInstance3D
+        if str(edit["key"]).is_empty():
+            part.mesh=edit["value"] as Mesh
+        else:
+            part.set_meta(edit["key"],edit["value"])
+    return {"mesh_slots":mesh_slots,"metadata_slots":meta_slots,"unique_resources":by_id.size()}
