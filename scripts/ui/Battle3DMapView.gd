@@ -47,6 +47,8 @@ var _camera_size: float = 28.0
 var _state_snapshot: Dictionary = {}
 # Per-view invalidation, independent of the Main HUD cache and prior match.
 var _live_sync_key: Variant = null
+# One short-lived receipt for the last public detailed AI camp action.
+var _camp_ai_receipt: Dictionary = {}
 var _viewing_side: int = 0
 var _selected_hint_unit_id: String = ""
 var _ranges_node: Node3D = null
@@ -499,6 +501,18 @@ func _consume_m07_ai_attack(current: Dictionary) -> Dictionary:
         return {}
     return receipt.get("captured",{})
 
+func _disconnect_camp_ai() -> void:
+    _camp_ai_receipt={}
+    if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_on_camp_board_action):
+        _live_board.disconnect("tactical_action_committed",_on_camp_board_action)
+
+func _on_camp_board_action(event:Dictionary) -> void:
+    # Every newer action supersedes any prior unplayed camp receipt.
+    _camp_ai_receipt={}
+    if not visible or not is_instance_valid(_live_board):
+        return
+    _camp_ai_receipt=CampPlayback.capture_ai(_live_board,_scene,_viewing_side,event)
+
 func sync_live_battle(sync_key: int) -> void:
     if not visible or not is_instance_valid(_live_board):
         return
@@ -508,11 +522,15 @@ func sync_live_battle(sync_key: int) -> void:
     var current: Dictionary = _current_state()
     if current != _state_snapshot:
         if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
+            _camp_ai_receipt={}
             return
         if int(current.get("winner",-1)) != -1:
             close_view()
             return
         _drop_3d_quote()
+        # Transfer both independent receipts across the single scene refresh.
+        var camp_receipt:Dictionary=_camp_ai_receipt
+        _camp_ai_receipt={}
         var m07_ai: Dictionary=_consume_m07_ai_attack(current)
         var effects: Dictionary={"hits":[],"wrecks":[]}
         if not m07_ai.is_empty():
@@ -521,7 +539,9 @@ func sync_live_battle(sync_key: int) -> void:
         _adopt_m07_wrecks(effects["wrecks"])
         if not m07_ai.is_empty():
             _play_m07_results(m07_ai,effects)
+        CampPlayback.play(_live_board,_scene,_viewing_side,camp_receipt)
         return
+    _camp_ai_receipt={}
     _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()
@@ -684,6 +704,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     # Standalone and browser tests remain read-only.
     _set_immersive_mode(false)
     _disconnect_m07_ai_events()
+    _disconnect_camp_ai()
     _live_board = null
     _live_sync_key = null
     _order_quote.clear()
@@ -787,6 +808,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     _live_board = board
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m07_ai_attack):
         board.connect("tactical_action_committed",_record_m07_ai_attack)
+    if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_on_camp_board_action):
+        board.connect("tactical_action_committed",_on_camp_board_action)
     _live_sync_key = null
     # Fullscreen map-first mode is exclusive to a live game, never to a
     # detached 3D studio preview (where execution must remain impossible).
@@ -1746,6 +1769,7 @@ func _on_viewport_input(event: InputEvent) -> void:
 
 func close_view(restore_map_focus: bool = true) -> void:
     _disconnect_m07_ai_events()
+    _disconnect_camp_ai()
     _drop_3d_quote()
     if unit_detail_panel != null:
         unit_detail_panel.hide()

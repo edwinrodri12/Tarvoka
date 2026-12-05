@@ -1,0 +1,82 @@
+name: TARVOKA Logistic V95 isolated Studio native QA
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/LogisticStudioCanteenReview.gd'
+      - 'tests/test_logistic_studio_v95_candidate.gd'
+      - 'tools/audit_logistic_v95_native.py'
+      - '.github/workflows/logistic-studio-v95-native-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate-native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and native Mesa renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import exact candidate and record source hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/logistic-studio-v95
+          git rev-parse HEAD | tee build/qa/logistic-studio-v95/source-commit.txt
+          sha256sum scripts/ui/LogisticStudioCanteenReview.gd tests/test_logistic_studio_v95_candidate.gd scripts/ui/LogisticStudioPackReview.gd scripts/ui/MedicStudioSculptReview.gd scripts/ui/MedicStudioKitReview.gd scripts/ui/UnitModels3D.gd tools/audit_logistic_v95_native.py > build/qa/logistic-studio-v95/source.sha256
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/infantry-published-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
+          fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/logistic-studio-v95/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/logistic-studio-v95/import.log; then exit 1; fi
+      - name: Verify eight factions, same-model before-after, poses, damage and tactical isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+            /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . \
+            --script res://tests/test_logistic_studio_v95_candidate.gd 2>&1 | tee build/qa/logistic-studio-v95/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/logistic-studio-v95/native.log; then exit 1; fi
+          grep -Fq 'PASS LOGISTIC STUDIO V95 CANDIDATE:' build/qa/logistic-studio-v95/native.log
+          test "$(find build/qa/logistic-studio-v95 -name '*.png' | wc -l)" -eq 12
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("build/qa/logistic-studio-v95")
+          for faction in (0, 5):
+              for side in (-1, 0, 1):
+                  before = root / f"baseline_f{faction}_{side}.png"
+                  after = root / f"candidate_f{faction}_{side}.png"
+                  assert before.is_file() and after.is_file()
+                  for image in (before, after):
+                      assert image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+                  assert before.read_bytes() != after.read_bytes(), "unchanged candidate image"
+          PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Independently audit native macro captures and faction paint
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check Pillow==11.3.0
+          python -B tools/audit_logistic_v95_native.py --self-test
+          python -B tools/audit_logistic_v95_native.py build/qa/logistic-studio-v95 --expected-commit "$(git rev-parse HEAD)" --source-root . > build/qa/logistic-studio-v95/native-raster-receipt.json
+          cat build/qa/logistic-studio-v95/native-raster-receipt.json
+      - name: Preserve actual native evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logistic-studio-v95-candidate-native
+          path: build/qa/logistic-studio-v95/
+          if-no-files-found: warn
