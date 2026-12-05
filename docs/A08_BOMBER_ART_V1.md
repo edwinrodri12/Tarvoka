@@ -83,3 +83,7 @@ Solicitud del usuario 5 dic: falta un poco de detalle, comparar con Bastion. Ref
 
 ### Ajuste físico de microdetalles V1.10
 Preparar candidato hijo de 57675f3 sin sustituir su CI. Seis cierres/juntas se construyen como placas cerradas adaptadas a las caras reales de AccessCover y DorsalSpine mediante intersección de rayos en coordenadas locales; cada esquina penetra 0.003 y emerge 0.011. No añadir piezas ni ampliar huella horizontal. QA comprueba los seis soportes, caras finitas y asiento en cada vértice; añade comparación exacta de geometría, pose, visibilidad y materiales con refinamiento activado/desactivado en LOD6/8 para nueve pigmentos y cinco acciones. No es prueba de igualdad contra código histórico, sino de aislamiento del interruptor de acabado. Pendiente Godot; no activar nueva CI hasta conocer el primer candidato.
+
+
+### Comparación directa con Bastion en visor real
+Seis capturas nuevas independientes del comparativo old/new: seleccionar apc V25 y bomber V1.10 LOD13 por OptionButton real, facción 0, D0, mismo SubViewport/iluminación, tres direcciones comunes con encuadre ortográfico normalizado por cajas de mallas visibles; métricas de geometría/materiales informativas, no puntuación de calidad. No modificar adaptador compartido. Análisis independiente de los seis apoyos curvos: 2646 muestras de triángulos según anillos fuente, error máximo interpolado 0.00010035 unidades (<0.003 de asiento); análisis matemático, no ejecución Godot. Mantener rama separada hasta CI del primer V1.10.
