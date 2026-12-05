@@ -32,13 +32,13 @@ static func capture_player(events:Array[Dictionary],order:Dictionary,before:Dict
         return {}
     var event:Dictionary=events[0]
     var result:Variant=event.get("result")
-    if event.get("kind")!="attack" or not result is Dictionary or result.get("valid")!=true or not is_same(result.get("state"),after):
+    if event.get("kind")!="attack" or not result is Dictionary or result.get("valid")!=true or not result.get("state") is Dictionary or result["state"]!=after:
         return {}
     var source:Variant=order.get("unit_id")
     var target:Variant=order.get("target_id")
     if not source is String or not target is String or source.is_empty() or target.is_empty() or source==target or event.get("unit_id")!=source or result.get("attacker_id")!=source or result.get("defender_id")!=target:
         return {}
-    if before.get("terrain")!=after.get("terrain") or before.get("faction")!=viewer:
+    if before.get("terrain")!=after.get("terrain") or before.get("faction")!=viewer or after.get("faction")!=viewer:
         return {}
     var old_source:Dictionary=_unique(before,source)
     var new_source:Dictionary=_unique(after,source)

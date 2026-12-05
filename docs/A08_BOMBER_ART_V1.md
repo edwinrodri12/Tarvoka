@@ -107,3 +107,7 @@ La evidencia del arranque frío c1eb231, run 47493407878 SUCCESS, artifact 15921
 
 ### Anclaje del impacto para ambos bandos
 El run 47493628943 falló en evidencia visual del objetivo: 0 píxeles de diferencia porque el destello quedaba dentro del tanque. 47493894582 también falló en ese paso, antes de validar ataques del jugador. Incorporar el anclaje de c996f42 al candidato aislado: el recibo humano captura únicamente la malla pública del defensor exacto; al reproducir, comprobar bando/viewer y altura real. Reemplazar la comprobación de altura fija por coincidencia XZ, margen sobre geometría y cota superior, sin bajar el umbral de captura. Mantener pendiente el candidato combinado hasta que c996f42 y pruebas correspondientes pasen.
+
+
+### Prueba adversarial de geometría y recibo humano
+Añadir suite aislada para anclaje con transformación anidada rotada/escalada, escena desplazada, mallas ocultas o en cola de borrado, ID/celda/bando/viewer incorrectos, capa aérea, niebla, valores no finitos/excesivos, superviviente con malla post más alta, desaparición confirmada y rechazo cuando el supuesto derrotado aún existe. Capturar copia profunda del evento humano y referencia exacta al estado en listener; exigir identidad en puente y equivalencia de copia en módulo, y facción posterior igual. No cambia reglas; no ejecutar otra ola de CI antes de resultado de c996f42. Pendiente validación.

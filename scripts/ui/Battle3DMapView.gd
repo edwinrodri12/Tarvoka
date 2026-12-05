@@ -1348,7 +1348,11 @@ func _confirm_3d_order() -> void:
     # Listen only for this one confirmed player bomber attack. No duplicate
     # Session call and no change to the camp confirmation bridge.
     var payload_events:Array[Dictionary]=[]
-    var payload_listener:Callable=func(event:Dictionary): payload_events.append(event)
+    var payload_state_refs:Array=[]
+    var payload_listener:Callable=func(event:Dictionary):
+        payload_events.append(event.duplicate(true))
+        var result:Variant=event.get("result")
+        payload_state_refs.append(result.get("state") if result is Dictionary else null)
     var wants_payload:bool=order_kind=="attack" and visual.get("role")=="bomber" and _live_board.has_signal("tactical_action_committed")
     var payload_listening:bool=false
     if wants_payload:
@@ -1359,7 +1363,7 @@ func _confirm_3d_order() -> void:
         _live_board.disconnect("tactical_action_committed",payload_listener)
     var committed:bool=confirmation["committed"]
     var player_payload:Dictionary={}
-    if committed and payload_listening:
+    if committed and payload_listening and payload_state_refs.size()==1 and is_same(payload_state_refs[0],_current_state()):
         player_payload=A08Payload.capture_player(payload_events,order,_order_quote.get("state",{}),_current_state(),before_scene,_viewing_side)
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
