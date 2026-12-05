@@ -115,7 +115,7 @@ func _run() -> void:
                 check(is_equal_approx(pulse.position.y,expected_top+0.24),"exact maximum prior/current public geometry plus flash clearance")
             if lethal:
                 check(scene.get_node_or_null("Unidad3D_target")==null,"no selectable defeated target resurrected")
-            check(pulse.position.y<=Terrain.height_at(cells,target)+2.64,"bounded tactical altitude")
+            check(pulse.position.y<=Terrain.height_at(cells,target)+Payload.MAX_SURFACE_HEIGHT+Payload.CLEARANCE,"bounded tactical altitude")
             check(not pulse.visible and not pulse.has_meta("cell") and pulse.get_meta("visual_only",false),"delayed and not selectable")
             var delay:float=float(pulse.get("_delay"))
             pulse.call("advance",delay+0.01)

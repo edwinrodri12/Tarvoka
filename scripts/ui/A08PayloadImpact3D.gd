@@ -8,6 +8,8 @@ const Visibility=preload("res://scripts/core/Visibility.gd")
 const Domains=preload("res://scripts/core/Domains.gd")
 const CONTROLLER:String="A08_ImpactoObjetivo"
 const PULSE_TIME:float=0.20
+const MAX_SURFACE_HEIGHT:float=Terrain.CELL*1.5
+const CLEARANCE:float=0.24
 var _delay:float=0.0
 var _elapsed:float=0.0
 var _flash:MeshInstance3D
@@ -98,13 +100,13 @@ static func start(scene:Node3D,source_id:String,origin:Vector2i,target:Vector2i,
     elif target_model!=null:
         return null
     var ground:float=Terrain.height_at(cells,target)
-    if top<ground-0.25 or top>ground+2.40:
+    if top<ground-0.25 or top>ground+MAX_SURFACE_HEIGHT:
         return null
     var effect:Node3D=load("res://scripts/ui/A08PayloadImpact3D.gd").new()
     effect.name=CONTROLLER
     effect.set_meta("visual_only",true)
     effect.set_meta("tarvoka_a08_payload_effect",true)
-    effect.position=Terrain.world_at(target)+Vector3(0,top+0.24,0)
+    effect.position=Terrain.world_at(target)+Vector3(0,top+CLEARANCE,0)
     scene.add_child(effect)
     effect.call("_configure",primary_time*0.5)
     return effect

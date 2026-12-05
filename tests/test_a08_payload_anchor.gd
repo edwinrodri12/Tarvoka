@@ -101,6 +101,13 @@ func _run() -> void:
     check(effect!=null and is_equal_approx(effect.position.y,top+0.2+0.24),"surviving target clears greater of previous and rebuilt geometry")
     if effect!=null:
         effect.free()
+    pivot.position.y+=1.45
+    var tall:Dictionary=Anchor.capture(scene,"target",target,0,0)
+    check(float(tall.get("top",0.0))>ground+Terrain.CELL,"tall public model exceeds previous fixed limit")
+    effect=Payload.start(scene,"bomber",origin,target,"ground",0.55,receipt)
+    check(effect!=null and is_equal_approx(effect.position.y,float(tall.get("top",0.0))+Payload.CLEARANCE),"tall actual model still gets bounded impact")
+    if effect!=null:
+        effect.free()
     scene.remove_child(model)
     check(Payload.start(scene,"bomber",origin,target,"ground",0.55,receipt)==null,"missing surviving target rejects effect")
     receipt["after_hp"]=0

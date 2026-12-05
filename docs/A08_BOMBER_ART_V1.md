@@ -115,3 +115,7 @@ Añadir suite aislada para anclaje con transformación anidada rotada/escalada, 
 
 ### Cobertura de derrota confirmada
 Ampliar la suite de dominios a 12 combates reales: ambos jugadores, suelo y mar, supervivencia y derrota; IA en ambos dominios y ambas condiciones. Se comprueba resultado independiente del motor, ID público previo, desaparición del modelo derrotado, altura exacta previa o máximo previa/posterior, límites y limpieza; no resucitar unidad para mostrar efecto. La prueba de mallas se ejecutará en OpenGL nativo para evitar que el renderer dummy invalide AABB. Pendiente CI.
+
+
+### Cota de radar elevado y evidencia adicional
+c996f42 run 47495699040 sólo falla en pulso G13, artifact 15922083778 confirma 1832 píxeles de cambio en objetivo tanque. 82e6a72 candidato aislado eleva cota de geometría pública a 1.5*CELL, conserva margen +0.24 y umbral de diferencia. Incorporar misma corrección aquí, capturar también destello/reposo del G13 (18 PNG totales) y restablecer cámara original para contraimpacto del bombardero. Añadir caso sintético de malla alta real, mantener rechazo de valores extremos. Pendiente CI; no cambiar perfiles ni modelos G13/M07.

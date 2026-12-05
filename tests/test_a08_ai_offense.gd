@@ -102,6 +102,10 @@ func _run() -> void:
         var model:=scene.get_node_or_null("Unidad3D_A08-enemy") as Node3D
         var actions:=scene.get_node_or_null("A08_AccionesBatalla") as Terrain.BomberActions
         var pulse:=scene.get_node_or_null(Payload.CONTROLLER) as Node3D
+        if mode in ["attack","counter"]:
+            var measured:Dictionary=Anchor.capture(scene,"target",Vector2i(2,3),0,0)
+            var ground:float=Terrain.height_at(scene.get_meta("public_cells",{}),Vector2i(2,3))
+            print("A08 TARGET ANCHOR ",mode,": post=",measured," ground=",ground," effect=",pulse!=null)
         check((pulse!=null)==(mode in ["attack","counter"]),"target pulse only after confirmed public release "+mode)
         if mode in ["attack","counter"]:
             check(actions!=null and actions.active() and Art.has_model(model),"actual offensive playback "+mode)
@@ -133,16 +137,21 @@ func _run() -> void:
                 var opened:Image=await Frame.capture(view,mode+"-bay-open")
                 check(opened!=null and Frame.changed(closed,opened)>8,"native payload animation visibly changes frame "+mode)
                 var target_frame:Image=null
-                if pulse!=null and mode=="attack":
+                var target_label:String="payload-target" if mode=="attack" else "payload-counter-target"
+                if pulse!=null:
                     await Frame.prepare(view,pulse.position,Vector3(3.5,5.5,4.0),5.0)
-                    target_frame=await Frame.capture(view,"payload-target-impact")
-                    check(target_frame!=null,"actual target impact framebuffer")
+                    target_frame=await Frame.capture(view,target_label+"-impact")
+                    check(target_frame!=null,"actual target impact framebuffer "+mode)
                 if pulse!=null:
                     pulse.call("advance",Payload.PULSE_TIME+0.01)
                     check(not pulse.visible and pulse.is_queued_for_deletion(),"pulse expires inside presentation slot")
-                if mode=="attack":
-                    var rest_target:Image=await Frame.capture(view,"payload-target-rest")
-                    check(rest_target!=null and Frame.changed(target_frame,rest_target)>8,"target impact visibly changes native frame")
+                if target_frame!=null:
+                    var rest_target:Image=await Frame.capture(view,target_label+"-rest")
+                    check(rest_target!=null and Frame.changed(target_frame,rest_target)>8,"target impact visibly changes native frame "+mode)
+                # Restore exactly the same camera before comparing the
+                # bomber's counterdamage against its own closed-bay frame.
+                if mode=="counter":
+                    await Frame.prepare(view,model.position,Vector3(4.0,-1.1,4.0),5.0)
                 actions.advance(primary_time*0.5+0.005)
                 check(not actions.active() and absf(door.rotation.z)<0.001,"primary attack restored "+mode)
                 if mode=="counter":

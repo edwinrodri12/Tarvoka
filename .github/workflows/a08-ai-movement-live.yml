@@ -146,7 +146,7 @@ jobs:
           import hashlib, json
           from PIL import Image, ImageChops
           root = Path('build/qa/a08-ai-live')
-          expected = {'flight-start','flight-mid','flight-end','attack-bay-closed','attack-bay-open','counter-bay-closed','counter-bay-open','counter-impact','wreck-delay','wreck-falling','wreck-grounded','wreck-cleared','hit-rest','hit-active','payload-target-impact','payload-target-rest'}
+          expected = {'flight-start','flight-mid','flight-end','attack-bay-closed','attack-bay-open','counter-bay-closed','counter-bay-open','counter-impact','wreck-delay','wreck-falling','wreck-grounded','wreck-cleared','hit-rest','hit-active','payload-target-impact','payload-target-rest','payload-counter-target-impact','payload-counter-target-rest'}
           files = sorted(root.glob('*.png'))
           assert {p.stem for p in files} == expected
           hashes = {}
@@ -155,7 +155,7 @@ jobs:
                   assert im.size == (900,650), p
                   assert any(lo != hi for lo, hi in im.convert('RGB').getextrema()), p
               hashes[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
-          pairs = [('flight-start','flight-mid'),('flight-mid','flight-end'),('attack-bay-closed','attack-bay-open'),('counter-bay-closed','counter-bay-open'),('counter-bay-closed','counter-impact'),('wreck-delay','wreck-falling'),('wreck-grounded','wreck-cleared'),('hit-rest','hit-active'),('payload-target-rest','payload-target-impact')]
+          pairs = [('flight-start','flight-mid'),('flight-mid','flight-end'),('attack-bay-closed','attack-bay-open'),('counter-bay-closed','counter-bay-open'),('counter-bay-closed','counter-impact'),('wreck-delay','wreck-falling'),('wreck-grounded','wreck-cleared'),('hit-rest','hit-active'),('payload-target-rest','payload-target-impact'),('payload-counter-target-rest','payload-counter-target-impact')]
           differences = {}
           for a,b in pairs:
               with Image.open(root/(a+'.png')) as x, Image.open(root/(b+'.png')) as y:
