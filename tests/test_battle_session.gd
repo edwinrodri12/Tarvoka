@@ -44,6 +44,7 @@ func _initialize() -> void:
     assert(not Session.end_turn(won["state"])["valid"])
     assert(not Session.attack(won["state"], "red", "blue")["valid"])
     _check_layered_weather_save()
+    _check_ordinary_turn_authority(terrain)
     print("PASS battle session: move, turn ownership, attack, victory, immutability, faction fallback")
     quit(0)
 
@@ -106,3 +107,70 @@ func _check_layered_weather_save() -> void:
         assert(resumed["units"][0]["fuel"] == 0 and not resumed["units"][0]["moved"])
         assert(resumed["units"][2]["fuel"] == snapshot["units"][2]["fuel"] - 1)
         assert(Hints.for_unit(resumed,"APC")["moves"].is_empty())
+
+# No camp policy is required to reject malformed persistent state.
+# In particular, never consume an aircraft's fuel before a denial.
+func _check_ordinary_turn_authority(terrain:Array)->void:
+    for side in [0,1]:
+        for fog in [false,true]:
+            var state:Dictionary=Session.start([
+                Roles.make_unit("own",side,Vector2i(3,2),"line"),
+                Roles.make_unit("enemy",1-side,Vector2i(4,2),"line"),
+                Roles.make_unit("air",side,Vector2i(5,2),"fighter")
+            ],terrain,side,fog,true,true,true,false,"clear",true)
+            var expected:Dictionary=state.duplicate(true)
+            var ended:Dictionary=Session.end_turn(state)
+            assert(ended["valid"] and ended["state"]["faction"]==1-side)
+            assert(Codec.decode(Codec.encode(ended["state"]))==ended["state"])
+            assert(state==expected)
+            var phases:Array=[["faction",float(side)],["faction",str(side)],
+                ["faction",null],["winner","-1"],["winner",-1.0],["winner",null]]
+            for spec in phases:
+                var bad:Dictionary=state.duplicate(true)
+                bad[spec[0]]=spec[1]
+                var before:Dictionary=bad.duplicate(true)
+                assert(Codec.encode(bad).is_empty())
+                for denied in [Session.move(bad,"own",Vector2i(3,3)),
+                    Session.attack(bad,"own","enemy"),
+                    Session.purchase(bad,Vector2i(0,0),"line"),
+                    Session.resupply(bad,"air"),Session.end_turn(bad)]:
+                    assert(not denied["valid"] and denied["state"]==before and bad==before)
+                    denied["state"]["units"][0]["hp"]=0
+                    assert(bad==before)
+            var cases:Array=[]
+            for system in ["economy","control","camps"]:
+                for value in [null,42]:
+                    var bad:Dictionary=state.duplicate(true)
+                    bad[system]=value
+                    cases.append(bad)
+            for spec in [["role","unknown"],["domain","ground"],["target_domains",["ground"]],
+                ["fuel",-1],["acted",0],["attack_range",9],["cover",null],
+                ["pos",Vector2i(-1,0)],["id","own"]]:
+                var bad:Dictionary=state.duplicate(true)
+                bad["units"][2][spec[0]]=spec[1]
+                cases.append(bad)
+            var collision:Dictionary=state.duplicate(true)
+            collision["units"][1]["pos"]=collision["units"][0]["pos"]
+            cases.append(collision)
+            var bad_credits:Dictionary=state.duplicate(true)
+            bad_credits["economy"]["credits"]=[0]
+            cases.append(bad_credits)
+            var bad_scores:Dictionary=state.duplicate(true)
+            bad_scores["control"]["scores"]=[0]
+            cases.append(bad_scores)
+            for bad in cases:
+                var before:Dictionary=bad.duplicate(true)
+                assert(Codec.encode(bad).is_empty())
+                var denied:Dictionary=Session.end_turn(bad)
+                assert(not denied["valid"] and denied["state"]==before and bad==before)
+                denied["state"]["units"][2]["hp"]=0
+                assert(bad==before)
+            var legacy:Dictionary=state.duplicate(true)
+            legacy.erase("economy")
+            legacy.erase("control")
+            for key in ["role","vision","attack_range","attack_min_range","moved","reacted"]:
+                legacy["units"][1].erase(key)
+            assert(Codec.decode(Codec.encode(legacy))==legacy)
+            assert(Session.end_turn(legacy)["valid"])
+            assert(state==expected)
+    print("PASS ordinary turn authority: 120 malformed phase actions and 72 invalid turn states, legacy and fog parity")
