@@ -211,7 +211,7 @@ func _check_mirrored_route_ties() -> void:
     for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
         for fog in [false,true]:
             for weather in ["clear","snow"]:
-                for kind in ["recipients","staging","bases"]:
+                for kind in ["recipients","staging","bases","layered"]:
                     var expected: Dictionary = {}
                     for side in [0,1]:
                         var map: Array = []
@@ -234,6 +234,9 @@ func _check_mirrored_route_ties() -> void:
                             army.append(Roles.make_unit("B",side,_local_cell(Vector2i(6,4),side,dims.x),"line"))
                         elif kind == "staging":
                             army.append(Roles.make_unit("A",side,_local_cell(Vector2i(4,4),side,dims.x),"line"))
+                        elif kind == "layered":
+                            army.append(Roles.make_unit("A",side,_local_cell(Vector2i(2,4),side,dims.x),"line"))
+                            army.append(Roles.make_unit("H",side,_local_cell(Vector2i(2,4),side,dims.x),"attack_heli"))
                         var state: Dictionary = Session.start(army,map,side,fog,false,true,true,false,weather)
                         if kind == "bases":
                             state["units"][0]["ammo"] = 0
@@ -269,7 +272,7 @@ func _check_mirrored_route_ties() -> void:
                             assert(local["site"] == Vector2i(2,4))
                         else:
                             assert(plan["recipient_id"] == "A")
-                            if kind == "recipients":
+                            if kind in ["recipients","layered"]:
                                 assert(local["destination"] == Vector2i(3,4))
                         if side == 0:
                             expected = local
@@ -279,5 +282,5 @@ func _check_mirrored_route_ties() -> void:
                         assert(move["valid"] and state == frozen)
                         _supply_roundtrip(move["state"])
                         checked += 1
-    assert(checked == 72)
-    print("PASS mirrored logistics ties: 72 legal plans, 36 mirrored pairs, 72 input-order invariances")
+    assert(checked == 96)
+    print("PASS mirrored logistics ties: 96 legal plans, 48 mirrored pairs, 96 input-order invariances including layered recipients")
