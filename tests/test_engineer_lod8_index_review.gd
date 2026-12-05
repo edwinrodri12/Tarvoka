@@ -81,6 +81,117 @@ func _depth_candidates(model: Node3D,camera: Camera3D)->Array[Dictionary]:
         hits.resize(12)
     return hits
 
+# Resource lifetime probe, separate from the disposable reversible A/B plan.
+# WeakRef avoids the measurement itself keeping the old mesh alive.
+func _transient_mesh_ref()->WeakRef:
+    var mesh:=ArrayMesh.new()
+    return weakref(mesh)
+
+func _mesh_weak_receipts(entries: Array,key: String)->Dictionary:
+    var result: Dictionary={}
+    for entry in entries:
+        var mesh: ArrayMesh=entry[key] as ArrayMesh
+        var identity: int=mesh.get_instance_id()
+        if not result.has(identity):
+            result[identity]={"weak":weakref(mesh),"bytes":Review.payload(mesh)}
+    return result
+
+func _alive_mesh_payload(receipts: Dictionary)->Dictionary:
+    var count: int=0
+    var bytes: int=0
+    for row in receipts.values():
+        var handle: WeakRef=row["weak"] as WeakRef
+        if handle.get_ref()!=null:
+            count+=1
+            bytes+=int(row["bytes"])
+    return {"count":count,"encoded_bytes":bytes}
+
+func _scan_mesh_meta(value: Variant,path: String,receipts: Dictionary,hits: Dictionary,depth: int)->void:
+    if value is ArrayMesh:
+        var identity: int=value.get_instance_id()
+        if receipts.has(identity):
+            if not hits.has(identity):
+                hits[identity]=[]
+            hits[identity].append(path)
+    elif depth<12 and value is Dictionary:
+        for key in value:
+            _scan_mesh_meta(key,path+"/<key>",receipts,hits,depth+1)
+            _scan_mesh_meta(value[key],path+"/"+str(key),receipts,hits,depth+1)
+    elif depth<12 and value is Array:
+        for i in range(value.size()):
+            _scan_mesh_meta(value[i],path+"/"+str(i),receipts,hits,depth+1)
+
+func _model_retained_refs(model: Node3D,receipts: Dictionary)->Dictionary:
+    var hits: Dictionary={}
+    var nodes: Array[Node]=[model]
+    nodes.append_array(model.find_children("*","",true,false))
+    for node in nodes:
+        var prefix: String=str(model.get_path_to(node))
+        if node is MeshInstance3D:
+            _scan_mesh_meta((node as MeshInstance3D).mesh,prefix+"/mesh",receipts,hits,0)
+        for key in node.get_meta_list():
+            _scan_mesh_meta(node.get_meta(key),prefix+"/meta/"+str(key),receipts,hits,0)
+    var bytes: int=0
+    var locations: Array[Dictionary]=[]
+    for identity in hits:
+        bytes+=int(receipts[identity]["bytes"])
+        locations.append({"encoded_bytes":receipts[identity]["bytes"],"references":hits[identity]})
+    return {"count":hits.size(),"encoded_bytes":bytes,"locations":locations}
+
+func _begin_retention_probe(view: SubViewport)->Dictionary:
+    var model: Node3D=Models.build("infantry_engineer",0,true,8)
+    if model==null:
+        return {}
+    view.add_child(model)
+    Models.restore_model_pose("infantry_engineer",model)
+    var plan: Dictionary=Review.prepare(model)
+    var entries: Array=plan.get("entries",[])
+    if entries.is_empty():
+        model.free()
+        return {}
+    var originals: Dictionary=_mesh_weak_receipts(entries,"before")
+    var indexed: Dictionary=_mesh_weak_receipts(entries,"after")
+    if not Review.switch(plan,true):
+        model.free()
+        return {}
+    var model_refs: Dictionary=_model_retained_refs(model,originals)
+    # Return weak handles and scalars only; no A/B entries or strong mesh refs.
+    return {"model":model,"originals":originals,"indexed":indexed,
+        "model_refs":model_refs,"baseline_bytes":plan["before_bytes"],
+        "indexed_bytes":plan["after_bytes"]}
+
+func _retention_probe(view: SubViewport)->Dictionary:
+    check(_transient_mesh_ref().get_ref()==null,"weak control does not retain mesh")
+    var probe: Dictionary=_begin_retention_probe(view)
+    check(not probe.is_empty(),"build actual retention probe")
+    if probe.is_empty():
+        return {}
+    await process_frame
+    await process_frame
+    var live_originals: Dictionary=_alive_mesh_payload(probe["originals"])
+    var live_indexed: Dictionary=_alive_mesh_payload(probe["indexed"])
+    var refs: Dictionary=probe["model_refs"]
+    check(int(live_indexed["encoded_bytes"])==int(probe["indexed_bytes"]),"indexed payload present after A/B plan released")
+    check(int(live_originals["count"])>=int(refs["count"]),"metadata references remain live")
+    check(int(live_originals["encoded_bytes"])<=int(probe["baseline_bytes"]),"original subset bounded")
+    var model: Node3D=probe["model"] as Node3D
+    model.free()
+    probe.erase("model")
+    await process_frame
+    await process_frame
+    var freed_originals: Dictionary=_alive_mesh_payload(probe["originals"])
+    var freed_indexed: Dictionary=_alive_mesh_payload(probe["indexed"])
+    check(int(freed_indexed["count"])==0,"disposable indexed resources released with model")
+    check(int(freed_originals["count"])<=int(live_originals["count"]),"original reference count cannot grow after model free")
+    var baseline: int=int(probe["baseline_bytes"])
+    var total: int=int(live_originals["encoded_bytes"])+int(live_indexed["encoded_bytes"])
+    return {"baseline_selected_encoded_bytes":baseline,
+        "indexed_resources_live":live_indexed,"original_resources_still_live":live_originals,
+        "original_refs_in_model":refs,"original_resources_after_model_free":freed_originals,
+        "indexed_resources_after_model_free":freed_indexed,"selected_live_encoded_bytes":total,
+        "selected_encoded_byte_delta":total-baseline,
+        "scope":"WeakRef lifetime of selected ArrayMesh objects; not measured GPU allocation or device RAM"}
+
 func _run()->void:
     _synthetic()
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(INDEX_OUT))==OK,"QA output")
@@ -182,10 +293,13 @@ func _run()->void:
         records.append(row)
         model.free()
     check(records.size()==8 and photos==32,"complete eight-faction pixel evidence")
+    var retention: Dictionary=await _retention_probe(view)
+    check(not retention.is_empty(),"complete selected-resource lifetime receipt")
+    print("INDEX retention selected byte delta: ",retention.get("selected_encoded_byte_delta","unavailable"))
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
