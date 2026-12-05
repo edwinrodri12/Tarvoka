@@ -135,3 +135,7 @@ En el candidato visual aislado, cada actualización comprueba que ambos extremos
 
 ### Candidato de acabado facetado del impacto
 Separado del candidato completo 517a9e8 hasta validar sus 18 capturas y 12 combates. Reemplazar esferas por destello de tres anillos festoneados con paleta cálida y humo de tres lóbulos facetados en una sola malla; dos superficies, dos instancias por pulso, 72+96 triángulos, materiales y mallas reutilizados. Sin luces dinámicas, partículas GPU, nuevas reglas o extensión temporal. Validar caras cerradas, orientación, límites, atributos, reutilización y uso real; repetir evidencia de objetivo y revisar capturas para aprobar acabado. No tocar Studio V1.9.1 ni publicar antes de CI.
+
+
+### Evidencia del humo del objetivo
+El candidato facetado exige ahora 20 PNG nativos: añadir humo sin destello para tanque y G13, misma cámara y pose congelada de escena, y comparar impacto→humo→reposo con el umbral existente >8 píxeles. Esto distingue humo visible real de una mera propiedad del nodo. No cambia tiempo ni prueba anterior. Mantener rama aislada hasta resultado de 517a9e8.

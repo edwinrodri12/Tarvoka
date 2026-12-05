@@ -137,17 +137,25 @@ func _run() -> void:
                 var opened:Image=await Frame.capture(view,mode+"-bay-open")
                 check(opened!=null and Frame.changed(closed,opened)>8,"native payload animation visibly changes frame "+mode)
                 var target_frame:Image=null
+                var smoke_frame:Image=null
                 var target_label:String="payload-target" if mode=="attack" else "payload-counter-target"
                 if pulse!=null:
                     await Frame.prepare(view,pulse.position,Vector3(3.5,5.5,4.0),5.0)
                     target_frame=await Frame.capture(view,target_label+"-impact")
                     check(target_frame!=null,"actual target impact framebuffer "+mode)
+                    pulse.call("advance",Payload.PULSE_TIME*0.65)
+                    var smoke:=pulse.get_node("Humo") as MeshInstance3D
+                    var flash:=pulse.get_node("Destello") as MeshInstance3D
+                    check(pulse.visible and smoke.visible and not flash.visible,"actual smoke-only late phase "+mode)
+                    smoke_frame=await Frame.capture(view,target_label+"-smoke")
+                    check(smoke_frame!=null and Frame.changed(target_frame,smoke_frame)>8,"native flash to smoke transition "+mode)
                 if pulse!=null:
                     pulse.call("advance",Payload.PULSE_TIME+0.01)
                     check(not pulse.visible and pulse.is_queued_for_deletion(),"pulse expires inside presentation slot")
                 if target_frame!=null:
                     var rest_target:Image=await Frame.capture(view,target_label+"-rest")
                     check(rest_target!=null and Frame.changed(target_frame,rest_target)>8,"target impact visibly changes native frame "+mode)
+                    check(smoke_frame!=null and Frame.changed(smoke_frame,rest_target)>8,"native smoke differs from clean target "+mode)
                 # Restore exactly the same camera before comparing the
                 # bomber's counterdamage against its own closed-bay frame.
                 if mode=="counter":
