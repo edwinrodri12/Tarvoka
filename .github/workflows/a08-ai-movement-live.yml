@@ -13,7 +13,7 @@ on:
       - 'tests/A08LiveFrameCapture.gd'
       - '.github/workflows/a08-ai-movement-live.yml'
   push:
-    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205']
+    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205', 'integration/a08-camp-reconciled-20261205']
     paths:
       - 'scripts/ui/A08AIAttackReceipt.gd'
       - 'tests/test_a08_ai_receipt.gd'
@@ -93,6 +93,13 @@ jobs:
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_main_ai_sequence.gd 2>&1 | tee /tmp/a08-main-sequence.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-main-sequence.log; then exit 1; fi
           grep -F 'PASS A08 MAIN AI SEQUENCE:' /tmp/a08-main-sequence.log
+      - name: Verify integrated camp HUD lifecycle
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_camp_order_hud.gd 2>&1 | tee /tmp/a08-camp-hud.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-camp-hud.log; then exit 1; fi
+          grep -F 'PASS camp live AI playback:' /tmp/a08-camp-hud.log
+          grep -F 'PASS camp order HUD:' /tmp/a08-camp-hud.log
       - name: Verify exact viewport inventory and hash evidence
         run: |
           set -euo pipefail
