@@ -156,7 +156,9 @@ func _run() -> void:
                 if target_frame!=null:
                     var rest_target:Image=await Frame.capture(view,target_label+"-rest")
                     check(rest_target!=null and Frame.changed(target_frame,rest_target)>8,"target impact visibly changes native frame "+mode)
-                    check(smoke_frame!=null and Frame.changed(smoke_frame,rest_target)>350,"native smoke substantially differs from clean target "+mode)
+                    var smoke_pixels:int=Frame.changed_luma_pixels(smoke_frame,rest_target)
+                    print("A08 smoke full-resolution luminance ",mode,": ",smoke_pixels)
+                    check(smoke_frame!=null and smoke_pixels>350,"native smoke substantially differs from clean target "+mode)
                 # Restore exactly the same camera before comparing the
                 # bomber's counterdamage against its own closed-bay frame.
                 if mode=="counter":
