@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from review_m07_cross_proof import audit, audit_public, sha
+from review_m07_cross_proof import audit, audit_public, opaque_rgb_sha, sha
 
 HEAD = 'a' * 40
 ART = 'M07LandingShipV1.gd'
@@ -19,15 +19,19 @@ def encoded(value):
     return json.dumps(value, sort_keys=True).encode()
 
 
-def fixture_png(width, height, stage):
+def fixture_png(width, height, stage, *, level=6, filter_type=0, alpha=None):
     """Valid, small compressed RGB fixture; never evidence of a real render."""
     def chunk(kind, data):
         return (struct.pack('>I', len(data)) + kind + data +
                 struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
-    raw = (b'\x00' + bytes((stage, 31, 127)) * width) * height
+    pixel = bytes((stage, 31, 127)) + (bytes((alpha,)) if alpha is not None else b'')
+    row = pixel * width
+    if filter_type == 1:
+        row = pixel + b'\x00' * (len(row) - len(pixel))
+    raw = (bytes((filter_type,)) + row) * height
     return (b'\x89PNG\r\n\x1a\n' +
-            chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
-            chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+            chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6 if alpha is not None else 2, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(raw, level)) + chunk(b'IEND', b''))
 
 
 class CrossProofTests(unittest.TestCase):
@@ -189,6 +193,29 @@ class CrossProofTests(unittest.TestCase):
         self.report[1]['png_sha256'] = self.report[0]['png_sha256']
         self.rejects('browser damage screenshots identical')
 
+    def test_reencoded_identical_damage_pixels(self):
+        self.web['m07-1280-D3.png'] = fixture_png(1280, 720, 0, level=1)
+        self.report[1]['png_sha256'] = sha(self.web['m07-1280-D3.png'])
+        self.assertNotEqual(self.report[0]['png_sha256'], self.report[1]['png_sha256'])
+        self.rejects('browser damage pixels identical after decoding')
+
+    def test_decoded_hash_ignores_filter_and_opaque_alpha(self):
+        base = fixture_png(12, 8, 3)
+        changed = fixture_png(12, 8, 3, level=1, filter_type=1, alpha=255)
+        self.assertNotEqual(sha(base), sha(changed))
+        self.assertEqual(opaque_rgb_sha(base), opaque_rgb_sha(changed))
+
+    def test_nonopaque_browser_capture_rejected(self):
+        self.web['m07-1280-D0.png'] = fixture_png(1280, 720, 0, alpha=0)
+        self.report[0]['png_sha256'] = sha(self.web['m07-1280-D0.png'])
+        self.rejects('browser framebuffer is not opaque')
+
+    def test_decoded_hash_reports_real_change(self):
+        self.assertNotEqual(opaque_rgb_sha(fixture_png(12, 8, 0)),
+                            opaque_rgb_sha(fixture_png(12, 8, 3)))
+        result = self.run_audit()
+        self.assertTrue(all(len(row['rgb_sha256']) == 64 for row in result['browser_cases']))
+
     def test_wrong_alias(self):
         self.report[2]['url'] = self.report[2]['url'].replace('landing_ship', 'm07')
         self.rejects('browser entry URL mismatch')
@@ -255,6 +282,12 @@ class CrossProofTests(unittest.TestCase):
             report[1]['png_sha256'] = sha(frames['m07-1280-D3.png'])
         result = self.run_public(change)
         self.assertFalse(result['public_cases'][1]['same_png_as_predeploy'])
+
+    def test_public_reencoded_identical_damage_pixels(self):
+        def change(report, frames):
+            frames['m07-844-D3.png'] = fixture_png(844, 390, 0, level=1, filter_type=1)
+            report[3]['png_sha256'] = sha(frames['m07-844-D3.png'])
+        self.rejects_public('public damage pixels identical after decoding', change)
 
     def test_public_localhost_not_public(self):
         self.rejects_public('not the official public studio URL', lambda r, f: r[0].update(url=self.report[0]['url']))
