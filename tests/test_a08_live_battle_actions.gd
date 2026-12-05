@@ -109,6 +109,7 @@ func _run() -> void:
     check(cursor_before!=null and cursor_before.visible,"normal cursor visible before defeat")
     var old_enemy:=aircraft(view,"A08-E")
     var old_id: int=old_enemy.get_instance_id() if old_enemy!=null else 0
+    var old_stage:int=Art.stage(old_enemy) if old_enemy!=null else -1
     expected=Session.attack(before,"A07-K","A08-E")
     view.call("_confirm_3d_order")
     var battle := view.get("_scene") as Node3D
@@ -118,7 +119,8 @@ func _run() -> void:
     if wrecks!=null and wrecks.count()==1:
         wrecks.set_process(false)
         var wreck := wrecks.get_child(0) as Node3D
-        check(wreck.get_instance_id()==old_id and not wreck.has_meta("cell") and not wreck.visible and Art.stage(wreck)==4,"same old public mesh without unit identity")
+        check(wreck.get_instance_id()==old_id and not wreck.has_meta("cell") and wreck.visible and Art.stage(wreck)==old_stage,"same old public mesh remains visible without tactical identity")
+        check((wreck.get_node("Effects/Impact") as Node3D).visible,"actual initial defeat impact")
         var inherited_cursor:=view.get("_cursor") as MeshInstance3D
         check(inherited_cursor!=null and not inherited_cursor.visible,"newly defeated A08 does not retain inspection ring")
         check(view.inspect_cell(Vector2i(7,6),false),"wreck cell remains explicitly inspectable")
@@ -138,8 +140,10 @@ func _run() -> void:
             return
         wrecks.set_process(false)
         var old_altitude: float=wreck.position.y
-        wrecks.advance(0.70)
-        check(wreck.visible and wreck.position.y<old_altitude,"native wreck descends")
+        wrecks.advance(0.10)
+        check(wreck.visible and is_equal_approx(wreck.position.y,old_altitude) and Art.stage(wreck)==old_stage,"visible impact lead-in retains altitude and prior damage")
+        wrecks.advance(0.60)
+        check(wreck.visible and wreck.position.y<old_altitude and Art.stage(wreck)==4,"native wreck descends")
         var falling_position:Vector3=wreck.position
         view.call("_refresh_from_board")
         battle=view.get("_scene") as Node3D

@@ -598,6 +598,10 @@ class BomberWrecks extends Node3D:
         var elapsed: float=float(record.get("elapsed",0.0))
         if not origin.is_finite() or not is_finite(elapsed) or elapsed<0.0 or elapsed>=LIFE:
             return false
+        var prior_stage:Variant=record.get("prior_stage",Art.stage(actor))
+        if not prior_stage is int or int(prior_stage)<0 or int(prior_stage)>3:
+            return false
+        record["prior_stage"]=prior_stage
         actor.name="A08_Wreck_%d"%actor.get_instance_id()
         for key in ["cell","faction","selected","visual_layer","tarvoka_a08_live_action","tarvoka_a08_live_hit"]:
             actor.remove_meta(key)
@@ -616,8 +620,13 @@ class BomberWrecks extends Node3D:
         var origin: Vector3=record["origin"]
         var t: float=clampf((elapsed-DELAY)/FALL,0.0,1.0)
         var target:=Vector3(origin.x,float(record["ground_y"]),origin.z)
-        actor.visible=elapsed>=DELAY
+        # Retain the actual prior aircraft during the impact lead-in. It
+        # is visual-only from adoption onward; never disappear/reappear.
+        actor.visible=true
         actor.position=origin.lerp(target,t*t)
+        if elapsed<DELAY:
+            Art.pose(actor,"impact",0.05+0.60*elapsed/DELAY,int(record["prior_stage"]))
+            return
         Art.pose(actor,"destroy",t,4)
         if t>=1.0:
             Art.ambient(actor,elapsed)

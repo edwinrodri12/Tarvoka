@@ -47,7 +47,7 @@ func _run() -> void:
         quit(1)
         return
     check(first.get_parent()==wrecks and second.get_parent()==wrecks and first!=second,"one controller owns both old models")
-    check(first.position.is_equal_approx(first_position) and first.visible and not second.visible,"first timer preserved; second starts independently")
+    check(first.position.is_equal_approx(first_position) and first.visible and second.visible and Art.stage(first)==4 and Art.stage(second)<4,"first timer preserved; second visible lead-in starts independently")
     check(scene.find_children("A08_CrashEffects*","",false,false).size()==1,"one controller only")
     wrecks.set_process(false)
     wrecks.advance(0.60)

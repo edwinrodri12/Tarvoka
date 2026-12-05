@@ -98,6 +98,7 @@ func _run() -> void:
                     wrecks.set_process(false)
                     var wreck:=wrecks.get_child(0) as Node3D
                     check(wreck.get_instance_id()==original_id and not wreck.has_meta("cell"),"same old public aircraft, no tactical identity")
+                    check(wreck.visible and Art.stage(wreck)<4 and (wreck.get_node("Effects/Impact") as Node3D).visible,"visible initial defeat impact, no disappearance")
                     var altitude:float=wreck.position.y
                     await Frame.prepare(view,wreck.position,Vector3(4.0,5.8,4.0),6.0)
                     var before_wreck:Image=await Frame.capture(view,"wreck-delay")
