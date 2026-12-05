@@ -95,6 +95,9 @@ static func public_entries(state:Dictionary)->Array:
     if not entries is Array or entries.is_empty() or not state.get("terrain") is Array:
         return []
     var terrain:Array=state["terrain"]
+    # Reject unsupported boards consistently with the public map overlay.
+    if not Rules.supported_size(Rules.map_size(terrain)):
+        return []
     var profiles:Dictionary={}
     if state.has(RULES_FIELD):
         if not valid_rules(state[RULES_FIELD]):
