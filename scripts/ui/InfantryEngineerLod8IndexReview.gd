@@ -6,88 +6,121 @@ class_name TarvokaEngineerLod8IndexReview
 # Reject every unsupported channel instead of silently dropping attributes.
 const V17=preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 
+# Godot 4.3 stores positions and octahedrally encoded normals/tangents
+# in separate contiguous blocks of the same buffer. Re-encoding decoded
+# attributes changed every real Engineer mesh in the preceding experiment.
+# The version-pinned serialized ArrayMesh surface property lets us preserve
+# the EXACT already encoded bytes. This remains QA-only until verified.
+static func _surface(mesh: ArrayMesh)->Dictionary:
+    if mesh==null or mesh.get_surface_count()!=1:
+        return {}
+    var raw: Variant=mesh.get("_surfaces")
+    if not raw is Array or (raw as Array).size()!=1 or not raw[0] is Dictionary:
+        return {}
+    return raw[0]
+
 static func indexed(source: ArrayMesh, diagnostic: Dictionary={})->ArrayMesh:
+    diagnostic["reason"]="engine_version"
+    var version: Dictionary=Engine.get_version_info()
+    if int(version.get("major",0))!=4 or int(version.get("minor",0))!=3:
+        return null
     diagnostic["reason"]="surface_constraints"
     if source==null or not source.resource_path.is_empty() or source.get_surface_count()!=1 or source.get_blend_shape_count()!=0 or source.shadow_mesh!=null or source.custom_aabb!=AABB():
         return null
     if source.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES or source.surface_get_array_index_len(0)>0:
         return null
-    diagnostic["reason"]="array_constraints"
-    var arrays: Array=source.surface_get_arrays(0)
-    if arrays.size()!=Mesh.ARRAY_MAX:
+    var raw: Dictionary=_surface(source)
+    diagnostic["reason"]="raw_layout"
+    if raw.is_empty() or not raw.get("vertex_data") is PackedByteArray:
         return null
-    for slot in range(Mesh.ARRAY_MAX):
-        if slot not in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_TANGENT] and arrays[slot]!=null:
-            if arrays[slot].size()!=0:
-                diagnostic["reason"]="unsupported_channel_%d"%slot
-                return null
-    if not arrays[Mesh.ARRAY_VERTEX] is PackedVector3Array or not arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array:
+    for key in ["attribute_data","skin_data","lods","bone_aabbs","blend_shapes","index_data","index_count","2d"]:
+        if raw.has(key):
+            return null
+    var count: int=int(raw.get("vertex_count",0))
+    var format: int=int(raw.get("format",0))
+    var channels: int=Mesh.ARRAY_FORMAT_VERTEX|Mesh.ARRAY_FORMAT_NORMAL|Mesh.ARRAY_FORMAT_TANGENT
+    if count<6 or count>65536 or count%3!=0 or count!=source.surface_get_array_len(0) or (format&((1<<Mesh.ARRAY_MAX)-1))!=channels:
         return null
-    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
-    var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-    if vertices.size()<6 or vertices.size()%3!=0 or vertices.size()!=normals.size():
+    # Check the actual public layout queries before interpreting the
+    # serialized bytes. Reject compressed/2D/other layouts completely.
+    var vs: int=RenderingServer.mesh_surface_get_format_vertex_stride(format,count)
+    var ns: int=RenderingServer.mesh_surface_get_format_normal_tangent_stride(format,count)
+    if vs!=12 or ns!=8 or RenderingServer.mesh_surface_get_format_attribute_stride(format,count)!=0 or RenderingServer.mesh_surface_get_format_skin_stride(format,count)!=0:
         return null
-    # Godot 4.3 automatically adds tangents when normals are present.
-    if not arrays[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
+    if RenderingServer.mesh_surface_get_format_offset(format,count,Mesh.ARRAY_VERTEX)!=0 or RenderingServer.mesh_surface_get_format_offset(format,count,Mesh.ARRAY_NORMAL)!=count*vs or RenderingServer.mesh_surface_get_format_offset(format,count,Mesh.ARRAY_TANGENT)!=count*vs+4:
         return null
-    var tangents: PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT]
-    if tangents.size()!=vertices.size()*4:
+    var buffer: PackedByteArray=raw["vertex_data"]
+    if buffer.size()!=count*(vs+ns):
         return null
-    var unique_tangents:=PackedFloat32Array()
-    var unique_vertices:=PackedVector3Array()
-    var unique_normals:=PackedVector3Array()
-    var indices:=PackedInt32Array()
+    var positions:=PackedByteArray()
+    var shading:=PackedByteArray()
+    var indices:=PackedByteArray()
+    indices.resize(count*2)
     var keys: Dictionary={}
-    for i in range(vertices.size()):
-        # Exact position AND normal: never weld a hard edge or smooth seam.
-        var key: String=Marshalls.raw_to_base64(var_to_bytes([vertices[i],normals[i],tangents[i*4],tangents[i*4+1],tangents[i*4+2],tangents[i*4+3]]))
+    for i in range(count):
+        var p: PackedByteArray=buffer.slice(i*vs,(i+1)*vs)
+        var n: PackedByteArray=buffer.slice(count*vs+i*ns,count*vs+(i+1)*ns)
+        var key_bytes: PackedByteArray=p.duplicate()
+        key_bytes.append_array(n)
+        var key: String=Marshalls.raw_to_base64(key_bytes)
         if not keys.has(key):
-            keys[key]=unique_vertices.size()
-            unique_vertices.append(vertices[i])
-            unique_normals.append(normals[i])
-            for k in range(4):
-                unique_tangents.append(tangents[i*4+k])
-        indices.append(int(keys[key]))
-    # Compare decoded CPU array payload, not GPU buffer allocation or FPS.
+            keys[key]=keys.size()
+            positions.append_array(p)
+            shading.append_array(n)
+        indices.encode_u16(i*2,int(keys[key]))
     diagnostic["reason"]="no_saving"
-    if unique_vertices.size()*40+indices.size()*4>=vertices.size()*40:
+    if positions.size()+shading.size()+indices.size()>=buffer.size():
         return null
-    var result_arrays: Array=[]
-    result_arrays.resize(Mesh.ARRAY_MAX)
-    result_arrays[Mesh.ARRAY_VERTEX]=unique_vertices
-    result_arrays[Mesh.ARRAY_NORMAL]=unique_normals
-    result_arrays[Mesh.ARRAY_TANGENT]=unique_tangents
-    result_arrays[Mesh.ARRAY_INDEX]=indices
+    var reduced_buffer: PackedByteArray=positions.duplicate()
+    reduced_buffer.append_array(shading)
+    var row: Dictionary=raw.duplicate()
+    row["format"]=format|Mesh.ARRAY_FORMAT_INDEX
+    row["vertex_count"]=keys.size()
+    row["vertex_data"]=reduced_buffer
+    row["index_count"]=count
+    row["index_data"]=indices
     var result:=ArrayMesh.new()
-    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,result_arrays)
+    result.set("_surfaces",[row])
+    diagnostic["reason"]="raw_roundtrip_changed"
+    var actual: Dictionary=_surface(result)
+    if actual.get("vertex_data")!=reduced_buffer or actual.get("index_data")!=indices or int(actual.get("vertex_count",0))!=keys.size() or int(actual.get("index_count",0))!=count or int(actual.get("format",0))!=int(row["format"]):
+        return null
+    # Re-expand actual GPU-format bytes to the original ordered stream.
+    var actual_bytes: PackedByteArray=actual["vertex_data"]
+    var actual_index: PackedByteArray=actual["index_data"]
+    for i in range(count):
+        var ix: int=actual_index.decode_u16(i*2)
+        if ix>=keys.size():
+            return null
+        if actual_bytes.slice(ix*vs,(ix+1)*vs)!=buffer.slice(i*vs,(i+1)*vs):
+            return null
+        if actual_bytes.slice(keys.size()*vs+ix*ns,keys.size()*vs+(ix+1)*ns)!=buffer.slice(count*vs+i*ns,count*vs+(i+1)*ns):
+            return null
     diagnostic["reason"]="face_or_bounds_changed"
-    if result.get_surface_count()!=1 or result.get_faces()!=source.get_faces() or result.get_aabb()!=source.get_aabb():
+    if result.get_faces()!=source.get_faces() or result.get_aabb()!=source.get_aabb() or result.surface_get_material(0)!=source.surface_get_material(0) or result.surface_get_name(0)!=source.surface_get_name(0):
         return null
-    # Verify what Godot actually stores after re-encoding, not just inputs.
-    var actual: Array=result.surface_get_arrays(0)
-    var positions: PackedVector3Array=actual[Mesh.ARRAY_VERTEX]
-    var actual_normals: PackedVector3Array=actual[Mesh.ARRAY_NORMAL]
-    var actual_indices: PackedInt32Array=actual[Mesh.ARRAY_INDEX]
-    var actual_tangents: PackedFloat32Array=actual[Mesh.ARRAY_TANGENT]
+    # Independently check Godot's decoded attributes, as well as raw bytes.
+    var before: Array=source.surface_get_arrays(0)
+    var after: Array=result.surface_get_arrays(0)
+    var decoded_indices: PackedInt32Array=after[Mesh.ARRAY_INDEX]
     diagnostic["reason"]="decoded_attribute_changed"
-    if actual_tangents.size()!=positions.size()*4:
+    if decoded_indices.size()!=count:
         return null
-    if actual_indices.size()!=vertices.size() or actual_normals.size()!=positions.size():
-        return null
-    for i in range(vertices.size()):
-        var index: int=actual_indices[i]
-        if index<0 or index>=positions.size() or positions[index]!=vertices[i] or actual_normals[index]!=normals[i]:
+    for i in range(count):
+        var ix: int=decoded_indices[i]
+        if ix!=actual_index.decode_u16(i*2) or before[Mesh.ARRAY_VERTEX][i]!=after[Mesh.ARRAY_VERTEX][ix] or before[Mesh.ARRAY_NORMAL][i]!=after[Mesh.ARRAY_NORMAL][ix]:
             return null
         for k in range(4):
-            if actual_tangents[index*4+k]!=tangents[i*4+k]:
+            if before[Mesh.ARRAY_TANGENT][i*4+k]!=after[Mesh.ARRAY_TANGENT][ix*4+k]:
                 return null
-    result.surface_set_material(0,source.surface_get_material(0))
-    result.surface_set_name(0,source.surface_get_name(0))
     diagnostic["reason"]="accepted"
     return result
 
 static func payload(mesh: ArrayMesh)->int:
-    return mesh.surface_get_array_len(0)*40+maxi(0,mesh.surface_get_array_index_len(0))*4
+    var row: Dictionary=_surface(mesh)
+    var vertex_data: PackedByteArray=row.get("vertex_data",PackedByteArray())
+    var index_data: PackedByteArray=row.get("index_data",PackedByteArray())
+    return vertex_data.size()+index_data.size()
 
 static func prepare(model: Node3D)->Dictionary:
     if not V17.has_model(model) or bool(model.get_meta("tarvoka_engineer_v17_hero",true)) or not bool(model.get_meta("tarvoka_engineer_v17_visible",false)):

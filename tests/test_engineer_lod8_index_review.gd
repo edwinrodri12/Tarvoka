@@ -20,7 +20,7 @@ func _synthetic()->void:
     print("INDEX synthetic: ",diagnostic)
     check(indexed_mesh!=null,"two-triangle fixture can be indexed")
     if indexed_mesh!=null:
-        check(indexed_mesh.get_faces()==mesh.get_faces() and Review.payload(indexed_mesh)==184 and Review.payload(mesh)==240,"exact fixture faces and smaller payload")
+        check(indexed_mesh.get_faces()==mesh.get_faces() and Review.payload(indexed_mesh)==92 and Review.payload(mesh)==120,"exact fixture faces and smaller payload")
         check(Review.indexed(indexed_mesh)==null,"already indexed resource is excluded")
     arrays[Mesh.ARRAY_COLOR]=PackedColorArray([Color.RED,Color.RED,Color.RED,Color.BLUE,Color.BLUE,Color.BLUE])
     var colored:=ArrayMesh.new()
@@ -141,7 +141,7 @@ func _run()->void:
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"decoded vertex, normal and tangent arrays + 32-bit indices, unique accepted source resources only; not GPU memory or FPS","records":records},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
