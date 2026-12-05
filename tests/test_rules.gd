@@ -51,6 +51,7 @@ func _initialize() -> void:
     assert(best[Vector2i(2, 1)] == 3)
     assert(best[Vector2i(1, 1)] == 2)
     _check_road_corridors(rules)
+    _check_occupancy_order(rules)
     print("PASS: movement rules and terrain integrity")
     quit()
 
@@ -113,3 +114,76 @@ func _check_road_corridors(rules) -> void:
                 invalid += 1
     assert(checked == 36 and invalid == 36)
     print("PASS consolidated road corridors: 36 exact route maps, 108 repeated queries, 36 enemy seals and 36 malformed denials")
+
+# Consolidate the remaining historical occupancy-order contract (#466)
+# and weather isolation (#314), without extra workflows or runtime code.
+# No mountain in this fixture: the approved special one-step climb has
+# budget-dependent costs and is tested separately.
+func _check_occupancy_order(rules) -> void:
+    var permutations := 0
+    var duplicates := 0
+    var budgets := 0
+    var climates := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for side in [0,1]:
+            var y: int = 0 if side == 0 else dims.y-1
+            var advance := Vector2i.LEFT if side == 0 else Vector2i.RIGHT
+            var inward := Vector2i.DOWN if side == 0 else Vector2i.UP
+            var origin := Vector2i(2 if side == 0 else dims.x-3,y)
+            var exit_cell: Vector2i = origin+advance+inward
+            var map: Array = []
+            for row_index in range(dims.y):
+                var row: Array = []
+                row.resize(dims.x)
+                row.fill("road" if row_index == y else "plain")
+                map.append(row)
+            var frozen: Array = map.duplicate(true)
+            var allies: Array[Vector2i] = [origin+advance,origin+2*advance]
+            var blockers: Array[Vector2i] = [origin+inward,origin-advance,origin+2*advance+inward]
+            for motorized in [false,true]:
+                var traction: String = "wheeled" if motorized else "foot"
+                var clear: Dictionary = rules.reachable(origin,5,map,blockers,"ground",motorized,allies,"clear",traction)
+                for climate in ["clear","rain","snow"]:
+                    var canonical: Dictionary = rules.reachable(origin,5,map,blockers,"ground",motorized,allies,climate,traction)
+                    # The sole legal exit takes two orthogonal steps.
+                    var exact: int = 2
+                    if motorized:
+                        exact = {"clear":2,"rain":3,"snow":4}[climate]
+                    assert(canonical.get(exit_cell,-1) == exact)
+                    for order in [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]:
+                        for reverse in [false,true]:
+                            var enemy_order: Array[Vector2i] = [blockers[order[0]],blockers[order[1]],blockers[order[2]]]
+                            var ally_order: Array[Vector2i] = allies.duplicate()
+                            if reverse:
+                                ally_order.reverse()
+                            var enemies_before: Array = enemy_order.duplicate()
+                            var allies_before: Array = ally_order.duplicate()
+                            var actual: Dictionary = rules.reachable(origin,5,map,enemy_order,"ground",motorized,ally_order,climate,traction)
+                            assert(actual == canonical and actual.keys() == canonical.keys())
+                            assert(enemy_order == enemies_before and ally_order == allies_before and map == frozen)
+                            permutations += 1
+                    var repeated_allies: Array[Vector2i] = [allies[1],allies[0],allies[1]]
+                    var repeated_blockers: Array[Vector2i] = [blockers[2],blockers[1],blockers[0],blockers[2]]
+                    var duplicate_result: Dictionary = rules.reachable(origin,5,map,repeated_blockers,"ground",motorized,repeated_allies,climate,traction)
+                    assert(duplicate_result == canonical)
+                    assert(repeated_allies == [allies[1],allies[0],allies[1]])
+                    assert(repeated_blockers == [blockers[2],blockers[1],blockers[0],blockers[2]])
+                    duplicates += 1
+                    var prior: Dictionary = {}
+                    for budget in range(6):
+                        var reachable: Dictionary = rules.reachable(origin,budget,map,blockers,"ground",motorized,allies,climate,traction)
+                        for cell in prior:
+                            assert(reachable.has(cell) and reachable[cell] == prior[cell])
+                        for cell in reachable:
+                            assert(rules.inside(cell,map) and cell not in allies and cell not in blockers)
+                            assert(int(reachable[cell]) <= budget)
+                        assert(reachable.has(exit_cell) == (budget >= exact))
+                        prior = reachable
+                        budgets += 1
+                    assert(prior == canonical)
+                    assert(rules.reachable(origin,5,map,blockers,"ground",motorized,allies,"clear",traction) == clear)
+                    assert(map == frozen)
+                    climates += 1
+            assert(rules.reachable(origin,5,map,blockers,"ground",true,allies,"clear","invalid").is_empty())
+    assert(permutations == 432 and duplicates == 36 and budgets == 216 and climates == 36)
+    print("PASS movement occupancy order: 432 permutations, 36 duplicate lists, 216 budget maps, 36 climate isolations")
