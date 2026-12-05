@@ -14,7 +14,7 @@ on:
       - 'tests/test_a08_bastion_comparison.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
-    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'art/a08-v110-bastion-detail-20261205']
+    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'art/a08-v110-bastion-detail-20261205', 'art/a08-v110-surface-fit-20261205']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/A08InspectionFinishV110.gd'

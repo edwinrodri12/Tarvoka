@@ -87,3 +87,5 @@ Preparar candidato hijo de 57675f3 sin sustituir su CI. Seis cierres/juntas se c
 
 ### Comparación directa con Bastion en visor real
 Seis capturas nuevas independientes del comparativo old/new: seleccionar apc V25 y bomber V1.10 LOD13 por OptionButton real, facción 0, D0, mismo SubViewport/iluminación, tres direcciones comunes con encuadre ortográfico normalizado por cajas de mallas visibles; métricas de geometría/materiales informativas, no puntuación de calidad. No modificar adaptador compartido. Análisis independiente de los seis apoyos curvos: 2646 muestras de triángulos según anillos fuente, error máximo interpolado 0.00010035 unidades (<0.003 de asiento); análisis matemático, no ejecución Godot. Mantener rama separada hasta CI del primer V1.10.
+
+V1.10 base 57675f3 run 47498505660 SUCCESS: 27 variantes, 33 PNG, shared Studio, órdenes reales; cuatro comparaciones 2353/5111/4041/4999 px. Activar QA del asiento y comparación P06 sobre este descendiente, sin reemplazar aún modelo público.
