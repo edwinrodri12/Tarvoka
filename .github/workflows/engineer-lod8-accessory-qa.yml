@@ -7,6 +7,19 @@ on:
       - 'tools/audit_engineer_lod8_accessory.py'
       - '.github/workflows/engineer-lod8-accessory-qa.yml'
       - 'scripts/ui/InfantryEngineerSmoothV13.gd'
+      - 'scripts/ui/InfantryEngineerOuterArmorV17.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'tests/test_engineer_v17_outer_armor.gd'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ui/InfantryEngineerLod8AccessoryReview.gd'
+      - 'scripts/ui/InfantryEngineerSmoothV13.gd'
+      - 'scripts/ui/InfantryEngineerOuterArmorV17.gd'
+      - 'tests/test_engineer_lod8_accessory_review.gd'
+      - 'tests/test_engineer_v17_outer_armor.gd'
+      - 'tools/audit_engineer_lod8_accessory.py'
+      - '.github/workflows/engineer-lod8-accessory-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/qa/engineer-lod8-accessory
-          sha256sum scripts/ui/InfantryEngineerLod8AccessoryReview.gd scripts/ui/InfantryEngineerSmoothV13.gd scripts/ui/InfantryEngineerOuterArmorV17.gd scripts/ui/UnitModels3D.gd tests/test_engineer_lod8_accessory_review.gd tests/test_engineer_v17_outer_armor.gd tools/audit_engineer_lod8_accessory.py > build/qa/engineer-lod8-accessory/source.sha256
+          sha256sum scripts/ui/InfantryEngineerLod8AccessoryReview.gd scripts/ui/InfantryEngineerSmoothV13.gd scripts/ui/InfantryEngineerOuterArmorV17.gd scripts/ui/UnitModels3D.gd tests/test_engineer_lod8_accessory_review.gd tests/test_engineer_v17_outer_armor.gd tools/audit_engineer_lod8_accessory.py .github/workflows/engineer-lod8-accessory-qa.yml > build/qa/engineer-lod8-accessory/source.sha256
           git rev-parse HEAD > build/qa/engineer-lod8-accessory/source-commit.txt
           if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
             mkdir -p /tmp/infantry-published-studio
@@ -52,14 +65,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Independently verify eight native A/B raster pairs
+      - name: Independently verify eight native A/B raster pairs and cross-faction isolation
         shell: bash
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check Pillow==11.3.0
           sha256sum -c build/qa/engineer-lod8-accessory/source.sha256
           python -B tools/audit_engineer_lod8_accessory.py --self-test
-          python -B tools/audit_engineer_lod8_accessory.py build/qa/engineer-lod8-accessory --expected-commit "$(git rev-parse HEAD)" > build/qa/engineer-lod8-accessory/raster-receipt.json
+          python -B tools/audit_engineer_lod8_accessory.py build/qa/engineer-lod8-accessory --expected-commit "$(git rev-parse HEAD)" --require-cross-faction > build/qa/engineer-lod8-accessory/raster-receipt.json
           cat build/qa/engineer-lod8-accessory/raster-receipt.json
       - uses: actions/upload-artifact@v4
         if: always()
