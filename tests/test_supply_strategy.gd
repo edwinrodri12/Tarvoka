@@ -42,7 +42,15 @@ func _initialize() -> void:
     var dispatch: Dictionary = AI.step(return_state)
     assert(dispatch["valid"] and dispatch["action"] == "move" and dispatch["reason"] == "field_supply")
     assert(dispatch["unit_id"] == str(built["units"].back()["id"]))
-    assert(dispatch["destination"] == Vector2i(1,2))
+    # Two adjacent staging cells are equally close to the original
+    # factory (0,3): (0,1) and (1,2), both two plain movement points.
+    # The explicit Y-first tie now selects (0,1), not direction order.
+    assert(dispatch["destination"] == Vector2i(0,1))
+    var planned: Dictionary = Navigation.plan_truck_delivery(return_state,Visibility.observed_state(return_state,0),return_state["units"].back())
+    assert(planned["valid"] and planned["destination"] == Vector2i(0,1))
+    assert(planned["recipient_id"] == "T" and planned["total_cost"] == 2 and planned["remaining_cost"] == 0)
+    var replay: Dictionary = Session.move(return_state,dispatch["unit_id"],Vector2i(0,1))
+    assert(replay["valid"] and replay["cost"] == 2 and replay["state"] == dispatch["state"])
     var supplied: Dictionary = AI.step(dispatch["state"])
     assert(supplied["valid"] and supplied["action"] == "resupply" and supplied["cost"] == 0)
     assert(supplied["unit_id"] == "T" and supplied["source_kind"] == "truck")
