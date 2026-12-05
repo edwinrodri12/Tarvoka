@@ -106,11 +106,11 @@ func _run()->void:
         if other!=null:
             other.free()
     var hero: Node3D=Models.build("infantry_engineer",0,true,13)
-    check(hero!=null and Review.prepare(hero).is_empty(),"reject hero detail")
+    check(hero!=null and Review.prepare(hero).is_empty() and not hero.has_meta(Review.INSTALLED),"reject hero detail")
     if hero!=null:
         hero.free()
     for faction in range(8):
-        var model: Node3D=Models.build("infantry_engineer",faction,true,8)
+        var model: Node3D=Models.build("infantry_engineer",faction,true,8,false)
         check(model!=null,"build real engineer")
         if model==null:
             continue
@@ -171,6 +171,37 @@ func _run()->void:
         check(restored.size()==before.size() and _triangles(restored)==_triangles(before),"baseline triangles restored")
         for label in Review.PARTS:
             check((plan[label]["part"] as MeshInstance3D).mesh==plan[label]["before"],"exact original resource restored "+label)
+        # Test the actual default factory and Studio path, not only the
+        # manually swapped disposable A/B model used for raster evidence.
+        var production: Node3D=Models.build("infantry_engineer",faction,true,8)
+        check(production!=null and int(production.get_meta(Review.INSTALLED,0))==480,"default game factory installed measured LOD8")
+        if production!=null:
+            view.add_child(production)
+            Models.restore_model_pose("infantry_engineer",production)
+            var prod: Dictionary=_visible_snapshot(production)
+            check(prod.size()==226 and _triangles(prod)==33068,"production geometry matches candidate count")
+            for label in Review.PARTS:
+                var part: MeshInstance3D=production.find_child(label,true,false) as MeshInstance3D
+                var expected: Mesh=plan[label]["after"] as Mesh
+                check(part!=null and part.mesh.surface_get_arrays(0)==expected.surface_get_arrays(0),"production mesh equals reviewed candidate "+label)
+            check(V17.show_finish(production,false) and V17.show_finish(production,true),"historical V17 comparison remains reversible")
+            check(_triangles(_visible_snapshot(production))==33068,"V17 restoration retains measured LOD8")
+            check(not Review.install(production),"duplicate installation refused")
+            for spec in [["move",0.375],["aim",0.8],["repair",0.25],["capture",0.5]]:
+                check(Models.pose_model("infantry_engineer",production,str(spec[0]),float(spec[1])),"production pose "+str(spec[0]))
+            Models.restore_model_pose("infantry_engineer",production)
+            check(_triangles(_visible_snapshot(production))==33068,"production pose reset retains LOD8")
+            production.free()
+        if faction==0:
+            var studio: Node3D=Models.build_studio_infantry("infantry_engineer",faction,8)
+            check(studio!=null and int(studio.get_meta(Review.INSTALLED,0))==480,"shared Studio LOD8 uses same production candidate")
+            if studio!=null:
+                studio.free()
+            for level in [6,10,13]:
+                var untouched: Node3D=Models.build("infantry_engineer",faction,true,level)
+                check(untouched!=null and not untouched.has_meta(Review.INSTALLED),"historical/non-LOD8 factory unchanged %d"%level)
+                if untouched!=null:
+                    untouched.free()
         records.append({"faction":faction,"before":_triangles(before),"after":_triangles(after),"changed":changed})
         model.free()
     check(records.size()==8 and photos==16 and captures.size()==8,"complete faction and camera evidence")

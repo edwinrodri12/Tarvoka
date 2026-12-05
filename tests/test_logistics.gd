@@ -147,5 +147,77 @@ func _initialize() -> void:
     assert(Logistics.can_resupply(air,"H"))
     assert(Session.resupply(air,"H")["valid"])
 
+    _check_resupply_identity()
     print("PASS logistics: 32 capacities, legacy saves, fuel paths, ammo depletion, paid base and truck resupply, no cheating")
     quit(0)
+
+# Supply transactions must never apply one quote to several units with
+# the same ID, including dead units and units of the opposing faction.
+func _check_resupply_identity() -> void:
+    var map: Array = Scenarios.terrain(0)
+    var checked := 0
+    for side in [0,1]:
+        var x: int = 1 if side == 0 else 8
+        var direction: int = 1 if side == 0 else -1
+        var army: Array = [
+            Roles.make_unit("T",side,Vector2i(x,2),"tank"),
+            Roles.make_unit("L",side,Vector2i(x+direction,2),"logistics"),
+            Roles.make_unit("E",1-side,Vector2i(x,6),"line")
+        ]
+        var state: Dictionary = Session.start(army,map,side,false,false,true,true)
+        state["units"][0]["ammo"] = 0
+        state["units"][0]["fuel"] = 0
+        var clean: Dictionary = state.duplicate(true)
+        var quote: Dictionary = Logistics.quote(state,"T")
+        assert(quote["valid"] and quote["source_id"] == "L" and quote["cost"] == 0)
+        var supplied: Dictionary = Session.resupply(state,"T")
+        assert(supplied["valid"] and state == clean)
+        assert(supplied["state"]["units"][0]["ammo"] + supplied["state"]["units"][1]["supply_ammo"] == clean["units"][1]["supply_ammo"])
+        assert(supplied["state"]["units"][0]["fuel"] + supplied["state"]["units"][1]["supply_fuel"] == clean["units"][1]["supply_fuel"])
+        assert(Codec.decode(Codec.encode(supplied["state"])) == supplied["state"])
+        for kind in ["recipient","source","enemy_recipient","dead_source","unrelated","empty_id","numeric_id","non_dictionary","bad_recipient_position","bad_source_position","negative_stock","excess_stock","partial_stock","wrong_stock_type"]:
+            var bad: Dictionary = clean.duplicate(true)
+            match kind:
+                "recipient":
+                    var duplicate: Dictionary = bad["units"][0].duplicate(true)
+                    duplicate["pos"] = Vector2i(x,4)
+                    bad["units"].append(duplicate)
+                "source":
+                    var duplicate: Dictionary = bad["units"][1].duplicate(true)
+                    duplicate["pos"] = Vector2i(x,3)
+                    bad["units"].append(duplicate)
+                "enemy_recipient":
+                    bad["units"][2]["id"] = "T"
+                "dead_source":
+                    var duplicate: Dictionary = bad["units"][1].duplicate(true)
+                    duplicate["hp"] = 0
+                    bad["units"].append(duplicate)
+                "unrelated":
+                    bad["units"].append(bad["units"][2].duplicate(true))
+                "empty_id":
+                    bad["units"][2]["id"] = ""
+                "numeric_id":
+                    bad["units"][2]["id"] = 99
+                "non_dictionary":
+                    bad["units"].append(null)
+                "bad_recipient_position":
+                    bad["units"][0]["pos"] = [x,2]
+                "bad_source_position":
+                    bad["units"][1]["pos"] = [x+direction,2]
+                "negative_stock":
+                    bad["units"][1]["supply_ammo"] = -1
+                "excess_stock":
+                    bad["units"][1]["supply_fuel"] = Logistics.TRUCK_FUEL_CAP+1
+                "partial_stock":
+                    bad["units"][1].erase("supply_fuel")
+                "wrong_stock_type":
+                    bad["units"][1]["supply_ammo"] = "16"
+            var frozen: Dictionary = bad.duplicate(true)
+            assert(not Logistics.quote(bad,"T")["valid"])
+            var denied: Dictionary = Session.resupply(bad,"T")
+            assert(not denied["valid"] and denied["state"] == frozen and bad == frozen)
+            denied["state"]["units"][0]["ammo"] = 99
+            assert(bad == frozen)
+            checked += 1
+    assert(checked == 28)
+    print("PASS resupply identity: 28 malformed rosters rejected, mirrored stock conservation")

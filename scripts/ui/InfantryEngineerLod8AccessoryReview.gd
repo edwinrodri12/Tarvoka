@@ -1,8 +1,8 @@
 extends RefCounted
 class_name TarvokaEngineerLod8AccessoryReview
 
-# Isolated A/B candidate. Never called from UnitModels3D.build or Studio.
-# The real production geometry, metadata, rig and materials are retained.
+# Measured LOD8-only secondary accessory optimization. The QA baseline
+# explicitly disables installation. No detail-model or gameplay changes.
 const V13=preload("res://scripts/ui/InfantryEngineerSmoothV13.gd")
 const V17=preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 const PARTS: Array[String]=[
@@ -83,4 +83,46 @@ static func switch(plan: Dictionary,candidate: bool)->bool:
     for label in PARTS:
         var entry: Dictionary=plan[label]
         (entry["part"] as MeshInstance3D).mesh=entry[to_key] as Mesh
+    return true
+
+const INSTALLED: String="tarvoka_engineer_lod8_accessory_optimized"
+
+# Install only after the complete V17 factory finish. Its historical
+# comparison must restore the correct real resources, not undo the LOD.
+# Preflight every metadata pair before changing any node.
+static func install(model: Node3D)->bool:
+    if model==null or model.has_meta(INSTALLED):
+        return false
+    var plan: Dictionary=prepare(model)
+    if plan.size()!=PARTS.size():
+        return false
+    var states: Dictionary={}
+    for label in PARTS:
+        var entry: Dictionary=plan[label]
+        var part: MeshInstance3D=entry["part"] as MeshInstance3D
+        if part.has_meta(V17.OLD)!=part.has_meta(V17.NEW):
+            return false
+        var previous: Dictionary
+        var latest: Dictionary
+        if part.has_meta(V17.NEW):
+            var raw: Variant=part.get_meta(V17.NEW)
+            var old_raw: Variant=part.get_meta(V17.OLD)
+            if not raw is Dictionary or not old_raw is Dictionary:
+                return false
+            latest=(raw as Dictionary).duplicate()
+            previous=(old_raw as Dictionary).duplicate()
+            if latest.get("mesh")!=entry["before"] or latest.get("scale")!=part.scale or latest.get("position")!=part.position:
+                return false
+        else:
+            previous={"mesh":part.mesh,"scale":part.scale,"position":part.position}
+            latest=previous.duplicate()
+        latest["mesh"]=entry["after"]
+        states[label]={"previous":previous,"latest":latest}
+    if not switch(plan,true):
+        return false
+    for label in PARTS:
+        var part: MeshInstance3D=plan[label]["part"] as MeshInstance3D
+        part.set_meta(V17.OLD,states[label]["previous"])
+        part.set_meta(V17.NEW,states[label]["latest"])
+    model.set_meta(INSTALLED,EXPECTED_SAVING)
     return true
