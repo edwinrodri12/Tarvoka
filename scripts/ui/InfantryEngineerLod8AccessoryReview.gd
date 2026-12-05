@@ -12,6 +12,28 @@ const PARTS: Array[String]=[
     "V7_PunteraBotaReforzada_-1","V7_PunteraBotaReforzada_1"]
 const ORIGINAL_TRIANGLES: int=252
 const EXPECTED_SAVING: int=480
+const CACHE_LIMIT: int=16
+static var _shared_replacements: Dictionary={}
+static var _shared_hits: int=0
+
+static func cache_stats()->Dictionary:
+    return {"entries":_shared_replacements.size(),"hits":_shared_hits,"limit":CACHE_LIMIT}
+
+# Cache only geometry with per-instance materials. No faction or damage
+# material is retained by a shared mesh. Exact parameter keys avoid
+# approximate geometry matches; unsupported resources remain private.
+static func _cache_key(part: MeshInstance3D,original: Mesh,rings: Array)->String:
+    if part.material_override==null or original.surface_get_material(0)!=null:
+        return ""
+    if original is SphereMesh:
+        var sphere: SphereMesh=original as SphereMesh
+        return Marshalls.raw_to_base64(var_to_bytes(["sphere",sphere.radius,
+            sphere.height,sphere.radial_segments,sphere.rings,sphere.is_hemisphere,
+            sphere.flip_faces,sphere.add_uv2,sphere.uv2_padding,sphere.custom_aabb]))
+    if original is ArrayMesh:
+        return Marshalls.raw_to_base64(var_to_bytes(["lathe",rings,0.0,12]))
+    return ""
+
 
 static func profile(label: String)->Array:
     if label.begins_with("V7_ProteccionOido_"):
@@ -24,7 +46,7 @@ static func profile(label: String)->Array:
             Vector3(0.021,0.100,0.052)]
     return []
 
-static func prepare(model: Node3D)->Dictionary:
+static func prepare(model: Node3D, share_resources: bool=false)->Dictionary:
     if not V17.has_model(model) or bool(model.get_meta("tarvoka_engineer_v17_hero",true)) or not bool(model.get_meta("tarvoka_engineer_v17_visible",false)):
         return {}
     var result: Dictionary={}
@@ -38,16 +60,21 @@ static func prepare(model: Node3D)->Dictionary:
             return {}
         var replacement: Mesh=null
         var rings: Array=profile(label)
+        var cache_key: String=_cache_key(part,original,rings) if share_resources else ""
         if rings.is_empty():
             if not original is SphereMesh:
                 return {}
             var sphere: SphereMesh=original as SphereMesh
             if sphere.radial_segments!=14 or sphere.rings!=8 or sphere.is_hemisphere:
                 return {}
-            var reduced: SphereMesh=sphere.duplicate() as SphereMesh
-            reduced.radial_segments=12
-            reduced.rings=6
-            replacement=reduced
+            if not cache_key.is_empty() and _shared_replacements.has(cache_key):
+                replacement=_shared_replacements[cache_key] as Mesh
+                _shared_hits+=1
+            else:
+                var reduced: SphereMesh=sphere.duplicate() as SphereMesh
+                reduced.radial_segments=12
+                reduced.rings=6
+                replacement=reduced
         else:
             if not original is ArrayMesh:
                 return {}
@@ -55,14 +82,20 @@ static func prepare(model: Node3D)->Dictionary:
             var reference: ArrayMesh=V13._lathe_uncached(rings,false)
             if original.surface_get_arrays(0)!=reference.surface_get_arrays(0):
                 return {}
-            var reduced: ArrayMesh=V13._lathe_uncached(rings,false,0.0,12)
-            reduced.surface_set_material(0,original.surface_get_material(0))
-            replacement=reduced
+            if not cache_key.is_empty() and _shared_replacements.has(cache_key):
+                replacement=_shared_replacements[cache_key] as Mesh
+                _shared_hits+=1
+            else:
+                var reduced: ArrayMesh=V13._lathe_uncached(rings,false,0.0,12)
+                reduced.surface_set_material(0,original.surface_get_material(0))
+                replacement=reduced
         if replacement==null or replacement.get_surface_count()!=1:
             return {}
         var count: int=int(replacement.get_faces().size()/3)
         if count!=(168 if rings.is_empty() else 216):
             return {}
+        if not cache_key.is_empty() and not _shared_replacements.has(cache_key) and _shared_replacements.size()<CACHE_LIMIT:
+            _shared_replacements[cache_key]=replacement
         saving+=ORIGINAL_TRIANGLES-count
         result[label]={"part":part,"before":original,"after":replacement}
     return result if saving==EXPECTED_SAVING else {}
@@ -93,7 +126,7 @@ const INSTALLED: String="tarvoka_engineer_lod8_accessory_optimized"
 static func install(model: Node3D)->bool:
     if model==null or model.has_meta(INSTALLED):
         return false
-    var plan: Dictionary=prepare(model)
+    var plan: Dictionary=prepare(model,true)
     if plan.size()!=PARTS.size():
         return false
     var states: Dictionary={}

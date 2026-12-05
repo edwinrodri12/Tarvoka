@@ -100,6 +100,8 @@ func _battle_factory()->void:
     check(state==saved and cells==saved_cells,"real map render is read-only")
     check(int(report.get("visible",-1))==9 and int(report.get("detailed",-1))==Battle.MAX_DETAILED_UNITS and int(report.get("hidden_enemies",-1))==1,"existing fog and detailed cap preserved")
     var total: int=0
+    var optimized_mesh_ids: Dictionary={}
+    var first_meshes: Dictionary={}
     for i in range(8):
         var art: Node3D=parent.get_node_or_null("Unidad3D_g05_%d"%i) as Node3D
         check(art!=null and int(art.get_meta(Review.INSTALLED,0))==480,"actual battle G05 optimized "+str(i))
@@ -110,7 +112,19 @@ func _battle_factory()->void:
         var n: int=_triangles(_visible_snapshot(art))
         check(n==33068,"actual battle G05 measured geometry")
         total+=n
+        for label in Review.PARTS:
+            var part: MeshInstance3D=art.find_child(label,true,false) as MeshInstance3D
+            check(part!=null and part.material_override!=null,"faction materials remain per-instance "+label)
+            if part==null:
+                continue
+            optimized_mesh_ids[part.mesh.get_instance_id()]=true
+            if i==0:
+                first_meshes[label]=part.mesh
+            else:
+                check(part.mesh==first_meshes[label],"identical LOD8 mesh shared across real battle units "+label)
     check(total==8*33068,"3840 fewer triangles across the existing eight detailed slots")
+    var cache: Dictionary=Review.cache_stats()
+    check(optimized_mesh_ids.size()<=8 and int(cache["entries"])<=int(cache["limit"]) and int(cache["hits"])>=56,"bounded resource cache reduces 64 accessory instances to at most eight meshes")
     var fallback: Node3D=parent.get_node_or_null("Unidad3D_g05_8") as Node3D
     check(fallback!=null and not fallback.has_meta(Review.INSTALLED),"existing ninth-unit fallback unchanged")
     check(not parent.has_node("Unidad3D_hidden") and not parent.has_node("Unidad3D_dead"),"no hidden/dead model leaked")
