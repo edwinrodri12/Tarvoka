@@ -216,7 +216,7 @@ func _all_face_states(model: Node3D)->Dictionary:
             "material":mat.get_instance_id() if mat!=null else 0}
     return rows
 
-func _history_frame(view: SubViewport,model: Node3D,mode: String)->Dictionary:
+func _history_frame(view: SubViewport,model: Node3D,mode: String,archive_name: String="")->Dictionary:
     Models.restore_model_pose("infantry_engineer",model)
     check(V17.show_finish(model,mode!="historical"),"apply actual V17 state "+mode)
     match mode:
@@ -232,7 +232,27 @@ func _history_frame(view: SubViewport,model: Node3D,mode: String)->Dictionary:
     await process_frame
     var image: Image=view.get_texture().get_image()
     check(image!=null and not image.is_empty(),"native history frame "+mode)
+    if image!=null and not image.is_empty() and not archive_name.is_empty():
+        check(image.save_png(INDEX_OUT+"/history/"+archive_name+".png")==OK,"archive real history "+archive_name)
     return {"faces":_all_face_states(model),"rgba":image.get_data() if image!=null else PackedByteArray()}
+
+func _history_diff(old: Dictionary,new: Dictionary)->Dictionary:
+    var a: Dictionary=old["faces"]
+    var b: Dictionary=new["faces"]
+    var added: Array[String]=[]
+    var removed: Array[String]=[]
+    var changed: Array[Dictionary]=[]
+    for path in a:
+        if not b.has(path):
+            removed.append(str(path))
+            continue
+        for field in a[path]:
+            if a[path][field]!=b[path][field]:
+                changed.append({"path":str(path),"field":str(field)})
+    for path in b:
+        if not a.has(path):
+            added.append(str(path))
+    return {"rgba_equal":old["rgba"]==new["rgba"],"added":added,"removed":removed,"changed":changed}
 
 func _alias_history_probe(view: SubViewport,faction: int)->Dictionary:
     var model: Node3D=Models.build("infantry_engineer",faction,true,8)
@@ -241,9 +261,27 @@ func _alias_history_probe(view: SubViewport,faction: int)->Dictionary:
         return {}
     view.add_child(model)
     var states: Array[String]=["rest","historical","repair","damaged_move","destroyed","rest"]
+    # Complete one unchanged cycle first: damage effects can be lazy.
+    # Keep cold-to-warm differences as evidence and require stable A/A
+    # on every actual state; never hide an unstable baseline.
+    var cold: Dictionary={}
+    for i in range(states.size()):
+        var frame: Dictionary=await _history_frame(view,model,states[i])
+        if i==0:
+            cold=frame
     var baseline: Array[Dictionary]=[]
-    for state in states:
-        baseline.append(await _history_frame(view,model,state))
+    for i in range(states.size()):
+        baseline.append(await _history_frame(view,model,states[i],"f%d_%d_baseline"%[faction,i]))
+    var cold_diff: Dictionary=_history_diff(cold,baseline[0])
+    var repeat_matches: int=0
+    var repeat_diffs: Array[Dictionary]=[]
+    for i in range(states.size()):
+        var repeat: Dictionary=await _history_frame(view,model,states[i],"f%d_%d_repeat"%[faction,i])
+        var same: bool=repeat==baseline[i]
+        check(same,"exact warmed A/A state F%d %d %s"%[faction,i,states[i]])
+        if same:
+            repeat_matches+=1
+        repeat_diffs.append(_history_diff(baseline[i],repeat))
     var plan: Dictionary=Review.prepare(model)
     var entries: Array=plan.get("entries",[])
     if entries.is_empty():
@@ -259,21 +297,23 @@ func _alias_history_probe(view: SubViewport,faction: int)->Dictionary:
     var installed: Dictionary=Review.install_aliases(model,plan)
     check(not installed.is_empty(),"install actual alias graph")
     var matches: int=0
+    var candidate_diffs: Array[Dictionary]=[]
     for i in range(states.size()):
-        var current: Dictionary=await _history_frame(view,model,states[i])
+        var current: Dictionary=await _history_frame(view,model,states[i],"f%d_%d_candidate"%[faction,i])
         var same: bool=current==baseline[i]
-        check(same,"exact history/pose/damage all-mesh and raster equality F%d %s"%[faction,states[i]])
+        check(same,"exact history/pose/damage all-mesh and raster equality F%d %d %s"%[faction,i,states[i]])
         if same:
             matches+=1
+        candidate_diffs.append(_history_diff(baseline[i],current))
     var originals: Dictionary=_mesh_weak_receipts(entries,"before")
     check(_model_retained_refs(model,originals)["count"]==0,"history transitions do not restore original aliases")
-    var result: Dictionary={"faction":faction,"states":states,"exact_matches":matches,"installed":installed}
+    var result: Dictionary={"faction":faction,"states":states,"exact_matches":matches,"repeat_matches":repeat_matches,"installed":installed,"cold_to_warm":cold_diff,"repeat_diffs":repeat_diffs,"candidate_diffs":candidate_diffs}
     model.free()
     return result
 
 func _run()->void:
     _synthetic()
-    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(INDEX_OUT))==OK,"QA output")
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(INDEX_OUT+"/history"))==OK,"QA output")
     var view:=SubViewport.new()
     view.size=Vector2i(840,700)
     view.own_world_3d=true
