@@ -1,0 +1,29 @@
+name: M07 isolated offline RGB receipt regression
+on:
+  push:
+    branches:
+      - qa/m07-rgb-offline-tests-20261205
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test exact M07 auditor
+        working-directory: tools
+        run: |
+          python3 -m py_compile review_m07_cross_proof.py test_review_m07_cross_proof.py
+          python3 -m unittest -v test_review_m07_cross_proof
+          python3 review_m07_cross_proof.py --help
+      - name: Verify diagnostic cannot claim strict RGB proof
+        working-directory: tools
+        shell: bash
+        run: |
+          set +e
+          output=$(python3 review_m07_cross_proof.py nonexistent-native.zip nonexistent-web.zip --candidate aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --diagnostic --require-rgb-receipts 2>&1)
+          status=$?
+          set -e
+          test "$status" -eq 2
+          grep -F 'decoded RGB proof requires strict native proof' <<< "$output"
