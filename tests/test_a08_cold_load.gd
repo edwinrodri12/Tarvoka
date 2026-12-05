@@ -6,10 +6,12 @@ const View=preload("res://scripts/ui/Battle3DMapView.gd")
 const Main=preload("res://scripts/ui/Main.gd")
 
 func _initialize() -> void:
-    if not Terrain.can_instantiate() or not View.can_instantiate() or not Main.can_instantiate():
-        push_error("A08 cold load: production script could not instantiate")
-        quit(1)
-        return
+    var scripts:Array[Script]=[Terrain,View,Main]
+    for script in scripts:
+        if script==null or not script.can_instantiate():
+            push_error("A08 cold load: production script could not instantiate")
+            quit(1)
+            return
     var actions:=Terrain.BomberActions.new()
     if not is_equal_approx(actions.cell_span,0.0):
         push_error("A08 cold load: unconfigured controller must reject movement")
