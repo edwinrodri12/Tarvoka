@@ -67,6 +67,14 @@ def opaque_rgb_sha(frame):
     return digest.hexdigest()
 
 
+def rgb_receipt_coverage(report, label, required=False):
+    """Historical reports have no RGB receipt; new reports must be complete."""
+    declared = sum('rgb_sha256' in row for row in report)
+    need(declared == len(report) or (declared == 0 and not required),
+         label + ' decoded RGB receipt coverage incomplete')
+    return declared == len(report)
+
+
 def read_json(archive, name):
     return json.loads(archive.read(name))
 
@@ -186,7 +194,8 @@ def audit(native_path, web_path, candidate, diagnostic=False, require_manual=Fal
             need(len(png_hashes) == 16 and set(png_hashes) == {n for n in native.namelist() if n.endswith('.png')}, 'native frame inventory mismatch')
             need(all(sha(native.read(n)) == digest for n,digest in png_hashes.items()), 'native frame hash mismatch')
         report = read_json(web, 'report.json')
-        need(len(report)==4, 'expected four browser cases')
+        need(isinstance(report, list) and len(report)==4 and all(isinstance(row, dict) for row in report), 'expected four browser cases')
+        declared_rgb = rgb_receipt_coverage(report, 'browser')
         expected = {(1280,720,0),(1280,720,3),(844,390,0),(844,390,3)}
         counts = []
         frame_hashes = {}
@@ -211,6 +220,8 @@ def audit(native_path, web_path, candidate, diagnostic=False, require_manual=Fal
             need(png_size(frame) == case[:2], 'browser screenshot dimensions mismatch')
             frame_hashes[case] = digest
             pixel_hashes[case] = opaque_rgb_sha(frame)
+            if declared_rgb:
+                need(row.get('rgb_sha256') == pixel_hashes[case], 'browser decoded RGB receipt mismatch')
             counts.append({'width':case[0],'height':case[1],'damage':case[2],'triangles':info['triangles'],'meshes':info['visible_meshes'],'rgb_sha256':pixel_hashes[case]})
         need(seen == expected, 'missing browser case')
         need(manual_cases in (0, 2), 'incomplete manual selector coverage')
@@ -219,7 +230,7 @@ def audit(native_path, web_path, candidate, diagnostic=False, require_manual=Fal
                  'browser damage screenshots identical')
             need(pixel_hashes[width,height,0] != pixel_hashes[width,height,3],
                  'browser damage pixels identical after decoding')
-        return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'manual_selector_cases':manual_cases,'art_sha256':art,'controls_sha256':controls}
+        return {'candidate':candidate,'revision':revision,'mode':'diagnostic' if diagnostic else 'cross-proof','native_proof_present':proof_present,'native_states':len(index),'browser_cases':counts,'manual_selector_cases':manual_cases,'browser_rgb_receipts':declared_rgb,'art_sha256':art,'controls_sha256':controls}
 
 
 def audit_public(native_path, web_path, public_path, candidate, require_manual=False):
@@ -238,7 +249,8 @@ def audit_public(native_path, web_path, public_path, candidate, require_manual=F
              'invalid public archive inventory')
         need(public.testzip() is None, 'public archive CRC failure')
         report = read_json(public, 'report.json')
-        need(isinstance(report, list) and len(report) == len(expected), 'wrong public browser case count')
+        need(isinstance(report, list) and len(report) == len(expected) and all(isinstance(row, dict) for row in report), 'wrong public browser case count')
+        declared_rgb = rgb_receipt_coverage(report, 'public', required=result['browser_rgb_receipts'])
         seen, hashes, pixels, cases = set(), {}, {}, []
         public_manual_cases = 0
         for row in report:
@@ -269,6 +281,8 @@ def audit_public(native_path, web_path, public_path, candidate, require_manual=F
             need(png_size(frame) == (w, h), 'public screenshot dimensions mismatch')
             hashes[case] = digest
             pixels[case] = opaque_rgb_sha(frame)
+            if declared_rgb:
+                need(row.get('rgb_sha256') == pixels[case], 'public decoded RGB receipt mismatch')
             cases.append({'width': w, 'height': h, 'damage': d, 'url': row['url'],
                           'triangles': info['triangles'], 'meshes': info['visible_meshes'],
                           'png_sha256': digest, 'rgb_sha256': pixels[case], 'same_png_as_predeploy': digest == previous['png_sha256']})
@@ -278,7 +292,7 @@ def audit_public(native_path, web_path, public_path, candidate, require_manual=F
             need(pixels[w,h,0] != pixels[w,h,3], 'public damage pixels identical after decoding')
     result.update(mode='public-cross-proof', bundle_sha256=manifest['bundle_sha256'],
                   public_archive_sha256=sha(Path(public_path).read_bytes()), public_cases=cases,
-                  public_manual_selector_cases=public_manual_cases)
+                  public_manual_selector_cases=public_manual_cases, public_rgb_receipts=declared_rgb)
     return result
 
 

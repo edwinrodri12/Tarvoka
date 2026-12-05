@@ -216,6 +216,28 @@ class CrossProofTests(unittest.TestCase):
         result = self.run_audit()
         self.assertTrue(all(len(row['rgb_sha256']) == 64 for row in result['browser_cases']))
 
+    def add_rgb_receipts(self):
+        for row in self.report:
+            name = f"m07-{row['width']}-D{row['stage']}.png"
+            row['rgb_sha256'] = opaque_rgb_sha(self.web[name])
+
+    def test_historical_rgb_receipts_optional(self):
+        self.assertFalse(self.run_audit()['browser_rgb_receipts'])
+
+    def test_complete_rgb_receipts(self):
+        self.add_rgb_receipts()
+        self.assertTrue(self.run_audit()['browser_rgb_receipts'])
+
+    def test_partial_rgb_receipts_rejected(self):
+        self.add_rgb_receipts()
+        self.report[2].pop('rgb_sha256')
+        self.rejects('browser decoded RGB receipt coverage incomplete')
+
+    def test_recomputed_receipt_mismatch(self):
+        self.add_rgb_receipts()
+        self.report[0]['rgb_sha256'] = 'a' * 64
+        self.rejects('browser decoded RGB receipt mismatch')
+
     def test_wrong_alias(self):
         self.report[2]['url'] = self.report[2]['url'].replace('landing_ship', 'm07')
         self.rejects('browser entry URL mismatch')
@@ -288,6 +310,28 @@ class CrossProofTests(unittest.TestCase):
             frames['m07-844-D3.png'] = fixture_png(844, 390, 0, level=1, filter_type=1)
             report[3]['png_sha256'] = sha(frames['m07-844-D3.png'])
         self.rejects_public('public damage pixels identical after decoding', change)
+
+    def test_public_rgb_receipts_allow_real_animation_change(self):
+        self.add_rgb_receipts()
+        def change(report, frames):
+            frames['m07-1280-D3.png'] = fixture_png(1280, 720, 4)
+            report[1]['png_sha256'] = sha(frames['m07-1280-D3.png'])
+            report[1]['rgb_sha256'] = opaque_rgb_sha(frames['m07-1280-D3.png'])
+        result = self.run_public(change)
+        self.assertTrue(result['public_rgb_receipts'])
+        self.assertFalse(result['public_cases'][1]['same_png_as_predeploy'])
+
+    def test_public_rgb_receipts_cannot_disappear(self):
+        self.add_rgb_receipts()
+        def change(report, frames):
+            for row in report:
+                row.pop('rgb_sha256')
+        self.rejects_public('public decoded RGB receipt coverage incomplete', change)
+
+    def test_public_rgb_receipt_mismatch(self):
+        self.add_rgb_receipts()
+        self.rejects_public('public decoded RGB receipt mismatch',
+                            lambda r, f: r[0].update(rgb_sha256='b' * 64))
 
     def test_public_localhost_not_public(self):
         self.rejects_public('not the official public studio URL', lambda r, f: r[0].update(url=self.report[0]['url']))
