@@ -11,6 +11,7 @@ const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Scenarios=preload("res://scripts/core/Scenarios.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Logistics=preload("res://scripts/core/Logistics.gd")
 const OUTPUT:String="res://artifacts/naval_base_battle_v1"
 
 func _initialize() -> void:
@@ -93,6 +94,85 @@ func check_m07_production(sea:Array) -> Array:
     print("PASS M07 SHIPYARD LIFECYCLE: both factions, purchase lock, save, water-only move and native models")
     return outcomes
 
+# The M07 already participates in the modern fuel system. Exercise its
+# existing naval authority without adding passenger or cargo mechanics.
+func check_m07_supply(sea:Array) -> Array:
+    var outcomes:Array=[]
+    for side in [0,1]:
+        var dock:=Vector2i(0,0) if side==0 else Vector2i(9,0)
+        var hostile_dock:=Vector2i(9,0) if side==0 else Vector2i(0,0)
+        var delta:=Vector2i(1 if side==0 else -1,0)
+        var offshore:=dock+delta
+        var enemy_cell:=hostile_dock-delta
+        var state:Dictionary=Session.start([
+            Roles.make_unit("M07-service",side,dock,"landing_ship"),
+            Roles.make_unit("M07-truck",side,offshore+Vector2i(0,1),"logistics"),
+            Roles.make_unit("M07-enemy",1-side,enemy_cell,"patrol")
+        ],sea,side,false,false,true,true)
+        var cap:int=Logistics.fuel_capacity("landing_ship")
+        assert(cap>0 and state["units"][0]["fuel"]==cap and state["units"][0]["ammo"]==0)
+        assert(not Logistics.quote(state,"M07-service")["valid"],"Full M07 cannot buy phantom ammo")
+        state["units"][0]["fuel"]=0
+        assert(not Session.move(state,"M07-service",offshore)["valid"])
+        var full:Dictionary=state.duplicate(true)
+        full["economy"]["credits"][side]=cap*Logistics.FUEL_PRICE
+        var original:Dictionary=full.duplicate(true)
+        var supplied:Dictionary=Session.resupply(full,"M07-service")
+        assert(supplied["valid"] and supplied["source_kind"]=="base")
+        assert(supplied["fuel"]==cap and supplied["ammo"]==0 and supplied["cost"]==cap*Logistics.FUEL_PRICE)
+        assert(supplied["state"]["economy"]["credits"][side]==0 and full==original)
+        assert(Codec.decode(Codec.encode(supplied["state"]))==supplied["state"])
+
+        state["economy"]["credits"][side]=Logistics.MIN_SERVICE_PRICE
+        var before:Dictionary=state.duplicate(true)
+        var partial:Dictionary=Session.resupply(state,"M07-service")
+        var delivered:int=Logistics.MIN_SERVICE_PRICE/Logistics.FUEL_PRICE
+        assert(partial["valid"] and partial["fuel"]==delivered and partial["ammo"]==0)
+        assert(partial["cost"]==Logistics.MIN_SERVICE_PRICE and state==before)
+        state=partial["state"]
+        assert(state["units"][0]["fuel"]==delivered and state["units"][0]["hp"]==14)
+        assert(state["economy"]["credits"][side]==0)
+        assert(not Session.resupply(state,"M07-service")["valid"])
+        assert(not Session.move(state,"M07-service",offshore)["valid"],"Resupply consumes action")
+        for _turn in range(2):
+            var next:Dictionary=Session.end_turn(state)
+            assert(next["valid"])
+            state=next["state"]
+        assert(state["faction"]==side and state["units"][0]["fuel"]==delivered)
+        assert(state["units"][0]["hp"]==14,"Friendly dock prevents upkeep, not free refueling")
+        assert(Codec.decode(Codec.encode(state))==state)
+        var sailed:Dictionary=Session.move(state,"M07-service",offshore)
+        assert(sailed["valid"])
+        state=sailed["state"]
+        assert(state["units"][0]["fuel"]==delivered-1)
+        assert(not Logistics.quote(state,"M07-service")["valid"],"Adjacent ground truck cannot supply naval vessel")
+        var at_sea:Dictionary=Session.end_turn(state)
+        assert(at_sea["valid"] and at_sea["state"]["units"][0]["fuel"]==delivered-2)
+        var next_own:Dictionary=Session.end_turn(at_sea["state"])
+        assert(next_own["valid"])
+        state=next_own["state"]
+        assert(state["faction"]==side and state["units"][0]["fuel"]==delivered-2)
+        state["units"][0]["fuel"]=0
+        var stranded:Dictionary=state.duplicate(true)
+        assert(not Session.move(state,"M07-service",dock)["valid"])
+        assert(not Logistics.quote(state,"M07-service")["valid"])
+        var worn:Dictionary=Session.end_turn(state)
+        assert(worn["valid"] and state==stranded)
+        assert(worn["state"]["units"][0]["hp"]==14-Logistics.STRANDING_DAMAGE)
+        assert(Codec.decode(Codec.encode(worn["state"]))==worn["state"])
+
+        var hostile:Dictionary=stranded.duplicate(true)
+        hostile["units"][0]["pos"]=hostile_dock
+        hostile["economy"]["credits"][side]=1000
+        assert(not Logistics.quote(hostile,"M07-service")["valid"],"Enemy dock cannot refuel M07")
+        assert(not Session.attack(hostile,"M07-service","M07-enemy")["valid"],"M07 has no naval attack")
+        assert(Codec.decode(Codec.encode(hostile))==hostile)
+        outcomes.append({"side":side,"fuel_capacity":cap,"partial_fuel":delivered,
+            "dock_upkeep_protected":true,"field_supply_rejected":true,"stranding_damage":Logistics.STRANDING_DAMAGE})
+    assert(outcomes.size()==2)
+    print("PASS M07 SUPPLY LIFECYCLE: both sides, dock fuel, partial service, upkeep, stranding, no hostile supply")
+    return outcomes
+
 func _run() -> void:
     assert(DirAccess.make_dir_recursive_absolute(
         ProjectSettings.globalize_path(OUTPUT))==OK)
@@ -140,6 +220,7 @@ func _run() -> void:
 
     var sea:Array=Scenarios.terrain(3)
     var m07_production:Array=check_m07_production(sea)
+    var m07_supply:Array=check_m07_supply(sea)
     var game:Dictionary=Session.start(Roles.experimental_armies(),
         sea,0,false,false,true,true)
     assert(bool(game["economy"].get("modern",false)))
@@ -264,7 +345,8 @@ func _run() -> void:
         "variants":combos,
         "battle_state_unchanged":game==original,
         "naval_camera_lod":outcomes,
-        "m07_production_lifecycle":m07_production
+        "m07_production_lifecycle":m07_production,
+        "m07_supply_lifecycle":m07_supply
     }
     var file:=FileAccess.open(OUTPUT+"/report.json",FileAccess.WRITE)
     assert(file!=null)
