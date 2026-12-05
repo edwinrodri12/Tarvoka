@@ -14,6 +14,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const CampServices = preload("res://scripts/core/CampServices.gd")
 const CampCombat = preload("res://scripts/core/CampCombat.gd")
+const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
 static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false) -> Dictionary:
@@ -134,7 +135,7 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
             return {"valid":false,"state":state.duplicate(true)}
         if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
             return {"valid":false,"state":state.duplicate(true)}
-    elif not _active(state):
+    elif not _valid_ordinary_turn(state):
         return {"valid":false,"state":state.duplicate(true)}
     var next: Dictionary = Logistics.apply_turn_upkeep(state)
     if next.has("camps") and CampServices.valid_policy(camp_service_policy):
@@ -169,7 +170,20 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     return {"valid": true, "state": next}
 
 static func _active(state: Dictionary) -> bool:
-    return state.has("units") and state["units"] is Array and state.has("terrain") and state["terrain"] is Array and Rules.valid_terrain(state["terrain"]) and state.has("faction") and state["faction"] in [0, 1] and int(state.get("winner", -1)) == -1
+    return state.get("units") is Array and state.get("terrain") is Array and state.get("faction") is int and state["faction"] in [0,1] and state.get("winner",-1) is int and state.get("winner",-1)==-1 and Rules.valid_terrain(state["terrain"])
+
+# A normal turn has the same persistent authority requirements as a
+# configured camp turn. Check before fuel, capture, income or climate.
+static func _valid_ordinary_turn(state:Dictionary)->bool:
+    if not _active(state) or not Roster.valid_army_on_board(state["units"],state["terrain"]):
+        return false
+    if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
+        return false
+    if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
+        return false
+    if state.has("camps") and not Camps.valid(state):
+        return false
+    return true
 
 static func _apply(state: Dictionary, action: Dictionary) -> Dictionary:
     if not action.get("valid", false):
