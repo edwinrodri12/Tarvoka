@@ -3314,6 +3314,34 @@ jobs:
               if(errors.length)throw Error(errors.join('\n'));
               if(info.transparent_meshes.length)console.log('REVIEW visible translucent materials',info.transparent_meshes);
               await page.close();
+              if(manifest.engineer_lod8_accessory_sha256){
+                const rows=[];
+                for(const [name,width,height] of [['desktop',1280,720],['mobile',844,390]]){
+                  const tactical=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name==='mobile'});
+                  const errors=[];
+                  tactical.on('pageerror',e=>errors.push(String(e)));
+                  tactical.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
+                  await tactical.goto('http://127.0.0.1:8123/?unidad=ingeniero&lod=8',{waitUntil:'domcontentloaded',timeout:60000});
+                  await tactical.waitForFunction(()=>window.__tarvokaEngineerEntry?.lod===8,null,{timeout:180000});
+                  const info=await tactical.evaluate(()=>window.__tarvokaEngineerEntry);
+                  if(info.role!=='infantry_engineer'||info.damage_stage!==0||info.visible_meshes!==226||info.visible_triangles!==33068||info.optimized_accessory_saving!==480)throw Error('Wrong actual optimized engineer LOD8: '+JSON.stringify(info));
+                  const parts=info.accessory_triangles;
+                  if(!parts||Object.keys(parts).length!==8)throw Error('Missing actual optimized accessory receipt');
+                  for(const side of [-1,1]){
+                    for(const [prefix,n] of [['V2_OrejeraMoldeada',168],['V7_PunteraBotaReforzada',168],['V7_ProteccionOido',216],['V9_CubiertaAuricularPerfil',216]]){
+                      if(parts[prefix+'_'+side]!==n)throw Error('Wrong actual accessory '+prefix+'_'+side);
+                    }
+                  }
+                  if(info.transparent_meshes.length)throw Error('Unexpected transparent tactical engineer parts');
+                  await tactical.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                  const screenshot=await tactical.screenshot({path:'build/qa/engineer-browser/g05-lod8-'+name+'.png'});
+                  const image=PNG.sync.read(screenshot);
+                  if(image.width!==width||image.height!==height||errors.length)throw Error('Invalid tactical screenshot or WebGL errors: '+errors.join('\n'));
+                  rows.push({name,info,errors});
+                  await tactical.close();
+                }
+                fs.writeFileSync('build/qa/engineer-browser/lod8-report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.engineer_lod8_accessory_sha256,rows},null,2));
+              }
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
