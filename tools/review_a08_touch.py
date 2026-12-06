@@ -86,7 +86,7 @@ def events_ok(events, extended):
     return groups
 
 
-def audit(path, source, model, bundle, revision, extended=False, finish=None):
+def audit(path, source, model, bundle, revision, extended=False, finish=None, public=False):
     for value, size in ((source,40),(model,64),(bundle,64)):
         need(re.fullmatch('[0-9a-f]{'+str(size)+'}',value), 'Invalid independent identity')
     need(re.fullmatch(r'[0-9]+(?:\.[0-9]+)+',revision), 'Invalid revision')
@@ -103,6 +103,15 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None):
         need((r['source'],r['model'],r['revision']) == (source,model,revision), 'Wrong reviewed source')
         need((m['source_commit'],m['a08_source_sha256'],m['bundle_sha256'],m['a08']) == (source,model,bundle,'V'+revision+' EN REVISION'), 'Wrong package identity')
         need((m.get('a08_finish_source_sha256') == finish and r.get('finish') == finish) if modern else ('a08_finish_source_sha256' not in m and 'finish' not in r), 'Wrong inspection finish identity')
+        if public:
+            base = 'https://edwinrodri12.github.io/Tarvoka/'
+            proof = r.get('publicProof')
+            expected_proof = dict(page=base+'?unidad=bombardero&rev='+source,
+                                  pck_url=base+'index.pck?rev='+source,
+                                  before=bundle, after=bundle)
+            need(proof == expected_proof, 'Wrong public origin or package proof')
+        else:
+            need('publicProof' not in r, 'Public proof requires explicit independent public audit')
         need(r['errors'] == [] and r['modelArea'] == dict(x=8,y=42,w=514,h=340), 'Browser errors or wrong model area')
         need(set(r['hashes']) == expected, 'Wrong screenshot inventory')
         frames = {}
@@ -127,6 +136,8 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None):
     result = dict(source=source,revision=revision,model=model,bundle=bundle,frames=len(frames),touch_sequences=len(groups),trusted_events=len(r['events']),motion=motion,restoration=restoration,scroll=moved['top']-first['top'],extended=extended)
     if modern:
         result['finish'] = finish
+    if public:
+        result['public'] = r['publicProof']
     if extended:
         rows=r['lodReceipts']
         need(set(rows)=={'lod6','lod8','lod13','destroyed13','destroyed8','restored8','restored13'}, 'Wrong extended native receipts')
@@ -160,9 +171,10 @@ def main():
         p.add_argument('--'+key,required=True)
     p.add_argument('--extended',action='store_true')
     p.add_argument('--finish',help='Independent exact inspection module SHA-256 for V1.10.3 or later')
+    p.add_argument('--public',action='store_true',help='Require exact public Studio origin and matching pre/post PCK')
     p.add_argument('--out',type=Path)
     args=p.parse_args()
-    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish)
+    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish,args.public)
     if args.out:
         args.out.write_text(json.dumps(result,indent=2)+'\n')
     print('PASS A08 INDEPENDENT TOUCH ARCHIVE',json.dumps(result))

@@ -1,7 +1,5 @@
 // Black-box mobile landscape touch QA on the exact archived native Godot export.
 // Observe trusted DOM touch events and rendered pixels only; never invoke the game API.
-const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
-const {PNG}=require(process.cwd()+'/node_modules/pngjs');
 const fs=require('node:fs'),crypto=require('node:crypto');
 const need=(ok,msg)=>{if(!ok)throw Error(msg)};
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -25,7 +23,46 @@ function thumb(png){
   need(ys.length>40,'Missing native scrollbar thumb');
   return {top:ys[0],bottom:ys.at(-1),count:ys.length};
 }
+const PUBLIC_BASE='https://edwinrodri12.github.io/Tarvoka/';
+function publicUrls(base,source,bundle){
+  need(base===PUBLIC_BASE,'Unexpected public Studio origin');
+  need(/^[0-9a-f]{40}$/.test(source||'')&&/^[0-9a-f]{64}$/.test(bundle||''),'Missing independent public package identity');
+  const pack=new URL('index.pck',base);pack.searchParams.set('rev',source);
+  const page=new URL(base);page.searchParams.set('unidad','bombardero');page.searchParams.set('rev',source);
+  return {pack:pack.href,page:page.href};
+}
+async function publicPackDigest(url,expected,fetcher=fetch){
+  const response=await fetcher(url,{redirect:'error',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(90000)});
+  need(response.status===200&&response.url===url&&response.body,'Unexpected public PCK response');
+  const hash=crypto.createHash('sha256');let size=0;
+  for await(const chunk of response.body){size+=chunk.length;need(size<=128*1024*1024,'Oversized public PCK');hash.update(chunk)}
+  need(size>0,'Empty public PCK');
+  const actual=hash.digest('hex');
+  need(actual===expected,'Public PCK differs from tested package');
+  return actual;
+}
+async function selfTest(){
+  const assert=require('node:assert/strict'),source='a'.repeat(40),data=Buffer.from('fixture'),expected=sha(data);
+  const urls=publicUrls(PUBLIC_BASE,source,expected);
+  assert.equal(urls.pack,PUBLIC_BASE+'index.pck?rev='+source);
+  assert.equal(urls.page,PUBLIC_BASE+'?unidad=bombardero&rev='+source);
+  for(const base of ['http://edwinrodri12.github.io/Tarvoka/','https://example.org/','https://edwinrodri12.github.io/Tarvoka/?x=1'])
+    assert.throws(()=>publicUrls(base,source,expected),/origin/);
+  assert.throws(()=>publicUrls(PUBLIC_BASE,source,''),/identity/);
+  const response=(bytes=data,overrides={})=>({status:200,url:urls.pack,body:[bytes],...overrides});
+  assert.equal(await publicPackDigest(urls.pack,expected,async()=>response()),expected);
+  await assert.rejects(publicPackDigest(urls.pack,expected,async()=>response(Buffer.from('mutated'))),/differs/);
+  await assert.rejects(publicPackDigest(urls.pack,expected,async()=>response(data,{url:PUBLIC_BASE})),/response/);
+  await assert.rejects(publicPackDigest(urls.pack,expected,async()=>response(data,{status:206})),/response/);
+  await assert.rejects(publicPackDigest(urls.pack,expected,async()=>response(Buffer.alloc(0))),/Empty/);
+  console.log('PASS A08 public touch package contract');
+}
+if(process.argv.includes('--self-test')){
+  selfTest().catch(e=>{console.error(e);process.exitCode=1});
+}else{
 (async()=>{
+  const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+  const {PNG}=require(process.cwd()+'/node_modules/pngjs');
   fs.mkdirSync(out,{recursive:true});
   const base=process.env.A08_POINTER_BASE||'http://127.0.0.1:8129/';
   const source=process.env.A08_POINTER_SOURCE,model=process.env.A08_POINTER_MODEL,revision=process.env.A08_POINTER_REVISION;
@@ -35,11 +72,22 @@ function thumb(png){
   need(/^[0-9]+(?:\.[0-9]+)+$/.test(revision)&&parts.every(Number.isSafeInteger),'Invalid revision');
   const modern=parts[0]>1||(parts[0]===1&&(parts[1]>10||(parts[1]===10&&(parts[2]||0)>=3)));
   need(modern ? /^[0-9a-f]{64}$/.test(finish) : finish==='','Missing or unexpected finish identity');
-  const res=await fetch(new URL('studio-version.json',base));
+  const publicMode=process.env.A08_POINTER_PUBLIC==='true';
+  need(publicMode||base==='http://127.0.0.1:8129/','Non-public proof must use archived local Studio');
+  const expectedBundle=process.env.A08_POINTER_BUNDLE;
+  const urls=publicMode?publicUrls(base,source,expectedBundle):null;
+  const manifestUrl=new URL('studio-version.json',base);
+  if(publicMode)manifestUrl.searchParams.set('rev',source);
+  const res=await fetch(manifestUrl,{redirect:'error',headers:{'Cache-Control':'no-cache'}});
   need(res.ok,'Missing manifest');
   const manifest=await res.json();
   need(manifest.source_commit===source&&manifest.a08_source_sha256===model&&manifest.a08==='V'+revision+' EN REVISION','Wrong archived build');
   need(modern ? manifest.a08_finish_source_sha256===finish : !Object.hasOwn(manifest,'a08_finish_source_sha256'),'Wrong inspection finish identity');
+  let publicProof;
+  if(publicMode){
+    need(manifest.bundle_sha256===expectedBundle,'Public manifest differs from tested package');
+    publicProof={page:urls.page,pck_url:urls.pack,before:await publicPackDigest(urls.pack,expectedBundle)};
+  }
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const frames={},hashes={},errors=[],timings={},lodReceipts={},lodDeltas={};
   const extended=process.env.A08_EXTENDED_TOUCH==='true';
@@ -155,6 +203,16 @@ function thumb(png){
     need(events.filter(e=>e.trusted&&e.type==='touchstart').length>=2&&events.some(e=>e.trusted&&e.type==='touchmove')&&events.filter(e=>e.trusted&&e.type==='touchend').length>=2,'Missing trusted touch event sequence');
     need(errors.length===0,errors.join('\n'));
     report.events=events;
+    if(publicMode){
+      need(page.url()===urls.page,'Unexpected final public page URL');
+      const final=await fetch(manifestUrl,{redirect:'error',headers:{'Cache-Control':'no-cache'}});
+      need(final.status===200,'Missing final public manifest');
+      const after=await final.json();
+      for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256'])
+        need(after[key]===manifest[key],'Public manifest changed during touch proof: '+key);
+      publicProof.after=await publicPackDigest(urls.pack,expectedBundle);
+      report.publicProof=publicProof;
+    }
     fs.writeFileSync(out+'/report.json',JSON.stringify(report,null,2));
     console.log('PASS A08 MOBILE TOUCH',JSON.stringify(report));
   }catch(error){
@@ -169,3 +227,4 @@ function thumb(png){
     throw error;
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
+}

@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent mobile evidence audit
 on:
   push:
-    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206']
+    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206']
     paths:
       - 'tools/review_a08_touch.py'
       - 'tools/test_review_a08_touch.py'
@@ -27,6 +27,11 @@ on:
         type: string
       extended:
         description: 'Require LOD and destruction/restoration proof'
+        required: false
+        default: false
+        type: boolean
+      public:
+        description: 'Require exact public Studio origin and PCK proof'
         required: false
         default: false
         type: boolean
@@ -58,6 +63,7 @@ jobs:
           PAGES_RUN: ${{ inputs.pages_run || '47598073368' }}
           SOURCE: ${{ inputs.source || 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' }}
           EXTENDED: ${{ inputs.extended || false }}
+          PUBLIC: ${{ inputs.public || false }}
         run: |
           set -euo pipefail
           [[ "$TOUCH_RUN" =~ ^[0-9]+$ && "$PAGES_RUN" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
@@ -102,6 +108,11 @@ jobs:
           extra=()
           if [[ -n "$finish" ]]; then extra+=(--finish "$finish"); fi
           if [[ "$EXTENDED" == true ]]; then extra+=(--extended); fi
+          if [[ "$PUBLIC" == true ]]; then
+            test "$(gh run view "$PAGES_RUN" --json event --jq .event)" != pull_request
+            gh run view "$PAGES_RUN" --json jobs --jq '.jobs[] | select(.name=="deploy" and .conclusion=="success") | .name' | grep -Fx deploy
+            extra+=(--public)
+          fi
           /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-touch.zip --source "$SOURCE" --model "$model" --bundle "$bundle" --revision "$revision" "${extra[@]}" --out build/qa/a08-mobile-audit/receipt.json
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-independent-mobile-receipts-20261206'
