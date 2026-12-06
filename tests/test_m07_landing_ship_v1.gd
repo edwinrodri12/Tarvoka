@@ -718,7 +718,7 @@ func capture_m07_live(view: Control, actions: BattleTerrain.LandingActions, boar
 # The real board advances one AI action and emits its committed receipt.
 # Presentation must not invent impacts from a later replacement snapshot.
 func check_observed_ai_attack(sea: Array) -> void:
-    for mode in ["hit","sink","hidden_sink","replaced","first","fast","fast_sink","disabled_receipt","switch","mutated_hit","mutated_defeat","hidden_sync","unchanged_sync"]:
+    for mode in ["hit","sink","hidden_sink","replaced","first","fast","fast_sink","disabled_receipt","switch","mutated_hit","mutated_defeat","hidden_sync","unchanged_sync","mutated_role","mutated_faction","mutated_cell","mutated_type","mutated_missing","mutated_duplicate"]:
         var victim: Dictionary=Roles.make_unit("M07-ai-target",0,Vector2i(2,3),"landing_ship")
         if mode in ["sink","hidden_sink","fast_sink"]:
             victim["hp"]=1
@@ -800,6 +800,33 @@ func check_observed_ai_attack(sea: Array) -> void:
         if mode=="replaced":
             # Equality is insufficient: a replaced snapshot must not
             # impersonate the exact action event.
+            board.set("state",expected["state"].duplicate(true))
+        if mode in ["mutated_role","mutated_faction","mutated_cell","mutated_type","mutated_missing","mutated_duplicate"]:
+            # Exercise the structural guard on the exact event before
+            # handing any malformed fixture to the real scene renderer.
+            var live: Dictionary=board.get("state")
+            var receipt: Dictionary=view.get("_m07_ai_receipt")
+            check(is_same(live,receipt.get("after")),"M07 structural mutation retains committed identity "+mode)
+            var units: Array=live["units"]
+            for index in range(units.size()):
+                var unit: Dictionary=units[index]
+                if unit.get("id")!="M07-ai-target":
+                    continue
+                match mode:
+                    "mutated_role": unit["role"]="patrol"
+                    "mutated_faction": unit["faction"]=1
+                    "mutated_cell": unit["pos"]=Vector2i(1,3)
+                    "mutated_type": unit["hp"]=str(unit["hp"])
+                    "mutated_missing": units.remove_at(index)
+                    "mutated_duplicate": units.append(unit.duplicate(true))
+                break
+            var invalid: Dictionary=live.duplicate(true)
+            check(invalid!=expected["state"],"M07 structural fixture differs from confirmed action "+mode)
+            var rejected: Dictionary=view.call("_consume_m07_ai_attack",live)
+            check(rejected.is_empty() and (view.get("_m07_ai_receipt") as Dictionary).is_empty(),"M07 structural mutation retires receipt "+mode)
+            check(live==invalid,"M07 structural rejection is read-only "+mode)
+            # Restore the legal result independently; no invalid state is
+            # ever supplied to the renderer or used as gameplay evidence.
             board.set("state",expected["state"].duplicate(true))
         if mode in ["hidden_sync","unchanged_sync"]:
             # A suppressed sync must retire its receipt even when the board
