@@ -67,6 +67,8 @@ func _initialize() -> void:
     for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
         var before: Array[int] = []
         var after: Array[int] = []
+        var separate_sight: Array[float] = []
+        var paired_sight: Array[float] = []
         for seed in range(6):
             var terrain: Array = []
             for y in range(dims.y):
@@ -115,7 +117,21 @@ func _initialize() -> void:
                         var bv: Dictionary = V.visible_cells(sample,side)
                         assert(av == bv and av.keys() == bv.keys())
                         assert(V.explored_cells(sample,side) == Ref.explored_cells(sample,side))
-                        var both: Dictionary = V.sight_snapshot(sample,side)
+                        var both: Dictionary = {}
+                        var separate: Dictionary = {}
+                        var separate_ticks := 0
+                        var paired_ticks := 0
+                        for arm in ([0,1,1,0] if checks%2 == 0 else [1,0,0,1]):
+                            var started: int = Time.get_ticks_usec()
+                            if arm == 0:
+                                separate = {"explored":V.explored_cells(sample,side),"visible":V.visible_cells(sample,side)}
+                                separate_ticks += Time.get_ticks_usec()-started
+                            else:
+                                both = V.sight_snapshot(sample,side)
+                                paired_ticks += Time.get_ticks_usec()-started
+                        separate_sight.append(separate_ticks/2.0)
+                        paired_sight.append(paired_ticks/2.0)
+                        assert(both == separate)
                         assert(both["visible"] == bv and both["visible"].keys() == bv.keys())
                         var old_explored: Dictionary = V.explored_cells(sample,side)
                         assert(both["explored"] == old_explored and both["explored"].keys() == old_explored.keys())
@@ -142,6 +158,13 @@ func _initialize() -> void:
                     assert(V.update_exploration(sample) == Ref.update_exploration(sample))
                     assert(sample == snapshot)
         assert(before.size() == 72 and after.size() == 72)
+        assert(separate_sight.size() == 72 and paired_sight.size() == 72)
+        separate_sight.sort()
+        paired_sight.sort()
+        print("SUPPLY_SIGHT_AB " + JSON.stringify({"map":"%dx%d" % [dims.x,dims.y],"samples":72,"order":"ABBA/BAAB",
+            "separate_median_us":(separate_sight[35]+separate_sight[36])/2.0,
+            "paired_median_us":(paired_sight[35]+paired_sight[36])/2.0,
+            "separate_p95_us":separate_sight[68],"paired_p95_us":paired_sight[68]}))
         before.sort()
         after.sort()
         print("FOG_DIAMOND_AB " + JSON.stringify({"map":"%dx%d" % [dims.x,dims.y],"samples":72,
