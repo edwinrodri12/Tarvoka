@@ -83,6 +83,7 @@ var _confirm_order_button: Button
 var _cancel_order_button: Button
 var _move_here_button: Button
 var _choose_unit_button: Button
+var _choose_enemy_button: Button
 var _legacy_header: PanelContainer
 var _legacy_footer: PanelContainer
 var immersive_hud: Control
@@ -212,6 +213,14 @@ func _ready() -> void:
     _choose_unit_button.pressed.connect(_choose_unit_here)
     _choose_unit_button.hide()
     commands.add_child(_choose_unit_button)
+    _choose_enemy_button=Button.new()
+    _choose_enemy_button.name="ElegirObjetivo3D"
+    _choose_enemy_button.text="Otro objetivo"
+    _choose_enemy_button.tooltip_text="Cambiar el enemigo seleccionado sin disparar."
+    _choose_enemy_button.custom_minimum_size=Vector2(126,44)
+    _choose_enemy_button.pressed.connect(_cycle_3d_attack_target)
+    commands.add_child(_choose_enemy_button)
+    _choose_enemy_button.hide()
     _cancel_order_button = Button.new()
     _cancel_order_button.name = "CancelarOrden3D"
     _cancel_order_button.text = "Cancelar orden"
@@ -237,6 +246,7 @@ func _ready() -> void:
     immersive_hud.connect("objectives_requested",Callable(self,"_open_3d_objectives"))
     immersive_hud.connect("cancel_order_requested",Callable(self,"_cancel_3d_order"))
     immersive_hud.connect("camp_action_requested",Callable(self,"_request_camp_3d"))
+    immersive_hud.connect("attack_target_requested",Callable(self,"_cycle_3d_attack_target"))
     immersive_hud.connect("camp_confirm_requested",Callable(self,"_confirm_3d_order"))
     immersive_hud.connect("end_turn_requested",Callable(self,"_end_turn_3d"))
     immersive_hud.connect("resupply_requested",Callable(self,"_resupply_3d"))
@@ -674,6 +684,17 @@ func _sync_immersive_hud() -> void:
     if immersive_hud == null or not _immersive_mode or _live_board == null:
         return
     immersive_hud.call("refresh_from_board")
+    # Shared HUD sees the board's pending order, but this view may only
+    # change or confirm its own exact quote. Never adopt an external order.
+    var choices:Dictionary=Orders.attack_choices(_live_board,_order_quote)
+    var choose_button:Button=immersive_hud.get("attack_target_button") as Button
+    choose_button.visible=not choices.is_empty()
+    choose_button.disabled=choices.is_empty()
+    if not choices.is_empty():
+        var confirm_button:Button=immersive_hud.get("camp_confirm_button") as Button
+        confirm_button.visible=true
+        confirm_button.disabled=false
+        confirm_button.tooltip_text="Confirmar ataque al objetivo elegido."
 
 func _zoom_from_hud(step: int) -> void:
     if step > 0:
@@ -1003,6 +1024,9 @@ func _update_order_ui() -> void:
     _confirm_order_button.visible = pending
     _move_here_button.hide()
     _choose_unit_button.hide()
+    var choices:Dictionary=Orders.attack_choices(_live_board,_order_quote) if pending else {}
+    _choose_enemy_button.visible=not choices.is_empty()
+    _choose_enemy_button.disabled=choices.is_empty()
     _sync_immersive_hud()
     var camp_button: Button=immersive_hud.get("camp_action_button") as Button
     if camp_button!=null:
@@ -1081,6 +1105,15 @@ func _request_camp_3d() -> void:
     if not intent.is_empty():
         _preview_3d_intent(intent)
 
+# A button press changes only a preview. The map/camera/scene and
+# authority stay untouched until a separate confirm or deliberate tap.
+func _cycle_3d_attack_target()->void:
+    var next:Dictionary=Orders.cycle_attack_preview(_live_board,_order_quote)
+    if not next.is_empty():
+        _order_quote=next
+        _tint_prepared_cursor()
+    _update_order_ui()
+
 func _choose_unit_here() -> void:
     if not Orders.can_control(_live_board) or _selected_cell.x < 0:
         return
@@ -1116,6 +1149,20 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     # existing confirmation pipeline. First tap remains a read-only preview.
     # A different cell only prepares a NEW preview, never auto-commits.
     var queued: Dictionary = _order_quote.get("order",{})
+    # A chosen alternative may differ from the legacy cell default.
+    # Confirm only that staged ID, or reject it if the preview is stale.
+    if queued.get("kind")=="attack" and queued.get("cell")==cell and queued.get("unit_id")==selected_before:
+        if _live_board.get("pending_order")!=queued or _current_state()!=_order_quote.get("state"):
+            _drop_3d_quote()
+            _update_order_ui()
+            return false
+        var exact:Dictionary=Orders.legal_intent(_current_state(),selected_before,cell,str(queued.get("target_id","")))
+        if exact.is_empty():
+            _drop_3d_quote()
+            _update_order_ui()
+            return false
+        _confirm_3d_order()
+        return true
     if not queued.is_empty() and not intent.is_empty() and \
             queued.get("cell") == cell and \
             str(queued.get("unit_id","")) == selected_before and \
