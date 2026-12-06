@@ -727,7 +727,9 @@ func _check_shallow_save_projection() -> void:
                     for camp in [false,true]:
                         var state: Dictionary = Session.start(army,terrain,side,fog,true,true,modern,false,"rain",true)
                         if camp:
-                            state["camps"] = [{"kind":"defensivo","owner":side,"pos":Vector2i(dims.x-1,dims.y-1),
+                            var camp_pos := Vector2i(dims.x-1,dims.y-1)
+                            assert(not Camps._reserved(state,camp_pos))
+                            state["camps"] = [{"kind":"defensivo","owner":side,"pos":camp_pos,
                                 "hp":5,"max_hp":5,"vision":0}]
                             if fog:
                                 state = Visibility.update_exploration(state)
@@ -747,7 +749,13 @@ func _check_shallow_save_projection() -> void:
                         assert(not actual.is_empty() and actual == expected and state == frozen)
                         assert(Codec.decode(actual) == frozen)
                         var restored: Dictionary = Codec.decode(actual)
-                        restored["units"][0]["target_domains"].clear()
+                        # Legacy infantry deliberately omit target_domains.
+                        # Mutate the nested array on a modern unit if present.
+                        for unit in restored["units"]:
+                            if unit.has("target_domains"):
+                                unit["target_domains"].clear()
+                                break
+                        restored["units"][0]["hp"] = 9999
                         restored["control"]["nodes"][0]["owner"] = 99
                         restored["economy"]["credits"][0] = -1
                         if camp:
