@@ -150,6 +150,7 @@ func _initialize() -> void:
     _check_resupply_identity()
     _check_resupply_ledger()
     _check_resupply_participants()
+    _check_deterministic_sources()
     print("PASS logistics: 32 capacities, legacy saves, fuel paths, ammo depletion, paid base and truck resupply, no cheating")
     quit(0)
 
@@ -374,3 +375,85 @@ func _check_resupply_participants() -> void:
             checked += 1
     assert(checked == 68)
     print("PASS logistics participant authority: 68 invalid transactions rejected and four shared-plane deliveries")
+
+# Equal deliveries select a stable source, not the first serialized unit.
+# Stronger stock still wins; an unavailable source is never charged.
+func _check_deterministic_sources() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var map: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            map.append(row)
+        for side in [0,1]:
+            var dx: int = 1 if side == 0 else -1
+            var pos := Vector2i(2 if side == 0 else dims.x-3,3)
+            for fog in [false,true]:
+                for role in ["line","tank","attack_heli"]:
+                    var layouts: Array = [
+                        [Vector2i.UP,Vector2i.DOWN],
+                        [Vector2i(-dx,0),Vector2i(dx,0)]
+                    ]
+                    if role == "attack_heli":
+                        layouts.append([Vector2i.ZERO,Vector2i.DOWN])
+                    for layout in layouts:
+                        for mode in ["equal","stronger","unavailable","legacy"]:
+                            var state: Dictionary = Session.start([
+                                Roles.make_unit("T",side,pos,role),
+                                Roles.make_unit("Z",side,pos+layout[0],"logistics"),
+                                Roles.make_unit("A",side,pos+layout[1],"logistics"),
+                                Roles.make_unit("E",1-side,Vector2i(dims.x-1 if side == 0 else 0,0),"line")
+                            ],map,side,fog,false,true,true)
+                            state["units"][0]["ammo"] = 0
+                            if state["units"][0].has("fuel"):
+                                state["units"][0]["fuel"] = 0
+                            state["economy"]["credits"][side] = 0
+                            match mode:
+                                "stronger":
+                                    state["units"][1]["supply_ammo"] = 1
+                                    state["units"][1]["supply_fuel"] = 1
+                                "unavailable":
+                                    state["units"][1]["acted"] = true
+                                "legacy":
+                                    state["units"][1].erase("supply_ammo")
+                                    state["units"][1].erase("supply_fuel")
+                                    state["units"][1].erase("supply_used")
+                            state = Codec.decode(Codec.encode(state))
+                            assert(not state.is_empty())
+                            var expected_id: String = "A" if mode in ["stronger","unavailable"] else "Z"
+                            var expected_quote: Dictionary = {
+                                "valid":true,"source_kind":"truck","source_id":expected_id,
+                                "ammo":Logistics.ammo_capacity(role),"fuel":Logistics.fuel_capacity(role),
+                                "cargo_ammo":0,"cargo_fuel":0,"cost":0
+                            }
+                            for reversed in [false,true]:
+                                var ordered: Dictionary = state.duplicate(true)
+                                if reversed:
+                                    ordered["units"].reverse()
+                                var frozen: Dictionary = ordered.duplicate(true)
+                                assert(Logistics.quote(ordered,"T") == expected_quote,str([dims,side,fog,role,layout,mode,reversed]))
+                                var result: Dictionary = Session.resupply(ordered,"T")
+                                assert(result["valid"] and result["source_id"] == expected_id and result["cost"] == 0)
+                                assert(ordered == frozen)
+                                var next: Dictionary = result["state"]
+                                assert(next["economy"]["credits"][side] == 0)
+                                assert(Codec.decode(Codec.encode(next)) == next)
+                                for i in range(ordered["units"].size()):
+                                    var before: Dictionary = ordered["units"][i]
+                                    var after: Dictionary = next["units"][i]
+                                    assert(after["id"] == before["id"])
+                                    if before["id"] == expected_id:
+                                        assert(after["supply_ammo"] == int(before.get("supply_ammo",Logistics.TRUCK_AMMO_CAP))-expected_quote["ammo"])
+                                        assert(after["supply_fuel"] == int(before.get("supply_fuel",Logistics.TRUCK_FUEL_CAP))-expected_quote["fuel"])
+                                        assert(after["acted"] and after["moved"] and after["supply_used"])
+                                    elif before["id"] == "T":
+                                        assert(after["ammo"] == expected_quote["ammo"])
+                                        assert(int(after.get("fuel",0)) == expected_quote["fuel"])
+                                        assert(after["acted"] and after["moved"])
+                                    else:
+                                        assert(after == before)
+                                checked += 1
+    assert(checked == 672)
+    print("PASS deterministic supply sources: 672 mirrored transactions, stable stock debit and save parity")
