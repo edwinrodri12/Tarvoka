@@ -93,6 +93,7 @@ func _initialize() -> void:
     _check_layer_occupancy_index()
     _check_layered_attack_options()
     _check_lazy_combat_observation()
+    _check_weapon_footprint_order_and_benchmark()
     print("PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog")
     quit(0)
 
@@ -673,3 +674,103 @@ func _check_lazy_combat_observation()->void:
                 "reference_p95_us":old_samples[22],"lazy_p95_us":new_samples[22]}))
     assert(checked==288 and measured==144)
     print("PASS HUD lazy combat observation: 288 exact ordered projections, 144 paired samples, no-target and layered parity")
+
+# Frozen pre-1382 implementation, only function name differs.
+func _weapon_footprint_reference(terrain: Array, origins: Array[Vector2i], low: int, high: int, targets: Array, fogged: bool, visible: Dictionary) -> Dictionary:
+    var coverage: Dictionary = {}
+    var dimensions: Vector2i = Rules.map_size(terrain)
+    for origin in origins:
+        for dx in range(-high,high+1):
+            var vertical: int = high - absi(dx)
+            for dy in range(-vertical,vertical+1):
+                var distance: int = absi(dx) + absi(dy)
+                if distance < low:
+                    continue
+                var cell: Vector2i = origin + Vector2i(dx,dy)
+                if cell.x < 0 or cell.x >= dimensions.x or cell.y < 0 or cell.y >= dimensions.y:
+                    continue
+                if fogged and not visible.has(cell):
+                    continue
+                var tile: String = str(terrain[cell.y][cell.x])
+                var valid_domain: bool = Domains.AIR in targets
+                valid_domain = valid_domain or (Domains.NAVAL in targets and tile == "water")
+                valid_domain = valid_domain or (Domains.GROUND in targets and tile != "water")
+                if valid_domain:
+                    coverage[cell] = true
+    return coverage
+
+func _check_weapon_footprint_order_and_benchmark()->void:
+    var checked:=0
+    var measured:=0
+    var target_sets:Array=[[],[Domains.GROUND],[Domains.NAVAL],[Domains.AIR],
+        [Domains.GROUND,Domains.NAVAL],[Domains.GROUND,Domains.AIR],
+        [Domains.NAVAL,Domains.AIR],[Domains.GROUND,Domains.NAVAL,Domains.AIR]]
+    for dimensions in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var map:Array=[]
+        var sight:Dictionary={}
+        var center:Vector2i=Vector2i(dimensions.x/2,dimensions.y/2)
+        for y in range(dimensions.y):
+            var row:Array=[]
+            for x in range(dimensions.x):
+                row.append(["water","plain","forest","road","mountain"][(x*7+y*3)%5])
+                if (x*11+y*5)%4!=0:
+                    sight[Vector2i(x,y)]=true
+            map.append(row)
+        var single:Array[Vector2i]=[center]
+        var corner:Array[Vector2i]=[Vector2i.ZERO]
+        var dense:Array[Vector2i]=[]
+        for y in range(maxi(0,center.y-3),mini(dimensions.y,center.y+4)):
+            for x in range(maxi(0,center.x-3),mini(dimensions.x,center.x+4)):
+                dense.append(Vector2i(x,y))
+        var mixed:Array[Vector2i]=[Vector2i.ZERO,center,Vector2i(dimensions.x-1,dimensions.y-1),
+            Vector2i(0,dimensions.y-1),center,Vector2i.ZERO]
+        var frozen_map:Array=map.duplicate(true)
+        var frozen_sight:Dictionary=sight.duplicate(true)
+        for group in [single,corner,dense,mixed]:
+            var origins:Array[Vector2i]=[]
+            origins.assign(group)
+            var frozen_origins:Array[Vector2i]=origins.duplicate()
+            for targets in target_sets:
+                var frozen_targets:Array=targets.duplicate()
+                for fogged in [false,true]:
+                    for bounds in [[1,1],[2,4],[1,8],[8,8]]:
+                        var expected:Dictionary=_weapon_footprint_reference(map,origins,bounds[0],bounds[1],targets,fogged,sight)
+                        var actual:Dictionary=Hints._weapon_footprint(map,origins,bounds[0],bounds[1],targets,fogged,sight)
+                        assert(actual==expected and actual.keys()==expected.keys())
+                        assert(map==frozen_map and sight==frozen_sight and origins==frozen_origins and targets==frozen_targets)
+                        checked+=1
+        for mode in ["corner","dense_ground","dense_all_fog"]:
+            var origins:Array[Vector2i]=corner if mode=="corner" else dense
+            var targets:Array=[Domains.GROUND] if mode!="dense_all_fog" else [Domains.GROUND,Domains.AIR]
+            var fogged:bool=mode=="dense_all_fog"
+            var high:int=8 if mode=="dense_all_fog" else 4
+            var expected:Dictionary=_weapon_footprint_reference(map,origins,2,high,targets,fogged,sight)
+            var reference:Array[float]=[]
+            var clipped:Array[float]=[]
+            for sample in range(12):
+                var old_total:=0
+                var new_total:=0
+                var order:Array=[false,true,true,false] if sample%2==0 else [true,false,false,true]
+                for optimized in order:
+                    var began:int=Time.get_ticks_usec()
+                    var result:Dictionary=Hints._weapon_footprint(map,origins,2,high,targets,fogged,sight) if optimized else _weapon_footprint_reference(map,origins,2,high,targets,fogged,sight)
+                    var elapsed:int=Time.get_ticks_usec()-began
+                    assert(result==expected and result.keys()==expected.keys())
+                    if optimized:
+                        new_total+=elapsed
+                    else:
+                        old_total+=elapsed
+                reference.append(float(old_total)/2.0)
+                clipped.append(float(new_total)/2.0)
+                measured+=1
+            reference.sort()
+            clipped.sort()
+            assert(reference.size()==12 and clipped.size()==12)
+            print("HUD_FOOTPRINT_AB "+JSON.stringify({"map":"%dx%d"%[dimensions.x,dimensions.y],
+                "mode":mode,"origins":origins.size(),"samples":12,"order":"ABBA/BAAB",
+                "reference_median_us":(reference[5]+reference[6])/2.0,
+                "clipped_median_us":(clipped[5]+clipped[6])/2.0,
+                "reference_p95_us":reference[11],"clipped_p95_us":clipped[11]}))
+            assert(map==frozen_map and sight==frozen_sight)
+    assert(checked==768 and measured==108)
+    print("PASS HUD clipped weapon footprint: 768 exact ordered coverage maps, 108 paired samples, domain and fog parity")
