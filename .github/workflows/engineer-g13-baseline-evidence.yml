@@ -1,0 +1,73 @@
+name: Engineer integration blocker - exact G13 baseline reproduction
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/engineer-g13-baseline-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  reproduce-baseline:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e9eea04f6209f7a266e802075d888fe0e4bf097b
+      - name: Install same Godot 4.3 native renderer as failed G13 job
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --version
+      - name: Run unchanged G13 V11 test on exact pre-Engineer merge base
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/g13-baseline-evidence
+          git rev-parse HEAD > /tmp/g13-baseline-evidence/source-commit.txt
+          test "$(git rev-parse HEAD)" = e9eea04f6209f7a266e802075d888fe0e4bf097b
+          sha256sum scripts/ui/UnitModels3D.gd tests/test_g13_body_finish_v11.gd > /tmp/g13-baseline-evidence/source.sha256
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/g13-ci-external-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/g13-ci-external-studio/
+          fi
+          timeout 160s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/g13-baseline-evidence/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error|Import failed' /tmp/g13-baseline-evidence/import.log; then exit 1; fi
+          set +e
+          timeout --signal=TERM --kill-after=5s 100s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_g13_body_finish_v11.gd > /tmp/g13-baseline-evidence/native.log 2>&1
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > /tmp/g13-baseline-evidence/exit-code.txt
+          cat /tmp/g13-baseline-evidence/native.log
+          python3 - <<'PY'
+          import collections
+          import json
+          from pathlib import Path
+          p = Path('/tmp/g13-baseline-evidence')
+          code = int((p/'exit-code.txt').read_text())
+          lines = (p/'native.log').read_text().splitlines()
+          observed = collections.Counter(line for line in lines if line.startswith(('ERROR:', 'SCRIPT ERROR:', 'Parse Error', 'Assertion failed')))
+          expected = {
+              'ERROR: G13 V11: cab does not exceed approved wheel clearance': 8,
+              'ERROR: G13 V11: turret retains original width': 8,
+          }
+          receipt = {'source_commit': (p/'source-commit.txt').read_text().strip(),
+                     'exit_code': code, 'observed_errors': dict(observed),
+                     'expected_candidate_errors': expected,
+                     'reproduced': code == 1 and observed == expected,
+                     'scope': 'diagnostic reproduction only; G13 functional test remains failed'}
+          (p/'receipt.json').write_text(json.dumps(receipt, indent=2, sort_keys=True))
+          print(json.dumps(receipt, indent=2, sort_keys=True))
+          assert receipt['reproduced'], 'Exact candidate failure not reproduced on pre-change baseline; do not attribute it to unrelated existing failure'
+          PY
+          sha256sum -c /tmp/g13-baseline-evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-g13-v11-baseline-reproduction
+          path: /tmp/g13-baseline-evidence/
+          if-no-files-found: warn
