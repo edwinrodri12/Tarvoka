@@ -4,6 +4,8 @@ extends SceneTree
 # Explicitly compares *the same model/camera* with the old V27 cylindrical
 # mast vs the new closed foot grounded to the rear deck. No Android FPS claim.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Fixture=preload("res://tests/helpers/G13HistoricalMobileFixture.gd")
+const Clearance=preload("res://tests/helpers/G13UprightClearance.gd")
 const Deck=preload("res://scripts/ui/G13RadarDeckMountV28.gd")
 const RadarV27=preload("res://scripts/ui/G13ElevatedRadarV27.gd")
 const IntakeV24=preload("res://scripts/ui/G13ArmoredIntakeV24.gd")
@@ -15,6 +17,8 @@ var differences:Dictionary={}
 var old_triangle_count:int=0
 var min_armor_clearance_before:float=10.0
 var min_armor_clearance_after:float=10.0
+var current_profile_min:float=10.0
+var current_profile_checked:int=0
 
 func verify(ok:bool,message:String)->void:
     if not ok:
@@ -102,6 +106,25 @@ func armor_clearance_at_heading(root:Node3D,heading:float,
         smallest=minf(smallest,gap)
     return smallest-foot_radius
 
+func _check_current_upright(faction:int)->void:
+    var model:=Models.build("aa_mobile",faction,true,8)
+    verify(model!=null,"current V69 factory exists")
+    if model==null:
+        return
+    var turret:=model.find_child(G13.TURRET,true,false) as Node3D
+    var radar:=model.find_child(G13.RADAR,true,false) as Node3D
+    var mast:=model.find_child(Deck.MAST,true,false) as MeshInstance3D
+    var data:Dictionary=Clearance.measure(turret,radar,mast)
+    verify(not data.is_empty(),"actual current loft/rigid geometry measured")
+    if not data.is_empty():
+        var margin:float=float(data["clearance_lower_bound"])
+        current_profile_min=minf(current_profile_min,margin)
+        current_profile_checked+=1
+        verify(margin>Deck.MIN_TURRET_CLEARANCE,
+            "current continuous-yaw upright clearance exceeds original 25mm")
+        print("G13_V28_CURRENT_PROFILE "+JSON.stringify({"faction":faction,"metrics":data}))
+    model.free()
+
 func _initialize()->void:
     call_deferred("_run")
 
@@ -140,7 +163,9 @@ func _run()->void:
 
     var colors:Dictionary={}
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,8)
+        verify(Fixture.current_mobile_contract(faction),"actual current factory geometry and faction material lineage")
+        _check_current_upright(faction)
+        var model:=Fixture.mobile(faction,28)
         verify(model!=null,"eight G13 low-cost units")
         if model==null:
             continue
@@ -234,7 +259,9 @@ func _run()->void:
     verify(min_armor_clearance_after>Deck.MIN_TURRET_CLEARANCE,
         "V28 provides a minimum 25mm armor clearance across full yaw")
 
-    var sample:=Models.build("aa_mobile",0,true,8)
+    verify(current_profile_checked==8 and current_profile_min>Deck.MIN_TURRET_CLEARANCE,
+        "all eight actual current static turret profiles exceed original 25mm")
+    var sample:=Fixture.mobile(0,28)
     verify(sample!=null,"native 360 model")
     if sample==null:
         quit(1)
@@ -283,7 +310,8 @@ func _run()->void:
     view.remove_child(sample)
     sample.free()
 
-    var detailed:=Models.build("aa_mobile",0,true,13)
+    verify(Fixture.current_hero_contract(),"current V69 hero retains V24 and excludes mobile V28")
+    var detailed:=Fixture.hero_v24(0)
     verify(detailed!=null,"detailed V24 still builds")
     if detailed!=null:
         verify(bool(detailed.get_meta(IntakeV24.FLAG,false)) and
@@ -308,6 +336,9 @@ func _run()->void:
         "turret_armor_min_clearance_v27_m":min_armor_clearance_before,
         "turret_armor_min_clearance_v28_m":min_armor_clearance_after,
         "turret_sweep_step_degrees":5,
+        "current_profile_minimum_lower_bound_m":current_profile_min,
+        "current_profile_factions_checked":current_profile_checked,
+        "current_profile_scope":"upright mast and visible rigid turret parts, continuous yaw",
         "deck_depth_v28_m":Deck.COVER_DEPTH,
         "radar_rear_offset_z_m":Deck.RADAR_DECK_Z,
         "360_same_camera_differences":differences,
@@ -326,6 +357,7 @@ func _run()->void:
             JSON.stringify(differences))
         quit(1)
         return
+    print("PASS G13 V28 profile contracts: eight historical 25mm checks and eight current continuous-yaw profile bounds")
     print("PASS G13 V28 RADAR MOUNT: 22 genuine Godot frames, ",
         "rear deck visibly joined, 8 factions, both guns, 0 new draw ",
         "nodes, consistent five-angle 360 review, unchanged V24 hero")
