@@ -119,11 +119,13 @@ static func _loft(key:String,rings:Array[PackedVector3Array],paint_hull:bool=fal
 # One watertight hull skin. Vertex colours define the painted upper sheer,
 # dark lower steel and non-slip deck without coplanar overlay geometry.
 # The single mesh is shared by all eight factions; only material tint varies.
+# One watertight hull, with an actual waterline division and neutral
+# underwater paint. The split vertices lie on the original side plane.
 static func _finish_hull_vertex(t:SurfaceTool,p:Vector3,band:int)->void:
-    var c:Color=Color("#586670").lerp(Color("#c1c9ca"),smoothstep(-0.10,0.33,p.y))
-    if band in [3,5]:
+    var c:Color=Color("#829198").lerp(Color("#d2dcdf"),smoothstep(-0.12,0.33,p.y))
+    if band in [4,6]:
         c=Color.WHITE
-    elif band==4:
+    elif band==5:
         c=Color("#869398")
     elif band<0:
         c=c.lerp(Color.WHITE,smoothstep(0.30,0.43,p.y))
@@ -139,19 +141,23 @@ static func _finish_hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outwar
         _finish_hull_vertex(t,b,band)
         _finish_hull_vertex(t,c,band)
 
-static func _finish_hull(rings:Array[PackedVector3Array])->ArrayMesh:
-    var key:String="hull_two_finishes_v113"
+static func _waterline_ring(ring:PackedVector3Array)->PackedVector3Array:
+    return PackedVector3Array([ring[0],ring[1],ring[2],ring[2].lerp(ring[3],0.36),ring[3],ring[4],ring[5],ring[6],ring[7].lerp(ring[6],0.36),ring[7]])
+
+static func _finish_hull(original:Array[PackedVector3Array])->ArrayMesh:
+    var key:String="hull_three_finishes_v116"
     if _geometry.has(key):
         return _geometry[key] as ArrayMesh
+    var rings:Array[PackedVector3Array]=[]
+    for ring in original:
+        rings.append(_waterline_ring(ring))
     var t:=SurfaceTool.new()
     t.begin(Mesh.PRIMITIVE_TRIANGLES)
     for i in range(rings.size()-1):
-        var center:Vector3=(rings[i][0]+rings[i][4]+rings[i+1][0]+rings[i+1][4])*0.25
-        for k in range(8):
-            # Smooth along the longitudinal run, retain the structural
-            # chines between adjacent strips and the sealed transom.
+        var center:Vector3=(rings[i][0]+rings[i][5]+rings[i+1][0]+rings[i+1][5])*0.25
+        for k in range(10):
             t.set_smooth_group(k)
-            var n:int=(k+1)%8
+            var n:int=(k+1)%10
             var a:Vector3=rings[i][k]
             var b:Vector3=rings[i][n]
             var c:Vector3=rings[i+1][n]
@@ -163,46 +169,42 @@ static func _finish_hull(rings:Array[PackedVector3Array])->ArrayMesh:
     t.set_smooth_group(-1)
     for i in [0,rings.size()-1]:
         var ring:PackedVector3Array=rings[i]
-        var center:=Vector3.ZERO
-        for p in ring:
-            center+=p/8.0
-        for k in range(8):
-            _finish_hull_face(t,center,ring[k],ring[(k+1)%8],Vector3.BACK if i>0 else Vector3.FORWARD,-1)
+        # On the waterline: the cap fan preserves the exact boundary
+        # between the two paint finishes across the raked transom.
+        var center:Vector3=(ring[3]+ring[8])*0.5
+        for k in range(10):
+            _finish_hull_face(t,center,ring[k],ring[(k+1)%10],Vector3.BACK if i>0 else Vector3.FORWARD,-1)
     t.generate_normals()
-    # Partition the same closed geometry by authored face strip. No
-    # duplicate deck shell, no depth fighting and no new triangles.
     var raw:ArrayMesh=t.commit()
     var arrays:Array=raw.surface_get_arrays(0)
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
     var colours:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
-    var side_vertices:int=(rings.size()-1)*48
-    var hull_vertices:=PackedVector3Array()
-    var hull_normals:=PackedVector3Array()
-    var hull_colours:=PackedColorArray()
-    var deck_vertices:=PackedVector3Array()
-    var deck_normals:=PackedVector3Array()
-    var deck_colours:=PackedColorArray()
-    for i in range(vertices.size()):
-        var is_deck:bool=i<side_vertices and (int(i/6)%8)==4
-        if is_deck:
-            deck_vertices.append(vertices[i])
-            deck_normals.append(normals[i])
-            deck_colours.append(colours[i])
-        else:
-            hull_vertices.append(vertices[i])
-            hull_normals.append(normals[i])
-            hull_colours.append(colours[i])
+    var side_vertices:int=(rings.size()-1)*60
     var mesh:=ArrayMesh.new()
-    for surface in [0,1]:
+    # 0 = faction-painted topsides, 1 = deck, 2 = neutral lower hull.
+    # Build surfaces without duplicating a single triangle.
+    for surface in [0,1,2]:
+        var sv:=PackedVector3Array()
+        var sn:=PackedVector3Array()
+        var sc:=PackedColorArray()
+        for i in range(vertices.size()):
+            var side:bool=i<side_vertices
+            var band:int=int(i/6)%10 if side else int((i-side_vertices)/3)%10
+            var target:int=1 if side and band==5 else (2 if band in [0,1,2,8,9] else 0)
+            if target==surface:
+                sv.append(vertices[i])
+                sn.append(normals[i])
+                sc.append(colours[i])
         var part:Array=[]
         part.resize(Mesh.ARRAY_MAX)
-        part[Mesh.ARRAY_VERTEX]=hull_vertices if surface==0 else deck_vertices
-        part[Mesh.ARRAY_NORMAL]=hull_normals if surface==0 else deck_normals
-        part[Mesh.ARRAY_COLOR]=hull_colours if surface==0 else deck_colours
+        part[Mesh.ARRAY_VERTEX]=sv
+        part[Mesh.ARRAY_NORMAL]=sn
+        part[Mesh.ARRAY_COLOR]=sc
         mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,part)
     mesh.surface_set_name(0,"CascoPintado")
     mesh.surface_set_name(1,"CubiertaAntideslizante")
+    mesh.surface_set_name(2,"ObraViva")
     _geometry[key]=mesh
     return mesh
 
@@ -708,7 +710,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.15")
+    root.set_meta("m03_art_revision","1.16")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -738,7 +740,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         # Match the Bastion reference's readable faction-coated surfaces
         # without losing the neutral marine steel and dark non-slip deck.
         bridge_paint.albedo_color=STEEL.lerp(paint,0.60)
-        hullmat.albedo_color=STEEL.lightened(0.25).lerp(paint,0.68)
+        hullmat.albedo_color=STEEL.lightened(0.25).lerp(paint,0.55)
         _inspection_steel(bridge_paint)
         _inspection_steel(painted)
         _inspection_steel(dark)
@@ -758,19 +760,35 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     if lod>=13:
         # Additional longitudinal stations refine bow and stern while the
         # exact planar midship span remains unchanged for mounted fittings.
-        rings[0]=_ring(-1.76,0.034,0.16,0.48)
+        rings[0]=_ring(-1.76,0.021,0.16,0.48)
         rings[1]=_ring(-1.40,0.32,-0.035,0.46)
         rings[5]=_ring(1.70,0.38,0.02,0.44)
         rings.insert(1,_ring(-1.60,0.15,0.06,0.473))
         rings.insert(3,_ring(-1.10,0.49,-0.095,0.449))
         rings.insert(6,_ring(1.00,0.635,-0.11,0.44))
         rings.insert(8,_ring(1.59,0.455,-0.015,0.44))
+        # Raked bow and transom: change only end planes. All middle
+        # attachment coordinates and deck fitting stations stay exact.
+        for index in [0,rings.size()-1]:
+            var ring:PackedVector3Array=rings[index]
+            var lo:float=ring[0].y
+            var hi:float=ring[4].y
+            for i in range(ring.size()):
+                var p:Vector3=ring[i]
+                var h:float=(p.y-lo)/(hi-lo)
+                p.z=lerpf(-1.66,-1.84,h) if index==0 else lerpf(1.64,1.72,h)
+                ring[i]=p
+            rings[index]=ring
     var hull_mesh:ArrayMesh=_finish_hull(rings) if lod>=13 else _loft("hull",rings,true)
     var hull:=_put(ship,"Casco",hull_mesh,hullmat,Vector3.ZERO)
     if lod>=13:
         hull.material_override=null
         hull.set_surface_override_material(0,hullmat)
         hull.set_surface_override_material(1,deck)
+        var lower_finish:=_mat(Color("#47555e"),0.81,0.16)
+        lower_finish.vertex_color_use_as_albedo=true
+        _inspection_steel(lower_finish)
+        hull.set_surface_override_material(2,lower_finish)
         hull.set_meta("m03_hull_surface_finish",true)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)

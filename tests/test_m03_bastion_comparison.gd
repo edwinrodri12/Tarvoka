@@ -172,7 +172,7 @@ func _run()->void:
     var reference:Node3D=Models.build("apc",0,true,14)
     var candidate:Node3D=Art.build(0,13)
     check(reference!=null and reference.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
-    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.15" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.15")
+    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.16" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.16")
     if failures>0:
         if reference!=null:
             reference.free()
@@ -201,11 +201,11 @@ func _run()->void:
         Art.animate_damage(candidate,phase)
         candidate_bounds.append_array(corners(candidate))
     check(Art.set_damage(candidate,0),"M03 clean state")
-    result["M03_V1.15_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
+    result["M03_V1.16_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
     check(Art.set_damage(candidate,3) and Art.animate_damage(candidate,0.25),"M03 critical animated pose")
-    result["M03_V1.15_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
+    result["M03_V1.16_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
     check(Art.set_damage(candidate,0),"M03 repair")
-    result["M03_V1.15_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
+    result["M03_V1.16_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
     for role in ["bastion","corvette"]:
         for angle in range(3):
             var healthy:=Image.load_from_file(folder+"/%s_D0_%d.png"%[role,angle])

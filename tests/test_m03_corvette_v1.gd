@@ -80,7 +80,7 @@ func variant(faction:int,lod:int)->int:
     var list:Array[MeshInstance3D]=[]
     meshes(m,list)
     var hull:MeshInstance3D=m.get_node("Buque/Casco") as MeshInstance3D
-    closed(hull,160 if lod>=13 else 96,0.25)
+    closed(hull,200 if lod>=13 else 96,0.25)
     check(hull.get_aabb().size.z>3.4 and hull.get_aabb().size.x<1.4,"long narrow escort hull")
     for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
         var expected:int=96 if lod>=13 and label=="Superestructura" else (80 if lod>=13 and label in ["SoporteMastil","Techo"] else 64)
@@ -230,25 +230,36 @@ func variant(faction:int,lod:int)->int:
     check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.60 if lod>=13 else 0.38)),"faction bridge paint by LOD")
     check(not m.has_node("Buque/BordaContinuaV17") and not m.has_node("Buque/CubiertaContinuaV17"),"no overlapping hull skins")
     if lod>=13:
-        check(hull.mesh.get_surface_count()==2 and hull.material_override==null and steel_mat.vertex_color_use_as_albedo,"single closed hull with two real material surfaces")
-        check(steel_mat.albedo_color.is_equal_approx(Art.STEEL.lightened(0.25).lerp(color,0.68)),"integrated faction coating")
+        check(hull.mesh.get_surface_count()==3 and hull.material_override==null and steel_mat.vertex_color_use_as_albedo,"single closed hull with two real material surfaces")
+        check(steel_mat.albedo_color.is_equal_approx(Art.STEEL.lightened(0.25).lerp(color,0.55)),"integrated faction coating")
         var deck_surface:StandardMaterial3D=hull.get_surface_override_material(1) as StandardMaterial3D
         check(deck_surface==deck_mat and deck_surface!=steel_mat and deck_surface.albedo_color==Art.DECK and deck_surface.roughness>0.85 and deck_surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral matte deck not tinted by hull faction")
         check(deck_surface.normal_enabled and deck_surface.normal_texture!=null and deck_surface.normal_texture!=steel_mat.normal_texture and deck_surface.normal_texture.get_image().has_mipmaps(),"independent anti-slip normal map")
+        var lower_finish:=hull.get_surface_override_material(2) as StandardMaterial3D
+        check(lower_finish!=null and lower_finish!=steel_mat and lower_finish.albedo_color==Color("#47555e") and lower_finish.normal_texture==steel_mat.normal_texture and lower_finish.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral underwater paint with shared microrelief")
         var has_sheer:bool=false
-        for surface in range(2):
+        var top_bow:float=0.0
+        var bottom_bow:float=0.0
+        for surface in range(3):
             var colours:PackedColorArray=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
             var vertices:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
             var normals:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_NORMAL]
             check(normals.size()==colours.size() and vertices.size()==colours.size(),"authored hull surface arrays")
-            check(vertices.size()==426 if surface==0 else vertices.size()==54,"exact deck partition without duplicated faces")
+            check(vertices.size()==[246,54,300][surface],"exact three-surface partition without duplicated faces")
             for i in range(colours.size()):
                 if surface==0:
                     has_sheer=has_sheer or colours[i].is_equal_approx(Color.WHITE)
-                else:
+                elif surface==1:
                     check(colours[i].is_equal_approx(Color("#869398")) and vertices[i].y>=0.439 and vertices[i].y<=0.481,"only real top deck strip in deck material")
+                else:
+                    check(vertices[i].y<0.34,"underwater surface remains below upper sheer")
+                if vertices[i].y>0.47:
+                    top_bow=minf(top_bow,vertices[i].z)
+                if vertices[i].y<0.18:
+                    bottom_bow=minf(bottom_bow,vertices[i].z)
                 check(normals[i].is_finite() and absf(normals[i].length()-1.0)<0.001,"unit hull normal")
         check(has_sheer,"upper sheer vertex finish")
+        check(top_bow<-1.83 and bottom_bow>-1.68 and bottom_bow-top_bow>0.15,"actual raked stem, not vertical bow")
         var details:Node3D=m.get_node("Buque/AcabadoCubiertaV113")
         var parts:Array[MeshInstance3D]=[]
         meshes(details,parts)
@@ -458,7 +469,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.15","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.16","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -517,5 +528,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.15: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.16: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

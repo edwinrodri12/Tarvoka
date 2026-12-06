@@ -14,7 +14,7 @@ on:
       - 'scripts/ui/VisualStyle.gd'
       - '.github/workflows/m03-corvette-native-qa.yml'
   push:
-    branches: [main, art/m03-corvette-v15-20261206, art/m03-v15-inspection-angle-20261206, art/m03-v16-commercial-finish-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, art/m03-v113-deck-materials-20261206, art/m03-v114-sculpted-turret-and-relief-20261206, art/m03-v115-impact-finish-20261206]
+    branches: [main, art/m03-corvette-v15-20261206, art/m03-v15-inspection-angle-20261206, art/m03-v16-commercial-finish-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, art/m03-v113-deck-materials-20261206, art/m03-v114-sculpted-turret-and-relief-20261206, art/m03-v115-impact-finish-20261206, art/m03-v116-raked-stem-20261206]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'tests/test_m03_corvette_v1.gd'
@@ -58,15 +58,15 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-v1/import.log; then exit 1; fi
           timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_corvette_v1.gd 2>&1 | tee build/qa/m03-v1/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m03-v1/native.log; then exit 1; fi
-          grep -F 'PASS M03 V1.15: 27 variants, 135 states, 24 actual native renders' build/qa/m03-v1/native.log
+          grep -F 'PASS M03 V1.16: 27 variants, 135 states, 24 actual native renders' build/qa/m03-v1/native.log
           test "$(find build/qa/m03-v1 -name '*.png' | wc -l)" -eq 24
       - name: Independent evidence audit and host-owned controls
         shell: bash
         run: |
           set -euo pipefail
           python3 -B -m unittest discover -s tools -p 'test_review_m03_evidence.py' -v
-          python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.15 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd
-          python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.15 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd --verify
+          python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.16 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd
+          python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.16 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd --verify
           timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_studio_controls_v1.gd 2>&1 | tee build/qa/m03-v1/controls.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-v1/controls.log; then exit 1; fi
           grep -F 'PASS M03 native controls: actual buttons, selectors, rebuild, delayed effects, sinking and detach' build/qa/m03-v1/controls.log
@@ -88,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m03-v115-inspection-angle
+          name: tarvoka-m03-v116-inspection-angle
           path: build/qa/m03-inspection-angle/
           if-no-files-found: warn
           retention-days: 14
