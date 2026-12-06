@@ -16,6 +16,73 @@ class AuditTests(unittest.TestCase):
             with self.subTest(k=k), self.assertRaises(ValueError):
                 identity(dict(manifest, **{k:v}),src,model)
 
+    def test_modern_finish_digest_required_from_independent_source(self):
+        src, model, finish = "a"*40, "b"*64, "e"*64
+        manifest = {"source_commit":src, "bundle_sha256":"c"*64,
+                    "a08":"V1.10.3 EN REVISION", "a08_source_sha256":model}
+        field = "a08_finish_source_sha256"
+        with self.assertRaisesRegex(ValueError,"Missing independent finish"):
+            identity(manifest,src,model)
+        with self.assertRaisesRegex(ValueError,"Wrong A08 finish"):
+            identity(manifest,src,model,finish)
+        manifest[field] = finish
+        self.assertEqual(identity(manifest,src,model,finish)[field],finish)
+        for invalid in (None, "bad", "f"*64):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError,"finish digest"):
+                identity(manifest,src,model,invalid)
+        for invalid in (None, "", "f"*64):
+            with self.subTest(manifest_value=invalid), self.assertRaisesRegex(ValueError,"Wrong A08 finish"):
+                identity(dict(manifest, **{field:invalid}),src,model,finish)
+
+    def test_legacy_finish_field_optional_but_never_unverified(self):
+        src, model, finish = "a"*40, "b"*64, "e"*64
+        m = {"source_commit":src, "bundle_sha256":"c"*64,
+             "a08":"V1.10.2 EN REVISION", "a08_source_sha256":model}
+        field = "a08_finish_source_sha256"
+        self.assertNotIn(field,identity(m,src,model,finish))
+        m[field] = finish
+        self.assertEqual(identity(m,src,model,finish)[field],finish)
+        with self.assertRaisesRegex(ValueError,"Missing independent finish"):
+            identity(m,src,model)
+        with self.assertRaisesRegex(ValueError,"Wrong A08 finish"):
+            identity(m,src,model,"f"*64)
+
+    def test_browser_finish_identity_rejects_mutated_served_and_public_proof(self):
+        src, model, finish = "a"*40, "b"*64, "e"*64
+        field = "a08_finish_source_sha256"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            m = {"source_commit":src, "bundle_sha256":"c"*64,
+                 "a08":"V1.10.3 EN REVISION", "a08_source_sha256":model, field:finish}
+            r = {"manifest":m, "served":dict(m), "base":"http://127.0.0.1:8129/", "reports":[]}
+            (root/"studio-version.json").write_text(json.dumps(m))
+            def write():
+                (root/"report.json").write_text(json.dumps(r))
+            write()
+            with self.assertRaisesRegex(ValueError,"alias inventory"):
+                browser(root,src,model,expected_finish=finish)
+            for bad in (None,"f"*64):
+                r["served"][field] = bad
+                write()
+                with self.assertRaisesRegex(ValueError,"Wrong A08 finish"):
+                    browser(root,src,model,expected_finish=finish)
+            r["served"] = dict(m)
+            r["base"] = "https://edwinrodri12.github.io/Tarvoka/"
+            write()
+            with self.assertRaisesRegex(ValueError,"Public identity differs"):
+                browser(root,src,model,True,dict(m, **{field:"f"*64}),expected_finish=finish)
+            with self.assertRaisesRegex(ValueError,"alias inventory"):
+                browser(root,src,model,True,identity(m,src,model,finish),expected_finish=finish)
+            # Historical identity cannot silently acquire a new field between receipts.
+            m["a08"] = "V1.10.2 EN REVISION"
+            del m[field]
+            r["served"]["a08"] = m["a08"]
+            r["base"] = "http://127.0.0.1:8129/"
+            (root/"studio-version.json").write_text(json.dumps(m))
+            write()
+            with self.assertRaisesRegex(ValueError,"Served identity differs"):
+                browser(root,src,model,expected_finish=finish)
+
     def test_duplicate_names_keys_and_nonfinite(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
