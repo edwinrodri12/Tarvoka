@@ -71,7 +71,7 @@ on:
       - 'tools/review_m07_cross_proof.py'
       - '.github/workflows/m03-tactical-qa.yml'
   push:
-    branches: [main, qa/m03-tactical-render-provenance-20261206, qa/m03-tactical-provenance-closure-20261206]
+    branches: [main, qa/m03-tactical-render-provenance-20261206, qa/m03-tactical-provenance-closure-20261206, fix/m03-mixed-fleet-receipts-20261206]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'

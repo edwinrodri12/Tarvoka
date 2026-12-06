@@ -27,7 +27,49 @@ func scene(state:Dictionary,viewer:int=0)->Node3D:
     return s
 func move_order(id:String,target:Vector2i)->Dictionary:
     return {"kind":"move","unit_id":id,"cell":target}
+# Exercise the authoritative combat action with real mixed fleets, not
+# fabricated damage. Only the public corvette may appear in the receipt.
+func _mixed_exchange(attacker_role:String,defender_role:String)->void:
+    var prior:Dictionary=Session.start([
+        Roles.make_unit("mixed-a",0,Vector2i(2,2),attacker_role),
+        Roles.make_unit("mixed-b",1,Vector2i(3,2),defender_role)
+    ],water())
+    var before:Node3D=scene(prior)
+    check(before!=null,"mixed fleet builds "+attacker_role+"/"+defender_role)
+    if before==null:
+        return
+    var order:Dictionary={"kind":"attack","unit_id":"mixed-a","target_id":"mixed-b","cell":Vector2i(3,2)}
+    var action:Dictionary=Session.attack(prior,"mixed-a","mixed-b")
+    check(action.get("valid",false),"authoritative mixed exchange "+attacker_role+"/"+defender_role)
+    if not action.get("valid",false):
+        before.free()
+        return
+    var after:Dictionary=action["state"]
+    var frozen:Dictionary=after.duplicate(true)
+    var event:Dictionary={"kind":"attack","unit_id":"mixed-a","result":action}
+    var captured:Dictionary=Bridge.capture(before,prior,order,0,Terrain.CELL)
+    check(not captured.is_empty(),"public mixed capture")
+    var receipt:Dictionary=Bridge.seal(captured,event,after)
+    var expected_id:String="mixed-a" if attacker_role=="corvette" else "mixed-b"
+    var expected:Dictionary=receipt.get("expected",{})
+    check(not receipt.is_empty() and captured.is_empty() and expected.size()==1 and expected.has(expected_id),"only public M03 in mixed receipt")
+    check(not receipt.has("exchange"),"private exchange snapshot never forwarded")
+    for key in ["damage","counter_damage","consumed_unit_id"]:
+        var tampered:Dictionary=action.duplicate(false)
+        if key=="consumed_unit_id":
+            tampered[key]="" if attacker_role=="usv" else "mixed-a"
+        else:
+            tampered[key]=int(action[key])+1
+        var bad:Dictionary=Bridge.capture(before,prior,order,0,Terrain.CELL)
+        var bad_event:Dictionary={"kind":"attack","unit_id":"mixed-a","result":tampered}
+        check(Bridge.seal(bad,bad_event,after).is_empty() and bad.is_empty(),"mixed forged "+key+" rejected "+attacker_role+"/"+defender_role)
+    check(after==frozen,"mixed proof is read-only")
+    before.free()
+
 func _run()->void:
+    _mixed_exchange("corvette","patrol")
+    _mixed_exchange("patrol","corvette")
+    _mixed_exchange("usv","corvette")
     var a:Dictionary=Roles.make_unit("a",0,Vector2i(2,2),"corvette")
     var b:Dictionary=Roles.make_unit("b",1,Vector2i(4,2),"corvette")
     b["hp"]=1

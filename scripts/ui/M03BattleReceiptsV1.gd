@@ -4,6 +4,7 @@ class_name TarvokaM03BattleReceiptsV1
 # Presentation bridge for exact, already committed actions. The host owns
 # detailed-AI policy, order confirmation, scene refresh, and selection.
 const Motion=preload("res://scripts/ui/M03BattleMotionV1.gd")
+const CombatActions=preload("res://scripts/core/BattleActions.gd")
 const DRIVER:="M03_AccionesBatalla"
 
 static func ensure(scene:Node3D,span:float,allow_wreck:bool=false)->Motion:
@@ -41,6 +42,21 @@ static func _unique(state:Dictionary,id:String)->Dictionary:
 static func _matches(unit:Dictionary,record:Dictionary,hp:int,cell:Vector2i)->bool:
     return not unit.is_empty() and unit.get("role")=="corvette" and unit.get("faction")==record["faction"] and unit.get("pos")==cell and unit.get("hp") is int and unit["hp"]==hp
 
+# Private, short-lived scalar snapshot for checking the exact exchange.
+# Never forwarded to the playback receipt or rendered into a scene.
+static func _exchange_actor(unit:Dictionary)->Dictionary:
+    if not unit.get("role") is String or not unit.get("pos") is Vector2i or not unit.get("hp") is int or unit["hp"]<=0:
+        return {}
+    return {"role":unit["role"],"pos":unit["pos"],"hp":unit["hp"],"faction":unit["faction"]}
+
+static func _exchange_matches(unit:Dictionary,before:Dictionary,damage:int,consumed:bool=false)->bool:
+    if before.is_empty() or unit.is_empty() or damage<0 or damage>int(before["hp"]):
+        return false
+    if consumed and damage!=0:
+        return false
+    var expected_hp:int=0 if consumed else int(before["hp"])-damage
+    return unit.get("role")==before["role"] and unit.get("pos")==before["pos"] and unit.get("faction")==before["faction"] and unit.get("hp") is int and unit["hp"]==expected_hp
+
 static func capture(scene:Node3D,prior:Dictionary,order:Dictionary,viewer:int,span:float,observed_enemy:bool=false)->Dictionary:
     if not is_instance_valid(scene) or scene.get_meta("viewer",-1)!=viewer or viewer not in [0,1] or not prior.get("terrain") is Array:
         return {}
@@ -53,10 +69,16 @@ static func capture(scene:Node3D,prior:Dictionary,order:Dictionary,viewer:int,sp
     var source:Dictionary=_unique(prior,actor)
     if source.is_empty() or source.get("faction")!=side or not source.get("hp") is int or source["hp"]<=0:
         return {}
+    var exchange:Dictionary={}
     if kind=="attack":
         var defender:Dictionary=_unique(prior,target)
         if defender.is_empty() or defender.get("faction")!=1-side or not defender.get("hp") is int or defender["hp"]<=0:
             return {}
+        var attacking:Dictionary=_exchange_actor(source)
+        var defending:Dictionary=_exchange_actor(defender)
+        if attacking.is_empty() or defending.is_empty():
+            return {}
+        exchange={"attacking":attacking,"defending":defending}
     var driver:Motion=ensure(scene,span)
     if driver==null:
         return {}
@@ -81,7 +103,7 @@ static func capture(scene:Node3D,prior:Dictionary,order:Dictionary,viewer:int,sp
         participants[id]=item
     if participants.is_empty():
         return {}
-    return {"kind":kind,"actor":actor,"target":target,"viewer":viewer,"side":side,"observed":observed_enemy,"terrain":prior["terrain"],"participants":participants}
+    return {"kind":kind,"actor":actor,"target":target,"viewer":viewer,"side":side,"observed":observed_enemy,"terrain":prior["terrain"],"participants":participants,"exchange":exchange}
 
 # Called from the authoritative commit event, never on a preview/quote.
 # The capture is consumed even if it is rejected.
@@ -116,6 +138,19 @@ static func seal(captured:Dictionary,event:Dictionary,current:Dictionary)->Dicti
         var attacking:Dictionary=_unique(current,actor)
         var defending:Dictionary=_unique(current,target)
         if attacking.get("faction")!=capture_copy["side"] or defending.get("faction")!=1-capture_copy["side"]:
+            return {}
+        # Validate BOTH participants, even when only one has a public M03
+        # model. Expendable platforms have zero HP after a legal attack,
+        # but their disappearance is not counterattack damage.
+        var exchange:Dictionary=capture_copy.get("exchange",{})
+        var before_attacker:Dictionary=exchange.get("attacking",{})
+        var before_defender:Dictionary=exchange.get("defending",{})
+        if before_attacker.is_empty() or before_defender.is_empty():
+            return {}
+        var consumed:bool=before_attacker["role"] in CombatActions.ONE_WAY_ROLES
+        if result.get("consumed_unit_id","")!=(actor if consumed else ""):
+            return {}
+        if not _exchange_matches(attacking,before_attacker,counter_damage,consumed) or not _exchange_matches(defending,before_defender,attack_damage):
             return {}
         for id in participants:
             var prior:Dictionary=participants[id]
