@@ -11,6 +11,7 @@ signal resupply_requested
 signal site_production_requested(site_pos: Vector2i)
 
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const EngineerIndexController = preload("res://scripts/ui/InfantryEngineerBattleIndexController.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
@@ -40,6 +41,9 @@ var camera: Camera3D
 var inspection: Label
 var stats_label: Label
 var _scene: Node3D
+# Android visual-only optimization. Web and desktop default to the existing path.
+var _engineer_index = EngineerIndexController.new()
+var _engineer_index_enabled: bool = OS.has_feature("android")
 var _climate: Climate
 var _cursor: MeshInstance3D
 var _cells: Dictionary = {}
@@ -731,12 +735,38 @@ func _sync_viewport_size() -> void:
 func _process(_delta: float) -> void:
     # SubViewportContainer may apply a new OS display-scale factor one frame
     # after resizing. Guard ACTUAL GPU texture dimensions, not just UI sizes.
-    if not visible or preview == null or holder == null:
+    if not is_visible_in_tree() or preview == null or holder == null:
+        if _engineer_index.pending() or not _engineer_index._session.is_empty():
+            _engineer_index.close()
         return
+    if _engineer_index_enabled:
+        _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
         _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
     if preview.size.x > 1280 or preview.size.y > 800:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
+
+func _engineer_index_interaction_busy() -> bool:
+    # Cosmetic background work has lower priority than touch/camera,
+    # order confirmation and the real AI turn. No state is modified.
+    return _mouse_down or not _touch_points.is_empty() or not _order_quote.is_empty() or (is_instance_valid(_live_board) and bool(_live_board.get("_ai_running")))
+
+func set_engineer_index_enabled(enabled: bool) -> void:
+    # Developer/QA escape hatch; disabling stops new work and releases the
+    # cache. Already installed exact resources remain until the next rebuild.
+    var next: bool=enabled and not OS.has_feature("web")
+    if next==_engineer_index_enabled:
+        return
+    _engineer_index_enabled=next
+    _engineer_index.close()
+    if next and is_instance_valid(_scene) and is_visible_in_tree():
+        _engineer_index.attach(_scene)
+
+func engineer_index_receipt() -> Dictionary:
+    return _engineer_index.receipt()
+
+func _exit_tree() -> void:
+    _engineer_index.close()
 
 func _refresh_camera() -> void:
     if camera == null:
@@ -833,6 +863,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _climate = null
     _cursor = null
     _ranges_node = null
+    _engineer_index.detach_for_rebuild()
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
@@ -911,6 +942,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     show()
     move_to_front()
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+    if _engineer_index_enabled:
+        _engineer_index.attach(_scene)
     return true
 
 func open_from_board(board: Control, show_ranges: bool = true) -> bool:
@@ -1946,6 +1979,7 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    _engineer_index.close()
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _disconnect_camp_ai()

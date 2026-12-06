@@ -1,0 +1,115 @@
+name: TARVOKA Engineer Android emulator E2E
+on:
+  pull_request:
+    paths:
+      - 'tests/android_engineer_index/*'
+      - 'tools/qa/android_engineer_index.sh'
+      - '.github/workflows/engineer-index-android-emulator-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Enable emulator acceleration
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Install Godot 4.3 and Android SDK
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          pip install Pillow==11.3.0
+      - name: Export disposable QA Android package
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/engineer-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          mkdir -p build artifacts/engineer_android qa_android_engineer
+          git rev-parse HEAD > artifacts/engineer_android/source_commit.txt
+          sha256sum tests/android_engineer_index/* tools/qa/android_engineer_index.sh scripts/ui/Battle3DMapView.gd scripts/ui/InfantryEngineerBattleIndexController.gd scripts/ui/InfantryEngineerLod8IndexReview.gd > artifacts/engineer_android/source.sha256
+          cp tests/android_engineer_index/runner.gd tests/android_engineer_index/runner.tscn qa_android_engineer/
+          sed -i 's|res://tests/android_engineer_index/runner.gd|res://qa_android_engineer/runner.gd|' qa_android_engineer/runner.tscn
+          # tests/* is excluded by production export. Copy only the test
+          # scene into a temporary exported directory on the runner.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("project.godot")
+          s=p.read_text()
+          old='run/main_scene="res://scenes/Main.tscn"'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'run/main_scene="res://qa_android_engineer/runner.tscn"'))
+          p=Path("export_presets.cfg")
+          s=p.read_text()
+          for a,b in [('architectures/x86_64=false','architectures/x86_64=true'),
+                      ('architectures/arm64-v8a=true','architectures/arm64-v8a=false'),
+                      ('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.engineerqa"')]:
+              assert s.count(a)==1
+              s=s.replace(a,b)
+          p.write_text(s)
+          PY
+          keytool -genkeypair -keystore /tmp/engineer-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 90 -storepass android -keypass android -dname "CN=TARVOKA Engineer QA" >/dev/null 2>&1
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/infantry-published-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
+          fi
+          timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee artifacts/engineer_android/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/engineer_android/import.log; then exit 1; fi
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-engineer-emulator-qa.apk 2>&1 | tee artifacts/engineer_android/export.log
+          test -s build/TARVOKA-engineer-emulator-qa.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify build/TARVOKA-engineer-emulator-qa.apk
+          unzip -Z1 build/TARVOKA-engineer-emulator-qa.apk > artifacts/engineer_android/apk_entries.txt
+          grep -E '^lib/x86_64/[^/]+\.so$' artifacts/engineer_android/apk_entries.txt
+          sha256sum build/TARVOKA-engineer-emulator-qa.apk > artifacts/engineer_android/apk.sha256
+      # SwiftShader_indirect on 37.3.10 returned blank GLES3 frames and
+      # GL_MAX_FRAGMENT_UNIFORM_VECTORS (261) before model optimization.
+      # Test a different supported software backend; keep all raster gates.
+      - name: Run actual Android renderer (Mesa Lavapipe)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/android_engineer_index.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engineer-android-emulator-evidence
+          path: artifacts/engineer_android/
+          if-no-files-found: warn
+      - name: Remove disposable key
+        if: always()
+        run: rm -f /tmp/engineer-qa.keystore
