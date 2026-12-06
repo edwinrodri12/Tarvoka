@@ -17,7 +17,24 @@ func check(ok:bool,description:String)->void:
 func _initialize()->void:
     call_deferred("_run")
 
+# Godot 4 uses metallic_specular. The removed legacy setter had no
+# effect; preserve the actual inherited optical value at both stages.
+func _check_inherited_specular()->void:
+    for value in [0.0,0.37,0.5,1.0]:
+        var source:=StandardMaterial3D.new()
+        source.metallic_specular=value
+        var premium:=V59._glass_coat(source)
+        check(premium!=null and is_equal_approx(premium.metallic_specular,value),
+            "V59 preserves the inherited Godot 4 specular value")
+        for side in [false,true]:
+            var optical:=V62._optical_coat(premium,side)
+            check(optical!=null and is_equal_approx(optical.metallic_specular,value),
+                "V62 preserves inherited specular for front and side panes")
+        check(is_equal_approx(source.metallic_specular,value),
+            "coats leave the source material unchanged")
+
 func _run()->void:
+    _check_inherited_specular()
     check(V62.TEX_SIZE==128 and V62.EXTRA_DRAW_NODES==0,
         "128 optical pixels with zero extra geometry or draw nodes")
     for faction in range(8):
@@ -54,6 +71,10 @@ func _run()->void:
                     glass.clearcoat_enabled and
                     glass.clearcoat>=0.97,
                     "dielectric glass, not chrome or opaque plastic")
+                var prior:=before[name] as StandardMaterial3D
+                check(prior!=null and is_equal_approx(
+                    glass.metallic_specular,prior.metallic_specular),
+                    "native pane preserves the actual inherited specular")
                 if glass.albedo_texture is ImageTexture:
                     var image:Image=(
                         glass.albedo_texture as ImageTexture).get_image()
@@ -96,5 +117,6 @@ func _run()->void:
             Models.restore_model_pose("aa_mobile",vehicle)
             vehicle.free()
     if failures==0:
+        print("PASS G13 Godot 4 specular preservation: four source values, both optical stages and all native panes")
         print("PASS G13 V62 OPTICAL GLAZING: eight factions, LOD8/13, directional glass reflections, exact PBR restore, zero draw nodes, intact V61 wheels and guns")
     quit(1 if failures>0 else 0)
