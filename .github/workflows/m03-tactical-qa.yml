@@ -1,0 +1,195 @@
+name: TARVOKA M03 actual tactical rendering QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/M03CorvetteV1.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/FactionIdentity.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/core/BattleActions.gd'
+      - 'scripts/core/ModernArsenal.gd'
+      - 'scripts/core/MoveActions.gd'
+      - 'scripts/core/UnitRoles.gd'
+      - 'scripts/core/UnitRosterContract.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'tests/test_m03_tactical_v1.gd'
+      - 'scripts/ui/M03BattleMotionV1.gd'
+      - 'tests/test_m03_battle_motion_v1.gd'
+      - 'scripts/ui/M03BattleReceiptsV1.gd'
+      - 'tests/test_m03_battle_receipts_v1.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'tests/test_m03_live_map_v1.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/Combat.gd'
+      - 'scripts/core/Rules.gd'
+      - 'scripts/core/AIObservation.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'scripts/ui/InfantryGroundContact.gd'
+      - 'scripts/ui/InfantryEngineerBattleIndexController.gd'
+      - 'scripts/ui/CampOrderPlayback3D.gd'
+      - 'scripts/core/CampTactics.gd'
+      - 'scripts/core/CampServices.gd'
+      - 'scripts/core/CampCombat.gd'
+      - 'scripts/core/CombatDoctrine.gd'
+      - 'scripts/core/TerrainTactics.gd'
+      - 'scripts/core/Domains.gd'
+      - 'scripts/core/Turns.gd'
+      - 'scripts/core/RelayControl.gd'
+      - 'scripts/core/UrbanEconomy.gd'
+      - 'scripts/core/Logistics.gd'
+      - 'scripts/core/OpeningBalance.gd'
+      - 'scripts/core/Weather.gd'
+      - 'scripts/core/SupplyNavigation.gd'
+      - 'scripts/core/SupplyStrategy.gd'
+      - 'scripts/core/AIInfluence.gd'
+      - 'scripts/core/CampPlanner.gd'
+      - 'scripts/core/TacticalHints.gd'
+      - 'scripts/ui/BattleReviewVisibility.gd'
+      - 'scripts/ui/TerrainVisualMapBridge3D.gd'
+      - 'scripts/ui/TerrainSurfaceFinish3D.gd'
+      - 'scripts/ui/TerrainSurfaceSampler3D.gd'
+      - 'scripts/ui/TerrainStudioRoadShore3D.gd'
+      - 'scripts/ui/WinterBattleBiome.gd'
+      - 'scripts/ui/BattleWeather3D.gd'
+      - 'scripts/ui/BattleTerrainPicker3D.gd'
+      - 'scripts/ui/BattleRanges3D.gd'
+      - 'scripts/ui/InfantryGuardLod8Review.gd'
+      - 'scripts/ui/InfantryEngineerLod8IndexReview.gd'
+      - 'scripts/ui/M07LandingShipV1.gd'
+      - 'scripts/ui/PatrolBattleActionsV1.gd'
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/A08WreckContinuity.gd'
+      - 'scripts/ui/A08AIAttackReceipt.gd'
+      - 'scripts/ui/A08AIMoveReceipt.gd'
+      - 'scripts/ui/A08PayloadImpact3D.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'tools/review_m03_tactical_proof.py'
+      - 'tools/test_review_m03_tactical_proof.py'
+      - 'tools/review_m01_evidence.py'
+      - 'tools/review_m07_cross_proof.py'
+      - '.github/workflows/m03-tactical-qa.yml'
+  push:
+    branches: [main, qa/m03-tactical-render-provenance-20261206, qa/m03-tactical-provenance-closure-20261206, fix/m03-mixed-fleet-receipts-20261206, integration/m03-tactical-v2-20261206]
+    paths:
+      - 'scripts/ui/M03CorvetteV1.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/FactionIdentity.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/core/BattleActions.gd'
+      - 'scripts/core/ModernArsenal.gd'
+      - 'scripts/core/MoveActions.gd'
+      - 'scripts/core/UnitRoles.gd'
+      - 'scripts/core/UnitRosterContract.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'tests/test_m03_tactical_v1.gd'
+      - 'scripts/ui/M03BattleMotionV1.gd'
+      - 'tests/test_m03_battle_motion_v1.gd'
+      - 'scripts/ui/M03BattleReceiptsV1.gd'
+      - 'tests/test_m03_battle_receipts_v1.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'tests/test_m03_live_map_v1.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/core/Combat.gd'
+      - 'scripts/core/Rules.gd'
+      - 'scripts/core/AIObservation.gd'
+      - 'scripts/ui/VisualStyle.gd'
+      - 'scripts/ui/InfantryGroundContact.gd'
+      - 'scripts/ui/InfantryEngineerBattleIndexController.gd'
+      - 'scripts/ui/CampOrderPlayback3D.gd'
+      - 'scripts/core/CampTactics.gd'
+      - 'scripts/core/CampServices.gd'
+      - 'scripts/core/CampCombat.gd'
+      - 'scripts/core/CombatDoctrine.gd'
+      - 'scripts/core/TerrainTactics.gd'
+      - 'scripts/core/Domains.gd'
+      - 'scripts/core/Turns.gd'
+      - 'scripts/core/RelayControl.gd'
+      - 'scripts/core/UrbanEconomy.gd'
+      - 'scripts/core/Logistics.gd'
+      - 'scripts/core/OpeningBalance.gd'
+      - 'scripts/core/Weather.gd'
+      - 'scripts/core/SupplyNavigation.gd'
+      - 'scripts/core/SupplyStrategy.gd'
+      - 'scripts/core/AIInfluence.gd'
+      - 'scripts/core/CampPlanner.gd'
+      - 'scripts/core/TacticalHints.gd'
+      - 'scripts/ui/BattleReviewVisibility.gd'
+      - 'scripts/ui/TerrainVisualMapBridge3D.gd'
+      - 'scripts/ui/TerrainSurfaceFinish3D.gd'
+      - 'scripts/ui/TerrainSurfaceSampler3D.gd'
+      - 'scripts/ui/TerrainStudioRoadShore3D.gd'
+      - 'scripts/ui/WinterBattleBiome.gd'
+      - 'scripts/ui/BattleWeather3D.gd'
+      - 'scripts/ui/BattleTerrainPicker3D.gd'
+      - 'scripts/ui/BattleRanges3D.gd'
+      - 'scripts/ui/InfantryGuardLod8Review.gd'
+      - 'scripts/ui/InfantryEngineerLod8IndexReview.gd'
+      - 'scripts/ui/M07LandingShipV1.gd'
+      - 'scripts/ui/PatrolBattleActionsV1.gd'
+      - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/A08WreckContinuity.gd'
+      - 'scripts/ui/A08AIAttackReceipt.gd'
+      - 'scripts/ui/A08AIMoveReceipt.gd'
+      - 'scripts/ui/A08PayloadImpact3D.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'tools/review_m03_tactical_proof.py'
+      - 'tools/test_review_m03_tactical_proof.py'
+      - 'tools/review_m01_evidence.py'
+      - 'tools/review_m07_cross_proof.py'
+      - '.github/workflows/m03-tactical-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  battle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 actual tactical test
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-battle
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then mv scripts/ui/BastionStudioAdapter.gd /tmp/; fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-battle/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-battle/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_tactical_v1.gd 2>&1 | tee build/qa/m03-battle/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/native.log; then exit 1; fi
+          grep -F 'PASS M03 tactical: existing role, fleet LOD, two fog viewers, actual water move and combat, two captures' build/qa/m03-battle/native.log
+          test "$(find build/qa/m03-battle -name '*.png' | wc -l)" -eq 2
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_battle_motion_v1.gd 2>&1 | tee build/qa/m03-battle/playback.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/playback.log; then exit 1; fi
+          grep -F 'PASS M03 public playback: navigation, observed guards, delayed combat, confirmed sink and refresh' build/qa/m03-battle/playback.log
+          sha256sum scripts/ui/M03BattleMotionV1.gd tests/test_m03_battle_motion_v1.gd > build/qa/m03-battle/playback-sha256.txt
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_battle_receipts_v1.gd 2>&1 | tee build/qa/m03-battle/receipts.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/receipts.log; then exit 1; fi
+          grep -F 'PASS M03 committed receipt bridge: real engine move and fatal attack, exact identity, mutation, fog and wreck refresh' build/qa/m03-battle/receipts.log
+          sha256sum scripts/ui/M03BattleReceiptsV1.gd tests/test_m03_battle_receipts_v1.gd > build/qa/m03-battle/receipts-sha256.txt
+          timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_live_map_v1.gd 2>&1 | tee build/qa/m03-battle/live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/live.log; then exit 1; fi
+          grep -F 'PASS M03 live map: real player preview, cancel, movement, attack, wreck refresh, detailed and fast AI' build/qa/m03-battle/live.log
+          grep -F 'M03 LIVE RASTERS: five actual shared viewport captures and two same-camera phase comparisons' build/qa/m03-battle/live.log
+          test "$(find build/qa/m03-battle -name '*.png' | wc -l)" -eq 7
+          sha256sum scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd scripts/ui/Battle3DOrders.gd tests/test_m03_live_map_v1.gd > build/qa/m03-battle/live-sha256.txt
+          git rev-parse HEAD > build/qa/m03-battle/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd scripts/ui/BattleTerrain3D.gd scripts/ui/FactionIdentity.gd scripts/core/BattleSession.gd scripts/core/BattleActions.gd scripts/core/ModernArsenal.gd scripts/core/MoveActions.gd scripts/core/UnitRoles.gd scripts/core/UnitRosterContract.gd scripts/core/Visibility.gd tests/test_m03_tactical_v1.gd > build/qa/m03-battle/source-sha256.txt
+          python3 -B tools/review_m03_tactical_proof.py build/qa/m03-battle --source . --checkout "$(git rev-parse HEAD)" --record-dependencies
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_tactical_proof.py' -v 2>&1 | tee build/qa/m03-battle/auditor-tests.log
+          python3 -B tools/review_m03_tactical_proof.py build/qa/m03-battle --source . --checkout "$(git rev-parse HEAD)" | tee build/qa/m03-battle/audit.log
+          python3 -B tools/review_m03_tactical_proof.py build/qa/m03-battle --source . --checkout "$(git rev-parse HEAD)" --verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-tactical-candidate
+          path: build/qa/m03-battle/
+          if-no-files-found: warn
+          retention-days: 14
