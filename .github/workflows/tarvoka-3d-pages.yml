@@ -954,6 +954,14 @@ jobs:
           fi
           (cd /tmp/tarvoka-logistic-qa && sha256sum *.cjs > source.sha256)
           # Capture exact Guard provenance BEFORE deleting the source checkout.
+          rm -f /tmp/tarvoka-guard-navigation.py
+          if test -s hq-android-v15/tools/guard_studio_navigation.py; then
+            cp hq-android-v15/tools/guard_studio_navigation.py /tmp/tarvoka-guard-navigation.py
+            cmp hq-android-v15/tools/guard_studio_navigation.py /tmp/tarvoka-guard-navigation.py
+          elif grep -Fq 'func _guard_framing_evidence()' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            echo 'Missing required Guard navigation helper' >&2
+            exit 1
+          fi
           rm -f /tmp/tarvoka-guard-provenance.json /tmp/tarvoka-guard-provenance.py
           if test -s hq-android-v15/tools/audit_guard_webgl_provenance.py; then
             cp hq-android-v15/tools/audit_guard_webgl_provenance.py /tmp/tarvoka-guard-provenance.py
@@ -3006,6 +3014,9 @@ jobs:
                    '../batalla/', 'MAPA Y BATALLA 3D',
                    'Abrir el entorno y mapa de batalla', 136)
           PY
+          if test -s /tmp/tarvoka-guard-navigation.py; then
+            python3 /tmp/tarvoka-guard-navigation.py build/web/index.html
+          fi
           grep -q 'BATALLA 3D' build/web/index.html
           grep -q 'VOLVER AL ESTUDIO' build/web/batalla/index.html
           # The G09 V32 is now selected natively inside the main Godot
@@ -3254,6 +3265,10 @@ jobs:
                   '--target', '.', '--commit', commit, '--receipt', str(guard_receipt)
               ], text=True))
               info.update(guard_proof)
+              if "func _guard_framing_evidence()" in adapter_text:
+                  navigation = Path("/tmp/tarvoka-guard-navigation.py")
+                  assert navigation.is_file() and 'id="tarvoka-guard-navigation"' in (root / "index.html").read_text(encoding="utf-8")
+                  info["guard_navigation_sha256"] = hashlib.sha256(navigation.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -3458,21 +3473,24 @@ jobs:
             const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
             const rows=[];
+            const framed=typeof manifest.guard_navigation_sha256==='string';
             try {
               for(const [name,width,height,query,physical] of [
                 ['hero',1280,720,'?unidad=g01',false],
                 ['invalid',1280,720,'?unidad=g01&arte=unknown',false],
                 ['desktop',1280,720,'?unidad=g01&arte=agarre',true],
                 ['mobile',844,390,'?unidad=guardia&arte=agarre',true],
-                ['finish',1280,720,'?unidad=g01&arte=acabado',true]
+                ['finish',1280,720,'?unidad=g01&arte=acabado',true],
+                ...(framed?[['mobile-finish',844,390,'?unidad=guardia&arte=acabado',true]]:[])
               ]){
-                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name==='mobile'});
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name.startsWith('mobile')});
                 const errors=[];
                 page.on('pageerror',e=>errors.push(String(e)));
                 page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Program linking failed|Shader compilation failed/i.test(m.text()))errors.push(m.text());});
                 try{
                   await page.goto('http://127.0.0.1:8139/'+query,{waitUntil:'domcontentloaded',timeout:60000});
-                  await page.waitForFunction(()=>window.__tarvokaGuardEntry?.role==='line',null,{timeout:180000});
+                  const finish=name.endsWith('finish');
+                  await page.waitForFunction(({physical,finish})=>window.__tarvokaGuardEntry?.role==='line'&&window.__tarvokaGuardEntry.physical===physical&&window.__tarvokaGuardEntry.curved_shoulders===finish,{physical,finish},{timeout:180000});
                   const info=await page.evaluate(()=>window.__tarvokaGuardEntry);
                   assert.equal(info.role,'line');
                   assert.equal(info.physical,physical);
@@ -3480,9 +3498,9 @@ jobs:
                   assert.equal(info.damage_stage,0);
                   assert.ok(info.visible_meshes>20&&info.visible_triangles>1000);
                   if(physical){
-                    assert.equal(info.curved_shoulders,name==='finish');
-                    assert.equal(info.visible_meshes,name==='finish'?70:72);
-                    assert.equal(info.visible_triangles,name==='finish'?5228:5180);
+                    assert.equal(info.curved_shoulders,finish);
+                    assert.equal(info.visible_meshes,finish?70:72);
+                    assert.equal(info.visible_triangles,finish?5228:5180);
                     assert.equal(info.transparent_surfaces,0);
                     assert.equal(info.seated_damage,true);
                     assert.equal(info.contacts.length,2);
@@ -3497,6 +3515,39 @@ jobs:
                     assert.equal(info.contacts.length,0);
                     assert.equal(info.seated_damage,false);
                   }
+                  let navProof=null;
+                  if(framed){
+                    const drawer=page.locator('#tarvoka-guard-navigation');
+                    const summary=drawer.locator('summary');
+                    await summary.waitFor({state:'visible',timeout:30000});
+                    const original=page.locator('body > nav[aria-label="Navegacion TARVOKA Estudio 3D"]');
+                    const hrefs=await original.locator('a').evaluateAll(a=>a.map(x=>x.getAttribute('href')));
+                    assert.ok(hrefs.length>=3);
+                    for(let i=0;i<await original.count();i++)assert.equal(await original.nth(i).isVisible(),false);
+                    assert.equal(await drawer.evaluate(d=>d.open),false);
+                    const box=await summary.boundingBox();
+                    assert.ok(box&&box.height>=44&&box.x>=0&&box.y>=0);
+                    if(physical){
+                      const f=info.framing;
+                      assert.ok(f&&f.inspection===true&&f.zoom===1,'Guard inspection must start at full review zoom');
+                      assert.ok(f.height_ratio>=0.45&&f.height_ratio<=0.86&&f.width_ratio>0.12&&f.width_ratio<=0.90,'actual model is too small or clipped');
+                      assert.ok(Math.abs(f.center_x_ratio)+f.width_ratio/2<=0.47&&Math.abs(f.center_y_ratio)+f.height_ratio/2<=0.47,'projected bounds outside safe frame');
+                      const [x0,y0,x1,y1]=f.holder_normalized;
+                      assert.ok([x0,y0,x1,y1].every(Number.isFinite)&&x0>=0&&y0>=0&&x1<=1.001&&y1<=1.001&&x1>x0&&y1>y0);
+                      const left=width*(x0+(0.5+f.center_x_ratio-f.width_ratio/2)*(x1-x0));
+                      const right=width*(x0+(0.5+f.center_x_ratio+f.width_ratio/2)*(x1-x0));
+                      const top=height*(y0+(0.5-f.center_y_ratio-f.height_ratio/2)*(y1-y0));
+                      const bottom=height*(y0+(0.5-f.center_y_ratio+f.height_ratio/2)*(y1-y0));
+                      assert.ok(box.x+box.width<=left||box.x>=right||box.y+box.height<=top||box.y>=bottom,'closed navigation covers actual model');
+                      if(name.startsWith('mobile'))await summary.tap();else await summary.click();
+                      assert.equal(await drawer.evaluate(d=>d.open),true);
+                      assert.deepEqual(await drawer.locator('a').evaluateAll(a=>a.map(x=>x.getAttribute('href'))),hrefs);
+                      for(let i=0;i<hrefs.length;i++){const b=await drawer.locator('a').nth(i).boundingBox();assert.ok(b&&b.height>=44);}
+                      await summary.press('Escape');
+                      assert.equal(await drawer.evaluate(d=>d.open),false);
+                    }
+                    navProof={closed:true,links:hrefs,summary:box,old_visible:0};
+                  }
                   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
                   const canvas=page.locator('canvas').first();
                   await canvas.waitFor({state:'visible',timeout:30000});
@@ -3509,10 +3560,10 @@ jobs:
                   }
                   assert.ok(colors.size>=32,'blank or trivial canvas');
                   assert.equal(errors.length,0,errors.join('\n'));
-                  rows.push({name,query,info,errors,canvas:{width:png.width,height:png.height,colors:colors.size}});
+                  rows.push({name,query,info,errors,nav:navProof,canvas:{width:png.width,height:png.height,colors:colors.size}});
                 }finally{await page.close();}
               }
-              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,rows},null,2));
+              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,navigation_sha256:manifest.guard_navigation_sha256,rows},null,2));
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
