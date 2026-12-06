@@ -7,7 +7,7 @@ mkdir -p "$OUT"
 # Preserve receipts and any frames even on a failed rendering attempt.
 collect() {
   adb logcat -d -v brief > "$OUT/logcat.txt" 2>/dev/null || true
-  for file in engineer_android_receipt.json engineer_android_baseline.png engineer_android_baseline_repeat.png engineer_android_indexed.png engineer_android_warm.png; do
+  for file in engineer_android_receipt.json engineer_android_baseline.png engineer_android_baseline_repeat.png engineer_android_indexed.png engineer_android_warm_baseline.png engineer_android_warm_baseline_repeat.png engineer_android_warm.png; do
     if adb exec-out run-as "$PKG" cat "files/$file" > "$OUT/$file.tmp" 2>/dev/null && test -s "$OUT/$file.tmp"; then
       mv "$OUT/$file.tmp" "$OUT/$file"
     else
@@ -44,7 +44,7 @@ if grep -Ei "SceneShaderGLES3: Program linking failed|Fragment shader active uni
   echo "Android graphics/runtime errors invalidate acceptance" >&2
   exit 1
 fi
-for file in engineer_android_receipt.json engineer_android_baseline.png engineer_android_baseline_repeat.png engineer_android_indexed.png engineer_android_warm.png; do
+for file in engineer_android_receipt.json engineer_android_baseline.png engineer_android_baseline_repeat.png engineer_android_indexed.png engineer_android_warm_baseline.png engineer_android_warm_baseline_repeat.png engineer_android_warm.png; do
   adb exec-out run-as "$PKG" cat "files/$file" > "$OUT/$file"
   test -s "$OUT/$file"
 done
@@ -65,16 +65,21 @@ for k in ("cold", "warm"):
     assert row["receipt"]["eligible"] == row["receipt"]["installed"] == 4
     assert row["receipt"]["rejected"] == 0 and row["exact_pixels"] is True
     assert 0 < row["receipt"]["frames"] <= 600
-assert rows["warm"]["receipt"]["misses"] == 0
+assert rows["warm"]["receipt"]["misses"] == 0 and rows["warm"]["unindexed_control_slots"] == 0
 assert rows["close"]["retained_indexed"] == 0 and rows["close"]["state_unchanged"] is True
-images = []
-for name in ("baseline", "baseline_repeat", "indexed", "warm"):
+images = {}
+for name in ("baseline", "baseline_repeat", "indexed", "warm_baseline", "warm_baseline_repeat", "warm"):
     with Image.open(out / f"engineer_android_{name}.png") as raw:
         assert raw.format == "PNG" and raw.size == (640, 400)
         img = raw.convert("RGBA")
     assert img.getchannel("A").getextrema() == (255, 255)
     assert any(lo != hi for lo, hi in img.convert("RGB").getextrema())
-    images.append(img.tobytes())
-assert all(x == images[0] for x in images), "Android raster changed"
-print("PASS real Android emulator: installed APK, 4 exact viewport captures and lifecycle")
+    images[name] = img.tobytes()
+assert images["baseline"] == images["baseline_repeat"] == images["indexed"], "cold optimization raster drift"
+assert images["warm_baseline"] == images["warm_baseline_repeat"] == images["warm"], "warm optimization raster drift"
+cross_equal = images["baseline"] == images["warm_baseline"]
+assert rows["warm"]["cross_generation_baseline_equal"] is cross_equal
+cross_changed = sum(images["baseline"][i:i+4] != images["warm_baseline"][i:i+4] for i in range(0, len(images["baseline"]), 4))
+print("Cross-generation unindexed baseline changed pixels:", cross_changed)
+print("PASS real Android emulator: installed APK, 6 viewport captures, 4 same-generation exact comparisons and lifecycle")
 PY

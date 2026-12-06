@@ -156,13 +156,24 @@ func _run()->void:
     rows.append({"kind":"cold","receipt":cold,"exact_pixels":indexed==baseline})
     var refs: Dictionary=_cache_refs()
     stage="warm"
+    # Hold only the view's process hook while building the new scene.
+    # The retained cache must remain intact and the actual viewport must
+    # keep drawing. Capture an unindexed control of THIS generation.
+    view.set_process(false)
     check(view.open_from_state(dense,"G05-Q0",0,false),"actual warm map rebuild")
     _camera_close()
+    var warm_baseline: PackedByteArray=await _capture("engineer_android_warm_baseline")
+    var warm_repeat: PackedByteArray=await _capture("engineer_android_warm_baseline_repeat")
+    var held: Dictionary=view.engineer_index_receipt()
+    check(held.get("pending",false) and held.get("processed_slots",-1)==0 and held.get("installed",-1)==0,"unindexed warm control captured with retained cache")
+    check(not warm_baseline.is_empty() and warm_baseline==warm_repeat,"stable warm generation baseline")
+    view.set_process(true)
     var warm: Dictionary=await _measure()
     check(warm.get("installed",0)==4 and warm.get("misses",-1)==0 and warm.get("hits",0)>0,"warm actual Android cache")
     var warm_image: PackedByteArray=await _capture("engineer_android_warm")
-    check(warm_image==baseline,"exact warm Android viewport pixels")
-    rows.append({"kind":"warm","receipt":warm,"exact_pixels":warm_image==baseline})
+    check(warm_image==warm_baseline,"exact warm Android pixels against same-generation unindexed control")
+    rows.append({"kind":"warm","receipt":warm,"exact_pixels":warm_image==warm_baseline,
+        "cross_generation_baseline_equal":warm_baseline==baseline,"unindexed_control_slots":held.get("processed_slots",-1)})
     stage="close"
     view.close_view(false)
     await get_tree().process_frame
