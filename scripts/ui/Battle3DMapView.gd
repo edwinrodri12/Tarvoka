@@ -626,6 +626,7 @@ func sync_live_battle(sync_key: int) -> void:
             _camp_ai_receipt={}
             _a08_ai_receipt.clear()
             _a08_move_receipt.clear()
+            _m07_ai_receipt={}
             return
         if int(current.get("winner",-1)) != -1:
             close_view()
@@ -656,6 +657,7 @@ func sync_live_battle(sync_key: int) -> void:
     _camp_ai_receipt={}
     _a08_ai_receipt.clear()
     _a08_move_receipt.clear()
+    _m07_ai_receipt={}
     _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()

@@ -718,7 +718,7 @@ func capture_m07_live(view: Control, actions: BattleTerrain.LandingActions, boar
 # The real board advances one AI action and emits its committed receipt.
 # Presentation must not invent impacts from a later replacement snapshot.
 func check_observed_ai_attack(sea: Array) -> void:
-    for mode in ["hit","sink","hidden_sink","replaced","first","fast","fast_sink","disabled_receipt","switch","mutated_hit","mutated_defeat"]:
+    for mode in ["hit","sink","hidden_sink","replaced","first","fast","fast_sink","disabled_receipt","switch","mutated_hit","mutated_defeat","hidden_sync","unchanged_sync"]:
         var victim: Dictionary=Roles.make_unit("M07-ai-target",0,Vector2i(2,3),"landing_ship")
         if mode in ["sink","hidden_sink","fast_sink"]:
             victim["hp"]=1
@@ -801,6 +801,18 @@ func check_observed_ai_attack(sea: Array) -> void:
             # Equality is insufficient: a replaced snapshot must not
             # impersonate the exact action event.
             board.set("state",expected["state"].duplicate(true))
+        if mode in ["hidden_sync","unchanged_sync"]:
+            # A suppressed sync must retire its receipt even when the board
+            # later returns to the exact committed Dictionary identity.
+            var committed: Dictionary=board.get("state")
+            if mode=="hidden_sync":
+                board.set("_ai_last_action_observable",false)
+            else:
+                board.set("state",(view.get("_state_snapshot") as Dictionary).duplicate(true))
+            view.sync_live_battle(100)
+            check((view.get("_m07_ai_receipt") as Dictionary).is_empty(),"M07 skipped sync retires pending receipt "+mode)
+            board.set("state",committed)
+            board.set("_ai_last_action_observable",true)
         if mode in ["mutated_hit","mutated_defeat"]:
             # Deliberately corrupt only the fixture after the real committed
             # event. The board retains the exact Dictionary identity.
