@@ -455,6 +455,12 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardLod8Review.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardGripReview.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardShoulderReview.gd
+          copy_infantry_dependency BattleTerrain3D.gd InfantryGuardEquipmentReview.gd
+          copy_infantry_dependency InfantryGuardEquipmentReview.gd InfantryGuardShoulderReview.gd
+          copy_infantry_dependency InfantryGuardEquipmentReview.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardEquipmentReview.gd InfantryGuardHelmetTrim.gd
+          copy_infantry_dependency InfantryGuardEquipmentReview.gd InfantryGuardArmorFinish.gd
+          copy_infantry_dependency InfantryGuardEquipmentReview.gd InfantryGuardPackFinish.gd
           copy_infantry_dependency UnitModels3D.gd InfantryGuardGripReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardGripReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShoulderReview.gd
