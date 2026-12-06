@@ -40,15 +40,13 @@ func _run_until_idle()->int:
     check(not controller.pending(),"bounded controller completion")
     return frames
 
-func _model_mesh_refs(scene: Node3D)->Dictionary:
+# Return weak handles only, outside the coroutine that samples release.
+func _cache_mesh_refs()->Dictionary:
     var refs: Dictionary={}
-    for item in scene.find_children("*","MeshInstance3D",true,false):
-        var part: MeshInstance3D=item as MeshInstance3D
-        if part.mesh is ArrayMesh and part.mesh.get_surface_count()==1 and part.mesh.surface_get_array_index_len(0)>0:
-            var mesh: ArrayMesh=part.mesh as ArrayMesh
-            var identity: int=mesh.get_instance_id()
-            if not refs.has(identity):
-                refs[identity]={"ref":weakref(mesh),"bytes":Review.payload(mesh)}
+    for bucket in controller._session["buckets"].values():
+        for entry in bucket:
+            var mesh: ArrayMesh=entry["mesh"] as ArrayMesh
+            refs[mesh.get_instance_id()]={"ref":weakref(mesh),"bytes":Review.payload(mesh)}
     return refs
 
 func _run()->void:
@@ -97,11 +95,7 @@ func _run()->void:
         row["frames"]=frames
         rows.append({"kind":"dense","receipt":row})
         # Track only resources held by this scoped index cache.
-        var indexed: Dictionary={}
-        for bucket in controller._session["buckets"].values():
-            for entry in bucket:
-                var mesh: ArrayMesh=entry["mesh"] as ArrayMesh
-                indexed[mesh.get_instance_id()]={"ref":weakref(mesh),"bytes":Review.payload(mesh)}
+        var indexed: Dictionary=_cache_mesh_refs()
         if round_index==0:
             controller.detach_for_rebuild()
             scene.free()
