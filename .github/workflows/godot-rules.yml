@@ -566,7 +566,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_turns.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_turns.gd 2>&1 | tee /tmp/tarvoka-headless-turns.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-turns.log; then exit 1; fi
+          grep -Fxq 'PASS: turn bookkeeping' /tmp/tarvoka-headless-turns.log
+          grep -Fxq 'PASS distance-first attack range: 83790 boundary cases, 21056 exact roster pairs, domain parity' /tmp/tarvoka-headless-turns.log
 
       - name: Run battle action integration tests
         shell: bash
@@ -874,6 +877,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-visibility.log; then exit 1; fi
           grep -Fxq 'PASS fog engine: faction visibility, exploration, safe legacy/v1 saves, no hidden observations' /tmp/tarvoka-headless-visibility.log
           grep -Fxq 'PASS owned capture and intel: 192 exact phases, 8 terminal paths, public snapshot and save isolation' /tmp/tarvoka-headless-visibility.log
+          grep -Fxq 'PASS contact refresh single scan: 96 exact snapshots, 12 malformed histories, insertion order and input isolation' /tmp/tarvoka-headless-visibility.log
 
       - name: Run portable save codec regression tests
         shell: bash
