@@ -44,7 +44,7 @@ func _run()->void:
         await process_frame
         studio.call("_display_role","line")
         await process_frame
-        for variant in ["agarre","acabado","detalle"]:
+        for variant in ["agarre","acabado","detalle","insignia"]:
             check(studio.call("_studio_apply_guard_entry",variant),"direct link "+variant)
             await process_frame
             var label: String="%dx%d_%s"%[size.x,size.y,variant]
@@ -128,6 +128,17 @@ func _run()->void:
     check(studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"hero remains unchanged")
     studio.call("_infantry_review_lod",8)
     check(not studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"detail retained on explicit LOD")
+    check(studio.call("_studio_apply_guard_entry","insignia"),"explicit conformal insignia variant")
+    for faction in range(8):
+        studio.call("_on_faction",faction)
+        evidence=studio.call("_guard_entry_evidence")
+        var trim: Dictionary=evidence.get("helmet_trim",{})
+        check(trim.get("triangles",0)==176 and trim.get("visible",false) and trim.get("legacy_hidden",false) and trim.get("same_material",false) and trim.get("opaque",false),"actual conformal insignia and palette")
+        check(evidence.get("visible_triangles",0)==5448 and evidence.get("visible_meshes",0)==69,"actual trim D0 geometry")
+    studio.call("_studio_run_animation","damage_3")
+    studio.call("_studio_run_animation","damage_0")
+    check(studio.call("_guard_entry_evidence").get("visible_triangles",0)==5448,"trim damage roundtrip")
+    check(studio.call("_studio_apply_guard_entry","detalle") and studio.call("_guard_entry_evidence").get("helmet_trim",{}).is_empty(),"previous detail available")
     check(studio.call("_studio_apply_guard_entry","acabado") and studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"previous finish still available")
     studio.call("_display_role","infantry_engineer")
     check(not panel.visible and not studio.model_root.has_meta(Grip.FLAG),"specialist isolated")
