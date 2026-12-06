@@ -103,6 +103,7 @@ func _initialize() -> void:
     _check_integrated_supply_cycle()
     _check_mirrored_route_ties()
     _check_shared_air_approach()
+    _check_competing_air_approach_order()
     print("PASS supply strategy: critical demand, first truck, remote delivery, no double spending, reserve, fog and healthy isolation")
     quit(0)
 
@@ -368,3 +369,96 @@ func _check_shared_air_approach() -> void:
                             denied += 1
     assert(checked == 72 and denied == 216)
     print("PASS shared-cell air service: 72 legal deliveries, 72 adjacent preferences, 216 invalid approaches denied")
+
+# The shared cell is cheaper than the only free adjacent aircraft endpoint.
+# A different recipient has an equally cheap but lower-priority endpoint.
+# Global cost pruning must not turn a feasible adjacent route into a
+# shared-cell fallback when that other recipient is visited first.
+func _check_competing_air_approach_order() -> void:
+    var checked := 0
+    var ai_cycles := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var map: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            map.append(row)
+        for side in [0,1]:
+            var dx: int = 1 if side == 0 else -1
+            var origin := Vector2i(2 if side == 0 else dims.x-3,3)
+            var landing := origin+Vector2i(2*dx,0)
+            var ground_target := origin+Vector2i(0,3)
+            var ground_stage := origin+Vector2i(0,2)
+            var open_stage := landing+Vector2i(dx,0)
+            for fog in [false,true]:
+                for weather in ["clear","rain","snow"]:
+                    for role in ["attack_heli","transport_heli","uav_recon"]:
+                        var army: Array = [
+                            Roles.make_unit("L",side,origin,"logistics"),
+                            Roles.make_unit("H",side,landing,role),
+                            Roles.make_unit("T",side,ground_target,"tank"),
+                            Roles.make_unit("G1",side,landing-Vector2i(dx,0),"line"),
+                            Roles.make_unit("G2",side,landing+Vector2i.UP,"line"),
+                            Roles.make_unit("G3",side,landing+Vector2i.DOWN,"line"),
+                            Roles.make_unit("E",1-side,Vector2i(dims.x-1 if side == 0 else 0,0),"line"),
+                        ]
+                        var state: Dictionary = Session.start(army,map,side,fog,false,true,true,false,weather)
+                        state["units"][1]["fuel"] = 0
+                        state["units"][2]["fuel"] = 0
+                        state["economy"]["credits"][side] = 0
+                        # Keep the blockers available for transit but out of
+                        # any unrelated AI action; the two recipients need fuel.
+                        for i in range(3,6):
+                            state["units"][i]["acted"] = true
+                        state = _supply_roundtrip(state)
+                        var truck: Dictionary = state["units"][0]
+                        var expected_cost: int = 2 if weather == "clear" else 4
+                        for sealed in [false,true]:
+                            var layout: Dictionary = state.duplicate(true)
+                            if sealed:
+                                var guard: Dictionary = Roles.make_unit("G4",side,open_stage,"line")
+                                Logistics.equip(guard)
+                                guard["acted"] = true
+                                layout["units"].append(guard)
+                                if fog:
+                                    layout = Visibility.update_exploration(layout)
+                            layout = _supply_roundtrip(layout)
+                            var target_id: String = "H" if sealed else "T"
+                            var destination: Vector2i = landing if sealed else ground_stage
+                            var expected: Dictionary = {
+                                "valid":true,"destination":destination,
+                                "recipient_id":target_id,"total_cost":expected_cost,"remaining_cost":0
+                            }
+                            for reversed in [false,true]:
+                                var ordered: Dictionary = layout.duplicate(true)
+                                if reversed:
+                                    ordered["units"].reverse()
+                                var frozen: Dictionary = ordered.duplicate(true)
+                                var planned: Dictionary = Navigation.plan_truck_delivery(ordered,Visibility.observed_state(ordered,side),truck)
+                                assert(planned == expected, str([dims,side,fog,weather,role,sealed,reversed,planned]))
+                                assert(ordered == frozen)
+                                checked += 1
+                            # Exercise the actual AI dispatch and real prepaid
+                            # transaction, not just the pure planner's output.
+                            var untouched: Dictionary = layout.duplicate(true)
+                            var dispatch: Dictionary = AI.step(layout)
+                            assert(dispatch.get("valid",false) and dispatch.get("action") == "move" and dispatch.get("reason") == "field_supply")
+                            assert(dispatch.get("unit_id") == "L" and dispatch.get("recipient_id") == target_id and dispatch.get("destination") == destination)
+                            assert(layout == untouched)
+                            var replay: Dictionary = Session.move(layout,"L",destination)
+                            assert(replay["valid"] and replay["state"] == dispatch["state"])
+                            var arrived: Dictionary = _supply_roundtrip(replay["state"])
+                            var quote: Dictionary = Logistics.quote(arrived,target_id)
+                            assert(quote["valid"] and quote["source_id"] == "L" and quote["cost"] == 0)
+                            var supplied: Dictionary = AI.step(arrived)
+                            assert(supplied.get("valid",false) and supplied.get("action") == "resupply" and supplied.get("unit_id") == target_id and supplied.get("cost") == 0)
+                            var delivered: Dictionary = _supply_roundtrip(supplied["state"])
+                            var receiver: Dictionary = delivered["units"][1 if sealed else 2]
+                            assert(receiver["fuel"] == Logistics.fuel_capacity(role if sealed else "tank"))
+                            assert(delivered["units"][0]["fuel"] == truck["fuel"]-expected_cost)
+                            assert(delivered["units"][0]["supply_fuel"] == truck["supply_fuel"]-receiver["fuel"])
+                            assert(delivered["units"][0]["supply_used"] and delivered["economy"]["credits"][side] == 0)
+                            ai_cycles += 1
+    assert(checked == 432 and ai_cycles == 216)
+    print("PASS competing field-air supply: 432 order-invariant plans and 216 real AI dispatch/resupply cycles")
