@@ -54,9 +54,16 @@ func _run() -> void:
     assert(home.primary_buttons["Multijugador"].disabled)
     assert(home.hero != null and home.action_card != null)
     assert(home._brand_image.texture != null)
-    var reference := Image.new()
-    assert(reference.load(home.OFFICIAL_ICON) == OK)
-    assert(reference.get_width() == 64 and reference.get_height() == 64)
+    # Verify the exact imported resource used by an exported game, not
+    # raw source bytes which may not exist inside an Android PCK.
+    if ResourceLoader.exists(home.OFFICIAL_ICON_HD):
+        var imported := ResourceLoader.load(home.OFFICIAL_ICON_HD) as Texture2D
+        assert(imported != null and is_same(home._brand_image.texture,imported))
+        assert(imported.get_width() == 512 and imported.get_height() == 512)
+    var reference: Texture2D = home.get_script()._load_brand_texture(home.OFFICIAL_ICON)
+    assert(reference != null and reference.get_width() == 64 and reference.get_height() == 64)
+    assert(home.get_script()._load_brand_texture("res://assets/branding/nonexistent_test_asset.png") == null)
+    print("PASS home branding: imported HD texture identity, 64px fallback and missing-resource denial")
 
     screen._show_home_menu()
     assert(home.visible)
