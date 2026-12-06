@@ -97,9 +97,78 @@ Pages 47415656429: build y deploy/confirmación públicos SUCCESS; marcador PASS
 Candidato de evidencia 2b20bde run 47492163602 SUCCESS (532 controles y 12 PNG verificados). Reconciliación 822b7c3 run 47492328891 SUCCESS con HUD de campamentos, PR #1188. c83f1c0 run 47492585023 SUCCESS: impacto inicial visible durante DELAY=0.22, conserva etapa previa y modelo no seleccionable, caída/vida sin cambiar, 38 checks de continuidad y derribos múltiples. En CI general del PR, UI smoke, HUD y rules fallaron al compilar `TarvokaBattleTerrain3D` desde su propia clase anidada sin cache global; G11 también afectado. Inyectar cell_span=CELL desde el constructor de terreno (sin referencia global propia), probar carga fría ANTES del import. No rebajar guardas de privacidad ni declarar aprobación hasta CI nueva. La mejora de pulso de objetivo está en rama separada; no fusionar hasta validación.
 
 
+### Reconciliación M07 y pulso de objetivo
+PR #1167 integrado en main 39e1d14; sus 4 hunks mapa y 1 terreno reproducidos y revertidos exactamente sobre A08. c1eb231 corrige prueba de arranque frío: can_instantiate es método de recurso Script, no estático de clase; HUD general anterior ya pasó. d681559 run 47492924688 SUCCESS 550 checks (109 ofensivos), 12 PNG, campamentos y órdenes jugador; pulso de objetivo confirmado visible. Incorporar cambios aprobados al candidato M07, sumar dos capturas auténticas del impacto en objetivo y reposo, umbral de diferencia y hash, mantener pruebas de continuidad 38 y arranque frío. CI nueva pendiente, no afirmar merge.
+
+
+### Revisión de legibilidad y evidencia de destrucción (candidato aislado)
+La evidencia del arranque frío c1eb231, run 47493407878 SUCCESS, artifact 15921598970, ZIP SHA256 b7c7e4501ec91fd526f277c4dc48b4690827781e2234c15d3bf93325d83b705f, se descargó y verificó de forma independiente: 12 PNG 900x650, 7 diferencias exactas. En el fotograma de impacto defensivo se observa un destello pequeño (240 píxeles con diferencia de luminancia >8). Se prepara énfasis visual exclusivamente LOD táctico 6/8, reutiliza malla existente, escala acotada 1.40–2.10, reset al pose normal; no cambia mallas, facciones, revisión de arte, estadísticas o duración. Se añaden controles de humo/fuego, suelo y eliminación, y dos capturas grounded/cleared (16 totales junto con candidato payload). Rama aislada sin activar push CI adicional hasta que terminen las ejecuciones anteriores; no afirmar aprobación ni fusionar todavía.
+
+
+### Anclaje del impacto para ambos bandos
+El run 47493628943 falló en evidencia visual del objetivo: 0 píxeles de diferencia porque el destello quedaba dentro del tanque. 47493894582 también falló en ese paso, antes de validar ataques del jugador. Incorporar el anclaje de c996f42 al candidato aislado: el recibo humano captura únicamente la malla pública del defensor exacto; al reproducir, comprobar bando/viewer y altura real. Reemplazar la comprobación de altura fija por coincidencia XZ, margen sobre geometría y cota superior, sin bajar el umbral de captura. Mantener pendiente el candidato combinado hasta que c996f42 y pruebas correspondientes pasen.
+
+
+### Prueba adversarial de geometría y recibo humano
+Añadir suite aislada para anclaje con transformación anidada rotada/escalada, escena desplazada, mallas ocultas o en cola de borrado, ID/celda/bando/viewer incorrectos, capa aérea, niebla, valores no finitos/excesivos, superviviente con malla post más alta, desaparición confirmada y rechazo cuando el supuesto derrotado aún existe. Capturar copia profunda del evento humano y referencia exacta al estado en listener; exigir identidad en puente y equivalencia de copia en módulo, y facción posterior igual. No cambia reglas; no ejecutar otra ola de CI antes de resultado de c996f42. Pendiente validación.
+
+
+### Cobertura de derrota confirmada
+Ampliar la suite de dominios a 12 combates reales: ambos jugadores, suelo y mar, supervivencia y derrota; IA en ambos dominios y ambas condiciones. Se comprueba resultado independiente del motor, ID público previo, desaparición del modelo derrotado, altura exacta previa o máximo previa/posterior, límites y limpieza; no resucitar unidad para mostrar efecto. La prueba de mallas se ejecutará en OpenGL nativo para evitar que el renderer dummy invalide AABB. Pendiente CI.
+
+
+### Cota de radar elevado y evidencia adicional
+c996f42 run 47495699040 sólo falla en pulso G13, artifact 15922083778 confirma 1832 píxeles de cambio en objetivo tanque. 82e6a72 candidato aislado eleva cota de geometría pública a 1.5*CELL, conserva margen +0.24 y umbral de diferencia. Incorporar misma corrección aquí, capturar también destello/reposo del G13 (18 PNG totales) y restablecer cámara original para contraimpacto del bombardero. Añadir caso sintético de malla alta real, mantener rechazo de valores extremos. Pendiente CI; no cambiar perfiles ni modelos G13/M07.
+
+
+### Robustez temporal del pulso en Android
+En el candidato visual aislado, cada actualización comprueba que ambos extremos sigan siendo públicos y que el visor sea el original; si la escena o visibilidad cambia, retira el efecto inmediatamente. Si el primer frame lento salta la fase brillante pero aún está dentro de los 0.20 s de vida, presenta una pose temprana sin rebobinar el reloj ni extender el vencimiento. Si ya venció, no reaparece. Añadir pruebas deterministas 0.43/0.476 s, frame expirado y niebla antes/durante el pulso. No altera cadencia de IA ni autoridad. Pendiente de CI nativo, rama separada.
+
+
 ### Reconciliación posterior al roster público de campamentos
 6abdb6e run 47495776719 SUCCESS, 533 controles, 38 continuidad, 12 PNG artifact 15923027261, camp HUD y M07 V1.5 27 variantes/135 estados/16 vistas. Main a4046760 incorpora #1197 (public_entries, niebla, overlay). Su hunk exacto _make_camps reproduce el terreno de main desde c9bf02b y se revierte byte a byte sobre 6abdb6e; 8a1a529 merge con dos padres, mantiene los otros 19 archivos A08 exactos y 16 archivos concurrentes (incluyendo terreno reconciliado). Rama preparación, sin actualizar #1188 mientras su CI está en curso; añadir regresión real de camp_battle_3d y camp_map_overlays (24+48 duplicados, perfiles malformed, fog, renderer nativo) a la QA conjunta. No relajar procedencia M07. Pendiente CI de este candidato exacto.
 
 
 ### Reconciliación tras CI completa de #1188
 6cff833: 30/30 flujos PR aprobados; listo para revisión, pero GitHub rechazó fusión con HTTP 405 Base branch was modified. No forzar. Candidato c54cdc8 con padres 6cff833 y main 7cf74ff, los 20 blobs A08 exactos y los 40 cambios concurrentes intactos. Nueva QA conjunta sobre esta base porque BasicAI, campamentos y dependencias de Studio/M07 cambiaron. No adelantar #1188 mientras no haya resultado, no duplicar #1161. V1.10 y efectos avanzados permanecen independientes.
+
+
+### Consolidación visual sobre roster público actualizado
+82e6a72 run 47496291815 SUCCESS: 559 controles + 38 continuidad, 14 PNG artifact 15922768326; altura G13 post 2.78798294, terreno 0.23, diferencia 2.55798 supera cota anterior 2.40; pulso creado. Tanque diferencia 1832 píxeles. Combinar todos los efectos candidatos con roster integrado #1197 mediante hunk exacto reversible, conservar pruebas nativas A08, M07, camp HUD y paridad pública, 18 PNG, 12 combates y suite de anclaje temporal. CI pendiente. No fusionar ni afirmar jugador validado hasta ejecución.
+
+
+### Candidato de acabado facetado del impacto
+Separado del candidato completo 517a9e8 hasta validar sus 18 capturas y 12 combates. Reemplazar esferas por destello de tres anillos festoneados con paleta cálida y humo de tres lóbulos facetados en una sola malla; dos superficies, dos instancias por pulso, 72+96 triángulos, materiales y mallas reutilizados. Sin luces dinámicas, partículas GPU, nuevas reglas o extensión temporal. Validar caras cerradas, orientación, límites, atributos, reutilización y uso real; repetir evidencia de objetivo y revisar capturas para aprobar acabado. No tocar Studio V1.9.1 ni publicar antes de CI.
+
+
+### Evidencia del humo del objetivo
+El candidato facetado exige ahora 20 PNG nativos: añadir humo sin destello para tanque y G13, misma cámara y pose congelada de escena, y comparar impacto→humo→reposo con el umbral existente >8 píxeles. Esto distingue humo visible real de una mera propiedad del nodo. No cambia tiempo ni prueba anterior. Mantener rama aislada hasta resultado de 517a9e8.
+
+
+### Validación del candidato completo anterior al pulido
+517a9e8 run 47497064050 SUCCESS: 874 controles (71+126+119+84+118+53+38+27+238), 12 combates reales, M07 y campamentos, 18 PNG y 10 pares. Artifact 15923525339 ZIP SHA256 14ae04aa62d828c765ac186bf7dfdb5549aae00f162dc853d718f536cc53249a; descargado y verificado localmente todos hashes y diferencias. Tanque/G13 1832 px cada uno, impacto recibido 802 px (antes 240), retirada restos 20859 px. Revisión visual: esfera visible y transición correcta, pero demasiado simple; restos en suelo se ven limpios pese a flags de humo/fuego, revisar acabado sin confundir flags con píxeles. Activar QA del candidato facetado 930a6df y sus 20 PNG, no tocar PR estable hasta su CI. Pendiente Android físico.
+
+
+### Candidato de legibilidad de restos en suelo
+La revisión local del artifact 15923525339 (517a9e8 aprobado) mostró restos demasiado limpios: los flags D4 de fuego/humo estaban activos pero el marco inclinado del fuselaje puede ocluir efectos pequeños. Ajustar exclusivamente restos tácticos marcados visual-only, LOD6/8 y D4: interpolar marco de efectos a vertical al caer, subir humo y llama de la misma góndola, escalar las mismas mallas en límites fijos, no agregar nodos ni modificar duración/posición de caída/Studio. Capturar 22 PNG: separar suelo con ambos efectos, sólo fuego y sin efectos en la misma cámara; exigir >30 px por cada efecto, no sólo flags. Restaurar visibilidad antes del vencimiento. Rama aislada, pendiente QA facetado anterior.
+
+
+### Auditor independiente de evidencias ZIP
+Agregar tools/review_a08_live_evidence.py para revalidar archivos descargados sin extraerlos: etapas core/target/full/faceted/wreck, inventario exacto 12/14/18/20/22 PNG y 7/8/10/14/16 pares, dimensiones 900x650, hashes, manifiesto sin claves duplicadas, diferencias reales y límites de tamaño. Ejecutado localmente con los tres ZIP reales anteriores (12,14,18 PNG), SHA256 de código local 82099d379848a2c4166d8d1ce4fe4b6185ca24928cc1e66247d9dca0084d27be; ocho alteraciones deliberadas rechazadas. Los fixtures unitarios nuevos son sintéticos, no prueba de render. El SHA del ZIP no certifica por sí solo la identidad de código: conservar vínculo a run/artifact GitHub. Uso: python3 tools/review_a08_live_evidence.py archivo.zip --stage full --sha256 HASH. Pendiente CI de fixtures del repo; no activar ola adicional hasta resultado facetado.
+
+El auditor y su suite se verificaron localmente con identidad de blob Git exacta: 8b27f57b641401966d0ae512127c82bc24056cad y 9a0ce20e573202ae483fe47feffbfe667a3359dc; unittest 3/3 (5 etapas, 7 manipulaciones y hash incorrecto), además de los tres ZIP reales. Integrar la suite de fixtures y una auditoría independiente del ZIP temporal antes de subir evidencia nativa en la rama wreck. No cambiar nombres ni archivos del artifact; el ZIP temporal no es el ZIP final de GitHub. QA completa aún pendiente de activar.
+
+Facetado 19533b2 run 47497640282 SUCCESS: 896 controles, 20 PNG, humo-only 155 px en tanque y G13, destello 1516 px. Activar candidato de restos con 22 PNG y auditoría independiente; conservar tiempos y reglas.
+
+
+### Segundo ajuste de legibilidad del humo
+19533b2 aprobado con 20 PNG, 896 controles. ZIP real 15923727379: revisión visual confirmó estrella facetada legible pero humo pequeño y claro (155 píxeles tanque/G13). Candidato descendiente del gate de restos aaefd807: mantener dos mallas y 0.20 s, paleta humo gris más oscura, escala 0.42 con crecimiento/sostenido/colapso y menor elevación adicional. Exigir >350 px humo-only vs reposo en ambos objetivos, más comprobación de escala 0.40–0.43. Auditor endurecido sólo en esta rama: los ZIP históricos facetado con 155 px no cumplen este nuevo estándar, conservar la revisión anterior para auditarlos. No activar hasta ver resultado de restos ni declarar mejora visual antes de render.
+
+Restos aaefd807 run 47502425745 SUCCESS: 900 controles, 22 PNG/16 pares y auditor independiente aprobado. ZIP 15926135198 SHA256 b26a906ffdb40b07f96a78e4fb997e007e23c758418c1158153437a79d11d203; hashes y diferencias verificados localmente. Fuego 949 px y humo 9074 px en suelo, retirada 23024. Activar candidato de humo de impacto mejorado, sin modificar efectos de restos ni duración.
+
+### Corrección de métrica del humo, sin reducir el umbral
+Run 47582320084 FAILURE en las dos comprobaciones de humo-only. Artifact incompleto 15959750752 ZIP SHA256 efcae09cb6b7537e2896c545a91cd2a18967c803d1dce8b62d0f2f0e00359818. Recalculado localmente en ambos objetivos: 1344 píxeles completos (luminancia de diferencia >8, PIL) frente a 339 muestras del comparador Godot stride-2 suma RGB>0.05. Causa: se aplicó un umbral de píxeles completos a un contador submuestreado de unidad distinta. Conservar efecto y criterio >350 píxeles completos, añadir función nativa específica RGB8 luminancia fija (coeficientes 19595/38470/7471, redondeo), conservar todos los checks anteriores y auditor independiente. Verificar nuevo run completo y manifiesto; el artifact fallido no es una prueba aprobada. Imagen revisada: nube de tres lóbulos visible, no modificar nuevamente arte sin resultado.
+
+
+### Reconciliación de efectos tácticos tras integración del núcleo
+Run 47583201990 SUCCESS sobre 8026fca3: 22 capturas, 16 pares, auditor independiente y pruebas de reglas públicas; ZIP 15959473486 SHA256 7f0e955ad5e1d7e5ddf693fb6bcaaca347ba7c471fc626617cba49a7742acce3 descargado y verificado CRC, 22/22 hashes y 16/16 diferencias. Humo objetivo 1344 píxeles completos en ambos objetivos, restos humo 9074/fuego 949. Candidato preserva main 546cb621 y sus 62 archivos concurrentes, 15 blobs de FX exactos más workflow y bitácora conciliados. No sustituir cambios de M07 #1236 ni arte #1244: reconciliar nuevamente después de integrar esas ramas; CI nativa exacta pendiente. Sin cambio de balance ni duración de animaciones. No abrir PR de publicación aún.
