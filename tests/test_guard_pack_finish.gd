@@ -3,7 +3,7 @@ const Shoulder=preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
 const Boot=preload("res://scripts/ui/InfantryGuardBootFinish.gd")
 const Trim=preload("res://scripts/ui/InfantryGuardHelmetTrim.gd")
 const Pack=preload("res://scripts/ui/InfantryGuardPackFinish.gd")
-const OUT="res://build/qa/guard-pack-finish"
+const PACK_OUT="res://build/qa/guard-pack-finish"
 
 func _state(model: Node3D)->Dictionary:
     var rows: Dictionary={}
@@ -63,11 +63,11 @@ func _capture(view: SubViewport,label: String)->PackedByteArray:
         check(false,"missing raster")
         return PackedByteArray()
     image.convert(Image.FORMAT_RGBA8)
-    check(image.save_png(OUT+"/"+label+".png")==OK,"actual render "+label)
+    check(image.save_png(PACK_OUT+"/"+label+".png")==OK,"actual render "+label)
     return image.get_data()
 
 func _run()->void:
-    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PACK_OUT))==OK,"output")
     var rows: Array[Dictionary]=[]
     for faction in range(8):
         var model: Node3D=Models.build("line",faction,true,8)
@@ -134,7 +134,7 @@ func _run()->void:
     var b: PackedByteArray=await _capture(view,"studio_pack")
     check(studio.preview==view and not a.is_empty() and a!=b,"actual rear raster change")
     studio.free()
-    var file: FileAccess=FileAccess.open(OUT+"/receipt.json",FileAccess.WRITE)
+    var file: FileAccess=FileAccess.open(PACK_OUT+"/receipt.json",FileAccess.WRITE)
     if file!=null:
         file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"scope":"isolated seated pack panel and clasp; no production route"},"  "))
         file.close()
