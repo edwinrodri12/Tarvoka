@@ -1,0 +1,71 @@
+name: TARVOKA A08 accumulated finish versus actual Bastion
+on:
+  push:
+    branches: ['art/a08-bastion-surface-comparison-20261206']
+    paths: ['tests/test_a08_accumulated_bastion_review.gd', '.github/workflows/a08-accumulated-bastion-review.yml', 'scripts/ui/A08BomberV1.gd', 'scripts/ui/A08InspectionFinishV110.gd']
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import actual project
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-accumulated-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-accumulated-import.log; then exit 1; fi
+      - name: Render real catalog and optional inspection finish
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_accumulated_bastion_review.gd 2>&1 | tee /tmp/a08-accumulated.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-accumulated.log; then exit 1; fi
+          grep -F 'PASS A08 ACCUMULATED BASTION REVIEW:' /tmp/a08-accumulated.log
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          import hashlib,json
+          root=Path('build/qa/a08-surface-bastion')
+          tags=['bastion','published13','review13','lod6_default','lod6_review','lod8_default','lod8_review']
+          expected={f'{tag}_{i}.png' for tag in tags for i in range(3)}
+          assert {p.name for p in root.glob('*.png')}==expected
+          hashes,images={},{}
+          for name in sorted(expected):
+              p=root/name
+              with Image.open(p) as im:
+                  rgb=im.convert('RGB')
+                  assert any(lo!=hi for lo,hi in rgb.getextrema())
+                  images[name]=rgb
+              hashes[name]=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert len({im.size for im in images.values()})==1
+          assert len({im.getpixel((0,0)) for im in images.values()})==1
+          def delta(a,b):
+              return sum(ImageChops.difference(images[a],images[b]).convert('L').histogram()[9:])
+          deltas={f'{lod}_{i}':delta(f'lod{lod}_default_{i}.png',f'lod{lod}_review_{i}.png') for lod in (6,8) for i in range(3)}
+          assert max(deltas.values())<=3, f'Tactical image regression: {deltas}'
+          inspection={str(i):delta(f'published13_{i}.png',f'review13_{i}.png') for i in range(3)}
+          assert min(inspection.values())>=100, f'Invisible accumulated finish: {inspection}'
+          metrics=json.loads((root/'metrics.json').read_text())
+          print(json.dumps({'tactical':deltas,'inspection':inspection,'metrics':metrics}))
+          (root/'receipt.json').write_text(json.dumps({'hashes':hashes,'tactical_deltas':deltas,'inspection_deltas':inspection,'metrics':metrics},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-accumulated-bastion-review
+          path: |
+            build/qa/a08-surface-bastion/
+            /tmp/a08-accumulated-import.log
+            /tmp/a08-accumulated.log
+          if-no-files-found: warn
+          retention-days: 14
