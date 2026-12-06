@@ -215,6 +215,22 @@ static func _eligible_service_camps(camps:Array,unit:Dictionary,knowledge:Dictio
             eligible.append(camp)
     return eligible
 
+# All service candidates travel on the surface. In a valid observation
+# their hostile blockers and allied transit cells are common. Including
+# the current actor in transit is harmless: Rules.reachable explicitly
+# retains the origin, and service destinations exclude the origin.
+static func _surface_path_context(knowledge:Dictionary,side:int)->Dictionary:
+    var blocked:Array[Vector2i]=[]
+    var transit:Array[Vector2i]=[]
+    for other in knowledge.get("units",[]):
+        if int(other.get("hp",0))<=0 or Domains.layer(other)==Domains.AIR:
+            continue
+        if int(other.get("faction",-1))==side:
+            transit.append(other["pos"])
+        else:
+            blocked.append(other["pos"])
+    return {"blocked":blocked,"transit":transit}
+
 # Only one-turn, safe, visible service destinations. No speculative paths
 # to hidden cells, no teleportation or change to normal movement budgets.
 static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Array,side:int,reservation:Dictionary={}) -> Dictionary:
@@ -238,6 +254,7 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
         return idle
     var best:Dictionary={}
     var best_cost:int=1000000
+    var path_context:Dictionary={}
     for unit in friends:
         if not Turns.can_move(unit,side) or Domains.domain(unit)!=Domains.GROUND or str(unit.get("role","")) in Actions.ONE_WAY_ROLES or reservation["occupants"].has(str(unit["id"])):
             continue
@@ -246,15 +263,10 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
         var eligible:Array=_eligible_service_camps(service_camps,unit,knowledge,available)
         if eligible.is_empty():
             continue
-        var blocked:Array[Vector2i]=[]
-        var transit:Array[Vector2i]=[]
-        for other in knowledge.get("units",[]):
-            if int(other.get("hp",0))<=0 or other.get("id")==unit.get("id") or Domains.layer(other)!=Domains.layer(unit):
-                continue
-            if int(other.get("faction",-1))==side:
-                transit.append(other["pos"])
-            else:
-                blocked.append(other["pos"])
+        if path_context.is_empty():
+            path_context=_surface_path_context(knowledge,side)
+        var blocked:Array[Vector2i]=path_context["blocked"]
+        var transit:Array[Vector2i]=path_context["transit"]
         var reachable:Dictionary=Rules.reachable(unit["pos"],Logistics.movement_budget(unit),knowledge["terrain"],blocked,Domains.GROUND,Logistics.road_fast(unit),transit,Weather.from_state(knowledge),Weather.traction(unit))
         for camp in eligible:
             var cell:Vector2i=camp["pos"]
