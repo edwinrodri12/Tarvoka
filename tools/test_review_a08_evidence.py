@@ -16,6 +16,30 @@ class AuditTests(unittest.TestCase):
             with self.subTest(k=k), self.assertRaises(ValueError):
                 identity(dict(manifest, **{k:v}),src,model)
 
+    def test_finish_provenance_and_legacy(self):
+        source, model, finish = "a"*40, "b"*64, "d"*64
+        old = {"source_commit":source,"a08_source_sha256":model,"bundle_sha256":"c"*64,"a08":"V1.10.2 EN REVISION"}
+        new = dict(old,a08="V1.10.3 EN REVISION")
+        self.assertNotIn("a08_finish_source_sha256",identity(old,source,model,finish))
+        with self.assertRaisesRegex(ValueError,"Wrong A08 finish"):
+            identity(new,source,model,finish)
+        valid = dict(new,a08_finish_source_sha256=finish)
+        self.assertEqual(identity(valid,source,model,finish)["a08_finish_source_sha256"],finish)
+        for supplied, expected in [("e"*64,finish),("bad",finish),(None,finish),(finish,None)]:
+            with self.subTest(supplied=supplied,expected=expected), self.assertRaises(ValueError):
+                identity(dict(new,a08_finish_source_sha256=supplied),source,model,expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            report={"manifest":valid,"served":dict(valid,a08_finish_source_sha256="e"*64),"base":"http://127.0.0.1:8129/","reports":[]}
+            (root/"studio-version.json").write_text(json.dumps(valid))
+            (root/"report.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError,"Wrong A08 finish"):
+                browser(root,source,model,expected_finish=finish)
+            report["served"]=valid
+            (root/"report.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError,"alias inventory"):
+                browser(root,source,model,expected_finish=finish)
+
     def test_duplicate_names_keys_and_nonfinite(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

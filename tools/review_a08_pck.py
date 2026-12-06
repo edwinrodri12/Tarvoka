@@ -105,14 +105,20 @@ def inspect_pack(pack, require_finish):
     return {'entry_count': count, 'data_offset': base, 'resources': receipt}
 
 
-def audit(path, expected_source, expected_model, expected_revision, require_finish):
+def audit(path, expected_source, expected_model, expected_revision, require_finish, expected_finish=None):
     need(re.fullmatch('[0-9a-f]{40}', expected_source) and re.fullmatch('[0-9a-f]{64}', expected_model), 'Invalid independent identity')
     need(re.fullmatch(r'[0-9]+(?:\.[0-9]+)+', expected_revision), 'Invalid revision')
     pack, manifest = read_archive(path)
     need(manifest.get('source_commit') == expected_source and manifest.get('a08_source_sha256') == expected_model and manifest.get('a08') == 'V' + expected_revision + ' EN REVISION', 'Manifest differs from reviewed source')
+    if expected_revision == '1.10.3' or 'a08_finish_source_sha256' in manifest:
+        need(require_finish and isinstance(expected_finish, str) and re.fullmatch('[0-9a-f]{64}', expected_finish), 'Missing independent finish digest')
+        need(manifest.get('a08_finish_source_sha256') == expected_finish, 'Manifest finish differs from reviewed source')
     digest = sha(pack)
     need(manifest.get('bundle_sha256') == digest, 'PCK hash differs from manifest')
-    return {'source_commit': expected_source, 'revision': expected_revision, 'model_source_sha256': expected_model, 'bundle_sha256': digest, 'finish_required': require_finish, **inspect_pack(pack, require_finish)}
+    result = {'source_commit': expected_source, 'revision': expected_revision, 'model_source_sha256': expected_model, 'bundle_sha256': digest, 'finish_required': require_finish, **inspect_pack(pack, require_finish)}
+    if 'a08_finish_source_sha256' in manifest:
+        result['finish_source_sha256'] = expected_finish
+    return result
 
 
 def main():
@@ -120,12 +126,18 @@ def main():
     p.add_argument('archive', type=Path)
     p.add_argument('--source', required=True)
     p.add_argument('--model', required=True, type=Path)
+    p.add_argument('--finish', type=Path)
     p.add_argument('--out', required=True, type=Path)
     args = p.parse_args()
     data = args.model.read_bytes()
     rev = re.findall(rb'const REVISION := "([0-9.]+)"', data)
     need(len(rev) == 1, 'Missing or ambiguous source revision')
-    result = audit(args.archive, args.source, sha(data), rev[0].decode(), (PREFIX + FINISH + '.gd').encode() in data)
+    dependency = (PREFIX + FINISH + '.gd').encode() in data
+    need(args.finish is None or dependency, 'Unexpected finish source for legacy model')
+    if args.finish is not None:
+        need(args.finish.is_file() and args.finish.stat().st_size > 0, 'Missing finish source')
+    finish_digest = sha(args.finish.read_bytes()) if args.finish else None
+    result = audit(args.archive, args.source, sha(data), rev[0].decode(), dependency, finish_digest)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2) + '\n')
     print('PASS A08 PACKAGED SCRIPT INTEGRITY', json.dumps(result))

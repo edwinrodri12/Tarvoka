@@ -70,6 +70,16 @@ class Tests(unittest.TestCase):
                 write(dict(manifest, **{key:value}))
                 with self.subTest(key=key), self.assertRaises(ValueError):
                     audit(path,source,model,rev,True)
+            modern=dict(manifest,a08='V1.10.3 EN REVISION')
+            finish='d'*64
+            write(modern)
+            with self.assertRaisesRegex(ValueError,'Manifest finish'):
+                audit(path,source,model,'1.10.3',True,finish)
+            write(dict(modern,a08_finish_source_sha256=finish))
+            self.assertEqual(audit(path,source,model,'1.10.3',True,finish)['finish_source_sha256'],finish)
+            for expected in (None,'e'*64,'bad'):
+                with self.subTest(expected=expected), self.assertRaises(ValueError):
+                    audit(path,source,model,'1.10.3',True,expected)
 
 
 if __name__ == '__main__':

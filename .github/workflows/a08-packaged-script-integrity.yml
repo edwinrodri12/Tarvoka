@@ -2,7 +2,7 @@ name: TARVOKA A08 packaged script integrity
 on:
   # Check the exact archived V1.10.2 package alongside the pointer replay.
   push:
-    branches: ['qa/a08-packaged-script-integrity-20261206', 'qa/a08-v1102-export-proof-20261206']
+    branches: ['qa/a08-packaged-script-integrity-20261206', 'qa/a08-v1102-export-proof-20261206', 'qa/a08-finish-independent-identity-20261206']
     paths:
       - 'tools/review_a08_pck.py'
       - 'tools/test_review_a08_pck.py'
@@ -42,8 +42,8 @@ jobs:
       - name: Inspect exact archived package and compiled script remaps
         if: github.event_name != 'pull_request'
         env:
-          RUN: ${{ inputs.pages_run || (github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073368' || '47595152251') }}
-          SOURCE: ${{ inputs.source || (github.ref_name == 'qa/a08-v1102-export-proof-20261206' && 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' || '108f8d57cb1efbff7fa226d8f9c10488dfb23d58') }}
+          RUN: ${{ inputs.pages_run || (github.ref_name == 'qa/a08-finish-independent-identity-20261206' && '47603234969' || github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073368' || '47595152251') }}
+          SOURCE: ${{ inputs.source || (github.ref_name == 'qa/a08-finish-independent-identity-20261206' && 'e6c949da38e6cd51fb2ff4b22068a921d49adc15' || github.ref_name == 'qa/a08-v1102-export-proof-20261206' && 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' || '108f8d57cb1efbff7fa226d8f9c10488dfb23d58') }}
         run: |
           set -euo pipefail
           [[ "$RUN" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
@@ -59,7 +59,12 @@ jobs:
           gh api "repos/$GH_REPO/actions/artifacts/$id/zip" >/tmp/a08-pages.zip
           echo "${digest#sha256:}  /tmp/a08-pages.zip" | sha256sum -c -
           git show "$SOURCE:scripts/ui/A08BomberV1.gd" >/tmp/a08-model.gd
-          python3 tools/review_a08_pck.py /tmp/a08-pages.zip --source "$SOURCE" --model /tmp/a08-model.gd --out build/qa/a08-pck/receipt.json
+          extra=()
+          if grep -Fq 'res://scripts/ui/A08InspectionFinishV110.gd' /tmp/a08-model.gd; then
+            git show "$SOURCE:scripts/ui/A08InspectionFinishV110.gd" >/tmp/a08-finish.gd
+            extra+=(--finish /tmp/a08-finish.gd)
+          fi
+          python3 tools/review_a08_pck.py /tmp/a08-pages.zip --source "$SOURCE" --model /tmp/a08-model.gd "${extra[@]}" --out build/qa/a08-pck/receipt.json
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
