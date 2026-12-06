@@ -1,7 +1,7 @@
 name: M03 isolated shared viewport framing
 on:
   push:
-    branches: [art/m03-studio-frame-20261206]
+    branches: [fix/m03-frame-transactional-20261206]
 permissions:
   contents: read
 jobs:

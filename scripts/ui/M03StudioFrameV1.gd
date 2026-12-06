@@ -42,37 +42,52 @@ static func capture_new_model(model:Node3D)->PackedVector3Array:
     Art.set_damage(model,0)
     return points
 
-static func projected(camera:Camera3D,model:Node3D,points:PackedVector3Array)->Rect2:
-    if not is_instance_valid(camera) or not is_instance_valid(model) or points.is_empty():
+static func _project_points(projection:Transform3D,points:PackedVector3Array)->Rect2:
+    if not projection.is_finite() or points.is_empty():
         return Rect2()
-    var projection:Transform3D=camera.global_transform.affine_inverse()*model.global_transform
     var lo:=Vector2(INF,INF)
     var hi:=Vector2(-INF,-INF)
     for point in points:
         if not point.is_finite():
             return Rect2()
         var p:Vector3=projection*point
+        if not p.is_finite():
+            return Rect2()
         lo=lo.min(Vector2(p.x,p.y))
         hi=hi.max(Vector2(p.x,p.y))
     return Rect2(lo,hi-lo)
 
+static func projected(camera:Camera3D,model:Node3D,points:PackedVector3Array)->Rect2:
+    if not is_instance_valid(camera) or not is_instance_valid(model) or not camera.is_inside_tree() or not model.is_inside_tree() or points.is_empty():
+        return Rect2()
+    var transform:Transform3D=camera.global_transform
+    if not transform.is_finite() or absf(transform.basis.determinant())<0.000001:
+        return Rect2()
+    return _project_points(transform.affine_inverse()*model.global_transform,points)
+
 static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedVector3Array,zoom:float=1.0)->bool:
-    if not is_instance_valid(camera) or not is_instance_valid(model) or not is_instance_valid(viewport) or not camera.is_inside_tree() or not model.is_inside_tree() or model.get_parent()!=viewport or viewport.size.x<=0 or viewport.size.y<=0 or points.is_empty() or not is_finite(zoom):
+    if not is_instance_valid(camera) or not is_instance_valid(model) or not is_instance_valid(viewport) or not camera.is_inside_tree() or not model.is_inside_tree() or camera.get_viewport()!=viewport or model.get_parent()!=viewport or viewport.size.x<=0 or viewport.size.y<=0 or points.is_empty() or not is_finite(zoom):
         return false
-    for p in points:
-        if not p.is_finite():
-            return false
-    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-    var focus:Vector3=model.global_position+Vector3(0,0.75,0)
-    camera.global_position=focus+Vector3(5,3.8,-6.2)
-    camera.look_at(focus,Vector3.UP)
-    var bounds:Rect2=projected(camera,model,points)
-    if not bounds.has_area():
+    var model_transform:Transform3D=model.global_transform
+    if not model_transform.is_finite() or absf(model_transform.basis.determinant())<0.000001:
+        return false
+    # Compute the complete candidate off-camera. Invalid bounds must never
+    # alter the shared camera (not even its projection or zoom).
+    var focus:Vector3=model_transform.origin+Vector3(0,0.75,0)
+    var next:=Transform3D(Basis.IDENTITY,focus+Vector3(5,3.8,-6.2))
+    next=next.looking_at(focus,Vector3.UP)
+    var bounds:Rect2=_project_points(next.affine_inverse()*model_transform,points)
+    if not bounds.has_area() or not bounds.is_finite():
         return false
     var center:Vector2=bounds.get_center()
-    camera.global_position+=camera.global_transform.basis*Vector3(center.x,center.y,0.0)
+    next.origin+=next.basis*Vector3(center.x,center.y,0.0)
     var aspect:float=maxf(0.1,float(viewport.size.x)/float(viewport.size.y))
     var height:float=maxf(bounds.size.y/0.76,bounds.size.x/(0.84*aspect))
     var frame:float=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
-    camera.size=maxf(0.5,frame)/clampf(zoom,0.65,2.8)
+    var size:float=maxf(0.5,frame)/clampf(zoom,0.65,2.8)
+    if not next.is_finite() or not is_finite(size) or size<=0.0:
+        return false
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.global_transform=next
+    camera.size=size
     return true

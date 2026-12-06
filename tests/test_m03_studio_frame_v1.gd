@@ -53,6 +53,22 @@ func _run()->void:
     var saved:Transform3D=cam.global_transform
     var bad:PackedVector3Array=PackedVector3Array([Vector3(NAN,0,0)])
     check(not Frame.fit(cam,model,view,bad) and saved.is_equal_approx(cam.global_transform),"invalid envelope rejected without camera mutation")
+    cam.projection=Camera3D.PROJECTION_PERSPECTIVE
+    var previous_size:float=cam.size
+    var degenerate:PackedVector3Array=PackedVector3Array([Vector3.ZERO,Vector3.ZERO])
+    check(not Frame.fit(cam,model,view,degenerate),"degenerate finite envelope rejected")
+    check(saved.is_equal_approx(cam.global_transform) and cam.projection==Camera3D.PROJECTION_PERSPECTIVE and cam.size==previous_size,"invalid fit leaves shared transform projection and size intact")
+    var other:=SubViewport.new()
+    root.add_child(other)
+    var foreign:=Camera3D.new()
+    other.add_child(foreign)
+    check(not Frame.fit(foreign,model,view,points),"camera outside host viewport rejected")
+    other.free()
+    check(not Frame.fit(cam,model,view,points,NAN),"invalid zoom rejected")
+    check(saved.is_equal_approx(cam.global_transform) and cam.projection==Camera3D.PROJECTION_PERSPECTIVE,"invalid zoom leaves shared camera intact")
+    var detached:=Camera3D.new()
+    check(Frame.projected(detached,model,points).has_area()==false,"detached camera rejected")
+    detached.free()
     panel.detach_model()
     panel.free()
     view.free()
