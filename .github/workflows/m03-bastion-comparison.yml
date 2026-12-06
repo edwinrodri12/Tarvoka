@@ -1,7 +1,7 @@
 name: TARVOKA M03 actual Bastion artistic comparison
 on:
   push:
-    branches: [qa/m03-bastion-actual-comparison-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, qa/m03-bastion-damage-comparison-20261206, art/m03-v113-deck-materials-20261206]
+    branches: [qa/m03-bastion-actual-comparison-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, qa/m03-bastion-damage-comparison-20261206, art/m03-v113-deck-materials-20261206, art/m03-v114-sculpted-turret-and-relief-20261206]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'tests/test_m03_bastion_comparison.gd'
@@ -36,6 +36,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m03-v113-bastion-v25-damage-comparison
+          name: m03-v114-bastion-v25-damage-comparison
           path: build/qa/m03-bastion/
           retention-days: 14

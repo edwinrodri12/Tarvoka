@@ -81,13 +81,24 @@ func variant(faction:int,lod:int)->int:
     closed(hull,160 if lod>=13 else 96,0.25)
     check(hull.get_aabb().size.z>3.4 and hull.get_aabb().size.x<1.4,"long narrow escort hull")
     for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
-        var expected:int=96 if lod>=13 and label=="Superestructura" else (80 if lod>=13 and label=="SoporteMastil" else 64)
+        var expected:int=96 if lod>=13 and label=="Superestructura" else (80 if lod>=13 and label in ["SoporteMastil","Techo"] else 64)
         closed(m.get_node("Buque/"+label) as MeshInstance3D,expected,0.001)
     var steel_mat:StandardMaterial3D=primary_material(hull)
     check((steel_mat.albedo_texture!=null)==(lod>=13),"inspection-only hull texture")
     if lod>=13:
         check(steel_mat.albedo_texture.get_width()==64 and steel_mat.albedo_texture.get_image().has_mipmaps(),"mipmapped steel grain")
         check(steel_mat.roughness_texture!=null and steel_mat.roughness_texture.get_image().has_mipmaps(),"real mipmapped roughness map")
+        check(steel_mat.normal_enabled and steel_mat.normal_texture!=null and steel_mat.normal_texture.get_image().has_mipmaps(),"real shared steel normal finish")
+        var normal_image:Image=steel_mat.normal_texture.get_image()
+        check(normal_image.get_width()==64 and normal_image.get_pixel(3,5)!=normal_image.get_pixel(14,9),"normal map contains relief, not a flat colour")
+        var turret_body:MeshInstance3D=m.get_node("Buque/TorreProa/Carcasa")
+        closed(turret_body,96,0.002)
+        var turret_material:=turret_body.material_override as StandardMaterial3D
+        check(turret_material.normal_texture==steel_mat.normal_texture and turret_material.albedo_color!=steel_mat.albedo_color,"shared relief and independent turret paint")
+        var turret_detail:Node3D=m.get_node("Buque/TorreProa/AcabadoTorreV16")
+        var collar:MeshInstance3D=turret_detail.get_node("Manguito")
+        var barrel:MeshInstance3D=m.get_node("Buque/TorreProa/Silueta")
+        check(absf(collar.position.x-barrel.position.x)<0.001 and absf(collar.position.y-barrel.position.y)<0.001 and absf(collar.position.z-barrel.position.z)<0.10,"collar concentric with animated barrel")
         var finish:Node3D=m.get_node("Buque/AcabadoNavalV16")
         check(finish.get_child_count()>=40,"close maritime finish groups")
         var all_finish:Array[MeshInstance3D]=[]
@@ -221,6 +232,7 @@ func variant(faction:int,lod:int)->int:
         check(steel_mat.albedo_color.is_equal_approx(Art.STEEL.lightened(0.25).lerp(color,0.68)),"integrated faction coating")
         var deck_surface:StandardMaterial3D=hull.get_surface_override_material(1) as StandardMaterial3D
         check(deck_surface==deck_mat and deck_surface!=steel_mat and deck_surface.albedo_color==Art.DECK and deck_surface.roughness>0.85 and deck_surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral matte deck not tinted by hull faction")
+        check(deck_surface.normal_enabled and deck_surface.normal_texture!=null and deck_surface.normal_texture!=steel_mat.normal_texture and deck_surface.normal_texture.get_image().has_mipmaps(),"independent anti-slip normal map")
         var has_sheer:bool=false
         for surface in range(2):
             var colours:PackedColorArray=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
@@ -247,7 +259,7 @@ func variant(faction:int,lod:int)->int:
                 var foot:MeshInstance3D=details.get_node("PieProa_%d_%d"%[side,i])
                 check(foot.position.y+foot.get_aabb().position.y<=0.475 and foot.position.y+foot.get_aabb().end.y>=rail.position.y+rail.get_aabb().position.y,"foredeck rail connected")
     else:
-        check(hull.mesh.get_surface_count()==1 and not m.has_node("Buque/AcabadoCubiertaV113"),"tactical hull unchanged")
+        check(hull.mesh.get_surface_count()==1 and not m.has_node("Buque/AcabadoCubiertaV113") and not steel_mat.normal_enabled and not deck_mat.normal_enabled,"tactical hull and material unchanged")
     var band:MeshInstance3D=m.get_node("Buque/PanelFaccion_1") as MeshInstance3D
     check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"exact eight faction hull swatch")
     var structure:MeshInstance3D=m.get_node("Buque/Superestructura") as MeshInstance3D
@@ -426,7 +438,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.13","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.14","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -485,5 +497,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.13: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.14: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

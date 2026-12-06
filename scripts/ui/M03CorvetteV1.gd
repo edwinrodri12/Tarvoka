@@ -13,6 +13,8 @@ static var _geometry:Dictionary={}
 static var _deck_texture:ImageTexture
 static var _steel_texture:ImageTexture
 static var _roughness_texture:ImageTexture
+static var _steel_normal:ImageTexture
+static var _deck_normal:ImageTexture
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
 
@@ -214,6 +216,29 @@ static func _cabin_profile()->ArrayMesh:
         _ring(0.625,0.38,-0.205,0.17)]
     return _loft("cabin_profile_v110",rings)
 
+# Six real longitudinal armour sections: a broad lower turret body,
+# tapered upper front and rear and a chamfered shoulder.
+static func _turret_profile()->ArrayMesh:
+    var rings:Array[PackedVector3Array]=[
+        _ring(-0.155,0.123,-0.095,0.061),
+        _ring(-0.117,0.165,-0.095,0.091),
+        _ring(-0.060,0.178,-0.095,0.095),
+        _ring(0.070,0.175,-0.095,0.095),
+        _ring(0.128,0.156,-0.095,0.086),
+        _ring(0.155,0.128,-0.095,0.068)]
+    return _loft("turret_sculpt_v114",rings)
+
+# Lower roof edge remains attached to the bridge; the roof is an authored
+# curved crown, with a distinct chamfer rather than a thick flat box.
+static func _roof_profile()->ArrayMesh:
+    var rings:Array[PackedVector3Array]=[
+        _ring(-0.300,0.300,-0.0375,0.018),
+        _ring(-0.252,0.372,-0.0375,0.035),
+        _ring(-0.130,0.390,-0.0375,0.0375),
+        _ring(0.180,0.388,-0.0375,0.0375),
+        _ring(0.300,0.324,-0.0375,0.022)]
+    return _loft("roof_sculpt_v114",rings)
+
 static func _mast_profile()->ArrayMesh:
     var key:String="mast_profile_v110"
     if _geometry.has(key):
@@ -301,7 +326,41 @@ static func _roughness_grain()->ImageTexture:
     _roughness_texture=ImageTexture.create_from_image(image)
     return _roughness_texture
 
+# Procedural tangent-space microrelief. A continuous shared normal map,
+# not more physical mesh overlays; only inspection materials use it.
+static func _finish_height(x:int,y:int,deck_finish:bool)->float:
+    var px:float=TAU*float(posmod(x,64))/64.0
+    var py:float=TAU*float(posmod(y,64))/64.0
+    if deck_finish:
+        # Staggered raised anti-slip lozenges plus subtle fine grain.
+        var ridge:float=pow(maxf(0.0,cos(8.0*px+4.0*py)*cos(4.0*py)),6.0)
+        return 0.42*ridge+0.025*sin(23.0*px+19.0*py)
+    return 0.055*sin(17.0*px+11.0*py)+0.045*cos(13.0*px-19.0*py)+0.025*sin(29.0*py+7.0*px)
+
+static func _finish_normal(deck_finish:bool)->ImageTexture:
+    if deck_finish and _deck_normal!=null:
+        return _deck_normal
+    if not deck_finish and _steel_normal!=null:
+        return _steel_normal
+    var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(64):
+            var dx:float=(_finish_height(x+1,y,deck_finish)-_finish_height(x-1,y,deck_finish))*0.58
+            var dy:float=(_finish_height(x,y+1,deck_finish)-_finish_height(x,y-1,deck_finish))*0.58
+            var n:Vector3=Vector3(-dx,-dy,1.0).normalized()
+            image.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
+    image.generate_mipmaps()
+    var result:=ImageTexture.create_from_image(image)
+    if deck_finish:
+        _deck_normal=result
+    else:
+        _steel_normal=result
+    return result
+
 static func _inspection_steel(mat:StandardMaterial3D)->void:
+    mat.normal_enabled=true
+    mat.normal_texture=_finish_normal(false)
+    mat.normal_scale=0.48
     mat.albedo_texture=_steel_grain()
     mat.roughness_texture=_roughness_grain()
     mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
@@ -535,7 +594,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.13")
+    root.set_meta("m03_art_revision","1.14")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -569,6 +628,9 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _inspection_steel(bridge_paint)
         _inspection_steel(painted)
         _inspection_steel(dark)
+        deck.normal_enabled=true
+        deck.normal_texture=_finish_normal(true)
+        deck.normal_scale=0.90
         deck.roughness_texture=_roughness_grain()
         deck.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
         glass.metallic=0.45
@@ -605,7 +667,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     else:
         _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
     _block(ship,"Puente",Vector3(0,0.94,-0.41),Vector3(0.72,0.25,0.55),bridge_paint)
-    _block(ship,"Techo",Vector3(0,1.095,-0.41),Vector3(0.78,0.075,0.60),steel)
+    if lod>=13:
+        _put(ship,"Techo",_roof_profile(),steel,Vector3(0,1.095,-0.41))
+    else:
+        _block(ship,"Techo",Vector3(0,1.095,-0.41),Vector3(0.78,0.075,0.60),steel)
     for i in [-1,0,1]:
         _box(ship,"Ventana_%d"%i,Vector3(float(i)*0.16,0.95,-0.689),Vector3(0.135,0.105,0.018),glass)
     for side in [-1,1]:
@@ -617,7 +682,12 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _round(ship,"Escape_%d"%side,Vector3(s*0.16,0.93,0.33),0.087,0.24,8,dark,0.85)
     var turret:=_node(ship,"TorreProa",Vector3(0,0.472,-1.02))
     _round(turret,"Base",Vector3(0,0.035,0),0.185,0.07,10,dark)
-    _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
+    if lod>=13:
+        var turret_paint:=_mat(STEEL.lerp(paint,0.54),0.56,0.32)
+        _inspection_steel(turret_paint)
+        _put(turret,"Carcasa",_turret_profile(),turret_paint,Vector3(0,0.145,0))
+    else:
+        _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
     _round(turret,"Silueta",Vector3(0,0.15,-0.19),0.044,0.28,8,steel,0.78).rotation.x=PI*0.5
     if lod>=13:
         _put(ship,"SoporteMastil",_mast_profile(),steel,Vector3(0,1.075,0.10))
@@ -770,6 +840,14 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _round(turret_finish,"Boca",Vector3(0,0.15,-0.332),0.026,0.008,8,rubber).rotation.x=PI*0.5
         _block(turret_finish,"Escotilla",Vector3(0,0.249,0.025),Vector3(0.13,0.025,0.13),panel)
         _box(turret_finish,"Visor",Vector3(0.094,0.221,-0.12),Vector3(0.074,0.032,0.036),glass)
+        # Coaxial shoulder collar fits the existing barrel and stays on
+        # the original aiming pivot. No change to its muzzle position.
+        _round(turret_finish,"Manguito",Vector3(0,0.15,-0.139),0.060,0.054,8,edge_metal).rotation.x=PI*0.5
+        for side in [-1,1]:
+            var s:float=float(side)
+            _box(turret_finish,"CosturaTorre_%d"%side,Vector3(s*0.176,0.159,0.005),Vector3(0.014,0.015,0.14),dark)
+            _box(turret_finish,"TapaTorre_%d"%side,Vector3(s*0.174,0.119,0.067),Vector3(0.014,0.039,0.066),panel)
+            _box(turret_finish,"AnclajeTorre_%d"%side,Vector3(s*0.124,0.226,0.074),Vector3(0.035,0.023,0.034),edge_metal)
         # Sensor detail rotates with the existing radar, not with the hull.
         var radar_finish:=_node(radar,"AcabadoRadarV16")
         for i in range(4):
