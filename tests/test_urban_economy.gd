@@ -123,6 +123,7 @@ func _initialize() -> void:
     assert(Codec.decode(JSON.stringify(malformed)).is_empty())
     _check_purchase_serial_authority()
     _check_purchase_roster_types()
+    _check_capture_index_parity()
     print("PASS urban economy: capture, exact income, factory purchases, ownership, fog privacy, JSON v1 compatibility")
     quit(0)
 
@@ -251,3 +252,108 @@ func _check_purchase_roster_types() -> void:
             assert(Codec.decode(Codec.encode(bought["state"])) == bought["state"])
     assert(checked == 84)
     print("PASS purchase roster types: 84 malformed states rejected, four legal boundary purchases")
+
+# Frozen former nested traversal. Use only the old public capture predicate;
+# compare the complete detached result, not just the number of captured sites.
+func _reference_finish_capture(state: Dictionary) -> Dictionary:
+    var next: Dictionary = state.duplicate(true)
+    if not next.has("economy") or not Economy.valid(next["economy"], next.get("terrain", [])):
+        return next
+    var side: int = int(next.get("faction", -1))
+    if side not in [0,1]:
+        return next
+    for site in next["economy"]["sites"]:
+        for unit in next.get("units", []):
+            if unit is Dictionary and int(unit.get("faction",-1)) == side and Economy.can_capture(unit) and unit.get("pos") == site["pos"]:
+                site["owner"] = side
+                break
+    next["economy"]["turn"] = int(next["economy"]["turn"]) + 1
+    return next
+
+func _check_capture_index_parity() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            terrain.append(row)
+        terrain[0][0] = "water"
+        terrain[0][dims.x-1] = "water"
+        var baseline_ticks: Array[float] = []
+        var indexed_ticks: Array[float] = []
+        for modern in [false,true]:
+            var economy: Dictionary = Economy.create(terrain,modern)
+            assert(economy["sites"].size() == (16 if modern else 6))
+            for side in [0,1]:
+                for fog in [false,true]:
+                    for pattern in range(4):
+                        var army: Array = []
+                        var occupied: Dictionary = {}
+                        for i in range(economy["sites"].size()):
+                            var site: Dictionary = economy["sites"][i]
+                            var pos: Vector2i = site["pos"]
+                            var faction: int = 1-side if pattern == 3 else side
+                            var role: String = "line"
+                            if pattern == 1:
+                                role = ["line","scout","artillery","bulwark"][i%4]
+                            elif pattern == 2:
+                                role = "artillery"
+                            if site["kind"] == "shipyard":
+                                role = "patrol"
+                            var unit: Dictionary = Roles.make_unit("S%d"%i,faction,pos,role)
+                            if pattern == 1 and i%5 == 0:
+                                unit["hp"] = 0
+                            army.append(unit)
+                            occupied[pos] = true
+                        var desired: int = 48 if dims.x == 10 else (128 if dims.x == 24 else 256)
+                        for y in range(dims.y):
+                            for x in range(dims.x):
+                                var pos := Vector2i(x,y)
+                                if army.size() >= desired or occupied.has(pos) or terrain[y][x] == "water":
+                                    continue
+                                var id: int = army.size()
+                                army.append(Roles.make_unit("F%d"%id,id%2,pos,"line" if id%3 == 0 else "artillery"))
+                        assert(army.size() == desired)
+                        var initial: Dictionary = Session.start(army,terrain,side,fog,false,true,modern)
+                        for reversed in [false,true]:
+                            var state: Dictionary = initial.duplicate(true)
+                            if reversed:
+                                state["units"].reverse()
+                                state["economy"]["sites"].reverse()
+                            var original: Dictionary = state.duplicate(true)
+                            var expected: Dictionary = {}
+                            var actual: Dictionary = {}
+                            var old_us := 0
+                            var new_us := 0
+                            for arm in ([0,1,1,0] if checked%2 == 0 else [1,0,0,1]):
+                                var started: int = Time.get_ticks_usec()
+                                if arm == 0:
+                                    expected = _reference_finish_capture(state)
+                                    old_us += Time.get_ticks_usec()-started
+                                else:
+                                    actual = Economy.finish_turn(state)
+                                    new_us += Time.get_ticks_usec()-started
+                            baseline_ticks.append(old_us/2.0)
+                            indexed_ticks.append(new_us/2.0)
+                            assert(actual == expected and state == original)
+                            assert(actual["economy"]["turn"] == 1)
+                            assert(actual["economy"]["credits"] == state["economy"]["credits"])
+                            var phase: Dictionary = Session.end_turn(state)
+                            assert(phase["valid"] and phase["state"]["faction"] == 1-side)
+                            var paid: Dictionary = Economy.begin_turn({"economy":expected["economy"],"faction":1-side})
+                            assert(phase["state"]["economy"] == paid["economy"])
+                            assert(Codec.decode(Codec.encode(phase["state"])) == phase["state"])
+                            actual["economy"]["sites"][0]["owner"] = 99
+                            actual["units"][0]["hp"] = -1
+                            assert(state == original and expected["economy"]["sites"][0]["owner"] != 99)
+                            checked += 1
+        assert(baseline_ticks.size() == 64 and indexed_ticks.size() == 64)
+        baseline_ticks.sort()
+        indexed_ticks.sort()
+        print("URBAN_CAPTURE_AB " + JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"samples":64,"units":48 if dims.x == 10 else (128 if dims.x == 24 else 256),
+            "baseline_median_us":(baseline_ticks[31]+baseline_ticks[32])/2.0,"indexed_median_us":(indexed_ticks[31]+indexed_ticks[32])/2.0,
+            "baseline_p95_us":baseline_ticks[60],"indexed_p95_us":indexed_ticks[60]}))
+    assert(checked == 192)
+    print("PASS urban capture index: 192 exact phases, 48/128/256 units, income and save parity")
