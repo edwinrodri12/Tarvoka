@@ -5,6 +5,7 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Observation = preload("res://scripts/core/AIObservation.gd")
 
 func _initialize() -> void:
     var terrain: Array = []
@@ -58,6 +59,7 @@ func _initialize() -> void:
     assert(not invalid["valid"] and invalid["action"] == "none")
     _check_midturn_replay(terrain)
     _check_invalid_board_preflight(terrain)
+    _check_observed_roster_preflight(terrain)
     print("PASS basic AI: adjacent attack, win, deterministic move, spent unit, immutability")
     quit(0)
 
@@ -160,3 +162,59 @@ func _check_invalid_board_preflight(terrain:Array)->void:
                 assert(bad==before)
             assert(AI.step(state)["valid"])
     print("PASS AI board preflight: 52 malformed boards/phases, both factions and fog modes, detached denial")
+
+# Reject invalid tactical inputs before sorting, routing or numeric
+# conversions. The projection masks enemy stock before field validation.
+func _check_observed_roster_preflight(terrain:Array)->void:
+    var checks:=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var state:Dictionary=Session.start(Logistics.equip_army([
+                Roles.make_unit("own",side,Vector2i(3,2),"tank"),
+                Roles.make_unit("enemy",1-side,Vector2i(4,2),"line"),
+                Roles.make_unit("air",side,Vector2i(3,2),"fighter")
+            ]),terrain,side,fog,true,true,true)
+            var snapshot:Dictionary=state.duplicate(true)
+            var legal:Dictionary=AI.step(state)
+            assert(legal["valid"] and Codec.decode(Codec.encode(legal["state"]))==legal["state"])
+            var cases:Array=[]
+            for spec in [[0,"ammo",[]],[0,"fuel",null],[0,"acted",0],
+                [0,"move_points",{}],[0,"attack","4"],[0,"cover",null],
+                [0,"role","unknown"],[0,"vision",0],
+                [1,"attack",[]],[1,"defense",{}],[1,"attack_range",9],
+                [1,"target_domains",["ground","ground"]],[1,"role","unknown"],
+                [2,"domain","ground"],[2,"id","own"],[2,"reacted",1]]:
+                var bad:Dictionary=state.duplicate(true)
+                bad["units"][spec[0]][spec[1]]=spec[2]
+                cases.append(bad)
+            var collision:Dictionary=state.duplicate(true)
+            collision["units"][1]["pos"]=collision["units"][0]["pos"]
+            cases.append(collision)
+            var excess:Dictionary=state.duplicate(true)
+            for i in range(254):
+                var dead:Dictionary=state["units"][0].duplicate(true)
+                dead["hp"]=0
+                dead["id"]="dead_%d"%i
+                excess["units"].append(dead)
+            cases.append(excess)
+            assert(cases.size()==18)
+            for bad in cases:
+                var before:Dictionary=bad.duplicate(true)
+                assert(Codec.encode(bad).is_empty())
+                var denied:Dictionary=AI.step(bad)
+                assert(not denied["valid"] and denied["action"]=="none")
+                assert(denied["state"]==before and bad==before)
+                denied["state"]["units"][0]["hp"]=0
+                assert(bad==before)
+                checks+=1
+            # Enemy stock is removed even if its shape is malformed.
+            # This is projection parity, not permission to execute an
+            # action against an invalid authoritative save.
+            var private_variant:Dictionary=state.duplicate(true)
+            private_variant["units"][1]["ammo"]=[]
+            private_variant["units"][1]["fuel"]={}
+            private_variant["units"][1]["reacted"]=null
+            assert(Observation.for_faction(private_variant,side)==Observation.for_faction(state,side))
+            assert(AI.step(state)==legal and state==snapshot)
+    assert(checks==72)
+    print("PASS AI observed roster preflight: 72 invalid armies, layered occupancy and masked stock parity")
