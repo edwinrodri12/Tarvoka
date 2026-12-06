@@ -1,0 +1,40 @@
+name: M03 independent native evidence replay
+on:
+  push:
+    branches: [qa/m03-native-evidence-tests-20261206]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: cac919ce4e849f1c71f8c15788f0343f3b5f2969
+          path: original
+          persist-credentials: false
+      - name: Verify independent auditor regressions
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_evidence.py' -v
+      - name: Verify 22 actual original native images and workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15965318914/zip" > /tmp/m03.zip
+          echo "186af48db7dbc14e6fc28a98a50f1d04acb1bdb3c7ab62ff81a62a5b36502a21  /tmp/m03.zip" | sha256sum -c
+          unzip -tq /tmp/m03.zip
+          unzip -q /tmp/m03.zip -d /tmp/m03-native
+          mkdir -p build/qa/m03-proof
+          python3 -B tools/review_m03_evidence.py /tmp/m03-native --revision 1.0 --checkout cac919ce4e849f1c71f8c15788f0343f3b5f2969 --art original/scripts/ui/M03CorvetteV1.gd --test original/tests/test_m03_corvette_v1.gd
+          cp /tmp/m03-native/native-proof.json build/qa/m03-proof/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-independent-native-proof
+          path: build/qa/m03-proof/
+          if-no-files-found: warn
+          retention-days: 14
