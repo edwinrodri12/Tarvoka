@@ -19,6 +19,7 @@ static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
 static var _flash_texture:ImageTexture
 static var _shock_texture:ImageTexture
+static var _blast_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72, metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -607,6 +608,30 @@ static func _impact_grain(wave:bool)->ImageTexture:
         _flash_texture=tex
     return tex
 
+# Warm irregular fireball, distinct from a narrow bullet flash.
+# Generated once before any animation; no texture creation in playback.
+static func _blast_grain()->ImageTexture:
+    if _blast_texture!=null:
+        return _blast_texture
+    var image:=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var p:=Vector2((float(x)+0.5)/64.0-1.0,(float(y)+0.5)/64.0-1.0)
+            var radius:float=p.length()
+            var angle:float=atan2(p.y,p.x)
+            var lobes:float=0.09*sin(angle*5.0)+0.05*cos(angle*9.0)+0.03*sin(19.0*p.x+11.0*p.y)
+            var body:float=radius+lobes*smoothstep(0.12,0.48,radius)
+            var alpha:float=1.0-smoothstep(0.48,0.93,body)
+            var grain:float=0.045*sin(24.0*p.x+18.0*p.y)+0.055*cos(23.0*p.y-8.0*p.x)
+            var hot:float=1.0-smoothstep(0.10,0.64,body+grain)
+            var c:Color=Color("#973a20").lerp(Color("#ffb144"),smoothstep(0.0,0.62,hot))
+            c=c.lerp(Color("#fff4c4"),smoothstep(0.58,0.98,hot))
+            c.a=clampf(alpha*0.98,0.0,0.98) if radius<0.99 else 0.0
+            image.set_pixel(x,y,c)
+    image.generate_mipmaps()
+    _blast_texture=ImageTexture.create_from_image(image)
+    return _blast_texture
+
 static func _impact_sprite(parent:Node3D,label:String,texture:Texture2D,size:float,position:Vector3,tint:Color)->MeshInstance3D:
     var key:String="impact_quad:"+str(size)
     var quad:QuadMesh=_geometry.get(key) as QuadMesh
@@ -647,6 +672,15 @@ static func _impact_rest(hit:Node3D)->void:
         sprite.position=Vector3.ZERO if label!="NubeImpacto" else Vector3(0.06,0.08,0.0)
         _impact_fade(sprite,1.0)
         sprite.hide()
+    var flash:MeshInstance3D=hit.get_node("Destello")
+    (flash.material_override as StandardMaterial3D).albedo_texture=_impact_grain(false)
+    var lobes:Node3D=hit.get_node("NubesExplosionV117")
+    lobes.hide()
+    for item in lobes.get_children():
+        var lobe:=item as MeshInstance3D
+        lobe.position=Vector3.ZERO
+        lobe.scale=Vector3.ONE
+        _impact_fade(lobe,1.0)
     var sparks:Node3D=hit.get_node("FragmentosV115")
     sparks.hide()
     for child in sparks.get_children():
@@ -667,18 +701,28 @@ static func _impact_motion(hit:Node3D,kind:String,t:float)->void:
     wave.visible=hit.visible and explosive and t>0.05
     cloud.visible=hit.visible and explosive and t>0.10
     sparks.visible=hit.visible and t<0.70
-    flash.scale=Vector3.ONE*(0.88 if explosive else 0.48)
-    _impact_fade(flash,1.0-t*1.8)
+    (flash.material_override as StandardMaterial3D).albedo_texture=_blast_texture if explosive else _flash_texture
+    flash.scale=Vector3.ONE*((0.72+1.5*t) if explosive else 0.57)
+    _impact_fade(flash,1.0-t*1.65)
     wave.scale=Vector3.ONE*(0.45+t*0.80)
     _impact_fade(wave,1.0-t)
     cloud.position=Vector3(0.06+0.08*t,0.08+0.18*t,0.0)
-    cloud.scale=Vector3.ONE*(0.55+t*0.50)
+    cloud.scale=Vector3.ONE*(0.65+t*0.70)
     _impact_fade(cloud,1.0-t)
+    var lobes:Node3D=hit.get_node("NubesExplosionV117")
+    lobes.visible=hit.visible and explosive and t>0.08
+    for i in range(lobes.get_child_count()):
+        var lobe:=lobes.get_child(i) as MeshInstance3D
+        var spread:float=clampf((t-0.08)*1.12,0.0,1.0)
+        var direction:Vector3=Vector3(0.10+0.14*i,0.08+0.13*i,float(i-1)*0.25)
+        lobe.position=direction*spread
+        lobe.scale=Vector3.ONE*(0.55+spread*(0.78+0.12*i))
+        _impact_fade(lobe,smoothstep(0.08,0.24,t)*(1.0-smoothstep(0.42,1.0,t)))
     for i in range(sparks.get_child_count()):
         var spark:=sparks.get_child(i) as MeshInstance3D
         var angle:float=TAU*float(i)/float(sparks.get_child_count())
         var direction:=Vector3(0.5+0.22*cos(angle),0.32+0.55*sin(angle),0.45*cos(angle))
-        var travel:float=(0.22 if explosive else 0.10)*t
+        var travel:float=(0.38 if explosive else 0.16)*t
         spark.position=direction*travel
         spark.rotation.z=angle+t*2.1
         spark.scale=Vector3.ONE*maxf(0.22,1.0-t)
@@ -710,7 +754,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.16")
+    root.set_meta("m03_art_revision","1.17")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1099,9 +1143,14 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var hit:=_node(ship,"Impacto",Vector3(0.67,0.48,0.08))
     if lod>=13:
         _impact_sprite(shot,"Luz",_impact_grain(false),0.29,Vector3.ZERO,Color(1,1,1,0.94))
-        _impact_sprite(hit,"Destello",_impact_grain(false),0.50,Vector3.ZERO,Color(1,1,1,0.96))
+        _blast_grain()
+        _impact_sprite(hit,"Destello",_impact_grain(false),0.62,Vector3.ZERO,Color(1,1,1,0.96))
         _impact_sprite(hit,"Onda",_impact_grain(true),0.64,Vector3.ZERO,Color(1,1,1,0.72))
         _impact_sprite(hit,"NubeImpacto",_soft_smoke_texture(),0.39,Vector3(0.06,0.08,0),Color(0.58,0.55,0.52,0.76))
+        var lobes:=_node(hit,"NubesExplosionV117")
+        for i in range(3):
+            var shade:float=0.63-0.065*i
+            _impact_sprite(lobes,"Lobulo_%d"%i,_soft_smoke_texture(),0.36+0.08*i,Vector3.ZERO,Color(shade,shade*0.97,shade*0.92,0.78))
         var sparks:=_node(hit,"FragmentosV115")
         for i in range(5):
             _box(sparks,"Chispa_%d"%i,Vector3.ZERO,Vector3(0.025,0.008,0.008),fire)
