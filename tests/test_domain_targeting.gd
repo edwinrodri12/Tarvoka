@@ -92,4 +92,57 @@ func _initialize() -> void:
             forged["units"][0][key] = malicious[key]
         assert(Codec.decode(JSON.stringify(forged)).is_empty())
     print("PASS domain target legality: ground/air/naval, anti-air, previews, AI, strict JSON, legacy saves")
+    _check_exhaustive_target_parity()
     quit(0)
+
+# Independent reference for the registered domain and membership contract.
+# Retain the validated cases without adopting the slower experimental mask.
+func _reference_targets(value: Variant) -> bool:
+    if not value is Array or value.size() > Domains.TYPES.size():
+        return false
+    var seen: Dictionary = {}
+    for target in value:
+        if not Domains.valid_domain(target) or seen.has(target):
+            return false
+        seen[target] = true
+    return true
+
+func _reference_can_attack(attacker: Dictionary, defender: Dictionary) -> bool:
+    var source: String = Domains.domain(attacker)
+    var destination: String = Domains.domain(defender)
+    if source.is_empty() or destination.is_empty():
+        return false
+    var allowed: Variant = attacker.get("target_domains",[Domains.GROUND])
+    return _reference_targets(allowed) and destination in allowed
+
+func _check_exhaustive_target_parity() -> void:
+    var pool: Array = ["ground","air","naval","space",null,42,StringName("air"),true]
+    var profiles: Array = [{},{"domain":"ground"},{"domain":"air"},{"domain":"naval"},{"domain":"space"},{"domain":null},{"domain":StringName("air")}]
+    var lists: Array = []
+    for length in range(5):
+        var combinations := 1
+        for i in range(length):
+            combinations *= pool.size()
+        for code in range(combinations):
+            var value: Array = []
+            var cursor: int = code
+            for i in range(length):
+                value.append(pool[cursor%pool.size()])
+                cursor /= pool.size()
+            lists.append(value)
+    lists.append_array([null,"air",42,true,{},PackedStringArray(["air"])])
+    var compared := 0
+    for value in lists:
+        assert(Domains.valid_targets(value) == _reference_targets(value))
+        for src in profiles:
+            var attacker: Dictionary = src.duplicate()
+            attacker["target_domains"] = value
+            for defender in profiles:
+                assert(Domains.can_attack(attacker,defender) == _reference_can_attack(attacker,defender))
+                compared += 1
+    for attacker in profiles:
+        for defender in profiles:
+            assert(Domains.can_attack(attacker,defender) == _reference_can_attack(attacker,defender))
+            compared += 1
+    assert(lists.size() == 4687 and compared == 229712)
+    print("PASS exhaustive domain targeting: 4687 target values, 229712 exact attack decisions, legacy and malformed parity")
