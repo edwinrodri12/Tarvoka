@@ -36,7 +36,7 @@ def install(html: str) -> str:
     if html.count('</body>') != 1:
         raise ValueError('expected one HTML body end')
     links = NAV.findall(html)
-    hrefs = [re.search(r'\bhref="([^\\"]+)"', link) for link in links]
+    hrefs = [re.search(r'\bhref="([^"]+)"', link) for link in links]
     if len(links) < 3 or any(item is None for item in hrefs):
         raise ValueError('missing expected Studio links')
     destinations = [item.group(1) for item in hrefs]
