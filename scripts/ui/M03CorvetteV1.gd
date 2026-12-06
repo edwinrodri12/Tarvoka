@@ -290,8 +290,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _box(ship,"CristalLateral_%d"%side,Vector3(s*0.356,0.95,-0.42),Vector3(0.019,0.105,0.26),glass)
         _box(ship,"Pasillo_%d"%side,Vector3(s*0.50,0.457,0.00),Vector3(0.09,0.025,1.18),deck)
         _block(ship,"CajonServicio_%d"%side,Vector3(s*0.31,0.57,0.66),Vector3(0.23,0.24,0.31),dark)
-        _round(ship,"Escape_%d"%side,Vector3(s*0.16,1.01,0.33),0.087,0.24,8,dark,0.85)
-    var turret:=_node(ship,"TorreProa",Vector3(0,0.49,-1.02))
+        _round(ship,"Escape_%d"%side,Vector3(s*0.16,0.93,0.33),0.087,0.24,8,dark,0.85)
+    var turret:=_node(ship,"TorreProa",Vector3(0,0.472,-1.02))
     _round(turret,"Base",Vector3(0,0.035,0),0.185,0.07,10,dark)
     _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
     _round(turret,"Silueta",Vector3(0,0.15,-0.19),0.044,0.28,8,steel,0.78).rotation.x=PI*0.5

@@ -106,6 +106,13 @@ func variant(faction:int,lod:int)->int:
     check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.38)),"restrained faction bridge paint")
     var band:MeshInstance3D=m.get_node("Buque/PanelFaccion_1") as MeshInstance3D
     check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"exact eight faction hull swatch")
+    var structure:MeshInstance3D=m.get_node("Buque/Superestructura") as MeshInstance3D
+    for side in [-1,1]:
+        var exhaust:MeshInstance3D=m.get_node("Buque/Escape_%d"%side) as MeshInstance3D
+        check(exhaust.position.y+exhaust.get_aabb().position.y<=structure.position.y+structure.get_aabb().end.y,"exhaust contacts superstructure")
+    var platform:MeshInstance3D=m.get_node("Buque/PlataformaProa") as MeshInstance3D
+    var turret_base:MeshInstance3D=m.get_node("Buque/TorreProa/Base") as MeshInstance3D
+    check(turret_base.position.y+turret_base.get_aabb().position.y+(turret_base.get_parent() as Node3D).position.y<=platform.position.y+platform.get_aabb().end.y,"forward turret contacts deck")
     var mast:MeshInstance3D=m.get_node("Buque/SoporteMastil") as MeshInstance3D
     var axle:MeshInstance3D=m.get_node("Buque/Radar/Eje") as MeshInstance3D
     var mast_top:float=mast.position.y+mast.get_aabb().end.y
