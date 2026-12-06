@@ -36,6 +36,8 @@ def opaque_rgb_sha(frame):
     stride = row_bytes + 1
     previous = bytearray(row_bytes)
     digest = hashlib.sha256()
+    uniform_row = None
+    varied = False
     for y in range(height):
         start = y * stride
         filter_type = raw[start]
@@ -60,10 +62,15 @@ def opaque_rgb_sha(frame):
             need(all(v == 255 for v in row[3::4]), 'browser framebuffer is not opaque')
             rgb = bytearray(width * 3)
             rgb[0::3], rgb[1::3], rgb[2::3] = row[0::4], row[1::4], row[2::4]
-            digest.update(rgb)
         else:
-            digest.update(row)
+            rgb = row
+        if uniform_row is None:
+            uniform_row = rgb[:3] * width
+        if not varied and rgb != uniform_row:
+            varied = True
+        digest.update(rgb)
         previous = row
+    need(varied, 'uniform browser framebuffer')
     return digest.hexdigest()
 
 

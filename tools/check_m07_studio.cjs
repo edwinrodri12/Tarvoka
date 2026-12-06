@@ -12,10 +12,13 @@ function opaqueRgbSha(png){
     width>4096||height>4096||!Buffer.isBuffer(data)||data.length!==width*height*4)
     throw Error('M07 invalid decoded framebuffer');
   const rgb=Buffer.allocUnsafe(width*height*3);
+  let varied=false;
   for(let i=0,j=0;i<data.length;i+=4,j+=3){
     if(data[i+3]!==255)throw Error('M07 browser framebuffer is not opaque');
     rgb[j]=data[i];rgb[j+1]=data[i+1];rgb[j+2]=data[i+2];
+    if(!varied&&(data[i]!==data[0]||data[i+1]!==data[1]||data[i+2]!==data[2]))varied=true;
   }
+  if(!varied)throw Error('M07 uniform browser framebuffer');
   return sha(rgb);
 }
 
@@ -35,6 +38,7 @@ function selfTest(){
   checkPixelPair([digest,opaqueRgbSha(changed)]);
   assert.throws(()=>checkPixelPair([digest,digest]),/decoded pixels identical/);
   assert.throws(()=>checkPixelPair([digest]),/decoded pixels identical/);
+  assert.throws(()=>opaqueRgbSha({...sample,data:Buffer.from([1,2,3,255,1,2,3,255])}),/uniform browser framebuffer/);
   const transparent={...sample,data:Buffer.from(sample.data)};transparent.data[3]=0;
   assert.throws(()=>opaqueRgbSha(transparent),/not opaque/);
   assert.throws(()=>opaqueRgbSha({...sample,width:3}),/invalid decoded framebuffer/);

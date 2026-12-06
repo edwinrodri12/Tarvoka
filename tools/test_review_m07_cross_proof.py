@@ -19,15 +19,18 @@ def encoded(value):
     return json.dumps(value, sort_keys=True).encode()
 
 
-def fixture_png(width, height, stage, *, level=6, filter_type=0, alpha=None):
+def fixture_png(width, height, stage, *, level=6, filter_type=0, alpha=None, uniform=False):
     """Valid, small compressed RGB fixture; never evidence of a real render."""
     def chunk(kind, data):
         return (struct.pack('>I', len(data)) + kind + data +
                 struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
     pixel = bytes((stage, 31, 127)) + (bytes((alpha,)) if alpha is not None else b'')
-    row = pixel * width
+    other = bytes((stage, 47, 127)) + (bytes((alpha,)) if alpha is not None else b'')
+    row = pixel * width if uniform else pixel + other * (width - 1)
     if filter_type == 1:
-        row = pixel + b'\x00' * (len(row) - len(pixel))
+        channels = len(pixel)
+        row = bytes((v - (row[i-channels] if i >= channels else 0)) & 255
+                    for i, v in enumerate(row))
     raw = (bytes((filter_type,)) + row) * height
     return (b'\x89PNG\r\n\x1a\n' +
             chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6 if alpha is not None else 2, 0, 0, 0)) +
@@ -204,6 +207,21 @@ class CrossProofTests(unittest.TestCase):
         changed = fixture_png(12, 8, 3, level=1, filter_type=1, alpha=255)
         self.assertNotEqual(sha(base), sha(changed))
         self.assertEqual(opaque_rgb_sha(base), opaque_rgb_sha(changed))
+
+    def test_uniform_browser_capture_rejected_even_with_valid_hash(self):
+        self.web['m07-1280-D0.png'] = fixture_png(1280, 720, 0, uniform=True)
+        self.report[0]['png_sha256'] = sha(self.web['m07-1280-D0.png'])
+        self.rejects('uniform browser framebuffer')
+
+    def test_uniform_decoded_rgba_sub_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'uniform browser framebuffer'):
+            opaque_rgb_sha(fixture_png(12, 8, 3, filter_type=1, alpha=255, uniform=True))
+
+    def test_public_uniform_capture_rejected(self):
+        def change(report, frames):
+            frames['m07-844-D3.png'] = fixture_png(844, 390, 3, uniform=True)
+            report[3]['png_sha256'] = sha(frames['m07-844-D3.png'])
+        self.rejects_public('uniform browser framebuffer', change)
 
     def test_nonopaque_browser_capture_rejected(self):
         self.web['m07-1280-D0.png'] = fixture_png(1280, 720, 0, alpha=0)
