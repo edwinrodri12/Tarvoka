@@ -17,6 +17,8 @@ static var _steel_normal:ImageTexture
 static var _deck_normal:ImageTexture
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
+static var _flash_texture:ImageTexture
+static var _shock_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72, metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -567,6 +569,118 @@ static func _soft_flame_pose(group:Node3D,phase:float,rest:bool=false)->void:
         var mat:=flame.material_override as StandardMaterial3D
         mat.albedo_color=Color(1.0,1.0,1.0,0.92 if rest else 0.81+0.11*cos(angle))
 
+# Deterministic transient FX, independent of the combat authority.
+# The radial texture and the wave are separate so a bullet never renders
+# the explosive shockwave; the physical model remains entirely opaque.
+static func _impact_grain(wave:bool)->ImageTexture:
+    if wave and _shock_texture!=null:
+        return _shock_texture
+    if not wave and _flash_texture!=null:
+        return _flash_texture
+    var image:=Image.create(96,96,false,Image.FORMAT_RGBA8)
+    for y in range(96):
+        for x in range(96):
+            var p:=Vector2((float(x)+0.5)/48.0-1.0,(float(y)+0.5)/48.0-1.0)
+            var radius:float=p.length()
+            var angle:float=atan2(p.y,p.x)
+            var alpha:float=0.0
+            var color:Color=Color("#ffb05b")
+            if wave:
+                var band:float=1.0-smoothstep(0.035,0.19,absf(radius-0.68))
+                alpha=band*(0.68+0.23*cos(7.0*angle)+0.09*sin(11.0*angle))
+                color=Color("#e4c7a1").lerp(Color("#f7ebd6"),band)
+            else:
+                var rays:float=pow(absf(cos(angle*3.0)),12.0)
+                var core:float=1.0-smoothstep(0.10,0.57,radius)
+                var flare:float=rays*(1.0-smoothstep(0.25,0.90,radius))
+                alpha=maxf(core,0.82*flare)
+                color=Color("#eb6a20").lerp(Color("#fff6c9"),1.0-smoothstep(0.05,0.55,radius))
+            color.a=clampf(alpha,0.0,0.98) if radius<0.99 else 0.0
+            image.set_pixel(x,y,color)
+    image.generate_mipmaps()
+    var tex:=ImageTexture.create_from_image(image)
+    if wave:
+        _shock_texture=tex
+    else:
+        _flash_texture=tex
+    return tex
+
+static func _impact_sprite(parent:Node3D,label:String,texture:Texture2D,size:float,position:Vector3,tint:Color)->MeshInstance3D:
+    var key:String="impact_quad:"+str(size)
+    var quad:QuadMesh=_geometry.get(key) as QuadMesh
+    if quad==null:
+        quad=QuadMesh.new()
+        quad.size=Vector2.ONE*size
+        _geometry[key]=quad
+    var mat:=_mat(tint,1.0,0.0)
+    mat.albedo_texture=texture
+    mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+    mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+    mat.billboard_keep_scale=true
+    mat.depth_draw_mode=BaseMaterial3D.DEPTH_DRAW_DISABLED
+    mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+    var sprite:=_put(parent,label,quad,mat,position)
+    sprite.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    var radius:float=size*0.72
+    sprite.custom_aabb=AABB(Vector3.ONE*(-radius),Vector3.ONE*(radius*2.0))
+    sprite.set_meta("m03_impact_billboard",true)
+    sprite.set_meta("m03_impact_rest_color",tint)
+    return sprite
+
+static func _impact_fade(part:MeshInstance3D,opacity:float)->void:
+    if part==null or not part.get_meta("m03_impact_billboard",false):
+        return
+    var c:Color=part.get_meta("m03_impact_rest_color")
+    c.a*=clampf(opacity,0.04,1.0)
+    (part.material_override as StandardMaterial3D).albedo_color=c
+
+static func _impact_rest(hit:Node3D)->void:
+    if not hit.has_node("FragmentosV115"):
+        return
+    hit.scale=Vector3.ONE
+    for label in ["Destello","Onda","NubeImpacto"]:
+        var sprite:MeshInstance3D=hit.get_node(label)
+        sprite.scale=Vector3.ONE
+        sprite.position=Vector3.ZERO if label!="NubeImpacto" else Vector3(0.06,0.08,0.0)
+        _impact_fade(sprite,1.0)
+        sprite.hide()
+    var sparks:Node3D=hit.get_node("FragmentosV115")
+    sparks.hide()
+    for child in sparks.get_children():
+        var spark:=child as MeshInstance3D
+        spark.position=Vector3.ZERO
+        spark.scale=Vector3.ONE
+        spark.rotation=Vector3.ZERO
+
+static func _impact_motion(hit:Node3D,kind:String,t:float)->void:
+    if not hit.has_node("FragmentosV115"):
+        return
+    var explosive:bool=kind=="explosive"
+    var flash:MeshInstance3D=hit.get_node("Destello")
+    var wave:MeshInstance3D=hit.get_node("Onda")
+    var cloud:MeshInstance3D=hit.get_node("NubeImpacto")
+    var sparks:Node3D=hit.get_node("FragmentosV115")
+    flash.visible=hit.visible and t<0.45
+    wave.visible=hit.visible and explosive and t>0.05
+    cloud.visible=hit.visible and explosive and t>0.10
+    sparks.visible=hit.visible and t<0.70
+    flash.scale=Vector3.ONE*(0.88 if explosive else 0.48)
+    _impact_fade(flash,1.0-t*1.8)
+    wave.scale=Vector3.ONE*(0.45+t*0.80)
+    _impact_fade(wave,1.0-t)
+    cloud.position=Vector3(0.06+0.08*t,0.08+0.18*t,0.0)
+    cloud.scale=Vector3.ONE*(0.55+t*0.50)
+    _impact_fade(cloud,1.0-t)
+    for i in range(sparks.get_child_count()):
+        var spark:=sparks.get_child(i) as MeshInstance3D
+        var angle:float=TAU*float(i)/float(sparks.get_child_count())
+        var direction:=Vector3(0.5+0.22*cos(angle),0.32+0.55*sin(angle),0.45*cos(angle))
+        var travel:float=(0.22 if explosive else 0.10)*t
+        spark.position=direction*travel
+        spark.rotation.z=angle+t*2.1
+        spark.scale=Vector3.ONE*maxf(0.22,1.0-t)
+
 static func _wake_mesh(side:int)->ArrayMesh:
     var key:String="wake:"+str(side)
     if _geometry.has(key):
@@ -594,7 +708,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.14")
+    root.set_meta("m03_art_revision","1.15")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -964,10 +1078,19 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _block(critical,"ChapaCubiertaLevantada",Vector3(-0.14,0.495,1.31),Vector3(0.20,0.035,0.15),exposed).rotation.x=-0.25
         _box(critical,"QuemaduraCubierta",Vector3(-0.17,0.471,1.16),Vector3(0.20,0.011,0.20),charred)
     var shot:=_node(turret,"DestelloProa",Vector3(0,0.15,-0.38))
-    _round(shot,"Luz",Vector3.ZERO,0.073,0.14,8,fire,0.05).rotation.x=PI*0.5
     var hit:=_node(ship,"Impacto",Vector3(0.67,0.48,0.08))
-    _round(hit,"Destello",Vector3.ZERO,0.105,0.17,8,fire,0.05)
-    _round(hit,"Onda",Vector3(0,0.03,0),0.20,0.08,10,smoke,0.9)
+    if lod>=13:
+        _impact_sprite(shot,"Luz",_impact_grain(false),0.29,Vector3.ZERO,Color(1,1,1,0.94))
+        _impact_sprite(hit,"Destello",_impact_grain(false),0.50,Vector3.ZERO,Color(1,1,1,0.96))
+        _impact_sprite(hit,"Onda",_impact_grain(true),0.64,Vector3.ZERO,Color(1,1,1,0.72))
+        _impact_sprite(hit,"NubeImpacto",_soft_smoke_texture(),0.39,Vector3(0.06,0.08,0),Color(0.58,0.55,0.52,0.76))
+        var sparks:=_node(hit,"FragmentosV115")
+        for i in range(5):
+            _box(sparks,"Chispa_%d"%i,Vector3.ZERO,Vector3(0.025,0.008,0.008),fire)
+    else:
+        _round(shot,"Luz",Vector3.ZERO,0.073,0.14,8,fire,0.05).rotation.x=PI*0.5
+        _round(hit,"Destello",Vector3.ZERO,0.105,0.17,8,fire,0.05)
+        _round(hit,"Onda",Vector3(0,0.03,0),0.20,0.08,10,smoke,0.9)
     set_damage(root,0)
     return root
 
@@ -985,6 +1108,7 @@ static func pose(root:Node3D,action:String,phase:float)->bool:
     var shot:Node3D=turret.get_node("DestelloProa") as Node3D
     shot.visible=action=="attack" and t>0.12 and t<0.42
     shot.scale=Vector3.ONE*(0.7+0.5*sin(PI*t)) if shot.visible else Vector3.ONE
+    _impact_fade(shot.get_node("Luz") as MeshInstance3D,1.0 if not shot.visible else 1.0-absf(t-0.25)*2.0)
     return animate_damage(root,t)
 
 static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
@@ -1014,10 +1138,13 @@ static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
             (ship.get_node("AcabadoNavalV16/"+label) as Node3D).visible=stage<3
     (fx.get_node("Fuego") as Node3D).scale=Vector3.ONE*(1.23 if stage==3 else 1.0)
     (fx.get_node("Humo") as Node3D).scale=Vector3.ONE*(1.23 if stage==3 else 1.0)
-    (ship.get_node("Impacto") as Node3D).hide()
+    var hit:Node3D=ship.get_node("Impacto") as Node3D
+    hit.hide()
+    _impact_rest(hit)
     (ship.get_node("Radar") as Node3D).rotation=Vector3.ZERO
     (ship.get_node("TorreProa") as Node3D).rotation=Vector3.ZERO
     (ship.get_node("TorreProa/DestelloProa") as Node3D).hide()
+    _impact_fade(ship.get_node("TorreProa/DestelloProa/Luz") as MeshInstance3D,1.0)
     var smoke_group:Node3D=fx.get_node("Humo") as Node3D
     smoke_group.rotation=Vector3.ZERO
     _soft_smoke_pose(smoke_group,0.0,true)
@@ -1056,4 +1183,5 @@ static func pose_impact(root:Node3D,kind:String,phase:float)->bool:
     hit.scale=Vector3.ONE*(0.6+1.4*t)
     (hit.get_node("Destello") as Node3D).visible=t<0.45
     (hit.get_node("Onda") as Node3D).visible=kind=="explosive" and t>0.05
+    _impact_motion(hit,kind,t)
     return true

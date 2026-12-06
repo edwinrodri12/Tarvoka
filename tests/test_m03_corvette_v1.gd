@@ -64,9 +64,11 @@ func counts(model:Node3D,all_meshes:Array[MeshInstance3D])->Vector4i:
             result.z+=1
             result.w+=triangles
         var mat:=primary_material(n)
-        if n.get_meta("m03_smoke_billboard",false) or n.get_meta("m03_flame_billboard",false):
+        if n.get_meta("m03_smoke_billboard",false) or n.get_meta("m03_flame_billboard",false) or n.get_meta("m03_impact_billboard",false):
             var path:String=str(model.get_path_to(n))
             var allowed:bool=path.begins_with("Buque/Dano/Humo/NubeSuave_") if n.get_meta("m03_smoke_billboard",false) else path.begins_with("Buque/Dano/Fuego/LlamaSuave_")
+            if n.get_meta("m03_impact_billboard",false):
+                allowed=path in ["Buque/TorreProa/DestelloProa/Luz","Buque/Impacto/Destello","Buque/Impacto/Onda","Buque/Impacto/NubeImpacto"]
             check(allowed and mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and mat.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED and mat.billboard_keep_scale and mat.albedo_color.a>0.0 and mat.albedo_color.a<1.0,"only explicit soft FX may be transparent")
         else:
             check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(mat.albedo_color.a,1.0),"opaque physical material")
@@ -348,6 +350,24 @@ func variant(faction:int,lod:int)->int:
     check(Art.pose(m,"idle",0.0) and not (m.get_node("Estela") as Node3D).visible and not (m.get_node("Buque/TorreProa/DestelloProa") as Node3D).visible,"idle clears effects")
     check(Art.pose_impact(m,"bullet",0.1) and (m.get_node("Buque/Impacto") as Node3D).visible,"bullet visual")
     check(Art.pose_impact(m,"explosive",0.25) and (m.get_node("Buque/Impacto/Onda") as Node3D).visible,"explosive visual")
+    if lod>=13:
+        var hit:Node3D=m.get_node("Buque/Impacto")
+        var flash:MeshInstance3D=hit.get_node("Destello")
+        var wave:MeshInstance3D=hit.get_node("Onda")
+        var cloud:MeshInstance3D=hit.get_node("NubeImpacto")
+        var sparks:Node3D=hit.get_node("FragmentosV115")
+        check(wave.visible and cloud.visible and sparks.visible,"explosive distinct wave cloud and fragments")
+        var wave_material:=wave.material_override as StandardMaterial3D
+        var flash_material:=flash.material_override as StandardMaterial3D
+        check(wave_material.albedo_texture!=flash_material.albedo_texture and wave_material.albedo_texture.get_image().has_mipmaps(),"wave independent soft texture")
+        check(wave_material.albedo_texture.get_image().get_pixel(48,48).a==0.0 and flash_material.albedo_texture.get_image().get_pixel(48,48).a>0.85,"annular wave and bright flash core")
+        var spark:MeshInstance3D=sparks.get_child(0)
+        var first_position:Vector3=spark.position
+        check(Art.pose_impact(m,"explosive",0.50) and spark.position!=first_position,"transient fragments travel")
+        check(Art.pose_impact(m,"bullet",0.10) and not wave.visible and not cloud.visible and sparks.visible,"bullet never inherits explosive FX")
+        check(Art.pose_impact(m,"explosive",0.25) and spark.position==first_position,"impact deterministic repeat")
+        Art.set_damage(m,0)
+        check(not hit.visible and not wave.visible and not cloud.visible and not sparks.visible and spark.position==Vector3.ZERO,"repair resets transient FX")
     check(Art.pose_impact(m,"explosive",1.0) and not (m.get_node("Buque/Impacto") as Node3D).visible,"impact expires")
     check(not Art.set_damage(m,5) and not Art.pose(m,"unknown",0.5) and not Art.pose_impact(m,"unknown",0.5),"invalid action rejected")
     m.free()
@@ -438,7 +458,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.14","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.15","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -497,5 +517,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.14: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.15: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
