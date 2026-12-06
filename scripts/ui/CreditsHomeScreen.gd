@@ -136,9 +136,20 @@ func _ready() -> void:
     right_panel.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#0B2234"),Chrome.EDGE_BRIGHT,7,10))
     content_rail.add_child(right_panel)
+    var art_rail := VBoxContainer.new()
+    art_rail.add_theme_constant_override("separation",6)
+    right_panel.add_child(art_rail)
+    # Let the preview shrink vertically without moving the crest strip or footer
+    # outside a compact viewport. The full artwork remains reachable by scrolling.
+    var art_scroll := ScrollContainer.new()
+    art_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    art_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    art_rail.add_child(art_scroll)
     var art_column := VBoxContainer.new()
     art_column.add_theme_constant_override("separation",6)
-    right_panel.add_child(art_column)
+    art_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    art_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    art_scroll.add_child(art_column)
     portrait_title = _text(art_column,"OCHO NACIONES · UN PLANETA",18,Chrome.TEXT)
     var vertical_space := Control.new()
     vertical_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -162,7 +173,7 @@ func _ready() -> void:
     var gallery := HBoxContainer.new()
     gallery.name = "OchoEscudosOficialesSeleccionables"
     gallery.add_theme_constant_override("separation",3)
-    art_column.add_child(gallery)
+    art_rail.add_child(gallery)
     for index in range(8):
         var button := Button.new()
         button.name = "Escudo%d" % index

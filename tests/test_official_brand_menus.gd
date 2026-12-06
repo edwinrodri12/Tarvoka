@@ -3,11 +3,40 @@ extends SceneTree
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const SavedUI = preload("res://scripts/ui/SavedMatchesMenu.gd")
+const CreditsUI = preload("res://scripts/ui/CreditsHomeScreen.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
+func _compact_credits_fit() -> bool:
+    var viewport := SubViewport.new()
+    root.add_child(viewport)
+    var credits := CreditsUI.new()
+    viewport.add_child(credits)
+    credits.open_for()
+    for dimensions in [Vector2i(1280,720), Vector2i(780,360), Vector2i(915,412), Vector2i(1280,720)]:
+        viewport.size = dimensions
+        for frame in range(5):
+            await process_frame
+        var bounds := Rect2(Vector2.ZERO, Vector2(dimensions))
+        var controls: Array = [credits.back_button, credits.done_button]
+        controls.append_array(credits.category_buttons)
+        controls.append_array(credits.crest_buttons)
+        for button: Button in controls:
+            if not button.is_visible_in_tree() or not bounds.encloses(button.get_global_rect()):
+                push_error("Credits control outside viewport %s: %s %s" % [
+                    dimensions, button.text if not button.text.is_empty() else button.name,
+                    button.get_global_rect()])
+                viewport.queue_free()
+                return false
+    viewport.queue_free()
+    return true
+
 func _run() -> void:
+    if not await _compact_credits_fit():
+        quit(1)
+        return
+    await process_frame
     var screen: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(screen)
     await process_frame
@@ -114,7 +143,7 @@ func _run() -> void:
     assert(credits.done_button.custom_minimum_size.y >= 44)
     credits.reflow_for_size(Vector2(1280,720))
     assert(not credits.compact_landscape)
-    credits.close_requested.emit()
+    credits.done_button.pressed.emit()
     assert(home.visible and not credits.visible)
     assert(screen.board.state == baseline)
 
