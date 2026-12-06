@@ -81,21 +81,44 @@ func weapon_clearances(model:Node3D)->Vector2:
                 "G13_RealMuzzle_%d" % side]:
             var part:=gun_pivot.find_child(
                 weapon,false,false) as MeshInstance3D
-            if part==null or not part.mesh is CylinderMesh:
-                require(false,"historical V29 must measure all four native cylinders")
+            if part==null or part.mesh==null:
+                require(false,"all four native weapon meshes must exist")
                 return Vector2(-100.0,-100.0)
-            var tube:=part.mesh as CylinderMesh
-            var radius:float=maxf(
-                tube.top_radius,tube.bottom_radius)
-            # The native cylinder has axis local Y after the +90 deg
-            # rotation. Sample every 2.8..5cm across real 3D length.
+            var low:float=0.0
+            var high:float=0.0
+            var radius:float=0.0
+            var current:bool=part.mesh is ArrayMesh
+            if part.mesh is CylinderMesh:
+                var tube:=part.mesh as CylinderMesh
+                radius=maxf(tube.top_radius,tube.bottom_radius)
+                low=-tube.height*0.5
+                high=tube.height*0.5
+            elif current:
+                # Bound the actual V69 rendered vertices, not a cast to
+                # CylinderMesh that silently skips all four gun parts.
+                var faces:PackedVector3Array=part.mesh.get_faces()
+                if faces.is_empty():
+                    require(false,"current machined gun has actual vertices")
+                    return Vector2(-100.0,-100.0)
+                low=faces[0].y
+                high=low
+                for point in faces:
+                    low=minf(low,point.y)
+                    high=maxf(high,point.y)
+                    radius=maxf(radius,Vector2(point.x,point.z).length())
+            else:
+                require(false,"unsupported gun mesh for clearance measurement")
+                return Vector2(-100.0,-100.0)
+            # Retain the historical sampling contract. For V69 add the
+            # maximum half-step distance as a conservative error margin.
+            var sampling_margin:float=(high-low)/80.0 if current else 0.0
             for step in range(41):
                 var t:float=float(step)/40.0
                 var location:Vector3=part.to_global(
-                    Vector3(0,(t-0.5)*tube.height,0))
+                    Vector3(0,lerpf(low,high,t),0))
                 min_mast=minf(min_mast,
                     distance_point_segment(location,foot,top)
-                    -(radius+Deck.PROFILE[0].y)*worldscale)
+                    -(radius+Deck.PROFILE[0].y+sampling_margin)*worldscale)
                 var local:Vector3=dish.to_local(location)
                 var dish_mesh:=dish.mesh as CylinderMesh
                 var outside_radius:float=maxf(0.0,
@@ -105,8 +128,44 @@ func weapon_clearances(model:Node3D)->Vector2:
                     absf(local.y)-dish_mesh.height*0.5)
                 min_dish=minf(min_dish,
                     Vector2(outside_radius,outside_thickness).length()
-                    -radius)
+                    -radius-sampling_margin)
     return Vector2(min_mast,min_dish)
+
+func _current_weapon_sweep(vp:SubViewport)->void:
+    var model:=Models.build("aa_mobile",0,true,8)
+    require(model!=null,"actual V69 factory for independent weapon sweep")
+    if model==null:
+        return
+    vp.add_child(model)
+    var count:int=draw_count(model)
+    var minimum:=Vector2(100.0,100.0)
+    var samples:=0
+    var gun_pivot:=model.find_child(G13.GUNS,true,false) as Node3D
+    if gun_pivot==null:
+        require(false,"current actual gun pivot")
+        vp.remove_child(model)
+        model.free()
+        return
+    for side in [-1,1]:
+        for label in ["G13_Autocannon_%d"%side,"G13_RealMuzzle_%d"%side]:
+            var gun:=gun_pivot.find_child(label,false,false) as MeshInstance3D
+            require(gun!=null and gun.mesh is ArrayMesh,"current V69 real ported barrel or muzzle")
+    for mode in ["aim_ground","aim_air"]:
+        for angle in range(0,360,5):
+            var rad:float=deg_to_rad(float(angle))
+            var heading:=Vector2i(roundi(1000.0*sin(rad)),-roundi(1000.0*cos(rad)))
+            require(Models.pose_model("aa_mobile",model,mode,0.43,heading),"current V69 actual dual-domain pose")
+            var measured:Vector2=weapon_clearances(model)
+            require(measured.x<100.0 and measured.y<100.0,"current gun clearance did not return unmeasured sentinel")
+            minimum.x=minf(minimum.x,measured.x)
+            minimum.y=minf(minimum.y,measured.y)
+            require(draw_count(model)==count,"current sweep creates no draw nodes")
+            samples+=1
+    require(samples==144,"144 actual V69 sweep samples")
+    require(minimum.x>0.0 and minimum.y>0.0,"current conservative gun envelopes clear mast and dish")
+    print("G13_V69_WEAPON_SWEEP "+JSON.stringify({"samples":samples,"mast_lower_bound":minimum.x,"dish_lower_bound":minimum.y,"weapon_meshes_per_pose":4}))
+    vp.remove_child(model)
+    model.free()
 
 func camera(camera3d:Camera3D,where:Vector3,target:Vector3,
         size:float)->void:
@@ -305,6 +364,7 @@ func _run()->void:
         await screenshot(vp,folder,"v24_detailed_unchanged")
         vp.remove_child(detailed)
         detailed.free()
+    _current_weapon_sweep(vp)
     require(pngs==TOTAL,"24 real native Godot 3D PNGs")
     var report:Dictionary={
         "revision":"G13 V29 real folding radar with rear twin-gun sweep",
