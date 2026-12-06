@@ -44,7 +44,7 @@ func _run()->void:
         await process_frame
         studio.call("_display_role","line")
         await process_frame
-        for variant in ["agarre","acabado"]:
+        for variant in ["agarre","acabado","detalle"]:
             check(studio.call("_studio_apply_guard_entry",variant),"direct link "+variant)
             await process_frame
             var label: String="%dx%d_%s"%[size.x,size.y,variant]
@@ -106,6 +106,22 @@ func _run()->void:
     check(evidence.get("lod",0)==13 and not evidence.get("physical",true) and evidence.get("contacts",[1]).is_empty(),"runtime hero evidence stays original")
     studio.call("_infantry_review_lod",8)
     check(studio.model_root.has_meta(Grip.FLAG),"tactical option retained")
+    check(studio.call("_studio_apply_guard_entry","detalle"),"optional detail variant")
+    check(str(studio.call("_infantry_review_edition")).contains("casco y botas"),"truthful detail label")
+    for faction in range(8):
+        studio.call("_on_faction",faction)
+        evidence=studio.call("_guard_entry_evidence")
+        var detail: Dictionary=evidence.get("boot_finish",{})
+        check(detail.get("soles",[]).size()==2 and absf(float(detail.get("helmet_roughness",0.0))-0.7)<1e-5,"detail preserved across factions")
+        check(studio.preview==preview and Family.damage_stage(studio.model_root)==3,"detail preserves damage and viewport")
+    Family.set_damage(studio.model_root,0)
+    evidence=studio.call("_guard_entry_evidence")
+    check(evidence.get("visible_triangles",0)==5332 and evidence.get("visible_meshes",0)==70,"detail exact D0 geometry")
+    studio.call("_infantry_review_lod",13)
+    check(studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"hero remains unchanged")
+    studio.call("_infantry_review_lod",8)
+    check(not studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"detail retained on explicit LOD")
+    check(studio.call("_studio_apply_guard_entry","acabado") and studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"previous finish still available")
     studio.call("_display_role","infantry_engineer")
     check(not panel.visible and not studio.model_root.has_meta(Grip.FLAG),"specialist isolated")
     check(not studio.call("_studio_apply_guard_entry","agarre"),"wrong role refuses link")

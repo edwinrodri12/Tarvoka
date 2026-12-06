@@ -458,6 +458,8 @@ jobs:
           copy_infantry_dependency UnitModels3D.gd InfantryGuardGripReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardGripReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShoulderReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardBootFinish.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLod8Review.gd
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
@@ -3558,6 +3560,7 @@ jobs:
             const rows=[];
             const framed=typeof manifest.guard_navigation_sha256==='string';
             const extended=manifest.guard_navigation_version===2;
+            const boot=typeof manifest.guard_boot_sha256==='string';
             try {
               for(const [name,width,height,query,physical] of [
                 ['hero',1280,720,'?unidad=g01',false],
@@ -3565,7 +3568,8 @@ jobs:
                 ['desktop',1280,720,'?unidad=g01&arte=agarre',true],
                 ['mobile',844,390,'?unidad=guardia&arte=agarre',true],
                 ['finish',1280,720,'?unidad=g01&arte=acabado',true],
-                ...(framed?[['mobile-finish',844,390,'?unidad=guardia&arte=acabado',true]]:[])
+                ...(framed?[['mobile-finish',844,390,'?unidad=guardia&arte=acabado',true]]:[]),
+                ...(boot?[['detail',1280,720,'?unidad=g01&arte=detalle',true],['mobile-detail',844,390,'?unidad=guardia&arte=detalle',true]]:[])
               ]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name.startsWith('mobile')});
                 const errors=[];
@@ -3573,8 +3577,9 @@ jobs:
                 page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Program linking failed|Shader compilation failed/i.test(m.text()))errors.push(m.text());});
                 try{
                   await page.goto(new URL(query,base).href,{waitUntil:'domcontentloaded',timeout:60000});
-                  const finish=name.endsWith('finish');
-                  await page.waitForFunction(({physical,finish})=>window.__tarvokaGuardEntry?.role==='line'&&window.__tarvokaGuardEntry.physical===physical&&window.__tarvokaGuardEntry.curved_shoulders===finish,{physical,finish},{timeout:180000});
+                  const detail=name.endsWith('detail');
+                  const finish=name.endsWith('finish')||detail;
+                  await page.waitForFunction(({physical,finish,detail})=>window.__tarvokaGuardEntry?.role==='line'&&window.__tarvokaGuardEntry.physical===physical&&window.__tarvokaGuardEntry.curved_shoulders===finish&&Boolean(window.__tarvokaGuardEntry.boot_finish?.soles?.length)===detail,{physical,finish,detail},{timeout:180000});
                   const info=await page.evaluate(()=>window.__tarvokaGuardEntry);
                   assert.equal(info.role,'line');
                   assert.equal(info.physical,physical);
@@ -3584,7 +3589,13 @@ jobs:
                   if(physical){
                     assert.equal(info.curved_shoulders,finish);
                     assert.equal(info.visible_meshes,finish?70:72);
-                    assert.equal(info.visible_triangles,finish?5228:5180);
+                    assert.equal(info.visible_triangles,detail?5332:finish?5228:5180);
+                    if(detail){
+                      const b=info.boot_finish;
+                      assert.ok(Math.abs(b.helmet_roughness-.7)<1e-5&&Math.abs(b.helmet_metallic-.06)<1e-5&&Math.abs(b.helmet_specular-.3)<1e-5);
+                      assert.deepEqual(b.soles.map(x=>x.side).sort((a,b)=>a-b),[-1,1]);
+                      assert.ok(b.soles.every(x=>x.visible&&x.triangles===64&&Math.abs(x.bottom+.0375)<1e-5));
+                    }
                     assert.equal(info.transparent_surfaces,0);
                     assert.equal(info.seated_damage,true);
                     assert.equal(info.contacts.length,2);
@@ -3662,7 +3673,7 @@ jobs:
                   rows.push({name,query,info,errors,nav:navProof,canvas:{width:png.width,height:png.height,colors:colors.size}});
                 }finally{await page.close();}
               }
-              fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,navigation_sha256:manifest.guard_navigation_sha256,rows},null,2));
+              fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,navigation_sha256:manifest.guard_navigation_sha256,boot_sha256:manifest.guard_boot_sha256,rows},null,2));
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS

@@ -13,6 +13,7 @@ from pathlib import Path
 ADAPTER = "scripts/ui/BastionStudioAdapter.gd"
 HELPER = "scripts/ui/InfantryGuardGripReview.gd"
 SHOULDER = "scripts/ui/InfantryGuardShoulderReview.gd"
+BOOT = "scripts/ui/InfantryGuardBootFinish.gd"
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -48,6 +49,8 @@ def capture(source, target, commit):
     files = [(HELPER, "guard_grip_sha256")]
     if b"GuardShoulderReview" in source_adapter:
         files.append((SHOULDER, "guard_shoulder_sha256"))
+    if b"GuardBootFinish" in source_adapter:
+        files.append((BOOT, "guard_boot_sha256"))
     for path, key in files:
         data = (source / path).read_bytes()
         require(data and data == (target / path).read_bytes(), f"exact helper differs: {path}")
@@ -68,6 +71,8 @@ def verify(target, receipt, commit):
     checks = [(ADAPTER, "guard_studio_sha256"), (HELPER, "guard_grip_sha256")]
     if b"GuardShoulderReview" in actual:
         checks.append((SHOULDER, "guard_shoulder_sha256"))
+    if b"GuardBootFinish" in actual:
+        checks.append((BOOT, "guard_boot_sha256"))
     keys.add("guard_studio_source_sha256")
     keys.update(key for _, key in checks)
     require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")
