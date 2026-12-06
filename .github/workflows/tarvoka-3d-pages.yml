@@ -4653,6 +4653,41 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Retrieve exact M03 WebGL test and model sources used before deployment
+        if: needs.build.outputs.m03_edition != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m03-shared-studio-browser
+          path: /tmp/m03-tested
+      - name: Confirm M03 D0 and D3 in actual public all-unit Studio
+        if: needs.build.outputs.m03_edition != ''
+        shell: bash
+        env:
+          EXPECTED_M03: ${{ needs.build.outputs.m03_edition }}
+          EXPECTED_M03_SOURCE: ${{ needs.build.outputs.m03_source_sha256 }}
+          EXPECTED_M03_CONTROLS: ${{ needs.build.outputs.m03_controls_sha256 }}
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          M03_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M03_MANIFEST: /tmp/m03-tested/studio-version.json
+          M03_ART_SOURCE: /tmp/m03-tested/M03CorvetteV1.gd
+          M03_CONTROLS_SOURCE: /tmp/m03-tested/M03StudioControlsV1.gd
+          M03_FRAME_SOURCE: /tmp/m03-tested/M03StudioFrameV1.gd
+          M03_EVIDENCE_DIR: /tmp/m03-public-evidence
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          test -s /tmp/m03-tested/check-m03.cjs
+          node /tmp/m03-tested/check-m03.cjs
+      - name: Archive actual PUBLIC M03 desktop and mobile evidence
+        if: always() && needs.build.outputs.m03_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m03-public-studio-confirmation
+          path: /tmp/m03-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Retrieve exact A08 WebGL test used before deployment
         if: needs.build.outputs.a08_edition != ''
         uses: actions/download-artifact@v4
