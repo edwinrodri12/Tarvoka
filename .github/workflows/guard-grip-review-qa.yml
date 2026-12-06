@@ -4,6 +4,11 @@ on:
     paths:
       - 'scripts/ui/InfantryGuardGripReview.gd'
       - 'tests/test_guard_grip_review.gd'
+      - 'tests/test_guard_grip_lifecycle.gd'
+      - 'tests/test_guard_grip_shared_studio.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
       - '.github/workflows/guard-grip-review-qa.yml'
   workflow_dispatch:
 permissions:
@@ -31,7 +36,7 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/guard-grip-review
           export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
-          sha256sum scripts/ui/InfantryGuardGripReview.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd tests/test_guard_grip_review.gd > build/qa/guard-grip-review/source.sha256
+          sha256sum tests/test_guard_grip_shared_studio.gd scripts/ui/BastionStudioAdapter.gd scenes/UnitArtStudioWeb.tscn tests/test_guard_grip_lifecycle.gd scripts/ui/BattleTerrain3D.gd scripts/ui/InfantryGuardLod8Review.gd scripts/ui/InfantryGroundContact.gd scripts/ui/InfantryGuardGripReview.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd tests/test_guard_grip_review.gd > build/qa/guard-grip-review/source.sha256
           if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
             mkdir -p /tmp/infantry-published-studio
             mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
@@ -41,6 +46,14 @@ jobs:
           timeout 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_grip_review.gd 2>&1 | tee build/qa/guard-grip-review/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-grip-review/native.log; then exit 1; fi
           grep -Fq 'PASS GUARD GRIP REVIEW' build/qa/guard-grip-review/native.log
+          mkdir -p build/qa/guard-grip-lifecycle
+          timeout 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_grip_lifecycle.gd 2>&1 | tee build/qa/guard-grip-lifecycle/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-grip-lifecycle/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD GRIP LIFECYCLE' build/qa/guard-grip-lifecycle/native.log
+          mkdir -p build/qa/guard-grip-studio
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_grip_shared_studio.gd 2>&1 | tee build/qa/guard-grip-studio/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-grip-studio/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD GRIP SHARED STUDIO' build/qa/guard-grip-studio/native.log
           sha256sum -c build/qa/guard-grip-review/source.sha256
           python - <<'PY'
           from pathlib import Path
@@ -51,6 +64,20 @@ jobs:
           assert r["source_commit"]==os.environ["TARVOKA_QA_SOURCE"] and r["failures"]==0
           assert {x["faction"] for x in r["rows"]}==set(range(8)) and len(r["rows"])==8
           assert all(x["poses"]==60 and x["initial_wrist_error"]>0.05 and 0<=x["max_wrist_error"]<1e-5 and 0<=x["max_elbow_error"]<1e-5 for x in r["rows"])
+          lifecycle=json.loads((p.parent/"guard-grip-lifecycle"/"receipt.json").read_text())
+          assert lifecycle["source_commit"]==os.environ["TARVOKA_QA_SOURCE"] and lifecycle["failures"]==0
+          assert len(lifecycle["rows"])==8 and {x["faction"] for x in lifecycle["rows"]}==set(range(8))
+          assert all(x["poses"]==330 and 0<=x["max_wrist_error"]<1e-5 and 0<=x["max_elbow_error"]<1e-5 and x["rollback"] is True and x["restore"] is True for x in lifecycle["rows"])
+          studio=p.parent/"guard-grip-studio"
+          r2=json.loads((studio/"receipt.json").read_text())
+          assert r2["source_commit"]==os.environ["TARVOKA_QA_SOURCE"] and r2["failures"]==0
+          assert len(r2["rows"])==8 and {x["faction"] for x in r2["rows"]}==set(range(8))
+          assert all(0<=x["wrist_error"]<1e-5 and 0<=x["elbow_error"]<1e-5 for x in r2["rows"])
+          with Image.open(studio/"guard_original.png") as a, Image.open(studio/"guard_physical.png") as b:
+              assert a.size==b.size and a.width>=640 and a.height>=400
+              assert a.convert("RGBA").tobytes()!=b.convert("RGBA").tobytes()
+              for im in (a,b):
+                  assert any(lo!=hi for lo,hi in im.convert("RGB").getextrema())
           assert len(list(p.glob("*.png")))==6
           for kind in ("idle","move","attack"):
               images=[]
@@ -67,5 +94,8 @@ jobs:
         if: always()
         with:
           name: guard-grip-review
-          path: build/qa/guard-grip-review/
+          path: |
+            build/qa/guard-grip-review/
+            build/qa/guard-grip-lifecycle/
+            build/qa/guard-grip-studio/
           if-no-files-found: warn

@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Independently audit decoded Guard WebGL evidence; legacy mode is diagnostic only."""
+import argparse
+import hashlib
+import io
+import json
+import math
+import re
+import zipfile
+from pathlib import Path
+from PIL import Image, ImageChops
+
+CASES = {
+    'hero': ('?unidad=g01', 1280, 720, False, False),
+    'invalid': ('?unidad=g01&arte=unknown', 1280, 720, False, False),
+    'desktop': ('?unidad=g01&arte=agarre', 1280, 720, True, False),
+    'mobile': ('?unidad=guardia&arte=agarre', 844, 390, True, False),
+    'finish': ('?unidad=g01&arte=acabado', 1280, 720, True, True),
+    'mobile-finish': ('?unidad=guardia&arte=acabado', 844, 390, True, True),
+}
+FIELDS = {'helper_sha256':'guard_grip_sha256', 'studio_sha256':'guard_studio_sha256',
+          'studio_source_sha256':'guard_studio_source_sha256', 'shoulder_sha256':'guard_shoulder_sha256'}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def valid_hash(value, size=64):
+    return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{%d}' % size, value) is not None
+
+
+def load_files(source, names):
+    expected = set(names)
+    allowed = expected | {'independent-audit.json'}
+    if source.is_dir():
+        entries = {p.name for p in source.iterdir() if p.is_file()}
+        require(expected <= entries <= allowed, 'missing or unexpected evidence files')
+        files = {n: (source/n).read_bytes() for n in expected}
+        archive_hash = None
+    else:
+        with zipfile.ZipFile(source) as z:
+            entries = z.namelist()
+            require(len(entries)==len(set(entries)) and expected <= set(entries) <= allowed, 'missing, duplicate or unexpected ZIP entries')
+            require(all(0 < i.file_size <= 16*1024*1024 for i in z.infolist()), 'invalid ZIP entry size')
+            require(z.testzip() is None, 'bad ZIP CRC')
+            files = {n:z.read(n) for n in expected}
+        archive_hash = digest(source.read_bytes())
+    require(all(0 < len(b) <= 16*1024*1024 for b in files.values()), 'invalid evidence size')
+    return files, archive_hash
+
+
+def projected_rect(info, nav, width, height):
+    f = info.get('framing', {})
+    require(f.get('inspection') is True and f.get('zoom') == 1, 'inspection frame not selected')
+    keys = ('width_ratio','height_ratio','center_x_ratio','center_y_ratio','camera_size','viewport_width','viewport_height')
+    require(all(number(f.get(k)) for k in keys), 'invalid actual frame values')
+    w,h,x,y = (f[k] for k in keys[:4])
+    require(.12 < w <= .90 and .45 <= h <= .86 and abs(x)+w/2 <= .47 and abs(y)+h/2 <= .47, 'unreadable or clipped actual model')
+    require(f['camera_size'] > 0 and f['viewport_width'] > 0 and f['viewport_height'] > 0, 'invalid camera or viewport')
+    box=f.get('holder_normalized',[])
+    require(len(box)==4 and all(number(v) for v in box), 'invalid holder')
+    x0,y0,x1,y1=box
+    require(0<=x0<x1<=1.001 and 0<=y0<y1<=1.001, 'holder outside canvas')
+    model=(width*(x0+(.5+x-w/2)*(x1-x0)), height*(y0+(.5-y-h/2)*(y1-y0)),
+           width*(x0+(.5+x+w/2)*(x1-x0)), height*(y0+(.5-y+h/2)*(y1-y0)))
+    b=nav['summary']; a,c=b['x'],b['y']
+    require(a+b['width']<=model[0] or a>=model[2] or c+b['height']<=model[1] or c>=model[3], 'navigation overlaps actual model')
+    return model
+
+
+def navigation(row, width, height):
+    nav=row.get('nav')
+    require(isinstance(nav,dict) and nav.get('closed') is True and nav.get('old_visible')==0, 'navigation is not collapsed')
+    links=nav.get('links',[])
+    require(isinstance(links,list) and all(isinstance(x,str) for x in links) and len(links)==len(set(links)) and {'batalla/','batalla-g09/','apc/'}.issubset(links), 'lost or repeated Studio links')
+    b=nav.get('summary',{})
+    require(all(number(b.get(k)) for k in ('x','y','width','height')), 'invalid navigation geometry')
+    require(b['x']>=0 and b['y']>=0 and b['width']>0 and b['height']>=44 and b['x']+b['width']<=width and b['y']+b['height']<=height, 'invalid navigation hit target')
+    return nav
+
+
+def count_difference(a,b,rect=None):
+    diff=ImageChops.difference(a,b)
+    if rect:
+        diff=diff.crop(tuple(round(v) for v in rect))
+    r,g,b=diff.split(); return diff.width*diff.height-ImageChops.lighter(ImageChops.lighter(r,g),b).histogram()[0]
+
+
+def audit(source, commit, bundle=None, legacy=False):
+    require(valid_hash(commit,40),'invalid expected commit')
+    cases={n:v for n,v in CASES.items() if not legacy or n!='mobile-finish'}
+    files,archive_hash=load_files(source, ['report.json','studio-version.json']+[n+'.png' for n in cases])
+    manifest=json.loads(files['studio-version.json']); report=json.loads(files['report.json'])
+    require(manifest.get('source_commit')==report.get('source_commit')==commit,'wrong source commit')
+    fields=dict(FIELDS)
+    if not legacy: fields['navigation_sha256']='guard_navigation_sha256'
+    for a,b in fields.items():
+        require(valid_hash(report.get(a)) and report[a]==manifest.get(b),'source proof mismatch: '+a)
+    require(valid_hash(manifest.get('bundle_sha256')),'invalid bundle hash')
+    if bundle is not None: require(digest(bundle.read_bytes())==manifest['bundle_sha256'],'actual bundle mismatch')
+    rows=report.get('rows',[])
+    require(isinstance(rows,list) and len(rows)==len(cases) and {r.get('name') for r in rows}==set(cases),'incorrect case coverage')
+    images={}; projected={}; summaries={}
+    for row in rows:
+        name=row['name']; query,width,height,physical,finish=cases[name]
+        info=row.get('info',{}); canvas=row.get('canvas',{})
+        require(row.get('query')==query and row.get('errors')==[] and info.get('role')=='line','wrong route or errors: '+name)
+        require(info.get('physical') is physical and info.get('curved_shoulders') is finish and info.get('seated_damage') is physical and info.get('lod')==(8 if physical else 13) and info.get('damage_stage')==0 and info.get('transparent_surfaces')==0,'wrong native model: '+name)
+        contacts=info.get('contacts',[])
+        if physical:
+            require(info.get('visible_meshes')==(70 if finish else 72) and info.get('visible_triangles')==(5228 if finish else 5180),'wrong physical geometry')
+            require(len(contacts)==2 and {c.get('side') for c in contacts}=={-1,1},'missing two contacts')
+            for c in contacts:
+                require(c.get('inside_grip') is True and c.get('visible') is True and all(number(c.get(k)) and 0<=c[k]<1e-5 for k in ('palm_error','wrist_error','elbow_error')),'invalid physical contact')
+        else:
+            require(contacts==[] and info.get('visible_meshes',0)>20 and info.get('visible_triangles',0)>1000,'wrong original hero')
+        if not legacy:
+            nav=navigation(row,width,height)
+            if physical: projected[name]=projected_rect(info,nav,width,height)
+        data=files[name+'.png']
+        with Image.open(io.BytesIO(data)) as raw:
+            require(raw.format=='PNG' and raw.size==(width,height),'wrong PNG format or size')
+            raw.load(); rgba=raw.convert('RGBA')
+        require(rgba.getchannel('A').getextrema()==(255,255),'transparent framebuffer')
+        rgb=rgba.convert('RGB'); colors={(r>>3)*1024+(g>>3)*32+(b>>3) for r,g,b in (rgb.getpixel((x,y)) for y in range(0,height,5) for x in range(0,width,5))}
+        require(len(colors)>=32 and canvas=={'width':width,'height':height,'colors':len(colors)},'blank or falsified decoded canvas')
+        images[name]=rgb; summaries[name]={'png_sha256':digest(data),'rgb_sha256':digest(rgb.tobytes()),'colors':len(colors)}
+    require(count_difference(images['hero'],images['invalid'])==0,'invalid route changed original hero')
+    require(count_difference(images['hero'],images['desktop'])>0,'physical route did not alter real raster')
+    changed={}
+    for a,b in [('desktop','finish')]+([] if legacy else [('mobile','mobile-finish')]):
+        rect=None
+        if not legacy:
+            ra,rb=projected[a],projected[b]; rect=(min(ra[0],rb[0]),min(ra[1],rb[1]),max(ra[2],rb[2]),max(ra[3],rb[3]))
+        count=count_difference(images[a],images[b],rect)
+        require(count>0,'no decoded model raster change: '+a+' / '+b); changed[a+' / '+b]=count
+    return {'source_commit':commit,'archive_sha256':archive_hash,'bundle_sha256':manifest['bundle_sha256'],'bundle_checked':bundle is not None,'strict_frame_gate':not legacy and bundle is not None,'legacy_diagnostic':legacy,'views':summaries,'changed_pixels':changed}
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('evidence',type=Path); parser.add_argument('--commit',required=True); parser.add_argument('--bundle',type=Path)
+    parser.add_argument('--legacy-diagnostic',action='store_true'); parser.add_argument('--out',type=Path)
+    args=parser.parse_args(); result=audit(args.evidence,args.commit,args.bundle,args.legacy_diagnostic)
+    output=json.dumps(result,indent=2)+'\n'
+    if args.out: args.out.write_text(output,encoding='utf-8')
+    print(output,end='')
+
+if __name__=='__main__': main()

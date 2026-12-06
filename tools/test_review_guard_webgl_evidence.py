@@ -1,0 +1,61 @@
+"""Synthetic negative controls for the independent Guard raster audit."""
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from PIL import Image, ImageDraw
+import review_guard_webgl_evidence as audit
+
+COMMIT='a'*40
+
+class EvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)/'evidence'; self.root.mkdir()
+        self.bundle=Path(self.tmp.name)/'index.pck'; self.bundle.write_bytes(b'fixture bundle')
+        self.manifest={'source_commit':COMMIT,'bundle_sha256':audit.digest(self.bundle.read_bytes())}
+        self.report={'source_commit':COMMIT,'rows':[]}
+        for i,(a,b) in enumerate({**audit.FIELDS,'navigation_sha256':'guard_navigation_sha256'}.items()):
+            self.manifest[b]=self.report[a]=str(i+1)*64
+        for name,(query,w,h,physical,finish) in audit.CASES.items():
+            im=Image.new('RGB',(w,h),(16,32,48)); draw=ImageDraw.Draw(im)
+            for i in range(40): draw.rectangle((int(w*.25)+i*5,int(h*.25),int(w*.25)+i*5+4,int(h*.65)), fill=((i%8)*32,(i//8)*40,80))
+            if physical: draw.rectangle((int(w*.32),int(h*.40),int(w*.34),int(h*.44)),fill=(244,144,24) if finish else (100,200,250))
+            im.save(self.root/(name+'.png'))
+            count=len({(r>>3)*1024+(g>>3)*32+(b>>3) for r,g,b in (im.getpixel((x,y)) for y in range(0,h,5) for x in range(0,w,5))})
+            info={'role':'line','physical':physical,'curved_shoulders':finish,'seated_damage':physical,'lod':8 if physical else 13,'damage_stage':0,'transparent_surfaces':0,'visible_meshes':70 if finish else (72 if physical else 108),'visible_triangles':5228 if finish else (5180 if physical else 6608),'contacts':[]}
+            if physical:
+                info['contacts']=[{'side':side,'inside_grip':True,'visible':True,'palm_error':0,'wrist_error':0,'elbow_error':0} for side in [-1,1]]
+                info['framing']={'inspection':True,'zoom':1,'width_ratio':.4,'height_ratio':.6,'center_x_ratio':0,'center_y_ratio':0,'camera_size':4,'viewport_width':w*.7,'viewport_height':h,'holder_normalized':[0,0,.7,1]}
+            self.report['rows'].append({'name':name,'query':query,'info':info,'errors':[],'nav':{'closed':True,'old_visible':0,'links':['batalla/','batalla-g09/','apc/'],'summary':{'x':12,'y':12,'width':132,'height':44}},'canvas':{'width':w,'height':h,'colors':count}})
+        self.save()
+    def save(self):
+        for name,data in [('report.json',self.report),('studio-version.json',self.manifest)]: (self.root/name).write_text(json.dumps(data))
+    def run_audit(self): return audit.audit(self.root,COMMIT,self.bundle)
+    def row(self,name): return next(r for r in self.report['rows'] if r['name']==name)
+    def test_valid(self):
+        result=self.run_audit(); self.assertTrue(result['strict_frame_gate']); self.assertEqual(len(result['views']),6)
+        self.assertTrue(all(n>0 for n in result['changed_pixels'].values()))
+    def test_reject_missing_mobile_finish(self):
+        (self.root/'mobile-finish.png').unlink(); self.assertRaises(ValueError,self.run_audit)
+    def test_wrong_bundle(self):
+        self.bundle.write_bytes(b'wrong'); self.assertRaisesRegex(ValueError,'bundle mismatch',self.run_audit)
+    def test_wrong_hash(self):
+        self.report['shoulder_sha256']='0'*64; self.save(); self.assertRaisesRegex(ValueError,'source proof mismatch',self.run_audit)
+    def test_tiny_model(self):
+        self.row('mobile')['info']['framing']['height_ratio']=.20; self.save(); self.assertRaisesRegex(ValueError,'unreadable',self.run_audit)
+    def test_clipping(self):
+        self.row('finish')['info']['framing']['center_y_ratio']=.3; self.save(); self.assertRaisesRegex(ValueError,'clipped',self.run_audit)
+    def test_navigation_cover(self):
+        self.row('mobile')['nav']['summary'].update(x=200,y=140); self.save(); self.assertRaisesRegex(ValueError,'overlaps',self.run_audit)
+    def test_bad_contact(self):
+        self.row('desktop')['info']['contacts'][0]['wrist_error']=.01; self.save(); self.assertRaisesRegex(ValueError,'physical contact',self.run_audit)
+    def test_forged_color_count(self):
+        self.row('desktop')['canvas']['colors']+=1; self.save(); self.assertRaisesRegex(ValueError,'decoded canvas',self.run_audit)
+    def test_fake_finish(self):
+        (self.root/'finish.png').write_bytes((self.root/'desktop.png').read_bytes()); self.row('finish')['canvas']=copy.copy(self.row('desktop')['canvas']); self.save(); self.assertRaisesRegex(ValueError,'no decoded model raster change',self.run_audit)
+    def test_invalid_route_mutation(self):
+        (self.root/'invalid.png').write_bytes((self.root/'desktop.png').read_bytes()); self.row('invalid')['canvas']=copy.copy(self.row('desktop')['canvas']); self.save(); self.assertRaisesRegex(ValueError,'invalid route',self.run_audit)
+
+if __name__=='__main__': unittest.main()
