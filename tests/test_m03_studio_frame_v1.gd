@@ -10,7 +10,7 @@ func check(ok:bool,label:String)->void:
         failures+=1
         push_error("M03 frame: "+label)
 
-func capture_inspection(view:SubViewport,folder:String,label:String)->void:
+func capture_inspection(view:SubViewport,folder:String,label:String,save:bool=true)->void:
     await process_frame
     await process_frame
     await RenderingServer.frame_post_draw
@@ -31,7 +31,8 @@ func capture_inspection(view:SubViewport,folder:String,label:String)->void:
                 if x<8 or y<8 or x>=image.get_width()-8 or y>=image.get_height()-8:
                     clipped=true
     check(opaque and foreground>150 and not clipped,"opaque framed inspection raster "+label)
-    check(image.save_png(folder+"/"+label+".png")==OK,"saved inspection raster "+label)
+    if save:
+        check(image.save_png(folder+"/"+label+".png")==OK,"saved inspection raster "+label)
 
 func _run()->void:
     var view:=SubViewport.new()
@@ -56,9 +57,12 @@ func _run()->void:
     var cam:=Camera3D.new()
     view.add_child(cam)
     cam.current=true
-    var model:Node3D=Art.build(0,13)
+    var model:Node3D=Art.build(0,13,true)
+    check(int(model.get_meta("m03_static_batch_replaced",0))-int(model.get_meta("m03_static_batch_created",0))>=20,"frame uses actual compact host model")
     view.add_child(model)
+    var legacy:PackedVector3Array=Frame.capture_new_model(model,false)
     var points:PackedVector3Array=Frame.capture_new_model(model)
+    print("M03 FRAME POINTS: legacy=",legacy.size()," precise=",points.size())
     check(points.size()>100,"actual envelope includes animation and damage")
     check(int(model.get_meta("m03_damage"))==0 and not (model.get_node("Estela") as Node3D).visible,"capture restores healthy pose")
     var panel:Control=Controls.new()
@@ -91,6 +95,7 @@ func _run()->void:
     # The old +X camera had only ~0.12 of the length projected horizontally.
     # Preserve a clear flank while still seeing the bow, for both viewports.
     var folder:String=ProjectSettings.globalize_path("res://build/qa/m03-inspection-angle")
+    var improved:int=0
     check(DirAccess.make_dir_recursive_absolute(folder)==OK,"inspection evidence folder")
     for dimensions in [Vector2i(1280,720),Vector2i(844,390)]:
         view.size=dimensions
@@ -98,7 +103,12 @@ func _run()->void:
         cam.keep_aspect=Camera3D.KEEP_HEIGHT
         model.rotation_degrees.y=-32.0
         panel.select_damage(0)
+        check(Frame.fit(cam,model,view,legacy),"legacy comparison fit")
+        var old_size:float=cam.size
         check(Frame.fit(cam,model,view,points),"fit default host angle")
+        print("M03 FRAME SIZE ",dimensions,": legacy=",old_size," precise=",cam.size)
+        check(cam.size<=old_size*1.01,"precise framing does not enlarge default camera envelope")
+        improved+=1 if cam.size<old_size*0.98 else 0
         var local:Transform3D=cam.global_transform.affine_inverse()*model.global_transform
         var axis:Vector3=local.basis.z.normalized()
         check(absf(axis.x)>0.80 and absf(axis.x)<0.97 and absf(axis.z)>0.25,"visible longitudinal profile and bow")
@@ -108,8 +118,26 @@ func _run()->void:
         panel.select_damage(3)
         check(Frame.fit(cam,model,view,points) and fixed.is_equal_approx(cam.global_transform) and is_equal_approx(fixed_size,cam.size),"damage retains inspection angle and scale")
         await capture_inspection(view,folder,"%d-D3"%dimensions.x)
+        # Intermediate animation phases not used to build the envelope.
+        for phase in [0.13,0.37,0.63,0.87]:
+            Art.animate_damage(model,phase)
+            await capture_inspection(view,folder,"damage-between",false)
         panel.select_damage(0)
+        for phase in [0.13,0.37,0.63,0.87]:
+            Art.pose(model,"move",phase)
+            await capture_inspection(view,folder,"move-between",false)
+        Art.pose(model,"idle",0.0)
+        for phase in [0.19,0.31]:
+            Art.pose(model,"attack",phase)
+            await capture_inspection(view,folder,"attack-between",false)
+        Art.pose(model,"idle",0.0)
+        for phase in [0.17,0.39,0.68,0.88]:
+            Art.pose_impact(model,"explosive",phase)
+            await capture_inspection(view,folder,"explosion-between",false)
+        Art.set_damage(model,0)
+    check(improved>0,"actual tighter default camera in at least one viewport")
     if failures==0:
+        print("PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters")
         print("PASS M03 default host yaw: longitudinal profile, bow, four actual inspection rasters")
     var saved:Transform3D=cam.global_transform
     var bad:PackedVector3Array=PackedVector3Array([Vector3(NAN,0,0)])

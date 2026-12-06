@@ -12,7 +12,7 @@ static func _append_visible(model:Node3D,points:PackedVector3Array)->PackedVecto
             continue
         var local:Transform3D=inverse*part.global_transform
         var bounds:AABB=part.get_aabb()
-        if part.get_meta("m03_smoke_billboard",false) or part.get_meta("m03_flame_billboard",false):
+        if part.get_meta("m03_smoke_billboard",false) or part.get_meta("m03_flame_billboard",false) or part.get_meta("m03_impact_billboard",false):
             # Conservative envelope for a quad rotating toward the camera.
             var radius:float=bounds.size.length()*0.5
             bounds=AABB(Vector3.ONE*(-radius),Vector3.ONE*(radius*2.0))
@@ -22,27 +22,80 @@ static func _append_visible(model:Node3D,points:PackedVector3Array)->PackedVecto
                 points.append(p)
     return points
 
+# The intersection of tangent planes of a unit sphere at the 26
+# axis/diagonal directions has 48 vertices: signed permutations of
+# (1,sqrt(2)-1,sqrt(3)-sqrt(2)). It contains the complete sphere yet
+# is strictly tighter than a cube in oblique views.
+static func _billboard_envelope(local:Transform3D,bounds:AABB)->PackedVector3Array:
+    var points:=PackedVector3Array()
+    var scale:Vector3=local.basis.get_scale().abs()
+    var half:Vector3=bounds.size*scale*0.5
+    var radius:float=half.length()
+    var center:Vector3=local*bounds.get_center()
+    var a:float=1.0
+    var b:float=sqrt(2.0)-1.0
+    var c:float=sqrt(3.0)-sqrt(2.0)
+    var permutations:Array[Vector3]=[Vector3(a,b,c),Vector3(a,c,b),Vector3(b,a,c),Vector3(b,c,a),Vector3(c,a,b),Vector3(c,b,a)]
+    for p in permutations:
+        for x in [-1.0,1.0]:
+            for y in [-1.0,1.0]:
+                for z in [-1.0,1.0]:
+                    points.append(center+Vector3(p.x*x,p.y*y,p.z*z)*radius)
+    return points
+
+# Use actual physical vertices and cache unchanged local transforms
+# across all sampled animation phases. Billboards use a conservative
+# rotational envelope, rather than their planar mesh vertices.
+static func _append_precise(model:Node3D,points:PackedVector3Array,seen:Dictionary,unique:Dictionary)->PackedVector3Array:
+    var inverse:Transform3D=model.global_transform.affine_inverse()
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part:=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        var local:Transform3D=inverse*part.global_transform
+        var id:int=part.get_instance_id()
+        if not seen.has(id):
+            seen[id]=[]
+        var history:Array=seen[id]
+        if local in history:
+            continue
+        history.append(local)
+        var vertices:PackedVector3Array
+        if part.get_meta("m03_smoke_billboard",false) or part.get_meta("m03_flame_billboard",false) or part.get_meta("m03_impact_billboard",false):
+            vertices=_billboard_envelope(local,part.get_aabb())
+        else:
+            vertices=PackedVector3Array()
+            for v in part.mesh.get_faces():
+                vertices.append(local*v)
+        for p in vertices:
+            if p.is_finite() and not unique.has(p):
+                unique[p]=true
+                points.append(p)
+    return points
+
 # Measure only a fresh, unattached-to-controls model. Do not measure a
 # descending D4 wreck or alter a currently playing inspection animation.
-static func capture_new_model(model:Node3D)->PackedVector3Array:
+static func capture_new_model(model:Node3D,precise:bool=true)->PackedVector3Array:
     if not is_instance_valid(model) or not model.is_inside_tree() or not model.has_meta("m03_art_revision") or int(model.get_meta("m03_damage",-1))!=0:
         return PackedVector3Array()
     var points:=PackedVector3Array()
+    var seen:Dictionary={}
+    var unique:Dictionary={}
     Art.set_damage(model,0)
     for phase in [0.0,0.25,0.5,0.75]:
         Art.pose(model,"move",phase)
-        points=_append_visible(model,points)
+        points=_append_precise(model,points,seen,unique) if precise else _append_visible(model,points)
     for phase in [0.18,0.25,0.36]:
         Art.pose(model,"attack",phase)
-        points=_append_visible(model,points)
+        points=_append_precise(model,points,seen,unique) if precise else _append_visible(model,points)
     Art.pose(model,"idle",0.0)
     for phase in [0.10,0.25,0.50]:
         Art.pose_impact(model,"explosive",phase)
-        points=_append_visible(model,points)
+        points=_append_precise(model,points,seen,unique) if precise else _append_visible(model,points)
     Art.set_damage(model,3)
     for phase in [0.0,0.25,0.5,0.75]:
         Art.animate_damage(model,phase)
-        points=_append_visible(model,points)
+        points=_append_precise(model,points,seen,unique) if precise else _append_visible(model,points)
     Art.set_damage(model,0)
     return points
 

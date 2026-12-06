@@ -28,7 +28,8 @@ func _run()->void:
     check(panel.faction_picker.item_count==9 and panel.lod_picker.item_count==3 and panel.damage_picker.item_count==5,"selector inventory")
     for button in panel.find_children("*","BaseButton",true,false):
         check(button.custom_minimum_size.y>=44,"touch height")
-    var first:Node3D=Art.build(0,13)
+    var first:Node3D=Art.build(0,13,true)
+    check(int(first.get_meta("m03_static_batch_replaced",0))-int(first.get_meta("m03_static_batch_created",0))>=20,"host uses verified compact inspection model")
     host.add_child(first)
     check(panel.attach_model(first),"attach actual model")
     var fake:=Node3D.new()

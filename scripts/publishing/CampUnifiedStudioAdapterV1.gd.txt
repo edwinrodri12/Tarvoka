@@ -1679,7 +1679,7 @@ func _m03_rebuild(faction:int,detail:int) -> void:
         return
     if faction < -1 or faction>=CampStyle.FACTIONS.size() or detail not in CorvetteControls.LEVELS:
         return
-    var next:Node3D=CorvetteArt.build(faction,detail)
+    var next:Node3D=CorvetteArt.build(faction,detail,true)
     if not is_instance_valid(next):
         return
     var previous:Node3D=model_root
@@ -1807,7 +1807,7 @@ func _m03_entry_evidence() -> Dictionary:
         if part.mesh==null:
             continue
         var path:String=str(model_root.get_path_to(part))
-        var fx_path:bool=(part.get_meta("m03_smoke_billboard",false) and path.begins_with("Buque/Dano/Humo/NubeSuave_")) or (part.get_meta("m03_flame_billboard",false) and path.begins_with("Buque/Dano/Fuego/LlamaSuave_")) or (part.get_meta("m03_impact_billboard",false) and path in ["Buque/TorreProa/DestelloProa/Luz","Buque/Impacto/Destello","Buque/Impacto/Onda","Buque/Impacto/NubeImpacto"])
+        var fx_path:bool=(part.get_meta("m03_smoke_billboard",false) and path.begins_with("Buque/Dano/Humo/NubeSuave_")) or (part.get_meta("m03_flame_billboard",false) and path.begins_with("Buque/Dano/Fuego/LlamaSuave_")) or (part.get_meta("m03_impact_billboard",false) and (path in ["Buque/TorreProa/DestelloProa/Luz","Buque/Impacto/Destello","Buque/Impacto/Onda","Buque/Impacto/NubeImpacto","Buque/Impacto/NubesExplosionV117/Lobulo_0","Buque/Impacto/NubesExplosionV117/Lobulo_1","Buque/Impacto/NubesExplosionV117/Lobulo_2"]))
         if path=="Buque/Casco":
             hull_surfaces=part.mesh.get_surface_count()
         for surface in range(part.mesh.get_surface_count()):
@@ -1851,7 +1851,7 @@ func _m03_entry_evidence() -> Dictionary:
         "water_visible":is_instance_valid(_destroyer_water) and _destroyer_water.visible,
         "visible_smoke":(model_root.get_node("Buque/Dano/Humo") as Node3D).is_visible_in_tree(),
         "visible_fire":(model_root.get_node("Buque/Dano/Fuego") as Node3D).is_visible_in_tree(),
-        "visible_meshes":meshes,"triangles":triangles,"unexpected_alpha":alpha,"expected_fx_alpha":allowed_alpha,"visible_fx_alpha":visible_alpha,"hull_surfaces":hull_surfaces,"hull_normal_maps":hull_normal_maps,"frame_points":_m03_points.size(),"compact_panel":_m03_compact_panel_evidence(),
+        "visible_meshes":meshes,"triangles":triangles,"unexpected_alpha":alpha,"expected_fx_alpha":allowed_alpha,"visible_fx_alpha":visible_alpha,"hull_surfaces":hull_surfaces,"hull_normal_maps":hull_normal_maps,"static_batch_replaced":int(model_root.get_meta("m03_static_batch_replaced",0)),"static_batch_created":int(model_root.get_meta("m03_static_batch_created",0)),"frame_points":_m03_points.size(),"compact_panel":_m03_compact_panel_evidence(),
         "viewport_width":preview.size.x,"viewport_height":preview.size.y,
         "width_ratio":extent.x,"height_ratio":extent.y,"center_x":center.x,"center_y":center.y}
 

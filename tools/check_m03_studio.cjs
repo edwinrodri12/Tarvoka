@@ -169,11 +169,16 @@ async function main(){
           throw Error('Incorrect real M03 model/controls: '+JSON.stringify(info));
         // Exact physical/FX inventory of the native inspection candidate.
         // Previous published V1.4 is still supported by its historic proof.
-        const expectedFx={'V1.14':11,'V1.15':15}[manifest.m03];
-        if(expectedFx!==undefined &&
-          (info.expected_fx_alpha!==expectedFx||info.visible_fx_alpha!==(stage===3?11:0)||
-           info.hull_surfaces!==2||info.hull_normal_maps!==2))
+        const inventory={'V1.14':[11,2],'V1.15':[15,2],'V1.16':[15,3],'V1.17':[18,3],'V1.18':[18,3],'V1.19':[18,3],'V1.20':[18,3],'V1.21':[18,3],'V1.22':[18,3],'V1.23':[18,3]}[manifest.m03];
+        if(manifest.m03!=='V1.4'&&!inventory)throw Error('M03 missing exact material inventory: '+manifest.m03);
+        if(inventory &&
+          (info.expected_fx_alpha!==inventory[0]||info.visible_fx_alpha!==(stage===3?11:0)||
+           info.hull_surfaces!==inventory[1]||info.hull_normal_maps!==inventory[1]))
           throw Error('M03 material/FX identity differs: '+JSON.stringify(info));
+        if(manifest.m03==='V1.23' &&
+           (info.static_batch_replaced!==76||info.static_batch_created!==12||
+            info.visible_meshes!==(stage===3?254:229)||info.triangles!==(stage===3?6218:5852)))
+          throw Error('M03 compact model geometry identity differs: '+JSON.stringify(info));
         const panel=info.compact_panel||{};
         if(panel.state_row!==true||panel.quick_actions!==2||panel.min_touch_height<44||
           !Number.isFinite(panel.min_visible_ratio)||panel.min_visible_ratio<0.97||
