@@ -588,7 +588,7 @@ func _check_lazy_combat_observation()->void:
             for y in range(size.y):
                 for x in range(size.x):
                     var pos:=Vector2i(x,y)
-                    if pos in [remote,remote_air] or absi(pos.x-origin.x)+absi(pos.y-origin.y)<=1:
+                    if pos in [remote,remote_air] or absi(pos.x-origin.x)+absi(pos.y-origin.y)<=2:
                         continue
                     if army.size()>=count:
                         break
@@ -627,6 +627,8 @@ func _check_lazy_combat_observation()->void:
                         assert(actual==expected and actual["moves"].keys()==expected["moves"].keys() and actual["attacks"].keys()==expected["attacks"].keys())
                         if target==null:
                             assert(Hints.for_unit(state,"own")==expected)
+                            if variant=="empty":
+                                assert(expected["attacks"].is_empty())
                         else:
                             var options:Dictionary=Hints.attack_options(state,"own",target)
                             var keys:Array=expected["attacks"].keys()
