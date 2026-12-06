@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent mobile evidence audit
 on:
   push:
-    branches: ['qa/a08-independent-mobile-receipts-20261206']
+    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206']
     paths:
       - 'tools/review_a08_touch.py'
       - 'tools/test_review_a08_touch.py'
@@ -52,7 +52,7 @@ jobs:
           sudo apt-get install -y -qq python3-pil
           /usr/bin/python3 -m unittest discover -s tools -p test_review_a08_touch.py -v
       - name: Independently inspect exact archived mobile screenshots and receipts
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-independent-mobile-receipts-20261206'
         env:
           TOUCH_RUN: ${{ inputs.touch_run || '47602661296' }}
           PAGES_RUN: ${{ inputs.pages_run || '47598073368' }}
@@ -88,13 +88,23 @@ jobs:
           test "$(jq -r .source_commit /tmp/a08-manifest.json)" = "$SOURCE"
           test "$(jq -r .a08_source_sha256 /tmp/a08-manifest.json)" = "$model"
           test "$(jq -r .a08 /tmp/a08-manifest.json)" = "V$revision EN REVISION"
+          finish=''
+          if python3 -c 'import sys; sys.exit(tuple(map(int,sys.argv[1].split("."))) < (1,10,3))' "$revision"; then
+            git show "$SOURCE:scripts/ui/A08InspectionFinishV110.gd" >/tmp/a08-finish.gd
+            test -s /tmp/a08-finish.gd
+            finish=$(sha256sum /tmp/a08-finish.gd | cut -d ' ' -f1)
+            test "$(jq -r .a08_finish_source_sha256 /tmp/a08-manifest.json)" = "$finish"
+          else
+            jq -e 'has("a08_finish_source_sha256") | not' /tmp/a08-manifest.json >/dev/null
+          fi
           bundle=$(jq -r .bundle_sha256 /tmp/a08-manifest.json)
           mkdir -p build/qa/a08-mobile-audit
           extra=()
+          if [[ -n "$finish" ]]; then extra+=(--finish "$finish"); fi
           if [[ "$EXTENDED" == true ]]; then extra+=(--extended); fi
           /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-touch.zip --source "$SOURCE" --model "$model" --bundle "$bundle" --revision "$revision" "${extra[@]}" --out build/qa/a08-mobile-audit/receipt.json
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-independent-mobile-receipts-20261206'
         with:
           name: tarvoka-a08-independent-mobile-audit
           path: build/qa/a08-mobile-audit/receipt.json

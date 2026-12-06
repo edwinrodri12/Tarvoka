@@ -45,10 +45,10 @@ def extended_fixture():
     frames={'lod6':low,'lod8':medium,'lod13':scroll,'damage-menu':deeper,'damage4':broken,'damage4-lod8':broken8,'restored-lod8':medium,'restored-lod13':base}
     for n,im in frames.items():
         f=io.BytesIO(); im.save(f,format='PNG'); files[n+'.png']=f.getvalue(); r['hashes'][n]=digest(f.getvalue())
-    r['lodReceipts']={name:dict(r['receipt'],lod=lod,stage=stage,triangles=tri) for name,lod,stage,tri in [('lod6',6,0,1412),('lod8',8,0,2016),('lod13',13,0,3520),('destroyed8',8,4,1800),('restored13',13,0,3520)]}
+    r['lodReceipts']={name:dict(r['receipt'],lod=lod,stage=stage,triangles=tri,width_ratio=0.82,height_ratio=0.59) for name,lod,stage,tri in [('lod6',6,0,1412),('lod8',8,0,2016),('lod13',13,0,3520),('destroyed13',13,4,3000),('destroyed8',8,4,1800),('restored8',8,0,2016),('restored13',13,0,3520)]}
     r['lodDeltas']={a+' -> '+b:delta(frames.get(a,scroll),frames[b]) for a,b in [('scrolled','lod6'),('lod6','lod8'),('lod8','lod13')]}
     r['deeper']=thumb(deeper); r['shift']=203
-    r['damageDelta']=delta(scroll,broken); r['damageRestore']=delta(scroll,base)
+    r['damageDelta']=delta(scroll,broken); r['damageRestore']=delta(scroll,base); r['damageRestore8']=delta(medium,medium)
     def tap(y): return [('touchstart',680,y),('touchend',680,y)]
     tail=tap(233)+tap(280)+tap(327)+[('touchstart',840,196),('touchmove',840,238),('touchend',840,280)]
     for y in (562-203,280-203,374-203,327-203): tail+=tap(y)
@@ -101,12 +101,50 @@ class TouchTests(unittest.TestCase):
     def test_extended_wrong_damage_state(self):
         files,r=extended_fixture(); r['lodReceipts']['destroyed8']['stage']=0; self.write(files,r)
         with self.assertRaisesRegex(ValueError,'LOD/damage'): self.run_audit(True)
+    def test_extended_wrong_camera(self):
+        files,r=extended_fixture(); r['lodReceipts']['restored8']['width_ratio']=1.15; self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'camera mismatch'): self.run_audit(True)
+    def test_extended_wrong_restored_geometry(self):
+        files,r=extended_fixture(); r['lodReceipts']['restored8']['triangles']+=1; self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'geometry mismatch'): self.run_audit(True)
+    def test_extended_wrong_lod13_restore(self):
+        for key,value in (('visible_meshes',76),('width_ratio',1.15),('height_ratio',0.25)):
+            with self.subTest(key=key):
+                files,r=extended_fixture(); r['lodReceipts']['restored13'][key]=value; self.write(files,r)
+                with self.assertRaisesRegex(ValueError,'LOD13 .* mismatch'): self.run_audit(True)
+    def test_extended_invalid_camera_pair(self):
+        files,r=extended_fixture()
+        for key in ('lod8','restored8'): r['lodReceipts'][key]['width_ratio']=0
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'camera mismatch'): self.run_audit(True)
     def test_extended_wrong_control(self):
         files,r=extended_fixture(); r['events'][-1]['y']+=1; r['events'][-2]['y']+=1; self.write(files,r)
         with self.assertRaisesRegex(ValueError,'control positions'): self.run_audit(True)
     def test_extended_fake_pixel_receipt(self):
         files,r=extended_fixture(); r['damageDelta']+=1; self.write(files,r)
         with self.assertRaisesRegex(ValueError,'Extended pixel receipt'): self.run_audit(True)
+    def test_modern_finish_identity(self):
+        files,r=extended_fixture()
+        modern='1.10.3'; finish='e'*64
+        r['revision']=modern; r['receipt']['revision']=modern
+        r['manifest']['a08']='V'+modern+' EN REVISION'
+        for row in r['lodReceipts'].values(): row['revision']=modern
+        r['manifest']['a08_finish_source_sha256']=finish; r['finish']=finish
+        self.write(files,r)
+        self.assertEqual(audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,finish)['finish'],finish)
+        for expected in (None,'bad','f'*64):
+            with self.subTest(expected=expected), self.assertRaisesRegex(ValueError,'finish identity'):
+                audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,expected)
+        for location,key in ((r,'finish'),(r['manifest'],'a08_finish_source_sha256')):
+            original=location.pop(key)
+            self.write(files,r)
+            with self.assertRaisesRegex(ValueError,'finish identity'):
+                audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,finish)
+            location[key]=original
+    def test_legacy_finish_not_invented(self):
+        files,r=fixture(); r['manifest']['a08_finish_source_sha256']='e'*64
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'finish identity'): self.run_audit()
     def test_duplicate(self):
         with self.assertWarns(UserWarning): self.write(*fixture(),duplicate=True)
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()
