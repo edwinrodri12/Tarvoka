@@ -554,6 +554,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-domain_targeting.log; then exit 1; fi
           grep -Fxq 'PASS domain target legality: ground/air/naval, anti-air, previews, AI, strict JSON, legacy saves' /tmp/tarvoka-headless-domain_targeting.log
           grep -Fxq 'PASS exhaustive domain targeting: 4687 target values, 229712 exact attack decisions, legacy and malformed parity' /tmp/tarvoka-headless-domain_targeting.log
+          grep -Fxq 'PASS roster board dimensions: 24 exact armies, 192 late denials, layered occupancy and legacy rows' /tmp/tarvoka-headless-domain_targeting.log
 
       - name: Run GDScript combat tests
         shell: bash
@@ -887,6 +888,7 @@ jobs:
           grep -Fxq 'PASS shared board roster: 18 invalid armies, 256-unit limit, layered occupancy and full-scan lookup' /tmp/tarvoka-headless-save_codec.log
           grep -Fxq 'PASS indexed save contacts: 96 exact roundtrips, 576 forged snapshots denied, fog and legacy parity' /tmp/tarvoka-headless-save_codec.log
           grep -Fxq 'PASS owned JSON decode: 48 exact portable snapshots, 192 malformed denials and independent reads' /tmp/tarvoka-headless-save_codec.log
+          grep -Fxq 'PASS save projection contract: 48 byte-exact snapshots, detached reads and unchanged input' /tmp/tarvoka-headless-save_codec.log
           # Registry size can grow; the native test checks exact per-role counts.
           grep -Exq 'PASS shared roster codec parity: [1-9][0-9]* legal roundtrips, [1-9][0-9]* invalid field cases, [1-9][0-9]* registered roles' /tmp/tarvoka-headless-save_codec.log
 
