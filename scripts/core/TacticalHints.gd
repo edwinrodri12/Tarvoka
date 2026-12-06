@@ -118,10 +118,10 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
     # hints and the no-camp fast path unchanged.
     if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
         return {"moves": moves, "attacks": attacks}
-    var observed: Dictionary=Visibility.observed_state(state,faction)
-    # A malformed objective collection cannot supply combat previews.
-    if observed.is_empty():
-        return {"moves":moves,"attacks":attacks}
+    # No observed snapshot is needed unless a visible, in-range enemy
+    # exists. Build once at the first eligible exchange, retaining the
+    # same public authority and the original enemy iteration order.
+    var observed:Dictionary={}
     for enemy in units:
         if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
             continue
@@ -132,6 +132,11 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
             continue
         if not Turns.in_attack_range(unit, enemy):
             continue
+        if observed.is_empty():
+            observed=Visibility.observed_state(state,faction)
+            # Malformed public objectives still deny all combat previews.
+            if observed.is_empty():
+                return {"moves":moves,"attacks":attacks}
         var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),observed["units"],observed.get("camps",[]))
         if result.get("valid", false):
             var key:Variant=enemy_pos if target_cell==null else enemy["id"]
@@ -229,24 +234,36 @@ static func camp_targets(state:Dictionary,unit_id:String) -> Dictionary:
 static func _weapon_footprint(terrain: Array, origins: Array[Vector2i], low: int, high: int, targets: Array, fogged: bool, visible: Dictionary) -> Dictionary:
     var coverage: Dictionary = {}
     var dimensions: Vector2i = Rules.map_size(terrain)
+    var ground:bool=Domains.GROUND in targets
+    var naval:bool=Domains.NAVAL in targets
+    var all_tiles:bool=Domains.AIR in targets or (ground and naval)
+    if not all_tiles and not ground and not naval:
+        return coverage
+    # Retain the original origin/dx/dy insertion order. Clip the diamond
+    # before entering its inner loop and do not re-evaluate covered cells.
+    var repeated:bool=origins.size()>1
     for origin in origins:
-        for dx in range(-high,high+1):
-            var vertical: int = high - absi(dx)
-            for dy in range(-vertical,vertical+1):
-                var distance: int = absi(dx) + absi(dy)
-                if distance < low:
+        var from_x:int=maxi(-high,-origin.x)
+        var to_x:int=mini(high,dimensions.x-1-origin.x)
+        for dx in range(from_x,to_x+1):
+            var horizontal:int=absi(dx)
+            var vertical:int=high-horizontal
+            var inner:int=maxi(0,low-horizontal)
+            var from_y:int=maxi(-vertical,-origin.y)
+            var to_y:int=mini(vertical,dimensions.y-1-origin.y)
+            for dy in range(from_y,to_y+1):
+                if absi(dy)<inner:
                     continue
-                var cell: Vector2i = origin + Vector2i(dx,dy)
-                if cell.x < 0 or cell.x >= dimensions.x or cell.y < 0 or cell.y >= dimensions.y:
+                var cell:Vector2i=origin+Vector2i(dx,dy)
+                if repeated and coverage.has(cell):
                     continue
                 if fogged and not visible.has(cell):
                     continue
-                var tile: String = str(terrain[cell.y][cell.x])
-                var valid_domain: bool = Domains.AIR in targets
-                valid_domain = valid_domain or (Domains.NAVAL in targets and tile == "water")
-                valid_domain = valid_domain or (Domains.GROUND in targets and tile != "water")
-                if valid_domain:
-                    coverage[cell] = true
+                if not all_tiles:
+                    var water:bool=str(terrain[cell.y][cell.x])=="water"
+                    if (water and not naval) or (not water and not ground):
+                        continue
+                coverage[cell]=true
     return coverage
 
 # Weapon THREAT from anywhere this friendly unit can legally end movement

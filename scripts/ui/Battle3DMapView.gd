@@ -730,8 +730,13 @@ func _sync_immersive_hud() -> void:
     var choose_button:Button=immersive_hud.get("attack_target_button") as Button
     choose_button.visible=not choices.is_empty()
     choose_button.disabled=choices.is_empty()
-    if not choices.is_empty():
-        var confirm_button:Button=immersive_hud.get("camp_confirm_button") as Button
+    var confirm_button:Button=immersive_hud.get("camp_confirm_button") as Button
+    if not Orders.owns_preview(_live_board,_order_quote):
+        # The shared HUD can display an external 2D preview but must not
+        # offer to confirm it through this 3D view.
+        confirm_button.hide()
+        confirm_button.disabled=true
+    elif not choices.is_empty():
         confirm_button.visible=true
         confirm_button.disabled=false
         confirm_button.tooltip_text="Confirmar ataque al objetivo elegido."
@@ -1059,7 +1064,7 @@ func _update_order_ui() -> void:
     if _order_note == null:
         return
     var active: bool = Orders.can_control(_live_board)
-    var pending: bool = active and not _order_quote.is_empty()
+    var pending: bool = active and Orders.owns_preview(_live_board,_order_quote)
     if pending and building_info_panel != null:
         building_info_panel.hide() # Combat preview always takes priority.
     if pending and unit_detail_panel != null:
@@ -1193,6 +1198,12 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     # existing confirmation pipeline. First tap remains a read-only preview.
     # A different cell only prepares a NEW preview, never auto-commits.
     var queued: Dictionary = _order_quote.get("order",{})
+    # Matching values do not authorize a replacement preview. Reject
+    # the repeated tap without adopting it or rebuilding the visual scene.
+    if queued.get("kind") in ["attack","move"] and queued.get("cell")==cell and queued.get("unit_id")==selected_before and not Orders.owns_preview(_live_board,_order_quote):
+        _drop_3d_quote()
+        _update_order_ui()
+        return false
     # A chosen alternative may differ from the legacy cell default.
     # Confirm only that staged ID, or reject it if the preview is stale.
     if queued.get("kind")=="attack" and queued.get("cell")==cell and queued.get("unit_id")==selected_before:
@@ -1434,6 +1445,12 @@ func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
 
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
+        return
+    # Reject an obsolete ticket before capturing visual receipts or
+    # rebuilding the map. The other view's pending order stays untouched.
+    if not Orders.owns_preview(_live_board,_order_quote):
+        _drop_3d_quote()
+        _update_order_ui()
         return
     # Capture a read-only VISUAL hint from the previously rendered state.
     # All legal checks, damage, fuel and the real turn happen in Orders.confirm.

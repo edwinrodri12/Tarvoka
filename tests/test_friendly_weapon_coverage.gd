@@ -92,6 +92,8 @@ func _initialize() -> void:
     _check_movement_only_coverage()
     _check_layer_occupancy_index()
     _check_layered_attack_options()
+    _check_lazy_combat_observation()
+    _check_weapon_footprint_order_and_benchmark()
     print("PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog")
     quit(0)
 
@@ -465,3 +467,310 @@ func _check_layered_attack_options()->void:
                     checked+=1
     assert(checked==56 and legal_shots==96)
     print("PASS layered enemy attack options: 56 ordered public projections, 96 legal attacks, private stock and stale target denial")
+
+# Frozen exact pre-optimization implementation, including all authority guards.
+func _eager_observation_reference(state:Dictionary,unit_id:String,faction:int,fogged:bool,visible:Dictionary,include_attacks:bool,target_cell:Variant=null) -> Dictionary:
+    var empty:Dictionary={"moves":{},"attacks":{}}
+    var units:Array=state["units"]
+    # Nonempty sight proves the board valid. Otherwise validate explicitly,
+    # including the legal no-fog and zero-sight paths, before any preview.
+    if visible.is_empty() and not Rules.valid_terrain(state["terrain"]):
+        return empty
+    var unit: Dictionary = {}
+    var occupied_by_layer: Dictionary = {}
+    var ids := {}
+    for candidate in units:
+        if not (candidate is Dictionary):
+            return empty
+        var candidate_id = candidate.get("id", null)
+        if not (candidate_id is String) or candidate_id.is_empty() or ids.has(candidate_id):
+            return empty
+        ids[candidate_id] = true
+        if int(candidate.get("hp", 0)) <= 0:
+            continue
+        var location = candidate.get("pos", null)
+        if not (location is Vector2i) or not Rules.inside(location,state.get("terrain",[])):
+            return empty
+        if Domains.domain(candidate).is_empty():
+            return empty
+        if not fogged or int(candidate.get("faction", -1)) == faction or visible.has(location):
+            # One key per visible physical layer and cell. Never add
+            # hidden hostile positions to the public occupancy index.
+            var key:=Vector3i(location.x,location.y,1 if Domains.layer(candidate)==Domains.AIR else 0)
+            if occupied_by_layer.has(key):
+                return empty
+            occupied_by_layer[key]=true
+        if candidate_id == unit_id:
+            unit = candidate
+    if unit.is_empty() or not Turns.can_act(unit, faction):
+        return empty
+    var origin: Vector2i = unit["pos"]
+    var moves: Dictionary = {}
+    # A request for one attack cell never needs a movement projection.
+    if target_cell==null:
+        var blockers: Array[Vector2i] = []
+        var transit_only: Array[Vector2i] = []
+        for candidate in units:
+            if int(candidate.get("hp", 0)) <= 0 or str(candidate.get("id", "")) == unit_id or Domains.layer(candidate) != Domains.layer(unit):
+                continue
+            if fogged and int(candidate.get("faction", -1)) != faction and not visible.has(candidate["pos"]):
+                continue
+            if int(candidate.get("faction", -1)) == faction:
+                transit_only.append(candidate["pos"])
+            else:
+                blockers.append(candidate["pos"])
+        if Turns.can_move(unit, faction):
+            moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
+            moves.erase(origin)
+        if fogged:
+            for cell in moves.keys():
+                if not visible.has(cell):
+                    moves.erase(cell)
+    elif not Rules.inside(target_cell,state["terrain"]) or (fogged and not visible.has(target_cell)):
+        return empty
+    var attacks: Dictionary = {}
+    if not include_attacks or not Logistics.can_fire(unit):
+        return {"moves": moves, "attacks": attacks}
+    # Match Session.attack on malformed camp authority; keep legal movement
+    # hints and the no-camp fast path unchanged.
+    if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
+        return {"moves": moves, "attacks": attacks}
+    var observed: Dictionary=Visibility.observed_state(state,faction)
+    # A malformed objective collection cannot supply combat previews.
+    if observed.is_empty():
+        return {"moves":moves,"attacks":attacks}
+    for enemy in units:
+        if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
+            continue
+        var enemy_pos: Vector2i = enemy["pos"]
+        if target_cell!=null and enemy_pos!=target_cell:
+            continue
+        if fogged and not visible.has(enemy_pos):
+            continue
+        if not Turns.in_attack_range(unit, enemy):
+            continue
+        var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),observed["units"],observed.get("camps",[]))
+        if result.get("valid", false):
+            var key:Variant=enemy_pos if target_cell==null else enemy["id"]
+            attacks[key] = {
+                "id": str(enemy["id"]), "damage": int(result["damage"]),
+                "counter_damage": int(result["counter_damage"]),
+                "terrain_attack_bonus":int(result["terrain_attack_bonus"]),
+                "terrain_defense_cover":int(result["terrain_defense_cover"]),
+                "flanked":bool(result["flanked"]),
+                "defeated": bool(result["defeated"])
+            }
+    return {"moves": moves, "attacks": attacks}
+
+func _check_lazy_combat_observation()->void:
+    var checked:=0
+    var measured:=0
+    for spec in [[Vector2i(10,8),48],[Vector2i(24,18),128],[Vector2i(40,30),256]]:
+        var size:Vector2i=spec[0]
+        var count:int=spec[1]
+        var map:Array=[]
+        for y in range(size.y):
+            var row:Array=[]
+            row.resize(size.x)
+            row.fill("plain")
+            map.append(row)
+        var old_empty:Array[float]=[]
+        var new_empty:Array[float]=[]
+        var old_hit:Array[float]=[]
+        var new_hit:Array[float]=[]
+        for side in [0,1]:
+            var origin:=Vector2i(2 if side==0 else size.x-3,2)
+            var cell:=origin+Vector2i(1 if side==0 else -1,0)
+            var remote:=Vector2i(size.x-1 if side==0 else 0,size.y-1)
+            var remote_air:=remote+Vector2i(0,-1)
+            var army:Array=[Roles.make_unit("own",side,origin,"fighter"),
+                Roles.make_unit("surface",1-side,remote,"line"),
+                Roles.make_unit("air",1-side,remote_air,"fighter")]
+            for y in range(size.y):
+                for x in range(size.x):
+                    var pos:=Vector2i(x,y)
+                    if pos in [remote,remote_air] or absi(pos.x-origin.x)+absi(pos.y-origin.y)<=2:
+                        continue
+                    if army.size()>=count:
+                        break
+                    army.append(Roles.make_unit("filler-%d"%army.size(),1-side,pos,"line"))
+                if army.size()>=count:
+                    break
+            assert(army.size()==count)
+            for fogged in [false,true]:
+                var base:Dictionary=Session.start(army,map,side,fogged,false,false,true)
+                assert(base["units"].size()==count)
+                for variant in ["empty","both","dead","domain","malformed","reverse"]:
+                    var state:Dictionary=base.duplicate(true)
+                    for unit in state["units"]:
+                        if unit["id"]=="surface" and variant!="empty":
+                            unit["pos"]=cell
+                            if variant=="dead":
+                                unit["hp"]=0
+                        if unit["id"]=="air" and variant in ["both","dead","malformed","reverse"]:
+                            unit["pos"]=cell
+                            if variant=="dead":
+                                unit["hp"]=0
+                    if variant=="domain":
+                        for i in range(state["units"].size()):
+                            if state["units"][i]["id"]=="own":
+                                state["units"][i]=Roles.make_unit("own",side,origin,"mobile_aa")
+                                break
+                    if variant=="malformed":
+                        state["control"]={"nodes":"invalid"}
+                    if variant=="reverse":
+                        state["units"].reverse()
+                    var frozen:Dictionary=state.duplicate(true)
+                    var sight:Dictionary=Visibility.visible_cells(state,side) if fogged else {}
+                    for target in [null,cell,remote,Vector2i(-1,-1)]:
+                        var expected:Dictionary=_eager_observation_reference(state,"own",side,fogged,sight,true,target)
+                        var actual:Dictionary=Hints._unit_hints(state,"own",side,fogged,sight,true,target)
+                        assert(actual==expected and actual["moves"].keys()==expected["moves"].keys() and actual["attacks"].keys()==expected["attacks"].keys())
+                        if target==null:
+                            assert(Hints.for_unit(state,"own")==expected)
+                            if variant=="empty":
+                                assert(expected["attacks"].is_empty())
+                        else:
+                            var options:Dictionary=Hints.attack_options(state,"own",target)
+                            var keys:Array=expected["attacks"].keys()
+                            keys.sort()
+                            assert(options==expected["attacks"] and options.keys()==keys)
+                        assert(state==frozen)
+                        checked+=1
+                    if variant in ["empty","both"]:
+                        var expected:Dictionary=_eager_observation_reference(state,"own",side,fogged,sight,true,cell)
+                        assert(expected["attacks"].size()==(2 if variant=="both" else 0))
+                        for sample in range(6):
+                            var old_total:=0
+                            var new_total:=0
+                            var order:Array=[false,true,true,false] if sample%2==0 else [true,false,false,true]
+                            for lazy in order:
+                                var began:int=Time.get_ticks_usec()
+                                var result:Dictionary=Hints._unit_hints(state,"own",side,fogged,sight,true,cell) if lazy else _eager_observation_reference(state,"own",side,fogged,sight,true,cell)
+                                var elapsed:int=Time.get_ticks_usec()-began
+                                assert(result==expected)
+                                if lazy:
+                                    new_total+=elapsed
+                                else:
+                                    old_total+=elapsed
+                            if variant=="empty":
+                                old_empty.append(float(old_total)/2.0)
+                                new_empty.append(float(new_total)/2.0)
+                            else:
+                                old_hit.append(float(old_total)/2.0)
+                                new_hit.append(float(new_total)/2.0)
+                            measured+=1
+                        assert(state==frozen)
+        for mode in ["empty","both"]:
+            var old_samples:Array[float]=old_empty if mode=="empty" else old_hit
+            var new_samples:Array[float]=new_empty if mode=="empty" else new_hit
+            old_samples.sort()
+            new_samples.sort()
+            assert(old_samples.size()==24 and new_samples.size()==24)
+            print("HUD_OBSERVATION_AB "+JSON.stringify({"map":"%dx%d"%[size.x,size.y],"units":count,
+                "mode":mode,"samples":24,"order":"ABBA/BAAB",
+                "reference_median_us":(old_samples[11]+old_samples[12])/2.0,
+                "lazy_median_us":(new_samples[11]+new_samples[12])/2.0,
+                "reference_p95_us":old_samples[22],"lazy_p95_us":new_samples[22]}))
+    assert(checked==288 and measured==144)
+    print("PASS HUD lazy combat observation: 288 exact ordered projections, 144 paired samples, no-target and layered parity")
+
+# Frozen pre-1382 implementation, only function name differs.
+func _weapon_footprint_reference(terrain: Array, origins: Array[Vector2i], low: int, high: int, targets: Array, fogged: bool, visible: Dictionary) -> Dictionary:
+    var coverage: Dictionary = {}
+    var dimensions: Vector2i = Rules.map_size(terrain)
+    for origin in origins:
+        for dx in range(-high,high+1):
+            var vertical: int = high - absi(dx)
+            for dy in range(-vertical,vertical+1):
+                var distance: int = absi(dx) + absi(dy)
+                if distance < low:
+                    continue
+                var cell: Vector2i = origin + Vector2i(dx,dy)
+                if cell.x < 0 or cell.x >= dimensions.x or cell.y < 0 or cell.y >= dimensions.y:
+                    continue
+                if fogged and not visible.has(cell):
+                    continue
+                var tile: String = str(terrain[cell.y][cell.x])
+                var valid_domain: bool = Domains.AIR in targets
+                valid_domain = valid_domain or (Domains.NAVAL in targets and tile == "water")
+                valid_domain = valid_domain or (Domains.GROUND in targets and tile != "water")
+                if valid_domain:
+                    coverage[cell] = true
+    return coverage
+
+func _check_weapon_footprint_order_and_benchmark()->void:
+    var checked:=0
+    var measured:=0
+    var target_sets:Array=[[],[Domains.GROUND],[Domains.NAVAL],[Domains.AIR],
+        [Domains.GROUND,Domains.NAVAL],[Domains.GROUND,Domains.AIR],
+        [Domains.NAVAL,Domains.AIR],[Domains.GROUND,Domains.NAVAL,Domains.AIR]]
+    for dimensions in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var map:Array=[]
+        var sight:Dictionary={}
+        var center:Vector2i=Vector2i(dimensions.x/2,dimensions.y/2)
+        for y in range(dimensions.y):
+            var row:Array=[]
+            for x in range(dimensions.x):
+                row.append(["water","plain","forest","road","mountain"][(x*7+y*3)%5])
+                if (x*11+y*5)%4!=0:
+                    sight[Vector2i(x,y)]=true
+            map.append(row)
+        var single:Array[Vector2i]=[center]
+        var corner:Array[Vector2i]=[Vector2i.ZERO]
+        var dense:Array[Vector2i]=[]
+        for y in range(maxi(0,center.y-3),mini(dimensions.y,center.y+4)):
+            for x in range(maxi(0,center.x-3),mini(dimensions.x,center.x+4)):
+                dense.append(Vector2i(x,y))
+        var mixed:Array[Vector2i]=[Vector2i.ZERO,center,Vector2i(dimensions.x-1,dimensions.y-1),
+            Vector2i(0,dimensions.y-1),center,Vector2i.ZERO]
+        var frozen_map:Array=map.duplicate(true)
+        var frozen_sight:Dictionary=sight.duplicate(true)
+        for group in [single,corner,dense,mixed]:
+            var origins:Array[Vector2i]=[]
+            origins.assign(group)
+            var frozen_origins:Array[Vector2i]=origins.duplicate()
+            for targets in target_sets:
+                var frozen_targets:Array=targets.duplicate()
+                for fogged in [false,true]:
+                    for bounds in [[1,1],[2,4],[1,8],[8,8]]:
+                        var expected:Dictionary=_weapon_footprint_reference(map,origins,bounds[0],bounds[1],targets,fogged,sight)
+                        var actual:Dictionary=Hints._weapon_footprint(map,origins,bounds[0],bounds[1],targets,fogged,sight)
+                        assert(actual==expected and actual.keys()==expected.keys())
+                        assert(map==frozen_map and sight==frozen_sight and origins==frozen_origins and targets==frozen_targets)
+                        checked+=1
+        for mode in ["corner","dense_ground","dense_all_fog"]:
+            var origins:Array[Vector2i]=corner if mode=="corner" else dense
+            var targets:Array=[Domains.GROUND] if mode!="dense_all_fog" else [Domains.GROUND,Domains.AIR]
+            var fogged:bool=mode=="dense_all_fog"
+            var high:int=8 if mode=="dense_all_fog" else 4
+            var expected:Dictionary=_weapon_footprint_reference(map,origins,2,high,targets,fogged,sight)
+            var reference:Array[float]=[]
+            var clipped:Array[float]=[]
+            for sample in range(12):
+                var old_total:=0
+                var new_total:=0
+                var order:Array=[false,true,true,false] if sample%2==0 else [true,false,false,true]
+                for optimized in order:
+                    var began:int=Time.get_ticks_usec()
+                    var result:Dictionary=Hints._weapon_footprint(map,origins,2,high,targets,fogged,sight) if optimized else _weapon_footprint_reference(map,origins,2,high,targets,fogged,sight)
+                    var elapsed:int=Time.get_ticks_usec()-began
+                    assert(result==expected and result.keys()==expected.keys())
+                    if optimized:
+                        new_total+=elapsed
+                    else:
+                        old_total+=elapsed
+                reference.append(float(old_total)/2.0)
+                clipped.append(float(new_total)/2.0)
+                measured+=1
+            reference.sort()
+            clipped.sort()
+            assert(reference.size()==12 and clipped.size()==12)
+            print("HUD_FOOTPRINT_AB "+JSON.stringify({"map":"%dx%d"%[dimensions.x,dimensions.y],
+                "mode":mode,"origins":origins.size(),"samples":12,"order":"ABBA/BAAB",
+                "reference_median_us":(reference[5]+reference[6])/2.0,
+                "clipped_median_us":(clipped[5]+clipped[6])/2.0,
+                "reference_p95_us":reference[11],"clipped_p95_us":clipped[11]}))
+            assert(map==frozen_map and sight==frozen_sight)
+    assert(checked==768 and measured==108)
+    print("PASS HUD clipped weapon footprint: 768 exact ordered coverage maps, 108 paired samples, domain and fog parity")

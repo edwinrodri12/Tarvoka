@@ -49,6 +49,7 @@ jobs:
             echo 'Commander UI or responsive layout regression'; exit 1
           fi
           grep -F 'PASS commander presentation' /tmp/tarvoka-commanders-ui.log
+          grep -Fxq 'PASS commander crest lifetime: 32 hidden nodes freed across 16 desktop/mobile strips' /tmp/tarvoka-commanders-ui.log
 
       - name: Validate eight official faction identities, commander slot and save-safe skirmish selection
         shell: bash
@@ -69,6 +70,7 @@ jobs:
             echo 'Official brand menu regression'; exit 1
           fi
           grep -F 'PASS official brand home and save selection' /tmp/tarvoka-official-home.log
+          grep -Fxq 'PASS home branding: imported HD texture identity, 64px fallback and missing-resource denial' /tmp/tarvoka-official-home.log
 
       - name: Verify TARVOKA polished command UI, theme and safe navigation
         shell: bash
@@ -613,32 +615,49 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_friendly_weapon_coverage.gd
-          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_combined_move_fire_reach.gd
+          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_friendly_weapon_coverage.gd 2>&1 | tee /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-friendly_weapon_coverage.log; then exit 1; fi
+          grep -Fxq 'PASS public HUD phase authority: 64 malformed phases/boards, mirrored fog and action parity' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS HUD movement-only coverage: 272 exact projections, separate combat hints, layered domains and fog parity' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS HUD indexed layer occupancy: 336 exact ordered projections, 216 paired samples, dense rosters and fog parity' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS layered enemy attack options: 56 ordered public projections, 96 legal attacks, private stock and stale target denial' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS HUD lazy combat observation: 288 exact ordered projections, 144 paired samples, no-target and layered parity' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_combined_move_fire_reach.gd 2>&1 | tee /tmp/tarvoka-headless-combined_move_fire_reach.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-combined_move_fire_reach.log; then exit 1; fi
+          grep -Fxq 'PASS move+fire envelope: range, actual move then shot, fuel, blocking, min range, enemy intelligence, large map and fog' /tmp/tarvoka-headless-combined_move_fire_reach.log
 
       - name: Verify one-tap own-vehicle firing overlay and preserved attack confirmation
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_friendly_weapon_ui.gd
+          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_friendly_weapon_ui.gd 2>&1 | tee /tmp/tarvoka-headless-friendly_weapon_ui.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-friendly_weapon_ui.log; then exit 1; fi
+          grep -Fxq 'PASS own weapon UI: one-tap movement+fire overlays, min range, real target, confirmation, cancel and enemy inspect' /tmp/tarvoka-headless-friendly_weapon_ui.log
 
       - name: Check visible enemy intel and fog-safe theoretical threat coverage
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_enemy_intelligence.gd
+          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_enemy_intelligence.gd 2>&1 | tee /tmp/tarvoka-headless-enemy_intelligence.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-enemy_intelligence.log; then exit 1; fi
+          grep -Fxq 'PASS enemy intel rules: visible stats, minimum fire range, possible move, fog secrecy, pure states, no false unarmed threats' /tmp/tarvoka-headless-enemy_intelligence.log
 
       - name: Verify Android enemy tapping, inspection, cancellation and attack preservation
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_enemy_inspection_ui.gd
+          timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_enemy_inspection_ui.gd 2>&1 | tee /tmp/tarvoka-headless-enemy_inspection_ui.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-enemy_inspection_ui.log; then exit 1; fi
+          grep -Fxq 'PASS Android enemy tap: profile, two threat layers, safe cancel, legal attack preview, fog and no gameplay mutation' /tmp/tarvoka-headless-enemy_inspection_ui.log
 
       - name: Run tactical hint parity and attack-preview tests
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_tactical_hints.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_tactical_hints.gd 2>&1 | tee /tmp/tarvoka-headless-tactical_hints.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-tactical_hints.log; then exit 1; fi
+          grep -Fxq 'PASS tactical hints: movement parity, blocked cells, damage preview, purity, acted and terminal locks' /tmp/tarvoka-headless-tactical_hints.log
 
       - name: Run fair relay defense and counterattack tests
         shell: bash
