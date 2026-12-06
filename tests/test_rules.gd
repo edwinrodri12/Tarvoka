@@ -1,5 +1,9 @@
 extends SceneTree
 
+const RouteRules=preload("res://scripts/core/Rules.gd")
+const RouteDomains=preload("res://scripts/core/Domains.gd")
+const RouteWeather=preload("res://scripts/core/Weather.gd")
+
 func _initialize() -> void:
     var rules = load("res://scripts/core/Rules.gd")
     var terrain: Array = []
@@ -52,6 +56,7 @@ func _initialize() -> void:
     assert(best[Vector2i(1, 1)] == 2)
     _check_road_corridors(rules)
     _check_occupancy_order(rules)
+    _check_budget_frontier()
     print("PASS: movement rules and terrain integrity")
     quit()
 
@@ -187,3 +192,100 @@ func _check_occupancy_order(rules) -> void:
             assert(rules.reachable(origin,5,map,blockers,"ground",true,allies,"clear","invalid").is_empty())
     assert(permutations == 432 and duplicates == 36 and budgets == 216 and climates == 36)
     print("PASS movement occupancy order: 432 permutations, 36 duplicate lists, 216 budget maps, 36 climate isolations")
+
+# Frozen pre-pruning traversal; use the same public cost rules, retain
+# every frontier expansion and compare ordered results, not only costs.
+func _reachable_reference(origin: Vector2i, points: int, terrain: Array, blocked: Array[Vector2i], domain: String = "ground", motorized: bool = false, transit_only: Array[Vector2i] = [], weather: String = "clear", traction: String = "foot") -> Dictionary:
+    var distances := {}
+    if not RouteRules.valid_terrain(terrain) or not RouteRules.inside(origin, terrain) or points < 0 or origin in blocked or not RouteDomains.valid_domain(domain):
+        return distances
+    if RouteRules.movement_cost_for(terrain[origin.y][origin.x], domain) < 0:
+        return {}
+    if not RouteWeather.valid(weather) or traction not in RouteWeather.TRACTIONS:
+        return {}
+    var road_bonus: bool = motorized and domain == RouteDomains.GROUND
+    var scale: int = 2 if road_bonus else 1
+    var budget: int = points * scale
+    # The validated terrain and movement parameters are immutable for
+    # this search. Preserve relaxation order and exact half-point costs.
+    var bounds := Rect2i(Vector2i.ZERO,RouteRules.map_size(terrain))
+    var blocked_set: Dictionary = {}
+    for cell in blocked:
+        blocked_set[cell] = true
+    var transit_set: Dictionary = {}
+    for cell in transit_only:
+        transit_set[cell] = true
+    var costs: Dictionary = {}
+    for kind in RouteRules.TERRAIN_COST:
+        costs[kind] = RouteRules.entry_cost_half(kind,domain,road_bonus,weather,traction)
+    distances[origin] = 0
+    var frontier: Array[Vector2i] = [origin]
+    # Weighted relaxation: keeps the cheapest route on nonuniform roads.
+    var cursor := 0
+    while cursor < frontier.size():
+        var current: Vector2i = frontier[cursor]
+        cursor += 1
+        for direction in RouteRules.DIRECTIONS:
+            var next: Vector2i = current + direction
+            if not bounds.has_point(next) or blocked_set.has(next):
+                continue
+            var kind: String = str(terrain[next.y][next.x])
+            var half_cost: int = int(costs[kind])
+            if half_cost < 0:
+                continue
+            var cost: int = half_cost if road_bonus else half_cost / 2
+            # A slow unit can climb ONE adjacent mountain, using its whole
+            # move allowance. No chain of mountain shortcuts is permitted.
+            if domain == RouteDomains.GROUND and kind == "mountain" and current == origin and points > 0 and cost > budget:
+                cost = budget
+            var total: int = int(distances[current]) + cost
+            if total > budget or (distances.has(next) and int(distances[next]) <= total):
+                continue
+            distances[next] = total
+            frontier.append(next)
+    # Allies are traversable intermediate tiles but never valid destinations.
+    # Filter only AFTER the path search so units can move through a friendly line.
+    var legal_endpoints: Dictionary = {}
+    for cell in distances:
+        if cell != origin and transit_set.has(cell):
+            continue
+        legal_endpoints[cell] = ceili(float(distances[cell]) / 2.0) if road_bonus else int(distances[cell])
+    return legal_endpoints
+
+func _check_budget_frontier()->void:
+    var checked:=0
+    for size in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for side in [0,1]:
+            var origin:=Vector2i(2 if side==0 else size.x-3,2 if side==0 else size.y-3)
+            var advance:=Vector2i.RIGHT if side==0 else Vector2i.LEFT
+            var inward:=Vector2i.DOWN if side==0 else Vector2i.UP
+            for pattern in [0,1]:
+                var map:Array=[]
+                for y in range(size.y):
+                    var row:Array=[]
+                    for x in range(size.x):
+                        var mx:int=x if side==0 else size.x-1-x
+                        var my:int=y if side==0 else size.y-1-y
+                        row.append(["plain","road","forest","mountain","water"][(mx*3+my*7+pattern)%5])
+                    map.append(row)
+                var blockers:Array[Vector2i]=[origin+inward,origin+advance*2+inward]
+                var allies:Array[Vector2i]=[origin+advance,origin+advance*2]
+                for spec in [["ground",false,"foot"],["ground",true,"wheeled"],["ground",true,"tracked"],["air",false,"air"],["naval",false,"naval"]]:
+                    var domain:String=spec[0]
+                    var motorized:bool=spec[1]
+                    var traction:String=spec[2]
+                    var fixture:Array=map.duplicate(true)
+                    fixture[origin.y][origin.x]="water" if domain=="naval" else "plain"
+                    var front:Vector2i=origin+advance
+                    fixture[front.y][front.x]="water" if domain=="naval" else ("mountain" if pattern==0 else "road")
+                    var frozen:Array=fixture.duplicate(true)
+                    for climate in ["clear","rain","snow"]:
+                        for budget in [0,1,2,4,8]:
+                            var expected:Dictionary=_reachable_reference(origin,budget,fixture,blockers,domain,motorized,allies,climate,traction)
+                            var actual:Dictionary=RouteRules.reachable(origin,budget,fixture,blockers,domain,motorized,allies,climate,traction)
+                            assert(actual==expected and actual.keys()==expected.keys())
+                            assert(actual.has(origin) and actual[origin]==0)
+                            assert(fixture==frozen)
+                            checked+=1
+    assert(checked==900)
+    print("PASS movement budget frontier: 900 ordered route maps, domains, climates, half points and exhausted budgets")
