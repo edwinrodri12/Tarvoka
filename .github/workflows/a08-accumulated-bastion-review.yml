@@ -36,7 +36,7 @@ jobs:
           from PIL import Image,ImageChops
           import hashlib,json
           root=Path('build/qa/a08-surface-bastion')
-          tags=['bastion','published13','review13','lod6_default','lod6_review','lod8_default','lod8_review']
+          tags=['bastion','published13','review13']+[f'lod{lod}_{mode}' for lod in (6,8) for mode in ('default','control_a','review','control_b')]
           expected={f'{tag}_{i}.png' for tag in tags for i in range(3)}
           assert {p.name for p in root.glob('*.png')}==expected
           hashes,images={},{}
@@ -51,8 +51,25 @@ jobs:
           assert len({im.getpixel((0,0)) for im in images.values()})==1
           def delta(a,b):
               return sum(ImageChops.difference(images[a],images[b]).convert('L').histogram()[9:])
-          deltas={f'{lod}_{i}':delta(f'lod{lod}_default_{i}.png',f'lod{lod}_review_{i}.png') for lod in (6,8) for i in range(3)}
-          assert max(deltas.values())<=3, f'Tactical image regression: {deltas}'
+          # Do not simply raise the failed 3-pixel threshold. Independently
+          # rebuilt default meshes may rasterize a few coincident edges differently.
+          # Record actual baseline variability and require exact native state hashes.
+          from itertools import combinations
+          metrics=json.loads((root/'metrics.json').read_text())
+          deltas={}
+          for lod in (6,8):
+              modes=('default','control_a','control_b')
+              signatures={metrics[f'lod{lod}_{m}']['tactical_state_sha256'] for m in (*modes,'review')}
+              assert len(signatures)==1 and len(next(iter(signatures)))==64
+              for i in range(3):
+                  baseline=[delta(f'lod{lod}_{x}_{i}.png',f'lod{lod}_{y}_{i}.png') for x,y in combinations(modes,2)]
+                  review=[delta(f'lod{lod}_{x}_{i}.png',f'lod{lod}_review_{i}.png') for x in modes]
+                  # Absolute cap remains below 0.01% of the real framebuffer.
+                  ceiling=min(60,images[f'lod{lod}_default_{i}.png'].width*images[f'lod{lod}_default_{i}.png'].height//10000)
+                  bound=min(ceiling,max(3,2*max(baseline)+3))
+                  deltas[f'{lod}_{i}']={'baseline':baseline,'review':review,'bound':bound,'ceiling':ceiling}
+          print(json.dumps({'tactical_controls':deltas}),flush=True)
+          assert all(max(v['baseline'])<=v['ceiling'] and max(v['review'])<=v['bound'] for v in deltas.values()), f'Tactical image regression beyond measured baseline: {deltas}'
           inspection={str(i):delta(f'published13_{i}.png',f'review13_{i}.png') for i in range(3)}
           assert min(inspection.values())>=100, f'Invisible accumulated finish: {inspection}'
           metrics=json.loads((root/'metrics.json').read_text())

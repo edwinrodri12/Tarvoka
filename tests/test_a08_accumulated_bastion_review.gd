@@ -25,6 +25,30 @@ func _material_metrics(model:Node3D) -> Dictionary:
     metrics["image_payload_bytes"]=bytes
     return metrics
 
+# Exact native render-state fingerprint for LOD6/8: includes the complete
+# mesh surface arrays (vertices, normals, UVs, indices), material storage
+# properties, transforms and visibility. Reject any unexpected object-backed
+# material field: these tactical LODs have no textures or external resources.
+func _tactical_signature(model:Node3D) -> String:
+    var hash:=HashingContext.new()
+    check(hash.start(HashingContext.HASH_SHA256)==OK,"signature initialization")
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        var mat:=part.material_override as StandardMaterial3D
+        var arrays:Array=[]
+        for index in range(part.mesh.get_surface_count()):
+            arrays.append(part.mesh.surface_get_arrays(index))
+        var props:Dictionary={}
+        for descriptor in mat.get_property_list():
+            if int(descriptor.usage)&PROPERTY_USAGE_STORAGE:
+                var name:String=str(descriptor.name)
+                var value:Variant=mat.get(name)
+                check(typeof(value)!=TYPE_OBJECT,"unexpected resource in tactical material "+name)
+                if typeof(value)!=TYPE_OBJECT: props[name]=value
+        var payload:Array=[str(model.get_path_to(part)),model.global_transform.affine_inverse()*part.global_transform,part.visible,part.is_visible_in_tree(),arrays,props]
+        check(hash.update(var_to_bytes(payload))==OK,"signature update")
+    return hash.finish().hex_encode()
+
 func _experiment(studio:Control,parent:Node,placement:Transform3D,lod:int,enabled:bool,tag:String,folder:String) -> Dictionary:
     var model:Node3D=Art.build(0,lod,true,true,true,true,enabled,enabled,enabled,enabled)
     parent.add_child(model)
@@ -33,6 +57,7 @@ func _experiment(studio:Control,parent:Node,placement:Transform3D,lod:int,enable
     await process_frame
     await _capture(studio,model,tag,folder)
     var metrics:Dictionary=_material_metrics(model)
+    if lod<13: metrics["tactical_state_sha256"]=_tactical_signature(model)
     model.free()
     await process_frame
     return metrics
@@ -82,13 +107,15 @@ func _run() -> void:
             model.hide()
             result["review13"]=await _experiment(studio,parent,placement,13,true,"review13",folder)
             for lod in [6,8]:
-                for enabled in [false,true]:
-                    var tag:String="lod%d_%s"%[lod,"review" if enabled else "default"]
-                    result[tag]=await _experiment(studio,parent,placement,lod,enabled,tag,folder)
+                # Three independently rebuilt defaults calibrate renderer
+                # variability; the experimental flag is a fourth build.
+                for mode in ["default","control_a","review","control_b"]:
+                    var tag:String="lod%d_%s"%[lod,mode]
+                    result[tag]=await _experiment(studio,parent,placement,lod,mode=="review",tag,folder)
             model.show()
         studio.set_process(true)
-    check(result.size()==7,"complete seven-model inventory")
-    if result.size()==7:
+    check(result.size()==11,"complete eleven-model inventory")
+    if result.size()==11:
         var base:Dictionary=result["published13"]
         var review:Dictionary=result["review13"]
         for key in ["visible_meshes","triangles","transparent_meshes"]:
@@ -96,7 +123,8 @@ func _run() -> void:
         check(review["normal_mapped_meshes"]>base["normal_mapped_meshes"],"normal-mapped coverage improved")
         check(review["image_payload_bytes"]<=base["image_payload_bytes"]+4*1024*1024,"bounded additional decoded image payload")
         for lod in [6,8]:
-            check(result["lod%d_default"%lod]==result["lod%d_review"%lod],"tactical material metrics identical")
+            for mode in ["control_a","review","control_b"]:
+                check(result["lod%d_default"%lod]==result["lod%d_%s"%[lod,mode]],"tactical render state and material metrics identical "+mode)
     var file:=FileAccess.open(folder+"/metrics.json",FileAccess.WRITE)
     check(file!=null,"metrics receipt")
     if file!=null:
@@ -104,5 +132,5 @@ func _run() -> void:
         file.close()
     studio.queue_free()
     await process_frame
-    if failures==0: print("PASS A08 ACCUMULATED BASTION REVIEW: 21 native frames, 7 model inventories; no art score")
+    if failures==0: print("PASS A08 ACCUMULATED BASTION REVIEW: 33 native frames, 11 model inventories; no art score")
     quit(0 if failures==0 else 1)
