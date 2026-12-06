@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent archive identity audit
 on:
   push:
-    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206']
+    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206', 'qa/a08-v1103-comparison-contract-20261206']
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
   pull_request:
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
@@ -100,7 +100,7 @@ jobs:
             /usr/bin/python3 tools/review_a08_evidence.py --native "$dir/native" --model "$dir/model.gd" --finish "$dir/finish.gd" --out "build/qa/a08-independent/$run.json"
           done
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_name != 'qa/a08-v1103-comparison-contract-20261206'
         with:
           name: tarvoka-a08-independent-archive-audit
           path: build/qa/a08-independent/*.json

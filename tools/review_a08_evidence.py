@@ -144,11 +144,18 @@ def native(root, revision="1.6"):
         need(im.format == "PNG" and min(im.size) >= 120, "Invalid shared Studio image")
         im.verify()
     result = {"native_revision":revision,"native_hashes":digests,"native_differences":diffs,"shared_frame_sha256":sha(studio)}
-    if revision in {"1.10.1","1.10.2"}:
-        result["bastion_comparison"] = bastion(root, require_neutral=True)
-    elif revision == "1.10" and list(Path(root).rglob("hashes.json")):
-        result["bastion_comparison"] = bastion(root, require_neutral=False)
+    result.update(comparison_evidence(root, revision))
     return result
+
+def comparison_evidence(root, revision):
+    # Later inspection revisions must preserve the six independent
+    # same-lighting Bastion comparison frames. A valid native inventory
+    # alone is not enough to certify the new art.
+    if revision in {"1.10.1","1.10.2","1.10.3"}:
+        return {"bastion_comparison": bastion(root, require_neutral=True)}
+    if revision == "1.10" and list(Path(root).rglob("hashes.json")):
+        return {"bastion_comparison": bastion(root, require_neutral=False)}
+    return {}
 
 
 def browser(root, expected_source, expected_model, public=False, expected_identity=None):
