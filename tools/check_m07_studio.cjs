@@ -1,11 +1,47 @@
 'use strict';
 // Native M07 candidate smoke test in the existing Godot WebGL export.
-const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
-const {PNG}=require(process.cwd()+'/node_modules/pngjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
+
+// Hash actual visible RGB, not PNG compression, ancillary data or hidden alpha.
+function opaqueRgbSha(png){
+  const {width,height,data}=png;
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||
+    width>4096||height>4096||!Buffer.isBuffer(data)||data.length!==width*height*4)
+    throw Error('M07 invalid decoded framebuffer');
+  const rgb=Buffer.allocUnsafe(width*height*3);
+  for(let i=0,j=0;i<data.length;i+=4,j+=3){
+    if(data[i+3]!==255)throw Error('M07 browser framebuffer is not opaque');
+    rgb[j]=data[i];rgb[j+1]=data[i+1];rgb[j+2]=data[i+2];
+  }
+  return sha(rgb);
+}
+
+function checkPixelPair(hashes){
+  if(hashes.length!==2||hashes[0]===hashes[1])
+    throw Error('M07 D0 and D3 decoded pixels identical');
+}
+
+function selfTest(){
+  const assert=require('node:assert/strict');
+  const sample={width:2,height:1,data:Buffer.from([1,2,3,255,4,5,6,255])};
+  const digest=opaqueRgbSha(sample);
+  assert.equal(digest,sha(Buffer.from([1,2,3,4,5,6])));
+  assert.equal(opaqueRgbSha({...sample,data:Buffer.from(sample.data)}),digest);
+  const changed={...sample,data:Buffer.from(sample.data)};changed.data[4]=7;
+  assert.notEqual(opaqueRgbSha(changed),digest);
+  checkPixelPair([digest,opaqueRgbSha(changed)]);
+  assert.throws(()=>checkPixelPair([digest,digest]),/decoded pixels identical/);
+  assert.throws(()=>checkPixelPair([digest]),/decoded pixels identical/);
+  const transparent={...sample,data:Buffer.from(sample.data)};transparent.data[3]=0;
+  assert.throws(()=>opaqueRgbSha(transparent),/not opaque/);
+  assert.throws(()=>opaqueRgbSha({...sample,width:3}),/invalid decoded framebuffer/);
+  assert.throws(()=>opaqueRgbSha({...sample,data:Buffer.alloc(7)}),/invalid decoded framebuffer/);
+  assert.throws(()=>opaqueRgbSha({...sample,width:4097}),/invalid decoded framebuffer/);
+  console.log('PASS M07 browser RGB self-test');
+}
 
 // Navigate the actual Godot OptionButton popup through real browser input.
 // The read-only bridge reports observed focus/role; it cannot select a model.
@@ -64,7 +100,10 @@ async function checkManualSelector(page, directInfo){
     input:bastion.input,passed:true}};
 }
 
-(async()=>{
+async function main(){
+  selfTest();
+  const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+  const {PNG}=require(process.cwd()+'/node_modules/pngjs');
   const base=process.env.M07_STUDIO_BASE||'http://127.0.0.1:8127/';
   const out=process.env.M07_EVIDENCE_DIR||'build/qa/m07-browser';
   fs.mkdirSync(out,{recursive:true});
@@ -99,7 +138,7 @@ async function checkManualSelector(page, directInfo){
       const actual=await served.json();
       for(const key of identity)
         if(actual[key]!==manifest[key])throw Error('M07 served identity differs: '+key);
-      const hashes=[];
+      const hashes=[],pixelHashes=[];
       for(const stage of [0,3]){
         const url=new URL(base);
         url.searchParams.set('unidad',alias);
@@ -152,13 +191,22 @@ async function checkManualSelector(page, directInfo){
         const png=PNG.sync.read(shot);
         if(png.width!==width||png.height!==height)throw Error('M07 capture dimensions differ');
         if(errors.length)throw Error(errors.join('\n'));
+        const rgbSha=opaqueRgbSha(png);
         hashes.push(sha(shot));
-        reports.push({width,height,stage,info,manual_selection,errors:[...errors],url:page.url(),source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,art_sha256:localArtSha,controls_sha256:localControlsSha,png_sha256:sha(shot)});
+        pixelHashes.push(rgbSha);
+        reports.push({width,height,stage,info,manual_selection,errors:[...errors],url:page.url(),source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,art_sha256:localArtSha,controls_sha256:localControlsSha,png_sha256:sha(shot),rgb_sha256:rgbSha});
       }
       if(hashes[0]===hashes[1])throw Error('M07 D0 and D3 screenshots identical');
+      checkPixelPair(pixelHashes);
       await page.close();
     }
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(reports,null,2));
     console.log('PASS M07 REAL WEBGL',manifest.source_commit,localArtSha);
   }finally{await browser.close();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+}
+
+module.exports={opaqueRgbSha,checkPixelPair,selfTest};
+if(require.main===module){
+  if(process.argv.includes('--self-test'))selfTest();
+  else main().catch(e=>{console.error(e);process.exitCode=1;});
+}

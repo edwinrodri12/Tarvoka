@@ -36,6 +36,23 @@ BASE_SOURCES = {
     '.github/workflows/m07-native-qa.yml',
 }
 AI_SOURCES = {'scripts/core/BasicAI.gd', 'scripts/core/BattleSession.gd'}
+# New receipts cover the direct role, movement, combat and observation inputs.
+# Old archives remain readable unless the strict option is explicitly selected.
+CORE_SOURCES = {
+    'scripts/core/UnitRosterContract.gd',
+    'scripts/core/BattleActions.gd',
+    'scripts/core/MoveActions.gd',
+    'scripts/core/Rules.gd',
+    'scripts/core/UnitRoles.gd',
+    'scripts/core/ModernArsenal.gd',
+    'scripts/core/Domains.gd',
+    'scripts/core/AIObservation.gd',
+    'scripts/ui/FactionIdentity.gd',
+    'scripts/core/Visibility.gd',
+    'scripts/ui/CampOrderPlayback3D.gd',
+    'tools/review_m07_tactical_proof.py',
+    'tools/test_review_m07_tactical_proof.py',
+}
 HEX40 = r'[0-9a-f]{40}'
 HEX64 = r'[0-9a-f]{64}'
 
@@ -78,7 +95,7 @@ def receipt(data):
     return fields, hashes
 
 
-def audit(native_path, diagnostics_path, candidate, stage='ai_attack', expected_hashes=None):
+def audit(native_path, diagnostics_path, candidate, stage='ai_attack', expected_hashes=None, require_core_sources=False):
     need(re.fullmatch(HEX40, candidate) is not None and stage in STAGES, 'invalid candidate or stage')
     with ZipFile(native_path) as native, ZipFile(diagnostics_path) as diag:
         inventory(native)
@@ -96,6 +113,8 @@ def audit(native_path, diagnostics_path, candidate, stage='ai_attack', expected_
         need(proof.get('workload_sha256') == sha(native.read('workload.json')), 'mismatched workload')
         required_sources = BASE_SOURCES | (AI_SOURCES if stage != 'player' else set())
         need(required_sources <= hashes.keys(), 'incomplete source receipt')
+        complete_core = CORE_SOURCES <= hashes.keys()
+        need(not require_core_sources or complete_core, 'incomplete strict core source receipt')
         if expected_hashes is not None:
             need(hashes == expected_hashes, 'source receipt differs from expected source set')
         log = diag.read('m07.log').decode('utf-8')
@@ -134,7 +153,7 @@ def audit(native_path, diagnostics_path, candidate, stage='ai_attack', expected_
         return {'candidate': candidate, 'checkout': fields['checkout'], 'stage': stage,
                 'native_archive_sha256': sha(Path(native_path).read_bytes()),
                 'diagnostics_archive_sha256': sha(Path(diagnostics_path).read_bytes()),
-                'source_receipt_paths': len(hashes), 'auditor_tests': int(counts[0]), 'frames': result}
+                'source_receipt_paths': len(hashes), 'core_source_receipts': complete_core, 'auditor_tests': int(counts[0]), 'frames': result}
 
 
 def main():
@@ -143,9 +162,11 @@ def main():
     parser.add_argument('diagnostics', type=Path)
     parser.add_argument('--candidate', required=True)
     parser.add_argument('--stage', choices=STAGES, default='ai_attack')
+    parser.add_argument('--require-core-sources', action='store_true',
+                        help='require new role, combat, movement and observation source hashes')
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.native, args.diagnostics, args.candidate, args.stage), indent=2))
+        print(json.dumps(audit(args.native, args.diagnostics, args.candidate, args.stage, require_core_sources=args.require_core_sources), indent=2))
     except (ValueError, KeyError, OSError, BadZipFile, TypeError) as error:
         parser.exit(1, 'FAIL: ' + str(error) + '\n')
 

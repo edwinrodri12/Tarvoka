@@ -75,7 +75,7 @@ class CrossProofTests(unittest.TestCase):
                                               viewport_width=w, viewport_height=h, frame_points=42,
                                               width_ratio=0.6, height_ratio=0.5, center_x=0.5, center_y=0.5)))
 
-    def run_audit(self, *, diagnostic=False, omit_proof=False, refresh_workload_hash=True, require_manual=False):
+    def run_audit(self, *, diagnostic=False, omit_proof=False, refresh_workload_hash=True, require_manual=False, require_rgb=False):
         self.native['workload.json'] = encoded(self.workload)
         if refresh_workload_hash:
             self.proof['workload_sha256'] = sha(self.native['workload.json'])
@@ -89,7 +89,7 @@ class CrossProofTests(unittest.TestCase):
             with ZipFile(path, 'w') as archive:
                 for name, data in entries.items():
                     archive.writestr(name, data)
-        return audit(self.native_path, self.web_path, HEAD, diagnostic=diagnostic, require_manual=require_manual)
+        return audit(self.native_path, self.web_path, HEAD, diagnostic=diagnostic, require_manual=require_manual, require_rgb=require_rgb)
 
     def rejects(self, message, **kwargs):
         with self.assertRaisesRegex(ValueError, message):
@@ -216,6 +216,44 @@ class CrossProofTests(unittest.TestCase):
         result = self.run_audit()
         self.assertTrue(all(len(row['rgb_sha256']) == 64 for row in result['browser_cases']))
 
+    def add_rgb_receipts(self):
+        for row in self.report:
+            name = f"m07-{row['width']}-D{row['stage']}.png"
+            row['rgb_sha256'] = opaque_rgb_sha(self.web[name])
+
+    def test_historical_rgb_receipts_optional(self):
+        self.assertFalse(self.run_audit()['browser_rgb_receipts'])
+
+    def test_required_rgb_receipts_reject_historical(self):
+        self.rejects('browser decoded RGB receipt coverage incomplete', require_rgb=True)
+
+    def test_required_rgb_receipts_accept_complete(self):
+        self.add_rgb_receipts()
+        self.assertTrue(self.run_audit(require_rgb=True)['browser_rgb_receipts'])
+
+    def test_diagnostic_cannot_require_rgb(self):
+        self.rejects('decoded RGB proof requires strict mode', diagnostic=True, require_rgb=True)
+
+    def test_required_public_rgb_receipts(self):
+        with self.assertRaisesRegex(ValueError, 'browser decoded RGB receipt coverage incomplete'):
+            self.run_public(require_rgb=True)
+        self.add_rgb_receipts()
+        self.assertTrue(self.run_public(require_rgb=True)['public_rgb_receipts'])
+
+    def test_complete_rgb_receipts(self):
+        self.add_rgb_receipts()
+        self.assertTrue(self.run_audit()['browser_rgb_receipts'])
+
+    def test_partial_rgb_receipts_rejected(self):
+        self.add_rgb_receipts()
+        self.report[2].pop('rgb_sha256')
+        self.rejects('browser decoded RGB receipt coverage incomplete')
+
+    def test_recomputed_receipt_mismatch(self):
+        self.add_rgb_receipts()
+        self.report[0]['rgb_sha256'] = 'a' * 64
+        self.rejects('browser decoded RGB receipt mismatch')
+
     def test_wrong_alias(self):
         self.report[2]['url'] = self.report[2]['url'].replace('landing_ship', 'm07')
         self.rejects('browser entry URL mismatch')
@@ -252,8 +290,8 @@ class CrossProofTests(unittest.TestCase):
         self.report[0]['info']['unexpected_alpha'] = 1
         self.rejects('browser selector inventory or alpha mismatch')
 
-    def run_public(self, mutate=None, require_manual=False):
-        self.run_audit(require_manual=require_manual)
+    def run_public(self, mutate=None, require_manual=False, require_rgb=False):
+        self.run_audit(require_manual=require_manual, require_rgb=require_rgb)
         report = json.loads(encoded(self.report))
         frames = {n: data for n, data in self.web.items() if n.endswith('.png')}
         for row in report:
@@ -265,7 +303,7 @@ class CrossProofTests(unittest.TestCase):
             archive.writestr('report.json', encoded(report))
             for name, data in frames.items():
                 archive.writestr(name, data)
-        return audit_public(self.native_path, self.web_path, path, HEAD, require_manual=require_manual)
+        return audit_public(self.native_path, self.web_path, path, HEAD, require_manual=require_manual, require_rgb=require_rgb)
 
     def rejects_public(self, message, mutate):
         with self.assertRaisesRegex(ValueError, message):
@@ -288,6 +326,28 @@ class CrossProofTests(unittest.TestCase):
             frames['m07-844-D3.png'] = fixture_png(844, 390, 0, level=1, filter_type=1)
             report[3]['png_sha256'] = sha(frames['m07-844-D3.png'])
         self.rejects_public('public damage pixels identical after decoding', change)
+
+    def test_public_rgb_receipts_allow_real_animation_change(self):
+        self.add_rgb_receipts()
+        def change(report, frames):
+            frames['m07-1280-D3.png'] = fixture_png(1280, 720, 4)
+            report[1]['png_sha256'] = sha(frames['m07-1280-D3.png'])
+            report[1]['rgb_sha256'] = opaque_rgb_sha(frames['m07-1280-D3.png'])
+        result = self.run_public(change)
+        self.assertTrue(result['public_rgb_receipts'])
+        self.assertFalse(result['public_cases'][1]['same_png_as_predeploy'])
+
+    def test_public_rgb_receipts_cannot_disappear(self):
+        self.add_rgb_receipts()
+        def change(report, frames):
+            for row in report:
+                row.pop('rgb_sha256')
+        self.rejects_public('public decoded RGB receipt coverage incomplete', change)
+
+    def test_public_rgb_receipt_mismatch(self):
+        self.add_rgb_receipts()
+        self.rejects_public('public decoded RGB receipt mismatch',
+                            lambda r, f: r[0].update(rgb_sha256='b' * 64))
 
     def test_public_localhost_not_public(self):
         self.rejects_public('not the official public studio URL', lambda r, f: r[0].update(url=self.report[0]['url']))
