@@ -10,6 +10,7 @@ const Adapter = preload("res://scripts/ui/TerrainVisualMapBridge3D.gd")
 const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 const SurfaceSampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
 const InfantryGroundContact = preload("res://scripts/ui/InfantryGroundContact.gd")
+const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
@@ -1723,7 +1724,7 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
 
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
-        share_guard_primitives: bool = true) -> Dictionary:
+        share_guard_primitives: bool = true, guard_sculpt: bool = false) -> Dictionary:
     var visible_count := 0
     var detailed := 0
     var apc_lod := 0
@@ -1740,6 +1741,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var guard_primitives: Dictionary={}
     var guard_primitive_instances: int=0
     var guard_primitive_reused: int=0
+    var guard_arrays: Dictionary=GuardLod8Review.new_pool()
+    var guard_array_selected: int=0
+    var guard_sculpt_count: int=0
     var patrol_primitive_instances: int=0
     var patrol_primitive_reused: int=0
     var fighter_visible := 0
@@ -1885,13 +1889,28 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 model.set_meta("tarvoka_engineer_visual_faction",engineer_faction)
                 detailed+=1
         elif detailed < MAX_DETAILED_UNITS and Models.supports(role):
-            model = Models.build(role,faction,false,6)
+            if role=="line" and guard_sculpt:
+                var guard_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+                if guard_faction<0:
+                    guard_faction=faction
+                model=Models.build("line",guard_faction,true,8)
+                if model!=null and (not bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)) or not GuardLod8Review.seat_damage(model)):
+                    model.free()
+                    model=null
+                if model!=null:
+                    guard_sculpt_count+=1
+                    model.set_meta("tarvoka_guard_visual_faction",guard_faction)
+                    if share_guard_primitives:
+                        var array_result: Dictionary=GuardLod8Review.share_arrays(model,guard_arrays)
+                        guard_array_selected+=int(array_result.get("selected",0))
+            if model==null:
+                model = Models.build(role,faction,false,6)
             if model != null:
                 detailed += 1
-                # Only the approved basic Guard tactical V1 factory: no
-                # specialist, hero, imported mesh or gameplay role change.
+                # Only the basic Guard tactical factory: V1 default or explicit V2.
+                # No specialist, hero, imported mesh or gameplay role change.
                 # Its pose/damage code changes nodes, never primitive geometry.
-                if share_guard_primitives and role=="line" and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(model.get_meta("tarvoka_infantry_role",""))=="line" and not bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)):
+                if share_guard_primitives and role=="line" and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(model.get_meta("tarvoka_infantry_role",""))=="line":
                     var guard_shared: Vector2i=_share_patrol_primitives(model,guard_primitives)
                     guard_primitive_instances+=guard_shared.x
                     guard_primitive_reused+=guard_shared.y
@@ -1946,6 +1965,10 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "guard_primitive_instances":guard_primitive_instances,
         "guard_primitive_unique":guard_primitives.size(),
         "guard_primitive_reused":guard_primitive_reused,
+        "guard_sculpt_count":guard_sculpt_count,
+        "guard_array_selected":guard_array_selected,
+        "guard_array_unique":guard_arrays["entries"],
+        "guard_array_reused":guard_arrays["hits"],
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "bomber_visible":bomber_visible,"bomber_lod8":bomber_lod8,
         "hidden_enemies":hidden_enemies}
@@ -2077,7 +2100,7 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) -> Node3D:
+static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
     if not Rules.valid_terrain(terrain):
@@ -2170,7 +2193,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0) 
     else:
         drone_lod.free()
     counters["drone_center_lod_models"]=drone_count
-    counters["units"] = _make_units(scene,state,cells,selected_id,viewer)
+    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt)
     # Android-safe, 4 Hz dynamic LOD: only cities already visible to the
     # public viewer are registered. Model roots and selection cells persist.
     var city_lod: Node=CityDistance.new()
