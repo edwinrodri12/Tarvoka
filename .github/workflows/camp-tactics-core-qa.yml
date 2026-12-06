@@ -10,6 +10,7 @@ on:
       - 'tests/test_camp_rules.gd'
       - 'tests/test_camp_ai.gd'
       - 'tests/test_save_codec.gd'
+      - 'tests/test_battle_session.gd'
       - 'tests/test_camp_order_hud.gd'
       - 'tests/test_camp_map_overlays.gd'
       - 'tests/test_camp_order_classic.gd'
@@ -39,6 +40,7 @@ on:
       - 'tests/test_camp_rules.gd'
       - 'tests/test_camp_ai.gd'
       - 'tests/test_save_codec.gd'
+      - 'tests/test_battle_session.gd'
       - 'tests/test_camp_order_hud.gd'
       - 'tests/test_camp_map_overlays.gd'
       - 'tests/test_camp_order_classic.gd'
@@ -154,7 +156,9 @@ jobs:
           grep -Fq 'PASS ordinary turn authority: 120 malformed phase actions and 72 invalid turn states, legacy and fog parity' /tmp/tarvoka-battle_session.log
           grep -Fq 'PASS shared board roster: 18 invalid armies, 256-unit limit, layered occupancy and full-scan lookup' /tmp/tarvoka-save_codec.log
           grep -Fq 'PASS ordinary unit combat authority: 76 invalid armies/objectives, exact exchange and legacy parity' /tmp/tarvoka-battle_session.log
-          echo 'PASS camp integrated evidence: 27 mandatory scenario receipts'
+          grep -Fq 'PASS ordinary movement authority: 216 invalid armies/objectives, three climates, layered destination and legacy parity' /tmp/tarvoka-battle_session.log
+          grep -Fq 'PASS paid action authority: 144 invalid purchase/resupply orders, exact credits and legacy parity' /tmp/tarvoka-battle_session.log
+          echo 'PASS camp integrated evidence: 29 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
