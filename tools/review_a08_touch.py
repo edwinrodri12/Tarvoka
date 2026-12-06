@@ -86,10 +86,12 @@ def events_ok(events, extended):
     return groups
 
 
-def audit(path, source, model, bundle, revision, extended=False):
+def audit(path, source, model, bundle, revision, extended=False, finish=None):
     for value, size in ((source,40),(model,64),(bundle,64)):
         need(re.fullmatch('[0-9a-f]{'+str(size)+'}',value), 'Invalid independent identity')
     need(re.fullmatch(r'[0-9]+(?:\.[0-9]+)+',revision), 'Invalid revision')
+    modern = tuple(map(int, revision.split('.'))) >= (1, 10, 3)
+    need(bool(re.fullmatch('[0-9a-f]{64}', finish or '')) if modern else finish is None, 'Missing or unexpected independent finish identity')
     expected = BASE | (EXT if extended else set())
     need(Path(path).stat().st_size <= 32_000_000, 'Oversized evidence archive')
     with ZipFile(path) as z:
@@ -100,6 +102,7 @@ def audit(path, source, model, bundle, revision, extended=False):
         m = r['manifest']
         need((r['source'],r['model'],r['revision']) == (source,model,revision), 'Wrong reviewed source')
         need((m['source_commit'],m['a08_source_sha256'],m['bundle_sha256'],m['a08']) == (source,model,bundle,'V'+revision+' EN REVISION'), 'Wrong package identity')
+        need((m.get('a08_finish_source_sha256') == finish and r.get('finish') == finish) if modern else ('a08_finish_source_sha256' not in m and 'finish' not in r), 'Wrong inspection finish identity')
         need(r['errors'] == [] and r['modelArea'] == dict(x=8,y=42,w=514,h=340), 'Browser errors or wrong model area')
         need(set(r['hashes']) == expected, 'Wrong screenshot inventory')
         frames = {}
@@ -122,6 +125,8 @@ def audit(path, source, model, bundle, revision, extended=False):
     need(noise<=100 and max(motion)>500 and restoration<=100 and first['top']<=5 and moved['top']>first['top']+20 and side>500 and delta(frames['flight-restored'],frames['scrolled'])<=100, 'Flight/scroll thresholds not met')
     groups = events_ok(r['events'],extended)
     result = dict(source=source,revision=revision,model=model,bundle=bundle,frames=len(frames),touch_sequences=len(groups),trusted_events=len(r['events']),motion=motion,restoration=restoration,scroll=moved['top']-first['top'],extended=extended)
+    if modern:
+        result['finish'] = finish
     if extended:
         rows=r['lodReceipts']
         need(set(rows)=={'lod6','lod8','lod13','destroyed13','destroyed8','restored8','restored13'}, 'Wrong extended native receipts')
@@ -151,9 +156,10 @@ def main():
     for key in ('source','model','bundle','revision'):
         p.add_argument('--'+key,required=True)
     p.add_argument('--extended',action='store_true')
+    p.add_argument('--finish',help='Independent exact inspection module SHA-256 for V1.10.3 or later')
     p.add_argument('--out',type=Path)
     args=p.parse_args()
-    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended)
+    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish)
     if args.out:
         args.out.write_text(json.dumps(result,indent=2)+'\n')
     print('PASS A08 INDEPENDENT TOUCH ARCHIVE',json.dumps(result))

@@ -59,6 +59,12 @@ jobs:
           export A08_POINTER_MODEL=$(sha256sum /tmp/a08-pointer-model.gd | cut -d ' ' -f1)
           export A08_POINTER_REVISION=$(sed -n 's/^const REVISION := "\([0-9.]*\)"$/\1/p' /tmp/a08-pointer-model.gd)
           [[ "$A08_POINTER_REVISION" =~ ^[0-9]+(\.[0-9]+)+$ ]]
+          export A08_POINTER_FINISH=''
+          if python3 -c 'import sys; sys.exit(tuple(map(int,sys.argv[1].split("."))) < (1,10,3))' "$A08_POINTER_REVISION"; then
+            git show "$A08_POINTER_SOURCE:scripts/ui/A08InspectionFinishV110.gd" >/tmp/a08-pointer-finish.gd
+            test -s /tmp/a08-pointer-finish.gd
+            export A08_POINTER_FINISH=$(sha256sum /tmp/a08-pointer-finish.gd | cut -d ' ' -f1)
+          fi
           mkdir -p /tmp/a08-pointer-archive /tmp/a08-pointer-web build/qa/a08-webgl-touch
           gh run download "$PAGES_RUN" -n github-pages -D /tmp/a08-pointer-archive
           python3 - <<'PY'
@@ -82,6 +88,8 @@ jobs:
           m=json.loads((dest/'studio-version.json').read_text())
           assert m['source_commit']==os.environ['A08_POINTER_SOURCE']
           assert m['a08_source_sha256']==os.environ['A08_POINTER_MODEL']
+          finish=os.environ['A08_POINTER_FINISH']
+          assert (m.get('a08_finish_source_sha256')==finish if finish else 'a08_finish_source_sha256' not in m), 'Wrong inspection finish identity'
           assert hashlib.sha256((dest/'index.pck').read_bytes()).hexdigest()==m['bundle_sha256']
           print('PASS A08 exact archived PCK source identity')
           PY

@@ -113,6 +113,28 @@ class TouchTests(unittest.TestCase):
     def test_extended_fake_pixel_receipt(self):
         files,r=extended_fixture(); r['damageDelta']+=1; self.write(files,r)
         with self.assertRaisesRegex(ValueError,'Extended pixel receipt'): self.run_audit(True)
+    def test_modern_finish_identity(self):
+        files,r=extended_fixture()
+        modern='1.10.3'; finish='e'*64
+        r['revision']=modern; r['receipt']['revision']=modern
+        r['manifest']['a08']='V'+modern+' EN REVISION'
+        for row in r['lodReceipts'].values(): row['revision']=modern
+        r['manifest']['a08_finish_source_sha256']=finish; r['finish']=finish
+        self.write(files,r)
+        self.assertEqual(audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,finish)['finish'],finish)
+        for expected in (None,'bad','f'*64):
+            with self.subTest(expected=expected), self.assertRaisesRegex(ValueError,'finish identity'):
+                audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,expected)
+        for location,key in ((r,'finish'),(r['manifest'],'a08_finish_source_sha256')):
+            original=location.pop(key)
+            self.write(files,r)
+            with self.assertRaisesRegex(ValueError,'finish identity'):
+                audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,finish)
+            location[key]=original
+    def test_legacy_finish_not_invented(self):
+        files,r=fixture(); r['manifest']['a08_finish_source_sha256']='e'*64
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'finish identity'): self.run_audit()
     def test_duplicate(self):
         with self.assertWarns(UserWarning): self.write(*fixture(),duplicate=True)
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()

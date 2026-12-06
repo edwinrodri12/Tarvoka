@@ -30,10 +30,16 @@ function thumb(png){
   const base=process.env.A08_POINTER_BASE||'http://127.0.0.1:8129/';
   const source=process.env.A08_POINTER_SOURCE,model=process.env.A08_POINTER_MODEL,revision=process.env.A08_POINTER_REVISION;
   need(/^[0-9a-f]{40}$/.test(source||'')&&/^[0-9a-f]{64}$/.test(model||'')&&/^[0-9.]+$/.test(revision||''),'Missing source identity');
+  const finish=process.env.A08_POINTER_FINISH||'';
+  const parts=revision.split('.').map(Number);
+  need(parts.length>=3&&parts.every(Number.isSafeInteger),'Invalid revision');
+  const modern=parts[0]>1||(parts[0]===1&&(parts[1]>10||(parts[1]===10&&parts[2]>=3)));
+  need(modern ? /^[0-9a-f]{64}$/.test(finish) : finish==='','Missing or unexpected finish identity');
   const res=await fetch(new URL('studio-version.json',base));
   need(res.ok,'Missing manifest');
   const manifest=await res.json();
   need(manifest.source_commit===source&&manifest.a08_source_sha256===model&&manifest.a08==='V'+revision+' EN REVISION','Wrong archived build');
+  need(modern ? manifest.a08_finish_source_sha256===finish : !Object.hasOwn(manifest,'a08_finish_source_sha256'),'Wrong inspection finish identity');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const frames={},hashes={},errors=[],timings={},lodReceipts={},lodDeltas={};
   const extended=process.env.A08_EXTENDED_TOUCH==='true';
@@ -94,7 +100,7 @@ function thumb(png){
     const sidebarDelta=delta(frames['flight-restored'],frames.scrolled,{x:538,y:4,w:294,h:382});
     need(moved.top>first.top+20&&sidebarDelta>500,'Touch failed to scroll native sidebar: '+JSON.stringify({first,moved,sidebarDelta}));
     need(delta(frames['flight-restored'],frames.scrolled)<=100,'Sidebar touch unexpectedly moved aircraft');
-    const report={source,revision,model,manifest,receipt,hashes,modelArea,initialNoise,motion,restoration,first,moved,sidebarDelta,timings,errors};
+    const report={source,revision,model,...(modern?{finish}:{}),manifest,receipt,hashes,modelArea,initialNoise,motion,restoration,first,moved,sidebarDelta,timings,errors};
     if(extended){
     // These row centers are measured from the actual archived scrolled
     // landscape capture. Each tap must produce a native LOD/stage receipt.
