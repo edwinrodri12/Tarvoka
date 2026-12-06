@@ -880,12 +880,20 @@ static func _batch_material(part:MeshInstance3D)->StandardMaterial3D:
         return null
     return mat
 
-static func _compact_group(group:Node3D,excluded:Array[String])->Vector2i:
+static func _compact_group(group:Node3D,excluded:Array[String],allowed_prefixes:Array[String]=[])->Vector2i:
     var buckets:Dictionary={}
     for item in group.get_children():
         var part:=item as MeshInstance3D
         if part==null or not part.visible or str(part.name) in excluded:
             continue
+        if not allowed_prefixes.is_empty():
+            var allowed:bool=false
+            for prefix in allowed_prefixes:
+                if str(part.name).begins_with(prefix):
+                    allowed=true
+                    break
+            if not allowed:
+                continue
         var mat:=_batch_material(part)
         if mat==null or part.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
             continue
@@ -953,6 +961,12 @@ static func _compact_inspection(root:Node3D)->void:
         if path.ends_with("AcabadoNavalV16"):
             excluded.assign(["PasamanosPopa_-1","TravesanoPopa_-1","PostePopa_-1_1"])
         total+=_compact_group(group,excluded)
+    # Direct hull children require an explicit allowlist: the damage
+    # authority replaces PanelCasco, JuntaCasco and Fijacion_ nodes.
+    # None of those prefixes, or the hull itself, may enter this batch.
+    var static_prefixes:Array[String]=["Ventana_","CristalLateral_","MarcoFrenteH_","MarcoFrenteV_","MarcoLateralH_","MarcoLateralV_","Respiradero_","Luz_","MarcaPopa","MarcaLateral_","Junta_","RegistroLateral_","Tirador_","AletaServicio_","PanelSensor_","FijacionMastil_","AsaRegistro_","EscaleraPopaRiel_","EscaleraPopaPeldano_","GuiaPopa_"]
+    var no_exclusions:Array[String]=[]
+    total+=_compact_group(root.get_node("Buque") as Node3D,no_exclusions,static_prefixes)
     root.set_meta("m03_static_batch_replaced",total.x)
     root.set_meta("m03_static_batch_created",total.y)
 

@@ -499,10 +499,14 @@ func _run()->void:
         meshes(compact,compact_meshes)
         var replaced:int=int(compact.get_meta("m03_static_batch_replaced",0))
         var created:int=int(compact.get_meta("m03_static_batch_created",0))
+        print("M03 COMPACT INVENTORY faction=",faction," replaced=",replaced," created=",created," net=",replaced-created)
         check(replaced-created>=20 and compact_meshes.size()==original_meshes.size()-replaced+created,"meaningful static mesh reduction")
         for part in compact_meshes:
             if part.has_meta("m03_static_batch_sources"):
                 check(part.mesh.get_surface_count()==1 and part.material_override!=null and part.get_meta("m03_static_batch_sources").size()>=2,"explicit one-surface batch provenance")
+                if part.get_parent().name=="Buque":
+                    for label in part.get_meta("m03_static_batch_sources"):
+                        check(not str(label).begins_with("PanelCasco_") and not str(label).begins_with("JuntaCasco_") and not str(label).begins_with("Fijacion_") and label!="Casco","damage authority excluded from direct batches")
                 closed(part,part.mesh.get_faces().size()/3,0.000000001)
         for stage in range(5):
             check(Art.set_damage(ordinary,stage) and Art.set_damage(compact,stage),"compacted damage stage")
