@@ -498,7 +498,7 @@ static func _hull_finish_sample(x:int,y:int,lower:bool)->Vector3:
         wear=0.10*smoothstep(56.0,106.0,yy)*(0.55+0.45*sin(xx*0.13+yy*0.11))
     var relief:float=0.20*weld+0.024*(grain-0.5)
     var value:float=clampf(0.92+0.035*panel+0.036*(grain-0.5)-0.105*weld-0.06*streak-wear,0.68,0.98)
-    var rough:float=clampf((0.77 if lower else 0.57)+0.16*weld+0.10*streak+0.14*wear+0.04*(grain-0.5),0.35,0.97)
+    var rough:float=clampf((0.85 if lower else 0.76)+0.10*weld+0.06*streak+0.07*wear+0.04*(grain-0.5),0.60,0.97)
     return Vector3(relief,value,rough)
 
 static func _apply_hull_finish(mat:StandardMaterial3D,lower:bool)->void:
@@ -1086,7 +1086,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.24")
+    root.set_meta("m03_art_revision","1.25")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1109,8 +1109,11 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     if lod>=13:
         _apply_hull_finish(hullmat,false)
         _inspection_steel(steel)
-        hullmat.roughness=0.61
-        hullmat.metallic=0.29
+        # Marine coating is dielectric paint, not polished bare metal.
+        hullmat.roughness=0.94
+        hullmat.metallic=0.12
+        hullmat.metallic_specular=0.30
+        hullmat.normal_scale=0.42
         steel.roughness=0.57
         steel.metallic=0.26
         # Match the Bastion reference's readable faction-coated surfaces
@@ -1248,7 +1251,14 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         for i in range(4):
             _box(ship,"EscaleraPopaPeldano_%d"%i,Vector3(0,0.525+0.06*i,0.529),Vector3(0.15,0.015,0.024),fastener)
         _box(ship,"MarcoTecho",Vector3(0,1.137,-0.41),Vector3(0.49,0.016,0.34),panel)
-        _box(ship,"TapaTecho",Vector3(0,1.150,-0.41),Vector3(0.40,0.017,0.26),steel)
+        var hatch_rings:Array[PackedVector3Array]=[
+            _ring(-0.13,0.20,-0.009,0.011),
+            _ring(0.13,0.20,-0.009,0.011)]
+        var hatch_finish:=_mat(STEEL.lerp(paint,0.22),0.82,0.16)
+        _superstructure_finish(hatch_finish,true)
+        _put(ship,"TapaTecho",_loft("roof_hatch_v125",hatch_rings),hatch_finish,Vector3(0,1.150,-0.41))
+        for side in [-1,1]:
+            _box(ship,"BisagraTecho_%d"%side,Vector3(float(side)*0.125,1.153,-0.28),Vector3(0.036,0.023,0.044),dark)
         for side in [-1,1]:
             var s:float=float(side)
             for i in range(3):

@@ -90,6 +90,7 @@ func variant(faction:int,lod:int)->int:
     if lod>=13:
         check(steel_mat.albedo_texture.get_width()==256 and steel_mat.albedo_texture.get_height()==128 and steel_mat.albedo_texture.get_image().has_mipmaps() and not steel_mat.uv1_triplanar,"mipmapped authored hull UV grain")
         check(steel_mat.roughness_texture!=null and steel_mat.roughness_texture.get_image().has_mipmaps(),"real mipmapped roughness map")
+        check(steel_mat.roughness>=0.90 and steel_mat.metallic<=0.15 and steel_mat.metallic_specular<=0.35 and steel_mat.normal_scale<=0.45,"matte marine coating rather than polished steel")
         check(steel_mat.normal_enabled and steel_mat.normal_texture!=null and steel_mat.normal_texture.get_image().has_mipmaps(),"real shared steel normal finish")
         var normal_image:Image=steel_mat.normal_texture.get_image()
         check(normal_image.get_width()==256 and normal_image.get_pixel(3,5)!=normal_image.get_pixel(14,9),"normal map contains relief, not a flat colour")
@@ -282,6 +283,18 @@ func variant(faction:int,lod:int)->int:
         var roof:StandardMaterial3D=(m.get_node("Buque/Techo") as MeshInstance3D).material_override
         check(cabin.albedo_texture==(bridge.material_override as StandardMaterial3D).albedo_texture and cabin.albedo_texture!=roof.albedo_texture,"shared painted cabin and separate roof finish")
         check(cabin.albedo_texture.get_width()==128 and cabin.albedo_texture.get_image().has_mipmaps() and cabin.normal_scale<0.25,"restrained cabin grain")
+        var hatch:MeshInstance3D=m.get_node("Buque/TapaTecho")
+        var frame:MeshInstance3D=m.get_node("Buque/MarcoTecho")
+        closed(hatch,32,0.0001)
+        check(hatch.position.y+hatch.get_aabb().position.y<frame.position.y+frame.get_aabb().end.y,"hatch physically seated on frame")
+        for side in [-1,1]:
+            var hinge:MeshInstance3D=m.get_node("Buque/BisagraTecho_%d"%side)
+            closed(hinge,12,0.000001)
+            var hb:AABB=hinge.get_aabb()
+            var zb:float=hinge.position.z+hb.position.z
+            var ze:float=hinge.position.z+hb.end.z
+            check(zb<hatch.position.z+hatch.get_aabb().end.z and ze>hatch.position.z+hatch.get_aabb().end.z,"hinge crosses hatch seam")
+            check(hinge.position.y+hb.position.y<frame.position.y+frame.get_aabb().end.y,"hinge seated on roof frame")
         check(glazing.albedo_texture.get_width()==192 and glazing.albedo_texture.get_height()==128 and glazing.albedo_texture.get_image().has_mipmaps() and glazing.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque authored glazing")
         var image:Image=glazing.albedo_texture.get_image()
         check(image.get_pixel(32,12).v>image.get_pixel(32,52).v and image.get_pixel(0,12).v<image.get_pixel(32,12).v,"glazing upper reflection and dark frame")
@@ -521,7 +534,7 @@ func _run()->void:
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low==1332 and mid==1532 and high==6448,"exact tactical and optimized inspection allocations")
+        check(low==1332 and mid==1532 and high==6492,"exact tactical and bounded refined inspection allocations")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
@@ -602,7 +615,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.24","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.25","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -661,5 +674,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.24: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.25: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
