@@ -448,13 +448,15 @@ func _shared_pixel_probe(view: SubViewport)->Dictionary:
         models.append(model)
     var states: Array[String]=["rest","repair","damaged_move","destroyed","rest"]
     var baseline: Array[Dictionary]=[]
-    for model in models:
+    for i in range(models.size()):
+        var model: Node3D=models[i]
+        var faction: int=[0,5][i]
         for other in models:
             other.visible=other==model
         for mode in states:
             await _history_frame(view,model,mode)
-        baseline.append({"rest":await _history_frame(view,model,"rest"),
-            "damaged_move":await _history_frame(view,model,"damaged_move")})
+        baseline.append({"rest":await _history_frame(view,model,"rest","shared_f%d_rest_baseline"%faction),
+            "damaged_move":await _history_frame(view,model,"damaged_move","shared_f%d_damaged_move_baseline"%faction)})
         await _history_frame(view,model,"rest")
     for model in models:
         model.visible=true
@@ -488,14 +490,15 @@ func _shared_pixel_probe(view: SubViewport)->Dictionary:
         for other in models:
             other.visible=other==model
         for mode in ["rest","damaged_move"]:
-            var frame: Dictionary=await _history_frame(view,model,mode)
+            var faction: int=[0,5][i]
+            var frame: Dictionary=await _history_frame(view,model,mode,"shared_f%d_%s_candidate"%[faction,mode])
             var exact: bool=frame==baseline[i][mode]
             check(exact,"shared index native state and pixel equality faction %d %s"%[i,mode])
             if exact:
                 comparisons+=1
         await _history_frame(view,model,"rest")
     parent.free()
-    return {"factions":[0,5],"shared_resource_count":shared_ids.size(),"exact_pixel_comparisons":comparisons}
+    return {"factions":[0,5],"shared_resource_count":shared_ids.size(),"exact_pixel_comparisons":comparisons,"archived_pairs":4}
 
 func _run()->void:
     _synthetic()
