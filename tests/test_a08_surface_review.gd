@@ -76,6 +76,39 @@ func compare_relief(old:Node3D,new:Node3D,enabled:bool) -> void:
     check(new.has_meta(Finish.RELIEF_FLAG)==enabled,"relief opt-in and LOD isolation")
     check(old.get_node("Airframe").transform==new.get_node("Airframe").transform,"same relief body pose")
 
+func compare_end(old:Node3D,new:Node3D,enabled:bool) -> void:
+    var a:Array[Node]=old.find_children("*","MeshInstance3D",true,false)
+    var b:Array[Node]=new.find_children("*","MeshInstance3D",true,false)
+    check(a.size()==b.size(),"end finish node count")
+    var changed:int=0
+    for i in range(mini(a.size(),b.size())):
+        var x:=a[i] as MeshInstance3D
+        var y:=b[i] as MeshInstance3D
+        var am:=x.material_override as StandardMaterial3D
+        var bm:=y.material_override as StandardMaterial3D
+        check(old.get_path_to(x)==new.get_path_to(y) and x.mesh.get_faces()==y.mesh.get_faces() and x.mesh.get_aabb()==y.mesh.get_aabb(),"end finish geometry unchanged")
+        check(x.transform==y.transform and x.visible==y.visible,"end finish pose unchanged")
+        check(am.albedo_color==bm.albedo_color and am.roughness==bm.roughness and am.metallic==bm.metallic and am.transparency==bm.transparency,"end finish palette/constants")
+        if enabled and x.name in ["Fuselage","EngineShell","FinShell"]:
+            changed+=1
+            check(bm.normal_enabled and bm.normal_texture!=null and bm.normal_texture.get_image().has_mipmaps(),"end finish normal")
+            var arr:Array=(y.mesh as ArrayMesh).surface_get_arrays(0)
+            var vertices:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+            var normals:PackedVector3Array=arr[Mesh.ARRAY_NORMAL]
+            var uv:PackedVector2Array=arr[Mesh.ARRAY_TEX_UV]
+            var tangent:PackedFloat32Array=arr[Mesh.ARRAY_TANGENT]
+            check(uv.size()==vertices.size() and tangent.size()==vertices.size()*4,"end finish complete UV")
+            var caps:int=0
+            for n in range(vertices.size()):
+                var v:=Vector3(tangent[n*4],tangent[n*4+1],tangent[n*4+2])
+                check(uv[n].is_finite() and v.is_finite() and absf(v.length()-1.0)<0.001 and absf(v.dot(normals[n]))<0.001,"end finish tangent/UV finite")
+                if uv[n].y>0.75: caps+=1
+            if x.name!="FinShell": check(caps>0,"separate cap UV island")
+        else:
+            check(am.albedo_texture==bm.albedo_texture and am.normal_texture==bm.normal_texture and am.roughness_texture==bm.roughness_texture,"end finish non-target unchanged")
+    check(changed==(5 if enabled else 0),"five target shells only")
+    check(new.has_meta(Finish.END_FINISH_FLAG)==enabled,"end finish isolation")
+
 func _run() -> void:
     var shared:Texture2D
     for faction in range(-1,8):
@@ -85,16 +118,23 @@ func _run() -> void:
             compare(old,new,lod==13)
             var relief:Node3D=Art.build(faction,lod,true,true,true,true,true,true)
             compare_relief(new,relief,lod==13)
+            var end_model:Node3D=Art.build(faction,lod,true,true,true,true,true,true,true)
+            compare_end(relief,end_model,lod==13)
             for stage in range(5):
                 for action in ["idle","move","attack","impact","destroy"]:
                     check(Art.pose(old,action,0.35,stage) and Art.pose(new,action,0.35,stage),"same action acceptance")
                     compare(old,new,lod==13)
                     check(Art.pose(relief,action,0.35,stage),"relief action")
                     compare_relief(new,relief,lod==13)
+                    check(Art.pose(end_model,action,0.35,stage),"end finish action")
+                    compare_end(relief,end_model,lod==13)
             check(Art.repaint(old,7) and Art.repaint(new,7),"repaint")
             compare(old,new,lod==13)
             check(Art.repaint(relief,7),"relief repaint")
             compare_relief(new,relief,lod==13)
+            check(Art.repaint(end_model,7),"end finish repaint")
+            compare_end(relief,end_model,lod==13)
+            end_model.free()
             relief.free()
             if lod==13:
                 var surface:=new.get_meta("a08_surface_enamel") as StandardMaterial3D
@@ -164,6 +204,22 @@ func _run() -> void:
             if img!=null and not img.is_empty():
                 check(img.save_png(folder+"/relief_%d_%s.png"%[i,"new" if enabled else "old"])==OK,"save relief frame")
             model.free()
+    for i in range(4):
+        var eyes:Array[Vector3]=[Vector3(0,0.7,5.0),Vector3(-2.6,1.5,4.0),Vector3(2,3,2),Vector3(3,8,-2)]
+        camera.position=eyes[i]
+        camera.look_at(Vector3(0,0.1,0.8) if i<2 else Vector3.ZERO)
+        camera.size=2.4 if i<2 else 4.45
+        for enabled in [false,true]:
+            var model:Node3D=Art.build(0,13,true,true,true,true,true,true,enabled)
+            view.add_child(model)
+            await process_frame
+            await process_frame
+            await RenderingServer.frame_post_draw
+            var img:Image=view.get_texture().get_image()
+            check(img!=null and not img.is_empty(),"actual end finish frame")
+            if img!=null and not img.is_empty():
+                check(img.save_png(folder+"/end_%d_%s.png"%[i,"new" if enabled else "old"])==OK,"save end frame")
+            model.free()
     view.queue_free()
-    if failures==0: print("PASS A08 SURFACE REVIEW: 27 variants, 1350 action pairs, 16 real frames; geometry and defaults preserved")
+    if failures==0: print("PASS A08 SURFACE REVIEW: 27 variants, 2025 action pairs, 24 real frames; geometry and defaults preserved")
     quit(0 if failures==0 else 1)

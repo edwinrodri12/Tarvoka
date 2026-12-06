@@ -18,6 +18,12 @@ static var _relief_axial_roughness:ImageTexture
 static var _relief_axial_normal:ImageTexture
 static var _relief_meshes:Dictionary={}
 const MAX_RELIEF_MESHES:int=12
+const END_FINISH_FLAG:String="a08_end_finish_review"
+static var _end_meshes:Dictionary={}
+static var _end_albedo:ImageTexture
+static var _end_roughness:ImageTexture
+static var _end_normal:ImageTexture
+const MAX_END_MESHES:int=8
 static var _satin_albedo:ImageTexture
 static var _satin_roughness:ImageTexture
 static var _rim: ArrayMesh
@@ -451,7 +457,7 @@ static func _axial_atlas(channel:int) -> ImageTexture:
 static func _relief_mesh(source:Mesh,axial:bool) -> ArrayMesh:
     if not source is ArrayMesh or source.get_surface_count()!=1:
         return null
-    var key:String=str(source.get_instance_id())+":"+str(axial)
+    var key:Array=[source,axial]
     var cached:=_relief_meshes.get(key) as ArrayMesh
     if cached!=null:
         return cached
@@ -552,4 +558,158 @@ static func apply_relief_review(root:Node3D) -> bool:
         parts[i].material_override=wing if i<4 else axial
     root.set_meta("a08_surface_enamel",wing)
     root.set_meta(RELIEF_FLAG,true)
+    return true
+
+# Separate UV islands for the flat end faces, with a circumferential
+# service-cover detail. The sidewall retains the certified axial atlas.
+# Fin panels share this atlas but use the larger rectangular upper island.
+static func _end_atlas(channel:int) -> ImageTexture:
+    var cached:ImageTexture=_end_albedo if channel==0 else (_end_roughness if channel==1 else _end_normal)
+    if cached!=null:
+        return cached
+    var image:=Image.create(256,256,false,Image.FORMAT_RGBA8)
+    var base_value:float=0.96 if channel==0 else (0.94 if channel==1 else 0.5)
+    var joint:float=0.71 if channel==0 else (0.99 if channel==1 else 0.30)
+    var face:float=0.88 if channel==0 else (0.84 if channel==1 else 0.55)
+    var lip:float=0.94 if channel==0 else (0.90 if channel==1 else 0.66)
+    image.fill(Color(base_value,base_value,base_value,1.0))
+    # Sidewall region: 0..191. Copy the previous atlas for the axial shell.
+    var side:Image=_axial_atlas(channel if channel!=2 else 0).get_image()
+    if channel==2:
+        # Neutral height values derived from the same authored side panel layout.
+        # Albedo intensity is only a height input, not a normal texture.
+        pass
+    side.clear_mipmaps()
+    side.resize(256,192,Image.INTERPOLATE_BILINEAR)
+    image.blit_rect(side,Rect2i(0,0,256,192),Vector2i.ZERO)
+    # Two end-face islands: rear and nose. The rims are closed rings
+    # in UV space and all texels stay inside the reserved lower strip.
+    for center_x in [48,144]:
+        for y in range(194,254):
+            for x in range(center_x-30,center_x+30):
+                var radius:float=Vector2(float(x-center_x)/28.0,float(y-224)/28.0).length()
+                var value:float=base_value
+                if radius<0.84: value=face
+                if absf(radius-0.84)<0.045: value=joint
+                if absf(radius-0.73)<0.035: value=lip
+                if radius<0.30: value=base_value
+                if absf(radius-0.30)<0.04: value=joint
+                image.set_pixel(x,y,Color(value,value,value,1.0))
+        for offset in [Vector2i(0,-17),Vector2i(17,0),Vector2i(0,17),Vector2i(-17,0)]:
+            image.fill_rect(Rect2i(Vector2i(center_x,224)+offset-Vector2i.ONE,Vector2i(3,3)),Color(joint,joint,joint,1.0))
+    if channel==2:
+        cached=_normal_from_height(image,1.5)
+        _end_normal=cached
+    else:
+        image.generate_mipmaps()
+        cached=ImageTexture.create_from_image(image)
+        if channel==0: _end_albedo=cached
+        else: _end_roughness=cached
+    return cached
+
+static func _end_mesh(source:Mesh,fin:bool) -> ArrayMesh:
+    if not source is ArrayMesh or source.get_surface_count()!=1:
+        return null
+    var key:Array=[source,fin]
+    var cached:=_end_meshes.get(key) as ArrayMesh
+    if cached!=null:
+        return cached
+    var arrays:Array=source.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    if vertices.size()!=normals.size() or vertices.size()%3!=0:
+        return null
+    if arrays[Mesh.ARRAY_INDEX] is PackedInt32Array and not (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
+        return null
+    var bounds:AABB=source.get_aabb()
+    if bounds.size.x<=0 or bounds.size.y<=0 or bounds.size.z<=0:
+        return null
+    var uv:=PackedVector2Array()
+    var tangents:=PackedFloat32Array()
+    uv.resize(vertices.size())
+    tangents.resize(vertices.size()*4)
+    var old_uv:PackedVector2Array
+    if not fin:
+        old_uv=arrays[Mesh.ARRAY_TEX_UV]
+        if old_uv.size()!=vertices.size(): return null
+    for i in range(0,vertices.size(),3):
+        var first:Vector3=vertices[i]
+        var cap:bool=not fin and absf(vertices[i+1].z-first.z)<0.000001 and absf(vertices[i+2].z-first.z)<0.000001 and (absf(first.z-bounds.position.z)<0.000001 or absf(first.z-bounds.end.z)<0.000001)
+        for j in range(i,i+3):
+            var p:Vector3=vertices[j]
+            var n:Vector3=normals[j].normalized()
+            var tangent:Vector3
+            var handed:float
+            if cap:
+                var front:bool=absf(first.z-bounds.position.z)<0.000001
+                var center_x:float=48.0 if front else 144.0
+                # Use each cap's actual radius, not the larger fuselage AABB.
+                # Scaling the narrow caps into the island keeps their rings readable.
+                var extent:=Vector2.ZERO
+                for k in range(vertices.size()):
+                    if absf(vertices[k].z-first.z)<0.000001:
+                        extent.x=maxf(extent.x,absf(vertices[k].x))
+                        extent.y=maxf(extent.y,absf(vertices[k].y))
+                if minf(extent.x,extent.y)<=0.0: return null
+                uv[j]=Vector2((center_x+clampf(p.x/extent.x,-1,1)*26.0)/256.0,(224.0+clampf(p.y/extent.y,-1,1)*26.0)/256.0)
+                tangent=Vector3.RIGHT-n*n.dot(Vector3.RIGHT)
+                handed=1.0 if n.cross(tangent).dot(Vector3.UP)>=0.0 else -1.0
+            elif fin:
+                uv[j]=Vector2(0.19+0.59*(p.y-bounds.position.y)/bounds.size.y,0.12+0.59*(p.z-bounds.position.z)/bounds.size.z)
+                tangent=Vector3.UP-n*n.dot(Vector3.UP)
+                handed=1.0 if n.cross(tangent).dot(Vector3.BACK)>=0.0 else -1.0
+            else:
+                uv[j]=Vector2(old_uv[j].x,old_uv[j].y*0.74)
+                tangent=Vector3(p.y,-p.x,0).normalized()
+                tangent-=n*n.dot(tangent)
+                handed=1.0 if n.cross(tangent).dot(Vector3.BACK)>=0.0 else -1.0
+            if tangent.length_squared()<0.000001:
+                tangent=Vector3.FORWARD-n*n.dot(Vector3.FORWARD)
+            if tangent.length_squared()<0.000001:
+                tangent=Vector3.RIGHT-n*n.dot(Vector3.RIGHT)
+            tangent=tangent.normalized()
+            if not tangent.is_finite() or tangent.length_squared()<0.9: return null
+            tangents[j*4]=tangent.x
+            tangents[j*4+1]=tangent.y
+            tangents[j*4+2]=tangent.z
+            tangents[j*4+3]=handed
+    arrays[Mesh.ARRAY_TEX_UV]=uv
+    arrays[Mesh.ARRAY_TANGENT]=tangents
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    if result.get_faces()!=source.get_faces() or result.get_aabb()!=source.get_aabb(): return null
+    if _end_meshes.size()<MAX_END_MESHES: _end_meshes[key]=result
+    return result
+
+static func apply_end_finish_review(root:Node3D) -> bool:
+    if not is_instance_valid(root) or not root.has_meta(RELIEF_FLAG) or root.has_meta(END_FINISH_FLAG):
+        return false
+    var labels:Array[String]=["Fuselage","Nacelle_-1/EngineShell","Nacelle_1/EngineShell","Fin_-1/FinShell","Fin_1/FinShell"]
+    var parts:Array[MeshInstance3D]=[]
+    var replacements:Array[ArrayMesh]=[]
+    for i in range(labels.size()):
+        var part:=root.get_node_or_null("Airframe/"+labels[i]) as MeshInstance3D
+        if part==null or not part.material_override is StandardMaterial3D: return false
+        var replacement:=_end_mesh(part.mesh,i>=3)
+        if replacement==null: return false
+        parts.append(part)
+        replacements.append(replacement)
+    var axial:=parts[0].material_override.duplicate() as StandardMaterial3D
+    var fin:=parts[3].material_override.duplicate() as StandardMaterial3D
+    for mat in [axial,fin]:
+        mat.albedo_texture=_end_atlas(0)
+        mat.roughness_texture=_end_atlas(1)
+        mat.normal_enabled=true
+        mat.normal_texture=_end_atlas(2)
+        mat.normal_scale=0.55
+        mat.uv1_triplanar=false
+        mat.uv1_scale=Vector3.ONE
+        mat.uv1_offset=Vector3.ZERO
+        mat.texture_repeat=true
+        mat.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    for i in range(parts.size()):
+        parts[i].mesh=replacements[i]
+        parts[i].material_override=axial if i<3 else fin
+    root.set_meta("a08_end_fin_enamel",fin)
+    root.set_meta(END_FINISH_FLAG,true)
     return true
