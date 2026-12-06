@@ -42,6 +42,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:|Assertion failed' /tmp/fog-diamond/stock.log; then exit 1; fi
           grep -F 'PASS AI observation stock boundary:' /tmp/fog-diamond/stock.log
           grep -F 'PASS AI observation collections: 92 malformed systems, mirrored fog/clear and no private fallback' /tmp/fog-diamond/stock.log
+          grep -F 'PASS public exchange stock privacy: 64 private variants, HUD parity and real counterattack' /tmp/fog-diamond/stock.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
