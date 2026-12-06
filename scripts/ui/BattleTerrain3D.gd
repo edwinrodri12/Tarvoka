@@ -9,6 +9,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Adapter = preload("res://scripts/ui/TerrainVisualMapBridge3D.gd")
 const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 const SurfaceSampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
+const InfantryGroundContact = preload("res://scripts/ui/InfantryGroundContact.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
@@ -1902,6 +1903,17 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if role=="landing_ship" and model.has_meta("m07_art_revision"):
             altitude=-0.04
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
+        # Infantry boots are not centered vehicle proxies. Keep their
+        # approved geometry and rig, but align the actual sole triangles
+        # to this public terrain fan. Fallbacks and water stay unchanged.
+        if role in ["line","engineer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
+            var ground_center: float=_cell_height(cells[cell])
+            var ground_corners: PackedFloat32Array=_corners(cells,cell)
+            var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)
+            var contact: Dictionary=InfantryGroundContact.align_rest(model,world_at(cell),CELL*0.5,sampler)
+            if not contact.is_empty():
+                model.set_meta("tarvoka_infantry_ground_contact",true)
+                model.set_meta("tarvoka_infantry_ground_offset",contact["correction"])
         if role=="apc" and APCTactical.has_model(model):
             APCTactical.rebase(model)
         model.set_meta("visual_layer",Domains.layer(unit))

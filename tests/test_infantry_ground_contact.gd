@@ -1,5 +1,5 @@
 extends SceneTree
-# Isolated actual battle factory probe; no production terrain call site.
+# Actual production placement candidate, with independent old-offset reference.
 const Ground=preload("res://scripts/ui/InfantryGroundContact.gd")
 const Battle=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
@@ -32,6 +32,8 @@ func _snapshot(model: Node3D)->Dictionary:
 
 func _run()->void:
     var records: Array[Dictionary]=[]
+    var fan: PackedVector3Array=Ground._fan_points(Vector3(-0.8,0.4,-0.6),Vector3(0.8,0.4,-0.6),Vector3(0,0.4,0.8),Vector3.ZERO,1.2)
+    check(fan.has(Vector3(0,0.4,0)) and fan.size()>1,"terrain center and radial intersections included")
     for faction in range(8):
         var cells: Dictionary={}
         for y in range(5):
@@ -64,6 +66,13 @@ func _run()->void:
             var origin: Vector3=Battle.world_at(cell)
             var sampler: Callable=func(x: float,z: float)->float: return Battle.height_at(cells,cell,x,z)
             var snapshot: Dictionary=_snapshot(model)
+            var automatic_pos: Vector3=model.position
+            var automatic: Dictionary=Ground.measure(model,origin,Battle.CELL*0.5,sampler)
+            check(bool(model.get_meta("tarvoka_infantry_ground_contact",false)) and not automatic.is_empty(),"actual factory applies ground contact")
+            if automatic.is_empty():
+                continue
+            check(absf(float(automatic["minimum_clearance"])-Ground.CONTACT_GAP)<0.001,"automatic sole contact")
+            model.position.y=Battle.height_at(cells,cell)+0.43
             var before_pos: Vector3=model.position
             var before_basis: Basis=model.basis
             var initial: Dictionary=Ground.measure(model,origin,Battle.CELL*0.5,sampler)
@@ -77,6 +86,7 @@ func _run()->void:
             if result.is_empty():
                 continue
             var after: Dictionary=result["after"]
+            check(model.position.is_equal_approx(automatic_pos),"actual factory equals independent legacy-offset correction")
             check(absf(float(after["minimum_clearance"])-Ground.CONTACT_GAP)<0.001,"actual lowest vertex contacts surface")
             check(_snapshot(model)==snapshot and model.basis==before_basis and model.position.x==before_pos.x and model.position.z==before_pos.z,"only root vertical placement changed")
             for foot in after["feet"]:
@@ -102,7 +112,7 @@ func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
     var file: FileAccess=FileAccess.open(OUT+"/receipt.json",FileAccess.WRITE)
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"records":records,"scope":"actual mesh contact diagnostic and isolated candidate, not production invocation"},"  "))
+        file.store_string(JSON.stringify({"schema":1,"records":records,"scope":"actual factory placement candidate; sole vertex and terrain fan extrema, not integrated main"},"  "))
         file.close()
     else:
         check(false,"receipt")
