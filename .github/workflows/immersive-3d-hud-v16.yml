@@ -12,37 +12,52 @@ on:
       - 'tests/test_3d_multiturn_hotseat.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/BattleRanges3D.gd'
+      - '.github/workflows/immersive-3d-hud-v16.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   test-3d-hud:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Godot 4.3
         shell: bash
         run: |
           curl -fLsS --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -oq /tmp/godot.zip -d /tmp/
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          command -v xvfb-run
       - name: Godot import assets and parse scripts
         shell: bash
         run: |
-          timeout 130s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --quit 2>&1 | tee /tmp/hud-import.log
+          set -euo pipefail
+          timeout 130s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/hud-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/hud-import.log; then exit 1; fi
       - name: Validate native 3D HUD and orders
         shell: bash
         run: |
-          set -o pipefail
-          timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_immersive_battle_3d_hud.gd 2>&1 | tee /tmp/hud-3d-test.log
-          if grep -E 'SCRIPT ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-3d-test.log; then
+          set -euo pipefail
+          # Real GL compatibility renderer (Mesa software), never dummy mesh storage.
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_immersive_battle_3d_hud.gd 2>&1 | tee /tmp/hud-3d-test.log
+          grep -F 'OpenGL API' /tmp/hud-3d-test.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-3d-test.log; then
             exit 1
           fi
           grep -F 'PASS immersive 3D HUD V16' /tmp/hud-3d-test.log
+          grep -Fxq 'PASS layered enemy live 3D selector: six actual map scenarios, two exact attacks, stale/replaced denial and camera parity' /tmp/hud-3d-test.log
+          grep -Fxq 'PASS 3D equal replacement UI: eight rejected taps or buttons, external ticket preserved, no state or scene mutation' /tmp/hud-3d-test.log
       - name: Multi-turn 3D hotseat fog, camera and attack
         shell: bash
         run: |
-          set -o pipefail
-          timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_3d_multiturn_hotseat.gd 2>&1 | tee /tmp/hud-multiturn.log
-          if grep -E 'SCRIPT ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-multiturn.log; then
+          set -euo pipefail
+          # Real GL compatibility renderer (Mesa software), never dummy mesh storage.
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_3d_multiturn_hotseat.gd 2>&1 | tee /tmp/hud-multiturn.log
+          grep -F 'OpenGL API' /tmp/hud-multiturn.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-multiturn.log; then
             exit 1
           fi
           grep -F 'PASS TARVOKA 3D multi-turn hotseat' /tmp/hud-multiturn.log

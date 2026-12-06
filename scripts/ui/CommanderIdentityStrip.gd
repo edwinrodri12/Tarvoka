@@ -83,7 +83,12 @@ func _ready() -> void:
         # Large identity comes from the same approved artwork as the small
         # selection cards, no separately invented battle image.
         var crest: TextureRect = TextureRect.new()
+        crest.name = "CommanderCrest%d" % side
         crest.visible = false
+        crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        # Retain the existing compatibility reference, but let the tree
+        # own its lifetime. Hidden children do not participate in layout.
+        inside.add_child(crest)
         crests.append(crest)
 
 func bind_state(state: Dictionary, vs_ai: bool) -> void:

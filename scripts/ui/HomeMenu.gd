@@ -34,6 +34,19 @@ var _all_menu_buttons: Array[Button] = []
 const OFFICIAL_ICON_HD := "res://assets/branding/tarvoka_emblem_fictional_planet_512.webp"
 const OFFICIAL_ICON := "res://assets/branding/tarvoka_icon_fictional_planet_64.png"
 
+static func _load_brand_texture(path: String) -> Texture2D:
+    # Exported PCK/APK files contain imported textures, not necessarily
+    # the original image bytes. Prefer ResourceLoader for every build.
+    if ResourceLoader.exists(path):
+        return ResourceLoader.load(path) as Texture2D
+    # Preserve pre-import source-tree tests without attempting raw loads
+    # for paths already known to the resource importer.
+    if FileAccess.file_exists(path):
+        var raw := Image.new()
+        if raw.load(path) == OK:
+            return ImageTexture.create_from_image(raw)
+    return null
+
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -70,9 +83,9 @@ func _ready() -> void:
     _brand_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     _brand_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     _brand_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    var mark := Image.new()
-    if mark.load(OFFICIAL_ICON_HD) == OK or mark.load(OFFICIAL_ICON) == OK:
-        _brand_image.texture = ImageTexture.create_from_image(mark)
+    _brand_image.texture = _load_brand_texture(OFFICIAL_ICON_HD)
+    if _brand_image.texture == null:
+        _brand_image.texture = _load_brand_texture(OFFICIAL_ICON)
     masthead.add_child(_brand_image)
     var brand_labels := VBoxContainer.new()
     brand_labels.size_flags_vertical = Control.SIZE_SHRINK_CENTER
