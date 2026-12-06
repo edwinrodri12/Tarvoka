@@ -16,6 +16,8 @@ static var _roughness_texture:ImageTexture
 static var _steel_normal:ImageTexture
 static var _deck_normal:ImageTexture
 static var _hull_finish_maps:Dictionary={}
+static var _superstructure_maps:Dictionary={}
+static var _glass_finish:ImageTexture
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
 static var _flash_texture:ImageTexture
@@ -529,6 +531,57 @@ static func _apply_hull_finish(mat:StandardMaterial3D,lower:bool)->void:
     mat.uv1_scale=Vector3.ONE
     mat.texture_repeat=false
 
+# Restrained painted superstructure: larger sheet panels and fine
+# drainage traces instead of the generic coarse steel grain.
+static func _superstructure_finish(mat:StandardMaterial3D,roof:bool)->void:
+    if not _superstructure_maps.has(roof):
+        var albedo:=Image.create(128,128,false,Image.FORMAT_RGB8)
+        var rough:=Image.create(128,128,false,Image.FORMAT_RGB8)
+        for y in range(128):
+            for x in range(128):
+                var xx:float=float(x)
+                var yy:float=float(y)
+                var seam:float=1.0-smoothstep(0.0,1.7,minf(fposmod(xx,64.0),64.0-fposmod(xx,64.0)))
+                var seam_y:float=1.0-smoothstep(0.0,1.4,minf(fposmod(yy,64.0),64.0-fposmod(yy,64.0)))
+                var joint:float=maxf(seam,seam_y)
+                var grain:float=0.012*sin(xx*2.1+yy*1.3)+0.008*cos(xx*0.91-yy*2.3)
+                var drip:float=pow(maxf(0.0,cos(xx*TAU/32.0)),12.0)*smoothstep(3.0,24.0,fposmod(yy,64.0))*(1.0-smoothstep(45.0,63.0,fposmod(yy,64.0)))
+                var tone:float=0.95+grain-0.055*joint-(0.012 if roof else 0.032)*drip
+                var finish:float=(0.72 if roof else 0.65)+0.12*joint+0.035*drip+grain
+                albedo.set_pixel(x,y,Color(tone,tone,tone))
+                rough.set_pixel(x,y,Color(finish,finish,finish))
+        var maps:Array[ImageTexture]=[]
+        for image in [albedo,rough]:
+            image.generate_mipmaps()
+            maps.append(ImageTexture.create_from_image(image))
+        _superstructure_maps[roof]=maps
+    var maps:Array=_superstructure_maps[roof]
+    _inspection_steel(mat)
+    mat.albedo_texture=maps[0]
+    mat.roughness_texture=maps[1]
+    mat.normal_scale=0.18
+    mat.uv1_scale=Vector3(1.6,1.6,1.6)
+
+# Original opaque glazing with a subdued upper reflection band and
+# dark edge, repeated per BoxMesh UV atlas cell. No transparent glass.
+static func _glazing_finish()->ImageTexture:
+    if _glass_finish!=null:
+        return _glass_finish
+    var image:=Image.create(192,128,false,Image.FORMAT_RGB8)
+    for y in range(128):
+        for x in range(192):
+            var u:float=(float(x%64)+0.5)/64.0
+            var v:float=(float(y%64)+0.5)/64.0
+            var edge:float=smoothstep(0.0,0.09,minf(minf(u,1.0-u),minf(v,1.0-v)))
+            var reflection:float=(1.0-smoothstep(0.13,0.42,v))*smoothstep(0.09,0.24,u)*(1.0-smoothstep(0.85,0.97,u))
+            var diagonal:float=1.0-smoothstep(0.025,0.13,absf(v-(0.14+0.30*u)))
+            var tint:Color=Color("#344d5b").lerp(Color("#9dbfcb"),0.57*reflection+0.16*diagonal)
+            tint=Color("#263541").lerp(tint,edge)
+            image.set_pixel(x,y,tint)
+    image.generate_mipmaps()
+    _glass_finish=ImageTexture.create_from_image(image)
+    return _glass_finish
+
 static func _inspection_steel(mat:StandardMaterial3D)->void:
     mat.normal_enabled=true
     mat.normal_texture=_finish_normal(false)
@@ -926,7 +979,7 @@ static func _batch_material(part:MeshInstance3D)->StandardMaterial3D:
         return null
     if mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or not is_equal_approx(mat.albedo_color.a,1.0) or mat.vertex_color_use_as_albedo or mat.uv1_triplanar or mat.normal_enabled or mat.emission_enabled:
         return null
-    if mat.albedo_texture!=null or mat.roughness_texture!=null or mat.metallic_texture!=null or mat.normal_texture!=null:
+    if (mat.albedo_texture!=null and not mat.get_meta("m03_batch_uv_glazing",false)) or mat.roughness_texture!=null or mat.metallic_texture!=null or mat.normal_texture!=null:
         return null
     return mat
 
@@ -958,6 +1011,8 @@ static func _compact_group(group:Node3D,excluded:Array[String],allowed_prefixes:
             continue
         var vertices:=PackedVector3Array()
         var normals:=PackedVector3Array()
+        var uvs:=PackedVector2Array()
+        var preserve_uv:bool=(parts[0] as MeshInstance3D).material_override.get_meta("m03_batch_uv_glazing",false)
         var labels:Array[String]=[]
         var valid:bool=true
         for item in parts:
@@ -966,7 +1021,8 @@ static func _compact_group(group:Node3D,excluded:Array[String],allowed_prefixes:
             var v:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
             var n:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
             var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
-            if v.is_empty() or n.size()!=v.size():
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV]!=null else PackedVector2Array()
+            if v.is_empty() or n.size()!=v.size() or (preserve_uv and uv.size()!=v.size()):
                 valid=false
                 break
             var normal_basis:Basis=part.transform.basis.inverse().transposed()
@@ -978,16 +1034,20 @@ static func _compact_group(group:Node3D,excluded:Array[String],allowed_prefixes:
                 var index:int=i if indices.is_empty() else indices[i]
                 vertices.append(part.transform*v[index])
                 normals.append((normal_basis*n[index]).normalized())
+                if preserve_uv:
+                    uvs.append(uv[index])
             labels.append(str(part.name))
         if not valid:
             continue
-        var key:String="static_batch_v123:"+str(group.name)+":"+str(labels)
+        var key:String="static_batch_v124:"+str(group.name)+":"+str(labels)
         var mesh:ArrayMesh=_geometry.get(key) as ArrayMesh
         if mesh==null:
             var arrays:Array=[]
             arrays.resize(Mesh.ARRAY_MAX)
             arrays[Mesh.ARRAY_VERTEX]=vertices
             arrays[Mesh.ARRAY_NORMAL]=normals
+            if preserve_uv:
+                arrays[Mesh.ARRAY_TEX_UV]=uvs
             mesh=ArrayMesh.new()
             mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
             _geometry[key]=mesh
@@ -1026,7 +1086,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.23")
+    root.set_meta("m03_art_revision","1.24")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1057,7 +1117,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         # without losing the neutral marine steel and dark non-slip deck.
         bridge_paint.albedo_color=STEEL.lerp(paint,0.60)
         hullmat.albedo_color=STEEL.lightened(0.25).lerp(paint,0.55)
-        _inspection_steel(bridge_paint)
+        _superstructure_finish(bridge_paint,false)
         _inspection_steel(painted)
         _inspection_steel(dark)
         deck.normal_enabled=true
@@ -1067,6 +1127,9 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         deck.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
         glass.metallic=0.45
         glass.roughness=0.20
+        glass.albedo_texture=_glazing_finish()
+        glass.albedo_color=Color.WHITE
+        glass.set_meta("m03_batch_uv_glazing",true)
     var ship:=_node(root,"Buque")
     # Long, low escort hull, not the broad rectangular M07 landing hull.
     var rings:Array[PackedVector3Array]=[
@@ -1110,13 +1173,15 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
     if lod>=13:
         var cabin_finish:=_mat(STEEL.lerp(paint,0.42),0.59,0.27)
-        _inspection_steel(cabin_finish)
+        _superstructure_finish(cabin_finish,false)
         _put(ship,"Superestructura",_cabin_profile(),cabin_finish,Vector3(0,0.63,-0.12))
     else:
         _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
     _block(ship,"Puente",Vector3(0,0.94,-0.41),Vector3(0.72,0.25,0.55),bridge_paint)
     if lod>=13:
-        _put(ship,"Techo",_roof_profile(),steel,Vector3(0,1.095,-0.41))
+        var roof_finish:=_mat(STEEL.darkened(0.04),0.72,0.16)
+        _superstructure_finish(roof_finish,true)
+        _put(ship,"Techo",_roof_profile(),roof_finish,Vector3(0,1.095,-0.41))
     else:
         _block(ship,"Techo",Vector3(0,1.095,-0.41),Vector3(0.78,0.075,0.60),steel)
     for i in [-1,0,1]:

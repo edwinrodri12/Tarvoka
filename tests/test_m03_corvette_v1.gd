@@ -276,6 +276,18 @@ func variant(faction:int,lod:int)->int:
     var color:Color=Style.faction_color(faction) if faction>=0 else Art.STEEL
     var bridge:MeshInstance3D=m.get_node("Buque/Puente") as MeshInstance3D
     check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.60 if lod>=13 else 0.38)),"faction bridge paint by LOD")
+    var glazing:StandardMaterial3D=(m.get_node("Buque/Ventana_0") as MeshInstance3D).material_override
+    if lod>=13:
+        var cabin:StandardMaterial3D=(m.get_node("Buque/Superestructura") as MeshInstance3D).material_override
+        var roof:StandardMaterial3D=(m.get_node("Buque/Techo") as MeshInstance3D).material_override
+        check(cabin.albedo_texture==(bridge.material_override as StandardMaterial3D).albedo_texture and cabin.albedo_texture!=roof.albedo_texture,"shared painted cabin and separate roof finish")
+        check(cabin.albedo_texture.get_width()==128 and cabin.albedo_texture.get_image().has_mipmaps() and cabin.normal_scale<0.25,"restrained cabin grain")
+        check(glazing.albedo_texture.get_width()==192 and glazing.albedo_texture.get_height()==128 and glazing.albedo_texture.get_image().has_mipmaps() and glazing.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque authored glazing")
+        var image:Image=glazing.albedo_texture.get_image()
+        check(image.get_pixel(32,12).v>image.get_pixel(32,52).v and image.get_pixel(0,12).v<image.get_pixel(32,12).v,"glazing upper reflection and dark frame")
+        check(glazing==(m.get_node("Buque/CristalLateral_1") as MeshInstance3D).material_override,"shared glass per vessel")
+    else:
+        check(glazing.albedo_texture==null and glazing.albedo_color==Art.GLASS,"tactical glass unchanged")
     check(not m.has_node("Buque/BordaContinuaV17") and not m.has_node("Buque/CubiertaContinuaV17"),"no overlapping hull skins")
     if lod>=13:
         check(hull.mesh.get_surface_count()==3 and hull.material_override==null and steel_mat.vertex_color_use_as_albedo,"single closed hull with two real material surfaces")
@@ -541,6 +553,9 @@ func _run()->void:
         for part in compact_meshes:
             if part.has_meta("m03_static_batch_sources"):
                 check(part.mesh.get_surface_count()==1 and part.material_override!=null and part.get_meta("m03_static_batch_sources").size()>=2,"explicit one-surface batch provenance")
+                if part.material_override.get_meta("m03_batch_uv_glazing",false):
+                    var arrays:Array=part.mesh.surface_get_arrays(0)
+                    check(arrays[Mesh.ARRAY_TEX_UV]!=null and arrays[Mesh.ARRAY_TEX_UV].size()==arrays[Mesh.ARRAY_VERTEX].size(),"batched glass preserves source UVs")
                 if part.get_parent().name=="Buque":
                     for label in part.get_meta("m03_static_batch_sources"):
                         check(not str(label).begins_with("PanelCasco_") and not str(label).begins_with("JuntaCasco_") and not str(label).begins_with("Fijacion_") and label!="Casco","damage authority excluded from direct batches")
@@ -587,7 +602,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.23","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.24","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -646,5 +661,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.23: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.24: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
