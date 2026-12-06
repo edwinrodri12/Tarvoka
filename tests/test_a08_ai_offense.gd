@@ -9,6 +9,8 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
 const Frame=preload("res://tests/A08LiveFrameCapture.gd")
+const Payload=preload("res://scripts/ui/A08PayloadImpact3D.gd")
+const Anchor=preload("res://scripts/ui/A08PayloadAnchor.gd")
 var failures:int=0
 var checks:int=0
 
@@ -79,6 +81,8 @@ func _run() -> void:
         else:
             var record:Dictionary=receipt.get("participants",{}).get("A08-enemy",{})
             check(record.get("attack_heading")==Vector2i(-1,0),"confirmed public attack heading "+mode)
+            var surface:Dictionary=record.get("target_anchor",{})
+            check(not surface.is_empty() and surface.get("id")=="target" and surface.get("cell")==Vector2i(2,3),"exact prior public target anchor "+mode)
             if mode=="counter":
                 check(int(record.get("hp",0))>int(record.get("after_hp",0)),"counterdamage kept")
             else:
@@ -97,21 +101,68 @@ func _run() -> void:
         scene=view.get("_scene") as Node3D
         var model:=scene.get_node_or_null("Unidad3D_A08-enemy") as Node3D
         var actions:=scene.get_node_or_null("A08_AccionesBatalla") as Terrain.BomberActions
+        var pulse:=scene.get_node_or_null(Payload.CONTROLLER) as Node3D
+        if mode in ["attack","counter"]:
+            var measured:Dictionary=Anchor.capture(scene,"target",Vector2i(2,3),0,0)
+            var ground:float=Terrain.height_at(scene.get_meta("public_cells",{}),Vector2i(2,3))
+            print("A08 TARGET ANCHOR ",mode,": post=",measured," ground=",ground," effect=",pulse!=null)
+        check((pulse!=null)==(mode in ["attack","counter"]),"target pulse only after confirmed public release "+mode)
         if mode in ["attack","counter"]:
             check(actions!=null and actions.active() and Art.has_model(model),"actual offensive playback "+mode)
             if actions!=null and model!=null:
                 actions.set_process(false)
+                if pulse!=null:
+                    pulse.set_process(false)
+                    check(not pulse.visible and pulse.get_meta("visual_only",false) and not pulse.has_meta("cell"),"delayed visual-only target effect")
+                    check(pulse.position.x==Terrain.world_at(Vector2i(2,3)).x and pulse.position.z==Terrain.world_at(Vector2i(2,3)).z,"exact confirmed target cell")
+                    var surface:Dictionary=Anchor.capture(scene,"target",Vector2i(2,3),0,0)
+                    if not surface.is_empty():
+                        check(pulse.position.y>=float(surface["top"])+0.23,"flash clears actual target mesh")
+                    check(Payload.start(scene,"A08-enemy",Vector2i(3,3),Vector2i(2,3),"ground",0.55,{})==null,"duplicate target pulse rejected")
                 var primary_time:float=Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if mode=="counter" else Terrain.BomberActions.AI_ATTACK_TIME
                 check(primary_time+(Terrain.BomberActions.AI_COUNTER_IMPACT_TIME if mode=="counter" else 0.0)<Board.AI_PRESENTATION_INTERVAL,"visual budget fits fixed board cadence")
                 await Frame.prepare(view,model.position,Vector3(4.0,-1.1,4.0),5.0)
                 var closed:Image=await Frame.capture(view,mode+"-bay-closed")
                 check(closed!=null,"native closed bay framebuffer "+mode)
+                if pulse!=null:
+                    pulse.call("advance",primary_time*0.5-0.01)
+                    check(not pulse.visible,"no impact before release")
                 actions.advance(primary_time*0.5)
+                if pulse!=null:
+                    pulse.call("advance",0.011)
+                    check(pulse.visible and (pulse.get_node("Destello") as MeshInstance3D).visible,"confirmed target flash after release")
                 var door:=model.get_node("Airframe/Bay/Door_1") as Node3D
                 check(door.rotation.z>0.8 and model.has_meta("tarvoka_a08_live_action"),"real payload bay opens "+mode)
                 check(absf(angle_difference(model.rotation.y,PI*0.5))<0.01,"faces public target "+mode)
                 var opened:Image=await Frame.capture(view,mode+"-bay-open")
                 check(opened!=null and Frame.changed(closed,opened)>8,"native payload animation visibly changes frame "+mode)
+                var target_frame:Image=null
+                var smoke_frame:Image=null
+                var target_label:String="payload-target" if mode=="attack" else "payload-counter-target"
+                if pulse!=null:
+                    await Frame.prepare(view,pulse.position,Vector3(3.5,5.5,4.0),5.0)
+                    target_frame=await Frame.capture(view,target_label+"-impact")
+                    check(target_frame!=null,"actual target impact framebuffer "+mode)
+                    pulse.call("advance",Payload.PULSE_TIME*0.65)
+                    var smoke:=pulse.get_node("Humo") as MeshInstance3D
+                    var flash:=pulse.get_node("Destello") as MeshInstance3D
+                    check(pulse.visible and smoke.visible and not flash.visible,"actual smoke-only late phase "+mode)
+                    check(smoke.scale.x>=0.40 and smoke.scale.x<=0.43,"bounded readable smoke-only scale "+mode)
+                    smoke_frame=await Frame.capture(view,target_label+"-smoke")
+                    check(smoke_frame!=null and Frame.changed(target_frame,smoke_frame)>8,"native flash to smoke transition "+mode)
+                if pulse!=null:
+                    pulse.call("advance",Payload.PULSE_TIME+0.01)
+                    check(not pulse.visible and pulse.is_queued_for_deletion(),"pulse expires inside presentation slot")
+                if target_frame!=null:
+                    var rest_target:Image=await Frame.capture(view,target_label+"-rest")
+                    check(rest_target!=null and Frame.changed(target_frame,rest_target)>8,"target impact visibly changes native frame "+mode)
+                    var smoke_pixels:int=Frame.changed_luma_pixels(smoke_frame,rest_target)
+                    print("A08 smoke full-resolution luminance ",mode,": ",smoke_pixels)
+                    check(smoke_frame!=null and smoke_pixels>350,"native smoke substantially differs from clean target "+mode)
+                # Restore exactly the same camera before comparing the
+                # bomber's counterdamage against its own closed-bay frame.
+                if mode=="counter":
+                    await Frame.prepare(view,model.position,Vector3(4.0,-1.1,4.0),5.0)
                 actions.advance(primary_time*0.5+0.005)
                 check(not actions.active() and absf(door.rotation.z)<0.001,"primary attack restored "+mode)
                 if mode=="counter":
