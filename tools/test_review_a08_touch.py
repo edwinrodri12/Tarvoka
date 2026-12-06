@@ -164,6 +164,30 @@ class TouchTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'public origin'):
                     audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,public=True)
 
+    def test_browser_loaded_package_receipt(self):
+        files,r=extended_fixture()
+        base='https://edwinrodri12.github.io/Tarvoka/'
+        proof=dict(page=base+'?unidad=bombardero&rev='+SOURCE,
+                   pck_url=base+'index.pck?rev='+SOURCE,before=BUNDLE,after=BUNDLE)
+        r['publicProof']=proof
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'browser-loaded package proof'):
+            audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,public=True,require_loaded=True)
+        # Preserve valid historical public proofs without inventing the loaded field.
+        self.assertEqual(audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,public=True)['public'],proof)
+        loaded=dict(url=base+'index.pck',sha256=BUNDLE,bytes=35_490_304)
+        proof['loaded']=loaded.copy()
+        self.write(files,r)
+        self.assertEqual(audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,public=True,require_loaded=True)['public']['loaded'],loaded)
+        for k,bad in [('url','https://example.org/index.pck'),('url',base+'index.pck?rev='+'d'*40),
+                      ('sha256','d'*64),('bytes',0),('bytes',True),('bytes',129*1024*1024)]:
+            with self.subTest(k=k,bad=bad):
+                proof['loaded']=dict(loaded,**{k:bad}); self.write(files,r)
+                with self.assertRaisesRegex(ValueError,'browser-loaded package identity'):
+                    audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,public=True,require_loaded=True)
+        with self.assertRaisesRegex(ValueError,'requires public mode'):
+            audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,require_loaded=True)
+
     def test_duplicate(self):
         with self.assertWarns(UserWarning): self.write(*fixture(),duplicate=True)
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()
