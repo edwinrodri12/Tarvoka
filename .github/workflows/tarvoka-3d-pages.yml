@@ -433,9 +433,12 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGroundContact.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardLod8Review.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardGripReview.gd
+          copy_infantry_dependency BattleTerrain3D.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency UnitModels3D.gd InfantryGuardGripReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardGripReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLod8Review.gd
+          copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
           # A08 must come from the identical source as its shared factory.
@@ -3238,6 +3241,10 @@ jobs:
                   assert file.read_bytes() == (Path('hq-android-v15') / file).read_bytes(), 'Guard source provenance drift: ' + str(file)
               info['guard_grip_sha256'] = hashlib.sha256(guard_helper.read_bytes()).hexdigest()
               info['guard_studio_sha256'] = hashlib.sha256(guard_adapter.read_bytes()).hexdigest()
+              if 'GuardShoulderReview' in adapter_text:
+                  shoulder=Path('scripts/ui/InfantryGuardShoulderReview.gd')
+                  assert shoulder.read_bytes()==(Path('hq-android-v15')/shoulder).read_bytes()
+                  info['guard_shoulder_sha256']=hashlib.sha256(shoulder.read_bytes()).hexdigest()
           elif 'func _guard_entry_evidence()' in Path('hq-android-v15/scripts/ui/BastionStudioAdapter.gd').read_text(encoding='utf-8'):
               raise AssertionError('Guard runtime evidence lost during Studio overlay')
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -3447,7 +3454,8 @@ jobs:
                 ['hero',1280,720,'?unidad=g01',false],
                 ['invalid',1280,720,'?unidad=g01&arte=unknown',false],
                 ['desktop',1280,720,'?unidad=g01&arte=agarre',true],
-                ['mobile',844,390,'?unidad=guardia&arte=agarre',true]
+                ['mobile',844,390,'?unidad=guardia&arte=agarre',true],
+                ['finish',1280,720,'?unidad=g01&arte=acabado',true]
               ]){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name==='mobile'});
                 const errors=[];
@@ -3463,8 +3471,9 @@ jobs:
                   assert.equal(info.damage_stage,0);
                   assert.ok(info.visible_meshes>20&&info.visible_triangles>1000);
                   if(physical){
-                    assert.equal(info.visible_meshes,72);
-                    assert.equal(info.visible_triangles,5180);
+                    assert.equal(info.curved_shoulders,name==='finish');
+                    assert.equal(info.visible_meshes,name==='finish'?70:72);
+                    assert.equal(info.visible_triangles,name==='finish'?5228:5180);
                     assert.equal(info.transparent_surfaces,0);
                     assert.equal(info.seated_damage,true);
                     assert.equal(info.contacts.length,2);
@@ -3494,7 +3503,7 @@ jobs:
                   rows.push({name,query,info,errors,canvas:{width:png.width,height:png.height,colors:colors.size}});
                 }finally{await page.close();}
               }
-              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,rows},null,2));
+              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,rows},null,2));
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
