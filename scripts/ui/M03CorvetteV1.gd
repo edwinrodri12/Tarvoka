@@ -167,8 +167,9 @@ static func _hull_plate(ship:Node3D,side:int,label:String,z:float,y:float,length
     return n
 
 static func _smoke_vertex(t:SurfaceTool,p:Vector3)->void:
-    var tone:Color=Color("#343b41").lerp(Color("#767e82"),smoothstep(0.0,1.04,p.y))
-    t.set_color(tone.lerp(tone.lightened(0.10),0.5+0.5*sin(13.0*p.x+8.0*p.z+11.0*p.y)))
+    var tone:Color=Color("#292e32").lerp(Color("#899194"),smoothstep(0.0,0.93,p.y))
+    var mottling:float=0.5+0.30*sin(16.0*p.x+10.0*p.z+17.0*p.y)+0.20*cos(27.0*p.z-7.0*p.y)
+    t.set_color(tone.darkened(0.20).lerp(tone.lightened(0.14),clampf(mottling,0.0,1.0)))
     t.add_vertex(p)
 
 static func _smoke_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3)->void:
@@ -185,18 +186,21 @@ static func _smoke_mesh(sides:int)->ArrayMesh:
     var key:String="smoke:"+str(sides)
     if _geometry.has(key):
         return _geometry[key] as ArrayMesh
-    var heights:Array[float]=[0.0,0.13,0.29,0.46,0.64,0.83,1.04]
-    var radii:Array[float]=[0.055,0.11,0.135,0.155,0.17,0.19,0.065]
+    var heights:Array[float]=[0.0,0.13,0.28,0.42,0.58,0.75,0.89]
+    var radii:Array[float]=[0.048,0.112,0.175,0.133,0.218,0.173,0.048]
+    if sides>=10:
+        heights=[0.0,0.10,0.20,0.31,0.42,0.54,0.66,0.79,0.91]
+        radii=[0.048,0.105,0.153,0.186,0.142,0.218,0.186,0.155,0.043]
     var rings:Array[PackedVector3Array]=[]
     var centers:Array[Vector3]=[]
     for i in range(heights.size()):
         var h:float=heights[i]
-        var center:=Vector3(0.09*h+0.025*sin(7.0*h),h,0.26*h*h)
+        var center:=Vector3(0.12*h+0.045*sin(11.0*h)*smoothstep(0.0,0.2,h),h,0.36*h*h+0.035*sin(8.0*h))
         centers.append(center)
         var ring:=PackedVector3Array()
         for j in range(sides):
             var angle:float=TAU*float(j)/float(sides)+0.11*sin(float(i))
-            var radius:float=radii[i]*(1.0+0.13*sin(3.0*angle+0.76*i))
+            var radius:float=radii[i]*(1.0+0.22*sin(3.0*angle+0.93*i)+0.08*cos(5.0*angle-0.44*i))
             ring.append(center+Vector3(cos(angle)*radius,0,sin(angle)*radius))
         rings.append(ring)
     var t:=SurfaceTool.new()
@@ -247,7 +251,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.4")
+    root.set_meta("m03_art_revision","1.5")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -337,6 +341,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _box(ship,"TapaRegistroPopa",Vector3(0,0.511,0.79),Vector3(0.20,0.014,0.105),steel)
         for edge in [-1,1]:
             _box(ship,"AsaRegistro_%d"%edge,Vector3(float(edge)*0.065,0.525,0.79),Vector3(0.037,0.017,0.018),fastener)
+        for side in [-1,1]:
+            _box(ship,"EscaleraPopaRiel_%d"%side,Vector3(float(side)*0.071,0.62,0.513),Vector3(0.018,0.26,0.025),fastener)
+        for i in range(4):
+            _box(ship,"EscaleraPopaPeldano_%d"%i,Vector3(0,0.525+0.06*i,0.529),Vector3(0.15,0.015,0.024),fastener)
         _box(ship,"MarcoTecho",Vector3(0,1.137,-0.41),Vector3(0.49,0.016,0.34),panel)
         _box(ship,"TapaTecho",Vector3(0,1.150,-0.41),Vector3(0.40,0.017,0.26),steel)
         for side in [-1,1]:

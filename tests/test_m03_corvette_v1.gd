@@ -92,7 +92,12 @@ func variant(faction:int,lod:int)->int:
     else:
         check(not m.has_node("Buque/PanelCasco_1_0"),"no close details at tactical LOD")
     var plume:MeshInstance3D=m.get_node("Buque/Dano/Humo/PlumaContinua") as MeshInstance3D
-    closed(plume,14*(10 if lod>=13 else (8 if lod>=8 else 6)),0.003)
+    closed(plume,180 if lod>=13 else 14*(8 if lod>=8 else 6),0.003)
+    check(plume.get_aabb().size.y<0.95 and plume.get_aabb().size.x>0.34,"short billowing plume with broad lobes")
+    if lod>=13:
+        for side in [-1,1]:
+            var rail:MeshInstance3D=m.get_node("Buque/EscaleraPopaRiel_%d"%side) as MeshInstance3D
+            check(rail.position.z-rail.get_aabb().size.z*0.5<0.505 and rail.position.z+rail.get_aabb().size.z*0.5>0.505,"rear ladder physically attached")
     for side in [-1,1]:
         var foam:MeshInstance3D=m.get_node("Estela/Espuma_%d"%side) as MeshInstance3D
         check(foam.mesh.get_faces().size()==24,"tapered wake geometry")
@@ -251,7 +256,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.4","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.5","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -310,5 +315,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.4: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.5: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
