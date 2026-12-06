@@ -71,6 +71,21 @@ func corners(model:Node3D)->PackedVector3Array:
             points.append(part.to_global(box.get_endpoint(i)))
     return points
 
+# Use actual visible D0 vertices, not the AABB of a future smoke
+# envelope. This is a separate close inspection, never used for the
+# fixed-camera healthy/damaged/repaired pixel equality proof.
+func detail_points(model:Node3D)->PackedVector3Array:
+    var points:=PackedVector3Array()
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part:=item as MeshInstance3D
+        if not part.is_visible_in_tree() or part.mesh==null:
+            continue
+        var faces:PackedVector3Array=part.mesh.get_faces()
+        var xf:Transform3D=part.global_transform
+        for point in faces:
+            points.append(xf*point)
+    return points
+
 func metrics(model:Node3D)->Dictionary:
     var meshes:int=0
     var triangles:int=0
@@ -96,7 +111,7 @@ func metrics(model:Node3D)->Dictionary:
         rough+=1 if has_roughness else 0
     return {"visible_meshes":meshes,"triangles":triangles,"distinct_materials":materials.size(),"textured_meshes":textured,"roughness_mapped_meshes":rough}
 
-func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String,points:PackedVector3Array)->Dictionary:
+func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String,points:PackedVector3Array,detail:bool=false)->Dictionary:
     check(points.size()>8,"actual visible geometry "+tag)
     if points.is_empty():
         return {}
@@ -107,16 +122,35 @@ func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String
     var distance:float=maxf(8.0,bounds.size.length()*3.0)
     var aspect:float=float(view.size.x)/float(view.size.y)
     var directions:Array[Vector3]=[Vector3(-5.3,4.2,-6.3),Vector3(5.3,3.8,6.3),Vector3(3.0,8.0,-2.0)]
+    var frame_evidence:Array=[]
     for i in range(directions.size()):
         cam.global_position=center+directions[i].normalized()*distance
         cam.look_at(center,Vector3.UP)
         var half_x:float=0.0
         var half_y:float=0.0
+        var min_x:float=INF
+        var max_x:float=-INF
+        var min_y:float=INF
+        var max_y:float=-INF
+        var inverse:Transform3D=cam.global_transform.affine_inverse()
         for point in points:
-            var local:Vector3=cam.to_local(point)
+            var local:Vector3=inverse*point
             half_x=maxf(half_x,absf(local.x))
             half_y=maxf(half_y,absf(local.y))
-        cam.size=2.0*maxf(half_y,half_x/aspect)*1.19
+            min_x=minf(min_x,local.x)
+            max_x=maxf(max_x,local.x)
+            min_y=minf(min_y,local.y)
+            max_y=maxf(max_y,local.y)
+        if detail:
+            # Projected centering eliminates the unused D3 margin without
+            # changing the view direction or enlarging a saved PNG.
+            cam.global_position+=cam.global_transform.basis.x*((min_x+max_x)*0.5)+cam.global_transform.basis.y*((min_y+max_y)*0.5)
+            cam.size=maxf(max_y-min_y,(max_x-min_x)/aspect)*1.19
+            var coverage:float=maxf((max_y-min_y)/cam.size,(max_x-min_x)/(cam.size*aspect))
+            check(absf(coverage-1.0/1.19)<0.001,"equal projected D0 framing "+tag)
+            frame_evidence.append({"angle":i,"coverage":coverage,"camera_size":cam.size,"vertices":points.size()})
+        else:
+            cam.size=2.0*maxf(half_y,half_x/aspect)*1.19
         await process_frame
         await process_frame
         await RenderingServer.frame_post_draw
@@ -136,7 +170,10 @@ func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String
                         clipped=true
         check(foreground>300 and not clipped,"framed actual model "+tag)
         check(image.save_png(folder+"/%s_%d.png"%[tag,i])==OK,"saved "+tag)
-    return metrics(model)
+    var result:Dictionary=metrics(model)
+    if detail:
+        result["detail_frame"]=frame_evidence
+    return result
 
 func _run()->void:
     var folder:String=ProjectSettings.globalize_path("res://build/qa/m03-bastion")
@@ -182,8 +219,12 @@ func _run()->void:
         quit(1)
         return
     var result:Dictionary={}
+    var detail_result:Dictionary={}
+    var detail_folder:String=folder+"/detail"
+    check(DirAccess.make_dir_recursive_absolute(detail_folder)==OK,"native close inspection folder")
     view.add_child(reference)
     check(bastion_stage(reference,0),"actual reference clean finish")
+    detail_result["Bastion_V25"]=await capture(view,cam,reference,"bastion_detail",detail_folder,detail_points(reference),true)
     var reference_bounds:=corners(reference)
     check(bastion_stage(reference,3),"actual reference D3 finish")
     reference_bounds.append_array(corners(reference))
@@ -195,6 +236,7 @@ func _run()->void:
     result["Bastion_V25_repaired"]=await capture(view,cam,reference,"bastion_repaired",folder,reference_bounds)
     reference.free()
     view.add_child(candidate)
+    detail_result["M03_V1.19"]=await capture(view,cam,candidate,"corvette_detail",detail_folder,detail_points(candidate),true)
     var candidate_bounds:=corners(candidate)
     check(Art.set_damage(candidate,3),"M03 critical state")
     for phase in [0.0,0.25,0.5,0.75]:
@@ -223,7 +265,13 @@ func _run()->void:
     if file!=null:
         file.store_string(JSON.stringify(result,"  "))
         file.close()
+    var close_file:=FileAccess.open(detail_folder+"/metrics.json",FileAccess.WRITE)
+    check(close_file!=null,"native close inspection metrics")
+    if close_file!=null:
+        close_file.store_string(JSON.stringify(detail_result,"  "))
+        close_file.close()
     view.free()
     if failures==0:
         print("PASS M03 BASTION DAMAGE COMPARISON: 18 real D0/D3/repaired rasters; M03 repair exact; artistic approval pending")
+        print("PASS M03 BASTION DETAIL: six native D0 frames, equal projected framing without damage margin")
     quit(0 if failures==0 else 1)
