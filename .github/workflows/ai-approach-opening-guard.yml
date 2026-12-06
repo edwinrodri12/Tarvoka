@@ -37,6 +37,7 @@ jobs:
           done
           test "$(grep -c '^OPENING_CASE ' /tmp/approach-guard/test_real_opening_balance.log)" -eq 20
           grep -Fq 'PASS AI board preflight: 52 malformed boards/phases' /tmp/approach-guard/test_basic_ai.log
+          grep -Fq 'PASS AI observed roster preflight: 72 invalid armies, layered occupancy and masked stock parity' /tmp/approach-guard/test_basic_ai.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -17,6 +17,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
 const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
+const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -41,14 +42,27 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var friends: Array = []
     var enemies: Array = []
     var occupied: Array[Vector2i] = []
+    # Validate public fields and own stock only AFTER projection. Unknown
+    # terrain is represented by water; never apply real passability here.
+    # Reuse this partition pass for ID and layered occupancy checks.
+    if knowledge["units"].size()>Roster.MAX_UNITS:
+        return _idle_snapshot(state)
+    var ids:Dictionary={}
+    var layers:Dictionary={}
     for unit in knowledge["units"]:
-        if not unit is Dictionary or not unit.get("pos") is Vector2i:
+        if not unit is Dictionary or not Roster.valid_fields(unit) or ids.has(unit["id"]) or not Rules.inside(unit["pos"],knowledge["terrain"]):
             return _idle_snapshot(state)
-        if int(unit.get("hp", 0)) <= 0:
+        ids[unit["id"]]=true
+        if unit["hp"]<=0:
             continue
-        occupied.append(unit["pos"])
-        if int(unit.get("faction", -1)) == faction:
-            if not bool(unit.get("acted", true)):
+        var pos:Vector2i=unit["pos"]
+        var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
+        if layers.has(key):
+            return _idle_snapshot(state)
+        layers[key]=true
+        occupied.append(pos)
+        if unit["faction"]==faction:
+            if not unit["acted"]:
                 friends.append(unit)
         else:
             enemies.append(unit)
