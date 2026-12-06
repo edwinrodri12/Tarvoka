@@ -867,11 +867,100 @@ static func _wake_mesh(side:int)->ArrayMesh:
     _geometry[key]=result
     return result
 
-static func build(faction:int=-1,detail:int=8)->Node3D:
+# Compact only explicitly authored static, opaque, untextured fittings.
+# Local-space triplanar materials, damaged pieces, FX and moving pivots
+# are never flattened across their transform or visibility boundary.
+static func _batch_material(part:MeshInstance3D)->StandardMaterial3D:
+    var mat:=part.material_override as StandardMaterial3D
+    if mat==null or part.mesh==null or part.mesh.get_surface_count()!=1:
+        return null
+    if mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or not is_equal_approx(mat.albedo_color.a,1.0) or mat.vertex_color_use_as_albedo or mat.uv1_triplanar or mat.normal_enabled or mat.emission_enabled:
+        return null
+    if mat.albedo_texture!=null or mat.roughness_texture!=null or mat.metallic_texture!=null or mat.normal_texture!=null:
+        return null
+    return mat
+
+static func _compact_group(group:Node3D,excluded:Array[String])->Vector2i:
+    var buckets:Dictionary={}
+    for item in group.get_children():
+        var part:=item as MeshInstance3D
+        if part==null or not part.visible or str(part.name) in excluded:
+            continue
+        var mat:=_batch_material(part)
+        if mat==null or part.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+            continue
+        var id:int=mat.get_instance_id()
+        if not buckets.has(id):
+            buckets[id]=[]
+        buckets[id].append(part)
+    var result:=Vector2i.ZERO
+    for id in buckets:
+        var parts:Array=buckets[id]
+        if parts.size()<2:
+            continue
+        var vertices:=PackedVector3Array()
+        var normals:=PackedVector3Array()
+        var labels:Array[String]=[]
+        var valid:bool=true
+        for item in parts:
+            var part:=item as MeshInstance3D
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var v:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var n:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+            var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
+            if v.is_empty() or n.size()!=v.size():
+                valid=false
+                break
+            var normal_basis:Basis=part.transform.basis.inverse().transposed()
+            var count:int=v.size() if indices.is_empty() else indices.size()
+            if count%3!=0:
+                valid=false
+                break
+            for i in range(count):
+                var index:int=i if indices.is_empty() else indices[i]
+                vertices.append(part.transform*v[index])
+                normals.append((normal_basis*n[index]).normalized())
+            labels.append(str(part.name))
+        if not valid:
+            continue
+        var key:String="static_batch_v120:"+str(group.name)+":"+str(labels)
+        var mesh:ArrayMesh=_geometry.get(key) as ArrayMesh
+        if mesh==null:
+            var arrays:Array=[]
+            arrays.resize(Mesh.ARRAY_MAX)
+            arrays[Mesh.ARRAY_VERTEX]=vertices
+            arrays[Mesh.ARRAY_NORMAL]=normals
+            mesh=ArrayMesh.new()
+            mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+            _geometry[key]=mesh
+        var material:Material=(parts[0] as MeshInstance3D).material_override
+        var merged:=_put(group,"LoteEstatico_%d"%result.y,mesh,material,Vector3.ZERO)
+        merged.set_meta("m03_static_batch_sources",labels)
+        result.x+=parts.size()
+        result.y+=1
+        for item in parts:
+            group.remove_child(item)
+            item.free()
+    return result
+
+static func _compact_inspection(root:Node3D)->void:
+    var total:=Vector2i.ZERO
+    for path in ["Buque/AcabadoNavalV16","Buque/AcabadoCubiertaV113","Buque/AcabadoSuperestructuraV110","Buque/TorreProa/AcabadoTorreV16","Buque/Radar/AcabadoRadarV16"]:
+        var group:Node3D=root.get_node_or_null(path) as Node3D
+        if group==null:
+            continue
+        var excluded:Array[String]=["PasamanosPopa_-1","TravesanoPopa_-1","PostePopa_-1_1"] if path.ends_with("AcabadoNavalV16") else []
+        total+=_compact_group(group,excluded)
+    root.set_meta("m03_static_batch_replaced",total.x)
+    root.set_meta("m03_static_batch_created",total.y)
+
+# Compact is opt-in until render parity and actual draw-call evidence
+# are validated. Tactical LODs ignore the flag entirely.
+static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.19")
+    root.set_meta("m03_art_revision","1.20")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1291,6 +1380,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _round(hit,"Destello",Vector3.ZERO,0.105,0.17,8,fire,0.05)
         _round(hit,"Onda",Vector3(0,0.03,0),0.20,0.08,10,smoke,0.9)
     set_damage(root,0)
+    if compact and lod>=13:
+        _compact_inspection(root)
     return root
 
 static func pose(root:Node3D,action:String,phase:float)->bool:

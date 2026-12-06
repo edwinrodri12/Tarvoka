@@ -116,7 +116,7 @@ func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String
             var local:Vector3=cam.to_local(point)
             half_x=maxf(half_x,absf(local.x))
             half_y=maxf(half_y,absf(local.y))
-        cam.size=2.0*maxf(half_y,half_x/aspect)*1.19
+        cam.size=2.0*maxf(half_y,half_x/aspect)*1.20
         await process_frame
         await process_frame
         await RenderingServer.frame_post_draw
@@ -136,7 +136,9 @@ func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String
                         clipped=true
         check(foreground>300 and not clipped,"framed actual model "+tag)
         check(image.save_png(folder+"/%s_%d.png"%[tag,i])==OK,"saved "+tag)
-    return metrics(model)
+    var evidence:Dictionary=metrics(model)
+    evidence["draw_calls"]=view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+    return evidence
 
 func _run()->void:
     var folder:String=ProjectSettings.globalize_path("res://build/qa/m03-bastion")
@@ -172,7 +174,7 @@ func _run()->void:
     var reference:Node3D=Models.build("apc",0,true,14)
     var candidate:Node3D=Art.build(0,13)
     check(reference!=null and reference.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
-    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.19" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.19")
+    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.20" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.20")
     if failures>0:
         if reference!=null:
             reference.free()
@@ -201,11 +203,49 @@ func _run()->void:
         Art.animate_damage(candidate,phase)
         candidate_bounds.append_array(corners(candidate))
     check(Art.set_damage(candidate,0),"M03 clean state")
-    result["M03_V1.19_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
+    result["M03_V1.20_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
     check(Art.set_damage(candidate,3) and Art.animate_damage(candidate,0.25),"M03 critical animated pose")
-    result["M03_V1.19_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
+    result["M03_V1.20_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
     check(Art.set_damage(candidate,0),"M03 repair")
-    result["M03_V1.19_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
+    result["M03_V1.20_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
+    candidate.free()
+    # Same camera and same physical geometry, independent native images.
+    var compact:Node3D=Art.build(0,13,true)
+    view.add_child(compact)
+    var compact_folder:String=folder+"/compact"
+    check(DirAccess.make_dir_recursive_absolute(compact_folder)==OK,"compaction evidence folder")
+    var compact_result:Dictionary={}
+    for stage in [0,3,0]:
+        var tag:String="D3" if stage==3 else ("repaired" if compact_result.has("D0") else "D0")
+        check(Art.set_damage(compact,stage),"compacted state")
+        if stage==3:
+            check(Art.animate_damage(compact,0.25),"compacted animated damage")
+        compact_result[tag]=await capture(view,cam,compact,"corvette_"+tag,compact_folder,candidate_bounds)
+        var original:Dictionary=result["M03_V1.20_"+tag]
+        var batched:Dictionary=compact_result[tag]
+        check(batched["triangles"]==original["triangles"] and batched["visible_meshes"]<=original["visible_meshes"]-20,"exact geometry and reduced meshes "+tag)
+        check(batched["draw_calls"]<original["draw_calls"],"actual visible draw-call reduction "+tag)
+        for angle in range(3):
+            var baseline:=Image.load_from_file(folder+"/corvette_%s_%d.png"%[tag,angle])
+            var optimized:=Image.load_from_file(compact_folder+"/corvette_%s_%d.png"%[tag,angle])
+            check(baseline!=null and optimized!=null,"actual compact comparison images")
+            if baseline!=null and optimized!=null:
+                var a:PackedByteArray=baseline.get_data()
+                var b:PackedByteArray=optimized.get_data()
+                check(a.size()==b.size() and baseline.get_format()==optimized.get_format(),"same raster format")
+                var channels:int=4 if baseline.get_format()==Image.FORMAT_RGBA8 else 3
+                var changed:int=0
+                for i in range(0,a.size(),channels):
+                    if maxi(absi(int(a[i])-int(b[i])),maxi(absi(int(a[i+1])-int(b[i+1])),absi(int(a[i+2])-int(b[i+2]))))>3:
+                        changed+=1
+                check(changed<=750,"compaction visual parity >3 channel levels "+tag+"/"+str(angle)+": "+str(changed))
+                print("M03 COMPACT PARITY ",tag,"/",angle,": ",changed," pixels >3/255")
+    var compact_file:=FileAccess.open(compact_folder+"/metrics.json",FileAccess.WRITE)
+    check(compact_file!=null,"compaction metrics")
+    if compact_file!=null:
+        compact_file.store_string(JSON.stringify(compact_result,"  "))
+        compact_file.close()
+    compact.free()
     for role in ["bastion","corvette"]:
         for angle in range(3):
             var healthy:=Image.load_from_file(folder+"/%s_D0_%d.png"%[role,angle])
@@ -226,4 +266,5 @@ func _run()->void:
     view.free()
     if failures==0:
         print("PASS M03 BASTION DAMAGE COMPARISON: 18 real D0/D3/repaired rasters; M03 repair exact; artistic approval pending")
+        print("PASS M03 COMPACTION: 9 fixed-camera rasters, equal triangles and reduced actual draw calls")
     quit(0 if failures==0 else 1)
