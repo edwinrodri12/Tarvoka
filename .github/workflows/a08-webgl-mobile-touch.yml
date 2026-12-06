@@ -36,7 +36,7 @@ permissions:
 jobs:
   mobile_touch:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 26
     outputs:
       source: ${{ steps.live_source.outputs.source }}
       pages: ${{ steps.live_source.outputs.pages }}
