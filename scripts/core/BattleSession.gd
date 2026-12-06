@@ -50,7 +50,7 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
     return state
 
 static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> Dictionary:
-    if not _active(state) or not Opening.can_order(state):
+    if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid": false, "state": state.duplicate(true)}
     # In the first fog prototype, movement destinations must be visible;
     # this also prevents hidden occupancy from revealing enemy coordinates.
@@ -60,18 +60,9 @@ static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> D
     return _apply(state, action)
 
 static func attack(state: Dictionary, attacker_id: String, defender_id: String) -> Dictionary:
-    if not _active(state) or not Opening.can_order(state):
-        return {"valid": false, "state": state.duplicate(true)}
-    # Unit combat must preserve a portable army, including units unrelated
-    # to this exchange: they still participate in flanking and winner/fog
-    # updates. Do not spend a round or grant cover from malformed authority.
-    if not Roster.valid_army_on_board(state["units"],state["terrain"]):
-        return {"valid": false, "state": state.duplicate(true)}
-    if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
-        return {"valid": false, "state": state.duplicate(true)}
-    if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
-        return {"valid": false, "state": state.duplicate(true)}
-    if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
+    # Both movement and combat persist units and refresh exploration.
+    # Reject malformed army/objective authority before changing either.
+    if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid": false, "state": state.duplicate(true)}
     if Visibility.enabled(state) and not Visibility.is_unit_visible(state, int(state["faction"]), defender_id):
         return {"valid": false, "state": state.duplicate(true)}
@@ -142,7 +133,7 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
             return {"valid":false,"state":state.duplicate(true)}
         if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
             return {"valid":false,"state":state.duplicate(true)}
-    elif not _valid_ordinary_turn(state):
+    elif not _valid_action_authority(state):
         return {"valid":false,"state":state.duplicate(true)}
     var next: Dictionary = Logistics.apply_turn_upkeep(state)
     if next.has("camps") and CampServices.valid_policy(camp_service_policy):
@@ -179,16 +170,17 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
 static func _active(state: Dictionary) -> bool:
     return state.get("units") is Array and state.get("terrain") is Array and state.get("faction") is int and state["faction"] in [0,1] and state.get("winner",-1) is int and state.get("winner",-1)==-1 and Rules.valid_terrain(state["terrain"])
 
-# A normal turn has the same persistent authority requirements as a
-# configured camp turn. Check before fuel, capture, income or climate.
-static func _valid_ordinary_turn(state:Dictionary)->bool:
+# Real movement, ordinary combat and ordinary upkeep share the same
+# authoritative persistent army/objective contract. Never use this on
+# a masked planning projection or the lightweight legacy pure APIs.
+static func _valid_action_authority(state:Dictionary)->bool:
     if not _active(state) or not Roster.valid_army_on_board(state["units"],state["terrain"]):
         return false
     if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
         return false
     if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
         return false
-    if state.has("camps") and not Camps.valid(state):
+    if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
         return false
     return true
 
