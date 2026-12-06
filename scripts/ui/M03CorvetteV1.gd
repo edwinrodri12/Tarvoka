@@ -110,6 +110,63 @@ static func _loft(key:String,rings:Array[PackedVector3Array],paint_hull:bool=fal
     _geometry[key]=mesh
     return mesh
 
+# One watertight hull skin. Vertex colours define the painted upper sheer,
+# dark lower steel and non-slip deck without coplanar overlay geometry.
+# The single mesh is shared by all eight factions; only material tint varies.
+static func _finish_hull_vertex(t:SurfaceTool,p:Vector3,band:int)->void:
+    var c:Color=Color("#586670").lerp(Color("#c1c9ca"),smoothstep(-0.10,0.33,p.y))
+    if band in [3,5]:
+        c=Color.WHITE
+    elif band==4:
+        c=Color("#869398")
+    elif band<0:
+        c=c.lerp(Color.WHITE,smoothstep(0.30,0.43,p.y))
+    t.set_color(c)
+    t.add_vertex(p)
+
+static func _finish_hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,band:int)->void:
+    _finish_hull_vertex(t,a,band)
+    if (b-a).cross(c-a).dot(outward)>0.0:
+        _finish_hull_vertex(t,c,band)
+        _finish_hull_vertex(t,b,band)
+    else:
+        _finish_hull_vertex(t,b,band)
+        _finish_hull_vertex(t,c,band)
+
+static func _finish_hull(rings:Array[PackedVector3Array])->ArrayMesh:
+    var key:String="hull_finish_v18"
+    if _geometry.has(key):
+        return _geometry[key] as ArrayMesh
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(rings.size()-1):
+        var center:Vector3=(rings[i][0]+rings[i][4]+rings[i+1][0]+rings[i+1][4])*0.25
+        for k in range(8):
+            # Smooth along the longitudinal run, retain the structural
+            # chines between adjacent strips and the sealed transom.
+            t.set_smooth_group(k)
+            var n:int=(k+1)%8
+            var a:Vector3=rings[i][k]
+            var b:Vector3=rings[i][n]
+            var c:Vector3=rings[i+1][n]
+            var d:Vector3=rings[i+1][k]
+            var p:Vector3=(a+b+c+d)*0.25-center
+            var outward:=Vector3(p.x,p.y,0)
+            _finish_hull_face(t,a,b,c,outward,k)
+            _finish_hull_face(t,a,c,d,outward,k)
+    t.set_smooth_group(-1)
+    for i in [0,rings.size()-1]:
+        var ring:PackedVector3Array=rings[i]
+        var center:=Vector3.ZERO
+        for p in ring:
+            center+=p/8.0
+        for k in range(8):
+            _finish_hull_face(t,center,ring[k],ring[(k+1)%8],Vector3.BACK if i>0 else Vector3.FORWARD,-1)
+    t.generate_normals()
+    var mesh:ArrayMesh=t.commit()
+    _geometry[key]=mesh
+    return mesh
+
 static func _block(parent:Node3D,label:String,where:Vector3,size:Vector3,mat:Material)->MeshInstance3D:
     var w:float=size.x*0.5
     var h:float=size.y*0.5
@@ -271,7 +328,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.7")
+    root.set_meta("m03_art_revision","1.8")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -301,7 +358,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         # Match the Bastion reference's readable faction-coated surfaces
         # without losing the neutral marine steel and dark non-slip deck.
         bridge_paint.albedo_color=STEEL.lerp(paint,0.60)
-        hullmat.albedo_color=Color.WHITE.lerp(paint,0.24)
+        hullmat.albedo_color=STEEL.lightened(0.25).lerp(paint,0.68)
         _inspection_steel(bridge_paint)
         _inspection_steel(painted)
         _inspection_steel(dark)
@@ -316,28 +373,17 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _ring(-0.77,0.62,-0.13,0.44),_ring(0.58,0.67,-0.13,0.44),
         _ring(1.42,0.55,-0.07,0.44),_ring(1.70,0.43,0.02,0.44)]
     if lod>=13:
-        # Keep midship attachment planes exact. A finer bow and tapered
-        # transom remove the blunt ferry-like end profile at close range.
+        # Additional longitudinal stations refine bow and stern while the
+        # exact planar midship span remains unchanged for mounted fittings.
         rings[0]=_ring(-1.76,0.034,0.16,0.48)
         rings[1]=_ring(-1.40,0.32,-0.035,0.46)
         rings[5]=_ring(1.70,0.38,0.02,0.44)
-    _put(ship,"Casco",_loft("hull_inspection_v16" if lod>=13 else "hull",rings,true),hullmat,Vector3.ZERO)
-    if lod>=13:
-        # Continuous closed sheer and deck skins follow the six actual
-        # hull stations. No disconnected painted bars or flat rectangles.
-        var sheer_rings:Array[PackedVector3Array]=[]
-        var deck_rings:Array[PackedVector3Array]=[]
-        for ring in rings:
-            var z:float=ring[4].z
-            var w:float=ring[2].x
-            var top:float=ring[4].y
-            var chine:float=ring[3].y
-            sheer_rings.append(_ring(z,w*0.985,chine-0.020,top+0.006))
-            deck_rings.append(_ring(z,w*0.855,top-0.012,top+0.014))
-        var sheer:=_mat(STEEL.lerp(paint,0.70),0.54,0.26)
-        _inspection_steel(sheer)
-        _put(ship,"BordaContinuaV17",_loft("sheer_v17",sheer_rings),sheer,Vector3.ZERO)
-        _put(ship,"CubiertaContinuaV17",_loft("deck_v17",deck_rings),deck,Vector3.ZERO)
+        rings.insert(1,_ring(-1.60,0.15,0.06,0.473))
+        rings.insert(3,_ring(-1.10,0.49,-0.095,0.449))
+        rings.insert(6,_ring(1.00,0.635,-0.11,0.44))
+        rings.insert(8,_ring(1.59,0.455,-0.015,0.44))
+    var hull_mesh:ArrayMesh=_finish_hull(rings) if lod>=13 else _loft("hull",rings,true)
+    _put(ship,"Casco",hull_mesh,hullmat,Vector3.ZERO)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
     _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)

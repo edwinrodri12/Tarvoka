@@ -68,7 +68,7 @@ func variant(faction:int,lod:int)->int:
     var list:Array[MeshInstance3D]=[]
     meshes(m,list)
     var hull:MeshInstance3D=m.get_node("Buque/Casco") as MeshInstance3D
-    closed(hull,96,0.25)
+    closed(hull,160 if lod>=13 else 96,0.25)
     check(hull.get_aabb().size.z>3.4 and hull.get_aabb().size.x<1.4,"long narrow escort hull")
     for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
         closed(m.get_node("Buque/"+label) as MeshInstance3D,64,0.001)
@@ -142,15 +142,21 @@ func variant(faction:int,lod:int)->int:
     var color:Color=Style.faction_color(faction) if faction>=0 else Art.STEEL
     var bridge:MeshInstance3D=m.get_node("Buque/Puente") as MeshInstance3D
     check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.60 if lod>=13 else 0.38)),"faction bridge paint by LOD")
+    check(not m.has_node("Buque/BordaContinuaV17") and not m.has_node("Buque/CubiertaContinuaV17"),"no overlapping hull skins")
     if lod>=13:
-        var sheer:MeshInstance3D=m.get_node("Buque/BordaContinuaV17")
-        var continuous_deck:MeshInstance3D=m.get_node("Buque/CubiertaContinuaV17")
-        closed(sheer,96,0.01)
-        closed(continuous_deck,96,0.005)
-        check((sheer.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.70)),"continuous faction hull finish")
-        check(absf(sheer.get_aabb().size.z-hull.get_aabb().size.z)<0.001 and absf(continuous_deck.get_aabb().size.z-hull.get_aabb().size.z)<0.001,"continuous skins follow actual hull length")
-    else:
-        check(not m.has_node("Buque/BordaContinuaV17") and not m.has_node("Buque/CubiertaContinuaV17"),"no close skins at tactical LOD")
+        check(hull.mesh.get_surface_count()==1 and steel_mat.vertex_color_use_as_albedo,"single closed painted hull")
+        check(steel_mat.albedo_color.is_equal_approx(Art.STEEL.lightened(0.25).lerp(color,0.68)),"integrated faction coating")
+        var colours:PackedColorArray=hull.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+        var has_sheer:bool=false
+        var has_deck:bool=false
+        for c in colours:
+            has_sheer=has_sheer or c.is_equal_approx(Color.WHITE)
+            has_deck=has_deck or c.is_equal_approx(Color("#869398"))
+        check(has_sheer and has_deck,"real surface-specific vertex finish")
+        var normals:PackedVector3Array=hull.mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+        check(normals.size()==colours.size(),"authored hull normals present")
+        for n in normals:
+            check(n.is_finite() and absf(n.length()-1.0)<0.001,"unit hull normal")
     var band:MeshInstance3D=m.get_node("Buque/PanelFaccion_1") as MeshInstance3D
     check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"exact eight faction hull swatch")
     var structure:MeshInstance3D=m.get_node("Buque/Superestructura") as MeshInstance3D
@@ -301,7 +307,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.7","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.8","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -360,5 +366,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.7: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.8: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

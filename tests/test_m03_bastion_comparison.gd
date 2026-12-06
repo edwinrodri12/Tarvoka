@@ -123,7 +123,7 @@ func _run()->void:
     var reference:Node3D=Models.build("apc",0,true,14)
     var candidate:Node3D=Art.build(0,13)
     check(reference!=null and reference.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
-    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.7" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.7")
+    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.8" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.8")
     if failures>0:
         if reference!=null:
             reference.free()
@@ -136,7 +136,7 @@ func _run()->void:
     var result:Dictionary={"Bastion_V25":await capture(view,cam,reference,"bastion",folder)}
     reference.free()
     view.add_child(candidate)
-    result["M03_V1.7"]=await capture(view,cam,candidate,"corvette",folder)
+    result["M03_V1.8"]=await capture(view,cam,candidate,"corvette",folder)
     for role in result:
         check(int(result[role].get("triangles",0))>0 and int(result[role].get("textured_meshes",0))>0 and int(result[role].get("roughness_mapped_meshes",0))>0,"physical mesh and PBR metrics "+role)
     var file:=FileAccess.open(folder+"/metrics.json",FileAccess.WRITE)
