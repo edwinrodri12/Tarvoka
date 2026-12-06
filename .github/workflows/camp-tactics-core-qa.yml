@@ -184,7 +184,34 @@ jobs:
           grep -Fxq 'PASS camp local service context: 128 exact decisions, 384 ordered eligibility comparisons and detached bills' /tmp/tarvoka-camp_ai.log
           grep -Fxq 'PASS camp indexed service parity: 192 exact forecasts and applications, layered occupants, sequential billing and save parity' /tmp/tarvoka-camp_services.log
           grep -Fxq 'PASS camp service index benchmark: 216 paired samples, three maps, exact bills and detached state' /tmp/tarvoka-camp_services.log
-          echo 'PASS camp integrated evidence: 45 mandatory scenario receipts'
+          grep -Fxq 'PASS HUD movement-only coverage: 272 exact projections, separate combat hints, layered domains and fog parity' /tmp/tarvoka-friendly_weapon_coverage.log
+          grep -Fxq 'PASS camp local deployment slot: 512 exact projected-valid comparisons, mirrored caps, occupied/reserved cells and save parity' /tmp/tarvoka-camp_tactics_core.log
+          grep -Fxq 'PASS movement budget frontier: 900 ordered route maps, domains, climates, half points and exhausted budgets' /tmp/tarvoka-rules.log
+          grep -Fxq 'PASS HUD indexed layer occupancy: 336 exact ordered projections, 216 paired samples, dense rosters and fog parity' /tmp/tarvoka-friendly_weapon_coverage.log
+          grep -Fxq 'PASS camp adaptive service selection: 144 exact strategies and bills, sparse layouts and crossover boundaries' /tmp/tarvoka-camp_services.log
+          grep -Fxq 'PASS camp AI shared surface paths: 128 exact decisions, 256 ordered routes, layered occupancy and reservation parity' /tmp/tarvoka-camp_ai.log
+          # Keep measurements inspectable without hardware-dependent thresholds.
+          python3 - <<'PY'
+          import json
+          import math
+          from pathlib import Path
+          def check(log, prefix, variant, reference=None):
+              rows = [json.loads(line[len(prefix):]) for line in Path(log).read_text().splitlines() if line.startswith(prefix)]
+              assert len(rows) == 3 and {r["map"]: r["units"] for r in rows} == {"10x8": 48, "24x18": 128, "40x30": 256}
+              for row in rows:
+                  assert type(row["samples"]) is int and row["samples"] == 72
+                  assert row["order"] == "ABBA/BAAB"
+                  if reference is not None:
+                      assert row["reference"] == reference
+                  for arm in ("reference", variant):
+                      median, p95 = row[f"{arm}_median_us"], row[f"{arm}_p95_us"]
+                      assert all(type(v) in (int, float) and math.isfinite(v) for v in (median, p95))
+                      assert 0 <= median <= p95
+          check("/tmp/tarvoka-camp_services.log", "CAMP_SERVICE_AB ", "adaptive", "pre-1295-full-collection")
+          check("/tmp/tarvoka-friendly_weapon_coverage.log", "HUD_LAYER_AB ", "indexed")
+          print("PASS camp and HUD timing evidence: six complete ABBA/BAAB rows, 432 paired samples")
+          PY
+          echo 'PASS camp integrated evidence: 51 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
