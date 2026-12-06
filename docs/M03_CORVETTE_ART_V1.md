@@ -28,3 +28,11 @@ Grano de acero determinista con mipmaps, paneles cerrados conformados al tramo p
 ## V1.3 candidato
 
 Soporte de antena, contacto radar/mástil, ajustes de sensores y luces, pintura estructural del puente moderada conservando color exacto de facción en banda. Radar con cara y divisiones solo LOD13. Se mantiene presupuesto geométrico táctico. QA agrega comprobaciones de apoyo y color, 24 capturas. Pendiente revisión real.
+
+## V1.3 evidencia consolidada
+
+Run 47601487990 / 145930473033 SUCCESS: 27 variantes, 135 estados, 24 PNG, diez regresiones independientes, dos auditorías idénticas y controles nativos PASS. ZIP 15966534007 SHA256 06962a551db6dd945cb9cfaee55d8678d787725a3bc6399a404b5a6a7f2416e1 verificado localmente. LOD6/8/13 asignados 1332/1532/2812; visibles D0 996/1168/2420. Comparación visual real con Bastion archivado 15960075695: M03 ya tiene soportes y acabado más equilibrado, pero aún menos microdetalle.
+
+## V1.4 candidato separado
+
+Acabado de inspección: 24 fijaciones ajustadas a placas, marcos de cristales, registros con relieve, paneles de torre y rejillas, contraste de acero; base de mástil ahora físicamente asentada en superestructura. Conserva conteo geométrico LOD6/8, sin cambio de mecánicas. Revisión nativa y artística pendientes; integración V1.3 separada no invalidada.

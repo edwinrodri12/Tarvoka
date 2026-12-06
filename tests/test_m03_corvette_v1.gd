@@ -115,10 +115,24 @@ func variant(faction:int,lod:int)->int:
     check(turret_base.position.y+turret_base.get_aabb().position.y+(turret_base.get_parent() as Node3D).position.y<=platform.position.y+platform.get_aabb().end.y,"forward turret contacts deck")
     var mast:MeshInstance3D=m.get_node("Buque/SoporteMastil") as MeshInstance3D
     var axle:MeshInstance3D=m.get_node("Buque/Radar/Eje") as MeshInstance3D
+    check(mast.position.y+mast.get_aabb().position.y<=structure.position.y+structure.get_aabb().end.y,"mast seated on structure")
     var mast_top:float=mast.position.y+mast.get_aabb().end.y
     var axle_bottom:float=axle.position.y+axle.get_aabb().position.y+(axle.get_parent() as Node3D).position.y
     check(axle_bottom<=mast_top and axle_bottom>=mast_top-0.03,"radar axle physically meets mast")
     if lod>=13:
+        var fasteners:int=0
+        for item in m.get_node("Buque").get_children():
+            if str(item.name).begins_with("Fijacion_"):
+                fasteners+=1
+        check(fasteners==24,"24 fitted inspection hull fasteners")
+        for side in [-1,1]:
+            for i in range(3):
+                for end in [-1,1]:
+                    for edge in [-1,1]:
+                        var bolt:MeshInstance3D=m.get_node("Buque/Fijacion_%d_%d_%d_%d"%[side,i,end,edge]) as MeshInstance3D
+                        var p:Vector3=bolt.position
+                        var hull_x:float=0.62+(p.z+0.77)*(0.67-0.62)/(0.58+0.77)
+                        check(is_equal_approx(float(side)*p.x-hull_x,0.011),"fastener centered on hull panel")
         var antenna:MeshInstance3D=m.get_node("Buque/Antena") as MeshInstance3D
         var mount:MeshInstance3D=m.get_node("Buque/BaseAntena") as MeshInstance3D
         check(antenna.position.y+antenna.get_aabb().position.y<=mount.position.y+mount.get_aabb().end.y,"antenna meets support")
@@ -237,7 +251,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.3","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.4","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -296,5 +310,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.3: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.4: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

@@ -299,7 +299,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _round(turret,"Base",Vector3(0,0.035,0),0.185,0.07,10,dark)
     _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
     _round(turret,"Silueta",Vector3(0,0.15,-0.19),0.044,0.28,8,steel,0.78).rotation.x=PI*0.5
-    _block(ship,"SoporteMastil",Vector3(0,1.16,0.10),Vector3(0.27,0.48,0.27),steel)
+    _block(ship,"SoporteMastil",Vector3(0,1.075,0.10),Vector3(0.27,0.65,0.27),steel)
     var radar:=_node(ship,"Radar",Vector3(0,1.38,0.10))
     _round(radar,"Eje",Vector3(0,0.065,0),0.044,0.13,8,dark)
     _block(radar,"Panel",Vector3(0,0.15,0),Vector3(0.48,0.14,0.09),steel)
@@ -336,7 +336,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
                 _box(ship,"MarcoFrenteV_%d_%d"%[i,edge],Vector3(x+float(edge)*0.067,0.95,-0.701),Vector3(0.012,0.112,0.013),window_trim)
         _box(ship,"TapaRegistroPopa",Vector3(0,0.511,0.79),Vector3(0.20,0.014,0.105),steel)
         for edge in [-1,1]:
-            _box(ship,"AsaRegistro_%d"%edge,Vector3(float(edge)*0.065,0.527,0.79),Vector3(0.037,0.017,0.018),fastener)
+            _box(ship,"AsaRegistro_%d"%edge,Vector3(float(edge)*0.065,0.525,0.79),Vector3(0.037,0.017,0.018),fastener)
         _box(ship,"MarcoTecho",Vector3(0,1.137,-0.41),Vector3(0.49,0.016,0.34),panel)
         _box(ship,"TapaTecho",Vector3(0,1.150,-0.41),Vector3(0.40,0.017,0.26),steel)
         for side in [-1,1]:
@@ -370,10 +370,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _round(ship,"BitaProa_%d"%side,Vector3(s*0.19,0.51,-1.25),0.025,0.075,6,steel)
             _box(ship,"GuiaPopa_%d"%side,Vector3(s*0.34,0.477,1.32),Vector3(0.022,0.018,0.36),safety)
         _block(ship,"BaseAntena",Vector3(0.085,1.285,0.205),Vector3(0.12,0.12,0.15),panel)
-        _box(ship,"PlacaMastil",Vector3(0,0.925,0.10),Vector3(0.34,0.018,0.32),panel)
+        _box(ship,"PlacaMastil",Vector3(0,0.842,0.10),Vector3(0.34,0.018,0.32),panel)
         for side in [-1,1]:
             for end in [-1,1]:
-                _round(ship,"FijacionMastil_%d_%d"%[side,end],Vector3(float(side)*0.145,0.942,0.10+float(end)*0.127),0.018,0.017,6,fastener)
+                _round(ship,"FijacionMastil_%d_%d"%[side,end],Vector3(float(side)*0.145,0.859,0.10+float(end)*0.127),0.018,0.017,6,fastener)
         _round(ship,"Antena",Vector3(0.085,1.49,0.205),0.018,0.31,6,steel,0.45)
         _block(ship,"ModuloOptico",Vector3(0,1.30,-0.010),Vector3(0.15,0.13,0.13),panel)
         _box(ship,"FrenteOptico",Vector3(0,1.30,-0.077),Vector3(0.09,0.07,0.018),glass)

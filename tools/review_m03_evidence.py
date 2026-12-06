@@ -17,8 +17,8 @@ FRAMES = set(VIEWS + FACTIONS + ACTIONS + ('clean.png','sunk.png','repaired.png'
 INSPECTIONS = ('inspection_front.png','inspection_aft.png')
 
 def frame_inventory(revision):
-    need(revision in ('1.0','1.1','1.2','1.3'), 'unsupported evidence revision')
-    return FRAMES | (set(INSPECTIONS) if revision in ('1.2','1.3') else set())
+    need(revision in ('1.0','1.1','1.2','1.3','1.4'), 'unsupported evidence revision')
+    return FRAMES | (set(INSPECTIONS) if revision in ('1.2','1.3','1.4') else set())
 SOURCES = ('scripts/ui/M03CorvetteV1.gd','tests/test_m03_corvette_v1.gd')
 FIELDS = ('allocated_meshes','allocated_triangles','visible_meshes','visible_triangles')
 
@@ -116,7 +116,7 @@ def audit(root, revision, checkout, art, test):
     for names in (VIEWS,('damage_1.png','damage_2.png','damage_3.png'),('clean.png',)+FACTIONS):
         for a,b in itertools.combinations(names,2):
             need(difference(samples[a],samples[b])>8,'duplicate decoded raster: '+a+' and '+b)
-    if revision in ('1.2','1.3'):
+    if revision in ('1.2','1.3','1.4'):
         need(difference(samples[INSPECTIONS[0]],samples[INSPECTIONS[1]])>8,'duplicate inspection raster')
         for name in INSPECTIONS:
             need(difference(clean,samples[name])>8,'inspection raster unchanged')
