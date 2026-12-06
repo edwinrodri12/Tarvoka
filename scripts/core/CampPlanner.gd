@@ -74,16 +74,19 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
             hit["unit_id"]=chosen["id"]
             return hit
     # Existing service infrastructure is preferable to building more.
-    var service_order:Dictionary=_move_to_service(state,knowledge,friends,enemies,side)
+    # Both branches read the same immutable observation. Reuse the exact
+    # sequential bill instead of rescanning the army before construction.
+    var credits:Array=knowledge.get("economy",{}).get("credits",[])
+    if credits.size()!=2:
+        return idle
+    var reservation:Dictionary=service_reservation(knowledge,side)
+    var service_order:Dictionary=_move_to_service(state,knowledge,friends,enemies,side,reservation)
     if service_order.get("valid",false):
         return service_order
     # Construct only when a concrete observed benefit exists, not merely
     # because credits are available. Protect pending service bills for all
     # camp types, including defensive and reconnaissance construction.
-    var credits:Array=knowledge.get("economy",{}).get("credits",[])
-    if credits.size()!=2:
-        return idle
-    var available:int=int(credits[side])-int(service_reservation(knowledge,side)["cost"])
+    var available:int=int(credits[side])-int(reservation["cost"])
     if available<=0:
         return idle
     for unit in friends:
@@ -198,14 +201,29 @@ static func _preserves_service_reservation(knowledge:Dictionary,side:int,candida
             return false
     return true
 
+# Initial eligibility depends on the service type, unit, policy and budget,
+# not the camp position. Keep the camp order; after movement the real quote
+# still runs for each candidate with its updated fuel and position.
+static func _eligible_service_camps(camps:Array,unit:Dictionary,knowledge:Dictionary,credits:int) -> Array:
+    var eligible:Array=[]
+    var by_kind:Dictionary={}
+    for camp in camps:
+        var kind:String=str(camp["kind"])
+        if not by_kind.has(kind):
+            by_kind[kind]=_service_available(kind,unit,knowledge,credits)
+        if by_kind[kind]:
+            eligible.append(camp)
+    return eligible
+
 # Only one-turn, safe, visible service destinations. No speculative paths
 # to hidden cells, no teleportation or change to normal movement budgets.
-static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Array,side:int) -> Dictionary:
+static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Array,side:int,reservation:Dictionary={}) -> Dictionary:
     var idle:Dictionary={"valid":false}
     var credits:Array=knowledge.get("economy",{}).get("credits",[])
     if credits.size()!=2 or knowledge.get("camps",[]).is_empty():
         return idle
-    var reservation:Dictionary=service_reservation(knowledge,side)
+    if reservation.is_empty():
+        reservation=service_reservation(knowledge,side)
     var available:int=int(credits[side])-int(reservation["cost"])
     if available<=0:
         return idle
@@ -225,10 +243,7 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
             continue
         # Skip pathfinding when none of the available service types can
         # benefit this unit at the current affordable tariff.
-        var eligible:Array=[]
-        for camp in service_camps:
-            if _service_available(str(camp["kind"]),unit,knowledge,available):
-                eligible.append(camp)
+        var eligible:Array=_eligible_service_camps(service_camps,unit,knowledge,available)
         if eligible.is_empty():
             continue
         var blocked:Array[Vector2i]=[]

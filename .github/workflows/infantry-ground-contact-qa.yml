@@ -1,0 +1,73 @@
+name: TARVOKA Infantry ground contact native QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/InfantryGroundContact.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'tests/test_infantry_ground_contact.gd'
+      - '.github/workflows/infantry-ground-contact-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          pip install Pillow==11.3.0
+      - name: Measure actual boots and archive real battle close views
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/infantry-ground-contact
+          git rev-parse HEAD > build/qa/infantry-ground-contact/source_commit.txt
+          sha256sum tests/test_infantry_ground_contact.gd scripts/ui/InfantryGroundContact.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd scripts/ui/TerrainSurfaceSampler3D.gd scripts/ui/UnitModels3D.gd > build/qa/infantry-ground-contact/source.sha256
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/infantry-published-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
+          fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/infantry-ground-contact/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/infantry-ground-contact/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_infantry_ground_contact.gd 2>&1 | tee build/qa/infantry-ground-contact/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/infantry-ground-contact/native.log; then exit 1; fi
+          grep -Fq 'PASS INFANTRY GROUND CONTACT:' build/qa/infantry-ground-contact/native.log
+          sha256sum -c build/qa/infantry-ground-contact/source.sha256
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          from PIL import Image, ImageChops
+          p=Path("build/qa/infantry-ground-contact")
+          r=json.loads((p/"receipt.json").read_text())
+          assert len(r["records"])==32 and len(r["visuals"])==2
+          for row in r["records"]:
+              after=row["result"]["after"]
+              assert abs(after["minimum_clearance"]-0.012)<0.001
+              assert all(f["minimum_clearance"]>=0.011 for f in after["feet"])
+          for role in ("guard","engineer"):
+              images=[]
+              for state in ("legacy","grounded"):
+                  with Image.open(p/f"contact_{role}_{state}.png") as raw:
+                      assert raw.format=="PNG" and raw.size==(640,400)
+                      im=raw.convert("RGBA")
+                      assert im.getchannel("A").getextrema()==(255,255)
+                      assert any(a!=b for a,b in im.convert("RGB").getextrema())
+                      images.append(im)
+              assert ImageChops.difference(images[0].convert("RGB"),images[1].convert("RGB")).getbbox() is not None
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: infantry-ground-contact
+          path: build/qa/infantry-ground-contact/
+          if-no-files-found: warn
