@@ -104,7 +104,13 @@ static func decode(raw: String) -> Dictionary:
     if not Rules.valid_terrain(data["terrain"]):
         return {}
     var dimensions: Vector2i = Rules.map_size(data["terrain"])
-    var state: Dictionary = data.duplicate(true)
+    # JSON.new() parsed this string into a fresh, private object graph.
+    # No caller holds a reference to it, including on a failed import.
+    return _decode_owned_data(data,dimensions)
+
+# The caller owns the parsed graph and validated its version/map header.
+# Normalize in place, then enforce the unchanged full-state authority.
+static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dictionary:
     state.erase("version")
     for unit in state["units"]:
         if not unit is Dictionary or not unit.get("pos") is Array:
