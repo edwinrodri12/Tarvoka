@@ -158,11 +158,13 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     next["faction"] = 1 - int(state["faction"])
     # One deterministic half-turn elapsed; both factions see exactly the
     # same forecast and new climate before their first action.
-    next = Weather.advance_after_turn(next)
+    # The first upkeep transition detached the full state. Every later
+    # transition here either returns that owned state or a fresh copy.
+    next = Weather.advance_after_turn_owned(next)
     # Continue with the post-upkeep army, never restore the pre-consumption array.
-    next["units"] = Turns.begin_turn(next["units"], next["faction"])
+    next["units"] = Turns.begin_turn_owned(next["units"], next["faction"])
     if next.has("economy"):
-        next = Economy.begin_turn(next)
+        next = Economy.begin_turn_owned(next)
     if Visibility.enabled(next):
         next = Visibility.update_exploration(next)
     return {"valid": true, "state": next}

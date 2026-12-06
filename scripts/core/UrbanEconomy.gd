@@ -126,7 +126,10 @@ static func finish_turn(state: Dictionary) -> Dictionary:
 # Income is credited exactly ONCE when a side begins its next turn.
 # Initial starting credits are defined by create; no first-turn windfall.
 static func begin_turn(state: Dictionary) -> Dictionary:
-    var next: Dictionary = state.duplicate(true)
+    return begin_turn_owned(state.duplicate(true))
+
+# Internal phase fast path: no alias to the caller's previous snapshot.
+static func begin_turn_owned(next: Dictionary) -> Dictionary:
     if not next.has("economy"):
         return next
     var side: int = int(next.get("faction", -1))
