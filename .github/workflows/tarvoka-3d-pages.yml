@@ -377,6 +377,7 @@ jobs:
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+      guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
       a08_source_sha256: ${{ steps.studio_identity.outputs.a08_source_sha256 }}
@@ -3407,6 +3408,7 @@ jobs:
               output.write('m03_source_sha256=' + info.get('m03_source_sha256', '') + '\n')
               output.write('m03_controls_sha256=' + info.get('m03_controls_sha256', '') + '\n')
               output.write('m03_frame_sha256=' + info.get('m03_frame_sha256', '') + '\n')
+              output.write('guard_navigation_sha256=' + info.get('guard_navigation_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
               output.write('a08_source_sha256=' + info.get('a08_source_sha256', '') + '\n')
@@ -3541,7 +3543,13 @@ jobs:
           const {PNG}=require(process.cwd()+'/node_modules/pngjs');
           const fs=require('node:fs');
           const assert=require('node:assert/strict');
-          const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+          const path=require('node:path');
+          const base=process.env.GUARD_STUDIO_BASE||'http://127.0.0.1:8139/';
+          const out=process.env.GUARD_EVIDENCE_DIR||'build/qa/guard-browser';
+          const manifest=JSON.parse(fs.readFileSync(process.env.GUARD_MANIFEST||'build/web/studio-version.json','utf8'));
+          fs.mkdirSync(out,{recursive:true});
+          if(process.env.EXPECTED_SOURCE)assert.equal(manifest.source_commit,process.env.EXPECTED_SOURCE);
+          if(process.env.EXPECTED_BUNDLE)assert.equal(manifest.bundle_sha256,process.env.EXPECTED_BUNDLE);
           (async()=>{
             const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -3561,7 +3569,7 @@ jobs:
                 page.on('pageerror',e=>errors.push(String(e)));
                 page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Program linking failed|Shader compilation failed/i.test(m.text()))errors.push(m.text());});
                 try{
-                  await page.goto('http://127.0.0.1:8139/'+query,{waitUntil:'domcontentloaded',timeout:60000});
+                  await page.goto(new URL(query,base).href,{waitUntil:'domcontentloaded',timeout:60000});
                   const finish=name.endsWith('finish');
                   await page.waitForFunction(({physical,finish})=>window.__tarvokaGuardEntry?.role==='line'&&window.__tarvokaGuardEntry.physical===physical&&window.__tarvokaGuardEntry.curved_shoulders===finish,{physical,finish},{timeout:180000});
                   const info=await page.evaluate(()=>window.__tarvokaGuardEntry);
@@ -3624,7 +3632,7 @@ jobs:
                   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
                   const canvas=page.locator('canvas').first();
                   await canvas.waitFor({state:'visible',timeout:30000});
-                  const png=PNG.sync.read(await canvas.screenshot({path:'build/qa/guard-browser/'+name+'.png'}));
+                  const png=PNG.sync.read(await canvas.screenshot({path:path.join(out,name+'.png')}));
                   assert.ok(png.width>=640&&png.height>=300);
                   const colors=new Set();
                   for(let y=0;y<png.height;y+=5)for(let x=0;x<png.width;x+=5){
@@ -3636,7 +3644,7 @@ jobs:
                   rows.push({name,query,info,errors,nav:navProof,canvas:{width:png.width,height:png.height,colors:colors.size}});
                 }finally{await page.close();}
               }
-              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,navigation_sha256:manifest.guard_navigation_sha256,rows},null,2));
+              fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,navigation_sha256:manifest.guard_navigation_sha256,rows},null,2));
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
@@ -3646,7 +3654,18 @@ jobs:
             python3 -m venv /tmp/tarvoka-guard-audit-venv
             /tmp/tarvoka-guard-audit-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0
             /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-raster-audit.py build/qa/guard-browser --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck --out build/qa/guard-browser/independent-audit.json
+            mkdir -p build/qa/guard-replay
+            cp /tmp/guard-browser.cjs /tmp/tarvoka-guard-raster-audit.py build/web/studio-version.json build/qa/guard-replay/
+            (cd build/qa/guard-replay && sha256sum guard-browser.cjs tarvoka-guard-raster-audit.py studio-version.json > SHA256SUMS)
           fi
+      - name: Preserve tested Guard browser replay for public deployment
+        if: steps.studio_identity.outputs.guard_navigation_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-webgl-replay
+          path: build/qa/guard-replay/
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive actual Guard WebGL entry evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -4695,6 +4714,69 @@ jobs:
                       raise
                   time.sleep(10)
           PY
+
+      - name: Retrieve exact tested Guard browser replay
+        if: needs.build.outputs.guard_navigation_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-guard-webgl-replay
+          path: /tmp/guard-tested
+      - name: Confirm actual public Guard desktop and landscape WebGL
+        id: guard_public
+        if: needs.build.outputs.guard_navigation_sha256 != ''
+        shell: bash
+        env:
+          GUARD_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          GUARD_MANIFEST: /tmp/guard-tested/studio-version.json
+          GUARD_EVIDENCE_DIR: /tmp/guard-public-evidence
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_NAVIGATION: ${{ needs.build.outputs.guard_navigation_sha256 }}
+        run: |
+          set -euo pipefail
+          (cd /tmp/guard-tested && sha256sum -c SHA256SUMS)
+          mkdir -p "$GUARD_EVIDENCE_DIR"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, time, urllib.request
+          expected = json.loads(pathlib.Path(os.environ['GUARD_MANIFEST']).read_text())
+          assert expected['source_commit'] == os.environ['EXPECTED_SOURCE']
+          assert expected['bundle_sha256'] == os.environ['EXPECTED_BUNDLE']
+          assert expected['guard_navigation_sha256'] == os.environ['EXPECTED_NAVIGATION']
+          audit = pathlib.Path('/tmp/guard-tested/tarvoka-guard-raster-audit.py')
+          assert hashlib.sha256(audit.read_bytes()).hexdigest() == expected['guard_raster_audit_sha256']
+          def fetch(name):
+              return urllib.request.urlopen(urllib.request.Request(os.environ['GUARD_STUDIO_BASE'] + name + '?qa=' + str(time.time_ns()), headers={'Cache-Control': 'no-cache'}), timeout=120)
+          for attempt in range(12):
+              try:
+                  with fetch('studio-version.json') as response:
+                      raw = response.read()
+                  assert json.loads(raw) == expected, 'Public manifest differs from tested manifest'
+                  target = pathlib.Path('/tmp/guard-public-index.pck')
+                  digest = hashlib.sha256()
+                  with fetch('index.pck') as response, target.open('wb') as output:
+                      for chunk in iter(lambda: response.read(1024*1024), b''):
+                          digest.update(chunk)
+                          output.write(chunk)
+                  assert digest.hexdigest() == expected['bundle_sha256'], 'Public package differs'
+                  pathlib.Path(os.environ['GUARD_EVIDENCE_DIR'], 'studio-version.json').write_bytes(raw)
+                  break
+              except Exception:
+                  if attempt == 11: raise
+                  time.sleep(10)
+          PY
+          npm install --no-save playwright-core pngjs
+          node /tmp/guard-tested/guard-browser.cjs
+          python3 -m venv /tmp/guard-public-venv
+          /tmp/guard-public-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0
+          /tmp/guard-public-venv/bin/python /tmp/guard-tested/tarvoka-guard-raster-audit.py "$GUARD_EVIDENCE_DIR" --commit "$EXPECTED_SOURCE" --bundle /tmp/guard-public-index.pck --out "$GUARD_EVIDENCE_DIR/independent-audit.json"
+      - name: Archive public Guard WebGL replay evidence
+        if: always() && steps.guard_public.outcome != 'skipped' && needs.build.outputs.guard_navigation_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-guard-public-studio-confirmation
+          path: /tmp/guard-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Retrieve the exact medical WebGL test used before deployment
         uses: actions/download-artifact@v4
