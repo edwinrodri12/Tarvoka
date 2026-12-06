@@ -4,6 +4,14 @@ const Vision = preload("res://scripts/core/Visibility.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Turns = preload("res://scripts/core/Turns.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Relays = preload("res://scripts/core/RelayControl.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
+const CampServices = preload("res://scripts/core/CampServices.gd")
 
 func _initialize() -> void:
     var map: Array = []
@@ -91,4 +99,167 @@ func _initialize() -> void:
     assert(Vision.visible_cells(scout_match, 0).has(Vector2i(6,2)))
     assert(Vision.visible_cells(scout_match, 1).has(Vector2i(3,2)))
     print("PASS fog engine: faction visibility, exploration, safe legacy/v1 saves, no hidden observations")
+    _check_owned_capture_intel()
     quit(0)
+
+# Previous phase orchestration: the three public copies remain independent.
+func _reference_capture_phase(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
+    # Configured camp phases and explicit legacy service requests are
+    # atomic: validate before any upkeep or end-turn side effect.
+    if state.has(Camps.RULES_FIELD):
+        if not Camps.valid_rules(state[Camps.RULES_FIELD]):
+            return {"valid":false,"state":state.duplicate(true)}
+        var authoritative: Dictionary=state[Camps.RULES_FIELD]["medical"]
+        if not camp_service_policy.is_empty() and camp_service_policy!=authoritative:
+            return {"valid":false,"state":state.duplicate(true)}
+        camp_service_policy=authoritative
+    if state.has(Camps.RULES_FIELD) or (state.has("camps") and CampServices.valid_policy(camp_service_policy)):
+        if not CampServices.valid_turn_authority(state,camp_service_policy):
+            return {"valid":false,"state":state.duplicate(true)}
+        if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
+            return {"valid":false,"state":state.duplicate(true)}
+    elif not Session._valid_action_authority(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var next: Dictionary = Logistics.apply_turn_upkeep(state)
+    if next.has("camps") and CampServices.valid_policy(camp_service_policy):
+        next=CampServices.apply_end_turn(next,camp_service_policy)
+    # Fuel attrition can destroy the last platform of a faction.
+    next["winner"] = Turns.winner(next["units"])
+    if int(next["winner"]) != -1:
+        next.erase("opening")
+        if Vision.enabled(next):
+            next = Vision.update_exploration(next)
+        return {"valid": true, "state": next}
+    if next.has("economy"):
+        next = Economy.finish_turn(next)
+    if next.has("control"):
+        next = Relays.finish_turn(next)
+        # A relay-score victory stops the match at the end of the scoring
+        # faction's turn; never grant the loser a bonus reply turn.
+        if int(next.get("winner", -1)) != -1:
+            return {"valid": true, "state": next}
+    # The responder and every later phase can order freely.
+    next.erase("opening")
+    next["faction"] = 1 - int(state["faction"])
+    # One deterministic half-turn elapsed; both factions see exactly the
+    # same forecast and new climate before their first action.
+    # The first upkeep transition detached the full state. Every later
+    # transition here either returns that owned state or a fresh copy.
+    next = Weather.advance_after_turn_owned(next)
+    # Continue with the post-upkeep army, never restore the pre-consumption array.
+    next["units"] = Turns.begin_turn_owned(next["units"], next["faction"])
+    if next.has("economy"):
+        next = Economy.begin_turn_owned(next)
+    if Vision.enabled(next):
+        next = Vision.update_exploration(next)
+    return {"valid": true, "state": next}
+
+func _check_owned_capture_intel() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            terrain.append(row)
+        var baseline: Array[float] = []
+        var optimized: Array[float] = []
+        for side in [0,1]:
+            for fog in [false,true]:
+                var army: Array = []
+                var desired: int = 48 if dims.x == 10 else (128 if dims.x == 24 else 256)
+                for y in range(dims.y):
+                    for x in range(dims.x):
+                        if army.size() >= desired:
+                            continue
+                        var id: int = army.size()
+                        var role: String = ["line","scout","artillery"][id%3]
+                        army.append(Roles.make_unit("V%d"%id,id%2,Vector2i(x,y),role))
+                assert(army.size() == desired)
+                for economy_mode in [false,true]:
+                    for relay in [false,true]:
+                        for dynamic in [false,true]:
+                            var state: Dictionary = Session.start(army,terrain,side,fog,relay,economy_mode,false,false,"rain",dynamic)
+                            if dynamic:
+                                state["weather_cycle"]["remaining"] = 1
+                            for phase in range(2):
+                                var frozen: Dictionary = state.duplicate(true)
+                                var expected: Dictionary = {}
+                                var actual: Dictionary = {}
+                                var ticks := [0,0]
+                                for arm in ([0,1,1,0] if checked%2 == 0 else [1,0,0,1]):
+                                    var started: int = Time.get_ticks_usec()
+                                    if arm == 0:
+                                        expected = _reference_capture_phase(state)
+                                    else:
+                                        actual = Session.end_turn(state)
+                                    ticks[arm] += Time.get_ticks_usec()-started
+                                baseline.append(ticks[0]/2.0)
+                                optimized.append(ticks[1]/2.0)
+                                assert(actual == expected and actual["valid"] and state == frozen)
+                                assert(Codec.decode(Codec.encode(actual["state"])) == actual["state"])
+                                var next: Dictionary = actual["state"].duplicate(true)
+                                actual["state"]["units"][0]["hp"] = 9999
+                                actual["state"]["terrain"][0][0] = "water"
+                                if economy_mode:
+                                    actual["state"]["economy"]["sites"][0]["owner"] = 99
+                                if relay:
+                                    actual["state"]["control"]["scores"][0] = 99
+                                if fog:
+                                    actual["state"]["explored"]["0"].clear()
+                                    actual["state"]["contacts"]["1"].clear()
+                                # Each public helper must still return a detached
+                                # snapshot even when its objective is disabled.
+                                for detached in [Economy.finish_turn(state),Relays.finish_turn(state),Vision.update_exploration(state)]:
+                                    detached["terrain"][0][0] = "water"
+                                    detached["units"][0]["hp"] = 7777
+                                    if detached.has("economy"):
+                                        detached["economy"]["credits"][0] = -99
+                                    if detached.has("control"):
+                                        detached["control"]["nodes"][0]["owner"] = 99
+                                    if detached.has("explored"):
+                                        detached["explored"]["0"].clear()
+                                assert(state == frozen and expected["state"] == next)
+                                state = next
+                                checked += 1
+        assert(baseline.size() == 64 and optimized.size() == 64)
+        baseline.sort()
+        optimized.sort()
+        print("OWNED_CAPTURE_INTEL_AB " + JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"samples":64,
+            "baseline_median_us":(baseline[31]+baseline[32])/2.0,"owned_median_us":(optimized[31]+optimized[32])/2.0,
+            "baseline_p95_us":baseline[60],"owned_p95_us":optimized[60]}))
+    assert(checked == 192)
+    # Early exits: attrition victory and classic relay-score victory, with
+    # and without fog. Neither may switch the winning phase or alias input.
+    var terminal := 0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for mode in ["attrition","relay"]:
+                var terrain: Array = []
+                for y in range(8):
+                    var row: Array = []
+                    row.resize(10)
+                    row.fill("plain")
+                    terrain.append(row)
+                var army: Array = [Roles.make_unit("A",side,Vector2i(4,2),"attack_heli" if mode == "attrition" else "line"),
+                    Roles.make_unit("B",1-side,Vector2i(8,5),"line")]
+                var state: Dictionary = Session.start(army,terrain,side,fog,mode == "relay",false,false)
+                if mode == "attrition":
+                    state["units"][0]["fuel"] = 0
+                    state["units"][0]["hp"] = 1
+                else:
+                    state["control"]["scores"][side] = 4
+                    state["control"]["nodes"][0]["owner"] = side
+                var frozen: Dictionary = state.duplicate(true)
+                var expected: Dictionary = _reference_capture_phase(state)
+                var actual: Dictionary = Session.end_turn(state)
+                assert(actual == expected and actual["valid"])
+                assert(actual["state"]["winner"] == (1-side if mode == "attrition" else side))
+                assert(actual["state"]["faction"] == side and state == frozen)
+                assert(Codec.decode(Codec.encode(actual["state"])) == actual["state"])
+                actual["state"]["units"][0]["hp"] = 9999
+                assert(state == frozen and expected["state"]["units"][0]["hp"] != 9999)
+                terminal += 1
+    assert(terminal == 8)
+    print("PASS owned capture and intel: 192 exact phases, 8 terminal paths, public snapshot and save isolation")
