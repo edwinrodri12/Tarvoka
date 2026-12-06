@@ -949,7 +949,9 @@ static func _compact_inspection(root:Node3D)->void:
         var group:Node3D=root.get_node_or_null(path) as Node3D
         if group==null:
             continue
-        var excluded:Array[String]=["PasamanosPopa_-1","TravesanoPopa_-1","PostePopa_-1_1"] if path.ends_with("AcabadoNavalV16") else []
+        var excluded:Array[String]=[]
+        if path.ends_with("AcabadoNavalV16"):
+            excluded.assign(["PasamanosPopa_-1","TravesanoPopa_-1","PostePopa_-1_1"])
         total+=_compact_group(group,excluded)
     root.set_meta("m03_static_batch_replaced",total.x)
     root.set_meta("m03_static_batch_created",total.y)
