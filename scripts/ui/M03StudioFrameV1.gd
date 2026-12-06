@@ -12,6 +12,10 @@ static func _append_visible(model:Node3D,points:PackedVector3Array)->PackedVecto
             continue
         var local:Transform3D=inverse*part.global_transform
         var bounds:AABB=part.get_aabb()
+        if part.get_meta("m03_smoke_billboard",false) or part.get_meta("m03_flame_billboard",false):
+            # Conservative envelope for a quad rotating toward the camera.
+            var radius:float=bounds.size.length()*0.5
+            bounds=AABB(Vector3.ONE*(-radius),Vector3.ONE*(radius*2.0))
         for i in range(8):
             var p:Vector3=local*bounds.get_endpoint(i)
             if p.is_finite():
@@ -74,7 +78,10 @@ static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedV
     # Compute the complete candidate off-camera. Invalid bounds must never
     # alter the shared camera (not even its projection or zoom).
     var focus:Vector3=model_transform.origin+Vector3(0,0.75,0)
-    var next:=Transform3D(Basis.IDENTITY,focus+Vector3(5,3.8,-6.2))
+    # The host starts the model at yaw -32 degrees. Looking from +X
+    # aligns nearly with the bow and hides the hull length; use the
+    # opposite forward quarter to show both bow and flank at rest.
+    var next:=Transform3D(Basis.IDENTITY,focus+Vector3(-3.6,3.6,-6.4))
     next=next.looking_at(focus,Vector3.UP)
     var bounds:Rect2=_project_points(next.affine_inverse()*model_transform,points)
     if not bounds.has_area() or not bounds.is_finite():
@@ -82,7 +89,7 @@ static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedV
     var center:Vector2=bounds.get_center()
     next.origin+=next.basis*Vector3(center.x,center.y,0.0)
     var aspect:float=maxf(0.1,float(viewport.size.x)/float(viewport.size.y))
-    var height:float=maxf(bounds.size.y/0.76,bounds.size.x/(0.84*aspect))
+    var height:float=maxf(bounds.size.y/0.84,bounds.size.x/(0.90*aspect))
     var frame:float=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
     var size:float=maxf(0.5,frame)/clampf(zoom,0.65,2.8)
     if not next.is_finite() or not is_finite(size) or size<=0.0:

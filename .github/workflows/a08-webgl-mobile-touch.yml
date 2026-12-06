@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206']
+    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'

@@ -4,6 +4,8 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -493,9 +495,109 @@ func _run() -> void:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(load_path+suffix))
     print("PASS 3D replacement: rejected load preserves scene, successful restore suppresses stale focus")
 
+    _check_layered_enemy_map(main,view)
+
     view.queue_free()
     main.board.autosave_enabled = false
     main.queue_free()
     await process_frame
     print("PASS immersive 3D HUD V16: fog-safe stats, 780x360 layout, on-map two-tap real move, cancel/no mutation, command return")
     quit(0)
+
+# Real live map + actual HUD controls. An alternative must survive a
+# second tap and explicit confirmation without changing the chosen ID.
+func _check_layered_enemy_map(main:Control,view:Control)->void:
+    var board:Control=main.board
+    var hud:Control=view.immersive_hud
+    var events:Array=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    board.ai_enabled=false
+    board.autosave_enabled=false
+    board.require_order_confirmation=true
+    var checked:=0
+    var committed:=0
+    for mode in ["button","tap","cancel","replacement","stale","single"]:
+        if view.visible:
+            view.close_view()
+        var side:int=checked%2
+        var origin:=Vector2i(3 if side==0 else 6,3)
+        var cell:=origin+Vector2i(1 if side==0 else -1,0)
+        var state:Dictionary=Session.start([
+            Roles.make_unit("attacker",side,origin,"mobile_aa" if mode=="single" else "fighter"),
+            Roles.make_unit("surface",1-side,cell,"line"),
+            Roles.make_unit("air",1-side,cell,"fighter")
+        ],Scenarios.terrain(0),side,checked%2==0,false,false,true)
+        if checked%2==1:
+            state["units"].reverse()
+        board.state=state
+        board.cancel_selection()
+        main._open_battle_3d()
+        assert(view.visible and view._live_board==board)
+        assert(view.tap_battle_cell(origin))
+        var before:Dictionary=board.state.duplicate(true)
+        var scene_id:int=view._scene.get_instance_id()
+        var camera:Vector3=view._look_at
+        events.clear()
+        assert(view.tap_battle_cell(cell))
+        var first:Dictionary=view._order_quote.duplicate(true)
+        assert(first.get("valid",false) and board.state==before and events.is_empty())
+        if mode=="single":
+            assert(first["order"]["target_id"]=="air")
+            assert(not hud.attack_target_button.visible and not view._choose_enemy_button.visible)
+            hud.attack_target_button.pressed.emit()
+            assert(view._order_quote==first and board.state==before and events.is_empty())
+            view._cancel_3d_order()
+        else:
+            assert(hud.attack_target_button.visible and view._choose_enemy_button.visible)
+            assert(hud.camp_confirm_button.visible and not hud.camp_confirm_button.disabled)
+            assert(hud.attack_target_button.custom_minimum_size.y>=44)
+            if mode=="tap":
+                view._choose_enemy_button.pressed.emit()
+            else:
+                hud.attack_target_button.pressed.emit()
+            var next:Dictionary=view._order_quote.duplicate(true)
+            var target:String=next["order"]["target_id"]
+            assert(next.get("valid",false) and target!=first["order"]["target_id"])
+            assert(board.pending_order==next["order"] and board.state==before and events.is_empty())
+            assert(view._scene.get_instance_id()==scene_id and view._look_at.is_equal_approx(camera))
+            assert(hud.order_detail.tooltip_text.contains(target))
+            if mode in ["button","tap"]:
+                var expected:Dictionary=Session.attack(before,"attacker",target)
+                assert(expected["valid"])
+                if mode=="button":
+                    hud.camp_confirm_button.pressed.emit()
+                else:
+                    assert(view.tap_battle_cell(cell))
+                assert(board.state==expected["state"] and events.size()==1)
+                assert(events[0]["result"]["defender_id"]==target)
+                assert(board.pending_order.is_empty() and view._order_quote.is_empty())
+                committed+=1
+            elif mode=="cancel":
+                hud.order_cancel.pressed.emit()
+                assert(board.state==before and events.is_empty())
+                assert(board.pending_order.is_empty() and view._order_quote.is_empty())
+            elif mode=="replacement":
+                var external:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,"attacker",cell,first["order"]["target_id"]))
+                assert(external.get("valid",false) and board.pending_order==external["order"])
+                view._sync_immersive_hud()
+                assert(not hud.attack_target_button.visible)
+                hud.attack_target_button.pressed.emit()
+                assert(board.pending_order==external["order"] and board.state==before and events.is_empty())
+                assert(not view.tap_battle_cell(cell))
+                assert(board.pending_order==external["order"] and view._order_quote.is_empty())
+                Orders.cancel_preview(board,external)
+            else:
+                for unit in board.state["units"]:
+                    if unit["id"]==target:
+                        unit["hp"]=0
+                var stale:Dictionary=board.state.duplicate(true)
+                assert(not view.tap_battle_cell(cell))
+                assert(board.state==stale and events.is_empty())
+                assert(board.pending_order.is_empty() and view._order_quote.is_empty())
+        assert(not hud.attack_target_button.visible)
+        view.close_view()
+        checked+=1
+    board.tactical_action_committed.disconnect(listener)
+    assert(checked==6 and committed==2)
+    print("PASS layered enemy live 3D selector: six actual map scenarios, two exact attacks, stale/replaced denial and camera parity")

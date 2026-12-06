@@ -91,9 +91,10 @@ func _run()->void:
     order["target_id"]=""
     var captured:Dictionary=Bridge.capture(before,prior,order,0,Terrain.CELL)
     check(not captured.is_empty(),"capture actual friendly move")
-    board.selected_id="a"
-    board.pending_order=order.duplicate(true)
-    var committed:bool=Orders.confirm(board,{"valid":true,"order":order,"state":prior})
+    check(Orders.select(board,"a"),"select actual mover")
+    var move_quote:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,"a",Vector2i(3,2)))
+    check(Orders.owns_preview(board,move_quote) and move_quote.get("order")==order,"owned real move preview")
+    var committed:bool=Orders.confirm(board,move_quote)
     check(committed and events.size()==1,"actual board confirms move exactly once")
     if not committed or events.size()!=1:
         before.free()
@@ -133,9 +134,10 @@ func _run()->void:
     check(is_equal_approx(model.position.x,3*Terrain.CELL) and after==frozen,"confirmed final and read-only state")
     var attack_order:Dictionary={"kind":"attack","unit_id":"a","target_id":"b","cell":Vector2i(4,2)}
     var attack_capture:Dictionary=Bridge.capture(next,after,attack_order,0,Terrain.CELL)
-    board.selected_id="a"
-    board.pending_order=attack_order.duplicate(true)
-    var hit_committed:bool=Orders.confirm(board,{"valid":true,"order":attack_order,"state":after})
+    check(Orders.select(board,"a"),"select actual attacker")
+    var attack_quote:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,"a",Vector2i(4,2),"b"))
+    check(Orders.owns_preview(board,attack_quote) and attack_quote.get("order")==attack_order,"owned real attack preview")
+    var hit_committed:bool=Orders.confirm(board,attack_quote)
     check(hit_committed and events.size()==1,"actual board confirms attack exactly once")
     if hit_committed and events.size()==1:
         var hit:Dictionary=events.pop_back()

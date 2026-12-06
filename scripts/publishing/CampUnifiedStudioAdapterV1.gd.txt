@@ -1796,21 +1796,42 @@ func _m03_entry_evidence() -> Dictionary:
     var triangles:int=0
     var meshes:int=0
     var alpha:int=0
+    var allowed_alpha:int=0
+    var visible_alpha:int=0
+    var hull_surfaces:int=0
+    var hull_normal_maps:int=0
     var lo:=Vector2(INF,INF)
     var hi:=Vector2(-INF,-INF)
     for item in model_root.find_children("*","MeshInstance3D",true,false):
         var part:=item as MeshInstance3D
         if part.mesh==null:
             continue
-        var mat:=part.material_override as StandardMaterial3D
-        if mat==null or mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
-            alpha+=1
+        var path:String=str(model_root.get_path_to(part))
+        var fx_path:bool=(part.get_meta("m03_smoke_billboard",false) and path.begins_with("Buque/Dano/Humo/NubeSuave_")) or (part.get_meta("m03_flame_billboard",false) and path.begins_with("Buque/Dano/Fuego/LlamaSuave_")) or (part.get_meta("m03_impact_billboard",false) and path in ["Buque/TorreProa/DestelloProa/Luz","Buque/Impacto/Destello","Buque/Impacto/Onda","Buque/Impacto/NubeImpacto"])
+        if path=="Buque/Casco":
+            hull_surfaces=part.mesh.get_surface_count()
+        for surface in range(part.mesh.get_surface_count()):
+            var mat:=part.get_active_material(surface) as StandardMaterial3D
+            if path=="Buque/Casco" and mat!=null and mat.normal_enabled and mat.normal_texture!=null:
+                hull_normal_maps+=1
+            if mat==null:
+                alpha+=1
+            elif mat.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or not is_equal_approx(mat.albedo_color.a,1.0):
+                if fx_path and mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and mat.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED and mat.billboard_keep_scale and mat.albedo_color.a>0.0 and mat.albedo_color.a<1.0:
+                    allowed_alpha+=1
+                    visible_alpha+=1 if part.is_visible_in_tree() else 0
+                else:
+                    alpha+=1
         if not part.is_visible_in_tree():
             continue
         meshes+=1
         triangles+=int(part.mesh.get_faces().size()/3)
+        var bounds:AABB=part.get_aabb()
+        if fx_path:
+            var radius:float=bounds.size.length()*0.5
+            bounds=AABB(Vector3.ONE*(-radius),Vector3.ONE*(radius*2.0))
         for corner in range(8):
-            var p:Vector2=camera.unproject_position(part.global_transform*part.get_aabb().get_endpoint(corner))
+            var p:Vector2=camera.unproject_position(part.global_transform*bounds.get_endpoint(corner))
             if p.is_finite():
                 lo=lo.min(p)
                 hi=hi.max(p)
@@ -1830,7 +1851,7 @@ func _m03_entry_evidence() -> Dictionary:
         "water_visible":is_instance_valid(_destroyer_water) and _destroyer_water.visible,
         "visible_smoke":(model_root.get_node("Buque/Dano/Humo") as Node3D).is_visible_in_tree(),
         "visible_fire":(model_root.get_node("Buque/Dano/Fuego") as Node3D).is_visible_in_tree(),
-        "visible_meshes":meshes,"triangles":triangles,"unexpected_alpha":alpha,"frame_points":_m03_points.size(),"compact_panel":_m03_compact_panel_evidence(),
+        "visible_meshes":meshes,"triangles":triangles,"unexpected_alpha":alpha,"expected_fx_alpha":allowed_alpha,"visible_fx_alpha":visible_alpha,"hull_surfaces":hull_surfaces,"hull_normal_maps":hull_normal_maps,"frame_points":_m03_points.size(),"compact_panel":_m03_compact_panel_evidence(),
         "viewport_width":preview.size.x,"viewport_height":preview.size.y,
         "width_ratio":extent.x,"height_ratio":extent.y,"center_x":center.x,"center_y":center.y}
 
