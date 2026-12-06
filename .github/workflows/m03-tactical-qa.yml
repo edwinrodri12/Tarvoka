@@ -23,7 +23,7 @@ on:
       - 'tests/test_m03_live_map_v1.gd'
       - '.github/workflows/m03-tactical-qa.yml'
   push:
-    branches: [main, fix/m03-exact-damage-receipts-20261206]
+    branches: [main, qa/m03-live-raster-evidence-20261206]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
@@ -81,6 +81,8 @@ jobs:
           timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_live_map_v1.gd 2>&1 | tee build/qa/m03-battle/live.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-battle/live.log; then exit 1; fi
           grep -F 'PASS M03 live map: real player preview, cancel, movement, attack, wreck refresh, detailed and fast AI' build/qa/m03-battle/live.log
+          grep -F 'M03 LIVE RASTERS: five actual shared viewport captures and two same-camera phase comparisons' build/qa/m03-battle/live.log
+          test "$(find build/qa/m03-battle -name '*.png' | wc -l)" -eq 7
           sha256sum scripts/ui/Battle3DMapView.gd scripts/ui/TouchBoard.gd scripts/ui/Battle3DOrders.gd tests/test_m03_live_map_v1.gd > build/qa/m03-battle/live-sha256.txt
           git rev-parse HEAD > build/qa/m03-battle/checkout.txt
           sha256sum scripts/ui/M03CorvetteV1.gd scripts/ui/BattleTerrain3D.gd scripts/ui/FactionIdentity.gd scripts/core/BattleSession.gd scripts/core/BattleActions.gd scripts/core/ModernArsenal.gd scripts/core/MoveActions.gd scripts/core/UnitRoles.gd scripts/core/UnitRosterContract.gd scripts/core/Visibility.gd tests/test_m03_tactical_v1.gd > build/qa/m03-battle/source-sha256.txt

@@ -29,6 +29,58 @@ func driver(view:Control)->Node:
     if d!=null:
         d.set_process(false)
     return d
+func capture_live(view:Control,board:Control,label:String,focus:Vector3)->Image:
+    var frozen:Dictionary=board.state.duplicate(true)
+    var viewport:SubViewport=view.get("preview") as SubViewport
+    var holder:SubViewportContainer=view.get("holder") as SubViewportContainer
+    var cam:Camera3D=view.get("camera") as Camera3D
+    var rest_stretch:bool=holder.stretch
+    var rest_shrink:int=holder.stretch_shrink
+    var rest_viewport:Vector2i=viewport.size
+    var rest_update:int=viewport.render_target_update_mode
+    var rest_transform:Transform3D=cam.transform
+    var rest_size:float=cam.size
+    holder.stretch=false
+    await process_frame
+    await process_frame
+    viewport.size=Vector2i(900,650)
+    viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    cam.size=5.0
+    cam.position=focus+Vector3(4.0,5.0,4.0)
+    cam.look_at(focus)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image:Image=viewport.get_texture().get_image()
+    var folder:String=ProjectSettings.globalize_path("res://build/qa/m03-battle")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"live raster directory")
+    check(image!=null and not image.is_empty() and image.get_size()==Vector2i(900,650),"actual live framebuffer "+label)
+    if image!=null and not image.is_empty():
+        check(image.save_png(folder+"/"+label+".png")==OK,"actual live capture "+label)
+    cam.transform=rest_transform
+    cam.size=rest_size
+    viewport.render_target_update_mode=rest_update
+    holder.stretch_shrink=rest_shrink
+    holder.stretch=rest_stretch
+    if rest_stretch:
+        view.call_deferred("_sync_viewport_size")
+    else:
+        viewport.size=rest_viewport
+    check(board.state==frozen,"live raster read-only "+label)
+    return image
+
+func raster_change(a:Image,b:Image)->int:
+    if a==null or b==null or a.is_empty() or b.is_empty() or a.get_size()!=b.get_size():
+        return 0
+    var changed:int=0
+    for y in range(0,a.get_height(),3):
+        for x in range(0,a.get_width(),3):
+            var p:Color=a.get_pixel(x,y)
+            var q:Color=b.get_pixel(x,y)
+            if absf(p.r-q.r)+absf(p.g-q.g)+absf(p.b-q.b)>0.05:
+                changed+=1
+    return changed
+
 func _run()->void:
     var board:Control=Board.new()
     root.add_child(board)
@@ -71,8 +123,12 @@ func _run()->void:
     check(board.state==expected["state"] and d!=null and d.get("_moves").size()==1,"one authoritative move and active wake")
     check((m.get_node("Estela") as Node3D).visible and is_equal_approx(m.position.x,2*Terrain.CELL),"public origin actual model")
     d._process(0.3)
+    var move_focus:Vector3=Terrain.world_at(Vector2i(3,2))
+    var sailing:Image=await capture_live(view,board,"live-move",move_focus)
     d._process(5.0)
     check(is_equal_approx(m.position.x,3*Terrain.CELL) and not (m.get_node("Estela") as Node3D).visible,"navigation settles")
+    var settled:Image=await capture_live(view,board,"live-settled",move_focus)
+    check(raster_change(sailing,settled)>12,"actual movement changes same-camera raster")
     var combat:Dictionary=Session.attack(board.state,"a","b")
     check(combat.get("valid",false),"independent engine attack reference")
     check(view.tap_battle_cell(Vector2i(4,2)) and view.tap_battle_cell(Vector2i(4,2)),"actual live attack confirmation")
@@ -81,9 +137,18 @@ func _run()->void:
     check(live_scene(view).has_node("EfectoHundimientoM03_b") and not live_scene(view).has_node("Unidad3D_b"),"confirmed fatal effect separate from actor")
     check(d!=null and d.get("_attacks").size()==1,"confirmed shooter flash")
     d._process(0.2)
+    var attack_focus:Vector3=Terrain.world_at(Vector2i(3,2))+Vector3(Terrain.CELL*0.5,0,0)
+    var firing:Image=await capture_live(view,board,"live-fire",attack_focus)
+    var wreck:Node3D=live_scene(view).get_node("EfectoHundimientoM03_b") as Node3D
+    var wreck_id:int=wreck.get_instance_id()
+    d._process(0.55)
+    var sinking:Image=await capture_live(view,board,"live-sinking",attack_focus)
+    check(raster_change(firing,sinking)>12,"actual firing and sinking change same-camera raster")
     view.call("_refresh_from_board")
     d=driver(view)
     check(live_scene(view).has_node("EfectoHundimientoM03_b") and d!=null and board.state==combat["state"],"wreck continuity and exact state")
+    var carried:Node3D=live_scene(view).get_node("EfectoHundimientoM03_b") as Node3D
+    check(carried.get_instance_id()==wreck_id,"actual wreck node retained across refresh")
     view.close_view()
     check(not board.is_connected("tactical_action_committed",view._record_m03_ai_action),"live signal disconnected")
 
@@ -115,10 +180,14 @@ func _run()->void:
         if d!=null:
             check((not d.get("_attacks").is_empty() or not d.get("_hits").is_empty())==(mode=="detailed"),"presentation policy on consumption "+mode)
         check(board.state==reference["state"],"visual playback read-only "+mode)
+        if mode=="detailed" and d!=null:
+            d._process(0.2)
+            await capture_live(view,board,"live-ai-impact",Terrain.world_at(Vector2i(2,3)))
         view.close_view()
         board.call("_reset_ai_presentation")
     view.free()
     board.free()
     if failures==0:
         print("PASS M03 live map: real player preview, cancel, movement, attack, wreck refresh, detailed and fast AI")
+        print("M03 LIVE RASTERS: five actual shared viewport captures and two same-camera phase comparisons")
     quit(0 if failures==0 else 1)
