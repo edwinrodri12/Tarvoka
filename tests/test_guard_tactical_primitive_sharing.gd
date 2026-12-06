@@ -118,7 +118,7 @@ func _run()->void:
     cam.projection=Camera3D.PROJECTION_ORTHOGONAL
     cam.size=12.0
     view.add_child(cam)
-    cam.position=Vector3(10,12,13)
+    cam.position=Vector3(10,9,-10)
     cam.look_at(Vector3(Battle.CELL,0.8,Battle.CELL))
     cam.current=true
     var fixture: Dictionary=_fixture()
@@ -150,6 +150,7 @@ func _run()->void:
     var other_before: Dictionary=_snapshot(other)
     var isolation: int=0
     var comparisons: int=0
+    var pristine: PackedByteArray=PackedByteArray()
     for stage in range(5):
         check(Family.set_damage(a,stage) and Family.set_damage(b,stage),"damage D%d"%stage)
         check(Models.pose_model("line",a,"move",0.375) and Models.pose_model("line",b,"move",0.375),"actual Guard movement")
@@ -164,6 +165,10 @@ func _run()->void:
             candidate.show()
             var second: PackedByteArray=await _capture(view,"d%d_shared"%stage)
             check(not first.is_empty() and first==second,"exact native frame D%d"%stage)
+            if stage==0:
+                pristine=first
+            else:
+                check(not pristine.is_empty() and pristine!=first,"D3 marks visibly change front raster")
             if first==second and not first.is_empty():
                 comparisons+=1
     var material_a: StandardMaterial3D=b.find_child("FaccionPecho",true,false).material_override as StandardMaterial3D
