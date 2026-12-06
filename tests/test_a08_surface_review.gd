@@ -126,7 +126,17 @@ func compare_hardware(old:Node3D,new:Node3D,enabled:bool) -> void:
             changed+=1
             check(bm.albedo_texture!=null and bm.roughness_texture!=null and bm.uv1_triplanar,"hardware grain")
             check(bm.albedo_texture.get_image().has_mipmaps() and bm.roughness_texture.get_image().has_mipmaps(),"hardware mipmaps")
-            check(bm.roughness>=0.43 and bm.roughness<=0.66 and bm.metallic>=0.24 and bm.metallic<=0.57,"bounded hardware constants")
+            # Material scalar properties are stored at engine float precision.
+            # Verify the authored value for each role, not a relaxed global range.
+            var expected:Dictionary={
+                "DorsalSpine":Vector2(0.58,0.46),"NoseCap":Vector2(0.48,0.37),
+                "LeadingEdgeArmor":Vector2(0.58,0.46),"DorsalShoulder":Vector2(0.66,0.38),
+                "FinRootFairing":Vector2(0.58,0.46),"IntakeLip":Vector2(0.44,0.57),
+                "AftCowl":Vector2(0.52,0.50),"ControlShell":Vector2(0.43,0.55),
+                "DoorShell":Vector2(0.64,0.24)}
+            var value:Vector2=expected[str(x.name)]
+            check(absf(bm.roughness-value.x)<=0.000001 and absf(bm.metallic-value.y)<=0.000001,
+                "exact hardware role constants "+str(x.name)+" "+str(Vector2(bm.roughness,bm.metallic)))
         else:
             check(am.albedo_texture==bm.albedo_texture and am.roughness_texture==bm.roughness_texture and am.normal_texture==bm.normal_texture and am.roughness==bm.roughness and am.metallic==bm.metallic,"hardware non-target unchanged")
     check(changed==(16 if enabled else 0),"sixteen hardware targets")
