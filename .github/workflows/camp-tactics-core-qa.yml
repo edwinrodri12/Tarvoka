@@ -12,6 +12,10 @@ on:
       - 'tests/test_save_codec.gd'
       - 'tests/test_battle_session.gd'
       - 'tests/test_friendly_weapon_coverage.gd'
+      - 'tests/test_logistics.gd'
+      - 'tests/test_supply_strategy.gd'
+      - 'tests/test_rules.gd'
+      - 'tests/test_immersive_battle_3d_hud.gd'
       - 'tests/test_camp_order_hud.gd'
       - 'tests/test_camp_map_overlays.gd'
       - 'tests/test_camp_order_classic.gd'
@@ -43,6 +47,10 @@ on:
       - 'tests/test_save_codec.gd'
       - 'tests/test_battle_session.gd'
       - 'tests/test_friendly_weapon_coverage.gd'
+      - 'tests/test_logistics.gd'
+      - 'tests/test_supply_strategy.gd'
+      - 'tests/test_rules.gd'
+      - 'tests/test_immersive_battle_3d_hud.gd'
       - 'tests/test_camp_order_hud.gd'
       - 'tests/test_camp_map_overlays.gd'
       - 'tests/test_camp_order_classic.gd'
@@ -90,7 +98,7 @@ jobs:
       - name: Native deterministic camp rules and legacy checks
         run: |
           set -euo pipefail
-          for test in camp_tactics_core camp_services camp_combat camp_rules camp_ai battle_session save_codec logistics rules friendly_weapon_coverage; do
+          for test in camp_tactics_core camp_services camp_combat camp_rules camp_ai battle_session save_codec logistics supply_strategy rules friendly_weapon_coverage; do
             timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/test_${test}.gd" 2>&1 | tee "/tmp/tarvoka-${test}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "/tmp/tarvoka-${test}.log"; then exit 1; fi
             grep -E '^PASS([ :]|$)' "/tmp/tarvoka-${test}.log"
@@ -118,7 +126,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s /tmp/tarvoka-source.log
-          for test in camp_tactics_core camp_services camp_combat camp_rules camp_ai battle_session save_codec logistics rules friendly_weapon_coverage; do
+          for test in camp_tactics_core camp_services camp_combat camp_rules camp_ai battle_session save_codec logistics supply_strategy rules friendly_weapon_coverage; do
             test -s "/tmp/tarvoka-${test}.log"
           done
           test -s artifacts/tarvoka_native_camps_v1.png
@@ -160,8 +168,15 @@ jobs:
           grep -Fq 'PASS ordinary unit combat authority: 76 invalid armies/objectives, exact exchange and legacy parity' /tmp/tarvoka-battle_session.log
           grep -Fq 'PASS ordinary movement authority: 216 invalid armies/objectives, three climates, layered destination and legacy parity' /tmp/tarvoka-battle_session.log
           grep -Fq 'PASS paid action authority: 144 invalid purchase/resupply orders, exact credits and legacy parity' /tmp/tarvoka-battle_session.log
-          grep -Fq 'PASS public HUD phase authority: 64 malformed phases/boards, mirrored fog and action parity' /tmp/tarvoka-friendly_weapon_coverage.log
-          echo 'PASS camp integrated evidence: 30 mandatory scenario receipts'
+          grep -Fxq 'PASS resupply identity: 28 malformed rosters rejected, mirrored stock conservation' /tmp/tarvoka-logistics.log
+          grep -Fxq 'PASS logistics ledger authority: 56 malformed transactions rejected, four zero-credit field deliveries' /tmp/tarvoka-logistics.log
+          grep -Fxq 'PASS logistics participant authority: 68 invalid transactions rejected and four shared-plane deliveries' /tmp/tarvoka-logistics.log
+          grep -Fxq 'PASS integrated supply cycle: 24 purchases, 72 finite deliveries, 24 paid depot returns' /tmp/tarvoka-supply_strategy.log
+          grep -Fxq 'PASS mirrored logistics ties: 96 legal plans, 48 mirrored pairs, 96 input-order invariances including layered recipients' /tmp/tarvoka-supply_strategy.log
+          grep -Fxq 'PASS shared-cell air service: 72 legal deliveries, 72 adjacent preferences, 216 invalid approaches denied' /tmp/tarvoka-supply_strategy.log
+          grep -Fxq 'PASS competing field-air supply: 432 order-invariant plans and 216 real AI dispatch/resupply cycles' /tmp/tarvoka-supply_strategy.log
+          grep -Fxq 'PASS public HUD phase authority: 64 malformed phases/boards, mirrored fog and action parity' /tmp/tarvoka-friendly_weapon_coverage.log
+          echo 'PASS camp integrated evidence: 37 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks

@@ -34,7 +34,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/fog-diamond/results.log; then exit 1; fi
           grep -F 'PASS fog diamond parity: 216 exact snapshots' /tmp/fog-diamond/results.log
           grep -F 'PASS fog lifecycle contract:' /tmp/fog-diamond/results.log
-          grep -F 'PASS fog sight identity: 36 malformed scouts/contacts, independent sight and legacy radius' /tmp/fog-diamond/results.log
+          grep -Fxq 'PASS fog sight identity: 36 malformed scouts/contacts, independent sight and legacy radius' /tmp/fog-diamond/results.log
           grep '^FOG_DIAMOND_AB ' /tmp/fog-diamond/results.log | sed 's/^FOG_DIAMOND_AB //' > /tmp/fog-diamond/metrics.jsonl
           test "$(wc -l < /tmp/fog-diamond/metrics.jsonl)" -eq 3
       - name: Verify stock privacy and malformed observation denial
@@ -45,7 +45,7 @@ jobs:
           grep -F 'PASS AI observation stock boundary:' /tmp/fog-diamond/stock.log
           grep -F 'PASS AI observation collections: 92 malformed systems, mirrored fog/clear and no private fallback' /tmp/fog-diamond/stock.log
           grep -F 'PASS public exchange stock privacy: 64 private variants, HUD parity and real counterattack' /tmp/fog-diamond/stock.log
-          grep -F 'PASS unit summary viewer privacy: 64 private variants, active/opposing phase and hidden contact denial' /tmp/fog-diamond/stock.log
+          grep -Fxq 'PASS unit summary viewer privacy: 64 private variants, active/opposing phase and hidden contact denial' /tmp/fog-diamond/stock.log
       - name: Verify private threat resources with portable armies
         run: |
           set -euo pipefail
