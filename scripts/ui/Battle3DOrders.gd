@@ -51,8 +51,10 @@ static func next_friendly(state: Dictionary, cell: Vector2i, current: String) ->
             return str(options[(i+1)%options.size()]["id"])
     return str(options[0]["id"])
 
+# Exact-ID requests never fall back to a different enemy or to movement.
+# The optional argument preserves the original cell-tap contract.
 static func legal_intent(state: Dictionary, unit_id: String,
-        cell: Vector2i) -> Dictionary:
+        cell: Vector2i, target_id:String="") -> Dictionary:
     if unit_id.is_empty() or int(state.get("faction",-1)) not in [0,1]:
         return {}
     if not Rules.inside(cell,state.get("terrain",[])):
@@ -67,6 +69,11 @@ static func legal_intent(state: Dictionary, unit_id: String,
     var visible: Dictionary = Visibility.visible_cells(state,int(state.get("faction",-1))) if Visibility.enabled(state) else {}
     if Visibility.enabled(state) and not visible.has(cell):
         return {}
+    if not target_id.is_empty():
+        var detail:Dictionary=Hints.attack_options(state,unit_id,cell).get(target_id,{})
+        if detail.is_empty():
+            return {}
+        return {"kind":"attack","unit_id":unit_id,"cell":cell,"target_id":target_id,"details":detail}
     var hints: Dictionary = Hints.for_unit(state,unit_id)
     # Attack takes priority even when friendly surface/air units share the
     # same coordinate as the hostile target of the selected weapon.
@@ -113,7 +120,16 @@ static func request_preview(board: Control, intent: Dictionary) -> Dictionary:
         return {}
     var requested_kind: String=str(intent.get("kind",""))
     var structure_order: bool=requested_kind in ["deploy_camp","attack_camp"]
-    var safe: Dictionary=Hints.camp_intent(state,unit_id,cell) if structure_order else legal_intent(state,unit_id,cell)
+    var safe:Dictionary={}
+    if structure_order:
+        safe=Hints.camp_intent(state,unit_id,cell)
+    elif requested_kind=="attack":
+        var target_id:String=str(intent.get("target_id",""))
+        if target_id.is_empty():
+            return {}
+        safe=legal_intent(state,unit_id,cell,target_id)
+    else:
+        safe=legal_intent(state,unit_id,cell)
     if safe.is_empty() or safe.get("kind") != intent.get("kind") or \
             safe.get("target_id") != intent.get("target_id"):
         return {}
@@ -148,6 +164,36 @@ static func request_preview(board: Control, intent: Dictionary) -> Dictionary:
     board.queue_redraw()
     return {"valid":true,"order":expected,"state":before,
         "message":str(board.get("message"))}
+
+# Only a preview owned by this exact live view can expose alternatives.
+# A replacement order created by another view, stale state, or changed
+# selection cannot be adopted or cancelled by this helper.
+static func attack_choices(board:Control,quote:Dictionary)->Dictionary:
+    if not can_control(board) or not bool(quote.get("valid",false)):
+        return {}
+    var order:Variant=quote.get("order")
+    if not order is Dictionary or order.get("kind")!="attack":
+        return {}
+    if board.get("pending_order")!=order or board.get("state")!=quote.get("state") or board.get("selected_id")!=order.get("unit_id"):
+        return {}
+    if not order.get("cell") is Vector2i:
+        return {}
+    return board.call("attack_target_choices")
+
+# Replace only the owned quote; a second button press still stages a
+# preview and cannot authorize an action. Confirmation must use the new
+# exact-ID quote, never the obsolete one.
+static func cycle_attack_preview(board:Control,quote:Dictionary)->Dictionary:
+    var choices:Dictionary=attack_choices(board,quote)
+    if choices.is_empty():
+        return {}
+    var old:Dictionary=quote["order"]
+    var ids:Array=choices.keys()
+    var next_id:String=ids[(ids.find(old["target_id"])+1)%ids.size()]
+    var intent:Dictionary=legal_intent(board.get("state"),old["unit_id"],old["cell"],next_id)
+    if intent.is_empty():
+        return {}
+    return request_preview(board,intent)
 
 static func cancel_preview(board: Control, quote: Dictionary) -> void:
     if board == null or quote.is_empty():

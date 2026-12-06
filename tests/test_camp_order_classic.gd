@@ -204,6 +204,7 @@ func _run()->void:
     _check_3d_camp_receipt(board,before,pre_hit)
     _check_ai_structure_privacy(board,rules)
     _check_layered_enemy_ui(main,board)
+    _check_layered_enemy_3d_bridge(board)
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
@@ -373,3 +374,88 @@ func _check_layered_enemy_ui(main:Control,board:Control)->void:
     board.tactical_action_committed.disconnect(listener)
     assert(checked==32 and executed==16)
     print("PASS layered enemy UI choices: 32 real previews, 16 exact attacks, cancellation and stale-ID denial")
+
+# The view must own the current preview before replacing it. Exact-ID
+# choices are not a new combat path; TouchBoard remains the sole committer.
+func _check_layered_enemy_3d_bridge(board:Control)->void:
+    var events:Array=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    var checked:=0
+    var executed:=0
+    for side in [0,1]:
+        var origin:=Vector2i(3 if side==0 else 6,3)
+        var cell:=origin+Vector2i(1 if side==0 else -1,0)
+        for fog in [false,true]:
+            for reverse in [false,true]:
+                var base:Dictionary=Session.start([
+                    Roles.make_unit("attacker",side,origin,"fighter"),
+                    Roles.make_unit("surface",1-side,cell,"line"),
+                    Roles.make_unit("air",1-side,cell,"fighter")
+                ],Scenarios.terrain(0),side,fog,false,false,true)
+                if reverse:
+                    base["units"].reverse()
+                for mode in ["confirm","cancel","stale","replaced","turn"]:
+                    board.state=base.duplicate(true)
+                    assert(Orders.select(board,"attacker"))
+                    events.clear()
+                    var snapshot:Dictionary=board.state.duplicate(true)
+                    var intent:Dictionary=Orders.legal_intent(board.state,"attacker",cell)
+                    assert(intent["kind"]=="attack")
+                    assert(Orders.legal_intent(board.state,"attacker",cell,"missing").is_empty())
+                    var quote:Dictionary=Orders.request_preview(board,intent)
+                    assert(quote.get("valid",false))
+                    assert(Orders.attack_choices(board,quote).keys()==["air","surface"])
+                    var next:Dictionary=Orders.cycle_attack_preview(board,quote)
+                    assert(next.get("valid",false) and next["order"]["target_id"]!=quote["order"]["target_id"])
+                    assert(board.state==snapshot and events.is_empty())
+                    assert(not Orders.confirm(board,quote))
+                    assert(Orders.attack_choices(board,quote).is_empty())
+                    Orders.cancel_preview(board,quote)
+                    assert(board.pending_order==next["order"])
+                    var target:String=next["order"]["target_id"]
+                    if mode=="confirm":
+                        var expected:Dictionary=Session.attack(snapshot,"attacker",target)
+                        assert(expected["valid"] and Orders.confirm(board,next))
+                        assert(board.state==expected["state"] and events.size()==1)
+                        assert(events[0]["result"]["defender_id"]==target)
+                        assert(Codec.decode(Codec.encode(board.state))==board.state)
+                        executed+=1
+                    elif mode=="cancel":
+                        Orders.cancel_preview(board,next)
+                        assert(board.state==snapshot and board.pending_order.is_empty() and events.is_empty())
+                    elif mode=="replaced":
+                        # Another view staged the original enemy again.
+                        var replacement:Dictionary=Orders.request_preview(board,intent)
+                        assert(replacement.get("valid",false))
+                        assert(Orders.cycle_attack_preview(board,next).is_empty())
+                        assert(not Orders.confirm(board,next))
+                        Orders.cancel_preview(board,next)
+                        assert(board.pending_order==replacement["order"] and board.state==snapshot and events.is_empty())
+                        Orders.cancel_preview(board,replacement)
+                    else:
+                        if mode=="stale":
+                            for unit in board.state["units"]:
+                                if unit["id"]==target:
+                                    unit["hp"]=0
+                        else:
+                            board.state=Session.end_turn(board.state)["state"]
+                        var stale:Dictionary=board.state.duplicate(true)
+                        assert(Orders.cycle_attack_preview(board,next).is_empty())
+                        assert(not Orders.confirm(board,next))
+                        assert(board.state==stale and events.is_empty())
+                    checked+=1
+    board.state=Session.start([
+        Roles.make_unit("attacker",0,Vector2i(3,3),"mobile_aa"),
+        Roles.make_unit("surface",1,Vector2i(4,3),"line"),
+        Roles.make_unit("air",1,Vector2i(4,3),"fighter")
+    ],Scenarios.terrain(0),0,false,false,false,true)
+    assert(Orders.select(board,"attacker"))
+    assert(Orders.legal_intent(board.state,"attacker",Vector2i(4,3),"surface").is_empty())
+    var single:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,"attacker",Vector2i(4,3),"air"))
+    assert(single.get("valid",false) and Orders.attack_choices(board,single).is_empty())
+    assert(Orders.cycle_attack_preview(board,single).is_empty())
+    Orders.cancel_preview(board,single)
+    board.tactical_action_committed.disconnect(listener)
+    assert(checked==40 and executed==8)
+    print("PASS layered enemy 3D bridge: 40 owned previews, 8 exact attacks, stale and replacement denial")
