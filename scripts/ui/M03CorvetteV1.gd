@@ -277,6 +277,14 @@ static func _inspection_steel(mat:StandardMaterial3D)->void:
 
 # The midship hull side is one planar section (-0.77 <= z <= 0.58).
 # Fit closed panel plates to its actual slope rather than floating above it.
+# A closed rail segment oriented between two authored attachment points.
+static func _beam(parent:Node3D,label:String,start:Vector3,end:Vector3,width:float,mat:Material)->MeshInstance3D:
+    var direction:Vector3=end-start
+    var part:=_box(parent,label,(start+end)*0.5,Vector3(width,width,direction.length()),mat)
+    var up:Vector3=Vector3.FORWARD if absf(direction.normalized().dot(Vector3.UP))>0.95 else Vector3.UP
+    part.basis=Basis.looking_at(direction,up)
+    return part
+
 static func _hull_plate(ship:Node3D,side:int,label:String,z:float,y:float,length:float,height:float,mat:Material)->MeshInstance3D:
     var slope:float=(0.67-0.62)/(0.58+0.77)
     var x:float=0.62+(z+0.77)*slope
@@ -432,7 +440,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.10")
+    root.set_meta("m03_art_revision","1.11")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -743,6 +751,30 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         inner.emission_enabled=true
         inner.emission=Color("#f5a138")
         _round(flames,"Nucleo",Vector3(0,0.095,0),0.038,0.18,6,inner,0.10)
+        # Replace damaged physical fittings rather than overlaying a
+        # pristine panel with smoke. The underlying hull stays closed.
+        var moderate:=_node(fx,"DanoModeradoV111")
+        _hull_plate(moderate,-1,"AsientoCarbonizado",-0.09,0.15,0.294,0.097,charred)
+        for i in range(2):
+            var z:float=-0.17+0.16*i
+            var x:float=0.62+(z+0.77)*(0.67-0.62)/(0.58+0.77)
+            var fragment:=_block(moderate,"FragmentoPanel_%d"%i,Vector3(-(x+0.010),0.15+0.018*i,z),Vector3(0.035,0.074,0.128),exposed)
+            fragment.rotation.y=-atan((0.67-0.62)/(0.58+0.77))+(0.14 if i==0 else -0.12)
+            fragment.rotation.x=0.10 if i==0 else -0.16
+        for i in range(3):
+            _hull_plate(moderate,-1,"Desgarro_%d"%i,-0.19+0.075*i,0.205+0.012*i,0.054,0.014,exposed)
+        var critical:=_node(fx,"DanoCriticoV111")
+        # Port aft rail is physically bent between the surviving end posts
+        # and the replacement middle post, all with closed beam geometry.
+        var p0:=Vector3(-0.397,0.604,0.85)
+        var p1:=Vector3(-0.350,0.538,1.10)
+        var p2:=Vector3(-0.397,0.604,1.39)
+        _beam(critical,"BarandaDobladaA",p0,p1,0.024,exposed)
+        _beam(critical,"BarandaDobladaB",p1,p2,0.024,exposed)
+        _beam(critical,"PosteDoblado",Vector3(-0.397,0.465,1.12),p1,0.021,exposed)
+        _beam(critical,"TravesanoRoto",Vector3(-0.397,0.548,0.85),Vector3(-0.368,0.505,1.04),0.014,charred)
+        _block(critical,"ChapaCubiertaLevantada",Vector3(-0.14,0.495,1.31),Vector3(0.20,0.035,0.15),exposed).rotation.x=-0.25
+        _box(critical,"QuemaduraCubierta",Vector3(-0.17,0.471,1.16),Vector3(0.20,0.011,0.20),charred)
     var shot:=_node(turret,"DestelloProa",Vector3(0,0.15,-0.38))
     _round(shot,"Luz",Vector3.ZERO,0.073,0.14,8,fire,0.05).rotation.x=PI*0.5
     var hit:=_node(ship,"Impacto",Vector3(0.67,0.48,0.08))
@@ -780,6 +812,18 @@ static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
     (fx.get_node("Fuego") as Node3D).visible=stage in [2,3]
     (fx.get_node("Humo") as Node3D).visible=stage in [2,3]
     (fx.get_node("Restos") as Node3D).visible=stage>=3
+    var moderate:Node3D=fx.get_node_or_null("DanoModeradoV111") as Node3D
+    var critical:Node3D=fx.get_node_or_null("DanoCriticoV111") as Node3D
+    if moderate!=null and critical!=null:
+        moderate.visible=stage>=2
+        critical.visible=stage>=3
+        for label in ["PanelCasco_-1_1","JuntaCasco_-1_1"]:
+            (ship.get_node(label) as Node3D).visible=stage<2
+        for end in [-1,1]:
+            for edge in [-1,1]:
+                (ship.get_node("Fijacion_-1_1_%d_%d"%[end,edge]) as Node3D).visible=stage<2
+        for label in ["PasamanosPopa_-1","TravesanoPopa_-1","PostePopa_-1_1"]:
+            (ship.get_node("AcabadoNavalV16/"+label) as Node3D).visible=stage<3
     (fx.get_node("Fuego") as Node3D).scale=Vector3.ONE*(1.23 if stage==3 else 1.0)
     (fx.get_node("Humo") as Node3D).scale=Vector3.ONE*(1.23 if stage==3 else 1.0)
     (ship.get_node("Impacto") as Node3D).hide()

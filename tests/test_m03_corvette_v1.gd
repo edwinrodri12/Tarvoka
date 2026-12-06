@@ -242,6 +242,15 @@ func variant(faction:int,lod:int)->int:
         if n.mesh!=null:
             resources[n.mesh.get_instance_id()]=true
             instances+=1
+    if lod>=13:
+        for label in ["DanoModeradoV111","DanoCriticoV111"]:
+            var damage_parts:Array[MeshInstance3D]=[]
+            meshes(m.get_node("Buque/Dano/"+label),damage_parts)
+            check(damage_parts.size()==6,"six closed replacement pieces "+label)
+            for part in damage_parts:
+                closed(part,part.mesh.get_faces().size()/3,0.000000001)
+    else:
+        check(not m.has_node("Buque/Dano/DanoModeradoV111") and not m.has_node("Buque/Dano/DanoCriticoV111"),"inspection damage absent from tactical LOD")
     var original:=counts(m,list)
     check(original.x>0 and original.y>0 and original.z>0 and original.w>0,"positive allocation")
     for stage in range(5):
@@ -252,6 +261,15 @@ func variant(faction:int,lod:int)->int:
         check((m.get_node("Buque/Dano/Fuego") as Node3D).visible==(stage in [2,3]),"fire stage")
         check((m.get_node("Buque/Dano/Humo") as Node3D).visible==(stage in [2,3]),"smoke stage")
         check((m.get_node("Buque/Dano/Restos") as Node3D).visible==(stage>=3),"debris stage")
+        if lod>=13:
+            check((m.get_node("Buque/Dano/DanoModeradoV111") as Node3D).visible==(stage>=2) and (m.get_node("Buque/Dano/DanoCriticoV111") as Node3D).visible==(stage>=3),"progressive physical replacements")
+            for label in ["PanelCasco_-1_1","JuntaCasco_-1_1"]:
+                check((m.get_node("Buque/"+label) as Node3D).visible==(stage<2),"pristine panel removed only when damaged")
+            for end in [-1,1]:
+                for edge in [-1,1]:
+                    check((m.get_node("Buque/Fijacion_-1_1_%d_%d"%[end,edge]) as Node3D).visible==(stage<2),"fastener follows damaged panel")
+            for label in ["PasamanosPopa_-1","TravesanoPopa_-1","PostePopa_-1_1"]:
+                check((m.get_node("Buque/AcabadoNavalV16/"+label) as Node3D).visible==(stage<3),"intact rail replaced only at critical damage")
         check(c.z==0 if stage==4 else c.z>=original.z,"sunk or live mesh visibility")
         workload.append({"faction":faction,"lod":lod,"damage":stage,"allocated_meshes":c.x,"allocated_triangles":c.y,"visible_meshes":c.z,"visible_triangles":c.w})
     check(not Art.pose(m,"move",0.5) and not Art.pose_impact(m,"bullet",0.1),"sunk action rejected")
@@ -355,7 +373,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.10","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.11","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -414,5 +432,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.10: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.11: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
