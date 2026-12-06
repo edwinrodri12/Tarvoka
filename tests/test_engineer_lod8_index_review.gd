@@ -500,6 +500,124 @@ func _shared_pixel_probe(view: SubViewport)->Dictionary:
     parent.free()
     return {"factions":[0,5],"shared_resource_count":shared_ids.size(),"exact_pixel_comparisons":comparisons,"archived_pairs":4}
 
+# Exercise preparation across real process-frame boundaries without
+# changing any active mesh until the complete guarded plan is installed.
+func _incremental_probe(view: SubViewport)->Dictionary:
+    var model: Node3D=Models.build("infantry_engineer",0,true,8)
+    if model==null:
+        check(false,"incremental real model")
+        return {}
+    view.add_child(model)
+    Models.restore_model_pose("infantry_engineer",model)
+    var before: Dictionary=_all_face_states(model)
+    var reference: Dictionary=Review.prepare(model)
+    var work: Dictionary=Review.begin_prepare(model)
+    if work.is_empty() or reference.get("entries",[]).is_empty():
+        model.free()
+        check(false,"incremental and synchronous plans exist")
+        return {}
+    var steps: int=0
+    var slots: int=0
+    var max_step: int=0
+    var step_peak_us: int=0
+    while not bool(work.get("done",false)) and not work.is_empty():
+        var start: int=Time.get_ticks_usec()
+        var progress: Dictionary=Review.advance_prepare(work,7,2000)
+        step_peak_us=maxi(step_peak_us,Time.get_ticks_usec()-start)
+        var processed: int=int(progress["processed"])
+        check(processed>0 and processed<=7 and progress["status"]!="cancelled","bounded preparation progress")
+        if processed<=0 or progress["status"]=="cancelled":
+            break
+        steps+=1
+        slots+=processed
+        max_step=maxi(max_step,processed)
+        await process_frame
+    check(steps>1 and _all_face_states(model)==before,"no visible mutation during preparation")
+    var incremental: Dictionary=Review.finish_prepare(work)
+    check(not incremental.is_empty() and work.is_empty(),"finish consumes completed work")
+    if incremental.is_empty():
+        model.free()
+        return {}
+    for key in ["unique_resources","before_bytes","after_bytes","before_vertices","after_vertices","reasons","excluded_shield_instances"]:
+        check(incremental[key]==reference[key],"incremental equals reference "+key)
+    var expected: Array=reference["entries"]
+    var actual: Array=incremental["entries"]
+    check(expected.size()==actual.size(),"same selected slots")
+    for i in range(mini(expected.size(),actual.size())):
+        var a: Dictionary=actual[i]
+        var b: Dictionary=expected[i]
+        check(a["part"]==b["part"] and a["before"]==b["before"] and Review._surface(a["after"])==Review._surface(b["after"]),"exact incremental serialized replacement "+str(i))
+    check(not Review.install_aliases(model,incremental).is_empty() and _all_face_states(model)==before,"atomic incremental installation preserves actual visual state")
+    reference.clear()
+    incremental.clear()
+    model.free()
+    # Invalidated work must never produce a plan, even when a processed
+    # resource keeps the same instance ID but is edited in place.
+    var rejected: int=0
+    for mode in ["unfinished","hidden","freed","reparented","budget","changed_slot","changed_resource"]:
+        var candidate: Node3D=Models.build("infantry_engineer",5,true,8)
+        if candidate==null:
+            check(false,"build stale-work fixture")
+            continue
+        view.add_child(candidate)
+        var pending: Dictionary=Review.begin_prepare(candidate)
+        if pending.is_empty():
+            check(false,"begin stale-work fixture")
+            candidate.free()
+            continue
+        var other_parent: Node3D=null
+        var denied: bool=false
+        match mode:
+            "unfinished":
+                denied=Review.finish_prepare(pending).is_empty()
+            "hidden":
+                Review.advance_prepare(pending,1,2000)
+                candidate.hide()
+                denied=Review.advance_prepare(pending,7,2000)["status"]=="cancelled"
+            "freed":
+                Review.advance_prepare(pending,1,2000)
+                candidate.free()
+                denied=Review.advance_prepare(pending,7,2000)["status"]=="cancelled"
+            "reparented":
+                Review.advance_prepare(pending,1,2000)
+                other_parent=Node3D.new()
+                view.add_child(other_parent)
+                candidate.reparent(other_parent)
+                denied=Review.advance_prepare(pending,7,2000)["status"]=="cancelled"
+            "budget":
+                denied=Review.advance_prepare(pending,0,2000)["status"]=="cancelled"
+            "changed_slot","changed_resource":
+                while not pending.is_empty() and not bool(pending.get("done",false)):
+                    var progress: Dictionary=Review.advance_prepare(pending,128,1000000)
+                    if progress["status"]=="cancelled":
+                        break
+                if not pending.is_empty() and not pending["entries"].is_empty():
+                    var first: Dictionary=pending["entries"][0]
+                    var part: MeshInstance3D=first["part"] as MeshInstance3D
+                    var old: ArrayMesh=first["before"] as ArrayMesh
+                    if mode=="changed_slot":
+                        part.mesh=old.duplicate() as ArrayMesh
+                        denied=Review.finish_prepare(pending).is_empty()
+                        part.mesh=old
+                    else:
+                        var old_name: String=old.surface_get_name(0)
+                        old.surface_set_name(0,old_name+"_qa_stale")
+                        denied=Review.finish_prepare(pending).is_empty()
+                        old.surface_set_name(0,old_name)
+        check(denied and pending.is_empty(),"cancel stale incremental plan "+mode)
+        if denied and pending.is_empty():
+            rejected+=1
+        if is_instance_valid(candidate):
+            candidate.free()
+        if is_instance_valid(other_parent):
+            other_parent.free()
+    check(rejected==7,"all stale incremental plans rejected")
+    return {"steps":steps,"slots":slots,"max_slots_per_step":max_step,
+        "soft_budget_us":2000,"observed_step_peak_us":step_peak_us,
+        "rejected_stale_plans":rejected,"exact_reference":true,
+        "scope":"soft host step timing, not a guaranteed Android frame deadline"}
+
+
 func _run()->void:
     _synthetic()
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(INDEX_OUT+"/history"))==OK,"QA output")
@@ -626,10 +744,13 @@ func _run()->void:
         records.append(row)
         model.free()
     check(records.size()==8 and photos==32,"complete eight-faction pixel evidence")
+    var incremental: Dictionary=await _incremental_probe(view)
+    check(not incremental.is_empty(),"complete incremental prepare evidence")
+    print("ENGINEER INDEX INCREMENTAL ",JSON.stringify(incremental))
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention,"alias_history":history,"multi_index":multi_index,"multi_shared_index":multi_shared,"shared_pixels":shared_pixels},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention,"alias_history":history,"multi_index":multi_index,"multi_shared_index":multi_shared,"shared_pixels":shared_pixels,"incremental_prepare":incremental},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)
