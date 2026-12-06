@@ -995,4 +995,38 @@ func _check_summary_coverage_witness()->void:
                 "witness_median_us":(new_times[3]+new_times[4])/2.0,
                 "reference_p95_us":old_times[7],"witness_p95_us":new_times[7]}))
     assert(checked==432 and samples==48)
+    # A ground-targeting helicopter above open water has no origin
+    # witness; moving toward a visible shore can create coverage.
+    var fallback_cases:=0
+    for side in [0,1]:
+        var origin:=Vector2i(2 if side==0 else 7,3)
+        var shore:int=6 if side==0 else 3
+        var map:Array=[]
+        for y in range(8):
+            var row:Array=[]
+            for x in range(10):
+                row.append("plain" if x==shore else "water")
+            map.append(row)
+        for fogged in [false,true]:
+            var base:Dictionary=Session.start([Roles.make_unit("own",side,origin,"attack_heli"),
+                Roles.make_unit("enemy",1-side,Vector2i(shore,7),"line")],
+                map,side,fogged,false,false,true)
+            assert(base["units"].size()==2)
+            for moved in [false,true]:
+                var state:Dictionary=base.duplicate(true)
+                state["units"][0]["moved"]=moved
+                var baseline:Dictionary=state.duplicate(true)
+                var origins:Array[Vector2i]=[origin]
+                var sight:Dictionary=Visibility.visible_cells(state,side) if fogged else {}
+                assert(Hints._weapon_footprint(map,origins,1,2,[Domains.GROUND],fogged,sight).is_empty())
+                var full:Dictionary=Hints.friendly_weapon_coverage(state,"own")
+                var witness:Dictionary=Hints._friendly_weapon_coverage(state,"own",true)
+                assert(full.is_empty()==moved and witness.is_empty()==moved)
+                if not moved:
+                    assert(witness.size()==1 and witness.keys()[0]==full.keys()[0])
+                assert(Hints.unit_summary(state,"own",side)==_summary_full_reference(state,"own",side))
+                assert(state==baseline)
+                fallback_cases+=1
+    assert(fallback_cases==8)
     print("PASS HUD summary coverage witness: 432 exact coverage decisions, 864 identical viewer texts, 48 paired samples")
+    print("PASS HUD summary movement fallback: eight mirrored shore cases without origin witness")
