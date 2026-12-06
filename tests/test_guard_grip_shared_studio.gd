@@ -114,8 +114,15 @@ func _run()->void:
         var detail: Dictionary=evidence.get("boot_finish",{})
         check(detail.get("soles",[]).size()==2 and absf(float(detail.get("helmet_roughness",0.0))-0.7)<1e-5,"detail preserved across factions")
         check(studio.preview==preview and Family.damage_stage(studio.model_root)==3,"detail preserves damage and viewport")
-    Family.set_damage(studio.model_root,0)
+    # Family.set_damage alone owns the persistent chips; Finish.pose owns
+    # the helmet scar and transient FX. Exercise the actual Studio D0 action.
+    studio.call("_studio_run_animation","damage_3")
+    var scar: Node3D=studio.model_root.find_child("V2_CicatrizCasco",true,false) as Node3D
+    check(scar!=null and scar.visible and Family.damage_stage(studio.model_root)==3,"actual D3 scar")
+    studio.call("_studio_run_animation","damage_0")
     evidence=studio.call("_guard_entry_evidence")
+    print("GUARD DETAIL D0 ",JSON.stringify(evidence))
+    check(scar!=null and not scar.visible and Family.damage_stage(studio.model_root)==0,"actual D0 restores physical scar")
     check(evidence.get("visible_triangles",0)==5332 and evidence.get("visible_meshes",0)==70,"detail exact D0 geometry")
     studio.call("_infantry_review_lod",13)
     check(studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"hero remains unchanged")

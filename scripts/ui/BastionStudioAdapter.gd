@@ -2426,6 +2426,9 @@ func _studio_run_animation(action: String) -> void:
                         _a01_tween.tween_method(Callable(self,"_a01_crash_tick").bind(wreck),
                             0.0,1.0,1.65).set_trans(Tween.TRANS_LINEAR)
             elif InfantryV1.supports(_role):
+                if _role=="line" and _infantry_tween!=null and _infantry_tween.is_valid():
+                    _infantry_tween.kill()
+                    _infantry_tween=null
                 if InfantryV1.set_damage(model_root,selected_stage):
                     if selected_stage==4:
                         P06Models.pose_model(_role,model_root,"idle",1.0)
@@ -2434,6 +2437,8 @@ func _studio_run_animation(action: String) -> void:
                     status_label.text="Infantería · daños D%d · solo arte 3D" % selected_stage
                     if _role=="infantry_medic":
                         _medic_web_entry_report.call_deferred()
+                    elif _role=="line" and OS.has_feature("web"):
+                        _guard_web_entry_report.call_deferred()
             elif _role=="attack_heli":
                 _heli_select_damage(selected_stage)
             else:
