@@ -527,6 +527,7 @@ func _record_m07_ai_attack(facts: Dictionary) -> void:
             continue
         var loss: int=int(record["hp"])-int(unit["hp"])
         if int(unit["hp"])>=0 and loss>0 and loss<=int(damage):
+            record["after_hp"]=unit["hp"]
             supported[id]=record
     if not supported.is_empty():
         captured["participants"]=supported
@@ -550,6 +551,7 @@ func _record_m07_observed_move(facts: Dictionary, result: Dictionary, after: Dic
     var target: Vector2i=result["destination"]
     if not Terrain.LandingActions.can_interpolate(_cells,origin,target):
         return
+    var confirmed_hp: int=-1
     for snapshot in [_state_snapshot,after]:
         var matches: int=0
         for unit in snapshot.get("units",[]):
@@ -557,20 +559,48 @@ func _record_m07_observed_move(facts: Dictionary, result: Dictionary, after: Dic
                 continue
             matches+=1
             var expected: Vector2i=origin if is_same(snapshot,_state_snapshot) else target
-            if str(unit.get("role",""))!="landing_ship" or int(unit.get("faction",-1))!=1 or int(unit.get("hp",0))<=0 or unit.get("pos")!=expected:
+            if str(unit.get("role",""))!="landing_ship" or int(unit.get("faction",-1))!=1 or not unit.get("hp") is int or unit["hp"]<=0 or unit.get("pos")!=expected:
                 return
+            if is_same(snapshot,after):
+                confirmed_hp=unit["hp"]
         if matches!=1:
             return
     var world: Vector3=Terrain.world_at(origin)+Vector3(0,Terrain.height_at(_cells,origin)-0.04,0)
     _m07_ai_receipt={"after":after,"captured":{"participants":{},"move":{
-        "id":id,"origin":origin,"target":target,"world":world,"faction":1,"observed_ai":true}}}
+        "id":id,"origin":origin,"target":target,"world":world,"faction":1,"observed_ai":true,"after_hp":confirmed_hp}}}
 
 func _consume_m07_ai_attack(current: Dictionary) -> Dictionary:
     var receipt: Dictionary=_m07_ai_receipt
     _m07_ai_receipt={}
     if not _m07_detailed_ai_active() or receipt.is_empty() or not is_same(receipt.get("after"),current):
         return {}
-    return receipt.get("captured",{})
+    var captured: Dictionary=receipt.get("captured",{})
+    # Dictionary identity alone cannot detect an in-place edit after the
+    # signal. Retain only scalar facts for already-public M07 participants.
+    # No full private snapshot, hidden unit coordinates or new gameplay rule.
+    if current.get("faction")!=1 or not current.get("units") is Array:
+        return {}
+    var expected: Dictionary={}
+    for id in captured.get("participants",{}):
+        var record: Dictionary=captured["participants"][id]
+        expected[id]={"cell":record["cell"],"faction":record["faction"],"hp":record["after_hp"]}
+    var move: Dictionary=captured.get("move",{})
+    if not move.is_empty():
+        expected[move["id"]]={"cell":move["target"],"faction":move["faction"],"hp":move["after_hp"]}
+    if expected.is_empty():
+        return {}
+    var seen: Dictionary={}
+    for unit in current["units"]:
+        if not unit is Dictionary:
+            continue
+        var id: String=str(unit.get("id",""))
+        if not expected.has(id):
+            continue
+        var record: Dictionary=expected[id]
+        if seen.has(id) or unit.get("role")!="landing_ship" or unit.get("pos")!=record["cell"] or unit.get("faction")!=record["faction"] or not unit.get("hp") is int or unit["hp"]!=record["hp"]:
+            return {}
+        seen[id]=true
+    return captured if seen.size()==expected.size() else {}
 
 func _disconnect_camp_ai() -> void:
     _camp_ai_receipt={}
