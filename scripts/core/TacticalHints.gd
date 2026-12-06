@@ -60,12 +60,12 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
         if Domains.domain(candidate).is_empty():
             return empty
         if not fogged or int(candidate.get("faction", -1)) == faction or visible.has(location):
-            var layer: String = Domains.layer(candidate)
-            if not occupied_by_layer.has(layer):
-                occupied_by_layer[layer] = []
-            if location in occupied_by_layer[layer]:
+            # One key per visible physical layer and cell. Never add
+            # hidden hostile positions to the public occupancy index.
+            var key:=Vector3i(location.x,location.y,1 if Domains.layer(candidate)==Domains.AIR else 0)
+            if occupied_by_layer.has(key):
                 return empty
-            occupied_by_layer[layer].append(location)
+            occupied_by_layer[key]=true
         if candidate_id == unit_id:
             unit = candidate
     if unit.is_empty() or not Turns.can_act(unit, faction):
