@@ -1,0 +1,102 @@
+name: TARVOKA A08 independent mobile evidence audit
+on:
+  push:
+    branches: ['qa/a08-independent-mobile-receipts-20261206']
+    paths:
+      - 'tools/review_a08_touch.py'
+      - 'tools/test_review_a08_touch.py'
+      - '.github/workflows/a08-mobile-receipts-audit.yml'
+  pull_request:
+    paths:
+      - 'tools/review_a08_touch.py'
+      - 'tools/test_review_a08_touch.py'
+      - '.github/workflows/a08-mobile-receipts-audit.yml'
+  workflow_dispatch:
+    inputs:
+      touch_run:
+        description: 'Successful mobile touch QA run'
+        required: true
+        type: string
+      pages_run:
+        description: 'Successful exact Pages run'
+        required: true
+        type: string
+      source:
+        description: 'Exact Pages source SHA'
+        required: true
+        type: string
+      extended:
+        description: 'Require LOD and destruction/restoration proof'
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Pillow and check synthetic positive and negative fixtures
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 -m unittest discover -s tools -p test_review_a08_touch.py -v
+      - name: Independently inspect exact archived mobile screenshots and receipts
+        if: github.event_name != 'pull_request'
+        env:
+          TOUCH_RUN: ${{ inputs.touch_run || '47602661296' }}
+          PAGES_RUN: ${{ inputs.pages_run || '47598073368' }}
+          SOURCE: ${{ inputs.source || 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' }}
+          EXTENDED: ${{ inputs.extended || false }}
+        run: |
+          set -euo pipefail
+          [[ "$TOUCH_RUN" =~ ^[0-9]+$ && "$PAGES_RUN" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          touchmeta=$(gh run view "$TOUCH_RUN" --json conclusion,workflowName)
+          pagesmeta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName)
+          test "$(jq -r .conclusion <<< "$touchmeta")" = success
+          test "$(jq -r .workflowName <<< "$touchmeta")" = "TARVOKA A08 mobile landscape native touch QA"
+          test "$(jq -r .conclusion <<< "$pagesmeta")" = success
+          test "$(jq -r .workflowName <<< "$pagesmeta")" = "Publish TARVOKA native 3D art studio"
+          test "$(jq -r .headSha <<< "$pagesmeta")" = "$SOURCE"
+          get_zip() {
+            local run="$1" name="$2" dest="$3" meta id digest
+            meta=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq "[.artifacts[] | select(.name == \"$name\" and .expired == false)]")
+            test "$(jq length <<< "$meta")" = 1
+            id=$(jq -r '.[0].id' <<< "$meta")
+            digest=$(jq -r '.[0].digest' <<< "$meta")
+            [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" >"$dest"
+            echo "${digest#sha256:}  $dest" | sha256sum -c -
+          }
+          get_zip "$TOUCH_RUN" tarvoka-a08-webgl-mobile-touch /tmp/a08-touch.zip
+          get_zip "$PAGES_RUN" tarvoka-a08-webgl-replay /tmp/a08-replay.zip
+          git show "$SOURCE:scripts/ui/A08BomberV1.gd" >/tmp/a08-model.gd
+          model=$(sha256sum /tmp/a08-model.gd | cut -d ' ' -f1)
+          revision=$(sed -n 's/^const REVISION := "\([0-9.]*\)"$/\1/p' /tmp/a08-model.gd)
+          /usr/bin/python3 -m zipfile -t /tmp/a08-replay.zip
+          unzip -p /tmp/a08-replay.zip studio-version.json >/tmp/a08-manifest.json
+          test "$(jq -r .source_commit /tmp/a08-manifest.json)" = "$SOURCE"
+          test "$(jq -r .a08_source_sha256 /tmp/a08-manifest.json)" = "$model"
+          test "$(jq -r .a08 /tmp/a08-manifest.json)" = "V$revision EN REVISION"
+          bundle=$(jq -r .bundle_sha256 /tmp/a08-manifest.json)
+          mkdir -p build/qa/a08-mobile-audit
+          extra=()
+          if [[ "$EXTENDED" == true ]]; then extra+=(--extended); fi
+          /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-touch.zip --source "$SOURCE" --model "$model" --bundle "$bundle" --revision "$revision" "${extra[@]}" --out build/qa/a08-mobile-audit/receipt.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: tarvoka-a08-independent-mobile-audit
+          path: build/qa/a08-mobile-audit/receipt.json
+          if-no-files-found: error
+          retention-days: 14

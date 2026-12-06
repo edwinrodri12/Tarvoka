@@ -1,0 +1,51 @@
+name: TARVOKA Engineer actual live battle raster QA
+on:
+  pull_request:
+    paths:
+      - 'tests/test_engineer_index_live_raster.gd'
+      - 'tools/audit_engineer_index_live_raster.py'
+      - '.github/workflows/engineer-index-live-raster-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          pip install Pillow==11.3.0
+      - name: Capture actual live tactical viewport
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/engineer-index-live-raster
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum tests/test_engineer_index_live_raster.gd tests/test_engineer_index_live_view.gd tests/test_engineer_index_battle_rebuild.gd scripts/ui/Battle3DMapView.gd scripts/ui/BattleTerrain3D.gd scripts/ui/InfantryEngineerBattleIndexController.gd scripts/ui/InfantryEngineerLod8IndexReview.gd tools/audit_engineer_index_live_raster.py > build/qa/engineer-index-live-raster/source.sha256
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/infantry-published-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
+          fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/engineer-index-live-raster/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/engineer-index-live-raster/import.log; then exit 1; fi
+          timeout 360s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_engineer_index_live_raster.gd 2>&1 | tee build/qa/engineer-index-live-raster/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/engineer-index-live-raster/native.log; then exit 1; fi
+          grep -Fq 'PASS ENGINEER INDEX LIVE RASTER:' build/qa/engineer-index-live-raster/native.log
+          sha256sum -c build/qa/engineer-index-live-raster/source.sha256
+          python -B tools/audit_engineer_index_live_raster.py build/qa/engineer-index-live-raster --expected-commit "$TARVOKA_QA_SOURCE" > build/qa/engineer-index-live-raster/independent-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engineer-index-live-raster
+          path: build/qa/engineer-index-live-raster/
+          if-no-files-found: warn

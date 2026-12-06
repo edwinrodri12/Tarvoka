@@ -1,0 +1,71 @@
+name: TARVOKA Guard physical grip review QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/InfantryGuardGripReview.gd'
+      - 'tests/test_guard_grip_review.gd'
+      - '.github/workflows/guard-grip-review-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          pip install Pillow==11.3.0
+      - name: Actual Guard forearm and grip contact
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-grip-review
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum scripts/ui/InfantryGuardGripReview.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/InfantrySculptFinishV2.gd tests/test_guard_grip_review.gd > build/qa/guard-grip-review/source.sha256
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/infantry-published-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
+          fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-grip-review/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-grip-review/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_grip_review.gd 2>&1 | tee build/qa/guard-grip-review/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-grip-review/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD GRIP REVIEW' build/qa/guard-grip-review/native.log
+          sha256sum -c build/qa/guard-grip-review/source.sha256
+          python - <<'PY'
+          from pathlib import Path
+          import json, os
+          from PIL import Image
+          p=Path("build/qa/guard-grip-review")
+          r=json.loads((p/"receipt.json").read_text())
+          assert r["source_commit"]==os.environ["TARVOKA_QA_SOURCE"] and r["failures"]==0
+          assert {x["faction"] for x in r["rows"]}==set(range(8)) and len(r["rows"])==8
+          assert all(x["poses"]==60 and x["initial_wrist_error"]>0.05 and 0<=x["max_wrist_error"]<1e-5 and 0<=x["max_elbow_error"]<1e-5 for x in r["rows"])
+          assert len(list(p.glob("*.png")))==6
+          for kind in ("idle","move","attack"):
+              images=[]
+              for variant in ("original","grip"):
+                  with Image.open(p/f"{kind}_{variant}.png") as raw:
+                      assert raw.format=="PNG" and raw.size==(640,400)
+                      im=raw.convert("RGBA")
+                  assert im.getchannel("A").getextrema()==(255,255)
+                  assert any(a!=b for a,b in im.convert("RGB").getextrema())
+                  images.append(im.tobytes())
+              assert images[0]!=images[1],kind
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-grip-review
+          path: build/qa/guard-grip-review/
+          if-no-files-found: warn

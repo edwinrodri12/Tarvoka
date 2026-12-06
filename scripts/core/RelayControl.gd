@@ -60,11 +60,30 @@ static func finish_turn(state: Dictionary) -> Dictionary:
     var faction: int = int(result.get("faction", -1))
     if faction not in [0, 1]:
         return result
+    # The authoritative roster uses Vector2i cells. Index only objective
+    # positions, then walk the army once. Retain Variant equality for the
+    # lightweight legacy helper without coercing coordinates.
+    var cells: Dictionary = {}
     for node in objectives["nodes"]:
-        for unit in result.get("units", []):
-            if unit is Dictionary and int(unit.get("hp", 0)) > 0 and int(unit.get("faction", -1)) == faction and Domains.domain(unit) == Domains.GROUND and unit.get("pos") == node["pos"]:
-                node["owner"] = faction
-                break
+        cells[node["pos"]] = node
+    var remaining: int = cells.size()
+    for unit in result.get("units", []):
+        if remaining == 0:
+            break
+        if not unit is Dictionary or int(unit.get("hp",0)) <= 0 or int(unit.get("faction",-1)) != faction or Domains.domain(unit) != Domains.GROUND:
+            continue
+        var pos: Variant = unit.get("pos")
+        if pos is Vector2i:
+            if cells.has(pos):
+                cells[pos]["owner"] = faction
+                cells.erase(pos)
+                remaining -= 1
+        else:
+            for cell in cells.keys():
+                if pos == cell:
+                    cells[cell]["owner"] = faction
+                    cells.erase(cell)
+                    remaining -= 1
     objectives["turns"] = int(objectives["turns"]) + 1
     var cap: int = MAX_FAIR_SCORE if bool(objectives.get("fair_round",false)) else int(objectives["target"])
     if bool(objectives.get("round_scoring",false)):

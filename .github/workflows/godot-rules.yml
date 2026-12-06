@@ -303,7 +303,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_urban_economy.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_urban_economy.gd 2>&1 | tee /tmp/tarvoka-headless-urban_economy.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-urban_economy.log; then exit 1; fi
+          grep -Fxq 'PASS urban economy: capture, exact income, factory purchases, ownership, fog privacy, JSON v1 compatibility' /tmp/tarvoka-headless-urban_economy.log
+          grep -Fxq 'PASS purchase serial authority: 40 invalid states, 8 collision and boundary purchases' /tmp/tarvoka-headless-urban_economy.log
+          grep -Fxq 'PASS purchase roster types: 84 malformed states rejected, four legal boundary purchases' /tmp/tarvoka-headless-urban_economy.log
 
       - name: Validate motorized road movement and four-section mobile command center
         shell: bash
@@ -382,7 +386,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 45s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_logistics.gd
+          timeout --signal=TERM --kill-after=5s 45s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_logistics.gd 2>&1 | tee /tmp/tarvoka-headless-logistics.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-logistics.log; then exit 1; fi
+          grep -Fxq 'PASS logistics: 32 capacities, legacy saves, fuel paths, ammo depletion, paid base and truck resupply, no cheating' /tmp/tarvoka-headless-logistics.log
+          grep -Fxq 'PASS resupply identity: 28 malformed rosters rejected, mirrored stock conservation' /tmp/tarvoka-headless-logistics.log
+          grep -Fxq 'PASS logistics ledger authority: 56 malformed transactions rejected, four zero-credit field deliveries' /tmp/tarvoka-headless-logistics.log
+          grep -Fxq 'PASS logistics participant authority: 68 invalid transactions rejected and four shared-plane deliveries' /tmp/tarvoka-headless-logistics.log
+          grep -Fxq 'PASS deterministic supply sources: 672 mirrored transactions, stable stock debit and save parity' /tmp/tarvoka-headless-logistics.log
 
       - name: Test finite logistics trucks, partial reloads, fuel upkeep and saved states
         shell: bash
@@ -412,7 +422,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 45s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_supply_strategy.gd
+          timeout --signal=TERM --kill-after=5s 45s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_supply_strategy.gd 2>&1 | tee /tmp/tarvoka-headless-supply_strategy.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-supply_strategy.log; then exit 1; fi
+          grep -Fxq 'PASS supply strategy: critical demand, first truck, remote delivery, no double spending, reserve, fog and healthy isolation' /tmp/tarvoka-headless-supply_strategy.log
+          grep -Fxq 'PASS integrated supply cycle: 24 purchases, 72 finite deliveries, 24 paid depot returns' /tmp/tarvoka-headless-supply_strategy.log
+          grep -Fxq 'PASS mirrored logistics ties: 96 legal plans, 48 mirrored pairs, 96 input-order invariances including layered recipients' /tmp/tarvoka-headless-supply_strategy.log
+          grep -Fxq 'PASS shared-cell air service: 72 legal deliveries, 72 adjacent preferences, 216 invalid approaches denied' /tmp/tarvoka-headless-supply_strategy.log
+          grep -Fxq 'PASS competing field-air supply: 432 order-invariant plans and 216 real AI dispatch/resupply cycles' /tmp/tarvoka-headless-supply_strategy.log
+          grep -Fxq 'PASS deterministic AI recovery: 504 legal transactions, symmetric priorities, layered ties and save parity' /tmp/tarvoka-headless-supply_strategy.log
+          grep -Fxq 'PASS expendable AI reserve: 144 legal purchases, no fictitious refill reserve, real shortages preserved' /tmp/tarvoka-headless-supply_strategy.log
 
       - name: Test prolonged no-relay attrition and fuel exhaustion
         shell: bash
@@ -725,7 +743,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_relay_rules.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_relay_rules.gd 2>&1 | tee /tmp/tarvoka-headless-relay_rules.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-relay_rules.log; then exit 1; fi
+          grep -Fxq 'PASS relay rules: symmetric nodes, delayed capture, turn scoring, recapture, immutable and validated' /tmp/tarvoka-headless-relay_rules.log
 
       - name: Run relay ownership and opponent-turn scoring adversarial tests
         shell: bash

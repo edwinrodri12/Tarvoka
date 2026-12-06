@@ -30,6 +30,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/fog-diamond
           git rev-parse HEAD > /tmp/fog-diamond/commit.txt
+          test "$(cat /tmp/fog-diamond/commit.txt)" = "${{ github.event.pull_request.head.sha || github.sha }}"
           timeout --signal=TERM --kill-after=5s 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_fog_diamond.gd 2>&1 | tee /tmp/fog-diamond/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/fog-diamond/results.log; then exit 1; fi
           grep -F 'PASS fog diamond parity: 216 exact snapshots' /tmp/fog-diamond/results.log
@@ -37,6 +38,23 @@ jobs:
           grep -Fxq 'PASS fog sight identity: 36 malformed scouts/contacts, independent sight and legacy radius' /tmp/fog-diamond/results.log
           grep '^FOG_DIAMOND_AB ' /tmp/fog-diamond/results.log | sed 's/^FOG_DIAMOND_AB //' > /tmp/fog-diamond/metrics.jsonl
           test "$(wc -l < /tmp/fog-diamond/metrics.jsonl)" -eq 3
+          grep -Fxq 'PASS single-traversal sight: 216 exact paired projections, 12 edge cases and detached visibility maps' /tmp/fog-diamond/results.log
+          grep '^SUPPLY_SIGHT_AB ' /tmp/fog-diamond/results.log | sed 's/^SUPPLY_SIGHT_AB //' > /tmp/fog-diamond/supply-sight-metrics.jsonl
+          python3 - <<'PY'
+          import json
+          import math
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path("/tmp/fog-diamond/supply-sight-metrics.jsonl").read_text().splitlines()]
+          assert len(rows) == 3 and {r["map"] for r in rows} == {"10x8", "24x18", "40x30"}
+          for row in rows:
+              assert type(row["samples"]) is int and row["samples"] == 72
+              assert row["order"] == "ABBA/BAAB"
+              for arm in ("separate", "paired"):
+                  median, p95 = row[f"{arm}_median_us"], row[f"{arm}_p95_us"]
+                  assert all(type(v) in (int, float) and math.isfinite(v) for v in (median, p95))
+                  assert 0 <= median <= p95
+          print("PASS supply sight benchmark evidence: 216 paired samples, three maps, complete timings")
+          PY
       - name: Verify stock privacy and malformed observation denial
         run: |
           set -euo pipefail
