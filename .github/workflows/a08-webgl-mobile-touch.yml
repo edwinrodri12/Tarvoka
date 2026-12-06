@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206']
+    branches: ['qa/a08-v1103-touch-replay-20261206']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'
@@ -31,7 +31,7 @@ permissions:
 jobs:
   mobile_touch:
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -43,15 +43,24 @@ jobs:
       - name: Validate script syntax
         run: node --check tools/check_a08_webgl_mobile_touch.cjs
       - name: Test real mobile touch controls on the exact archived native WebGL build
-        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-v1102-mobile-touch-20261206'
+        if: github.event_name == 'push' && github.ref_name == 'qa/a08-v1103-touch-replay-20261206'
         env:
-          A08_EXTENDED_TOUCH: ${{ inputs.extended || false }}
-          PAGES_RUN: ${{ inputs.pages_run || '47598073368' }}
-          A08_POINTER_SOURCE: ${{ inputs.source || 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' }}
+          A08_EXTENDED_TOUCH: 'true'
+          PAGES_RUN: '47608708358'
+          A08_POINTER_SOURCE: '1d86f841a00e7ee78e88d62c0aa980f9872fc0cb'
         run: |
           set -euo pipefail
           [[ "$PAGES_RUN" =~ ^[0-9]+$ && "$A08_POINTER_SOURCE" =~ ^[0-9a-f]{40}$ ]]
-          meta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName)
+          # One bounded wait on the already-running exact export; never start a new export.
+          for attempt in $(seq 1 60); do
+            meta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName,status)
+            test "$(jq -r .headSha <<< "$meta")" = "$A08_POINTER_SOURCE"
+            test "$(jq -r .workflowName <<< "$meta")" = "Publish TARVOKA native 3D art studio"
+            if [[ "$(jq -r .status <<< "$meta")" == completed ]]; then break; fi
+            echo "Exact export not yet complete ($attempt/60)"
+            sleep 15
+          done
+          test "$(jq -r .status <<< "$meta")" = completed
           test "$(jq -r .headSha <<< "$meta")" = "$A08_POINTER_SOURCE"
           test "$(jq -r .conclusion <<< "$meta")" = success
           test "$(jq -r .workflowName <<< "$meta")" = "Publish TARVOKA native 3D art studio"
@@ -103,9 +112,82 @@ jobs:
           done
           timeout 240s node tools/check_a08_webgl_mobile_touch.cjs 2>&1 | tee build/qa/a08-webgl-touch/touch.log
       - uses: actions/upload-artifact@v4
-        if: always() && (github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-v1102-mobile-touch-20261206')
+        if: always() && github.event_name == 'push' && github.ref_name == 'qa/a08-v1103-touch-replay-20261206'
         with:
           name: tarvoka-a08-webgl-mobile-touch
           path: build/qa/a08-webgl-touch/
           if-no-files-found: warn
+          retention-days: 14
+
+  audit_replay:
+    # Temporary branch-only independent audit of the exact successful preceding job.
+    if: github.event_name == 'push' && github.ref_name == 'qa/a08-v1103-touch-replay-20261206'
+    needs: mobile_touch
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TOUCH_RUN: ${{ github.run_id }}
+      PAGES_RUN: '47608708358'
+      SOURCE: '1d86f841a00e7ee78e88d62c0aa980f9872fc0cb'
+      EXTENDED: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate independent auditor fixtures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 -m unittest discover -s tools -p test_review_a08_touch.py -v
+      - name: Recalculate archived pixels and independent Git identity
+        run: |
+          set -euo pipefail
+          [[ "$TOUCH_RUN" =~ ^[0-9]+$ && "$PAGES_RUN" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          pagesmeta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,workflowName)
+          test "$(jq -r .conclusion <<< "$pagesmeta")" = success
+          test "$(jq -r .workflowName <<< "$pagesmeta")" = "Publish TARVOKA native 3D art studio"
+          test "$(jq -r .headSha <<< "$pagesmeta")" = "$SOURCE"
+          get_zip() {
+            local run="$1" name="$2" dest="$3" meta id digest
+            meta=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq "[.artifacts[] | select(.name == \"$name\" and .expired == false)]")
+            test "$(jq length <<< "$meta")" = 1
+            id=$(jq -r '.[0].id' <<< "$meta")
+            digest=$(jq -r '.[0].digest' <<< "$meta")
+            [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" >"$dest"
+            echo "${digest#sha256:}  $dest" | sha256sum -c -
+          }
+          get_zip "$TOUCH_RUN" tarvoka-a08-webgl-mobile-touch /tmp/a08-touch.zip
+          get_zip "$PAGES_RUN" tarvoka-a08-webgl-replay /tmp/a08-replay.zip
+          git show "$SOURCE:scripts/ui/A08BomberV1.gd" >/tmp/a08-model.gd
+          model=$(sha256sum /tmp/a08-model.gd | cut -d ' ' -f1)
+          revision=$(sed -n 's/^const REVISION := "\([0-9.]*\)"$/\1/p' /tmp/a08-model.gd)
+          /usr/bin/python3 -m zipfile -t /tmp/a08-replay.zip
+          unzip -p /tmp/a08-replay.zip studio-version.json >/tmp/a08-manifest.json
+          test "$(jq -r .source_commit /tmp/a08-manifest.json)" = "$SOURCE"
+          test "$(jq -r .a08_source_sha256 /tmp/a08-manifest.json)" = "$model"
+          test "$(jq -r .a08 /tmp/a08-manifest.json)" = "V$revision EN REVISION"
+          finish=''
+          if python3 -c 'import sys; sys.exit(tuple(map(int,sys.argv[1].split("."))) < (1,10,3))' "$revision"; then
+            git show "$SOURCE:scripts/ui/A08InspectionFinishV110.gd" >/tmp/a08-finish.gd
+            test -s /tmp/a08-finish.gd
+            finish=$(sha256sum /tmp/a08-finish.gd | cut -d ' ' -f1)
+            test "$(jq -r .a08_finish_source_sha256 /tmp/a08-manifest.json)" = "$finish"
+          else
+            jq -e 'has("a08_finish_source_sha256") | not' /tmp/a08-manifest.json >/dev/null
+          fi
+          bundle=$(jq -r .bundle_sha256 /tmp/a08-manifest.json)
+          mkdir -p build/qa/a08-mobile-audit
+          extra=()
+          if [[ -n "$finish" ]]; then extra+=(--finish "$finish"); fi
+          if [[ "$EXTENDED" == true ]]; then extra+=(--extended); fi
+          /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-touch.zip --source "$SOURCE" --model "$model" --bundle "$bundle" --revision "$revision" "${extra[@]}" --out build/qa/a08-mobile-audit/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-independent-mobile-audit
+          path: build/qa/a08-mobile-audit/receipt.json
+          if-no-files-found: error
           retention-days: 14
