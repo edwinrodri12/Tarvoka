@@ -25,25 +25,28 @@ class GuardReceiptTest(unittest.TestCase):
         adapter = audit.ANCHOR
         if variant != "legacy":
             adapter += audit.MARKER + b":\n    pass\n"
-        if variant in ("finish", "detail"):
+        if variant in ("finish", "detail", "trim"):
             adapter += b"const GuardShoulderReview = preload('shoulder.gd')\n"
-        if variant == "detail":
+        if variant in ("detail", "trim"):
             adapter += b"const GuardBootFinish = preload('boot.gd')\n"
+        if variant == "trim":
+            adapter += b"const GuardHelmetTrim = preload('trim.gd')\n"
         for root in (self.source, self.target):
             self.write(root, audit.ADAPTER, adapter)
             self.write(root, audit.HELPER, b"grip data")
             self.write(root, audit.SHOULDER, b"shoulder data")
             self.write(root, audit.BOOT, b"boot data")
+            self.write(root, audit.TRIM, b"trim data")
         receipt = audit.capture(self.source, self.target, COMMIT)
         self.write(self.target, audit.ADAPTER, adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
         return receipt
 
     def test_valid_variants(self):
-        for variant in ("legacy", "grip", "finish", "detail"):
+        for variant in ("legacy", "grip", "finish", "detail", "trim"):
             with self.subTest(variant=variant):
                 receipt = self.fixture(variant)
                 proof = audit.verify(self.target, receipt, COMMIT)
-                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5}[variant])
+                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6}[variant])
 
     def test_each_required_field(self):
         receipt = self.fixture("finish")
@@ -62,6 +65,17 @@ class GuardReceiptTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.verify(self.target, broken, COMMIT)
         self.write(self.target, audit.BOOT, b"tampered")
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, receipt, COMMIT)
+
+    def test_trim_required_and_exact(self):
+        receipt = self.fixture("trim")
+        for key in ("guard_trim_sha256", "guard_boot_sha256", "guard_shoulder_sha256"):
+            broken = copy.copy(receipt)
+            del broken[key]
+            with self.assertRaises(ValueError):
+                audit.verify(self.target, broken, COMMIT)
+        self.write(self.target, audit.TRIM, b"tampered")
         with self.assertRaises(ValueError):
             audit.verify(self.target, receipt, COMMIT)
 

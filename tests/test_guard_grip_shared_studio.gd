@@ -44,7 +44,7 @@ func _run()->void:
         await process_frame
         studio.call("_display_role","line")
         await process_frame
-        for variant in ["agarre","acabado","detalle"]:
+        for variant in ["agarre","acabado","detalle","insignia"]:
             check(studio.call("_studio_apply_guard_entry",variant),"direct link "+variant)
             await process_frame
             var label: String="%dx%d_%s"%[size.x,size.y,variant]
@@ -52,6 +52,8 @@ func _run()->void:
             check(await _studio_capture(preview,"frame_"+label),"real inspection capture "+label)
         studio.call("_infantry_review_lod",8)
         check(is_equal_approx(studio._zoom,0.38) and not studio._guard_inspection_frame,"explicit tactical distance still available")
+        check(studio.call("_studio_apply_guard_entry","insignia"),"explicit inspection from tactical preset")
+        _check_direct_frame(studio,preview,"tactical_to_insignia")
     root.size=Vector2i(1280,720)
     await process_frame
     await process_frame
@@ -114,13 +116,31 @@ func _run()->void:
         var detail: Dictionary=evidence.get("boot_finish",{})
         check(detail.get("soles",[]).size()==2 and absf(float(detail.get("helmet_roughness",0.0))-0.7)<1e-5,"detail preserved across factions")
         check(studio.preview==preview and Family.damage_stage(studio.model_root)==3,"detail preserves damage and viewport")
-    Family.set_damage(studio.model_root,0)
+    # Family.set_damage alone owns the persistent chips; Finish.pose owns
+    # the helmet scar and transient FX. Exercise the actual Studio D0 action.
+    studio.call("_studio_run_animation","damage_3")
+    var scar: Node3D=studio.model_root.find_child("V2_CicatrizCasco",true,false) as Node3D
+    check(scar!=null and scar.visible and Family.damage_stage(studio.model_root)==3,"actual D3 scar")
+    studio.call("_studio_run_animation","damage_0")
     evidence=studio.call("_guard_entry_evidence")
+    print("GUARD DETAIL D0 ",JSON.stringify(evidence))
+    check(scar!=null and not scar.visible and Family.damage_stage(studio.model_root)==0,"actual D0 restores physical scar")
     check(evidence.get("visible_triangles",0)==5332 and evidence.get("visible_meshes",0)==70,"detail exact D0 geometry")
     studio.call("_infantry_review_lod",13)
     check(studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"hero remains unchanged")
     studio.call("_infantry_review_lod",8)
     check(not studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"detail retained on explicit LOD")
+    check(studio.call("_studio_apply_guard_entry","insignia"),"explicit conformal insignia variant")
+    for faction in range(8):
+        studio.call("_on_faction",faction)
+        evidence=studio.call("_guard_entry_evidence")
+        var trim: Dictionary=evidence.get("helmet_trim",{})
+        check(trim.get("triangles",0)==176 and trim.get("visible",false) and trim.get("legacy_hidden",false) and trim.get("same_material",false) and trim.get("opaque",false),"actual conformal insignia and palette")
+        check(evidence.get("visible_triangles",0)==5448 and evidence.get("visible_meshes",0)==69,"actual trim D0 geometry")
+    studio.call("_studio_run_animation","damage_3")
+    studio.call("_studio_run_animation","damage_0")
+    check(studio.call("_guard_entry_evidence").get("visible_triangles",0)==5448,"trim damage roundtrip")
+    check(studio.call("_studio_apply_guard_entry","detalle") and studio.call("_guard_entry_evidence").get("helmet_trim",{}).is_empty(),"previous detail available")
     check(studio.call("_studio_apply_guard_entry","acabado") and studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"previous finish still available")
     studio.call("_display_role","infantry_engineer")
     check(not panel.visible and not studio.model_root.has_meta(Grip.FLAG),"specialist isolated")

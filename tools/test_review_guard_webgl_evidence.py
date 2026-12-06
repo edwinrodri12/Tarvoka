@@ -59,6 +59,32 @@ class EvidenceTest(unittest.TestCase):
         self.row('detail')['info']['boot_finish']['soles'][0]['triangles']=12
         self.save()
         self.assertRaisesRegex(ValueError,'sole geometry',self.run_audit)
+    def test_trim_routes_require_boot_provenance(self):
+        self.manifest['guard_trim_sha256']=self.report['trim_sha256']='c'*64
+        self.save()
+        self.assertRaisesRegex(ValueError,'trim requires boot provenance',self.run_audit)
+        self.manifest['guard_boot_sha256']=self.report['boot_sha256']='b'*64
+        self.save()
+        self.assertRaisesRegex(ValueError,'missing or unexpected',self.run_audit)
+        for name,(query,w,h,physical,finish) in {**audit.DETAIL_CASES,**audit.TRIM_CASES}.items():
+            trim=name in audit.TRIM_CASES
+            source='mobile-finish' if name.startswith('mobile') else 'finish'
+            row=copy.deepcopy(self.row(source))
+            row.update(name=name,query=query)
+            row['info']['visible_triangles']=5448 if trim else 5332
+            row['info']['visible_meshes']=69 if trim else 70
+            row['info']['boot_finish']={'helmet_roughness':.7,'helmet_metallic':.06,'helmet_specular':.3,'soles':[{'side':s,'visible':True,'triangles':64,'bottom':-.0375} for s in [-1,1]]}
+            if trim: row['info']['helmet_trim']={'triangles':176,'visible':True,'legacy_hidden':True,'same_material':True,'opaque':True}
+            with Image.open(self.root/(source+'.png')) as raw: im=raw.convert('RGB')
+            ImageDraw.Draw(im).rectangle((int(w*.32),int(h*.40),int(w*.34),int(h*.44)),fill=(80,130,210) if trim else (150,210,120))
+            im.save(self.root/(name+'.png'))
+            row['canvas']['colors']=len({(r>>3)*1024+(g>>3)*32+(b>>3) for r,g,b in (im.getpixel((x,y)) for y in range(0,h,5) for x in range(0,w,5))})
+            self.report['rows'].append(row)
+        self.save()
+        self.assertEqual(len(self.run_audit()['views']),10)
+        self.row('trim')['info']['helmet_trim']['same_material']=False
+        self.save()
+        self.assertRaisesRegex(ValueError,'wrong actual helmet trim',self.run_audit)
     def test_wrong_bundle(self):
         self.bundle.write_bytes(b'wrong'); self.assertRaisesRegex(ValueError,'bundle mismatch',self.run_audit)
     def test_wrong_hash(self):
