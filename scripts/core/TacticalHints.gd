@@ -15,19 +15,24 @@ const CampCombat = preload("res://scripts/core/CampCombat.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const CampServices = preload("res://scripts/core/CampServices.gd")
 
+# Public phase validation only: do not inspect hidden enemy stock to
+# decide whether a player's advisory overlay should be shown.
+static func _valid_order_phase(state:Dictionary)->bool:
+    return state.get("units") is Array and state.get("terrain") is Array and state.get("faction") is int and state["faction"] in [0,1] and state.get("winner",-1) is int and state.get("winner",-1)==-1 and Opening.can_order(state)
+
 # UI-only advisory information. All calculations use the same movement and
 # combat rules as actual actions; this module never mutates the battle state.
 static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     var empty := {"moves": {}, "attacks": {}}
-    if unit_id.is_empty() or int(state.get("winner", -1)) != -1 or not Opening.can_order(state):
-        return empty
-    if not (state.get("units") is Array) or not (state.get("terrain") is Array):
+    if unit_id.is_empty() or not _valid_order_phase(state):
         return empty
     var units: Array = state["units"]
-    var faction := int(state.get("faction", -1))
-    if faction not in [0, 1]:
-        return empty
+    var faction:int=state["faction"]
     var visible: Dictionary = Visibility.visible_cells(state, faction) if Visibility.enabled(state) else {}
+    # Nonempty sight proves the board valid. Otherwise validate explicitly,
+    # including the legal no-fog and zero-sight paths, before any preview.
+    if visible.is_empty() and not Rules.valid_terrain(state["terrain"]):
+        return empty
     var unit: Dictionary = {}
     var occupied_by_layer: Dictionary = {}
     var ids := {}
@@ -216,11 +221,9 @@ static func _weapon_footprint(terrain: Array, origins: Array[Vector2i], low: int
 # Only visible destinations are offered as movement endpoints in fog.
 static func friendly_weapon_coverage(state: Dictionary, unit_id: String) -> Dictionary:
     var coverage: Dictionary = {}
-    if unit_id.is_empty() or int(state.get("winner",-1)) != -1 or not Opening.can_order(state) or not state.get("units") is Array or not state.get("terrain") is Array:
+    if unit_id.is_empty() or not _valid_order_phase(state):
         return coverage
-    var faction: int = int(state.get("faction",-1))
-    if faction not in [0,1]:
-        return coverage
+    var faction:int=state["faction"]
     var firing: Dictionary = {}
     for unit in state["units"]:
         if unit is Dictionary and str(unit.get("id","")) == unit_id:

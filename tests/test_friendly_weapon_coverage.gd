@@ -83,5 +83,60 @@ func _initialize() -> void:
     for cell in hidden:
         assert(Visibility.visible_cells(fog,0).has(cell))
     assert(fog["units"][1]["pos"] == Vector2i(8,2))
+    _check_public_phase_authority()
     print("PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog")
     quit(0)
+
+# Do not advertise blue/red/orange orders when the public phase or board
+# cannot be played. No hidden stock or enemy position is used for denial.
+func _check_public_phase_authority()->void:
+    var terrain:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        for x in range(10):
+            row.append("plain")
+        terrain.append(row)
+    var checks:=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var state:Dictionary=Session.start([
+                Roles.make_unit("own",side,Vector2i(3,2),"line"),
+                Roles.make_unit("enemy",1-side,Vector2i(4,2),"line")
+            ],terrain,side,fog)
+            var expected:Dictionary=Hints.for_unit(state,"own")
+            var footprint:Dictionary=Hints.friendly_weapon_coverage(state,"own")
+            assert(not expected["moves"].is_empty() and expected["attacks"].has(Vector2i(4,2)))
+            assert(footprint.has(Vector2i(4,2)))
+            var cases:Array=[]
+            for spec in [["faction",str(side)],["faction",float(side)],["faction",null],["faction",2],
+                ["winner","-1"],["winner",-1.0],["winner",null],["opening",null]]:
+                var bad:Dictionary=state.duplicate(true)
+                bad[spec[0]]=spec[1]
+                cases.append(bad)
+            var ragged:Array=terrain.duplicate(true)
+            ragged[2].resize(3)
+            var bad_tile:Array=terrain.duplicate(true)
+            bad_tile[2][3]="invalid"
+            var unsupported:Array=terrain.duplicate(true)
+            unsupported.resize(7)
+            for board in [null,42,[],ragged,bad_tile,unsupported]:
+                var bad:Dictionary=state.duplicate(true)
+                bad["terrain"]=board
+                cases.append(bad)
+            for field in ["faction","terrain"]:
+                var bad:Dictionary=state.duplicate(true)
+                bad.erase(field)
+                cases.append(bad)
+            assert(cases.size()==16)
+            for bad in cases:
+                var before:Dictionary=bad.duplicate(true)
+                assert(Hints.for_unit(bad,"own")=={"moves":{},"attacks":{}})
+                assert(Hints.friendly_weapon_coverage(bad,"own").is_empty())
+                assert(not Session.move(bad,"own",Vector2i(3,3))["valid"])
+                assert(not Session.attack(bad,"own","enemy")["valid"])
+                assert(bad==before)
+                checks+=1
+            assert(Hints.for_unit(state,"own")==expected)
+            assert(Hints.friendly_weapon_coverage(state,"own")==footprint)
+    assert(checks==64)
+    print("PASS public HUD phase authority: 64 malformed phases/boards, mirrored fog and action parity")
