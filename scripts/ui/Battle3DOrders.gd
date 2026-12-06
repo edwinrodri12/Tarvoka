@@ -8,23 +8,29 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 
+# Reject malformed public fields before typed terrain/visibility calls.
+# No private roster fields are consulted by this presentation guard.
+static func _public_board_fields(state:Dictionary)->bool:
+    return state.get("terrain") is Array and not state["terrain"].is_empty() and state.get("units") is Array and state.get("faction") is int and state["faction"] in [0,1]
+
 static func can_control(board: Control) -> bool:
-    if board == null:
+    if not is_instance_valid(board):
         return false
     var state: Variant = board.get("state")
-    if not state is Dictionary or not Rules.valid_terrain(state.get("terrain",[])):
+    if not state is Dictionary or not _public_board_fields(state) or not Rules.valid_terrain(state["terrain"]):
         return false
-    # The overlay must NEVER use legacy double-tap's direct commit mode.
-    if not bool(board.get("require_order_confirmation")):
+    if not state.get("winner",-1) is int or state.get("winner",-1)!=-1:
         return false
-    if bool(board.get("ai_enabled")) and int(state.get("faction",-1)) != 0:
+    # The overlay must respect the same UI locks as a 2D map tap and
+    # never turn a comparison/campaign exercise into a real command.
+    if board.get("require_order_confirmation")!=true or bool(board.get("campaign_locked")) or bool(board.get("_ai_running")) or bool(board.get("compare_mode")):
         return false
     # Hotseat players may issue orders for the active side; AI stays locked.
-    return int(state.get("faction",-1)) in [0,1] and int(state.get("winner",-1)) == -1
+    return not bool(board.get("ai_enabled")) or state["faction"]==0
 
 static func visible_friends(state: Dictionary, cell: Vector2i) -> Array[Dictionary]:
     var options: Array[Dictionary] = []
-    if not Rules.inside(cell,state.get("terrain",[])):
+    if not _public_board_fields(state) or not Rules.inside(cell,state["terrain"]):
         return options
     var visible: Dictionary = Visibility.visible_cells(state,int(state.get("faction",-1))) if Visibility.enabled(state) else {}
     if Visibility.enabled(state) and not visible.has(cell):
@@ -55,9 +61,9 @@ static func next_friendly(state: Dictionary, cell: Vector2i, current: String) ->
 # The optional argument preserves the original cell-tap contract.
 static func legal_intent(state: Dictionary, unit_id: String,
         cell: Vector2i, target_id:String="") -> Dictionary:
-    if unit_id.is_empty() or int(state.get("faction",-1)) not in [0,1]:
+    if unit_id.is_empty() or not _public_board_fields(state) or not state.get("winner",-1) is int or state.get("winner",-1)!=-1:
         return {}
-    if not Rules.inside(cell,state.get("terrain",[])):
+    if not Rules.inside(cell,state["terrain"]):
         return {}
     var selected: Dictionary = {}
     for unit in state.get("units",[]):
@@ -196,7 +202,7 @@ static func cycle_attack_preview(board:Control,quote:Dictionary)->Dictionary:
     return request_preview(board,intent)
 
 static func cancel_preview(board: Control, quote: Dictionary) -> void:
-    if board == null or quote.is_empty():
+    if not is_instance_valid(board) or quote.is_empty():
         return
     var pending: Dictionary = board.get("pending_order")
     if pending == quote.get("order",{}):
