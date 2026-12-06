@@ -44,3 +44,7 @@ Instantánea exacta c78d38c4 recuperada de artifact 15967453226, ZIP SHA256 a98a
 Cámara 929841bb probada localmente con blobs exactos ffe8a5eb y bacbfea6, 24 combinaciones de pantalla/aspecto/ángulo, entradas inválidas y D4 estable. Se calcula el candidato antes de tocar la cámara compartida. Workflow permanente añade este test y sus hashes; ningún runner experimental se incorpora.
 
 Mapa táctico beb40724 pasó localmente en snapshot completo con caché de clases: flota, niebla para dos observadores, movimiento/combate real, 2 renders, estado intacto. Aún no integrado; preservar cambios concurrentes de BattleTerrain3D y validar de nuevo con V1.4. No se altera el perfil existente. El candidato limpio #1262 solo reserva archivos propios de arte/control/QA; no activa mapa, Studio, Pages, catálogo ni mecánicas. CI nuevo y coordinación pendientes.
+
+## V1.5 candidato de acabado separado
+
+V1.4 integrada cb3256b tras 6/6 CI. Mantener #1276 sobre V1.4 hasta completar exportación y publicación, no cambiar su identidad durante CI. V1.5 incorpora plume más corto, lobulado, con variación tonal, y escalera de acceso posterior adherida al casco, sin cambiar dimensiones ni mecánicas. Local Godot 4.3 PASS 27/135/24 renders en proyecto mínimo; hashes Git exactos de arte 4edb9dd2 y test 717c09dc. LOD6/8/13 asignados 1332/1532/4052, visibles D0 996/1168/3620, 74 recursos/2475 instancias. Comparación visual: humo menos monolítico, escalera visible, aún revisión comercial. Auditor y CI completos pendientes. No promover a main antes de coordinar integración V1.4.
