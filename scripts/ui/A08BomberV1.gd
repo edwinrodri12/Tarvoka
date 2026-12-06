@@ -31,6 +31,16 @@ static func repaint(root: Node3D, faction: int) -> bool:
     if enamel==null:
         return false
     enamel.albedo_color=Style.faction_color(faction) if faction>=0 else STEEL
+    if root.has_meta("a08_surface_enamel"):
+        var surface:=root.get_meta("a08_surface_enamel") as StandardMaterial3D
+        if surface!=null:
+            surface.albedo_color=enamel.albedo_color
+    if root.has_meta("a08_end_fin_enamel"):
+        var fin:=root.get_meta("a08_end_fin_enamel") as StandardMaterial3D
+        if fin!=null: fin.albedo_color=enamel.albedo_color
+    if root.has_meta("a08_hardware_door_enamel"):
+        var door_material:=root.get_meta("a08_hardware_door_enamel") as StandardMaterial3D
+        if door_material!=null: door_material.albedo_color=enamel.albedo_color
     root.set_meta("a08_faction",faction)
     return true
 
@@ -140,7 +150,7 @@ static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array
         _loft_cache[key]=result
     return _mesh(parent,label,result,mat)
 
-static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true, rear_finish:bool=true, satin_finish:bool=true, panel_finish:bool=true) -> Node3D:
+static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true, rear_finish:bool=true, satin_finish:bool=true, panel_finish:bool=true, surface_review:bool=false, relief_review:bool=false, end_finish_review:bool=false, hardware_review:bool=false, structural_review:bool=false) -> Node3D:
     var lod: int=6 if detail<=6 else (13 if detail>=13 else 8)
     var sides: int=8 if lod==6 else (16 if lod==13 else 12)
     var root := Node3D.new()
@@ -391,6 +401,12 @@ static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true, r
     _loft(effects,"Impact",flash,fire).position=Vector3(-0.86,0.23,0.23)
     if lod==13 and inspection_finish:
         Finish.apply(root,skin,armor,enamel,trim,rear_finish,satin_finish,panel_finish)
+        if surface_review:
+            if Finish.apply_surface_review(root,enamel) and relief_review:
+                if Finish.apply_relief_review(root) and end_finish_review:
+                    if Finish.apply_end_finish_review(root) and hardware_review:
+                        if Finish.apply_hardware_review(root) and structural_review:
+                            Finish.apply_structural_panel_review(root)
     pose(root,"idle",0.0,0)
     return root
 
