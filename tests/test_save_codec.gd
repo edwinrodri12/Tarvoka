@@ -7,6 +7,17 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
+const Turns = preload("res://scripts/core/Turns.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
+const Relays = preload("res://scripts/core/RelayControl.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Opening = preload("res://scripts/core/OpeningBalance.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
 
 func _initialize() -> void:
     var terrain: Array = []
@@ -72,6 +83,7 @@ func _initialize() -> void:
     _check_integer_and_collection_bounds(terrain,units)
     _check_shared_unit_contract(terrain)
     _check_board_roster_contract(terrain)
+    _check_indexed_save_contacts()
     print("PASS save codec: roundtrip, immutability, version, invalid JSON, bounds, IDs")
     quit(0)
 
@@ -322,3 +334,207 @@ func _check_board_roster_contract(terrain:Array)->void:
             assert(Roster.find_unit_on_board(bad["units"],map,"ground").is_empty())
             assert(Codec.encode(bad).is_empty() and bad==before)
     print("PASS shared board roster: 18 invalid armies, 256-unit limit, layered occupancy and full-scan lookup")
+
+# Frozen pre-index validation, including complete contact identity scan.
+func _reference_save_valid(state: Dictionary) -> bool:
+    if state.has("weather") and not Weather.valid(state["weather"]):
+        return false
+    if state.has("weather_cycle") and (
+            not state.has("weather") or not Weather.valid_cycle(state["weather_cycle"])):
+        return false
+    if state.has(Identity.STATE_FIELD) and not Identity.is_valid(state[Identity.STATE_FIELD]):
+        return false
+    if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        return false
+    var dimensions: Vector2i = Rules.map_size(state["terrain"])
+    # A seeded map stores its own terrain exactly as before; this
+    # optional integer is a reproducibility checksum, not an untrusted
+    # instruction to rewrite terrain when the save loads.
+    # Optional V19 art-only setting; old v1 saves have no biome field.
+    # Disallow invalid or unrecognized values from untrusted JSON.
+    if state.has(Winter.FIELD) and not Winter.valid(state[Winter.FIELD]):
+        return false
+    if state.has("map_seed"):
+        if not state["map_seed"] is int or not Scenarios.valid_seed(int(state["map_seed"])):
+            return false
+        if state["terrain"] != Scenarios.seeded_terrain(int(state["map_seed"]),dimensions):
+            return false
+    if not state.get("units") is Array or state["units"].size() > Roster.MAX_UNITS:
+        return false
+    if not state.get("faction") is int or state["faction"] not in [0, 1]:
+        return false
+    if state.has("opening"):
+        if not state["opening"] is Dictionary or not Opening.valid(state["opening"]):
+            return false
+        if int(state["opening"]["starter"]) != int(state["faction"]):
+            return false
+    if not state.get("winner") is int or state["winner"] not in [-1, 0, 1]:
+        return false
+    if not Roster.valid_army_on_board(state["units"],state["terrain"]):
+        return false
+    if state.has("economy"):
+        if not state["economy"] is Dictionary or not Economy.valid(state["economy"], state["terrain"]):
+            return false
+    if not Camps.valid(state):
+        return false
+    # Fog saves must include coherent, bounded exploration for both factions.
+    if state.has("fog_enabled"):
+        if not state["fog_enabled"] is bool or not state["fog_enabled"] or not state.get("explored") is Dictionary:
+            return false
+        for faction in [0, 1]:
+            var cells = state["explored"].get(str(faction), null)
+            if not cells is Array or cells.size() > dimensions.x * dimensions.y:
+                return false
+            var unique: Dictionary = {}
+            for cell in cells:
+                if not cell is Vector2i or not Rules.inside(cell,state["terrain"]) or unique.has(cell):
+                    return false
+                unique[cell] = true
+            for currently_visible in Visibility.visible_cells(state, faction):
+                if not unique.has(currently_visible):
+                    return false
+        if state.has("contacts"):
+            if not state["contacts"] is Dictionary:
+                return false
+            for faction in [0, 1]:
+                var side = state["contacts"].get(str(faction), null)
+                if not side is Dictionary or side.size() > Roster.MAX_UNITS:
+                    return false
+                var explored: Dictionary = Visibility.explored_cells(state, faction)
+                for enemy_id in side:
+                    if not enemy_id is String or enemy_id.is_empty() or enemy_id.length() > 64:
+                        return false
+                    var old_cell = side[enemy_id]
+                    if not old_cell is Vector2i or not Rules.inside(old_cell,state["terrain"]) or not explored.has(old_cell):
+                        return false
+                    var has_enemy := false
+                    for enemy in state["units"]:
+                        if str(enemy.get("id", "")) == enemy_id:
+                            if int(enemy.get("faction", -1)) == faction:
+                                return false
+                            has_enemy = true
+                            break
+                    if not has_enemy:
+                        return false
+    elif state.has("explored") or state.has("contacts"):
+        return false
+    # Relay victories may end a match with living armies; they are valid
+    # only when a real scoreboard meets its documented target.
+    var expected_winner: int = Turns.winner(state["units"])
+    if state.has("control"):
+        if not state["control"] is Dictionary or not Relays.valid(state["control"], state["terrain"]):
+            return false
+        var scoreboard: Dictionary = state["control"]
+        # Legacy relays could not both finish at target because the first
+        # threshold crossing immediately ended the match. Modern fair rounds
+        # deliberately allow 2:2 ties (and continued over-target scoring).
+        if not bool(scoreboard.get("fair_round",false)) and scoreboard["scores"][0] >= scoreboard["target"] and scoreboard["scores"][1] >= scoreboard["target"]:
+            return false
+        if expected_winner == -1:
+            expected_winner = Relays.score_winner(scoreboard)
+    if state["winner"] != expected_winner:
+        return false
+    return true
+
+func _check_indexed_save_contacts() -> void:
+    var checked := 0
+    var rejected := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain: Array = []
+        var all_cells: Array[Vector2i] = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            terrain.append(row)
+            for x in range(dims.x):
+                all_cells.append(Vector2i(x,y))
+        var baseline: Array[float] = []
+        var indexed: Array[float] = []
+        for side in [0,1]:
+            for modern in [false,true]:
+                var army: Array = []
+                var desired: int = 48 if dims.x == 10 else (128 if dims.x == 24 else 256)
+                for y in range(dims.y):
+                    for x in range(dims.x):
+                        if army.size() >= desired:
+                            continue
+                        var id: int = army.size()
+                        var role: String = ["line","scout","tank","attack_heli","logistics"][id%5] if modern else ["line","scout","artillery"][id%3]
+                        army.append(Roles.make_unit("Q%d"%id,id%2,Vector2i(x,y),role))
+                assert(army.size() == desired)
+                for reverse in [false,true]:
+                    for mode in ["legacy","visible","no_contacts","remembered"]:
+                        var state: Dictionary = Session.start(army,terrain,side,mode != "legacy",true,true,modern,false,"snow",true)
+                        if reverse:
+                            state["units"].reverse()
+                        if mode == "no_contacts":
+                            state.erase("contacts")
+                        elif mode == "remembered":
+                            state["explored"] = {"0":all_cells.duplicate(),"1":all_cells.duplicate()}
+                            state["contacts"] = {"0":{},"1":{}}
+                            for unit in state["units"]:
+                                state["contacts"][str(1-unit["faction"])][unit["id"]] = unit["pos"]
+                            # A dead enemy can remain remembered. Keep both
+                            # factions alive and preserve that legacy rule.
+                            state["units"][0]["hp"] = 0
+                        var frozen: Dictionary = state.duplicate(true)
+                        var ticks := [0,0]
+                        for arm in ([0,1,1,0] if checked%2 == 0 else [1,0,0,1]):
+                            var started: int = Time.get_ticks_usec()
+                            var valid: bool = _reference_save_valid(state) if arm == 0 else Codec._valid_state(state)
+                            ticks[arm] += Time.get_ticks_usec()-started
+                            assert(valid)
+                        if mode == "visible" or mode == "remembered":
+                            baseline.append(ticks[0]/2.0)
+                            indexed.append(ticks[1]/2.0)
+                        var raw: String = Codec.encode(state)
+                        assert(not raw.is_empty() and Codec.decode(raw) == state and state == frozen)
+                        var restored: Dictionary = Codec.decode(raw)
+                        restored["units"][0]["hp"] = 9999
+                        assert(state == frozen)
+                        # These corruptions exercise the same authority in
+                        # both directions without narrowing invalid numbers.
+                        for defect in ["unknown","own","outside","missing_side","duplicate_id","winner"]:
+                            var bad: Dictionary = state.duplicate(true)
+                            var forged: Dictionary = JSON.parse_string(raw)
+                            var own_id: String = ""
+                            for unit in state["units"]:
+                                if unit["faction"] == side:
+                                    own_id = unit["id"]
+                                    break
+                            if defect in ["unknown","own","outside","missing_side"]:
+                                if not bad.has("contacts"):
+                                    bad["contacts"] = {"0":{},"1":{}}
+                                    forged["contacts"] = {"0":{},"1":{}}
+                                if defect == "missing_side":
+                                    bad["contacts"].erase(str(side))
+                                    forged["contacts"].erase(str(side))
+                                else:
+                                    var enemy_id: String = own_id if defect == "own" else "nonexistent"
+                                    if defect == "outside":
+                                        for unit in state["units"]:
+                                            if unit["faction"] != side:
+                                                enemy_id = unit["id"]
+                                                break
+                                    var pos: Vector2i = Vector2i(dims.x,0) if defect == "outside" else Vector2i.ZERO
+                                    bad["contacts"][str(side)][enemy_id] = pos
+                                    forged["contacts"][str(side)][enemy_id] = [pos.x,pos.y]
+                            elif defect == "duplicate_id":
+                                bad["units"][1]["id"] = bad["units"][0]["id"]
+                                forged["units"][1]["id"] = forged["units"][0]["id"]
+                            else:
+                                bad["winner"] = side
+                                forged["winner"] = side
+                            assert(not _reference_save_valid(bad) and not Codec._valid_state(bad))
+                            assert(Codec.encode(bad).is_empty() and Codec.decode(JSON.stringify(forged)).is_empty())
+                            rejected += 1
+                        checked += 1
+        assert(baseline.size() == 16 and indexed.size() == 16)
+        baseline.sort()
+        indexed.sort()
+        print("SAVE_CONTACT_AB " + JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"samples":16,
+            "baseline_median_us":(baseline[7]+baseline[8])/2.0,"indexed_median_us":(indexed[7]+indexed[8])/2.0,
+            "baseline_p95_us":baseline[15],"indexed_p95_us":indexed[15]}))
+    assert(checked == 96 and rejected == 576)
+    print("PASS indexed save contacts: 96 exact roundtrips, 576 forged snapshots denied, fog and legacy parity")
