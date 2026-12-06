@@ -57,7 +57,8 @@ func _run()->void:
     var cam:=Camera3D.new()
     view.add_child(cam)
     cam.current=true
-    var model:Node3D=Art.build(0,13)
+    var model:Node3D=Art.build(0,13,true)
+    check(int(model.get_meta("m03_static_batch_replaced",0))-int(model.get_meta("m03_static_batch_created",0))>=20,"frame uses actual compact host model")
     view.add_child(model)
     var legacy:PackedVector3Array=Frame.capture_new_model(model,false)
     var points:PackedVector3Array=Frame.capture_new_model(model)
