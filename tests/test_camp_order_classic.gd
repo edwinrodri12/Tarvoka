@@ -207,6 +207,7 @@ func _run()->void:
     _check_layered_enemy_3d_bridge(board)
     _check_3d_order_ui_authority(board)
     _check_3d_preview_ticket(board)
+    _check_3d_camp_ticket(board,before,pre_hit)
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
@@ -586,7 +587,13 @@ func _check_3d_preview_ticket(board:Control)->void:
                     assert(next.get("order")==first["order"] and not Orders.owns_preview(board,middle))
                 elif mode=="2d":
                     board.cancel_prepared_order()
-                    board._request_order(cell,base["units"][2])
+                    var enemy:Dictionary={}
+                    for unit in board.state["units"]:
+                        if unit["id"]=="air":
+                            enemy=unit
+                            break
+                    assert(not enemy.is_empty())
+                    board._request_order(cell,enemy)
                     assert(board.pending_order==first["order"])
                     assert(not Orders.owns_preview(board,first))
                     assert(not Orders.confirm(board,first))
@@ -631,3 +638,35 @@ func _check_3d_preview_ticket(board:Control)->void:
     board.tactical_action_committed.disconnect(listener)
     assert(checked==24 and committed==24)
     print("PASS 3D preview ticket identity: 24 replacements, 24 exact commits, equal-order replay and forged ticket denial")
+
+func _check_3d_camp_ticket(board:Control,build_state:Dictionary,attack_state:Dictionary)->void:
+    var events:Array=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    for building in [true,false]:
+        board.state=(build_state if building else attack_state).duplicate(true)
+        board.campaign_locked=false
+        board._ai_running=false
+        board.compare_mode=false
+        board.ai_enabled=false
+        board.require_order_confirmation=true
+        var uid:String="eng" if building else "guard"
+        var cell:=Vector2i(3,2) if building else Vector2i(4,2)
+        assert(Orders.select(board,uid))
+        var intent:Dictionary=Hints.camp_intent(board.state,uid,cell)
+        var old:Dictionary=Orders.request_preview(board,intent)
+        assert(Orders.owns_preview(board,old))
+        Orders.cancel_preview(board,old)
+        var current:Dictionary=Orders.request_preview(board,intent)
+        assert(current["order"]==old["order"] and Orders.owns_preview(board,current))
+        var before:Dictionary=board.state.duplicate(true)
+        events.clear()
+        assert(Orders.confirm_camp_receipt(board,old)=={"committed":false,"result":{}})
+        Orders.cancel_preview(board,old)
+        assert(board.pending_order==current["order"] and board.state==before and events.is_empty())
+        var expected:Dictionary=Session.deploy_camp(before,uid,intent["target_id"]) if building else Session.attack_camp(before,uid,cell)
+        var receipt:Dictionary=Orders.confirm_camp_receipt(board,current.duplicate(true))
+        assert(expected["valid"] and receipt["committed"] and receipt["result"]==expected)
+        assert(events.size()==1 and board.state==expected["state"] and not Orders.owns_preview(board,current))
+    board.tactical_action_committed.disconnect(listener)
+    print("PASS 3D structural preview ticket: repeated build and attack quotes deny retired tickets and commit once")
