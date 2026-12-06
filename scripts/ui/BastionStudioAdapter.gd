@@ -406,6 +406,7 @@ func _ready() -> void:
     if OS.has_feature("web") and launch_role=="line":
         var guard_art: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
         _studio_apply_guard_entry(str(guard_art))
+        _guard_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="infantry_medic":
         var medical_view: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
         _studio_apply_medical_entry_view(str(medical_view))
@@ -672,6 +673,55 @@ func _a02_web_entry_report()->void:
 
 # Read-only evidence from the actual loaded Godot Web model. No external
 # input, remote callbacks, alternate geometry or scene manipulation.
+# Runtime evidence reads the actual rendered model, not the requested URL.
+func _guard_entry_evidence()->Dictionary:
+    if _role!="line" or not is_instance_valid(model_root):
+        return {}
+    var physical: bool=bool(model_root.get_meta(GuardGripReview.FLAG,false))
+    var visible_meshes: int=0
+    var triangles: int=0
+    var transparent: int=0
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        visible_meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3)
+        for surface in range(part.mesh.get_surface_count()):
+            var material: StandardMaterial3D=part.get_active_material(surface) as StandardMaterial3D
+            if material!=null and (material.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or material.albedo_color.a<0.999):
+                transparent+=1
+    var contacts: Array[Dictionary]=[]
+    if physical:
+        var parts: Dictionary=GuardGripReview._parts(model_root)
+        if not parts.is_empty():
+            var gun: Node3D=parts["gun"] as Node3D
+            for row in parts["rows"]:
+                var arm: Node3D=row["arm"] as Node3D
+                var palm: MeshInstance3D=row["palm"] as MeshInstance3D
+                var forearm: MeshInstance3D=row["forearm"] as MeshInstance3D
+                var grip: MeshInstance3D=row["grip"] as MeshInstance3D
+                var bounds: AABB=row["bounds"]
+                var center: Vector3=bounds.get_center()
+                var wrist: Vector3=gun.to_global(GuardGripReview._target(row))
+                contacts.append({"side":row["side"],
+                    "palm_error":palm.global_position.distance_to(wrist),
+                    "wrist_error":forearm.to_global(Vector3(center.x,bounds.position.y,center.z)).distance_to(wrist),
+                    "elbow_error":forearm.to_global(Vector3(center.x,bounds.end.y,center.z)).distance_to(arm.to_global(GuardGripReview.ELBOW)),
+                    "inside_grip":grip.mesh.get_aabb().has_point(grip.to_local(wrist)),
+                    "visible":palm.is_visible_in_tree() and forearm.is_visible_in_tree() and grip.is_visible_in_tree()})
+    return {"role":_role,"lod":infantry_review_lod,"edition":_infantry_review_edition(),
+        "physical":physical,"faction":_faction,"damage_stage":InfantryV1.damage_stage(model_root),
+        "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
+        "contacts":contacts,"seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false))}
+
+func _guard_web_entry_report()->void:
+    if not OS.has_feature("web"):
+        return
+    await get_tree().process_frame
+    var evidence: Dictionary=_guard_entry_evidence()
+    JavaScriptBridge.eval("window.__tarvokaGuardEntry="+JSON.stringify(evidence),true)
+
 func _engineer_web_entry_report() -> void:
     await get_tree().process_frame
     if _role!="infantry_engineer" or model_root==null:
@@ -3086,6 +3136,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _medic_web_entry_report.call_deferred()
     elif _role=="infantry_engineer" and OS.has_feature("web"):
         _engineer_web_entry_report.call_deferred()
+    elif _role=="line" and OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
     return true
 
 func _infantry_review_version(latest: bool) -> void:
