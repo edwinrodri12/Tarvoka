@@ -1,0 +1,147 @@
+name: M07 isolated confirmed participant integrity
+on:
+  push:
+    branches: [fix/m07-ai-receipt-participant-integrity-20261206]
+permissions:
+  contents: read
+jobs:
+  landing_ship:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check candidate provenance before native import
+        env:
+          CANDIDATE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m07-diagnostics
+          [[ "$CANDIDATE_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          git cat-file -e "$CANDIDATE_HEAD^{commit}"
+          # PR jobs run the actual merge commit; M07 source and tests must
+          # still be identical to the reviewed candidate, not a stale overlay.
+          git diff --exit-code "$CANDIDATE_HEAD" HEAD -- \
+            scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
+            scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd \
+            scripts/ui/Battle3DOrders.gd scripts/ui/TouchBoard.gd \
+            scripts/core/BasicAI.gd scripts/core/BattleSession.gd \
+            scripts/core/Visibility.gd scripts/ui/CampOrderPlayback3D.gd \
+            tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
+            tools/test_review_m07_evidence.py tools/review_m07_cross_proof.py \
+            tools/test_review_m07_cross_proof.py tools/review_m01_evidence.py \
+            scripts/ui/VisualStyle.gd tools/check_m07_studio.cjs \
+            tools/review_m07_tactical_proof.py tools/test_review_m07_tactical_proof.py \
+            .github/workflows/m07-native-qa.yml
+          {
+            printf 'candidate_head=%s\n' "$CANDIDATE_HEAD"
+            printf 'checkout=%s\n' "$(git rev-parse HEAD)"
+            sha256sum scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd \
+              scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd \
+              scripts/ui/Battle3DOrders.gd scripts/ui/TouchBoard.gd \
+              scripts/core/BasicAI.gd scripts/core/BattleSession.gd \
+              scripts/core/Visibility.gd scripts/ui/CampOrderPlayback3D.gd \
+              tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
+              tools/test_review_m07_evidence.py tools/review_m01_evidence.py scripts/ui/VisualStyle.gd \
+              tools/review_m07_cross_proof.py tools/test_review_m07_cross_proof.py \
+              tools/check_m07_studio.cjs tools/review_m07_tactical_proof.py \
+              tools/test_review_m07_tactical_proof.py .github/workflows/m07-native-qa.yml
+          } > build/qa/m07-diagnostics/source-identity.txt
+      - name: Test independent evidence auditor
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m07*.py' -v 2>&1 | tee build/qa/m07-diagnostics/auditor-tests.log
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version | tee build/qa/m07-diagnostics/godot-version.txt
+          grep -F '4.3.stable' build/qa/m07-diagnostics/godot-version.txt
+      - name: Import project
+        run: |
+          set -euo pipefail
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/
+          fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/m07-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/m07-import.log; then exit 1; fi
+      - name: Verify 27 variants, 135 budget states and sixteen native views
+        env:
+          CANDIDATE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m07_landing_ship_v1.gd 2>&1 | tee /tmp/m07.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/m07.log; then exit 1; fi
+          grep -F 'PASS M07 V1.5: 27 variants, 135 budget states and sixteen rendered views' /tmp/m07.log
+          proof=build/qa/m07-v1
+          cp scripts/ui/M07LandingShipV1.gd "$proof/M07LandingShipV1.gd"
+          cp scripts/ui/M07StudioControlsV1.gd "$proof/M07StudioControlsV1.gd"
+          cp tools/review_m07_evidence.py tools/review_m01_evidence.py "$proof/"
+          python3 -B "$proof/review_m07_evidence.py" "$proof" --revision 1.5 \
+            --checkout "$(git rev-parse HEAD)" --head "$CANDIDATE_HEAD" \
+            --art "$proof/M07LandingShipV1.gd" --controls "$proof/M07StudioControlsV1.gd"
+
+      - name: Preserve diagnostic logs even after native failure
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p build/qa/m07-diagnostics
+          for file in /tmp/m07-import.log /tmp/m07.log; do
+            if test -s "$file"; then cp "$file" build/qa/m07-diagnostics/; fi
+          done
+      - name: Independently pair native art and tactical evidence before upload
+        env:
+          CANDIDATE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from zipfile import ZipFile
+          from review_m07_tactical_proof import audit
+
+          native = Path("build/qa/m07-v1")
+          diag = Path("build/qa/m07-diagnostics")
+          # Require navigation when the runtime supports it, not when a
+          # success marker happens to appear in the log.
+          runtime = Path("scripts/ui/Battle3DMapView.gd").read_text()
+          stage = "ai_navigation" if "func _record_m07_observed_move(" in runtime else "ai_attack"
+          with TemporaryDirectory() as temp:
+              archives = []
+              for folder in (native, diag):
+                  archive = Path(temp) / (folder.name + ".zip")
+                  with ZipFile(archive, "w") as zipped:
+                      for entry in sorted(folder.iterdir()):
+                          if not entry.is_file():
+                              raise ValueError("unexpected evidence directory: " + str(entry))
+                          zipped.write(entry, entry.name)
+                  archives.append(archive)
+              report = audit(*archives, os.environ["CANDIDATE_HEAD"], stage)
+          # The temporary ZIP hashes are not GitHub artifact archive hashes.
+          report.pop("native_archive_sha256")
+          report.pop("diagnostics_archive_sha256")
+          report["mode"] = "pre-upload local evidence pairing"
+          output = json.dumps(report, indent=2) + "\n"
+          (diag / "tactical-pair-report.json").write_text(output)
+          print(output, end="")
+          PY
+      - name: Archive native diagnostic logs and source identity
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m07-native-diagnostics
+          path: build/qa/m07-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m07-v15-native
+          path: build/qa/m07-v1/
+          if-no-files-found: warn
