@@ -103,7 +103,19 @@ func variant(faction:int,lod:int)->int:
         check(tex.get_width()==64 and tex.get_height()==64 and tex.get_image().has_mipmaps() and deck_mat.uv1_triplanar,"shared mipmapped deck grain")
     var color:Color=Style.faction_color(faction) if faction>=0 else Art.STEEL
     var bridge:MeshInstance3D=m.get_node("Buque/Puente") as MeshInstance3D
-    check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"eight faction paint and neutral")
+    check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.38)),"restrained faction bridge paint")
+    var band:MeshInstance3D=m.get_node("Buque/PanelFaccion_1") as MeshInstance3D
+    check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"exact eight faction hull swatch")
+    var mast:MeshInstance3D=m.get_node("Buque/SoporteMastil") as MeshInstance3D
+    var axle:MeshInstance3D=m.get_node("Buque/Radar/Eje") as MeshInstance3D
+    var mast_top:float=mast.position.y+mast.get_aabb().end.y
+    var axle_bottom:float=axle.position.y+axle.get_aabb().position.y+(axle.get_parent() as Node3D).position.y
+    check(axle_bottom<=mast_top and axle_bottom>=mast_top-0.03,"radar axle physically meets mast")
+    if lod>=13:
+        var antenna:MeshInstance3D=m.get_node("Buque/Antena") as MeshInstance3D
+        var mount:MeshInstance3D=m.get_node("Buque/BaseAntena") as MeshInstance3D
+        check(antenna.position.y+antenna.get_aabb().position.y<=mount.position.y+mount.get_aabb().end.y,"antenna meets support")
+        check(absf(antenna.position.x-mount.position.x)<0.001 and absf(antenna.position.z-mount.position.z)<0.001,"antenna centered on support")
     for n in list:
         if n.mesh!=null:
             resources[n.mesh.get_instance_id()]=true
@@ -218,7 +230,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.2","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.3","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -277,5 +289,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.2: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.3: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

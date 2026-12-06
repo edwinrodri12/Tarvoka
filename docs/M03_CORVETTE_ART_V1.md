@@ -20,3 +20,11 @@ Run 47599081161 job 145922880573 SUCCESS, ZIP 15966351822 SHA256 9c8b3df4bfb2e74
 ## V1.2 candidato
 
 Grano de acero determinista con mipmaps, paneles cerrados conformados al tramo planar real del casco, juntas y detalles ópticos del mástil solo LOD13. Conserva exactamente 1332/1532 triángulos asignados LOD6/8 y materiales tácticos de V1.1. QA exige contacto firmado de vértices con superficie real y dos inspecciones más cercanas (24 renders). Revisión visual y CI pendientes.
+
+## V1.2 evidencia
+
+47599518173 / 145924250858 SUCCESS: 27 variantes, 135 estados, 24 PNG. ZIP 15966552481 SHA256 05e0ee64fbf68856379941f06cd046bf107d943527743ebfa815c6d1b0aa6ab2 local CRC y vista directa. LOD6/8/13 asignados 1332/1532/2700, visibles sanos 996/1168/2308; 55 recursos/1782 instancias. Contacto de paneles comprobado. Se observó antena aparentemente flotante y puente demasiado saturado; no se aprueba comercialmente.
+
+## V1.3 candidato
+
+Soporte de antena, contacto radar/mástil, ajustes de sensores y luces, pintura estructural del puente moderada conservando color exacto de facción en banda. Radar con cara y divisiones solo LOD13. Se mantiene presupuesto geométrico táctico. QA agrega comprobaciones de apoyo y color, 24 capturas. Pendiente revisión real.
