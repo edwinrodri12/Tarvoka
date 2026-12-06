@@ -70,8 +70,18 @@ func variant(faction:int,lod:int)->int:
     var hull:MeshInstance3D=m.get_node("Buque/Casco") as MeshInstance3D
     closed(hull,96,0.25)
     check(hull.get_aabb().size.z>3.4 and hull.get_aabb().size.x<1.4,"long narrow escort hull")
-    for label in ["Superestructura","Puente","Techo","SoporteMastil"]:
+    for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
         closed(m.get_node("Buque/"+label) as MeshInstance3D,64,0.001)
+    var plume:MeshInstance3D=m.get_node("Buque/Dano/Humo/PlumaContinua") as MeshInstance3D
+    closed(plume,14*(10 if lod>=13 else (8 if lod>=8 else 6)),0.003)
+    for side in [-1,1]:
+        var foam:MeshInstance3D=m.get_node("Estela/Espuma_%d"%side) as MeshInstance3D
+        check(foam.mesh.get_faces().size()==24,"tapered wake geometry")
+    var deck_mat:=((m.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
+    check((deck_mat.albedo_texture!=null)==(lod>=8),"deck grain only LOD8/13")
+    if lod>=8:
+        var tex:Texture2D=deck_mat.albedo_texture
+        check(tex.get_width()==64 and tex.get_height()==64 and tex.get_image().has_mipmaps() and deck_mat.uv1_triplanar,"shared mipmapped deck grain")
     var color:Color=Style.faction_color(faction) if faction>=0 else Art.STEEL
     var bridge:MeshInstance3D=m.get_node("Buque/Puente") as MeshInstance3D
     check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"eight faction paint and neutral")
@@ -151,6 +161,9 @@ func _run()->void:
     var a:MeshInstance3D=first.get_node("Buque/Casco") as MeshInstance3D
     var b:MeshInstance3D=second.get_node("Buque/Casco") as MeshInstance3D
     check(a.mesh==b.mesh and a.material_override!=b.material_override,"geometry shared and instance material isolated")
+    var deck_a:=((first.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
+    var deck_b:=((second.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
+    check(deck_a!=deck_b and deck_a.albedo_texture==deck_b.albedo_texture,"texture resource reuse without shared material state")
     Art.set_damage(first,3)
     check(int(second.get_meta("m03_damage"))==0 and not (second.get_node("Buque/Dano/Humo") as Node3D).visible,"damage isolation")
     first.free()
@@ -186,7 +199,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.0","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.1","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -235,5 +248,5 @@ func _run()->void:
         await frame(view,folder,"faction_%d"%faction)
     view.free()
     if failures==0:
-        print("PASS M03 V1.0: 27 variants, 135 states, 22 actual native renders")
+        print("PASS M03 V1.1: 27 variants, 135 states, 22 actual native renders")
     quit(0 if failures==0 else 1)
