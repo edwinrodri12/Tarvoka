@@ -92,11 +92,51 @@ function thumb(png){
     const sidebarDelta=delta(frames['flight-restored'],frames.scrolled,{x:538,y:4,w:294,h:382});
     need(moved.top>first.top+20&&sidebarDelta>500,'Touch failed to scroll native sidebar: '+JSON.stringify({first,moved,sidebarDelta}));
     need(delta(frames['flight-restored'],frames.scrolled)<=100,'Sidebar touch unexpectedly moved aircraft');
+    // These row centers are measured from the actual archived scrolled
+    // landscape capture. Each tap must produce a native LOD/stage receipt.
+    const lodReceipts={},lodDeltas={};
+    async function readState(lod,stage){
+      await page.waitForFunction(({lod,stage,revision})=>{const v=window.__tarvokaA08Entry;return v?.role==='bomber'&&v.revision===revision&&v.lod===lod&&v.stage===stage&&v.same_selector===true},{lod,stage,revision},{timeout:20000});
+      const v=await page.evaluate(()=>window.__tarvokaA08Entry);
+      need(v.transparent===0&&v.factions===8&&v.damage_states===5&&v.triangles>0,'Invalid native state');
+      return v;
+    }
+    async function tap(x,y){need(y>=12&&y<=378,'Target outside mobile safe area '+y);await page.touchscreen.tap(x,y)}
+    for(const [lod,y] of [[6,233],[8,280],[13,327]]){
+      await tap(680,y);
+      lodReceipts['lod'+lod]=await readState(lod,0);
+      await page.waitForTimeout(250);await capture('lod'+lod);
+    }
+    need(lodReceipts.lod6.triangles<lodReceipts.lod8.triangles&&lodReceipts.lod8.triangles<lodReceipts.lod13.triangles&&lodReceipts.lod13.triangles===receipt.triangles,'Wrong LOD geometry ordering');
+    for(const [a,b] of [['scrolled','lod6'],['lod6','lod8'],['lod8','lod13']]){
+      lodDeltas[a+' -> '+b]=delta(frames[a],frames[b]);
+      need(lodDeltas[a+' -> '+b]>100,'Invisible touch LOD change');
+    }
+    // Further genuine touch drag; calculate button positions from the
+    // measured thumb displacement using the verified first scroll geometry.
+    const y1=Math.floor((moved.top+moved.bottom)/2);
+    await touch('touchStart',840,y1);
+    for(let i=1;i<=12;i++){await touch('touchMove',840,y1+i*7);await page.waitForTimeout(20)}
+    await touch('touchEnd',840,y1+84);
+    await page.waitForTimeout(650);await capture('damage-menu');
+    const deeper=thumb(frames['damage-menu']);
+    need(deeper.top>moved.top+60,'Damage controls not revealed');
+    const shift=Math.round((deeper.top-moved.top)*270/(moved.top-first.top));
+    const yLOD8=280-shift,yLOD13=327-shift,yD0=374-shift,yD4=562-shift;
+    for(const y of [yLOD8,yLOD13,yD0,yD4])need(y>=12&&y<=378,'Damage row outside viewport: '+JSON.stringify({deeper,shift,y}));
+    await tap(680,yD4);await page.waitForTimeout(2300);await capture('damage4');
+    await tap(680,yLOD8);lodReceipts.destroyed8=await readState(8,4);await page.waitForTimeout(250);await capture('damage4-lod8');
+    await tap(680,yD0);await page.waitForTimeout(350);await capture('restored-lod8');
+    await tap(680,yLOD13);lodReceipts.restored13=await readState(13,0);await page.waitForTimeout(350);await capture('restored-lod13');
+    const damageDelta=delta(frames.lod13,frames.damage4),damageRestore=delta(frames.lod13,frames['restored-lod13']);
+    need(damageDelta>1000,'Destruction was not visible');
+    need(delta(frames.lod8,frames['damage4-lod8'])>1000,'Damage not preserved at LOD8');
+    need(delta(frames.lod8,frames['restored-lod8'])<=100&&damageRestore<=100,'Damage restoration failed');
     const events=await page.evaluate(()=>window.__a08TouchObserved);
     need(events.filter(e=>e.trusted&&e.type==='touchstart').length>=2&&events.some(e=>e.trusted&&e.type==='touchmove')&&events.filter(e=>e.trusted&&e.type==='touchend').length>=2,'Missing trusted touch event sequence');
     need(errors.length===0,errors.join('\n'));
-    const report={source,revision,model,manifest,receipt,hashes,modelArea,initialNoise,motion,restoration,first,moved,sidebarDelta,timings,events,errors};
+    const report={source,revision,model,manifest,receipt,hashes,modelArea,initialNoise,motion,restoration,first,moved,sidebarDelta,timings,events,errors,lodReceipts,lodDeltas,deeper,shift,damageDelta,damageRestore};
     fs.writeFileSync(out+'/report.json',JSON.stringify(report,null,2));
-    console.log('PASS A08 MOBILE TOUCH',JSON.stringify({motion,restoration,first,moved,sidebarDelta,timings}));
+    console.log('PASS A08 MOBILE TOUCH',JSON.stringify({motion,restoration,first,moved,sidebarDelta,timings,lodReceipts,lodDeltas,deeper,shift,damageDelta,damageRestore}));
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

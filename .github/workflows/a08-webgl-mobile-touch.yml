@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-v1102-mobile-touch-20261206']
+    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-lod-20261206']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'
@@ -40,8 +40,8 @@ jobs:
       - name: Test real mobile touch controls on the exact archived native WebGL build
         if: github.event_name != 'pull_request'
         env:
-          PAGES_RUN: ${{ inputs.pages_run || '47598073368' }}
-          A08_POINTER_SOURCE: ${{ inputs.source || 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' }}
+          PAGES_RUN: ${{ inputs.pages_run || '47601021379' }}
+          A08_POINTER_SOURCE: ${{ inputs.source || '2740c53d557cf1820e1d0ce91d483c67392dda93' }}
         run: |
           set -euo pipefail
           [[ "$PAGES_RUN" =~ ^[0-9]+$ && "$A08_POINTER_SOURCE" =~ ^[0-9a-f]{40}$ ]]
