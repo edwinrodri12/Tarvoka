@@ -308,6 +308,7 @@ jobs:
           grep -Fxq 'PASS urban economy: capture, exact income, factory purchases, ownership, fog privacy, JSON v1 compatibility' /tmp/tarvoka-headless-urban_economy.log
           grep -Fxq 'PASS purchase serial authority: 40 invalid states, 8 collision and boundary purchases' /tmp/tarvoka-headless-urban_economy.log
           grep -Fxq 'PASS purchase roster types: 84 malformed states rejected, four legal boundary purchases' /tmp/tarvoka-headless-urban_economy.log
+          grep -Fxq 'PASS urban capture index: 192 exact phases, 48/128/256 units, income and save parity' /tmp/tarvoka-headless-urban_economy.log
 
       - name: Validate motorized road movement and four-section mobile command center
         shell: bash
@@ -393,6 +394,7 @@ jobs:
           grep -Fxq 'PASS logistics ledger authority: 56 malformed transactions rejected, four zero-credit field deliveries' /tmp/tarvoka-headless-logistics.log
           grep -Fxq 'PASS logistics participant authority: 68 invalid transactions rejected and four shared-plane deliveries' /tmp/tarvoka-headless-logistics.log
           grep -Fxq 'PASS deterministic supply sources: 672 mirrored transactions, stable stock debit and save parity' /tmp/tarvoka-headless-logistics.log
+          grep -Fxq 'PASS logistics stock alerts: 32 full capacities, 128 malformed stocks, 48 own HUD summaries and enemy privacy' /tmp/tarvoka-headless-logistics.log
 
       - name: Test finite logistics trucks, partial reloads, fuel upkeep and saved states
         shell: bash
@@ -746,6 +748,7 @@ jobs:
           timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_relay_rules.gd 2>&1 | tee /tmp/tarvoka-headless-relay_rules.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-relay_rules.log; then exit 1; fi
           grep -Fxq 'PASS relay rules: symmetric nodes, delayed capture, turn scoring, recapture, immutable and validated' /tmp/tarvoka-headless-relay_rules.log
+          grep -Fxq 'PASS relay capture index: 432 exact phases, classic and fair scoring, victory and save parity' /tmp/tarvoka-headless-relay_rules.log
 
       - name: Run relay ownership and opponent-turn scoring adversarial tests
         shell: bash
