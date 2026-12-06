@@ -33,6 +33,7 @@ const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const G13ActionsV70 = preload("res://scripts/ui/G13BattleActionsV70.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
+const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -1735,6 +1736,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var patrol_lod8 := 0
     var landing_visible := 0
     var landing_lod8 := 0
+    var corvette_visible := 0
+    var corvette_lod8 := 0
     var patrol_primitives: Dictionary={}
     var patrol_primitive_instances: int=0
     var patrol_primitive_reused: int=0
@@ -1818,6 +1821,24 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var shared: Vector2i=_share_patrol_primitives(model,patrol_primitives)
                 patrol_primitive_instances+=shared.x
                 patrol_primitive_reused+=shared.y
+        elif role=="corvette":
+            # Visual representation of the existing M03 role only. The
+            # public visibility filter above runs before any model allocation.
+            var visual_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if visual_faction<0:
+                visual_faction=faction
+            var level: int=8 if corvette_lod8<MAX_DETAILED_UNITS else 6
+            model=CorvetteArt.build(visual_faction,level)
+            if model!=null:
+                corvette_visible+=1
+                if level==8:
+                    corvette_lod8+=1
+                model.set_meta("tarvoka_m03_game_role","corvette")
+                model.set_meta("tarvoka_m03_visual_faction",visual_faction)
+                model.scale=Vector3.ONE*0.60
+                var hp: int=int(unit.get("hp",0))
+                var stage: int=0 if hp>=9 else (1 if hp>=6 else (2 if hp>=3 else 3))
+                CorvetteArt.set_damage(model,stage)
         elif role=="landing_ship":
             # Existing M07 game role, not a new unit or a cargo implementation.
             # Preserve the same authored ship at both tactical detail levels.
@@ -1902,7 +1923,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # Air models must be visibly ABOVE ground/naval models rather than
         # clipping through another unit when both occupy the same cell.
         var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else 0.43)
-        if role=="landing_ship" and model.has_meta("m07_art_revision"):
+        if (role=="landing_ship" and model.has_meta("m07_art_revision")) or (role=="corvette" and model.has_meta("m03_art_revision")):
             altitude=-0.04
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
         if role=="apc" and APCTactical.has_model(model):
@@ -1918,6 +1939,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "g13_visible":g13_visible,"g13_lod8":g13_lod8,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
         "m07_visible":landing_visible,"m07_lod8":landing_lod8,
+        "m03_visible":corvette_visible,"m03_lod8":corvette_lod8,
         "patrol_primitive_instances":patrol_primitive_instances,
         "patrol_primitive_unique":patrol_primitives.size(),
         "patrol_primitive_reused":patrol_primitive_reused,
