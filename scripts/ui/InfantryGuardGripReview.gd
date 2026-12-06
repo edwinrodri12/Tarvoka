@@ -3,7 +3,8 @@ class_name TarvokaInfantryGuardGripReview
 
 # Isolated tactical Guard art review. Preserve the original closed meshes,
 # materials and pivots; solve the existing forearm between elbow and palm.
-const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Family=preload("res://scripts/ui/InfantryFamilyV1.gd")
+const Finish=preload("res://scripts/ui/InfantrySculptFinishV2.gd")
 const FLAG: String="tarvoka_guard_grips_review"
 const ELBOW:=Vector3(0,-0.49,0.005)
 const REST_GUN:=Vector3(0.23,-0.09,-0.48)
@@ -11,7 +12,7 @@ const COMPACT_GUN:=Vector3(0.04,0.015,-0.29)
 const LOWER_REACH: float=0.38
 
 static func _parts(model: Node3D)->Dictionary:
-    if not is_instance_valid(model) or str(model.get_meta("tarvoka_infantry_role",""))!="line" or not bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)) or bool(model.get_meta("tarvoka_infantry_v2_hero",true)):
+    if not is_instance_valid(model) or str(model.get_meta("tarvoka_infantry_role",""))!="line" or not bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)) or bool(model.get_meta("tarvoka_infantry_v2_hero",true)) or int(model.get_meta("tarvoka_infantry_lod",0))!=8:
         return {}
     var gun: Node3D=model.find_child("ArmamentoRig",true,false) as Node3D
     var torso: Node3D=model.find_child("TorsoRig",true,false) as Node3D
@@ -98,12 +99,29 @@ static func apply(model: Node3D)->bool:
     model.set_meta(FLAG,true)
     return true
 
-static func pose(model: Node3D,kind: String,progress: float,heading: Vector2i=Vector2i(0,-1))->bool:
-    if not is_finite(progress) or progress<0.0 or progress>1.0 or kind not in ["idle","move","aim","attack","capture","work","repair","damage","damaged","hit_bullet","hit_explosive"]:
-        return false
-    var parts: Dictionary=_parts(model)
-    if parts.is_empty() or not model.has_meta(FLAG) or not Models.pose_model("line",model,kind,progress,heading):
-        return false
+# Snapshot only the nodes that the existing family/finish pose code edits.
+# A malformed rig must not leave the actor in a half-applied base pose.
+static func _pose_snapshot(model: Node3D)->Dictionary:
+    var rows: Dictionary={}
+    for name in ["Infanteria_3D","TorsoRig","CabezaRig","ArmamentoRig","PiernaRig_-1","PiernaRig_1","BrazoRig_-1","BrazoRig_1","V2_DestelloDisparo3D","V2_CasquilloFisico","V2_CicatrizCasco"]:
+        var node: Node3D=model.find_child(name,true,false) as Node3D
+        if node!=null:
+            rows[node]=[node.transform,node.visible]
+    var impacts: Node3D=model.find_child("DaniosFisicos",true,false) as Node3D
+    if impacts!=null:
+        for node in impacts.get_children():
+            if node is Node3D:
+                rows[node]=[node.transform,node.visible]
+    return {"nodes":rows,"stage":Family.damage_stage(model)}
+
+static func _rollback(model: Node3D,snapshot: Dictionary)->void:
+    Family.set_damage(model,int(snapshot["stage"]))
+    for node in snapshot["nodes"]:
+        var row: Array=snapshot["nodes"][node]
+        node.transform=row[0]
+        node.visible=row[1]
+
+static func _sync(parts: Dictionary)->bool:
     var gun: Node3D=parts["gun"] as Node3D
     var position: Vector3=gun.position-REST_GUN+COMPACT_GUN
     var rotation: Vector3=gun.rotation
@@ -113,3 +131,29 @@ static func pose(model: Node3D,kind: String,progress: float,heading: Vector2i=Ve
         return false
     _install(parts,edits,position,rotation)
     return true
+
+# The ordinary UnitModels entrypoint delegates here for explicitly marked
+# Guard V2 actors only. No dependency back to the model factory.
+static func pose(model: Node3D,kind: String,progress: float,heading: Vector2i=Vector2i(0,-1))->bool:
+    if not is_finite(progress) or progress<0.0 or progress>1.0 or kind not in ["idle","move","aim","attack","capture","work","repair","damage","damaged","hit_bullet","hit_explosive"]:
+        return false
+    var parts: Dictionary=_parts(model)
+    if parts.is_empty() or not model.has_meta(FLAG):
+        return false
+    var before: Dictionary=_pose_snapshot(model)
+    if Family.pose(model,kind,progress,heading) and Finish.pose(model,kind,progress) and _sync(parts):
+        return true
+    _rollback(model,before)
+    return false
+
+static func restore(model: Node3D)->bool:
+    var parts: Dictionary=_parts(model)
+    if parts.is_empty() or not model.has_meta(FLAG):
+        return false
+    var before: Dictionary=_pose_snapshot(model)
+    Family.restore(model)
+    Finish.restore(model)
+    if _sync(parts):
+        return true
+    _rollback(model,before)
+    return false
