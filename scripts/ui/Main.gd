@@ -1284,7 +1284,7 @@ func _build_battle_hud() -> void:
     other_actions.add_theme_constant_override("separation",5)
     action_rows.add_child(other_actions)
     compact_target_button=_new_attack_target_button("ElegirObjetivoMovil")
-    other_actions.add_child(compact_target_button)
+    action_rows.add_child(compact_target_button)
     for shortcut in [compact_menu_button,compact_objectives_button,compact_resupply]:
         shortcut.reparent(other_actions,false)
     compact_compare_button = Button.new()
@@ -1389,6 +1389,7 @@ func _build_battle_hud() -> void:
     GameUiTheme.emphasize(expanded_confirm,"success")
     tactical_rail.add_child(expanded_confirm)
     expanded_target_button=_new_attack_target_button("ElegirObjetivoAmpliado")
+    expanded_target_button.text="Otro objetivo"
     tactical_rail.add_child(expanded_target_button)
     expanded_end_turn = Button.new()
     expanded_end_turn.text = "FIN TURNO  »"
