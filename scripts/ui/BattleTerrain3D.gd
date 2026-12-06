@@ -1721,7 +1721,8 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
     return Vector2i(instances,reused)
 
 static func _make_units(parent: Node3D,state: Dictionary,
-        cells: Dictionary, selected_id: String, viewer: int = 0) -> Dictionary:
+        cells: Dictionary, selected_id: String, viewer: int = 0,
+        share_guard_primitives: bool = true) -> Dictionary:
     var visible_count := 0
     var detailed := 0
     var apc_lod := 0
@@ -1733,6 +1734,11 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var landing_visible := 0
     var landing_lod8 := 0
     var patrol_primitives: Dictionary={}
+    # Same exact typed primitive key already proven for M01. Keep the
+    # Guard pool separate and local to this single public map build.
+    var guard_primitives: Dictionary={}
+    var guard_primitive_instances: int=0
+    var guard_primitive_reused: int=0
     var patrol_primitive_instances: int=0
     var patrol_primitive_reused: int=0
     var fighter_visible := 0
@@ -1881,6 +1887,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
             model = Models.build(role,faction,false,6)
             if model != null:
                 detailed += 1
+                # Only the approved basic Guard tactical V1 factory: no
+                # specialist, hero, imported mesh or gameplay role change.
+                # Its pose/damage code changes nodes, never primitive geometry.
+                if share_guard_primitives and role=="line" and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(model.get_meta("tarvoka_infantry_role",""))=="line" and not bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)):
+                    var guard_shared: Vector2i=_share_patrol_primitives(model,guard_primitives)
+                    guard_primitive_instances+=guard_shared.x
+                    guard_primitive_reused+=guard_shared.y
         if model == null:
             model = Node3D.new()
             var disc := MeshInstance3D.new()
@@ -1918,6 +1931,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "patrol_primitive_instances":patrol_primitive_instances,
         "patrol_primitive_unique":patrol_primitives.size(),
         "patrol_primitive_reused":patrol_primitive_reused,
+        "guard_primitive_instances":guard_primitive_instances,
+        "guard_primitive_unique":guard_primitives.size(),
+        "guard_primitive_reused":guard_primitive_reused,
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "bomber_visible":bomber_visible,"bomber_lod8":bomber_lod8,
         "hidden_enemies":hidden_enemies}
