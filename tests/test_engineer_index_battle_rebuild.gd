@@ -45,6 +45,65 @@ func _weak_payload(rows: Dictionary)->Dictionary:
             bytes+=int(row["bytes"])
     return {"count":count,"encoded_bytes":bytes}
 
+func _plan_unchanged(plan: Dictionary)->bool:
+    for entry in plan["entries"]:
+        var part: MeshInstance3D=entry["part"] as MeshInstance3D
+        if not is_instance_valid(part) or part.mesh!=entry["before"]:
+            return false
+    return true
+
+func _reject_unknown_aliases(model: Node3D,plan: Dictionary)->int:
+    var first: Dictionary=plan["entries"][0]
+    var part: MeshInstance3D=first["part"] as MeshInstance3D
+    var original: ArrayMesh=first["before"] as ArrayMesh
+    var before: Dictionary=_snapshot(model)
+    var rig:=Node3D.new()
+    rig.name="QAUnknownAliasRig"
+    model.add_child(rig)
+    var cases: Array[Dictionary]=[
+        {"node":model,"key":"qa_root_alias","value":{"nested":[{"mesh":original}]}},
+        {"node":rig,"key":"qa_rig_alias","value":[original]},
+        {"node":part,"key":"qa_nested_alias","value":{"unknown":{"data":[original]}}},
+        {"node":part,"key":"qa_key_alias","value":{original:"reference in dictionary key"}}]
+    var count: int=0
+    for row in cases:
+        var owner: Node=row["node"] as Node
+        var key: String=row["key"]
+        owner.set_meta(key,row["value"])
+        var rejected: bool=Review.install_aliases(model,plan).is_empty()
+        var unchanged: bool=_plan_unchanged(plan) and _snapshot(model)==before and owner.get_meta(key)==row["value"]
+        check(rejected and unchanged,"unknown alias refused atomically: "+key)
+        if rejected and unchanged:
+            count+=1
+        owner.remove_meta(key)
+    # A supported slot must not silently retain additional nested aliases.
+    for entry in plan["entries"]:
+        var target: MeshInstance3D=entry["part"] as MeshInstance3D
+        var found: bool=false
+        for key in Review.ALIAS_META:
+            if not target.has_meta(key):
+                continue
+            var raw: Variant=target.get_meta(key)
+            if not raw is Dictionary or raw.get("mesh")!=entry["before"]:
+                continue
+            var changed: Dictionary=raw.duplicate()
+            changed["qa_extra_alias"]=[entry["before"]]
+            target.set_meta(key,changed)
+            var rejected: bool=Review.install_aliases(model,plan).is_empty()
+            var unchanged: bool=_plan_unchanged(plan) and _snapshot(model)==before and target.get_meta(key)==changed
+            check(rejected and unchanged,"supported metadata slot with extra alias refused")
+            if rejected and unchanged:
+                count+=1
+            target.set_meta(key,raw)
+            found=true
+            break
+        if found:
+            break
+    rig.free()
+    check(count==5,"all five unknown alias cases rejected")
+    return count
+
+
 func _index_public(parent: Node3D)->Dictionary:
     var models: Array[Node3D]=[]
     var plans: Array[Dictionary]=[]
@@ -74,6 +133,9 @@ func _index_public(parent: Node3D)->Dictionary:
     var prepare_us: int=Time.get_ticks_usec()-started
     var baseline: Dictionary=_weak_payload(originals)
     var initial_indexed: Dictionary=_weak_payload(indexed)
+    var rejected_aliases: int=0
+    if not models.is_empty():
+        rejected_aliases=_reject_unknown_aliases(models[0],plans[0])
     started=Time.get_ticks_usec()
     for i in range(models.size()):
         var before: Dictionary=_snapshot(models[i])
@@ -87,7 +149,7 @@ func _index_public(parent: Node3D)->Dictionary:
     plans.clear()
     session.clear()
     return {"models":models,"originals":originals,"indexed":indexed,"baseline":baseline,
-        "initial_indexed":initial_indexed,"prepare_us":prepare_us,"install_us":install_us,"session":stats}
+        "initial_indexed":initial_indexed,"prepare_us":prepare_us,"install_us":install_us,"session":stats,"rejected_aliases":rejected_aliases}
 
 func _fixture(round_index: int)->Dictionary:
     var cells: Dictionary={}
@@ -168,7 +230,7 @@ func _rebuild(round_index: int)->Dictionary:
     return {"round":round_index,"factions":fixture["factions"],"factory_us":factory_us,
         "prepare_us":probe["prepare_us"],"install_us":probe["install_us"],"session":probe["session"],
         "baseline_encoded_bytes":baseline,"live_encoded_bytes":total,"saved_encoded_bytes":baseline-total,
-        "damage_isolation_checks":isolation,"indexed_after_free":released,"public_report":public_report,
+        "damage_isolation_checks":isolation,"rejected_unknown_aliases":probe["rejected_aliases"],"indexed_after_free":released,"public_report":public_report,
         "scope":"host diagnostic timings and selected encoded buffers; not Android RAM or FPS"}
 
 func _run()->void:
