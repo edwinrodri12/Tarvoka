@@ -64,6 +64,8 @@ static func find_unit_on_board(units:Array,terrain:Array,unit_id:String)->Dictio
 static func _scan_board(units:Array,terrain:Array,unit_id:String)->Dictionary:
     if units.size()>MAX_UNITS or terrain.is_empty():
         return {}
+    # The board is read-only throughout this authoritative scan.
+    var dimensions:Vector2i=Rules.map_size(terrain)
     var selected:Dictionary={}
     var ids:Dictionary={}
     var occupied:Dictionary={}
@@ -72,11 +74,14 @@ static func _scan_board(units:Array,terrain:Array,unit_id:String)->Dictionary:
             return {}
         ids[unit["id"]]=true
         var pos:Vector2i=unit["pos"]
-        if not Rules.inside(pos,terrain) or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size():
+        if pos.x<0 or pos.y<0 or pos.x>=dimensions.x or pos.y>=dimensions.y or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size():
             return {}
         if unit["hp"]>0:
-            var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
-            if occupied.has(key) or not terrain[pos.y][pos.x] is String or Rules.movement_cost_for(terrain[pos.y][pos.x],Domains.domain(unit))<0:
+            # Field authority already guarantees a registered explicit
+            # domain; a missing legacy field still means ground.
+            var domain:String=unit.get("domain",Domains.GROUND)
+            var key:=Vector3i(pos.x,pos.y,1 if domain==Domains.AIR else 0)
+            if occupied.has(key) or not terrain[pos.y][pos.x] is String or Rules.movement_cost_for(terrain[pos.y][pos.x],domain)<0:
                 return {}
             occupied[key]=true
         if unit["id"]==unit_id:
