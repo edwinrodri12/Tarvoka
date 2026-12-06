@@ -143,12 +143,12 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     if int(next["winner"]) != -1:
         next.erase("opening")
         if Visibility.enabled(next):
-            next = Visibility.update_exploration(next)
+            next = Visibility.update_exploration_owned(next)
         return {"valid": true, "state": next}
     if next.has("economy"):
-        next = Economy.finish_turn(next)
+        next = Economy.finish_turn_owned(next)
     if next.has("control"):
-        next = Relays.finish_turn(next)
+        next = Relays.finish_turn_owned(next)
         # A relay-score victory stops the match at the end of the scoring
         # faction's turn; never grant the loser a bonus reply turn.
         if int(next.get("winner", -1)) != -1:
@@ -166,7 +166,7 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     if next.has("economy"):
         next = Economy.begin_turn_owned(next)
     if Visibility.enabled(next):
-        next = Visibility.update_exploration(next)
+        next = Visibility.update_exploration_owned(next)
     return {"valid": true, "state": next}
 
 static func _active(state: Dictionary) -> bool:
