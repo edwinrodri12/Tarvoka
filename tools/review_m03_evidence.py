@@ -14,6 +14,11 @@ FACTIONS = tuple(f'faction_{i}.png' for i in range(1,8))
 ACTIONS = ('move.png','attack.png','bullet.png','explosion.png',
            'damage_1.png','damage_2.png','damage_3.png','sink_half.png')
 FRAMES = set(VIEWS + FACTIONS + ACTIONS + ('clean.png','sunk.png','repaired.png'))
+INSPECTIONS = ('inspection_front.png','inspection_aft.png')
+
+def frame_inventory(revision):
+    need(revision in ('1.0','1.1','1.2'), 'unsupported evidence revision')
+    return FRAMES | (set(INSPECTIONS) if revision=='1.2' else set())
 SOURCES = ('scripts/ui/M03CorvetteV1.gd','tests/test_m03_corvette_v1.gd')
 FIELDS = ('allocated_meshes','allocated_triangles','visible_meshes','visible_triangles')
 
@@ -74,11 +79,12 @@ def audit(root, revision, checkout, art, test):
     identity=source_receipt(root,checkout,art,test)
     need(re.findall(rb'root\.set_meta\("m03_art_revision","([0-9.]+)"\)',Path(art).read_bytes())==[revision.encode()], 'art revision mismatch')
     log=(root/'native.log').read_text()
-    need(f'PASS M03 V{revision}: 27 variants, 135 states, 22 actual native renders' in log,'native success marker missing')
+    expected=frame_inventory(revision)
+    need(f'PASS M03 V{revision}: 27 variants, 135 states, {len(expected)} actual native renders' in log,'native success marker missing')
     need(not re.search(r'(?im)^\s*(?:ERROR:|SCRIPT ERROR:|Parse Error:|FAIL\b)',log),'native log failed')
-    need({p.name for p in root.glob('*.png')}==FRAMES,'unexpected native PNG inventory')
+    need({p.name for p in root.glob('*.png')}==expected,'unexpected native PNG inventory')
     hashes,samples={},{}
-    for name in sorted(FRAMES):
+    for name in sorted(expected):
         data=(root/name).read_bytes()
         hashes[name]=sha(data)
         samples[name]=_smoke_rgb_samples(data,step=2)
@@ -110,6 +116,10 @@ def audit(root, revision, checkout, art, test):
     for names in (VIEWS,('damage_1.png','damage_2.png','damage_3.png'),('clean.png',)+FACTIONS):
         for a,b in itertools.combinations(names,2):
             need(difference(samples[a],samples[b])>8,'duplicate decoded raster: '+a+' and '+b)
+    if revision=='1.2':
+        need(difference(samples[INSPECTIONS[0]],samples[INSPECTIONS[1]])>8,'duplicate inspection raster')
+        for name in INSPECTIONS:
+            need(difference(clean,samples[name])>8,'inspection raster unchanged')
     workload_bytes=(root/'workload.json').read_bytes()
     report=json.loads(workload_bytes)
     budgets=budget(report,revision)
