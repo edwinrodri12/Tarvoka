@@ -141,6 +141,97 @@ func _vertex_bound(turret:Node3D,radar:Node3D,mast:MeshInstance3D)->Dictionary:
         "part":culprit,"radial_extent":largest,"axis_distance":distance,
         "parts_with_vertical_overlap":parts,"low":low,"high":high}
 
+# Exact horizontal radial envelope over each real mast loft interval.
+# For a clipped triangle, radial norm + linearly interpolated radius is
+# convex, so its maximum occurs at a clipped polygon vertex. This removes
+# the previous assumption that every mast height has its widest radius.
+# Only the neutral upright mast and direct visible rigid turret geometry
+# are measured; gun pitch, folded radar and other hull contacts are not
+# certified here. Witness is a real point, not an AABB corner.
+func _profile_witness(mesh:Mesh,pose:Transform3D,rings:Array[Vector2])->Dictionary:
+    var best:float=-1.0
+    var result:Dictionary={}
+    if mesh==null:
+        return result
+    var faces:PackedVector3Array=mesh.get_faces()
+    for i in range(0,faces.size(),3):
+        if i+2>=faces.size():
+            return {}
+        var triangle:Array[Vector3]=[pose*faces[i],pose*faces[i+1],pose*faces[i+2]]
+        var ymin:float=minf(triangle[0].y,minf(triangle[1].y,triangle[2].y))
+        var ymax:float=maxf(triangle[0].y,maxf(triangle[1].y,triangle[2].y))
+        for ring in range(rings.size()-1):
+            var lower:Vector2=rings[ring]
+            var upper:Vector2=rings[ring+1]
+            if ymin>upper.x or ymax<lower.x:
+                continue
+            var clipped:Array[Vector3]=_clip(_clip(triangle,lower.x,true),upper.x,false)
+            for point in clipped:
+                var radius:float=lerpf(lower.y,upper.y,clampf((point.y-lower.x)/(upper.x-lower.x),0.0,1.0))
+                var radial:float=Vector2(point.x,point.z).length()
+                var extent:float=radial+radius
+                if extent>best:
+                    best=extent
+                    result={"sum":extent,"radial":radial,"mast_radius":radius,
+                        "vertex":[point.x,point.y,point.z],"ring_interval":ring}
+    return result
+
+func _profile_bound(turret:Node3D,radar:Node3D,mast:MeshInstance3D)->Dictionary:
+    # Read the radii from the actual rendered ArrayMesh, never from a
+    # presumed profile. No mutation of any resource or transform.
+    if not mast.mesh is ArrayMesh or not mast.scale.is_equal_approx(Vector3.ONE) or not mast.rotation.is_zero_approx():
+        return {}
+    var rings_by_y:Dictionary={}
+    for point in mast.mesh.get_faces():
+        var y:float=point.y
+        var radius:float=Vector2(point.x,point.z).length()
+        rings_by_y[y]=maxf(float(rings_by_y.get(y,0.0)),radius)
+    var keys:Array=rings_by_y.keys()
+    keys.sort()
+    var rings:Array[Vector2]=[]
+    var y_offset:float=radar.position.y+mast.position.y-turret.position.y
+    for y in keys:
+        rings.append(Vector2(float(y)+y_offset,float(rings_by_y[y])))
+    if rings.size()!=4:
+        return {}
+    var best:Dictionary={}
+    var parts:=0
+    for child in turret.get_children():
+        if not child is GeometryInstance3D or not child.visible:
+            continue
+        var witnesses:Array[Dictionary]=[]
+        if child is MeshInstance3D:
+            witnesses.append(_profile_witness(child.mesh,child.transform,rings))
+        elif child is MultiMeshInstance3D:
+            var mm:MultiMesh=child.multimesh
+            if mm==null:
+                continue
+            for index in range(mm.instance_count):
+                var w:Dictionary=_profile_witness(mm.mesh,child.transform*mm.get_instance_transform(index),rings)
+                if not w.is_empty():
+                    w["instance"]=index
+                witnesses.append(w)
+        var found:bool=false
+        for w in witnesses:
+            if w.is_empty():
+                continue
+            found=true
+            if best.is_empty() or float(w["sum"])>float(best["sum"]):
+                best=w
+                best["part"]=str(child.name)
+        if found:
+            parts+=1
+    if best.is_empty():
+        return {}
+    var axis:Vector3=radar.position-turret.position
+    var distance:float=Vector2(axis.x,axis.z).length()
+    best["clearance_lower_bound"]=distance-float(best["sum"])
+    best["axis_distance"]=distance
+    best["parts"]=parts
+    best["required_clearance"]=G13DeckV28.MIN_TURRET_CLEARANCE
+    best["additional_axis_distance_needed"]=maxf(0.0,G13DeckV28.MIN_TURRET_CLEARANCE-float(best["clearance_lower_bound"]))
+    return best
+
 func _measure(model:Node3D)->Dictionary:
     var turret:=model.find_child(G13AA.TURRET,true,false) as Node3D
     var radar:=model.find_child(G13AA.RADAR,true,false) as Node3D
@@ -148,7 +239,8 @@ func _measure(model:Node3D)->Dictionary:
     if turret==null or radar==null or mast==null or mast.mesh==null or radar.get_parent()!=turret.get_parent():
         return {}
     return {"all_aabb":_legacy(turret,radar,false),"visible_aabb":_legacy(turret,radar,true),
-        "visible_vertices":_vertex_bound(turret,radar,mast)}
+        "visible_vertices":_vertex_bound(turret,radar,mast),
+        "profile_bound":_profile_bound(turret,radar,mast)}
 
 func _record(model:Node3D,stage:String,rows:Array[Dictionary])->void:
     var data:=_measure(model)
@@ -390,7 +482,10 @@ func _run()->void:
     for row:Dictionary in trace["rows"]:
         var legacy:Dictionary=row["all_aabb"]
         var bound:Dictionary=row["visible_vertices"]
-        _check(not legacy.is_empty() and not bound.is_empty(),"complete measurement "+str(row["stage"]))
+        var profile:Dictionary=row["profile_bound"]
+        _check(not legacy.is_empty() and not bound.is_empty() and not profile.is_empty(),"complete measurement "+str(row["stage"]))
+        if not profile.is_empty():
+            _check(float(profile["clearance_lower_bound"])+0.00001>=float(bound["clearance_lower_bound"]),"profile bound cannot be worse than global radius")
         if legacy.is_empty() or bound.is_empty():
             continue
         if row["stage"]=="G13DeckV28":
@@ -398,7 +493,7 @@ func _run()->void:
                 "original V28 25mm criterion still holds")
         if first_legacy.is_empty() and float(legacy["clearance"])<=G13DeckV28.MIN_TURRET_CLEARANCE:
             first_legacy=str(row["stage"])
-        var signature:Dictionary={"all":legacy,"visible":row["visible_aabb"],"vertices":bound}
+        var signature:Dictionary={"all":legacy,"visible":row["visible_aabb"],"vertices":bound,"profile":profile}
         if signature!=previous:
             print("G13_CLEARANCE_STAGE "+JSON.stringify(row))
         previous=signature
@@ -419,5 +514,6 @@ func _run()->void:
         actual.free()
     _check(matched==8 and not first_legacy.is_empty(),"eight exact factory comparisons and first violation located")
     if failures==0:
+        print("PASS G13 V28 exact profile diagnostic: real loft intervals, visible rigid meshes, eight factory witnesses")
         print("PASS G13 V28 stage clearance diagnostic: original 25mm gate and eight final factory comparisons; no animated collision certification")
     quit(1 if failures>0 else 0)
