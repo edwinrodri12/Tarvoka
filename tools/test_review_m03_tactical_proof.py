@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from review_m03_tactical_proof import verify_receipt,verify_log,check_phase_pairs,sha,PAIRS
+from review_m03_tactical_proof import verify_receipt,verify_log,check_phase_pairs,sha,PAIRS,RECEIPTS,verify_trigger_coverage,record_dependencies
 
 class TacticalProofTests(unittest.TestCase):
     def test_exact_source_receipt(self):
@@ -25,6 +25,29 @@ class TacticalProofTests(unittest.TestCase):
         for bad in [log+b'ERROR: bad\n',log+b'PASS actual\n',log.replace(b'4.3',b'4.4')]:
             with self.assertRaises(ValueError):
                 verify_log(bad,'PASS actual')
+    def test_workflow_trigger_coverage(self):
+        source=Path(__file__).resolve().parents[1]
+        workflow=(source/'.github/workflows/m03-tactical-qa.yml').read_text()
+        verify_trigger_coverage(workflow)
+        line="      - 'scripts/core/CampTactics.gd'\n"
+        self.assertEqual(workflow.count(line),2)
+        for index in (workflow.index(line),workflow.rindex(line)):
+            with self.assertRaisesRegex(ValueError,'workflow receipt path mismatch'):
+                verify_trigger_coverage(workflow[:index]+workflow[index+len(line):])
+            with self.assertRaisesRegex(ValueError,'duplicate workflow path'):
+                verify_trigger_coverage(workflow[:index]+line+workflow[index:])
+    def test_record_dependency_receipt(self):
+        source=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            count=record_dependencies(root,source)
+            name='dependencies-sha256.txt'
+            receipt=(root/name).read_bytes()
+            self.assertEqual(count,len(RECEIPTS[name]))
+            self.assertEqual(set(verify_receipt(receipt,RECEIPTS[name],source)),RECEIPTS[name])
+            self.assertEqual([line.split('  ',1)[1] for line in receipt.decode().splitlines()],sorted(RECEIPTS[name]))
+            self.assertIn('scripts/core/CampTactics.gd',RECEIPTS[name])
+            self.assertIn('scripts/ui/InfantryGuardLod8Review.gd',RECEIPTS[name])
     def test_phase_contrast(self):
         samples={}
         for a,b in PAIRS:

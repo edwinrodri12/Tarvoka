@@ -33,7 +33,46 @@ RECEIPTS={
         'scripts/core/BasicAI.gd','scripts/core/Combat.gd','scripts/core/Rules.gd','scripts/core/AIObservation.gd',
         'scripts/ui/VisualStyle.gd','scripts/ui/InfantryGroundContact.gd','scripts/ui/InfantryEngineerBattleIndexController.gd',
         'scripts/ui/CampOrderPlayback3D.gd','tools/review_m03_tactical_proof.py','tools/test_review_m03_tactical_proof.py',
-        'tools/review_m01_evidence.py','tools/review_m07_cross_proof.py','.github/workflows/m03-tactical-qa.yml'},
+        'tools/review_m01_evidence.py','tools/review_m07_cross_proof.py','.github/workflows/m03-tactical-qa.yml',
+        # Shared direct dependencies affecting movement, combat, visibility,
+        # terrain contact and coexistence with other tactical unit drivers.
+        'scripts/core/CampTactics.gd',
+        'scripts/core/CampServices.gd',
+        'scripts/core/CampCombat.gd',
+        'scripts/core/CombatDoctrine.gd',
+        'scripts/core/TerrainTactics.gd',
+        'scripts/core/Domains.gd',
+        'scripts/core/Turns.gd',
+        'scripts/core/RelayControl.gd',
+        'scripts/core/UrbanEconomy.gd',
+        'scripts/core/Logistics.gd',
+        'scripts/core/OpeningBalance.gd',
+        'scripts/core/Weather.gd',
+        'scripts/core/SupplyNavigation.gd',
+        'scripts/core/SupplyStrategy.gd',
+        'scripts/core/AIInfluence.gd',
+        'scripts/core/CampPlanner.gd',
+        'scripts/core/TacticalHints.gd',
+        'scripts/ui/BattleReviewVisibility.gd',
+        'scripts/ui/TerrainVisualMapBridge3D.gd',
+        'scripts/ui/TerrainSurfaceFinish3D.gd',
+        'scripts/ui/TerrainSurfaceSampler3D.gd',
+        'scripts/ui/TerrainStudioRoadShore3D.gd',
+        'scripts/ui/WinterBattleBiome.gd',
+        'scripts/ui/BattleWeather3D.gd',
+        'scripts/ui/BattleTerrainPicker3D.gd',
+        'scripts/ui/BattleRanges3D.gd',
+        'scripts/ui/InfantryGuardLod8Review.gd',
+        'scripts/ui/InfantryEngineerLod8IndexReview.gd',
+        'scripts/ui/M07LandingShipV1.gd',
+        'scripts/ui/PatrolBattleActionsV1.gd',
+        'scripts/ui/A08BomberV1.gd',
+        'scripts/ui/A08WreckContinuity.gd',
+        'scripts/ui/A08AIAttackReceipt.gd',
+        'scripts/ui/A08AIMoveReceipt.gd',
+        'scripts/ui/A08PayloadImpact3D.gd',
+        'scripts/ui/UnitModels3D.gd',
+    },
 }
 
 def need(ok,message):
@@ -42,6 +81,27 @@ def need(ok,message):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+def verify_trigger_coverage(raw):
+    """Keep both explicit CI path filters in lockstep with the receipt manifest."""
+    expected=set().union(*RECEIPTS.values())
+    for event in ('pull_request','push'):
+        match=re.search(r'^  '+event+r':\n(.*?)(?=^  \w+:|\Z)',raw,re.M|re.S)
+        need(match is not None,'missing workflow trigger: '+event)
+        block=match.group(1)
+        need(block.count('    paths:\n')==1,'missing or duplicate paths: '+event)
+        entries=re.findall(r"(?m)^      - '([^']+)'$",block)
+        need(len(entries)==len(set(entries)),'duplicate workflow path: '+event)
+        need(set(entries)==expected,'workflow receipt path mismatch: '+event)
+
+def record_dependencies(root, source):
+    """Write exact sorted SHA256 receipts; never emit a partial manifest."""
+    root=Path(root); source=Path(source)
+    verify_trigger_coverage((source/'.github/workflows/m03-tactical-qa.yml').read_text())
+    name='dependencies-sha256.txt'
+    lines=[f'{sha((source/path).read_bytes())}  {path}\n' for path in sorted(RECEIPTS[name])]
+    (root/name).write_text(''.join(lines))
+    return len(lines)
 
 def verify_receipt(raw, paths, source):
     actual={}
@@ -72,6 +132,7 @@ def check_phase_pairs(samples):
 def audit(root, source, checkout):
     root=Path(root); source=Path(source)
     need(bool(re.fullmatch('[a-f0-9]{40}',checkout)) and (root/'checkout.txt').read_text().strip()==checkout,'checkout identity mismatch')
+    verify_trigger_coverage((source/'.github/workflows/m03-tactical-qa.yml').read_text())
     identities={}
     for name,paths in RECEIPTS.items():
         current=verify_receipt((root/name).read_bytes(),paths,source)
@@ -94,15 +155,22 @@ def audit(root, source, checkout):
         need(len(set(samples[name]))>1,'uniform sampled raster')
         frames[name]={'png_sha256':sha(data),'rgb_sha256':digest,'sampled_colors':len(set(samples[name]))}
     need(len({x['rgb_sha256'] for x in frames.values()})==len(FRAMES),'reused decoded framebuffer')
-    return {'schema':1,'checkout':checkout,'source_hashes':identities,'logs':logs,'frames':frames,'same_camera_changed_samples':check_phase_pairs(samples)}
+    return {'schema':2,'checkout':checkout,'source_hashes':identities,'logs':logs,'frames':frames,'same_camera_changed_samples':check_phase_pairs(samples)}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root',type=Path)
     parser.add_argument('--source',type=Path,required=True)
     parser.add_argument('--checkout',required=True)
-    parser.add_argument('--verify',action='store_true')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--verify',action='store_true')
+    mode.add_argument('--record-dependencies',action='store_true')
     args=parser.parse_args()
+    if args.record_dependencies:
+        need(bool(re.fullmatch('[a-f0-9]{40}',args.checkout)) and (args.root/'checkout.txt').read_text().strip()==args.checkout,'checkout identity mismatch')
+        count=record_dependencies(args.root,args.source)
+        print('PASS M03 dependency receipt recorded:',count,'source hashes')
+        return
     result=audit(args.root,args.source,args.checkout)
     target=args.root/'tactical-proof.json'
     if args.verify:
