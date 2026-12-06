@@ -39,10 +39,15 @@ func closed(part: MeshInstance3D) -> void:
 func variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
     check(model.has_meta(Finish.FLAG)==(lod==13),"inspection refinement isolated")
+    check(model.has_meta(Finish.SATIN_FLAG)==(lod==13),"satin inspection isolation")
     var shell := model.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
     var paint := shell.material_override as StandardMaterial3D
     check(paint.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Art.STEEL),"official paint")
     check((paint.albedo_texture!=null)==(lod==13) and (paint.roughness_texture!=null)==(lod==13),"inspection PBR isolation")
+    if lod==13:
+        check(is_equal_approx(paint.roughness,0.76) and paint.albedo_texture.get_image().has_mipmaps() and paint.roughness_texture.get_image().has_mipmaps(),"satin roughness and mipmaps")
+    else:
+        check(is_equal_approx(paint.roughness,0.52),"tactical roughness unchanged")
     var triangles: int=0
     for item in model.find_children("*","MeshInstance3D",true,false):
         var mesh := item as MeshInstance3D
@@ -160,8 +165,31 @@ func _tactical_parity() -> void:
             before.free()
             after.free()
 
+func _satin_parity() -> void:
+    for faction in range(-1,8):
+        var old:Node3D=Art.build(faction,13,true,true,false)
+        var new:Node3D=Art.build(faction,13,true,true,true)
+        check(not old.has_meta(Finish.SATIN_FLAG) and new.has_meta(Finish.SATIN_FLAG),"independent satin switch")
+        var old_meshes:Array[Node]=old.find_children("*","MeshInstance3D",true,false)
+        var new_meshes:Array[Node]=new.find_children("*","MeshInstance3D",true,false)
+        check(old_meshes.size()==new_meshes.size(),"satin adds no geometry")
+        for i in range(mini(old_meshes.size(),new_meshes.size())):
+            var a:=old_meshes[i] as MeshInstance3D
+            var b:=new_meshes[i] as MeshInstance3D
+            var am:=a.material_override as StandardMaterial3D
+            var bm:=b.material_override as StandardMaterial3D
+            check(old.get_path_to(a)==new.get_path_to(b) and a.mesh.get_faces()==b.mesh.get_faces() and a.transform==b.transform and a.visible==b.visible,"satin geometry exact")
+            check(am.albedo_color==bm.albedo_color and am.metallic==bm.metallic and am.transparency==bm.transparency,"satin keeps palette, metal and opacity")
+        var paint:=new.get_meta("a08_enamel") as StandardMaterial3D
+        var source:Texture2D=paint.albedo_texture
+        check(is_equal_approx((old.get_meta("a08_enamel") as StandardMaterial3D).roughness,0.52),"exact V1.10.1 paint baseline")
+        check(Art.repaint(new,5) and paint.albedo_color==Style.faction_color(5) and paint.albedo_texture==source,"satin survives repaint")
+        old.free()
+        new.free()
+
 func _run() -> void:
     _tactical_parity()
+    _satin_parity()
     for faction in range(-1,8):
         var low: int=variant(faction,6)
         var medium: int=variant(faction,8)
@@ -278,7 +306,7 @@ func _run() -> void:
         camera.look_at(centers[i])
         camera.size=4.45 if i==0 else 2.4
         for enabled in [false,true]:
-            model=Art.build(0,13,enabled)
+            model=Art.build(0,13,enabled,true,false)
             view.add_child(model)
             await capture(view,folder+"/a08_finish_%d_%s.png"%[i,"new" if enabled else "old"])
             model.free()
@@ -287,13 +315,23 @@ func _run() -> void:
         camera.look_at(Vector3(0,0,0.8) if i==0 else Vector3.ZERO)
         camera.size=2.6 if i==0 else 4.45
         for enabled in [false,true]:
-            model=Art.build(0,13,true,enabled)
+            model=Art.build(0,13,true,enabled,false)
             view.add_child(model)
             await capture(view,folder+"/a08_rear_%d_%s.png"%[i,"new" if enabled else "old"])
             model.free()
+    # Compare exact V1.10.1 and V1.10.2 material-only finish.
+    for i in range(2):
+        camera.position=Vector3(4,4,-6) if i==0 else Vector3(3,8,-2)
+        camera.look_at(Vector3.ZERO)
+        camera.size=4.45
+        for enabled in [false,true]:
+            model=Art.build(0,13,true,true,enabled)
+            view.add_child(model)
+            await capture(view,folder+"/a08_satin_%d_%s.png"%[i,"new" if enabled else "old"])
+            model.free()
     view.queue_free()
     if failures==0:
-        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 37 native renders")
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 41 native renders")
     quit(0 if failures==0 else 1)
 
 func capture(view: SubViewport, path: String) -> void:

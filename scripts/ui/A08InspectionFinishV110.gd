@@ -3,6 +3,9 @@ extends RefCounted
 ## No changes to the silhouette, tactical mesh, actions or faction palette.
 const FLAG:String="a08_inspection_finish_v110"
 const REAR_FLAG:String="a08_inspection_finish_v1101"
+const SATIN_FLAG:String="a08_inspection_finish_v1102"
+static var _satin_albedo:ImageTexture
+static var _satin_roughness:ImageTexture
 static var _rim: ArrayMesh
 static var _grain_texture:ImageTexture
 static var _rough_texture:ImageTexture
@@ -30,6 +33,35 @@ static func _coat(material:StandardMaterial3D) -> void:
     material.roughness_texture=_grain(true)
     material.uv1_triplanar=true
     material.uv1_scale=Vector3(5,5,5)
+
+# Dedicated immutable texture pair for the inspection satin coat. Mipmaps
+# suppress procedural grain shimmer as the Studio camera zooms out.
+static func _satin_grain(rough:bool) -> ImageTexture:
+    var cached:ImageTexture=_satin_roughness if rough else _satin_albedo
+    if cached!=null:
+        return cached
+    var img:=Image.create(48,48,false,Image.FORMAT_RGBA8)
+    for y in range(48):
+        for x in range(48):
+            var grain:float=float((x*73+y*151+x*y*29)%251)/250.0
+            var brush:float=float((x*3+y)%13)/12.0
+            var value:float=lerpf(0.89,1.0,0.76*grain+0.24*brush)
+            if rough:
+                value=lerpf(0.90,1.0,grain)
+            img.set_pixel(x,y,Color(value,value,value,1.0))
+    img.generate_mipmaps()
+    cached=ImageTexture.create_from_image(img)
+    if rough:
+        _satin_roughness=cached
+    else:
+        _satin_albedo=cached
+    return cached
+
+static func _satin_coat(mat:StandardMaterial3D,roughness:float) -> void:
+    mat.albedo_texture=_satin_grain(false)
+    mat.roughness_texture=_satin_grain(true)
+    mat.roughness=roughness
+    mat.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 static func _part(parent:Node3D,label:String,mesh:Mesh,mat:Material,at:Vector3) -> MeshInstance3D:
     var part:=MeshInstance3D.new()
@@ -148,13 +180,18 @@ static func _rear_rim() -> ArrayMesh:
     _rim=st.commit()
     return _rim
 
-static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,enamel:StandardMaterial3D,trim:StandardMaterial3D,rear_finish:bool=true) -> bool:
+static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,enamel:StandardMaterial3D,trim:StandardMaterial3D,rear_finish:bool=true,satin_finish:bool=true) -> bool:
     if not is_instance_valid(root) or root.get_meta("a08_lod",0)!=13 or root.has_meta(FLAG):
         return false
     # Materials belong to this model; only grayscale textures are shared.
     # Repaint retains the official faction color and texture.
     for mat in [skin,armor,enamel]:
         _coat(mat)
+    if satin_finish:
+        _satin_coat(skin,0.72)
+        _satin_coat(armor,0.79)
+        _satin_coat(enamel,0.76)
+        root.set_meta(SATIN_FLAG,true)
     var body:=root.get_node("Airframe") as Node3D
     _part(body,"V110_CanopyCrossFrame",_canopy_band(),armor,Vector3.ZERO)
     for side in [-1,1]:
