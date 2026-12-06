@@ -32,8 +32,8 @@ function thumb(png){
   need(/^[0-9a-f]{40}$/.test(source||'')&&/^[0-9a-f]{64}$/.test(model||'')&&/^[0-9.]+$/.test(revision||''),'Missing source identity');
   const finish=process.env.A08_POINTER_FINISH||'';
   const parts=revision.split('.').map(Number);
-  need(parts.length>=3&&parts.every(Number.isSafeInteger),'Invalid revision');
-  const modern=parts[0]>1||(parts[0]===1&&(parts[1]>10||(parts[1]===10&&parts[2]>=3)));
+  need(/^[0-9]+(?:\.[0-9]+)+$/.test(revision)&&parts.every(Number.isSafeInteger),'Invalid revision');
+  const modern=parts[0]>1||(parts[0]===1&&(parts[1]>10||(parts[1]===10&&(parts[2]||0)>=3)));
   need(modern ? /^[0-9a-f]{64}$/.test(finish) : finish==='','Missing or unexpected finish identity');
   const res=await fetch(new URL('studio-version.json',base));
   need(res.ok,'Missing manifest');
@@ -141,8 +141,13 @@ function thumb(png){
     need(damageDelta>1000,'Destruction was not visible');
     need(delta(frames.lod8,frames['damage4-lod8'])>1000,'Damage not preserved at LOD8');
     const damageRestore8=delta(frames.lod8,frames['restored-lod8']);
-    need(lodReceipts.restored8.triangles===lodReceipts.lod8.triangles&&lodReceipts.restored8.visible_meshes===lodReceipts.lod8.visible_meshes,'D0 LOD8 geometry differs');
-    need(Math.abs(lodReceipts.restored8.width_ratio-lodReceipts.lod8.width_ratio)<=0.001&&Math.abs(lodReceipts.restored8.height_ratio-lodReceipts.lod8.height_ratio)<=0.001,'D0 LOD8 camera framing differs');
+    for(const lod of [8,13]){
+      const restored=lodReceipts['restored'+lod],original=lodReceipts['lod'+lod];
+      need(restored.triangles===original.triangles&&restored.visible_meshes===original.visible_meshes,'D0 LOD'+lod+' geometry differs');
+      for(const key of ['width_ratio','height_ratio']){
+        need([original[key],restored[key]].every(v=>Number.isFinite(v)&&v>0&&v<=1)&&Math.abs(restored[key]-original[key])<=0.001,'D0 LOD'+lod+' camera framing differs');
+      }
+    }
     need(damageRestore8<=100&&damageRestore<=100,'Damage restoration failed LOD8='+damageRestore8+' LOD13='+damageRestore);
     Object.assign(report,{lodReceipts,lodDeltas,deeper,shift,damageDelta,damageRestore,damageRestore8});
     }

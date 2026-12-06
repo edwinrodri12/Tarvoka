@@ -133,9 +133,12 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None):
         for key,lod,stage in [('lod6',6,0),('lod8',8,0),('lod13',13,0),('destroyed13',13,4),('destroyed8',8,4),('restored8',8,0),('restored13',13,0)]:
             receipt(rows[key],revision,lod,stage)
         need(rows['lod6']['triangles']<rows['lod8']['triangles']<rows['lod13']['triangles']==r['receipt']['triangles']==rows['restored13']['triangles'], 'Wrong LOD budget')
-        need(rows['restored8']['triangles']==rows['lod8']['triangles'] and rows['restored8']['visible_meshes']==rows['lod8']['visible_meshes'], 'Restored LOD8 geometry mismatch')
-        for key in ('width_ratio','height_ratio'):
-            need(type(rows['restored8'].get(key)) in (int,float) and type(rows['lod8'].get(key)) in (int,float) and abs(rows['restored8'][key]-rows['lod8'][key])<=0.001, 'Restored LOD8 camera mismatch')
+        for lod in (8,13):
+            restored, original = rows['restored'+str(lod)], rows['lod'+str(lod)]
+            need(restored['triangles']==original['triangles'] and restored['visible_meshes']==original['visible_meshes'], f'Restored LOD{lod} geometry mismatch')
+            for key in ('width_ratio','height_ratio'):
+                values = (restored.get(key),original.get(key))
+                need(all(type(v) in (int,float) and 0<v<=1 for v in values) and abs(values[0]-values[1])<=0.001, f'Restored LOD{lod} camera mismatch')
         diffs={a+' -> '+b:delta(frames[a],frames[b]) for a,b in [('scrolled','lod6'),('lod6','lod8'),('lod8','lod13')]}
         deeper=thumb(frames['damage-menu'])
         shift=int(0.5+(deeper['top']-moved['top'])*270/(moved['top']-first['top']))

@@ -107,6 +107,16 @@ class TouchTests(unittest.TestCase):
     def test_extended_wrong_restored_geometry(self):
         files,r=extended_fixture(); r['lodReceipts']['restored8']['triangles']+=1; self.write(files,r)
         with self.assertRaisesRegex(ValueError,'geometry mismatch'): self.run_audit(True)
+    def test_extended_wrong_lod13_restore(self):
+        for key,value in (('visible_meshes',76),('width_ratio',1.15),('height_ratio',0.25)):
+            with self.subTest(key=key):
+                files,r=extended_fixture(); r['lodReceipts']['restored13'][key]=value; self.write(files,r)
+                with self.assertRaisesRegex(ValueError,'LOD13 .* mismatch'): self.run_audit(True)
+    def test_extended_invalid_camera_pair(self):
+        files,r=extended_fixture()
+        for key in ('lod8','restored8'): r['lodReceipts'][key]['width_ratio']=0
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'camera mismatch'): self.run_audit(True)
     def test_extended_wrong_control(self):
         files,r=extended_fixture(); r['events'][-1]['y']+=1; r['events'][-2]['y']+=1; self.write(files,r)
         with self.assertRaisesRegex(ValueError,'control positions'): self.run_audit(True)
