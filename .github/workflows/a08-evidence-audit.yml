@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent archive identity audit
 on:
   push:
-    branches: ['qa/a08-independent-public-proof-20261203']
+    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206', 'qa/a08-v1102-export-proof-20261206']
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
   pull_request:
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
@@ -45,10 +45,10 @@ jobs:
       # The branch push reproduces the initial accepted evidence; manual runs
       # can audit any current native/browser pair and require public proof.
       - name: Reopen exact original native and WebGL artifacts
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-independent-public-proof-20261203' || github.ref_name == 'qa/a08-v1102-export-proof-20261206'
         env:
-          NATIVE_RUN: ${{ inputs.native_run || '47036754270' }}
-          BROWSER_RUN: ${{ inputs.browser_run || '47033672477' }}
+          NATIVE_RUN: ${{ inputs.native_run || (github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073404' || '47036754270') }}
+          BROWSER_RUN: ${{ inputs.browser_run || (github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073368' || '47033672477') }}
           INCLUDE_PUBLIC: ${{ inputs.include_public || false }}
         run: |
           set -euo pipefail
@@ -63,21 +63,50 @@ jobs:
           native_sha=$(jq -r .headSha <<< "$native_meta")
           source_sha=$(jq -r .headSha <<< "$browser_meta")
           [[ "$native_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$GITHUB_REF_NAME" == "qa/a08-v1102-export-proof-20261206" ]]; then
+            test "$native_sha" = deba0ad4f3302b65f2597886aeeb2e8ca66612fc
+            test "$source_sha" = "$native_sha"
+          fi
           gh run download "$NATIVE_RUN" -n tarvoka-a08-v1-native -D /tmp/a08-audit/native
           gh run download "$BROWSER_RUN" -n tarvoka-a08-webgl-replay -D /tmp/a08-audit/browser
           git show "$source_sha:scripts/ui/A08BomberV1.gd" >/tmp/a08-audit/model.gd
           git show "$native_sha:scripts/ui/A08BomberV1.gd" >/tmp/a08-audit/main-model.gd
           cmp /tmp/a08-audit/model.gd /tmp/a08-audit/main-model.gd
           extra=()
+          if grep -Fq "res://scripts/ui/A08InspectionFinishV110.gd" /tmp/a08-audit/model.gd; then
+            git show "$source_sha:scripts/ui/A08InspectionFinishV110.gd" >/tmp/a08-audit/finish.gd
+            git show "$native_sha:scripts/ui/A08InspectionFinishV110.gd" >/tmp/a08-audit/native-finish.gd
+            cmp /tmp/a08-audit/finish.gd /tmp/a08-audit/native-finish.gd
+            extra+=(--finish /tmp/a08-audit/finish.gd)
+          fi
           if [[ "$INCLUDE_PUBLIC" == true ]]; then
             gh run download "$BROWSER_RUN" -n tarvoka-a08-public-studio-confirmation -D /tmp/a08-audit/public
-            extra=(--public /tmp/a08-audit/public)
+            extra+=(--public /tmp/a08-audit/public)
           fi
           /usr/bin/python3 tools/review_a08_evidence.py --native /tmp/a08-audit/native --browser /tmp/a08-audit/browser --model /tmp/a08-audit/model.gd --source "$source_sha" "${extra[@]}" --out build/qa/a08-independent/receipt.json
+      - name: Recheck the two exact current native archives
+        if: github.event_name == 'push' && github.ref_name == 'qa/a08-current-archive-audit-20261206'
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a08-independent
+          for item in '47583428001:077250c0d665146acd0ee64aadcbe4a83f63e700' '47595367464:19641e9fcb64a43c7e6ce907c25b60953970fb42'; do
+            run="${item%%:*}"
+            expected="${item#*:}"
+            meta=$(gh run view "$run" --json headSha,conclusion,workflowName)
+            test "$(jq -r .headSha <<< "$meta")" = "$expected"
+            test "$(jq -r .conclusion <<< "$meta")" = success
+            test "$(jq -r .workflowName <<< "$meta")" = "TARVOKA A08 tactical bomber native QA"
+            dir="/tmp/a08-native-$run"
+            mkdir -p "$dir"
+            gh run download "$run" -n tarvoka-a08-v1-native -D "$dir/native"
+            git show "$expected:scripts/ui/A08BomberV1.gd" >"$dir/model.gd"
+            git show "$expected:scripts/ui/A08InspectionFinishV110.gd" >"$dir/finish.gd"
+            /usr/bin/python3 tools/review_a08_evidence.py --native "$dir/native" --model "$dir/model.gd" --finish "$dir/finish.gd" --out "build/qa/a08-independent/$run.json"
+          done
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
           name: tarvoka-a08-independent-archive-audit
-          path: build/qa/a08-independent/receipt.json
+          path: build/qa/a08-independent/*.json
           if-no-files-found: error
           retention-days: 14
