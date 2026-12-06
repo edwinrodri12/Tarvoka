@@ -189,7 +189,20 @@ static func _loft(key:String,rings:Array[PackedVector3Array],paint_hull:bool=fal
 # The single mesh is shared by all eight factions; only material tint varies.
 # One watertight hull, with an actual waterline division and neutral
 # underwater paint. The split vertices lie on the original side plane.
-static func _finish_hull_vertex(t:SurfaceTool,p:Vector3,band:int)->void:
+# Authored strip normals follow the longitudinal curvature continuously.
+# The deck edge and principal chines remain deliberate hard boundaries.
+static func _hull_strip_normal(rings:Array[PackedVector3Array],station:int,band:int,vertex:int)->Vector3:
+    var ring:PackedVector3Array=rings[station]
+    var previous:PackedVector3Array=rings[maxi(station-1,0)]
+    var following:PackedVector3Array=rings[mini(station+1,rings.size()-1)]
+    var across:Vector3=ring[(band+1)%10]-ring[band]
+    var along:Vector3=following[vertex]-previous[vertex]
+    # Ring order is fixed: across x along is always the outward normal,
+    # including the extremely narrow raked bow. No centroid heuristic.
+    return across.cross(along).normalized()
+
+static func _finish_hull_vertex(t:SurfaceTool,p:Vector3,band:int,normal:Vector3)->void:
+    t.set_normal(normal)
     var c:Color=Color("#829198").lerp(Color("#d2dcdf"),smoothstep(-0.12,0.33,p.y))
     if band in [4,6]:
         c=Color.WHITE
@@ -210,20 +223,20 @@ static func _finish_hull_vertex(t:SurfaceTool,p:Vector3,band:int)->void:
     t.set_uv(Vector2(u,v))
     t.add_vertex(p)
 
-static func _finish_hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,band:int)->void:
-    _finish_hull_vertex(t,a,band)
+static func _finish_hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,band:int,na:Vector3,nb:Vector3,nc:Vector3)->void:
+    _finish_hull_vertex(t,a,band,na)
     if (b-a).cross(c-a).dot(outward)>0.0:
-        _finish_hull_vertex(t,c,band)
-        _finish_hull_vertex(t,b,band)
+        _finish_hull_vertex(t,c,band,nc)
+        _finish_hull_vertex(t,b,band,nb)
     else:
-        _finish_hull_vertex(t,b,band)
-        _finish_hull_vertex(t,c,band)
+        _finish_hull_vertex(t,b,band,nb)
+        _finish_hull_vertex(t,c,band,nc)
 
 static func _waterline_ring(ring:PackedVector3Array)->PackedVector3Array:
     return PackedVector3Array([ring[0],ring[1],ring[2],ring[2].lerp(ring[3],0.36),ring[3],ring[4],ring[5],ring[6],ring[7].lerp(ring[6],0.36),ring[7]])
 
 static func _finish_hull(original:Array[PackedVector3Array])->ArrayMesh:
-    var key:String="hull_uv_finish_v118"
+    var key:String="hull_analytic_normals_v122"
     if _geometry.has(key):
         return _geometry[key] as ArrayMesh
     var rings:Array[PackedVector3Array]=[]
@@ -242,17 +255,24 @@ static func _finish_hull(original:Array[PackedVector3Array])->ArrayMesh:
             var d:Vector3=rings[i+1][k]
             var p:Vector3=(a+b+c+d)*0.25-center
             var outward:=Vector3(p.x,p.y,0)
-            _finish_hull_face(t,a,b,c,outward,k)
-            _finish_hull_face(t,a,c,d,outward,k)
+            var na:Vector3=_hull_strip_normal(rings,i,k,k)
+            var nb:Vector3=_hull_strip_normal(rings,i,k,n)
+            var nc:Vector3=_hull_strip_normal(rings,i+1,k,n)
+            var nd:Vector3=_hull_strip_normal(rings,i+1,k,k)
+            _finish_hull_face(t,a,b,c,outward,k,na,nb,nc)
+            _finish_hull_face(t,a,c,d,outward,k,na,nc,nd)
     t.set_smooth_group(-1)
     for i in [0,rings.size()-1]:
         var ring:PackedVector3Array=rings[i]
         # On the waterline: the cap fan preserves the exact boundary
         # between the two paint finishes across the raked transom.
         var center:Vector3=(ring[3]+ring[8])*0.5
+        var outward:Vector3=Vector3.BACK if i>0 else Vector3.FORWARD
+        var cap_normal:Vector3=(ring[1]-ring[0]).cross(ring[2]-ring[0]).normalized()
+        if cap_normal.dot(outward)<0.0:
+            cap_normal=-cap_normal
         for k in range(10):
-            _finish_hull_face(t,center,ring[k],ring[(k+1)%10],Vector3.BACK if i>0 else Vector3.FORWARD,-1)
-    t.generate_normals()
+            _finish_hull_face(t,center,ring[k],ring[(k+1)%10],outward,-1,cap_normal,cap_normal,cap_normal)
     t.generate_tangents()
     var raw:ArrayMesh=t.commit()
     var arrays:Array=raw.surface_get_arrays(0)
@@ -901,7 +921,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.21")
+    root.set_meta("m03_art_revision","1.22")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL

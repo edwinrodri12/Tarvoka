@@ -288,6 +288,9 @@ func variant(faction:int,lod:int)->int:
         var has_sheer:bool=false
         var top_bow:float=0.0
         var bottom_bow:float=0.0
+        var smooth_normals:Dictionary={}
+        var strip_counts:Array[int]=[4,1,5]
+        var continuity_checks:int=0
         for surface in range(3):
             var colours:PackedColorArray=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
             var vertices:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
@@ -301,6 +304,22 @@ func variant(faction:int,lod:int)->int:
                 check(q.is_finite() and q.x>=-0.001 and q.x<=1.001 and q.y>=-0.001 and q.y<=1.001,"bounded hull UV")
                 check(tangent.is_finite() and absf(tangent.length()-1.0)<0.01 and absf(tangent.dot(normals[j]))<0.01 and is_equal_approx(absf(tangents[j*4+3]),1.0),"valid orthogonal tangent basis")
             check(vertices.size()==[246,54,300][surface],"exact three-surface partition without duplicated faces")
+            var bands:int=strip_counts[surface]
+            for j in range(9*bands*6):
+                # Same longitudinal strip and same station must have the
+                # same authored normal across both neighbouring triangles.
+                var strip:int=int(j/6)%bands
+                var v:Vector3=vertices[j]
+                var id:String="%d/%d/%s"%[surface,strip,str(v.snapped(Vector3.ONE*0.00001))]
+                if smooth_normals.has(id):
+                    continuity_checks+=1
+                    check((smooth_normals[id] as Vector3).dot(normals[j])>0.99999,"continuous same-strip hull normals")
+                else:
+                    smooth_normals[id]=normals[j]
+            for j in range(0,vertices.size(),3):
+                var face:Vector3=(vertices[j+2]-vertices[j]).cross(vertices[j+1]-vertices[j]).normalized()
+                for k in range(3):
+                    check(face.dot(normals[j+k])>0.05,"authored hull normal faces outside")
             for i in range(colours.size()):
                 if surface==0:
                     has_sheer=has_sheer or colours[i].is_equal_approx(Color.WHITE)
@@ -314,6 +333,7 @@ func variant(faction:int,lod:int)->int:
                     bottom_bow=minf(bottom_bow,vertices[i].z)
                 check(normals[i].is_finite() and absf(normals[i].length()-1.0)<0.001,"unit hull normal")
         check(has_sheer,"upper sheer vertex finish")
+        check(continuity_checks>=250,"longitudinal normal continuity checked across real shared vertices")
         var plating:Image=steel_mat.albedo_texture.get_image()
         var roughness:Image=steel_mat.roughness_texture.get_image()
         check(plating.get_pixel(48,12).r<plating.get_pixel(56,12).r and roughness.get_pixel(48,12).r>roughness.get_pixel(56,12).r,"visible plate weld and independent roughness seam")
@@ -534,7 +554,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.21","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.22","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -593,5 +613,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.21: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.22: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
