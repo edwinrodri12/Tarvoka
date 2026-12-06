@@ -67,6 +67,7 @@ func _run()->void:
     d._process(5.0)
     check(enemy.position.is_equal_approx(Vector3(9.6,0,4.8)),"enemy final cell")
     check(not d.play_attack("hidden") and not d.play_hit("hidden","explosive"),"hidden combat rejected")
+    check(not d.play_attack("*") and not d.play_hit("en?my","bullet"),"wildcard IDs cannot address another actor")
     check(d.play_attack("own") and d.play_hit("own","explosive") and d.play_hit("enemy","bullet"),"actual attack and counter-impact channels")
     d._process(0.01)
     d._process(6.0)

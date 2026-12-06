@@ -100,6 +100,22 @@ func _run()->void:
         var combat:Dictionary=board.state
         check(is_same(hit["result"]["state"],combat),"real board attack identity")
         var saved:Dictionary=combat.duplicate(true)
+        # Mutate only the event, preserving the real committed state identity.
+        # Even a fatal hit must report the exact engine-capped HP loss.
+        for key in ["damage","counter_damage"]:
+            var bad_capture:Dictionary=Bridge.capture(next,after,attack_order,0,Terrain.CELL)
+            var bad_event:Dictionary=hit.duplicate(false)
+            var bad_result:Dictionary=hit["result"].duplicate(false)
+            bad_result[key]=int(bad_result[key])+1
+            bad_event["result"]=bad_result
+            check(is_same(bad_result["state"],combat),"mutated event still references committed state")
+            check(Bridge.seal(bad_capture,bad_event,combat).is_empty() and bad_capture.is_empty(),"inflated "+key+" rejected")
+        var reduced_capture:Dictionary=Bridge.capture(next,after,attack_order,0,Terrain.CELL)
+        var reduced_event:Dictionary=hit.duplicate(false)
+        var reduced_result:Dictionary=hit["result"].duplicate(false)
+        reduced_result["damage"]=maxi(0,int(reduced_result["damage"])-1)
+        reduced_event["result"]=reduced_result
+        check(Bridge.seal(reduced_capture,reduced_event,combat).is_empty(),"understated damage rejected")
         var seal:Dictionary=Bridge.seal(attack_capture,hit,combat)
         check(not seal.is_empty(),"actual attack sealed")
         var e:Dictionary=Bridge.collect(seal,next,combat,Terrain.CELL)

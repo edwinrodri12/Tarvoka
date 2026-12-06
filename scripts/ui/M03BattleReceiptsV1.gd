@@ -125,7 +125,10 @@ static func seal(captured:Dictionary,event:Dictionary,current:Dictionary)->Dicti
                 return {}
             var loss:int=prior["hp"]-hp
             var dealt:int=attack_damage if id==target else counter_damage
-            if loss<0 or loss>dealt or (dealt>0 and loss<=0):
+            # Combat.resolve and preview_exchange both cap damage at the
+            # recipient's starting HP. A larger or smaller claim is not
+            # the committed exchange, even when the target is defeated.
+            if loss<0 or loss!=dealt:
                 return {}
             var fires:bool=(attack_damage>0 if id==actor else counter_damage>0) and hp>0
             if loss>0 or fires:

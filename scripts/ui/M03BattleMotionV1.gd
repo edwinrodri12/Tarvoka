@@ -49,7 +49,8 @@ func _model(id:String)->Node3D:
     if id.is_empty() or get_parent()==null:
         return null
     var n:=get_parent().find_child("Unidad3D_"+id,false,false) as Node3D
-    return n if _public(n) else null
+    # find_child uses wildcard matching; require the exact public ID.
+    return n if _public(n) and str(n.name)=="Unidad3D_"+id else null
 
 func _refresh()->void:
     set_process(not _moves.is_empty() or not _attacks.is_empty() or not _hits.is_empty() or not _wrecks.is_empty() or not _ambient.is_empty())
