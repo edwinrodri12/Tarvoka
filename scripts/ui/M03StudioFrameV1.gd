@@ -12,6 +12,10 @@ static func _append_visible(model:Node3D,points:PackedVector3Array)->PackedVecto
             continue
         var local:Transform3D=inverse*part.global_transform
         var bounds:AABB=part.get_aabb()
+        if part.get_meta("m03_smoke_billboard",false):
+            # Conservative envelope for a quad rotating toward the camera.
+            var radius:float=bounds.size.length()*0.5
+            bounds=AABB(Vector3.ONE*(-radius),Vector3.ONE*(radius*2.0))
         for i in range(8):
             var p:Vector3=local*bounds.get_endpoint(i)
             if p.is_finite():

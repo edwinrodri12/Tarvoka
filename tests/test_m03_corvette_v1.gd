@@ -59,7 +59,10 @@ func counts(model:Node3D,all_meshes:Array[MeshInstance3D])->Vector4i:
             result.z+=1
             result.w+=triangles
         var mat:=n.material_override as StandardMaterial3D
-        check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(mat.albedo_color.a,1.0),"opaque material")
+        if n.get_meta("m03_smoke_billboard",false):
+            check(str(model.get_path_to(n)).begins_with("Buque/Dano/Humo/NubeSuave_") and mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and mat.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED and mat.albedo_color.a>0.0 and mat.albedo_color.a<1.0,"only explicit soft smoke may be transparent")
+        else:
+            check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(mat.albedo_color.a,1.0),"opaque physical material")
     return result
 
 func variant(faction:int,lod:int)->int:
@@ -112,21 +115,43 @@ func variant(faction:int,lod:int)->int:
                 check(low<-0.001 and high>0.005 and high<0.016,"panel embedded without floating")
     else:
         check(not m.has_node("Buque/PanelCasco_1_0") and not m.has_node("Buque/AcabadoNavalV16"),"no close details at tactical LOD")
-    var plume:MeshInstance3D=m.get_node("Buque/Dano/Humo/PlumaContinua") as MeshInstance3D
-    closed(plume,180 if lod>=13 else 14*(8 if lod>=8 else 6),0.003)
-    check(plume.get_aabb().size.y<0.95 and plume.get_aabb().size.x>0.34,"short billowing plume with broad lobes")
     if lod>=13:
-        var cloud_a:MeshInstance3D=m.get_node("Buque/Dano/Humo/NubeDerivaA")
-        var cloud_b:MeshInstance3D=m.get_node("Buque/Dano/Humo/NubeDerivaB")
-        closed(cloud_a,112,0.003)
-        closed(cloud_b,112,0.003)
-        var rest_a:Vector3=cloud_a.position
-        var rest_b:Vector3=cloud_b.position
+        var smoke:Node3D=m.get_node("Buque/Dano/Humo")
+        check(smoke.get_child_count()==6 and not smoke.has_node("PlumaContinua"),"six soft puffs replace solid inspection plume")
+        var texture:Texture2D=null
+        var materials:Dictionary={}
+        var positions:Array[Vector3]=[]
+        var scales:Array[Vector3]=[]
+        var colors:Array[Color]=[]
+        for i in range(6):
+            var cloud:MeshInstance3D=smoke.get_node("NubeSuave_%d"%i)
+            var mat:=cloud.material_override as StandardMaterial3D
+            check(cloud.mesh is QuadMesh and cloud.mesh.get_faces().size()==6 and cloud.get_meta("m03_smoke_billboard",false),"explicit lightweight smoke billboard")
+            check(mat!=null and mat.albedo_texture!=null,"soft smoke alpha texture")
+            if texture==null:
+                texture=mat.albedo_texture
+            check(mat.albedo_texture==texture,"shared smoke texture")
+            materials[mat.get_instance_id()]=true
+            positions.append(cloud.position)
+            scales.append(cloud.scale)
+            colors.append(mat.albedo_color)
+        check(materials.size()==6 and texture.get_width()==96 and texture.get_image().has_mipmaps(),"puff material isolation and mipmaps")
+        var image:Image=texture.get_image()
+        check(image.get_pixel(0,0).a==0.0 and image.get_pixel(48,48).a>0.55,"soft alpha core and transparent border")
+        check(image.get_pixel(48,18).a>0.0 and image.get_pixel(48,18).a<image.get_pixel(48,48).a,"graded smoke density")
         Art.set_damage(m,3)
         Art.animate_damage(m,0.25)
-        check(cloud_a.position!=rest_a and cloud_b.position!=rest_b,"independent drifting cloud motion")
+        for i in range(6):
+            var cloud:MeshInstance3D=smoke.get_node("NubeSuave_%d"%i)
+            check(cloud.position!=positions[i],"independent drifting puff")
         Art.set_damage(m,0)
-        check(cloud_a.position==rest_a and cloud_b.position==rest_b,"repair resets cloud transforms")
+        for i in range(6):
+            var cloud:MeshInstance3D=smoke.get_node("NubeSuave_%d"%i)
+            check(cloud.position==positions[i] and cloud.scale==scales[i] and (cloud.material_override as StandardMaterial3D).albedo_color==colors[i],"exact repair resets smoke")
+    else:
+        var plume:MeshInstance3D=m.get_node("Buque/Dano/Humo/PlumaContinua")
+        closed(plume,14*(8 if lod>=8 else 6),0.003)
+        check(plume.get_aabb().size.y<0.95 and plume.get_aabb().size.x>0.34,"unchanged tactical plume")
     if lod>=13:
         for side in [-1,1]:
             var rail:MeshInstance3D=m.get_node("Buque/EscaleraPopaRiel_%d"%side) as MeshInstance3D
@@ -307,7 +332,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.8","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.9","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -366,5 +391,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.8: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.9: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

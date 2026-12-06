@@ -13,6 +13,7 @@ static var _geometry:Dictionary={}
 static var _deck_texture:ImageTexture
 static var _steel_texture:ImageTexture
 static var _roughness_texture:ImageTexture
+static var _smoke_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72, metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -301,6 +302,68 @@ static func _smoke_mesh(sides:int)->ArrayMesh:
     _geometry[key]=result
     return result
 
+# Soft intentionally translucent FX only; physical meshes stay opaque.
+# The shared texture and quad require no runtime particle allocations.
+static func _soft_smoke_texture()->ImageTexture:
+    if _smoke_texture!=null:
+        return _smoke_texture
+    var image:=Image.create(96,96,false,Image.FORMAT_RGBA8)
+    for y in range(96):
+        for x in range(96):
+            var p:=Vector2((float(x)+0.5)/48.0-1.0,(float(y)+0.5)/48.0-1.0)
+            var radius:float=p.length()
+            var noise:float=0.055*sin(p.x*12.0+p.y*7.0)+0.045*cos(p.y*15.0-p.x*4.0)+0.035*sin((p.x-p.y)*23.0)
+            var envelope:float=1.0-smoothstep(0.23,0.91,radius+noise)
+            var wisps:float=0.80+0.12*sin(p.x*17.0+p.y*11.0)+0.08*cos(p.y*29.0+p.x*7.0)
+            var alpha:float=clampf(envelope*wisps,0.0,0.92) if radius<0.99 else 0.0
+            var gray:float=clampf(0.70+noise*1.6+0.08*cos(p.y*7.0-p.x*5.0),0.48,0.92)
+            image.set_pixel(x,y,Color(gray,gray,gray,alpha))
+    image.generate_mipmaps()
+    _smoke_texture=ImageTexture.create_from_image(image)
+    return _smoke_texture
+
+static func _soft_smoke(parent:Node3D)->void:
+    var quad:QuadMesh=_geometry.get("smoke_soft_quad") as QuadMesh
+    if quad==null:
+        quad=QuadMesh.new()
+        quad.size=Vector2(0.56,0.56)
+        _geometry["smoke_soft_quad"]=quad
+    for i in range(6):
+        var t:float=float(i)/5.0
+        var mat:=_mat(Color(0.31+0.13*t,0.33+0.13*t,0.35+0.13*t,0.78-0.33*t),1.0,0.0)
+        mat.albedo_texture=_soft_smoke_texture()
+        mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+        mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+        mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+        mat.depth_draw_mode=BaseMaterial3D.DEPTH_DRAW_DISABLED
+        mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+        var p:=Vector3(0.045*sin(float(i)*2.2),0.03+0.105*i,0.03+0.085*i)
+        var cloud:=_put(parent,"NubeSuave_%d"%i,quad,mat,p)
+        cloud.scale=Vector3.ONE*(0.62+0.72*t)
+        cloud.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        cloud.custom_aabb=AABB(Vector3(-0.41,-0.41,-0.41),Vector3(0.82,0.82,0.82))
+        cloud.set_meta("m03_smoke_billboard",true)
+        cloud.set_meta("m03_smoke_index",i)
+        cloud.set_meta("m03_smoke_rest_pos",p)
+        cloud.set_meta("m03_smoke_rest_scale",cloud.scale)
+        cloud.set_meta("m03_smoke_rest_color",mat.albedo_color)
+
+static func _soft_smoke_pose(group:Node3D,phase:float,rest:bool=false)->void:
+    for item in group.get_children():
+        var cloud:=item as MeshInstance3D
+        if cloud==null or not cloud.get_meta("m03_smoke_billboard",false):
+            continue
+        var p:Vector3=cloud.get_meta("m03_smoke_rest_pos")
+        var s:Vector3=cloud.get_meta("m03_smoke_rest_scale")
+        var c:Color=cloud.get_meta("m03_smoke_rest_color")
+        var angle:float=TAU*phase+float(cloud.get_meta("m03_smoke_index"))*0.87
+        cloud.position=p if rest else p+Vector3(0.031*sin(angle),0.022*sin(angle+0.5),0.035*cos(angle))
+        cloud.scale=s if rest else s*(1.0+0.09*sin(angle+0.6))
+        var mat:=cloud.material_override as StandardMaterial3D
+        if not rest:
+            c.a*=0.83+0.17*cos(angle)
+        mat.albedo_color=c
+
 static func _wake_mesh(side:int)->ArrayMesh:
     var key:String="wake:"+str(side)
     if _geometry.has(key):
@@ -328,7 +391,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.8")
+    root.set_meta("m03_art_revision","1.9")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -576,19 +639,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var plume:=_node(fx,"Humo",Vector3(0.20,0.96,0.40))
     var plume_mat:=_mat(Color.WHITE,0.98,0.0)
     plume_mat.vertex_color_use_as_albedo=true
-    var main_plume:=_put(plume,"PlumaContinua",_smoke_mesh(10 if lod>=13 else (8 if lod>=8 else 6)),plume_mat,Vector3.ZERO)
     if lod>=13:
-        # A low, layered drifting cloud rather than a single tall column.
-        # Opaque stylized lobes preserve depth sorting on mobile/WebGL.
-        main_plume.scale=Vector3(1.10,0.76,1.08)
-        var cloud_mat:=_mat(Color("#b6b9b8"),0.98,0.0)
-        cloud_mat.vertex_color_use_as_albedo=true
-        var cloud_a:=_put(plume,"NubeDerivaA",_smoke_mesh(8),cloud_mat,Vector3(-0.055,0.075,0.17))
-        cloud_a.scale=Vector3(1.10,0.56,1.25)
-        cloud_a.rotation.z=0.32
-        var cloud_b:=_put(plume,"NubeDerivaB",_smoke_mesh(8),plume_mat,Vector3(0.07,0.22,0.26))
-        cloud_b.scale=Vector3(0.78,0.46,0.95)
-        cloud_b.rotation.z=-0.38
+        _soft_smoke(plume)
+    else:
+        _put(plume,"PlumaContinua",_smoke_mesh(8 if lod>=8 else 6),plume_mat,Vector3.ZERO)
     var debris:=_node(fx,"Restos")
     for i in range(3):
         _box(debris,"Placa_%d"%i,Vector3(-0.18+i*0.15,0.49,0.91),Vector3(0.10,0.04,0.13),soot).rotation.y=0.45*i
@@ -653,11 +707,7 @@ static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
     (ship.get_node("TorreProa/DestelloProa") as Node3D).hide()
     var smoke_group:Node3D=fx.get_node("Humo") as Node3D
     smoke_group.rotation=Vector3.ZERO
-    var cloud_a:Node3D=smoke_group.get_node_or_null("NubeDerivaA") as Node3D
-    var cloud_b:Node3D=smoke_group.get_node_or_null("NubeDerivaB") as Node3D
-    if cloud_a!=null and cloud_b!=null:
-        cloud_a.position=Vector3(-0.055,0.075,0.17)
-        cloud_b.position=Vector3(0.07,0.22,0.26)
+    _soft_smoke_pose(smoke_group,0.0,true)
     var wake:Node3D=root.get_node("Estela") as Node3D
     wake.hide()
     wake.scale=Vector3.ONE
@@ -679,11 +729,7 @@ static func animate_damage(root:Node3D,phase:float)->bool:
     (fx.get_node("Fuego") as Node3D).scale=Vector3(severity,severity*(1.0+0.15*sin(TAU*t)),severity)
     var smoke_group:Node3D=fx.get_node("Humo") as Node3D
     smoke_group.rotation.z=0.08*sin(TAU*t)
-    var cloud_a:Node3D=smoke_group.get_node_or_null("NubeDerivaA") as Node3D
-    var cloud_b:Node3D=smoke_group.get_node_or_null("NubeDerivaB") as Node3D
-    if cloud_a!=null and cloud_b!=null:
-        cloud_a.position=Vector3(-0.055+0.018*sin(TAU*t),0.075,0.17+0.035*sin(TAU*t))
-        cloud_b.position=Vector3(0.07,0.22+0.025*sin(TAU*t),0.26+0.022*cos(TAU*t))
+    _soft_smoke_pose(smoke_group,t)
     return true
 
 static func pose_impact(root:Node3D,kind:String,phase:float)->bool:
