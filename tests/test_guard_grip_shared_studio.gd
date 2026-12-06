@@ -9,6 +9,19 @@ func _studio_capture(view: SubViewport,label: String)->bool:
     var image: Image=view.get_texture().get_image()
     return image!=null and not image.is_empty() and image.save_png(STUDIO_OUT+"/"+label+".png")==OK
 
+func _check_direct_frame(studio: Control,view: SubViewport,label: String)->void:
+    var info: Dictionary=studio.call("_guard_entry_evidence")
+    var frame: Dictionary=info.get("framing",{})
+    check(studio.preview==view and studio.infantry_review_lod==8 and info.get("physical",false),"direct entry actual model "+label)
+    check(frame.get("inspection",false) and is_equal_approx(float(frame.get("zoom",0.0)),1.0),"direct inspection uses review zoom "+label)
+    var w: float=float(frame.get("width_ratio",0.0))
+    var h: float=float(frame.get("height_ratio",0.0))
+    var x: float=absf(float(frame.get("center_x_ratio",1.0)))
+    var y: float=absf(float(frame.get("center_y_ratio",1.0)))
+    check(h>=0.45 and h<=0.86 and w>0.12 and w<=0.90,"readable actual projected model "+label)
+    check(x+w*0.5<=0.47 and y+h*0.5<=0.47,"actual visible bounds fit "+label)
+    print("GUARD DIRECT FRAME ",label," ",JSON.stringify(frame))
+
 func _run()->void:
     root.size=Vector2i(1280,720)
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(STUDIO_OUT))==OK,"output")
@@ -24,6 +37,26 @@ func _run()->void:
     studio.call("_display_role","line")
     await process_frame
     var preview: SubViewport=studio.preview
+    # Direct inspection must not inherit the explicit reduced tactical zoom.
+    for size in [Vector2i(1280,720),Vector2i(844,390)]:
+        root.size=size
+        await process_frame
+        await process_frame
+        studio.call("_display_role","line")
+        await process_frame
+        for variant in ["agarre","acabado"]:
+            check(studio.call("_studio_apply_guard_entry",variant),"direct link "+variant)
+            await process_frame
+            var label: String="%dx%d_%s"%[size.x,size.y,variant]
+            _check_direct_frame(studio,preview,label)
+            check(await _studio_capture(preview,"frame_"+label),"real inspection capture "+label)
+        studio.call("_infantry_review_lod",8)
+        check(is_equal_approx(studio._zoom,0.38) and not studio._guard_inspection_frame,"explicit tactical distance still available")
+    root.size=Vector2i(1280,720)
+    await process_frame
+    await process_frame
+    studio.call("_display_role","line")
+    await process_frame
     var hero: Node3D=studio.model_root
     check(studio.infantry_review_lod==13 and not hero.has_meta(Grip.FLAG),"default hero unchanged")
     check(studio.call("_studio_role_from_link_key","G01")=="line","safe G01 link")
