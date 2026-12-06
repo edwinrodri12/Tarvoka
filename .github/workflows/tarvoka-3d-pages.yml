@@ -953,6 +953,18 @@ jobs:
             (cd /tmp/tarvoka-logistic-qa && sha256sum audit_logistic_silhouette.py > audit.sha256)
           fi
           (cd /tmp/tarvoka-logistic-qa && sha256sum *.cjs > source.sha256)
+          # Capture exact Guard provenance BEFORE deleting the source checkout.
+          rm -f /tmp/tarvoka-guard-provenance.json /tmp/tarvoka-guard-provenance.py
+          if test -s hq-android-v15/tools/audit_guard_webgl_provenance.py; then
+            cp hq-android-v15/tools/audit_guard_webgl_provenance.py /tmp/tarvoka-guard-provenance.py
+            cmp hq-android-v15/tools/audit_guard_webgl_provenance.py /tmp/tarvoka-guard-provenance.py
+            python3 /tmp/tarvoka-guard-provenance.py capture --source hq-android-v15 --target . --commit "$(cat /tmp/tarvoka-studio-source-sha)" --receipt /tmp/tarvoka-guard-provenance.json
+          else
+            if grep -Fq 'func _guard_entry_evidence()' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing required Guard provenance verifier' >&2
+              exit 1
+            fi
+          fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -3234,19 +3246,16 @@ jobs:
               info['logistic_v95_revision'] = 'V95-review'
               info['logistic_v95_entry'] = '?unidad=logistico&arte=v95'
               info['logistic_v95_kit_sha256'] = hashlib.sha256(canteen.read_bytes()).hexdigest()
-          if 'func _guard_entry_evidence()' in adapter_text:
-              guard_helper = Path('scripts/ui/InfantryGuardGripReview.gd')
-              guard_adapter = Path('scripts/ui/BastionStudioAdapter.gd')
-              for file in (guard_helper, guard_adapter):
-                  assert file.read_bytes() == (Path('hq-android-v15') / file).read_bytes(), 'Guard source provenance drift: ' + str(file)
-              info['guard_grip_sha256'] = hashlib.sha256(guard_helper.read_bytes()).hexdigest()
-              info['guard_studio_sha256'] = hashlib.sha256(guard_adapter.read_bytes()).hexdigest()
-              if 'GuardShoulderReview' in adapter_text:
-                  shoulder=Path('scripts/ui/InfantryGuardShoulderReview.gd')
-                  assert shoulder.read_bytes()==(Path('hq-android-v15')/shoulder).read_bytes()
-                  info['guard_shoulder_sha256']=hashlib.sha256(shoulder.read_bytes()).hexdigest()
-          elif 'func _guard_entry_evidence()' in Path('hq-android-v15/scripts/ui/BastionStudioAdapter.gd').read_text(encoding='utf-8'):
-              raise AssertionError('Guard runtime evidence lost during Studio overlay')
+          guard_receipt = Path('/tmp/tarvoka-guard-provenance.json')
+          if guard_receipt.is_file():
+              import subprocess
+              guard_proof = json.loads(subprocess.check_output([
+                  'python3', '/tmp/tarvoka-guard-provenance.py', 'verify',
+                  '--target', '.', '--commit', commit, '--receipt', str(guard_receipt)
+              ], text=True))
+              info.update(guard_proof)
+          else:
+              assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -3503,7 +3512,7 @@ jobs:
                   rows.push({name,query,info,errors,canvas:{width:png.width,height:png.height,colors:colors.size}});
                 }finally{await page.close();}
               }
-              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,rows},null,2));
+              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,rows},null,2));
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
