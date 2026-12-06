@@ -147,7 +147,10 @@ static func is_unit_visible(state: Dictionary, faction: int, unit_id: String) ->
 # Authoritative, immutable snapshot of what each team has ever explored.
 # Persist only when fog is enabled, preserving the exact old save structure.
 static func update_exploration(state: Dictionary) -> Dictionary:
-    var result: Dictionary = state.duplicate(true)
+    return update_exploration_owned(state.duplicate(true))
+
+# Exclusively owned phase state; public update_exploration stays pure.
+static func update_exploration_owned(result: Dictionary) -> Dictionary:
     if not enabled(result):
         return result
     # Collect both already-validated sight snapshots before reading any
