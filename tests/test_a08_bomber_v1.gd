@@ -2,6 +2,7 @@ extends SceneTree
 
 const Art = preload("res://scripts/ui/A08BomberV1.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Finish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 var failures: int=0
 
 func _initialize() -> void:
@@ -37,9 +38,11 @@ func closed(part: MeshInstance3D) -> void:
 
 func variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
+    check(model.has_meta(Finish.FLAG)==(lod==13),"inspection refinement isolated")
     var shell := model.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
     var paint := shell.material_override as StandardMaterial3D
     check(paint.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Art.STEEL),"official paint")
+    check((paint.albedo_texture!=null)==(lod==13) and (paint.roughness_texture!=null)==(lod==13),"inspection PBR isolation")
     var triangles: int=0
     for item in model.find_children("*","MeshInstance3D",true,false):
         var mesh := item as MeshInstance3D
@@ -108,12 +111,79 @@ func variant(faction: int, lod: int) -> int:
     model.free()
     return triangles
 
+func _surface_fit(model:Node3D) -> void:
+    var fitted:int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.has_meta("a08_v110_support"):
+            continue
+        fitted+=1
+        var support:=part.get_parent().get_node_or_null(NodePath(str(part.get_meta("a08_v110_support")))) as MeshInstance3D
+        check(support!=null,"exact supporting mesh "+str(part.name))
+        if support==null:
+            continue
+        var top_count:int=0
+        var bottom_count:int=0
+        for v in part.mesh.get_faces():
+            var p:Vector3=part.transform*v
+            var y:float=Finish.surface_y(support,p.x,p.z)
+            check(is_finite(y),"finite actual surface "+str(part.name))
+            if is_finite(y):
+                var delta:float=p.y-y
+                check(absf(delta+0.003)<0.0001 or absf(delta-0.011)<0.0001,"seated conformal geometry "+str(part.name))
+                if delta>0.0:
+                    top_count+=1
+                else:
+                    bottom_count+=1
+        check(top_count>0 and bottom_count>0,"physical overlap and exposed face "+str(part.name))
+    check(fitted==(10 if model.has_meta(Finish.REAR_FLAG) else 6),"all conformal joints and catches")
+
+func _tactical_parity() -> void:
+    for lod in [6,8]:
+        for faction in range(-1,8):
+            var before:Node3D=Art.build(faction,lod,false)
+            var after:Node3D=Art.build(faction,lod,true)
+            for action in ["idle","move","attack","impact","destroy"]:
+                var phase:float=0.5
+                var damage:int=4 if action=="destroy" else (1 if action=="impact" else 0)
+                check(Art.pose(before,action,phase,damage) and Art.pose(after,action,phase,damage),"tactical pose parity")
+                var aa:Array[Node]=before.find_children("*","MeshInstance3D",true,false)
+                var bb:Array[Node]=after.find_children("*","MeshInstance3D",true,false)
+                check(aa.size()==bb.size(),"tactical mesh inventory parity")
+                for j in range(mini(aa.size(),bb.size())):
+                    var x:=aa[j] as MeshInstance3D
+                    var y:=bb[j] as MeshInstance3D
+                    check(before.get_path_to(x)==after.get_path_to(y) and x.transform==y.transform and x.visible==y.visible and x.mesh.get_faces()==y.mesh.get_faces(),"unchanged tactical mesh and pose")
+                    var xm:=x.material_override as StandardMaterial3D
+                    var ym:=y.material_override as StandardMaterial3D
+                    check(xm.albedo_color==ym.albedo_color and xm.roughness==ym.roughness and xm.metallic==ym.metallic and xm.albedo_texture==ym.albedo_texture and xm.roughness_texture==ym.roughness_texture,"unchanged tactical material")
+            before.free()
+            after.free()
+
 func _run() -> void:
+    _tactical_parity()
     for faction in range(-1,8):
         var low: int=variant(faction,6)
         var medium: int=variant(faction,8)
         var high: int=variant(faction,13)
         check(low<medium and medium<high and high<4500,"LOD budget order")
+    var legacy:Node3D=Art.build(0,13,false)
+    var refined:Node3D=Art.build(0,13,true)
+    var legacy_count:int=legacy.find_children("*","MeshInstance3D",true,false).size()
+    var previous:Node3D=Art.build(0,13,true,false)
+    check(previous.find_children("*","MeshInstance3D",true,false).size()==legacy_count+13,"preserve thirteen V1.10 parts")
+    check(refined.find_children("*","MeshInstance3D",true,false).size()==legacy_count+19,"bounded six additional V1.10.1 parts")
+    check(not previous.has_meta(Finish.REAR_FLAG) and refined.has_meta(Finish.REAR_FLAG),"independent rear finish switch")
+    _surface_fit(previous)
+    for side in [-1,1]:
+        var liner:=refined.get_node("Airframe/Nacelle_%d/V1101_ExhaustLiner"%side) as MeshInstance3D
+        check(liner.mesh.get_faces().size()/3==96 and liner.mesh.get_aabb().size.z<=0.021,"closed shallow exhaust liner budget")
+        check(liner.mesh.get_aabb().position.z<0.89 and liner.mesh.get_aabb().end.z>0.89,"liner overlaps original exhaust face")
+    previous.free()
+    check(not legacy.has_meta(Finish.FLAG) and refined.has_meta(Finish.FLAG),"actual baseline and revised model")
+    _surface_fit(refined)
+    legacy.free()
+    refined.free()
     var a: Node3D=Art.build(0,13)
     var b: Node3D=Art.build(1,13)
     var am := a.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
@@ -200,9 +270,30 @@ func _run() -> void:
         view.add_child(model)
         await capture(view,folder+"/a08_faction_%d.png"%faction)
         model.free()
+    # Same lighting/camera: baseline and candidate on actual model build.
+    for i in range(4):
+        var points:Array[Vector3]=[Vector3(4,4,-6),Vector3(2.5,1.8,-4),Vector3(2.6,1.5,4),Vector3(3.5,5.0,2)]
+        var centers:Array[Vector3]=[Vector3.ZERO,Vector3(0,0.13,-0.70),Vector3(0,0,0.80),Vector3(0,0.12,0.1)]
+        camera.position=points[i]
+        camera.look_at(centers[i])
+        camera.size=4.45 if i==0 else 2.4
+        for enabled in [false,true]:
+            model=Art.build(0,13,enabled)
+            view.add_child(model)
+            await capture(view,folder+"/a08_finish_%d_%s.png"%[i,"new" if enabled else "old"])
+            model.free()
+    for i in range(2):
+        camera.position=Vector3(-3.1,1.8,5.0) if i==0 else Vector3(3.0,8.0,-2.0)
+        camera.look_at(Vector3(0,0,0.8) if i==0 else Vector3.ZERO)
+        camera.size=2.6 if i==0 else 4.45
+        for enabled in [false,true]:
+            model=Art.build(0,13,true,enabled)
+            view.add_child(model)
+            await capture(view,folder+"/a08_rear_%d_%s.png"%[i,"new" if enabled else "old"])
+            model.free()
     view.queue_free()
     if failures==0:
-        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 25 native renders")
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 37 native renders")
     quit(0 if failures==0 else 1)
 
 func capture(view: SubViewport, path: String) -> void:
