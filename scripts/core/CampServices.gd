@@ -177,6 +177,26 @@ static func _valid_observed_camps(state:Dictionary)->bool:
             return false
     return true
 
+# The validated roster guarantees at most one living surface occupant
+# at a cell. Index only own living ground units on actual service camps.
+# No private enemy stock, dead units or aircraft can enter the bill.
+# References stay inside the current snapshot and are never returned to UI.
+static func _service_occupants(state:Dictionary,side:int) -> Dictionary:
+    var wanted:Dictionary={}
+    for camp in state.get("camps",[]):
+        if camp["owner"]==side and camp["kind"] in ["suministros","medico"]:
+            wanted[camp["pos"]]=true
+    var occupants:Dictionary={}
+    if wanted.is_empty():
+        return occupants
+    for unit in state["units"]:
+        if unit["faction"]!=side or unit["hp"]<=0 or not wanted.has(unit["pos"]) or Domains.domain(unit)!=Domains.GROUND:
+            continue
+        occupants[unit["pos"]]=unit
+        if occupants.size()==wanted.size():
+            break
+    return occupants
+
 # All quotes are detached; authority and observation use the same bill.
 static func _collect_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
     var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
@@ -185,23 +205,21 @@ static func _collect_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictio
     if not credits is Array or credits.size()!=2 or not credits[side] is int or credits[side]<0 or credits[side]>Economy.MAX_CREDITS or not economy.get("modern",false) is bool:
         return result
     var remaining:int=int(credits[side])
+    var occupants:Dictionary=_service_occupants(state,side)
     for camp in state.get("camps",[]):
-        if not camp is Dictionary or int(camp.get("owner",-1))!=side or int(camp.get("hp",0))<=0:
+        if camp["owner"]!=side or not occupants.has(camp["pos"]):
             continue
-        for unit in state["units"]:
-            if not unit is Dictionary or int(unit.get("faction",-1))!=side or unit.get("pos")!=camp.get("pos"):
-                continue
-            var service:Dictionary=quote_unit(str(camp["kind"]),unit,bool(economy.get("modern",false)),remaining,policy)
-            if not service.get("valid",false):
-                continue
-            var cost:int=int(service["cost"])
-            var uid:String=str(unit["id"])
-            remaining-=cost
-            result["cost"]+=cost
-            result["occupants"][uid]=true
-            service["kind"]=str(camp["kind"])
-            result["quotes"][uid]=service
-            break
+        var unit:Dictionary=occupants[camp["pos"]]
+        var service:Dictionary=quote_unit(str(camp["kind"]),unit,bool(economy.get("modern",false)),remaining,policy)
+        if not service.get("valid",false):
+            continue
+        var cost:int=int(service["cost"])
+        var uid:String=str(unit["id"])
+        remaining-=cost
+        result["cost"]+=cost
+        result["occupants"][uid]=true
+        service["kind"]=str(camp["kind"])
+        result["quotes"][uid]=service
     return result
 
 # Exactly one service per friendly occupied camp per completed turn.
@@ -213,24 +231,22 @@ static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
     var side:int=int(state.get("faction",-1))
     if side not in [0,1] or int(state.get("winner",-1))!=-1:
         return state
-    # Validate the state once, then preserve the exact original camp order.
-    # The only evolving fields are own credits and the occupying unit stock.
+    # Validate once, preserve camp order and index the detached units,
+    # never the input state. Credits and stock still evolve sequentially.
     var next: Dictionary=state.duplicate(true)
     var modern:bool=bool(next["economy"].get("modern",false))
+    var occupants:Dictionary=_service_occupants(next,side)
     for camp in next["camps"]:
-        if int(camp["owner"])!=side:
+        if camp["owner"]!=side or not occupants.has(camp["pos"]):
             continue
-        for unit in next.get("units",[]):
-            if not unit is Dictionary or int(unit.get("faction",-1))!=side or unit.get("pos")!=camp["pos"]:
-                continue
-            var service: Dictionary=quote_unit(str(camp["kind"]),unit,modern,int(next["economy"]["credits"][side]),policy)
-            if not service.get("valid",false):
-                continue
-            next["economy"]["credits"][side]-=int(service["cost"])
-            unit["hp"]=int(unit["hp"])+int(service["hp"])
-            if unit.has("ammo"):
-                unit["ammo"]=int(unit["ammo"])+int(service["ammo"])
-            if unit.has("fuel"):
-                unit["fuel"]=int(unit["fuel"])+int(service["fuel"])
-            break
+        var unit:Dictionary=occupants[camp["pos"]]
+        var service:Dictionary=quote_unit(str(camp["kind"]),unit,modern,int(next["economy"]["credits"][side]),policy)
+        if not service.get("valid",false):
+            continue
+        next["economy"]["credits"][side]-=int(service["cost"])
+        unit["hp"]=int(unit["hp"])+int(service["hp"])
+        if unit.has("ammo"):
+            unit["ammo"]=int(unit["ammo"])+int(service["ammo"])
+        if unit.has("fuel"):
+            unit["fuel"]=int(unit["fuel"])+int(service["fuel"])
     return next
