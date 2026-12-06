@@ -109,6 +109,29 @@ func compare_end(old:Node3D,new:Node3D,enabled:bool) -> void:
     check(changed==(5 if enabled else 0),"five target shells only")
     check(new.has_meta(Finish.END_FINISH_FLAG)==enabled,"end finish isolation")
 
+func compare_hardware(old:Node3D,new:Node3D,enabled:bool) -> void:
+    var a:Array[Node]=old.find_children("*","MeshInstance3D",true,false)
+    var b:Array[Node]=new.find_children("*","MeshInstance3D",true,false)
+    check(a.size()==b.size(),"hardware node count")
+    var changed:int=0
+    for i in range(mini(a.size(),b.size())):
+        var x:=a[i] as MeshInstance3D
+        var y:=b[i] as MeshInstance3D
+        var am:=x.material_override as StandardMaterial3D
+        var bm:=y.material_override as StandardMaterial3D
+        check(old.get_path_to(x)==new.get_path_to(y) and x.mesh.get_faces()==y.mesh.get_faces() and x.mesh.get_aabb()==y.mesh.get_aabb(),"hardware exact shared mesh")
+        check(x.transform==y.transform and x.visible==y.visible,"hardware pose unchanged")
+        check(am.albedo_color==bm.albedo_color and am.transparency==bm.transparency,"hardware exact paint and opacity")
+        if enabled and x.name in ["DorsalSpine","NoseCap","LeadingEdgeArmor","DorsalShoulder","FinRootFairing","IntakeLip","AftCowl","ControlShell","DoorShell"]:
+            changed+=1
+            check(bm.albedo_texture!=null and bm.roughness_texture!=null and bm.uv1_triplanar,"hardware grain")
+            check(bm.albedo_texture.get_image().has_mipmaps() and bm.roughness_texture.get_image().has_mipmaps(),"hardware mipmaps")
+            check(bm.roughness>=0.43 and bm.roughness<=0.66 and bm.metallic>=0.24 and bm.metallic<=0.57,"bounded hardware constants")
+        else:
+            check(am.albedo_texture==bm.albedo_texture and am.roughness_texture==bm.roughness_texture and am.normal_texture==bm.normal_texture and am.roughness==bm.roughness and am.metallic==bm.metallic,"hardware non-target unchanged")
+    check(changed==(16 if enabled else 0),"sixteen hardware targets")
+    check(new.has_meta(Finish.HARDWARE_FLAG)==enabled,"hardware opt-in isolation")
+
 func _run() -> void:
     var shared:Texture2D
     for faction in range(-1,8):
@@ -120,6 +143,8 @@ func _run() -> void:
             compare_relief(new,relief,lod==13)
             var end_model:Node3D=Art.build(faction,lod,true,true,true,true,true,true,true)
             compare_end(relief,end_model,lod==13)
+            var hardware:Node3D=Art.build(faction,lod,true,true,true,true,true,true,true,true)
+            compare_hardware(end_model,hardware,lod==13)
             for stage in range(5):
                 for action in ["idle","move","attack","impact","destroy"]:
                     check(Art.pose(old,action,0.35,stage) and Art.pose(new,action,0.35,stage),"same action acceptance")
@@ -128,12 +153,17 @@ func _run() -> void:
                     compare_relief(new,relief,lod==13)
                     check(Art.pose(end_model,action,0.35,stage),"end finish action")
                     compare_end(relief,end_model,lod==13)
+                    check(Art.pose(hardware,action,0.35,stage),"hardware action")
+                    compare_hardware(end_model,hardware,lod==13)
             check(Art.repaint(old,7) and Art.repaint(new,7),"repaint")
             compare(old,new,lod==13)
             check(Art.repaint(relief,7),"relief repaint")
             compare_relief(new,relief,lod==13)
             check(Art.repaint(end_model,7),"end finish repaint")
             compare_end(relief,end_model,lod==13)
+            check(Art.repaint(hardware,7),"hardware repaint")
+            compare_hardware(end_model,hardware,lod==13)
+            hardware.free()
             end_model.free()
             relief.free()
             if lod==13:
@@ -220,6 +250,28 @@ func _run() -> void:
             if img!=null and not img.is_empty():
                 check(img.save_png(folder+"/end_%d_%s.png"%[i,"new" if enabled else "old"])==OK,"save end frame")
             model.free()
+    var under:=DirectionalLight3D.new()
+    under.rotation_degrees=Vector3(65,25,0)
+    under.light_energy=0.8
+    view.add_child(under)
+    for i in range(4):
+        var eyes:Array[Vector3]=[Vector3(4,4,-6),Vector3(2.5,1.8,-4),Vector3(-2.6,1.5,4),Vector3(0,-4,-0.7)]
+        var targets:Array[Vector3]=[Vector3.ZERO,Vector3(0,0.13,-0.7),Vector3(0,0,0.8),Vector3(0,-0.27,0.12)]
+        camera.position=eyes[i]
+        camera.look_at(targets[i])
+        camera.size=4.45 if i==0 else 2.4
+        for enabled in [false,true]:
+            var model:Node3D=Art.build(0,13,true,true,true,true,true,true,true,enabled)
+            view.add_child(model)
+            if i==3: Art.pose(model,"attack",0.5,0)
+            await process_frame
+            await process_frame
+            await RenderingServer.frame_post_draw
+            var img:Image=view.get_texture().get_image()
+            check(img!=null and not img.is_empty(),"actual hardware frame")
+            if img!=null and not img.is_empty():
+                check(img.save_png(folder+"/hardware_%d_%s.png"%[i,"new" if enabled else "old"])==OK,"save hardware frame")
+            model.free()
     view.queue_free()
-    if failures==0: print("PASS A08 SURFACE REVIEW: 27 variants, 2025 action pairs, 24 real frames; geometry and defaults preserved")
+    if failures==0: print("PASS A08 SURFACE REVIEW: 27 variants, 2700 action pairs, 32 real frames; geometry and defaults preserved")
     quit(0 if failures==0 else 1)

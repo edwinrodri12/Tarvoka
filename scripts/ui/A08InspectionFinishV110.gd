@@ -24,6 +24,9 @@ static var _end_albedo:ImageTexture
 static var _end_roughness:ImageTexture
 static var _end_normal:ImageTexture
 const MAX_END_MESHES:int=8
+const HARDWARE_FLAG:String="a08_hardware_finish_review"
+static var _hardware_albedo:ImageTexture
+static var _hardware_roughness:ImageTexture
 static var _satin_albedo:ImageTexture
 static var _satin_roughness:ImageTexture
 static var _rim: ArrayMesh
@@ -712,4 +715,70 @@ static func apply_end_finish_review(root:Node3D) -> bool:
         parts[i].material_override=axial if i<3 else fin
     root.set_meta("a08_end_fin_enamel",fin)
     root.set_meta(END_FINISH_FLAG,true)
+    return true
+
+# Restrained brushed-metal grain. Shared neutral texture pair, no changes
+# to faction hues, mesh vertices, animation transforms or damage nodes.
+static func _hardware_grain(rough:bool) -> ImageTexture:
+    var cached:ImageTexture=_hardware_roughness if rough else _hardware_albedo
+    if cached!=null: return cached
+    var image:=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var grain:float=float((x*67+y*113+x*y*17)%251)/250.0
+            var brush:float=0.5+0.5*cos(TAU*float(y)/16.0)
+            var value:float=lerpf(0.88,1.0,0.35*grain+0.65*brush) if rough else lerpf(0.92,1.0,0.25*grain+0.75*brush)
+            image.set_pixel(x,y,Color(value,value,value,1))
+    image.generate_mipmaps()
+    cached=ImageTexture.create_from_image(image)
+    if rough: _hardware_roughness=cached
+    else: _hardware_albedo=cached
+    return cached
+
+static func apply_hardware_review(root:Node3D) -> bool:
+    if not is_instance_valid(root) or not root.has_meta(END_FINISH_FLAG) or root.has_meta(HARDWARE_FLAG):
+        return false
+    # Each role keeps the original albedo_color. Roughness and metallic are
+    # deliberately differentiated: armor, machined lip, steel control and painted door.
+    var specs:Array[Dictionary]=[
+        {"path":"DorsalSpine","role":"armor","rough":0.58,"metal":0.46},
+        {"path":"NoseCap","role":"nose","rough":0.48,"metal":0.37}]
+    for side in [-1,1]:
+        var wing:String="Wing_%d/"%side
+        var engine:String="Nacelle_%d/"%side
+        specs.append_array([
+            {"path":wing+"LeadingEdgeArmor","role":"armor","rough":0.58,"metal":0.46},
+            {"path":wing+"DorsalShoulder","role":"shoulder","rough":0.66,"metal":0.38},
+            {"path":"Fin_%d/FinRootFairing"%side,"role":"armor","rough":0.58,"metal":0.46},
+            {"path":engine+"IntakeLip","role":"lip","rough":0.44,"metal":0.57},
+            {"path":engine+"AftCowl","role":"cowl","rough":0.52,"metal":0.50},
+            {"path":wing+"Control/ControlShell","role":"control","rough":0.43,"metal":0.55},
+            {"path":"Bay/Door_%d/DoorShell"%side,"role":"door","rough":0.64,"metal":0.24}])
+    var parts:Array[MeshInstance3D]=[]
+    var replacements:Array[StandardMaterial3D]=[]
+    var materials:Dictionary={}
+    for spec in specs:
+        var part:=root.get_node_or_null("Airframe/"+str(spec["path"])) as MeshInstance3D
+        if part==null or not part.material_override is StandardMaterial3D: return false
+        var original:=part.material_override as StandardMaterial3D
+        var role:String=str(spec["role"])
+        var mat:=materials.get(role) as StandardMaterial3D
+        if mat==null:
+            mat=original.duplicate() as StandardMaterial3D
+            mat.roughness=float(spec["rough"])
+            mat.metallic=float(spec["metal"])
+            mat.albedo_texture=_hardware_grain(false)
+            mat.roughness_texture=_hardware_grain(true)
+            mat.uv1_triplanar=true
+            mat.uv1_scale=Vector3(5,5,5)
+            mat.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+            materials[role]=mat
+        elif mat.albedo_color!=original.albedo_color:
+            return false
+        parts.append(part)
+        replacements.append(mat)
+    for i in range(parts.size()):
+        parts[i].material_override=replacements[i]
+    root.set_meta("a08_hardware_door_enamel",materials["door"])
+    root.set_meta(HARDWARE_FLAG,true)
     return true

@@ -36,7 +36,7 @@ jobs:
           from PIL import Image,ImageChops
           import json,hashlib
           root=Path('build/qa/a08-surface-review')
-          expected={f'{group}_{i}_{v}.png' for group in ('surface','relief','end') for i in range(4) for v in ('old','new')}
+          expected={f'{group}_{i}_{v}.png' for group in ('surface','relief','end','hardware') for i in range(4) for v in ('old','new')}
           assert {p.name for p in root.glob('*.png')}==expected
           hashes={}
           images={}
@@ -48,7 +48,7 @@ jobs:
                   assert any(lo!=hi for lo,hi in rgb.getextrema())
                   images[name]=rgb
               hashes[name]=hashlib.sha256(p.read_bytes()).hexdigest()
-          diffs={f'{group}_{i}':sum(ImageChops.difference(images[f'{group}_{i}_old.png'],images[f'{group}_{i}_new.png']).convert('L').histogram()[9:]) for group in ('surface','relief','end') for i in range(4)}
+          diffs={f'{group}_{i}':sum(ImageChops.difference(images[f'{group}_{i}_old.png'],images[f'{group}_{i}_new.png']).convert('L').histogram()[9:]) for group in ('surface','relief','end','hardware') for i in range(4)}
           print(json.dumps(diffs))
           assert min(diffs.values())>=100,'Surface detail must be visible from every selected viewpoint'
           (root/'receipt.json').write_text(json.dumps({'hashes':hashes,'pixel_differences':diffs},indent=2))
