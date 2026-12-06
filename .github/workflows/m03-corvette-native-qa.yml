@@ -1,0 +1,53 @@
+name: TARVOKA M03 corvette V1 native art QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/M03CorvetteV1.gd'
+      - 'tests/test_m03_corvette_v1.gd'
+      - '.github/workflows/m03-corvette-native-qa.yml'
+  push:
+    branches: [main, art/m03-corvette-v1-20261206]
+    paths:
+      - 'scripts/ui/M03CorvetteV1.gd'
+      - 'tests/test_m03_corvette_v1.gd'
+      - '.github/workflows/m03-corvette-native-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  corvette:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version
+      - name: Import and render M03 prototype
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-v1
+          git rev-parse HEAD > build/qa/m03-v1/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd tests/test_m03_corvette_v1.gd > build/qa/m03-v1/source-sha256.txt
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/
+          fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-v1/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-v1/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_corvette_v1.gd 2>&1 | tee build/qa/m03-v1/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m03-v1/native.log; then exit 1; fi
+          grep -F 'PASS M03 V1.0: 27 variants, 135 states, 22 actual native renders' build/qa/m03-v1/native.log
+          test "$(find build/qa/m03-v1 -name '*.png' | wc -l)" -eq 22
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-v1-native
+          path: build/qa/m03-v1/
+          if-no-files-found: warn
+          retention-days: 14
