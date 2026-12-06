@@ -74,7 +74,10 @@ static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedV
     # Compute the complete candidate off-camera. Invalid bounds must never
     # alter the shared camera (not even its projection or zoom).
     var focus:Vector3=model_transform.origin+Vector3(0,0.75,0)
-    var next:=Transform3D(Basis.IDENTITY,focus+Vector3(5,3.8,-6.2))
+    # The host starts the model at yaw -32 degrees. Looking from +X
+    # aligns nearly with the bow and hides the hull length; use the
+    # opposite forward quarter to show both bow and flank at rest.
+    var next:=Transform3D(Basis.IDENTITY,focus+Vector3(-3.6,3.6,-6.4))
     next=next.looking_at(focus,Vector3.UP)
     var bounds:Rect2=_project_points(next.affine_inverse()*model_transform,points)
     if not bounds.has_area() or not bounds.is_finite():
