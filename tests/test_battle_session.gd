@@ -6,6 +6,12 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Turns = preload("res://scripts/core/Turns.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
+const Relays = preload("res://scripts/core/RelayControl.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
+const CampServices = preload("res://scripts/core/CampServices.gd")
 
 func _initialize() -> void:
     var terrain := []
@@ -49,6 +55,7 @@ func _initialize() -> void:
     _check_ordinary_attack_authority(terrain)
     _check_ordinary_move_authority(terrain)
     _check_paid_action_authority(terrain)
+    _check_owned_phase_snapshots()
     print("PASS battle session: move, turn ownership, attack, victory, immutability, faction fallback")
     quit(0)
 
@@ -385,3 +392,139 @@ func _check_paid_action_authority(terrain:Array)->void:
             assert(state==snapshot)
     assert(checks==144)
     print("PASS paid action authority: 144 invalid purchase/resupply orders, exact credits and legacy parity")
+
+# Frozen previous orchestration, including the independent public copy APIs.
+func _reference_end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
+    # Configured camp phases and explicit legacy service requests are
+    # atomic: validate before any upkeep or end-turn side effect.
+    if state.has(Camps.RULES_FIELD):
+        if not Camps.valid_rules(state[Camps.RULES_FIELD]):
+            return {"valid":false,"state":state.duplicate(true)}
+        var authoritative: Dictionary=state[Camps.RULES_FIELD]["medical"]
+        if not camp_service_policy.is_empty() and camp_service_policy!=authoritative:
+            return {"valid":false,"state":state.duplicate(true)}
+        camp_service_policy=authoritative
+    if state.has(Camps.RULES_FIELD) or (state.has("camps") and CampServices.valid_policy(camp_service_policy)):
+        if not CampServices.valid_turn_authority(state,camp_service_policy):
+            return {"valid":false,"state":state.duplicate(true)}
+        if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
+            return {"valid":false,"state":state.duplicate(true)}
+    elif not Session._valid_action_authority(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var next: Dictionary = Logistics.apply_turn_upkeep(state)
+    if next.has("camps") and CampServices.valid_policy(camp_service_policy):
+        next=CampServices.apply_end_turn(next,camp_service_policy)
+    # Fuel attrition can destroy the last platform of a faction.
+    next["winner"] = Turns.winner(next["units"])
+    if int(next["winner"]) != -1:
+        next.erase("opening")
+        if Visibility.enabled(next):
+            next = Visibility.update_exploration(next)
+        return {"valid": true, "state": next}
+    if next.has("economy"):
+        next = Economy.finish_turn(next)
+    if next.has("control"):
+        next = Relays.finish_turn(next)
+        # A relay-score victory stops the match at the end of the scoring
+        # faction's turn; never grant the loser a bonus reply turn.
+        if int(next.get("winner", -1)) != -1:
+            return {"valid": true, "state": next}
+    # The responder and every later phase can order freely.
+    next.erase("opening")
+    next["faction"] = 1 - int(state["faction"])
+    # One deterministic half-turn elapsed; both factions see exactly the
+    # same forecast and new climate before their first action.
+    next = Weather.advance_after_turn(next)
+    # Continue with the post-upkeep army, never restore the pre-consumption array.
+    next["units"] = Turns.begin_turn(next["units"], next["faction"])
+    if next.has("economy"):
+        next = Economy.begin_turn(next)
+    if Visibility.enabled(next):
+        next = Visibility.update_exploration(next)
+    return {"valid": true, "state": next}
+
+func _check_owned_phase_snapshots() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            terrain.append(row)
+        var before: Array[float] = []
+        var after: Array[float] = []
+        for side in [0,1]:
+            for fog in [false,true]:
+                for mode in ["classic","urban","modern"]:
+                    var modern: bool = mode == "modern"
+                    var army: Array = []
+                    var desired: int = 48 if dims.x == 10 else (128 if dims.x == 24 else 256)
+                    for y in range(dims.y):
+                        for x in range(dims.x):
+                            if army.size() >= desired:
+                                continue
+                            var id: int = army.size()
+                            var role: String = ["line","scout","tank","attack_heli","logistics"][id%5] if modern else ["line","scout","artillery"][id%3]
+                            army.append(Roles.make_unit("P%d"%id,id%2,Vector2i(x,y),role))
+                    assert(army.size() == desired)
+                    for relay in [false,true]:
+                        for dynamic in [false,true]:
+                            var state: Dictionary = Session.start(army,terrain,side,fog,relay,mode != "classic",modern,false,"rain",dynamic)
+                            if dynamic:
+                                state["weather_cycle"]["remaining"] = 1
+                            for unit in state["units"]:
+                                unit["acted"] = true
+                                unit["moved"] = true
+                                if unit.has("supply_used"):
+                                    unit["supply_used"] = true
+                                if unit.has("fuel") and unit.get("domain","ground") == "air":
+                                    unit["fuel"] = 1
+                            for step in range(2):
+                                var frozen: Dictionary = state.duplicate(true)
+                                var expected: Dictionary = {}
+                                var actual: Dictionary = {}
+                                var old_us := 0
+                                var new_us := 0
+                                for arm in ([0,1,1,0] if checked%2 == 0 else [1,0,0,1]):
+                                    var started: int = Time.get_ticks_usec()
+                                    if arm == 0:
+                                        expected = _reference_end_turn(state)
+                                        old_us += Time.get_ticks_usec()-started
+                                    else:
+                                        actual = Session.end_turn(state)
+                                        new_us += Time.get_ticks_usec()-started
+                                before.append(old_us/2.0)
+                                after.append(new_us/2.0)
+                                assert(actual == expected and actual["valid"] and state == frozen)
+                                assert(Codec.decode(Codec.encode(actual["state"])) == actual["state"])
+                                var independent: Dictionary = actual["state"].duplicate(true)
+                                actual["state"]["terrain"][0][0] = "water"
+                                actual["state"]["units"][0]["hp"] = 9999
+                                if actual["state"].has("economy"):
+                                    actual["state"]["economy"]["credits"][0] = -99
+                                if actual["state"].has("weather_cycle"):
+                                    actual["state"]["weather_cycle"]["remaining"] = 99
+                                if actual["state"].has("control"):
+                                    actual["state"]["control"]["nodes"][0]["owner"] = 99
+                                assert(state == frozen and expected["state"] == independent)
+                                # Public copy APIs remain detached, including
+                                # their nested unit, economy and climate fields.
+                                var reset: Array = Turns.begin_turn(state["units"],1-side)
+                                reset[0]["hp"] = 7777
+                                var income: Dictionary = Economy.begin_turn(state)
+                                income["terrain"][0][0] = "water"
+                                if dynamic:
+                                    var climate: Dictionary = Weather.advance_after_turn(state)
+                                    climate["weather_cycle"]["remaining"] = 99
+                                assert(state == frozen)
+                                state = independent
+                                checked += 1
+        assert(before.size() == 96 and after.size() == 96)
+        before.sort()
+        after.sort()
+        print("OWNED_PHASE_AB " + JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"samples":96,
+            "baseline_median_us":(before[47]+before[48])/2.0,"owned_median_us":(after[47]+after[48])/2.0,
+            "baseline_p95_us":before[91],"owned_p95_us":after[91]}))
+    assert(checked == 288)
+    print("PASS owned end-phase snapshots: 288 exact transitions, public copy contracts and save isolation")
