@@ -151,6 +151,7 @@ func _initialize() -> void:
     _check_resupply_ledger()
     _check_resupply_participants()
     _check_deterministic_sources()
+    _check_stock_alerts()
     print("PASS logistics: 32 capacities, legacy saves, fuel paths, ammo depletion, paid base and truck resupply, no cheating")
     quit(0)
 
@@ -457,3 +458,92 @@ func _check_deterministic_sources() -> void:
                                 checked += 1
     assert(checked == 672)
     print("PASS deterministic supply sources: 672 mirrored transactions, stable stock debit and save parity")
+
+# Warnings are derived from the actual equipped capacity, not from a
+# minimum threshold that mistakes a full one-shot magazine for depletion.
+func _check_stock_alerts() -> void:
+    var roles_checked := 0
+    var invalid_checked := 0
+    for role in Logistics.CAPACITIES:
+        var unit: Dictionary = Roles.make_unit("U",0,Vector2i(1,1),role)
+        Logistics.equip(unit)
+        var full: Dictionary = unit.duplicate(true)
+        var ammo_cap: int = Logistics.ammo_capacity(role)
+        var fuel_cap: int = Logistics.fuel_capacity(role)
+        assert(Logistics.alert(unit).is_empty(),role)
+        if ammo_cap > 0:
+            unit["ammo"] = 0
+            assert(Logistics.alert(unit) == "MUNICION AGOTADA")
+            if ammo_cap > 1:
+                var threshold: int = maxi(1,ammo_cap/4)
+                unit["ammo"] = threshold
+                assert(Logistics.alert(unit) == "Municion baja")
+                unit["ammo"] = threshold+1
+                assert(Logistics.alert(unit).is_empty())
+            unit = full.duplicate(true)
+        if fuel_cap > 0:
+            unit["fuel"] = 0
+            assert(Logistics.alert(unit) == "SIN COMBUSTIBLE")
+            var threshold: int = maxi(2,fuel_cap/4)
+            unit["fuel"] = threshold
+            assert(Logistics.alert(unit) == "Combustible bajo")
+            unit["fuel"] = threshold+1
+            assert(Logistics.alert(unit).is_empty())
+            unit = full.duplicate(true)
+        if role == "logistics":
+            unit["supply_ammo"] = 3
+            assert(Logistics.alert(unit) == "Carga logistica baja")
+            unit["supply_ammo"] = 4
+            unit["supply_fuel"] = 5
+            assert(Logistics.alert(unit) == "Carga logistica baja")
+            unit["supply_fuel"] = 6
+            assert(Logistics.alert(unit).is_empty())
+            unit = full.duplicate(true)
+        for value in [-1,ammo_cap+1,"0",null]:
+            var bad: Dictionary = full.duplicate(true)
+            bad["ammo"] = value
+            var frozen: Dictionary = bad.duplicate(true)
+            assert(Logistics.alert(bad).is_empty() and bad == frozen)
+            invalid_checked += 1
+        var legacy: Dictionary = Roles.make_unit("U",0,Vector2i(1,1),role)
+        assert(Logistics.alert(legacy).is_empty())
+        assert(unit == full)
+        roles_checked += 1
+    assert(roles_checked == 32 and invalid_checked == 128)
+    var summaries := 0
+    for side in [0,1]:
+        var pos := Vector2i(2 if side == 0 else 7,3)
+        for role in ["fpv","loitering","usv"]:
+            var map: Array = []
+            for y in range(8):
+                var row: Array = []
+                row.resize(10)
+                row.fill("plain")
+                map.append(row)
+            if role == "usv":
+                map[pos.y][pos.x] = "water"
+            for fog in [false,true]:
+                var state: Dictionary = Session.start([
+                    Roles.make_unit("D",side,pos,role),
+                    Roles.make_unit("E",1-side,pos+Vector2i.DOWN,"line")
+                ],map,side,fog,false,true,true)
+                assert(Codec.decode(Codec.encode(state)) == state)
+                for phase in [side,1-side]:
+                    var full: Dictionary = state.duplicate(true)
+                    full["faction"] = phase
+                    var frozen: Dictionary = full.duplicate(true)
+                    var text: String = TacticalHints.unit_summary(full,"D",side)
+                    assert(text.contains("Municion 1/1") and not text.contains("ATENCION:"),text)
+                    assert(full == frozen)
+                    var depleted: Dictionary = full.duplicate(true)
+                    depleted["units"][0]["ammo"] = 0
+                    frozen = depleted.duplicate(true)
+                    text = TacticalHints.unit_summary(depleted,"D",side)
+                    assert(text.contains("Municion 0/1") and text.contains("ATENCION: MUNICION AGOTADA"),text)
+                    assert(depleted == frozen)
+                    var public_full: String = TacticalHints.unit_summary(full,"D",1-side)
+                    var public_empty: String = TacticalHints.unit_summary(depleted,"D",1-side)
+                    assert(public_full == public_empty and not public_full.contains("Municion ") and not public_full.contains("ATENCION:"))
+                    summaries += 2
+    assert(summaries == 48)
+    print("PASS logistics stock alerts: 32 full capacities, 128 malformed stocks, 48 own HUD summaries and enemy privacy")
