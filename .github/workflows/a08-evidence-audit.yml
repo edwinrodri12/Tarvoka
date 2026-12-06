@@ -45,10 +45,10 @@ jobs:
       # The branch push reproduces the initial accepted evidence; manual runs
       # can audit any current native/browser pair and require public proof.
       - name: Reopen exact original native and WebGL artifacts
-        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-independent-public-proof-20261203' || github.ref_name == 'qa/a08-v1102-export-proof-20261206'
+        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-independent-public-proof-20261203' || github.ref_name == 'qa/a08-v1102-export-proof-20261206' || github.ref_name == 'qa/a08-archive-finish-provenance-20261206'
         env:
-          NATIVE_RUN: ${{ inputs.native_run || (github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073404' || '47036754270') }}
-          BROWSER_RUN: ${{ inputs.browser_run || (github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073368' || '47033672477') }}
+          NATIVE_RUN: ${{ inputs.native_run || (github.ref_name == 'qa/a08-archive-finish-provenance-20261206' && '47608708313' || github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073404' || '47036754270') }}
+          BROWSER_RUN: ${{ inputs.browser_run || (github.ref_name == 'qa/a08-archive-finish-provenance-20261206' && '47608708358' || github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073368' || '47033672477') }}
           INCLUDE_PUBLIC: ${{ inputs.include_public || false }}
         run: |
           set -euo pipefail
@@ -66,6 +66,20 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == "qa/a08-v1102-export-proof-20261206" ]]; then
             test "$native_sha" = deba0ad4f3302b65f2597886aeeb2e8ca66612fc
             test "$source_sha" = "$native_sha"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" == "qa/a08-archive-finish-provenance-20261206" ]]; then
+            test "$native_sha" = 1d86f841a00e7ee78e88d62c0aa980f9872fc0cb
+            test "$source_sha" = "$native_sha"
+            # Verify the exact GitHub ZIP digests before reopening the evidence.
+            for item in "$NATIVE_RUN:tarvoka-a08-v1-native:15971345250:c1cafc757239cd3cd28e6d61b5c46a6185f65b15b3ec0e9757e8296a6865a3d5" "$BROWSER_RUN:tarvoka-a08-webgl-replay:15971184267:3046fb25d8ad6501cc40b6621d57c83f6965c74b5d8dd2cbf6d763a9712e56c8"; do
+              IFS=: read -r run artifact id digest <<< "$item"
+              meta=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq "[.artifacts[] | select(.name == \"$artifact\" and .expired == false)]")
+              test "$(jq length <<< "$meta")" = 1
+              test "$(jq -r '.[0].id' <<< "$meta")" = "$id"
+              test "$(jq -r '.[0].digest' <<< "$meta")" = "sha256:$digest"
+              gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "/tmp/$artifact.zip"
+              echo "$digest  /tmp/$artifact.zip" | sha256sum -c -
+            done
           fi
           gh run download "$NATIVE_RUN" -n tarvoka-a08-v1-native -D /tmp/a08-audit/native
           gh run download "$BROWSER_RUN" -n tarvoka-a08-webgl-replay -D /tmp/a08-audit/browser
@@ -104,7 +118,7 @@ jobs:
             /usr/bin/python3 tools/review_a08_evidence.py --native "$dir/native" --model "$dir/model.gd" --finish "$dir/finish.gd" --out "build/qa/a08-independent/$run.json"
           done
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request' && github.ref_name != 'qa/a08-archive-finish-provenance-20261206'
+        if: github.event_name != 'pull_request'
         with:
           name: tarvoka-a08-independent-archive-audit
           path: build/qa/a08-independent/*.json
