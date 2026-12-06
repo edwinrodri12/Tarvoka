@@ -26,7 +26,7 @@ static func save(state: Dictionary, path: String = DEFAULT_PATH, retain_previous
     var tmp_abs := ProjectSettings.globalize_path(tmp)
     var main_abs := ProjectSettings.globalize_path(path)
     var backup_abs := ProjectSettings.globalize_path(backup)
-    if write_error != OK or _load_single(tmp).is_empty():
+    if write_error != OK or not _verified_temporary(tmp, raw):
         DirAccess.remove_absolute(tmp_abs)
         return false
 
@@ -87,15 +87,29 @@ static func _valid_path(path: String) -> bool:
             return false
     return true
 
-static func _load_single(path: String) -> Dictionary:
+# Read the same bounded UTF-8 text for normal loads and staged writes.
+static func _read_bounded(path: String) -> String:
     if not FileAccess.file_exists(path):
-        return {}
+        return ""
     var file := FileAccess.open(path, FileAccess.READ)
     if file == null:
-        return {}
+        return ""
     if file.get_length() > MAX_BYTES:
         file.close()
-        return {}
+        return ""
     var raw := file.get_as_text()
     file.close()
-    return Codec.decode(raw)
+    return raw
+
+static func _load_single(path: String) -> Dictionary:
+    var raw: String = _read_bounded(path)
+    return {} if raw.is_empty() else Codec.decode(raw)
+
+# A parseable snapshot is not sufficient evidence that the intended
+# save reached disk. Verify identity before rotating any committed file;
+# still decode the staged text to retain the full portable-save authority.
+static func _verified_temporary(path: String, expected: String) -> bool:
+    if expected.is_empty():
+        return false
+    var raw: String = _read_bounded(path)
+    return raw == expected and not Codec.decode(raw).is_empty()
