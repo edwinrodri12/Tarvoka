@@ -43,8 +43,14 @@ func _tactical_signature(model:Node3D) -> String:
             if int(descriptor.usage)&PROPERTY_USAGE_STORAGE:
                 var name:String=str(descriptor.name)
                 var value:Variant=mat.get(name)
-                check(typeof(value)!=TYPE_OBJECT,"unexpected resource in tactical material "+name)
-                if typeof(value)!=TYPE_OBJECT: props[name]=value
+                # Godot represents an unset typed Resource property as an
+                # Object variant with a null value. Canonicalize the absent
+                # reference, but still reject every actual object.
+                if typeof(value)==TYPE_OBJECT:
+                    check(value==null,"unexpected non-null resource in tactical material "+name)
+                    if value==null: props[name]=null
+                else:
+                    props[name]=value
         var payload:Array=[str(model.get_path_to(part)),model.global_transform.affine_inverse()*part.global_transform,part.visible,part.is_visible_in_tree(),arrays,props]
         check(hash.update(var_to_bytes(payload))==OK,"signature update")
     return hash.finish().hex_encode()
