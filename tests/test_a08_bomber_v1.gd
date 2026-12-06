@@ -40,6 +40,7 @@ func variant(faction: int, lod: int) -> int:
     var model: Node3D=Art.build(faction,lod)
     check(model.has_meta(Finish.FLAG)==(lod==13),"inspection refinement isolated")
     check(model.has_meta(Finish.SATIN_FLAG)==(lod==13),"satin inspection isolation")
+    check(model.has_meta(Finish.PANEL_FLAG)==(lod==13),"panel inspection isolation")
     var shell := model.get_node("Airframe/Wing_1/WingShell") as MeshInstance3D
     var paint := shell.material_override as StandardMaterial3D
     check(paint.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Art.STEEL),"official paint")
@@ -141,7 +142,10 @@ func _surface_fit(model:Node3D) -> void:
                 else:
                     bottom_count+=1
         check(top_count>0 and bottom_count>0,"physical overlap and exposed face "+str(part.name))
-    check(fitted==(10 if model.has_meta(Finish.REAR_FLAG) else 6),"all conformal joints and catches")
+    var expected:int=10 if model.has_meta(Finish.REAR_FLAG) else 6
+    if model.has_meta(Finish.PANEL_FLAG):
+        expected+=8
+    check(fitted==expected,"all conformal joints and catches")
 
 func _tactical_parity() -> void:
     for lod in [6,8]:
@@ -168,7 +172,7 @@ func _tactical_parity() -> void:
 func _satin_parity() -> void:
     for faction in range(-1,8):
         var old:Node3D=Art.build(faction,13,true,true,false)
-        var new:Node3D=Art.build(faction,13,true,true,true)
+        var new:Node3D=Art.build(faction,13,true,true,true,false)
         check(not old.has_meta(Finish.SATIN_FLAG) and new.has_meta(Finish.SATIN_FLAG),"independent satin switch")
         var old_meshes:Array[Node]=old.find_children("*","MeshInstance3D",true,false)
         var new_meshes:Array[Node]=new.find_children("*","MeshInstance3D",true,false)
@@ -187,16 +191,51 @@ func _satin_parity() -> void:
         old.free()
         new.free()
 
+func _panel_parity() -> void:
+    for faction in range(-1,8):
+        var before:Node3D=Art.build(faction,13,true,true,true,false)
+        var after:Node3D=Art.build(faction,13,true,true,true,true)
+        check(not before.has_meta(Finish.PANEL_FLAG) and after.has_meta(Finish.PANEL_FLAG),"independent V1.10.3 switch")
+        var old_parts:Array[Node]=before.find_children("*","MeshInstance3D",true,false)
+        var new_parts:Array[Node]=after.find_children("*","MeshInstance3D",true,false)
+        check(new_parts.size()==old_parts.size()+8,"eight additional seated details")
+        var count:int=0
+        var triangles:int=0
+        for node in new_parts:
+            var item:=node as MeshInstance3D
+            var relative:NodePath=after.get_path_to(item)
+            var baseline:=before.get_node_or_null(relative) as MeshInstance3D
+            if baseline==null:
+                check(str(item.name).begins_with("V1103_") and item.has_meta("a08_v110_support"),"new conformal detail only")
+                closed(item)
+                count+=1
+                triangles+=int(item.mesh.get_faces().size()/3.0)
+                continue
+            check(item.mesh.get_faces()==baseline.mesh.get_faces() and item.transform==baseline.transform and item.visible==baseline.visible,"exact V1.10.2 geometry and pose")
+            var a:=item.material_override as StandardMaterial3D
+            var b:=baseline.material_override as StandardMaterial3D
+            check(a.albedo_color==b.albedo_color and a.roughness==b.roughness and a.metallic==b.metallic and a.albedo_texture==b.albedo_texture and a.roughness_texture==b.roughness_texture and a.transparency==b.transparency,"preserve original materials")
+        check(count==8 and triangles==200,"bounded high-detail geometry cost")
+        _surface_fit(after)
+        var hatch:=after.get_node("Airframe/Wing_1/V1103_ServiceHatch") as MeshInstance3D
+        check(hatch.mesh.get_faces().size()/3==64,"closed chamfered ring")
+        var wing:=hatch.get_parent() as Node3D
+        check(Art.pose(after,"destroy",1.0,4) and not (wing.get_node("OuterWing") as Node3D).visible and hatch.visible,"hatch stays on surviving inner wing")
+        check(Art.pose(after,"idle",0.0,0) and (wing.get_node("OuterWing") as Node3D).visible and wing.rotation.is_zero_approx(),"reversible damage with new details")
+        before.free()
+        after.free()
+
 func _run() -> void:
     _tactical_parity()
     _satin_parity()
+    _panel_parity()
     for faction in range(-1,8):
         var low: int=variant(faction,6)
         var medium: int=variant(faction,8)
         var high: int=variant(faction,13)
         check(low<medium and medium<high and high<4500,"LOD budget order")
     var legacy:Node3D=Art.build(0,13,false)
-    var refined:Node3D=Art.build(0,13,true)
+    var refined:Node3D=Art.build(0,13,true,true,true,false)
     var legacy_count:int=legacy.find_children("*","MeshInstance3D",true,false).size()
     var previous:Node3D=Art.build(0,13,true,false)
     check(previous.find_children("*","MeshInstance3D",true,false).size()==legacy_count+13,"preserve thirteen V1.10 parts")
@@ -325,13 +364,24 @@ func _run() -> void:
         camera.look_at(Vector3.ZERO)
         camera.size=4.45
         for enabled in [false,true]:
-            model=Art.build(0,13,true,true,enabled)
+            model=Art.build(0,13,true,true,enabled,false)
             view.add_child(model)
             await capture(view,folder+"/a08_satin_%d_%s.png"%[i,"new" if enabled else "old"])
             model.free()
+    # Same view and lighting: exact V1.10.2 versus V1.10.3.
+    for i in range(3):
+        var eyes:Array[Vector3]=[Vector3(4,4,-6),Vector3(2.4,4.2,1.0),Vector3(3,8,-2)]
+        camera.position=eyes[i]
+        camera.look_at(Vector3(0.9,0.08,0.44) if i==1 else Vector3.ZERO)
+        camera.size=2.25 if i==1 else 4.45
+        for enabled in [false,true]:
+            model=Art.build(0,13,true,true,true,enabled)
+            view.add_child(model)
+            await capture(view,folder+"/a08_panel_%d_%s.png"%[i,"new" if enabled else "old"])
+            model.free()
     view.queue_free()
     if failures==0:
-        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 41 native renders")
+        print("PASS A08 V1: 27 variants, closed meshes, reversible actions and 47 native renders")
     quit(0 if failures==0 else 1)
 
 func capture(view: SubViewport, path: String) -> void:

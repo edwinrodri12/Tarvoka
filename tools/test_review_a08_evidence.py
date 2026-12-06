@@ -52,7 +52,7 @@ class AuditTests(unittest.TestCase):
                 browser(root,"d"*40,"b"*64)
 
     def test_exact_revision_inventories(self):
-        for rev, frames, pairs in [("1.6",25,33),("1.9.1",25,33),("1.10",33,37),("1.10.1",37,39),("1.10.2",41,41)]:
+        for rev, frames, pairs in [("1.6",25,33),("1.9.1",25,33),("1.10",33,37),("1.10.1",37,39),("1.10.2",41,41),("1.10.3",47,44)]:
             with self.subTest(revision=rev):
                 names, comparisons = native_plan(rev)
                 self.assertEqual((len(names), len(comparisons)), (frames,pairs))

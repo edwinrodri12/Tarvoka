@@ -4,6 +4,7 @@ extends RefCounted
 const FLAG:String="a08_inspection_finish_v110"
 const REAR_FLAG:String="a08_inspection_finish_v1101"
 const SATIN_FLAG:String="a08_inspection_finish_v1102"
+const PANEL_FLAG:String="a08_inspection_finish_v1103"
 static var _satin_albedo:ImageTexture
 static var _satin_roughness:ImageTexture
 static var _rim: ArrayMesh
@@ -122,6 +123,57 @@ static func _fitted_plate(parent:Node3D,label:String,support:MeshInstance3D,cent
     part.set_meta("a08_v110_support",support.name)
     return true
 
+# Closed, chamfered service-hatch perimeter. Four rings share the
+# same real supporting airfoil. No transparent decals or free-floating bolts.
+static func _chamfer_loop(half_size:Vector2,chamfer:float) -> PackedVector2Array:
+    var x:float=half_size.x
+    var z:float=half_size.y
+    return PackedVector2Array([
+        Vector2(-x+chamfer,-z),Vector2(x-chamfer,-z),
+        Vector2(x,-z+chamfer),Vector2(x,z-chamfer),
+        Vector2(x-chamfer,z),Vector2(-x+chamfer,z),
+        Vector2(-x,z-chamfer),Vector2(-x,-z+chamfer)])
+
+static func _fitted_hatch(parent:Node3D,label:String,support:MeshInstance3D,center:Vector2,mat:Material) -> bool:
+    var loops:Array[PackedVector2Array]=[
+        _chamfer_loop(Vector2(0.085,0.115),0.024),
+        _chamfer_loop(Vector2(0.072,0.102),0.018)]
+    var outer_bottom:=PackedVector3Array()
+    var outer_top:=PackedVector3Array()
+    var inner_bottom:=PackedVector3Array()
+    var inner_top:=PackedVector3Array()
+    for ring in range(2):
+        for local in loops[ring]:
+            var at:Vector2=center+local
+            var y:float=surface_y(support,at.x,at.y)
+            if not is_finite(y):
+                return false
+            if ring==0:
+                outer_bottom.append(Vector3(at.x,y-0.003,at.y))
+                outer_top.append(Vector3(at.x,y+0.011,at.y))
+            else:
+                inner_bottom.append(Vector3(at.x,y-0.003,at.y))
+                inner_top.append(Vector3(at.x,y+0.011,at.y))
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(-1)
+    for i in range(8):
+        var j:int=(i+1)%8
+        var outside:Vector3=(outer_top[i]+outer_top[j])*0.5-Vector3(center.x,0,center.y)
+        outside.y=0.0
+        _face(st,outer_top[i],outer_top[j],inner_top[j],Vector3.UP)
+        _face(st,outer_top[i],inner_top[j],inner_top[i],Vector3.UP)
+        _face(st,outer_bottom[i],outer_bottom[j],inner_bottom[j],Vector3.DOWN)
+        _face(st,outer_bottom[i],inner_bottom[j],inner_bottom[i],Vector3.DOWN)
+        _face(st,outer_bottom[i],outer_bottom[j],outer_top[j],outside)
+        _face(st,outer_bottom[i],outer_top[j],outer_top[i],outside)
+        _face(st,inner_bottom[i],inner_bottom[j],inner_top[j],-outside)
+        _face(st,inner_bottom[i],inner_top[j],inner_top[i],-outside)
+    st.generate_normals()
+    var part:=_part(parent,label,st.commit(),mat,Vector3.ZERO)
+    part.set_meta("a08_v110_support",support.name)
+    return true
+
 static func _face(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outside:Vector3) -> void:
     st.add_vertex(a)
     if (b-a).cross(c-a).dot(outside)>0.0:
@@ -180,7 +232,7 @@ static func _rear_rim() -> ArrayMesh:
     _rim=st.commit()
     return _rim
 
-static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,enamel:StandardMaterial3D,trim:StandardMaterial3D,rear_finish:bool=true,satin_finish:bool=true) -> bool:
+static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,enamel:StandardMaterial3D,trim:StandardMaterial3D,rear_finish:bool=true,satin_finish:bool=true,panel_finish:bool=true) -> bool:
     if not is_instance_valid(root) or root.get_meta("a08_lod",0)!=13 or root.has_meta(FLAG):
         return false
     # Materials belong to this model; only grayscale textures are shared.
@@ -226,5 +278,18 @@ static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,e
             var engine:=body.get_node("Nacelle_%d"%side) as Node3D
             _part(engine,"V1101_ExhaustLiner",_rear_rim(),rim_material,Vector3.ZERO)
         root.set_meta(REAR_FLAG,true)
+        if satin_finish and panel_finish:
+            var hull:=body.get_node("Fuselage") as MeshInstance3D
+            # Keep all new details on surviving inner wing/hull geometry.
+            # The outer wing can disappear in D4; no independent detail can float.
+            for side in [-1,1]:
+                var s:float=float(side)
+                var wing:=body.get_node("Wing_%d"%side) as Node3D
+                var shell:=wing.get_node("WingShell") as MeshInstance3D
+                _fitted_hatch(wing,"V1103_ServiceHatch",shell,Vector2(s*0.87,0.44),seam_material)
+                _fitted_plate(wing,"V1103_HatchCatchFront",shell,Vector2(s*0.87,0.39),Vector2(0.024,0.018),rim_material)
+                _fitted_plate(wing,"V1103_HatchCatchRear",shell,Vector2(s*0.87,0.49),Vector2(0.024,0.018),rim_material)
+                _fitted_plate(body,"V1103_FuselageJoin_%d"%side,hull,Vector2(s*0.32,0.22),Vector2(0.018,0.36),seam_material)
+            root.set_meta(PANEL_FLAG,true)
     root.set_meta(FLAG,true)
     return true
