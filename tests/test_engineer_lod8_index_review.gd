@@ -314,7 +314,7 @@ func _alias_history_probe(view: SubViewport,faction: int)->Dictionary:
 # Measure the actual eight-unit detailed battle budget simultaneously.
 # Count each selected original or indexed resource once across the group.
 # No strong plan/mesh references survive this function.
-func _begin_multi_index_probe(view: SubViewport)->Dictionary:
+func _begin_multi_index_probe(view: SubViewport,share: bool=false)->Dictionary:
     var parent:=Node3D.new()
     view.add_child(parent)
     var models: Array[Node3D]=[]
@@ -333,9 +333,10 @@ func _begin_multi_index_probe(view: SubViewport)->Dictionary:
         parent.add_child(model)
         Models.restore_model_pose("infantry_engineer",model)
         models.append(model)
+    var session: Dictionary=Review.new_index_session() if share else {}
     var started: int=Time.get_ticks_usec()
     for model in models:
-        var plan: Dictionary=Review.prepare(model)
+        var plan: Dictionary=Review.prepare(model,session)
         var entries: Array=plan.get("entries",[])
         if entries.is_empty():
             parent.free()
@@ -366,14 +367,19 @@ func _begin_multi_index_probe(view: SubViewport)->Dictionary:
         if i==0:
             check(_all_face_states(models[1])==untouched,"unoptimized second faction unchanged by first installation")
         check(int(_model_retained_refs(models[i],original_refs)["count"])==0,"no selected original aliases in unit %d"%i)
-    return {"parent":parent,"models":models,"factions":factions,
+    var cache_stats: Dictionary={}
+    if share:
+        for key in ["hits","misses","entries","scratch_bytes"]:
+            cache_stats[key]=session[key]
+        session.clear()
+    return {"parent":parent,"models":models,"factions":factions,"session":cache_stats,
         "original_refs":original_refs,"indexed_refs":indexed_refs,
         "original_payload":original_payload,"indexed_payload":indexed_payload,
         "individual_before":total_individual_before,"individual_after":total_individual_after,
         "prepare_us":prepare_us,"install_us":install_us}
 
-func _multi_index_probe(view: SubViewport)->Dictionary:
-    var probe: Dictionary=_begin_multi_index_probe(view)
+func _multi_index_probe(view: SubViewport,share: bool=false)->Dictionary:
+    var probe: Dictionary=_begin_multi_index_probe(view,share)
     if probe.is_empty():
         return {}
     await process_frame
@@ -402,7 +408,10 @@ func _multi_index_probe(view: SubViewport)->Dictionary:
     await process_frame
     await process_frame
     var after_one: Dictionary=_alive_mesh_payload(probe["indexed_refs"])
-    check(int(after_one["count"])<int(indexed_live["count"]),"first indexed model releases its private resources")
+    if share:
+        check(int(after_one["count"])<=int(indexed_live["count"]),"shared indexed resources remain bounded after first free")
+    else:
+        check(int(after_one["count"])<int(indexed_live["count"]),"first indexed model releases its private resources")
     check(_all_face_states(second)==survivor,"remaining faction unchanged after freeing first")
     var parent: Node3D=probe["parent"] as Node3D
     parent.free()
@@ -412,15 +421,81 @@ func _multi_index_probe(view: SubViewport)->Dictionary:
     var original_after_all: Dictionary=_alive_mesh_payload(probe["original_refs"])
     check(int(after_all["count"])==0,"all eight indexed models release selected resources")
     var delta: int=total-baseline
-    print("INDEX eight-live selected byte delta: ",delta,"; original unique ",baseline,"; live ",total)
+    print("INDEX eight-live selected byte delta: ",delta,"; original unique ",baseline,"; live ",total,"; share ",share,"; prepare_us ",probe["prepare_us"],"; session ",probe["session"])
     check(delta<0,"eight simultaneous detailed units must reduce unique live selected bytes before production")
-    return {"factions":probe["factions"],"units":8,"baseline_unique":probe["original_payload"],
+    return {"factions":probe["factions"],"units":8,"session":probe["session"],"baseline_unique":probe["original_payload"],
         "original_live":original_live,"indexed_live":indexed_live,"selected_live_encoded_bytes":total,
         "selected_encoded_byte_delta":delta,"individual_before":probe["individual_before"],
         "individual_after":probe["individual_after"],"damage_isolation_checks":isolation,
         "indexed_after_one_free":after_one,"indexed_after_all_free":after_all,
         "original_after_all_free":original_after_all,"prepare_us":probe["prepare_us"],
         "install_us":probe["install_us"],"scope":"unique selected encoded mesh buffers only; host timings diagnostic, not Android FPS or RAM"}
+
+# Compare actual same-camera frames with a shared replacement held by
+# both factions. Only one model is visible for each baseline/candidate
+# render, while the other stays alive with its own faction materials.
+func _shared_pixel_probe(view: SubViewport)->Dictionary:
+    var parent:=Node3D.new()
+    view.add_child(parent)
+    var models: Array[Node3D]=[]
+    for faction in [0,5]:
+        var model: Node3D=Models.build("infantry_engineer",faction,true,8)
+        if model==null:
+            parent.free()
+            check(false,"build two shared-pixel factions")
+            return {}
+        parent.add_child(model)
+        models.append(model)
+    var states: Array[String]=["rest","repair","damaged_move","destroyed","rest"]
+    var baseline: Array[Dictionary]=[]
+    for model in models:
+        for other in models:
+            other.visible=other==model
+        for mode in states:
+            await _history_frame(view,model,mode)
+        baseline.append({"rest":await _history_frame(view,model,"rest"),
+            "damaged_move":await _history_frame(view,model,"damaged_move")})
+        await _history_frame(view,model,"rest")
+    for model in models:
+        model.visible=true
+    var session: Dictionary=Review.new_index_session()
+    var plans: Array[Dictionary]=[]
+    var shared_ids: Dictionary={}
+    var first_ids: Dictionary={}
+    for i in range(models.size()):
+        var plan: Dictionary=Review.prepare(models[i],session)
+        var entries: Array=plan.get("entries",[])
+        if entries.is_empty():
+            parent.free()
+            check(false,"prepare shared-pixel model")
+            return {}
+        for entry in entries:
+            var mesh: ArrayMesh=entry["after"] as ArrayMesh
+            var identity: int=mesh.get_instance_id()
+            if i==0:
+                first_ids[identity]=true
+            elif first_ids.has(identity):
+                shared_ids[identity]=true
+        plans.append(plan)
+    check(not shared_ids.is_empty(),"two factions use actual shared indexed resource identities")
+    for i in range(models.size()):
+        check(not Review.install_aliases(models[i],plans[i]).is_empty(),"install shared-pixel faction %d"%i)
+    plans.clear()
+    session.clear()
+    var comparisons: int=0
+    for i in range(models.size()):
+        var model: Node3D=models[i]
+        for other in models:
+            other.visible=other==model
+        for mode in ["rest","damaged_move"]:
+            var frame: Dictionary=await _history_frame(view,model,mode)
+            var exact: bool=frame==baseline[i][mode]
+            check(exact,"shared index native state and pixel equality faction %d %s"%[i,mode])
+            if exact:
+                comparisons+=1
+        await _history_frame(view,model,"rest")
+    parent.free()
+    return {"factions":[0,5],"shared_resource_count":shared_ids.size(),"exact_pixel_comparisons":comparisons}
 
 func _run()->void:
     _synthetic()
@@ -468,6 +543,16 @@ func _run()->void:
     print("INDEX alias retention selected byte delta: ",alias_retention.get("selected_encoded_byte_delta","unavailable"))
     var multi_index: Dictionary=await _multi_index_probe(view)
     check(not multi_index.is_empty(),"complete eight-live index receipt")
+    var multi_shared: Dictionary=await _multi_index_probe(view,true)
+    check(not multi_shared.is_empty(),"complete shared eight-live index receipt")
+    if not multi_index.is_empty() and not multi_shared.is_empty():
+        check(int(multi_shared["session"]["hits"])>0,"actual cross-unit exact cache reuse")
+        check(int(multi_shared["session"]["scratch_bytes"])<=Review.SESSION_MAX_RAW_BYTES and int(multi_shared["session"]["entries"])<=Review.SESSION_MAX_ENTRIES,"bounded transient session snapshots")
+        check(int(multi_shared["indexed_live"]["count"])<int(multi_index["indexed_live"]["count"]),"fewer unique indexed resources with shared session")
+        check(int(multi_shared["indexed_live"]["encoded_bytes"])<int(multi_index["indexed_live"]["encoded_bytes"]),"lower actual indexed payload with shared session")
+        check(int(multi_shared["selected_live_encoded_bytes"])<int(multi_index["selected_live_encoded_bytes"]),"net shared selected buffers decrease further")
+    var shared_pixels: Dictionary=await _shared_pixel_probe(view)
+    check(not shared_pixels.is_empty() and int(shared_pixels.get("exact_pixel_comparisons",0))==4,"complete shared-pixel proof")
     var history: Array[Dictionary]=[]
     for faction in [0,5]:
         var row: Dictionary=await _alias_history_probe(view,faction)
@@ -541,7 +626,7 @@ func _run()->void:
     var file: FileAccess=FileAccess.open(INDEX_OUT+"/native-receipt.json",FileAccess.WRITE)
     check(file!=null,"native receipt")
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention,"alias_history":history,"multi_index":multi_index},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"measurement":"exact encoded vertex/normal/tangent buffer and 16-bit index bytes, unique accepted source resources only; not total GPU memory or FPS","records":records,"retention":retention,"alias_retention":alias_retention,"alias_history":history,"multi_index":multi_index,"multi_shared_index":multi_shared,"shared_pixels":shared_pixels},"  "))
         file.close()
     if failed>0:
         push_error("FAIL ENGINEER LOD8 LOSSLESS INDEX: %d"%failed)

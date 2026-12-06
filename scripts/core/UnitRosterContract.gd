@@ -9,6 +9,7 @@ const Domains=preload("res://scripts/core/Domains.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
+const Rules=preload("res://scripts/core/Rules.gd")
 const MAX_UNITS:=256
 const MAX_STAT:=10000
 const MAX_VISION:=8
@@ -47,3 +48,37 @@ static func valid_fields(unit:Dictionary)->bool:
         if not unit.get(stat) is int or unit[stat]<0 or unit[stat]>MAX_STAT:
             return false
     return not unit.has("vision") or (unit["vision"] is int and unit["vision"]>=1 and unit["vision"]<=MAX_VISION)
+
+# Authoritative board only. Callers validate terrain first; never apply
+# real passability to a fog-masked planning projection.
+static func valid_army_on_board(units:Array,terrain:Array)->bool:
+    return _scan_board(units,terrain,"").get("valid",false)
+
+# Read-only lookup: no reference escapes to public action receipts.
+# Validate the entire army even after locating the selected unit.
+static func find_unit_on_board(units:Array,terrain:Array,unit_id:String)->Dictionary:
+    if unit_id.is_empty():
+        return {}
+    return _scan_board(units,terrain,unit_id).get("unit",{})
+
+static func _scan_board(units:Array,terrain:Array,unit_id:String)->Dictionary:
+    if units.size()>MAX_UNITS or terrain.is_empty():
+        return {}
+    var selected:Dictionary={}
+    var ids:Dictionary={}
+    var occupied:Dictionary={}
+    for unit in units:
+        if not unit is Dictionary or not valid_fields(unit) or ids.has(unit["id"]):
+            return {}
+        ids[unit["id"]]=true
+        var pos:Vector2i=unit["pos"]
+        if not Rules.inside(pos,terrain) or not terrain[pos.y] is Array or pos.x>=terrain[pos.y].size():
+            return {}
+        if unit["hp"]>0:
+            var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
+            if occupied.has(key) or not terrain[pos.y][pos.x] is String or Rules.movement_cost_for(terrain[pos.y][pos.x],Domains.domain(unit))<0:
+                return {}
+            occupied[key]=true
+        if unit["id"]==unit_id:
+            selected=unit
+    return {"valid":true,"unit":selected}

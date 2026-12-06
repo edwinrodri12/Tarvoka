@@ -92,9 +92,11 @@ static func preview_exchange(attacker: Dictionary, defender: Dictionary, allow_c
 # Session.attack checks real ammo, available reaction and its own vision.
 static func public_preview_exchange(attacker: Dictionary, defender: Dictionary, terrain: Array = [], economy: Dictionary = {}, units: Array = [], camps: Array = []) -> Dictionary:
     var public_defender: Dictionary = defender.duplicate()
-    public_defender.erase("reacted")
-    if public_defender.has("ammo"):
-        public_defender["ammo"] = maxi(1,int(public_defender["ammo"]))
+    # Unknown stock already means available in the pure threat model.
+    # Do not even convert the opponent's private ammo value: a malformed
+    # or unobserved stock field must not change or crash a public preview.
+    for field in ["ammo","fuel","supply_ammo","supply_fuel","supply_used","reacted"]:
+        public_defender.erase(field)
     return preview_exchange(attacker,public_defender,true,terrain,economy,units,camps)
 
 # Pure adjacent attack action; never mutates the supplied unit array.

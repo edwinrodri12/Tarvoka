@@ -136,7 +136,52 @@ static func excluded_scope(part: MeshInstance3D,model: Node3D)->bool:
         cursor=cursor.get_parent()
     return false
 
-static func prepare(model: Node3D)->Dictionary:
+# Batch-local, opt-in exact sharing experiment. The cache owns snapshots
+# only during preparation and must be discarded before lifetime sampling.
+# Hashes narrow candidates; exact serialized equality (including material)
+# is required, never hash equality alone. No global retained mesh cache.
+const SESSION_MAX_ENTRIES: int=512
+const SESSION_MAX_RAW_BYTES: int=8*1024*1024
+
+static func new_index_session()->Dictionary:
+    return {"buckets":{},"hits":0,"misses":0,"entries":0,"scratch_bytes":0}
+
+static func _session_indexed(source: ArrayMesh,diagnostic: Dictionary,session: Dictionary)->ArrayMesh:
+    if session.is_empty():
+        return indexed(source,diagnostic)
+    var version: Dictionary=Engine.get_version_info()
+    if int(version.get("major",0))!=4 or int(version.get("minor",0))!=3:
+        return indexed(source,diagnostic)
+    if source==null or not source.resource_path.is_empty() or source.get_surface_count()!=1 or source.get_blend_shape_count()!=0 or source.shadow_mesh!=null or source.custom_aabb!=AABB():
+        return indexed(source,diagnostic)
+    if source.surface_get_primitive_type(0)!=Mesh.PRIMITIVE_TRIANGLES or source.surface_get_array_index_len(0)>0:
+        return indexed(source,diagnostic)
+    var raw: Dictionary=_surface(source)
+    if raw.is_empty() or not raw.get("vertex_data") is PackedByteArray:
+        return indexed(source,diagnostic)
+    var buckets: Dictionary=session["buckets"]
+    var key: int=hash(raw)
+    var rows: Array=buckets.get(key,[])
+    for entry in rows:
+        var result: ArrayMesh=entry["mesh"] as ArrayMesh
+        if result!=null and raw==entry["raw"] and source.get_aabb()==result.get_aabb() and source.surface_get_material(0)==result.surface_get_material(0) and source.surface_get_name(0)==result.surface_get_name(0) and source.get_faces()==result.get_faces():
+            session["hits"]=int(session["hits"])+1
+            diagnostic["reason"]="accepted"
+            return result
+    session["misses"]=int(session["misses"])+1
+    var reduced: ArrayMesh=indexed(source,diagnostic)
+    if reduced==null:
+        return null
+    var raw_bytes: int=(raw["vertex_data"] as PackedByteArray).size()
+    if int(session["entries"])<SESSION_MAX_ENTRIES and int(session["scratch_bytes"])+raw_bytes<=SESSION_MAX_RAW_BYTES:
+        rows.append({"raw":raw,"mesh":reduced})
+        buckets[key]=rows
+        session["entries"]=int(session["entries"])+1
+        session["scratch_bytes"]=int(session["scratch_bytes"])+raw_bytes
+    return reduced
+
+
+static func prepare(model: Node3D,session: Dictionary={})->Dictionary:
     if not V17.has_model(model) or bool(model.get_meta("tarvoka_engineer_v17_hero",true)) or not bool(model.get_meta("tarvoka_engineer_v17_visible",false)):
         return {}
     var entries: Array[Dictionary]=[]
@@ -159,7 +204,7 @@ static func prepare(model: Node3D)->Dictionary:
         var id: int=source.get_instance_id()
         if not cache.has(id):
             var diagnostic: Dictionary={}
-            var reduced: ArrayMesh=indexed(source,diagnostic)
+            var reduced: ArrayMesh=_session_indexed(source,diagnostic,session)
             var reason: String=diagnostic.get("reason","unknown")
             reasons[reason]=int(reasons.get(reason,0))+1
             cache[id]=reduced
