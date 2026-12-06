@@ -1843,6 +1843,10 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 model.set_meta("tarvoka_m03_game_role","corvette")
                 model.set_meta("tarvoka_m03_visual_faction",visual_faction)
                 model.scale=Vector3.ONE*0.60
+                # The root sits 0.04 below the water. Keep foam above
+                # the actual water and tactical overlay without lifting hull.
+                var foam:Node3D=model.get_node("Estela") as Node3D
+                foam.position.y=0.06
                 var hp: int=int(unit.get("hp",0))
                 var stage: int=0 if hp>=9 else (1 if hp>=6 else (2 if hp>=3 else 3))
                 CorvetteArt.set_damage(model,stage)

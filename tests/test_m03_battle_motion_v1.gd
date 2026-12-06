@@ -91,12 +91,15 @@ func _run()->void:
     check(next_driver.adopt_wreck(receipt),"same public observer adopts wreck")
     next_driver._process(10.0)
     check(is_instance_valid(own) and (own.get_node("Buque") as Node3D).visible,"delayed first sinking has intermediate frame")
+    var ship:Node3D=own.get_node("Buque") as Node3D
+    check(ship.position.y>-0.70 and ship.position.y<-0.50,"half-time sinking preserves visible superstructure")
+    var saved_y:float=ship.position.y
     var carried:Array=next_driver.take_wrecks_for_refresh()
     check(carried.size()==1 and own.get_parent()==null,"mid-sink survives refresh")
     var other:Node3D=scene(1)
     var other_driver:Node=driver(other)
     check(not other_driver.adopt_wreck(carried[0]),"different viewer cannot adopt")
-    check(next_driver.adopt_wreck(carried[0]),"same viewer resumes exact phase")
+    check(next_driver.adopt_wreck(carried[0]) and is_equal_approx(ship.position.y,saved_y),"same viewer resumes exact eased phase")
     next_driver._process(10.0)
     check(own.is_queued_for_deletion(),"wreck expires")
     check(not hidden.is_queued_for_deletion(),"hidden fixture never modified")

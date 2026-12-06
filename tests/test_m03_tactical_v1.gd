@@ -108,6 +108,9 @@ func _run()->void:
         check(model.get_meta("cell")==Vector2i(i,2) and model.get_meta("visual_layer")=="surface","public cell and layer")
         check(model.get_meta("selected")== (i==0),"selection metadata")
         check(model.position.is_equal_approx(Terrain.world_at(Vector2i(i,2))+Vector3(0,Terrain.WATER_LEVEL-0.04,0)),"waterline")
+        var wake:MeshInstance3D=model.get_node("Estela/Espuma_1") as MeshInstance3D
+        var foam_y:float=(wake.global_transform*wake.get_aabb().position).y
+        check(foam_y>Terrain.WATER_LEVEL+0.01 and foam_y<Terrain.WATER_LEVEL+0.04,"tactical wake clears water without lifting hull")
         var hull:MeshInstance3D=model.get_node("Buque/Casco") as MeshInstance3D
         hulls[hull.mesh.get_instance_id()]=true
         check(hull.get_aabb().size.z*model.scale.z<Terrain.CELL and hull.get_aabb().size.x*model.scale.x<Terrain.CELL,"fits logical tile")

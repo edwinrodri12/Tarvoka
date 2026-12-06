@@ -154,6 +154,11 @@ func take_defeated(id:String,after:Dictionary)->Dictionary:
     _refresh()
     return {"model":model,"id":id,"cell":cell,"viewer":viewer,"defeated_faction":defeated_faction,"elapsed":0.0}
 
+static func _sink_pose(elapsed:float)->float:
+    # Preserve a visible listing phase before the water swallows the
+    # tactical model. The art and confirmed defeat timing stay unchanged.
+    return pow(clampf(elapsed/SINK_TIME,0.0,1.0),1.5)
+
 func adopt_wreck(entry:Dictionary)->bool:
     var wreck:Variant=entry.get("model")
     var scene:Node=get_parent()
@@ -179,7 +184,7 @@ func adopt_wreck(entry:Dictionary)->bool:
     if not is_finite(elapsed) or elapsed<0.0 or elapsed>=SINK_TIME or not wreck.has_node("Buque"):
         return false
     var ship:Node3D=wreck.get_node("Buque") as Node3D
-    if not is_equal_approx(ship.position.y,-2.1*smoothstep(0.0,1.0,elapsed/SINK_TIME)):
+    if not is_equal_approx(ship.position.y,-2.1*smoothstep(0.0,1.0,_sink_pose(elapsed))):
         return false
     scene.add_child(wreck)
     _wrecks.append(entry.duplicate())
@@ -286,7 +291,7 @@ func _process(delta:float)->void:
         if float(e["elapsed"])==0.0 and elapsed>=SINK_TIME:
             elapsed=SINK_TIME*0.5
         e["elapsed"]=elapsed
-        Art.set_damage(wreck,4,elapsed/SINK_TIME)
+        Art.set_damage(wreck,4,_sink_pose(elapsed))
         if elapsed>=SINK_TIME:
             wreck.queue_free()
             _wrecks.remove_at(i)
