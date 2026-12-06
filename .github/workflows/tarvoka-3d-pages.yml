@@ -30,6 +30,10 @@ on:
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
       - "tools/check_m07_studio.cjs"
+      - "scripts/ui/M03CorvetteV1.gd"
+      - "scripts/ui/M03StudioControlsV1.gd"
+      - "scripts/ui/M03StudioFrameV1.gd"
+      - "tools/check_m03_studio.cjs"
       - "scripts/ui/G15*.gd"
       - "scripts/ui/G16*.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
@@ -199,6 +203,10 @@ on:
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
       - "tools/check_m07_studio.cjs"
+      - "scripts/ui/M03CorvetteV1.gd"
+      - "scripts/ui/M03StudioControlsV1.gd"
+      - "scripts/ui/M03StudioFrameV1.gd"
+      - "tools/check_m03_studio.cjs"
       - "tests/test_g11_final_lock_g13_v1.gd"
       - "tests/test_g13_native_v1_capture.gd"
       - "tests/test_g13_studio_web_v1.gd"
@@ -261,6 +269,10 @@ on:
       - "scripts/ui/M07LandingShipV1.gd"
       - "scripts/ui/M07StudioControlsV1.gd"
       - "tools/check_m07_studio.cjs"
+      - "scripts/ui/M03CorvetteV1.gd"
+      - "scripts/ui/M03StudioControlsV1.gd"
+      - "scripts/ui/M03StudioFrameV1.gd"
+      - "tools/check_m03_studio.cjs"
       - "tests/test_a07_fighter_shared_studio.gd"
       - "tests/test_g16_v3_logistics_qa.gd"
       - "scripts/ui/A01Recon*.gd"
@@ -376,6 +388,10 @@ jobs:
       m07_edition: ${{ steps.studio_identity.outputs.m07_edition }}
       m07_source_sha256: ${{ steps.studio_identity.outputs.m07_source_sha256 }}
       m07_controls_sha256: ${{ steps.studio_identity.outputs.m07_controls_sha256 }}
+      m03_edition: ${{ steps.studio_identity.outputs.m03_edition }}
+      m03_source_sha256: ${{ steps.studio_identity.outputs.m03_source_sha256 }}
+      m03_controls_sha256: ${{ steps.studio_identity.outputs.m03_controls_sha256 }}
+      m03_frame_sha256: ${{ steps.studio_identity.outputs.m03_frame_sha256 }}
     steps:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
@@ -802,6 +818,16 @@ jobs:
             test -s hq-android-v15/tools/check_m07_studio.cjs
             cp hq-android-v15/tools/check_m07_studio.cjs /tmp/tarvoka-check-m07.cjs
             echo 'PASS M07 shared Studio dependencies match source'
+          fi
+          if grep -Fq 'res://scripts/ui/M03CorvetteV1.gd' hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt; then
+            for m03_part in M03CorvetteV1.gd M03StudioControlsV1.gd M03StudioFrameV1.gd; do
+              test -s "hq-android-v15/scripts/ui/$m03_part"
+              cp "hq-android-v15/scripts/ui/$m03_part" "scripts/ui/$m03_part"
+              cmp -s "hq-android-v15/scripts/ui/$m03_part" "scripts/ui/$m03_part"
+            done
+            test -s hq-android-v15/tools/check_m03_studio.cjs
+            cp hq-android-v15/tools/check_m03_studio.cjs /tmp/tarvoka-check-m03.cjs
+            echo 'PASS M03 shared Studio dependencies match source'
           fi
           test -s hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt
           cp hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt \
@@ -3193,6 +3219,18 @@ jobs:
               info['m07_status'] = 'EN REVISION'
               info['m07_source_sha256'] = hashlib.sha256(landing_art).hexdigest()
               info['m07_controls_sha256'] = hashlib.sha256(landing_controls).hexdigest()
+          if 'res://scripts/ui/M03CorvetteV1.gd' in landing_adapter:
+              corvette_art = Path('scripts/ui/M03CorvetteV1.gd').read_bytes()
+              corvette_controls = Path('scripts/ui/M03StudioControlsV1.gd').read_bytes()
+              corvette_frame = Path('scripts/ui/M03StudioFrameV1.gd').read_bytes()
+              corvette_versions = re.findall(rb'root\.set_meta\("m03_art_revision","([0-9]+\.[0-9]+)"\)', corvette_art)
+              assert len(corvette_versions) == 1, 'Ambiguous native M03 source revision'
+              info['m03'] = 'V' + corvette_versions[0].decode()
+              info['m03_entry'] = '?unidad=m03'
+              info['m03_status'] = 'EN REVISION'
+              info['m03_source_sha256'] = hashlib.sha256(corvette_art).hexdigest()
+              info['m03_controls_sha256'] = hashlib.sha256(corvette_controls).hexdigest()
+              info['m03_frame_sha256'] = hashlib.sha256(corvette_frame).hexdigest()
           canteen = Path('scripts/ui/LogisticStudioCanteenReview.gd')
           if canteen.is_file():
               assert 'LogisticStudioCanteenReview.gd' in adapter_text
@@ -3213,6 +3251,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=destroyer" aria-label="Revisar destructor naval en el mismo visor">Destructor</a>'
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info['m07']) + '</a>' if 'm07' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
@@ -3228,7 +3267,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -3263,6 +3302,10 @@ jobs:
               output.write('m07_edition=' + info.get('m07', '') + '\n')
               output.write('m07_source_sha256=' + info.get('m07_source_sha256', '') + '\n')
               output.write('m07_controls_sha256=' + info.get('m07_controls_sha256', '') + '\n')
+              output.write('m03_edition=' + info.get('m03', '') + '\n')
+              output.write('m03_source_sha256=' + info.get('m03_source_sha256', '') + '\n')
+              output.write('m03_controls_sha256=' + info.get('m03_controls_sha256', '') + '\n')
+              output.write('m03_frame_sha256=' + info.get('m03_frame_sha256', '') + '\n')
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
               output.write('a08_source_sha256=' + info.get('a08_source_sha256', '') + '\n')
@@ -3927,6 +3970,35 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Verify M03 in the actual shared WebGL Studio
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          if ! test -s /tmp/tarvoka-check-m03.cjs; then
+            echo 'M03 not present in historical source snapshot'
+            exit 0
+          fi
+          mkdir -p build/qa/m03-browser
+          cp /tmp/tarvoka-check-m03.cjs build/qa/m03-browser/check-m03.cjs
+          node --check build/qa/m03-browser/check-m03.cjs
+          node build/qa/m03-browser/check-m03.cjs --self-test
+          python3 -m http.server 8129 --directory build/web > /tmp/m03-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node build/qa/m03-browser/check-m03.cjs
+          cp build/web/studio-version.json build/qa/m03-browser/studio-version.json
+          cp scripts/ui/M03CorvetteV1.gd scripts/ui/M03StudioControlsV1.gd scripts/ui/M03StudioFrameV1.gd build/qa/m03-browser/
+      - name: Archive M03 candidate native WebGL evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m03-shared-studio-browser
+          path: build/qa/m03-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify A07 is the actual native fighter in unified WebGL
         shell: bash
         run: |
@@ -4260,6 +4332,10 @@ jobs:
           EXPECTED_M07_SOURCE: ${{ needs.build.outputs.m07_source_sha256 }}
           EXPECTED_M07_CONTROLS: ${{ needs.build.outputs.m07_controls_sha256 }}
           EXPECTED_PATROL_SOURCE: ${{ needs.build.outputs.patrol_source_sha256 }}
+          EXPECTED_M03: ${{ needs.build.outputs.m03_edition }}
+          EXPECTED_M03_SOURCE: ${{ needs.build.outputs.m03_source_sha256 }}
+          EXPECTED_M03_CONTROLS: ${{ needs.build.outputs.m03_controls_sha256 }}
+          EXPECTED_M03_FRAME: ${{ needs.build.outputs.m03_frame_sha256 }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -4343,6 +4419,13 @@ jobs:
                       assert manifest.get('m07_source_sha256') == m07_source
                       assert manifest.get('m07_controls_sha256') == m07_controls
                       assert 'href="?unidad=m07"' in page and ('M07 Desembarco ' + m07) in page
+                  m03 = os.environ['EXPECTED_M03']
+                  if m03:
+                      assert manifest.get('m03') == m03 and manifest.get('m03_entry') == '?unidad=m03'
+                      assert manifest.get('m03_status') == 'EN REVISION'
+                      for key, env in [('m03_source_sha256','EXPECTED_M03_SOURCE'),('m03_controls_sha256','EXPECTED_M03_CONTROLS'),('m03_frame_sha256','EXPECTED_M03_FRAME')]:
+                          assert re.fullmatch('[a-f0-9]{64}',os.environ[env]) and manifest.get(key) == os.environ[env]
+                      assert 'href="?unidad=m03"' in page and ('M03 Corbeta ' + m03) in page
                   assert 'tarvoka-a02-compact-nav' in page, 'Missing compact A02 inspection menu'
                   if a07:
                       assert manifest.get('a07') == a07, 'Expected A07 edition missing or stale'
