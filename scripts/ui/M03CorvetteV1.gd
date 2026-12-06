@@ -247,7 +247,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.2")
+    root.set_meta("m03_art_revision","1.3")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -260,6 +260,9 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         deck.uv1_scale=Vector3(3.0,3.0,3.0)
         deck.uv1_triplanar_sharpness=6.0
     var painted:=_mat(paint,0.64)
+    # Preserve the faction swatch on the hull; use a subdued structural
+    # finish on the bridge so the glazing remains legible at tactical zoom.
+    var bridge_paint:=_mat(STEEL.lerp(paint,0.38),0.70,0.20)
     var glass:=_mat(GLASS,0.28,0.34)
     var safety:=_mat(SAFETY,0.82)
     var hullmat:=_mat(Color.WHITE)
@@ -277,7 +280,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
     _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
-    _block(ship,"Puente",Vector3(0,0.94,-0.41),Vector3(0.72,0.25,0.55),painted)
+    _block(ship,"Puente",Vector3(0,0.94,-0.41),Vector3(0.72,0.25,0.55),bridge_paint)
     _block(ship,"Techo",Vector3(0,1.095,-0.41),Vector3(0.78,0.075,0.60),steel)
     for i in [-1,0,1]:
         _box(ship,"Ventana_%d"%i,Vector3(float(i)*0.16,0.95,-0.689),Vector3(0.135,0.105,0.018),glass)
@@ -293,9 +296,14 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
     _round(turret,"Silueta",Vector3(0,0.15,-0.19),0.044,0.28,8,steel,0.78).rotation.x=PI*0.5
     _block(ship,"SoporteMastil",Vector3(0,1.16,0.10),Vector3(0.27,0.48,0.27),steel)
-    var radar:=_node(ship,"Radar",Vector3(0,1.43,0.10))
+    var radar:=_node(ship,"Radar",Vector3(0,1.38,0.10))
     _round(radar,"Eje",Vector3(0,0.065,0),0.044,0.13,8,dark)
     _block(radar,"Panel",Vector3(0,0.15,0),Vector3(0.48,0.14,0.09),steel)
+    if lod>=13:
+        var radar_face:=_mat(Color("#465963"),0.58,0.25)
+        _box(radar,"Frente",Vector3(0,0.15,-0.045),Vector3(0.36,0.083,0.014),radar_face)
+        for i in [-1,0,1]:
+            _box(radar,"Division_%d"%i,Vector3(float(i)*0.09,0.15,-0.053),Vector3(0.012,0.075,0.009),steel)
     _box(ship,"MarcaPopa",Vector3(0,0.474,1.17),Vector3(0.36,0.009,0.035),safety)
     for side in [-1,1]:
         _box(ship,"MarcaLateral_%d"%side,Vector3(float(side)*0.28,0.474,1.17),Vector3(0.018,0.009,0.35),safety)
@@ -305,7 +313,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             for i in range(3):
                 _box(ship,"Respiradero_%d_%d"%[side,i],Vector3(s*0.46,0.69,0.05+0.11*i),Vector3(0.025,0.105,0.052),dark)
             _round(ship,"Amarra_%d"%side,Vector3(s*0.28,0.49,1.52),0.043,0.075,8,steel)
-            _box(ship,"Luz_%d"%side,Vector3(s*0.39,1.045,-0.37),Vector3(0.055,0.06,0.08),safety)
+            _box(ship,"Luz_%d"%side,Vector3(s*0.354,1.015,-0.37),Vector3(0.045,0.055,0.08),safety)
         _box(ship,"BarraPopa",Vector3(0,0.53,1.57),Vector3(0.68,0.035,0.035),steel)
     if lod>=13:
         var panel:=_mat(Color("#5e6b72"),0.82)
@@ -331,13 +339,14 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(ship,"Tirador_%d"%side,Vector3(s*0.478,0.65,-0.31),Vector3(0.022,0.018,0.058),dark)
             _round(ship,"BitaProa_%d"%side,Vector3(s*0.19,0.51,-1.25),0.025,0.075,6,steel)
             _box(ship,"GuiaPopa_%d"%side,Vector3(s*0.34,0.477,1.32),Vector3(0.022,0.018,0.36),safety)
-        _round(ship,"Antena",Vector3(0.16,1.49,0.28),0.018,0.31,6,steel,0.45)
-        _block(ship,"ModuloOptico",Vector3(0,1.35,-0.035),Vector3(0.15,0.13,0.13),panel)
-        _box(ship,"FrenteOptico",Vector3(0,1.35,-0.102),Vector3(0.09,0.07,0.018),glass)
+        _block(ship,"BaseAntena",Vector3(0.085,1.285,0.205),Vector3(0.12,0.12,0.15),panel)
+        _round(ship,"Antena",Vector3(0.085,1.49,0.205),0.018,0.31,6,steel,0.45)
+        _block(ship,"ModuloOptico",Vector3(0,1.30,-0.010),Vector3(0.15,0.13,0.13),panel)
+        _box(ship,"FrenteOptico",Vector3(0,1.30,-0.077),Vector3(0.09,0.07,0.018),glass)
         for side in [-1,1]:
             var s:float=float(side)
-            _block(ship,"SoporteSensor_%d"%side,Vector3(s*0.125,1.25,0.10),Vector3(0.08,0.13,0.13),panel)
-            _box(ship,"PanelSensor_%d"%side,Vector3(s*0.172,1.25,0.10),Vector3(0.018,0.078,0.085),glass)
+            _block(ship,"SoporteSensor_%d"%side,Vector3(s*0.115,1.25,0.10),Vector3(0.08,0.13,0.13),panel)
+            _box(ship,"PanelSensor_%d"%side,Vector3(s*0.162,1.25,0.10),Vector3(0.018,0.078,0.085),glass)
     var wake:=_node(root,"Estela")
     var foam:=_mat(Color.WHITE,0.96,0.0)
     foam.vertex_color_use_as_albedo=true
