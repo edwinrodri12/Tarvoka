@@ -38,7 +38,7 @@ SCRIPT = r'''<script id="tarvoka-guard-navigation-init">
     }
     if (root.dataset.tarvokaGuardNavReady === '1') return;
     const badge = document.getElementById('tarvoka-engineer-build');
-    const originals = [...document.querySelectorAll('body > nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href]')];
+    const originals = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href]')];
     if (!badge || originals.length < 3) return;
     const items = [];
     const seen = new Set();

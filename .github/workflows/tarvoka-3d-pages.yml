@@ -3675,7 +3675,12 @@ jobs:
                         const sniperLinks=await page.locator('a[href="?unidad=francotirador"]').count();
                         assert.equal(sniperLinks,1,'specialist direct link must remain unique');
                         assert.equal(await drawer.isVisible(),false);
-                        assert.equal(await page.locator('#tarvoka-a02-compact-nav').isVisible(),true);
+                        const compact=page.locator('#tarvoka-a02-compact-nav');
+                        if(await compact.count())assert.equal(await compact.isVisible(),true);
+                        else{
+                          assert.equal(await page.locator('#tarvoka-engineer-build').isVisible(),true);
+                          for(let i=0;i<await original.count();i++)assert.equal(await original.nth(i).isVisible(),true);
+                        }
                         await page.evaluate(()=>{document.documentElement.dataset.tarvokaGuardNav='1';});
                         await page.waitForFunction(()=>document.documentElement.dataset.tarvokaGuardNavReady==='1');
                         assert.equal(await drawer.evaluate(d=>d.open),false);

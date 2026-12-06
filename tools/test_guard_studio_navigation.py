@@ -28,6 +28,7 @@ class NavigationTest(unittest.TestCase):
         self.assertIn('panel.replaceChildren();',out)
         self.assertIn('delete root.dataset.tarvokaGuardNavReady;',out)
         self.assertIn('panel.replaceChildren(...items)',out)
+        self.assertIn('document.querySelectorAll(\'nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href]\')',out)
     def test_missing_expected_link(self):
         self.assertRaises(ValueError,install,self.html.replace('href="apc/"','href="missing/"'))
     def test_repeated_destination(self):
