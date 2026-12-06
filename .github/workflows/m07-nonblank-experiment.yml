@@ -1,0 +1,47 @@
+name: M07 isolated nonblank browser regression
+on:
+  push:
+    branches: [qa/m07-nonblank-browser-tests-20261206]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify all M07 regression fixtures and browser helper
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_review_m07*.py' -v
+          node --check tools/check_m07_studio.cjs
+          node tools/check_m07_studio.cjs --self-test
+      - name: Recheck eight actual historical browser captures and four strict RGB receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15965162993/zip" > /tmp/historical.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15963994514/zip" > /tmp/replay.zip
+          echo "ecc9b5cf0816164f74231d070d91369dd5c3fbe3a766b76d986c62e3b4392ad0  /tmp/historical.zip" | sha256sum -c
+          echo "d75520cacda1e21bb67fe9779465e3b6cf576b9ba970b4c7027c2eba05639c53  /tmp/replay.zip" | sha256sum -c
+          unzip -q /tmp/historical.zip -d /tmp/historical
+          python3 -B tools/review_m07_cross_proof.py /tmp/historical/native.zip /tmp/historical/web.zip --public /tmp/historical/public.zip --candidate 41cd3b27b9693c895f6610a360918517ac9a71d8 --require-manual-selector > /tmp/historical-proof.json
+          PYTHONPATH=tools python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+          from review_m07_cross_proof import opaque_rgb_sha, rgb_receipt_coverage, sha, need
+          historical = json.loads(Path('/tmp/historical-proof.json').read_text())
+          need(len(historical['browser_cases']) == len(historical['public_cases']) == 4, 'historical coverage')
+          with ZipFile('/tmp/replay.zip') as z:
+              need(z.testzip() is None, 'archive CRC')
+              report = json.loads(z.read('report.json'))
+              need(len(report) == 4, 'replay coverage')
+              rgb_receipt_coverage(report, 'archived replay', required=True)
+              for row in report:
+                  data=z.read(f"m07-{row['width']}-D{row['stage']}.png")
+                  need(sha(data)==row['png_sha256'] and opaque_rgb_sha(data)==row['rgb_sha256'], 'archive replay digest')
+          print('PASS M07 nonblank gate: 12 actual nonuniform browser frames, four exact RGB receipts')
+          PY
