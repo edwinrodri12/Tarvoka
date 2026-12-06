@@ -959,11 +959,39 @@ func confirm_pending_order() -> bool:
     queue_redraw()
     return committed
 
+# Options are derived only for an active, still-legal pending attack.
+# A stale target never silently becomes a different enemy.
+func attack_target_choices()->Dictionary:
+    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or (ai_enabled and int(state.get("faction",-1))!=0):
+        return {}
+    if pending_order.get("kind")!="attack" or pending_order.get("unit_id")!=selected_id or not pending_order.get("cell") is Vector2i:
+        return {}
+    var options:Dictionary=TacticalHints.attack_options(state,selected_id,pending_order["cell"])
+    if options.size()<2 or not options.has(pending_order.get("target_id")):
+        return {}
+    return options
+
+# Explicit choice changes a preview, never spends an action. The other
+# ID is passed through the same fresh public quote as an ordinary tap.
+func cycle_pending_attack_target()->bool:
+    var options:Dictionary=attack_target_choices()
+    if options.is_empty():
+        return false
+    var ids:Array=options.keys()
+    var uid:String=ids[(ids.find(pending_order["target_id"])+1)%ids.size()]
+    var cell:Vector2i=pending_order["cell"]
+    for unit in state["units"]:
+        if unit.get("id")==uid:
+            _request_order(cell,unit)
+            queue_redraw()
+            return pending_order.get("target_id")==uid and pending_order.get("kind")=="attack"
+    return false
+
 func _request_order(cell: Vector2i, target: Dictionary) -> void:
-    var hints: Dictionary = TacticalHints.for_unit(state, selected_id)
     var enemy_id := str(target.get("id", ""))
     var kind := "attack" if not target.is_empty() else "move"
-    var legal: bool = bool(hints["attacks"].has(cell)) if kind == "attack" else bool(hints["moves"].has(cell))
+    var forecast:Dictionary=TacticalHints.attack_options(state,selected_id,cell).get(enemy_id,{}) if kind=="attack" else {}
+    var legal:bool=not forecast.is_empty() if kind=="attack" else TacticalHints.for_unit(state,selected_id)["moves"].has(cell)
     if not legal:
         pending_order.clear()
         message = "Apertura completada. Pulsa Terminar turno." if Opening.remaining(state) == 0 else "Accion no permitida."
@@ -972,9 +1000,9 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
     if require_order_confirmation and pending_order != order:
         pending_order = order
         if kind == "attack":
-            var damage := int(hints["attacks"][cell]["damage"])
-            var response_max: int = int(hints["attacks"][cell].get("counter_damage",0))
-            var effects: Dictionary = hints["attacks"][cell]
+            var damage := int(forecast["damage"])
+            var response_max: int = int(forecast.get("counter_damage",0))
+            var effects: Dictionary = forecast
             var ground_note := " | terreno: ATQ %+d, cobertura rival +%d%s" % [
                 int(effects.get("terrain_attack_bonus",0)),int(effects.get("terrain_defense_cover",0)),
                 ", flanqueo" if bool(effects.get("flanked",false)) else ""
@@ -1036,15 +1064,14 @@ func _commit_order(order: Dictionary) -> bool:
     if int(state.get("winner", -1)) != -1 or (ai_enabled and int(state.get("faction", -1)) != 0):
         message = "Orden cancelada."
         return false
-    var hints: Dictionary = TacticalHints.for_unit(state, unit_id)
     var result: Dictionary = {}
     if kind == "attack":
-        if not hints["attacks"].has(cell) or str(hints["attacks"][cell]["id"]) != enemy_id:
+        if not TacticalHints.attack_options(state,unit_id,cell).has(enemy_id):
             message = "Objetivo ya no disponible."
             return false
         result = Session.attack(state, unit_id, enemy_id)
     elif kind == "move":
-        if not hints["moves"].has(cell):
+        if not TacticalHints.for_unit(state,unit_id)["moves"].has(cell):
             message = "Destino ya no disponible."
             return false
         result = Session.move(state, unit_id, cell)
@@ -1338,6 +1365,12 @@ func _tap(point: Vector2) -> void:
             queue_redraw()
             return
     inspected_cell = cell # Any revealed tile may show contextual info.
+    # A repeated tap confirms the exact staged ID, even after explicitly
+    # choosing the other layer. If stale, confirmation rejects it instead
+    # of falling through to the default target on the same cell.
+    if require_order_confirmation and pending_order.get("kind")=="attack" and pending_order.get("unit_id")==selected_id and pending_order.get("cell")==cell:
+        confirm_pending_order()
+        return
     var target: Dictionary = {}
     var viewer: int = presentation_viewer()
     var visible: Dictionary = Visibility.visible_cells(state, viewer) if Visibility.enabled(state) else {}
