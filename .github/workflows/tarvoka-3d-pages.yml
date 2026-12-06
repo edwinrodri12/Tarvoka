@@ -954,10 +954,12 @@ jobs:
           fi
           (cd /tmp/tarvoka-logistic-qa && sha256sum *.cjs > source.sha256)
           # Capture exact Guard provenance BEFORE deleting the source checkout.
-          rm -f /tmp/tarvoka-guard-navigation.py
+          rm -f /tmp/tarvoka-guard-navigation.py /tmp/tarvoka-guard-raster-audit.py
           if test -s hq-android-v15/tools/guard_studio_navigation.py; then
             cp hq-android-v15/tools/guard_studio_navigation.py /tmp/tarvoka-guard-navigation.py
             cmp hq-android-v15/tools/guard_studio_navigation.py /tmp/tarvoka-guard-navigation.py
+            cp hq-android-v15/tools/review_guard_webgl_evidence.py /tmp/tarvoka-guard-raster-audit.py
+            cmp hq-android-v15/tools/review_guard_webgl_evidence.py /tmp/tarvoka-guard-raster-audit.py
           elif grep -Fq 'func _guard_framing_evidence()' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
             echo 'Missing required Guard navigation helper' >&2
             exit 1
@@ -3269,6 +3271,9 @@ jobs:
                   navigation = Path("/tmp/tarvoka-guard-navigation.py")
                   assert navigation.is_file() and 'id="tarvoka-guard-navigation"' in (root / "index.html").read_text(encoding="utf-8")
                   info["guard_navigation_sha256"] = hashlib.sha256(navigation.read_bytes()).hexdigest()
+                  raster_audit = Path("/tmp/tarvoka-guard-raster-audit.py")
+                  assert raster_audit.is_file()
+                  info["guard_raster_audit_sha256"] = hashlib.sha256(raster_audit.read_bytes()).hexdigest()
           else:
               assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
@@ -3568,6 +3573,12 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node /tmp/guard-browser.cjs
+          if grep -Fq '"guard_navigation_sha256"' build/web/studio-version.json; then
+            test -s /tmp/tarvoka-guard-raster-audit.py
+            python3 -m venv /tmp/tarvoka-guard-audit-venv
+            /tmp/tarvoka-guard-audit-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-raster-audit.py build/qa/guard-browser --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck --out build/qa/guard-browser/independent-audit.json
+          fi
       - name: Archive actual Guard WebGL entry evidence
         if: always()
         uses: actions/upload-artifact@v4
