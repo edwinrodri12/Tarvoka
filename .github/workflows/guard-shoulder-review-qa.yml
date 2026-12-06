@@ -9,6 +9,10 @@ on:
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'tools/audit_guard_webgl_provenance.py'
       - 'tools/test_audit_guard_webgl_provenance.py'
+      - 'tools/guard_studio_navigation.py'
+      - 'tools/test_guard_studio_navigation.py'
+      - 'tools/review_guard_webgl_evidence.py'
+      - 'tools/test_review_guard_webgl_evidence.py'
       - '.github/workflows/guard-shoulder-review-qa.yml'
   workflow_dispatch:
 permissions:
@@ -37,6 +41,12 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
           pip install Pillow==11.3.0
+      - name: Independent Guard navigation and decoded raster audit controls
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tools -p 'test_guard_studio_navigation.py' -v 2>&1 | tee build/qa/guard-shoulder-review/navigation-unittest.log
+          python -m unittest discover -s tools -p 'test_review_guard_webgl_evidence.py' -v 2>&1 | tee build/qa/guard-shoulder-review/raster-unittest.log
+          sha256sum tools/guard_studio_navigation.py tools/test_guard_studio_navigation.py tools/review_guard_webgl_evidence.py tools/test_review_guard_webgl_evidence.py > build/qa/guard-shoulder-review/raster-source.sha256
       - name: Verify closed shoulder shell and actual pose contact
         run: |
           set -euo pipefail
