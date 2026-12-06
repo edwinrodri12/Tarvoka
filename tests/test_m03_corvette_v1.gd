@@ -72,6 +72,25 @@ func variant(faction:int,lod:int)->int:
     check(hull.get_aabb().size.z>3.4 and hull.get_aabb().size.x<1.4,"long narrow escort hull")
     for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
         closed(m.get_node("Buque/"+label) as MeshInstance3D,64,0.001)
+    var steel_mat:StandardMaterial3D=hull.material_override as StandardMaterial3D
+    check((steel_mat.albedo_texture!=null)==(lod>=13),"inspection-only hull texture")
+    if lod>=13:
+        check(steel_mat.albedo_texture.get_width()==64 and steel_mat.albedo_texture.get_image().has_mipmaps(),"mipmapped steel grain")
+        for side in [-1,1]:
+            for i in range(3):
+                var plate:MeshInstance3D=m.get_node("Buque/PanelCasco_%d_%d"%[side,i]) as MeshInstance3D
+                var low:float=INF
+                var high:float=-INF
+                for point in plate.mesh.get_faces():
+                    var p:Vector3=plate.transform*point
+                    var hull_x:float=0.62+(p.z+0.77)*(0.67-0.62)/(0.58+0.77)
+                    var signed:float=float(side)*p.x-hull_x
+                    low=minf(low,signed)
+                    high=maxf(high,signed)
+                    check(p.z>=-0.77 and p.z<=0.58 and p.y>=0.025 and p.y<=0.326,"panel stays on planar hull section")
+                check(low<-0.001 and high>0.005 and high<0.016,"panel embedded without floating")
+    else:
+        check(not m.has_node("Buque/PanelCasco_1_0"),"no close details at tactical LOD")
     var plume:MeshInstance3D=m.get_node("Buque/Dano/Humo/PlumaContinua") as MeshInstance3D
     closed(plume,14*(10 if lod>=13 else (8 if lod>=8 else 6)),0.003)
     for side in [-1,1]:
@@ -154,7 +173,7 @@ func _run()->void:
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low<mid and mid<high and high<4500,"ordered triangle budget")
+        check(low==1332 and mid==1532 and mid<high and high<4500,"exact V1.1 tactical allocation and bounded inspection")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
@@ -199,7 +218,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.1","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.2","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -246,7 +265,17 @@ func _run()->void:
         model=Art.build(faction,13)
         view.add_child(model)
         await frame(view,folder,"faction_%d"%faction)
+    model.free()
+    model=Art.build(0,13)
+    view.add_child(model)
+    cam.size=3.6
+    cam.position=focus+Vector3(4.5,2.8,-3.0)
+    cam.look_at(focus)
+    await frame(view,folder,"inspection_front")
+    cam.position=focus+Vector3(-4.5,2.8,3.0)
+    cam.look_at(focus)
+    await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.1: 27 variants, 135 states, 22 actual native renders")
+        print("PASS M03 V1.2: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

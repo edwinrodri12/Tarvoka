@@ -12,3 +12,11 @@ Run 47598651191 job 145921517092 SUCCESS, artefacto 15965318914 SHA256 186af48db
 ## V1.1 candidato apilado
 
 Humo volumétrico lobulado continuo, estela curva con color progresivo, plataforma de proa, registros y equipamiento de cubierta, grano opaco determinista de 64x64 con mipmaps solo LOD8/13. Sin cambio táctico. Exige pruebas de cierre de plume, presupuesto, textura compartida y renders equivalentes; no aprobar antes de ver V1.1 real. Mantener #1262 intacto durante CI; reconciliar candidato de arte tras revisar evidencia.
+
+## V1.1 evidencia
+
+Run 47599081161 job 145922880573 SUCCESS, ZIP 15966351822 SHA256 9c8b3df4bfb2e744251db95f1b24d4de32245f83d57516fc86cbae2b669a0fc6 verificado localmente. LOD6/8/13 asignados 1332/1532/2304 triángulos; sanos visibles 996/1168/1912; 48 mallas únicas y 1602 instancias. Comparación real de ocho capturas V1.0/V1.1: plume continuo y estela curva, mejoras de cubierta; reparación RGB exacta. Todavía acabado plano del casco y falta detalle macro. No arte aprobado.
+
+## V1.2 candidato
+
+Grano de acero determinista con mipmaps, paneles cerrados conformados al tramo planar real del casco, juntas y detalles ópticos del mástil solo LOD13. Conserva exactamente 1332/1532 triángulos asignados LOD6/8 y materiales tácticos de V1.1. QA exige contacto firmado de vértices con superficie real y dos inspecciones más cercanas (24 renders). Revisión visual y CI pendientes.
