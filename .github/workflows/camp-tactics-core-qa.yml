@@ -131,6 +131,7 @@ jobs:
           camp_tactics_core|invalid public terrain
           camp_services|service vision authority
           camp_services|service platform authority
+          camp_services|shared unit fields
           camp_rules|atomic vision authority
           camp_rules|atomic service turn
           camp_rules|construction platform authority
@@ -149,7 +150,8 @@ jobs:
           camp_map_overlays|ambiguous public cells
           camp_order_classic|human signal replacement
           REQUIRED_CAMP_EVIDENCE
-          echo 'PASS camp integrated evidence: 22 mandatory scenario receipts'
+          grep -Fq 'PASS shared roster codec parity: 256 legal roundtrips, 2304 invalid field cases, 32 registered roles' /tmp/tarvoka-save_codec.log
+          echo 'PASS camp integrated evidence: 24 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks

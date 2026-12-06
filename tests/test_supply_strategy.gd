@@ -42,7 +42,17 @@ func _initialize() -> void:
     var dispatch: Dictionary = AI.step(return_state)
     assert(dispatch["valid"] and dispatch["action"] == "move" and dispatch["reason"] == "field_supply")
     assert(dispatch["unit_id"] == str(built["units"].back()["id"]))
-    assert(dispatch["destination"] == Vector2i(1,2))
+    # Two adjacent staging cells are equally close to the original
+    # factory (0,3): (0,1) and (1,2), both two plain movement points.
+    # The explicit Y-first tie now selects (0,1), not direction order.
+    assert(dispatch["destination"] == Vector2i(0,1))
+    var planned: Dictionary = Navigation.plan_truck_delivery(return_state,Visibility.observed_state(return_state,0),return_state["units"].back())
+    assert(planned["valid"] and planned["destination"] == Vector2i(0,1))
+    assert(planned["recipient_id"] == "T" and planned["total_cost"] == 2 and planned["remaining_cost"] == 0)
+    var replay: Dictionary = Session.move(return_state,dispatch["unit_id"],Vector2i(0,1))
+    assert(replay["valid"] and replay["state"] == dispatch["state"])
+    # Session exposes persistent state, not the internal MoveActions cost.
+    assert(return_state["units"].back()["fuel"]-replay["state"]["units"].back()["fuel"] == 2)
     var supplied: Dictionary = AI.step(dispatch["state"])
     assert(supplied["valid"] and supplied["action"] == "resupply" and supplied["cost"] == 0)
     assert(supplied["unit_id"] == "T" and supplied["source_kind"] == "truck")
@@ -91,6 +101,7 @@ func _initialize() -> void:
     assert(depot_pressure["trucks"] == 1 and not depot_pressure["need_truck"])
 
     _check_integrated_supply_cycle()
+    _check_mirrored_route_ties()
     print("PASS supply strategy: critical demand, first truck, remote delivery, no double spending, reserve, fog and healthy isolation")
     quit(0)
 
@@ -191,3 +202,87 @@ func _supply_next_phase(state: Dictionary, side: int) -> Dictionary:
     var own: Dictionary = Session.end_turn(_supply_roundtrip(other["state"]))
     assert(own["valid"] and own["state"]["faction"] == side)
     return _supply_roundtrip(own["state"])
+
+# Independent recipient/staging/base ties on exact mirrored geometry.
+# Reversing input order cannot alter a plan of equal-cost candidates.
+func _local_cell(local: Vector2i, side: int, width: int) -> Vector2i:
+    return local if side == 0 else Vector2i(width-1-local.x,local.y)
+
+func _check_mirrored_route_ties() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for fog in [false,true]:
+            for weather in ["clear","snow"]:
+                for kind in ["recipients","staging","bases","layered"]:
+                    var expected: Dictionary = {}
+                    for side in [0,1]:
+                        var map: Array = []
+                        for y in range(dims.y):
+                            var row: Array = []
+                            row.resize(dims.x)
+                            row.fill("plain")
+                            map.append(row)
+                        var origin := Vector2i(4,1) if kind == "staging" else Vector2i(4,4)
+                        if kind == "staging":
+                            var wall: Vector2i = _local_cell(Vector2i(4,3),side,dims.x)
+                            map[wall.y][wall.x] = "water"
+                        var role: String = "tank" if kind == "bases" else "logistics"
+                        var army: Array = [
+                            Roles.make_unit("L",side,_local_cell(origin,side,dims.x),role),
+                            Roles.make_unit("E",1-side,_local_cell(Vector2i(8,dims.y-1),side,dims.x),"line")
+                        ]
+                        if kind == "recipients":
+                            army.append(Roles.make_unit("A",side,_local_cell(Vector2i(2,4),side,dims.x),"line"))
+                            army.append(Roles.make_unit("B",side,_local_cell(Vector2i(6,4),side,dims.x),"line"))
+                        elif kind == "staging":
+                            army.append(Roles.make_unit("A",side,_local_cell(Vector2i(4,4),side,dims.x),"line"))
+                        elif kind == "layered":
+                            army.append(Roles.make_unit("A",side,_local_cell(Vector2i(2,4),side,dims.x),"line"))
+                            army.append(Roles.make_unit("H",side,_local_cell(Vector2i(2,4),side,dims.x),"attack_heli"))
+                        var state: Dictionary = Session.start(army,map,side,fog,false,true,true,false,weather)
+                        if kind == "bases":
+                            state["units"][0]["ammo"] = 0
+                            state["economy"]["sites"] = [
+                                {"pos":_local_cell(Vector2i(2,4),side,dims.x),"kind":"armor_plant","owner":side,"produced_turn":-1},
+                                {"pos":_local_cell(Vector2i(6,4),side,dims.x),"kind":"armor_plant","owner":side,"produced_turn":-1}
+                            ]
+                        else:
+                            for i in range(2,state["units"].size()):
+                                state["units"][i]["ammo"] = 0
+                        if fog:
+                            var memory: Array[Vector2i] = []
+                            for y in range(dims.y):
+                                for x in range(dims.x):
+                                    memory.append(Vector2i(x,y))
+                            state["explored"][str(side)] = memory
+                            state = Visibility.update_exploration(state)
+                        state = _supply_roundtrip(state)
+                        var frozen: Dictionary = state.duplicate(true)
+                        var observed: Dictionary = Visibility.observed_state(state,side)
+                        var actor: Dictionary = state["units"][0]
+                        var plan: Dictionary = Navigation.plan(state,observed,actor) if kind == "bases" else Navigation.plan_truck_delivery(state,observed,actor)
+                        assert(plan["valid"],kind)
+                        var reordered: Dictionary = state.duplicate(true)
+                        reordered["units"].reverse()
+                        reordered["economy"]["sites"].reverse()
+                        var alternative: Dictionary = Navigation.plan(reordered,Visibility.observed_state(reordered,side),actor) if kind == "bases" else Navigation.plan_truck_delivery(reordered,Visibility.observed_state(reordered,side),actor)
+                        assert(alternative == plan,kind)
+                        var local: Dictionary = plan.duplicate(true)
+                        local["destination"] = _local_cell(plan["destination"],side,dims.x)
+                        if kind == "bases":
+                            local["site"] = _local_cell(plan["site"],side,dims.x)
+                            assert(local["site"] == Vector2i(2,4))
+                        else:
+                            assert(plan["recipient_id"] == "A")
+                            if kind in ["recipients","layered"]:
+                                assert(local["destination"] == Vector2i(3,4))
+                        if side == 0:
+                            expected = local
+                        else:
+                            assert(local == expected,kind)
+                        var move: Dictionary = Session.move(state,"L",plan["destination"])
+                        assert(move["valid"] and state == frozen)
+                        _supply_roundtrip(move["state"])
+                        checked += 1
+    assert(checked == 96)
+    print("PASS mirrored logistics ties: 96 legal plans, 48 mirrored pairs, 96 input-order invariances including layered recipients")

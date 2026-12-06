@@ -84,6 +84,9 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
         return {"moves": moves, "attacks": attacks}
     var observed: Dictionary=Visibility.observed_state(state,faction)
+    # A malformed objective collection cannot supply combat previews.
+    if observed.is_empty():
+        return {"moves":moves,"attacks":attacks}
     for enemy in units:
         if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
             continue

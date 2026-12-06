@@ -74,6 +74,103 @@ def verify_alias_retention(receipt, baseline, indexed):
             'saved_live_selected_encoded_bytes': baseline-total}
 
 
+def verify_multi_index(receipt, rows, allow_shared=False):
+    """Check measured unique resource lifetime and arithmetic, not device RAM."""
+    multi = receipt['multi_index']
+    need(type(multi) is dict, 'invalid simultaneous index evidence')
+
+    def integer(key, lower=0):
+        value = multi.get(key)
+        need(type(value) is int and value >= lower, f'invalid simultaneous {key}')
+        return value
+
+    def payload(key, positive=False):
+        value = multi.get(key)
+        need(type(value) is dict and set(value) == {'count', 'encoded_bytes'},
+             f'invalid simultaneous {key}')
+        count, size = value['count'], value['encoded_bytes']
+        need(type(count) is int and type(size) is int and count >= 0 and size >= 0 and
+             (count == 0) == (size == 0) and (not positive or count > 0),
+             f'invalid simultaneous {key} payload')
+        return count, size
+
+    factions = multi.get('factions')
+    need(type(factions) is list and len(factions) == 8 and
+         all(type(f) is int for f in factions) and set(factions) == set(range(8)) and
+         integer('units') == 8, 'wrong simultaneous faction coverage')
+    before_sum = sum(r['before_bytes'] for r in rows)
+    after_sum = sum(r['after_bytes'] for r in rows)
+    resources = sum(r['unique_resources'] for r in rows)
+    need(integer('individual_before', 1) == before_sum and
+         integer('individual_after', 1) == after_sum,
+         'simultaneous per-model totals differ from measured faction selection')
+    n0, baseline = payload('baseline_unique', True)
+    no, original = payload('original_live')
+    ni, indexed = payload('indexed_live', True)
+    n1, after_one = payload('indexed_after_one_free')
+    nf, after_all = payload('indexed_after_all_free')
+    nor, original_after = payload('original_after_all_free')
+    need(0 < n0 <= resources and 0 < baseline <= before_sum and
+         0 < ni <= resources and 0 < indexed <= after_sum and
+         0 <= no <= n0 and 0 <= original <= baseline,
+         'simultaneous deduplication or retention exceeds selection')
+    total = original + indexed
+    delta = multi.get('selected_encoded_byte_delta')
+    need(integer('selected_live_encoded_bytes', 1) == total and
+         type(delta) is int and delta == total-baseline < 0,
+         'no verified simultaneous net buffer reduction')
+    need(integer('damage_isolation_checks') == 4, 'incomplete simultaneous damage isolation')
+    release_ok = (0 < n1 <= ni and 0 < after_one <= indexed) if allow_shared else (0 < n1 < ni and 0 < after_one < indexed)
+    need(release_ok and nf == after_all == 0 and
+         nor <= no and original_after <= original,
+         'simultaneous release or surviving resource accounting failed')
+    integer('prepare_us')
+    integer('install_us')
+    return {'units': 8, 'baseline_unique_encoded_bytes': baseline,
+            'selected_live_encoded_bytes': total,
+            'saved_live_selected_encoded_bytes': baseline-total,
+            'damage_isolation_checks': 4, 'indexed_after_all_free': 0,
+            'host_prepare_us': multi['prepare_us'], 'host_install_us': multi['install_us'],
+            'scope': 'native receipt arithmetic and lifetime; not Android RAM or FPS'}
+
+
+def verify_shared_index(receipt, rows):
+    """Check exact-sharing receipt against the paired unshared native run."""
+    unshared = receipt['multi_index']
+    shared = receipt['multi_shared_index']
+    baseline = verify_multi_index(receipt, rows)
+    result = verify_multi_index({'multi_index': shared}, rows, allow_shared=True)
+    need(shared['baseline_unique'] == unshared['baseline_unique'] and
+         shared['original_live'] == unshared['original_live'] and
+         shared['individual_before'] == unshared['individual_before'] and
+         shared['individual_after'] == unshared['individual_after'],
+         'shared run differs from paired baseline selection')
+    need(shared['indexed_live']['count'] < unshared['indexed_live']['count'] and
+         shared['indexed_live']['encoded_bytes'] < unshared['indexed_live']['encoded_bytes'] and
+         result['selected_live_encoded_bytes'] < baseline['selected_live_encoded_bytes'],
+         'shared indexing does not improve net selected resources')
+    session = shared['session']
+    need(type(session) is dict and set(session) == {'hits', 'misses', 'entries', 'scratch_bytes'} and
+         all(type(v) is int and v > 0 for v in session.values()), 'invalid shared session evidence')
+    accepted = sum(r['unique_resources'] for r in rows)
+    need(session['hits'] == accepted-shared['indexed_live']['count'] and
+         session['hits']+session['misses'] >= accepted and
+         session['entries'] <= min(512, session['misses'], shared['indexed_live']['count']) and
+         session['scratch_bytes'] <= 8*1024*1024, 'wrong shared resource accounting or scratch bound')
+    pixels = receipt['shared_pixels']
+    need(type(pixels) is dict and pixels.get('factions') == [0, 5] and
+         all(type(f) is int for f in pixels['factions']) and
+         type(pixels.get('exact_pixel_comparisons')) is int and pixels['exact_pixel_comparisons'] == 4 and
+         type(pixels.get('shared_resource_count')) is int and
+         0 < pixels['shared_resource_count'] <= shared['indexed_live']['count'],
+         'missing actual two-faction shared-resource pixel proof')
+    return {**result, 'session': session, 'native_reported_shared_pixel_comparisons': 4,
+            'shared_resource_count': pixels['shared_resource_count'],
+            'additional_saved_encoded_bytes': baseline['selected_live_encoded_bytes']-result['selected_live_encoded_bytes'],
+            'paired_unshared_prepare_us': baseline['host_prepare_us'],
+            'scope': 'native reported shared comparisons and buffer lifetime; shared PNG pairs not yet archived'}
+
+
 def history_png_names():
     return {f'history/f{f}_{i}_{kind}.png' for f in (0, 5) for i in range(6)
             for kind in ('baseline', 'repeat', 'candidate')}
@@ -103,7 +200,7 @@ def verify_history_rasters(z):
 
 
 def audit(archive, expected_commit, source_root=None, require_retention=False,
-          require_alias_retention=False):
+          require_alias_retention=False, require_multi_index=False, require_shared_index=False):
     need(re.fullmatch(r'[0-9a-f]{40}', expected_commit), 'invalid expected commit')
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
@@ -175,10 +272,56 @@ def audit(archive, expected_commit, source_root=None, require_retention=False,
         if require_alias_retention or 'alias_retention' in receipt:
             alias = verify_alias_retention(receipt, results[0]['before_bytes'], results[0]['after_bytes'])
             alias['independent_history_rasters'] = verify_history_rasters(z)
+        need(not require_multi_index or 'multi_index' in receipt, 'missing simultaneous index evidence')
+        multi = verify_multi_index(receipt, results) if 'multi_index' in receipt else None
+        has_shared = 'multi_shared_index' in receipt
+        need(has_shared == ('shared_pixels' in receipt), 'partial shared index evidence')
+        need(not require_shared_index or has_shared, 'missing shared index evidence')
+        shared = verify_shared_index(receipt, results) if has_shared else None
         return {'source_commit': expected_commit, 'source_files_checked': source_root is not None,
                 'source_sha256': hashes, 'native_receipt_sha256': sha(raw), 'factions': results,
-                'exact_comparisons': 24, 'png_count': len(expected_png), 'retention': retention, 'alias_proof': alias,
+                'exact_comparisons': 24, 'png_count': len(expected_png), 'retention': retention, 'alias_proof': alias, 'multi_index_proof': multi, 'shared_index_proof': shared,
                 'scope': 'selected encoded buffers and exact raster evidence; not device RAM, GPU allocation or FPS'}
+
+
+def multi_self_test():
+    from copy import deepcopy
+    rows = [{'before_bytes': 1000, 'after_bytes': 400, 'unique_resources': 10}
+            for _ in range(8)]
+    sample = {'multi_index': {
+        'factions': [0, 5, 1, 6, 2, 7, 3, 4], 'units': 8,
+        'baseline_unique': {'count': 50, 'encoded_bytes': 5000},
+        'original_live': {'count': 10, 'encoded_bytes': 1000},
+        'indexed_live': {'count': 80, 'encoded_bytes': 3200},
+        'indexed_after_one_free': {'count': 70, 'encoded_bytes': 2800},
+        'indexed_after_all_free': {'count': 0, 'encoded_bytes': 0},
+        'original_after_all_free': {'count': 10, 'encoded_bytes': 1000},
+        'individual_before': 8000, 'individual_after': 3200,
+        'selected_live_encoded_bytes': 4200, 'selected_encoded_byte_delta': -800,
+        'damage_isolation_checks': 4, 'prepare_us': 10, 'install_us': 20}}
+    need(verify_multi_index(sample, rows)['saved_live_selected_encoded_bytes'] == 800,
+         'synthetic valid multi receipt rejected')
+    invalid = [
+        ('factions', [0, 0, 1, 2, 3, 4, 5, 6]),
+        ('units', 8.0), ('damage_isolation_checks', 3),
+        ('individual_before', 8001), ('selected_encoded_byte_delta', -799),
+        ('selected_live_encoded_bytes', 4199),
+        ('baseline_unique', {'count': 81, 'encoded_bytes': 5000}),
+        ('indexed_live', {'count': 80, 'encoded_bytes': 3201}),
+        ('original_live', {'count': 51, 'encoded_bytes': 1000}),
+        ('indexed_after_one_free', {'count': 80, 'encoded_bytes': 3200}),
+        ('indexed_after_all_free', {'count': 1, 'encoded_bytes': 10}),
+        ('original_after_all_free', {'count': 11, 'encoded_bytes': 1100}),
+        ('prepare_us', -1), ('install_us', True)]
+    for key, value in invalid:
+        bad = deepcopy(sample)
+        bad['multi_index'][key] = value
+        try:
+            verify_multi_index(bad, rows)
+        except ValueError:
+            continue
+        raise AssertionError(f'invalid synthetic multi receipt accepted: {key}')
+    print(f'PASS: {1+len(invalid)} synthetic simultaneous index receipt controls')
 
 
 if __name__ == '__main__':
@@ -188,5 +331,7 @@ if __name__ == '__main__':
     parser.add_argument('--source-root', type=Path)
     parser.add_argument('--require-retention', action='store_true')
     parser.add_argument('--require-alias-retention', action='store_true')
+    parser.add_argument('--require-multi-index', action='store_true')
+    parser.add_argument('--require-shared-index', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(audit(args.archive, args.expected_commit, args.source_root, args.require_retention, args.require_alias_retention), indent=2, sort_keys=True))
+    print(json.dumps(audit(args.archive, args.expected_commit, args.source_root, args.require_retention, args.require_alias_retention, args.require_multi_index, args.require_shared_index), indent=2, sort_keys=True))
