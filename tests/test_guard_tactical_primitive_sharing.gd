@@ -48,7 +48,14 @@ func _snapshot(parent: Node3D)->Dictionary:
                     var mat: StandardMaterial3D=part.get_active_material(i) as StandardMaterial3D
                     row["surfaces"].append({"arrays":part.mesh.surface_get_arrays(i),
                         "material":null if mat==null else [mat.albedo_color,mat.metallic,mat.roughness,mat.transparency]})
-        rows[str(parent.get_path_to(node))]=row
+        var path: String=str(parent.get_path_to(node))
+        # The untouched ninth fallback receives a process-global anonymous
+        # Godot name. Compare its real indexed child slot, not the auto ID.
+        if str(node.get_parent().name)=="Unidad3D_guard_8" and str(node.name).begins_with("@MeshInstance3D@"):
+            check(node is MeshInstance3D and node.get_parent().get_child_count()==1,"exact anonymous fallback contract")
+            path="Unidad3D_guard_8/fallback_%d"%node.get_index()
+        check(not rows.has(path),"unique snapshot path "+path)
+        rows[path]=row
     return rows
 
 func _mesh_counts(parent: Node3D)->Dictionary:
