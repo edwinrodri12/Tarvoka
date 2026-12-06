@@ -1,17 +1,19 @@
 name: TARVOKA A08 export finish identity contract
 on:
   push:
-    branches: ['qa/a08-finish-public-provenance-20261206', 'integration/a08-v1103-camera-provenance-20261206']
+    branches: ['qa/a08-finish-public-provenance-20261206', 'integration/a08-v1103-camera-provenance-20261206', 'fix/a08-pages-infantry-contact-overlay-20261206']
     paths:
       - '.github/workflows/tarvoka-3d-pages.yml'
       - 'tools/check_a08_shared_webgl.cjs'
       - 'tools/test_a08_export_finish_identity.py'
+      - 'tools/test_studio_ground_contact_overlay.py'
       - '.github/workflows/a08-export-finish-identity.yml'
   pull_request:
     paths:
       - '.github/workflows/tarvoka-3d-pages.yml'
       - 'tools/check_a08_shared_webgl.cjs'
       - 'tools/test_a08_export_finish_identity.py'
+      - 'tools/test_studio_ground_contact_overlay.py'
       - '.github/workflows/a08-export-finish-identity.yml'
   workflow_dispatch:
 permissions:
@@ -29,3 +31,4 @@ jobs:
           set -euo pipefail
           node --check tools/check_a08_shared_webgl.cjs
           python3 -m unittest discover -s tools -p test_a08_export_finish_identity.py -v
+          python3 -m unittest discover -s tools -p test_studio_ground_contact_overlay.py -v
