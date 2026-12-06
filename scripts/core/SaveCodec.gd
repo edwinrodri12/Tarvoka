@@ -10,7 +10,6 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
-const Domains = preload("res://scripts/core/Domains.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
@@ -318,23 +317,8 @@ static func _valid_state(state: Dictionary) -> bool:
             return false
     if not state.get("winner") is int or state["winner"] not in [-1, 0, 1]:
         return false
-    var ids: Dictionary = {}
-    var positions: Dictionary = {}
-    for unit in state["units"]:
-        if not unit is Dictionary or not Roster.valid_fields(unit) or ids.has(unit["id"]):
-            return false
-        ids[unit["id"]] = true
-        var pos: Vector2i = unit["pos"]
-        if not Rules.inside(pos,state["terrain"]):
-            return false
-        if unit["hp"] > 0:
-            var plane: int = 1 if Domains.layer(unit) == Domains.AIR else 0
-            var occupied_key := Vector3i(pos.x, pos.y, plane)
-            if positions.has(occupied_key):
-                return false
-            if Rules.movement_cost_for(str(state["terrain"][pos.y][pos.x]), Domains.domain(unit)) < 0:
-                return false
-            positions[occupied_key] = true
+    if not Roster.valid_army_on_board(state["units"],state["terrain"]):
+        return false
     if state.has("economy"):
         if not state["economy"] is Dictionary or not Economy.valid(state["economy"], state["terrain"]):
             return false
