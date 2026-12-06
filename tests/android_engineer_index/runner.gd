@@ -43,6 +43,15 @@ func _capture(label: String)->PackedByteArray:
     check(image.get_width()>=320 and image.get_height()>=180,"actual Android screenshot dimensions")
     image.convert(Image.FORMAT_RGBA8)
     check(image.save_png("user://"+label+".png")==OK,"save "+label)
+    # A clear-color-only viewport can look perfectly equal across frames
+    # when the driver's scene shaders failed. Do not certify such pixels.
+    var samples: Dictionary={}
+    for y in range(16):
+        for x in range(16):
+            var px: int=int(float(x+0.5)*image.get_width()/16.0)
+            var py: int=int(float(y+0.5)*image.get_height()/16.0)
+            samples[image.get_pixel(px,py).to_rgba32()]=true
+    check(samples.size()>=8,"nonblank actual rendered viewport "+label)
     return image.get_data()
 
 func _camera_close()->void:
@@ -89,6 +98,8 @@ func _finish()->void:
     var report: Dictionary={"schema":1,"status":"PASS" if failures.is_empty() else "FAIL",
         "runtime_os":OS.get_name(),"android_feature":OS.has_feature("android"),
         "engine":Engine.get_version_info().get("string","unknown"),"physical_phone":false,
+        "gpu_name":RenderingServer.get_video_adapter_name(),"gpu_vendor":RenderingServer.get_video_adapter_vendor(),
+        "gpu_api":RenderingServer.get_video_adapter_api_version(),
         "rows":rows,"failures":failures,
         "scope":"actual x86_64 Android emulator with software GPU, not physical phone FPS"}
     var file: FileAccess=FileAccess.open("user://engineer_android_receipt.json",FileAccess.WRITE)
@@ -133,6 +144,9 @@ func _run()->void:
     var baseline: PackedByteArray=await _capture("engineer_android_baseline")
     var repeat: PackedByteArray=await _capture("engineer_android_baseline_repeat")
     check(not baseline.is_empty() and baseline==repeat,"stable Android baseline")
+    if not failures.is_empty():
+        _finish()
+        return
     view.set_engineer_index_enabled(true)
     var cold: Dictionary=await _measure()
     check(cold.get("eligible",0)==4 and cold.get("installed",0)==4 and cold.get("rejected",-1)==0,"four actual Android actors installed")

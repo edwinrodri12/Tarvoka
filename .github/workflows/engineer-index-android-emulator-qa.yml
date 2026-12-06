@@ -87,7 +87,10 @@ jobs:
           unzip -Z1 build/TARVOKA-engineer-emulator-qa.apk > artifacts/engineer_android/apk_entries.txt
           grep -E '^lib/x86_64/[^/]+\.so$' artifacts/engineer_android/apk_entries.txt
           sha256sum build/TARVOKA-engineer-emulator-qa.apk > artifacts/engineer_android/apk.sha256
-      - name: Run actual Android renderer
+      # SwiftShader_indirect on 37.3.10 returned blank GLES3 frames and
+      # GL_MAX_FRAGMENT_UNIFORM_VECTORS (261) before model optimization.
+      # Test a different supported software backend; keep all raster gates.
+      - name: Run actual Android renderer (Mesa Lavapipe)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -98,7 +101,7 @@ jobs:
           ram-size: 3072M
           heap-size: 512M
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash tools/qa/android_engineer_index.sh
       - uses: actions/upload-artifact@v4

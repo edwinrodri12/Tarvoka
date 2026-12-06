@@ -102,6 +102,7 @@ func _initialize() -> void:
 
     _check_integrated_supply_cycle()
     _check_mirrored_route_ties()
+    _check_shared_air_approach()
     print("PASS supply strategy: critical demand, first truck, remote delivery, no double spending, reserve, fog and healthy isolation")
     quit(0)
 
@@ -286,3 +287,84 @@ func _check_mirrored_route_ties() -> void:
                         checked += 1
     assert(checked == 96)
     print("PASS mirrored logistics ties: 96 legal plans, 48 mirrored pairs, 96 input-order invariances including layered recipients")
+
+# A landing-capable aircraft may be surrounded by allied surface units.
+# They permit transit but not endpoints; the aircraft cell is a legal
+# endpoint for the truck on a different layer, and quote already allows it.
+func _check_shared_air_approach() -> void:
+    var checked := 0
+    var denied := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for side in [0,1]:
+            var dx: int = 1 if side == 0 else -1
+            var landing := Vector2i(4 if side == 0 else dims.x-5,3)
+            var origin := landing-Vector2i(2*dx,0)
+            var map: Array = []
+            for y in range(dims.y):
+                var row: Array = []
+                row.resize(dims.x)
+                row.fill("road" if y == landing.y else "plain")
+                map.append(row)
+            for fog in [false,true]:
+                for weather in ["clear","snow"]:
+                    for role in ["attack_heli","transport_heli","uav_recon"]:
+                        var army: Array = [
+                            Roles.make_unit("L",side,origin,"logistics"),
+                            Roles.make_unit("H",side,landing,role),
+                            Roles.make_unit("E",1-side,Vector2i(dims.x/2,dims.y-1),"line"),
+                        ]
+                        var serial := 0
+                        for delta in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+                            army.append(Roles.make_unit("G"+str(serial),side,landing+delta,"line"))
+                            serial += 1
+                        var state: Dictionary = Session.start(army,map,side,fog,false,true,true,false,weather)
+                        state["units"][1]["fuel"] = 0
+                        state["economy"]["credits"][side] = 0
+                        state = _supply_roundtrip(state)
+                        var frozen: Dictionary = state.duplicate(true)
+                        var truck: Dictionary = state["units"][0]
+                        var expected: int = 3 if weather == "snow" else 1
+                        var plan: Dictionary = Navigation.plan_truck_delivery(state,Visibility.observed_state(state,side),truck)
+                        assert(plan["valid"] and plan["recipient_id"] == "H" and plan["destination"] == landing)
+                        assert(plan["total_cost"] == expected and plan["remaining_cost"] == 0)
+                        assert(not Logistics.quote(state,"H")["valid"])
+                        var moved: Dictionary = Session.move(state,"L",landing)
+                        assert(moved["valid"] and state == frozen)
+                        var arrived: Dictionary = _supply_roundtrip(moved["state"])
+                        assert(arrived["units"][0]["pos"] == arrived["units"][1]["pos"])
+                        assert(truck["fuel"]-arrived["units"][0]["fuel"] == expected)
+                        var quote: Dictionary = Logistics.quote(arrived,"H")
+                        assert(quote["valid"] and quote["source_id"] == "L" and quote["cost"] == 0)
+                        var delivered: Dictionary = Session.resupply(arrived,"H")
+                        assert(delivered["valid"] and delivered["source_kind"] == "truck")
+                        var after: Dictionary = _supply_roundtrip(delivered["state"])
+                        assert(after["units"][1]["fuel"] == Logistics.fuel_capacity(role))
+                        assert(after["units"][0]["supply_fuel"] == truck["supply_fuel"]-after["units"][1]["fuel"])
+                        assert(after["units"][0]["supply_used"] and after["economy"]["credits"][side] == 0)
+                        checked += 1
+                        # Opening an adjacent legal endpoint preserves the
+                        # pre-existing cheaper staging behavior.
+                        var open: Dictionary = state.duplicate(true)
+                        for unit in open["units"]:
+                            if unit["pos"] == landing-Vector2i(dx,0) and unit["id"] != "H":
+                                unit["hp"] = 0
+                        open = Visibility.update_exploration(open) if fog else open
+                        var adjacent: Dictionary = Navigation.plan_truck_delivery(open,Visibility.observed_state(open,side),open["units"][0])
+                        assert(adjacent["valid"] and adjacent["destination"] == landing-Vector2i(dx,0))
+                        # Reject a busy surface cell, an aircraft prohibited
+                        # from field landing, and a forest landing site.
+                        for kind in ["surface","fighter","forest"]:
+                            var bad: Dictionary = state.duplicate(true)
+                            match kind:
+                                "surface": bad["units"].append(Roles.make_unit("B",side,landing,"line"))
+                                "fighter":
+                                    bad["units"][1] = Roles.make_unit("H",side,landing,"fighter")
+                                    Logistics.equip(bad["units"][1])
+                                    bad["units"][1]["fuel"] = 0
+                                "forest": bad["terrain"][landing.y][landing.x] = "forest"
+                            var unchanged: Dictionary = bad.duplicate(true)
+                            assert(not Navigation.plan_truck_delivery(bad,Visibility.observed_state(bad,side),bad["units"][0])["valid"],kind)
+                            assert(bad == unchanged)
+                            denied += 1
+    assert(checked == 72 and denied == 216)
+    print("PASS shared-cell air service: 72 legal deliveries, 72 adjacent preferences, 216 invalid approaches denied")
