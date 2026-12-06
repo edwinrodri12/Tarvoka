@@ -315,6 +315,7 @@ var _medic_camera_owned: bool = false
 var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
 var _guard_grip_requested: bool = false
 var _guard_finish_requested: bool = false
+var _guard_inspection_frame: bool = false
 var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
@@ -716,7 +717,8 @@ func _guard_entry_evidence()->Dictionary:
         "physical":physical,"faction":_faction,"damage_stage":InfantryV1.damage_stage(model_root),
         "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
-        "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false))}
+        "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
+        "framing":_guard_framing_evidence()}
 
 func _guard_web_entry_report()->void:
     if not OS.has_feature("web"):
@@ -3050,17 +3052,26 @@ func _guard_grip_compare(enabled: bool,finish: bool=false)->bool:
         return false
     var previous: bool=_guard_grip_requested
     var previous_finish: bool=_guard_finish_requested
+    var previous_frame: bool=_guard_inspection_frame
+    var previous_focus: bool=_infantry_helmet_focus
+    var previous_zoom: float=_zoom
     var was_tactical: bool=infantry_review_lod==8
     _guard_grip_requested=enabled
     _guard_finish_requested=enabled and finish
+    _guard_inspection_frame=true
+    if not was_tactical:
+        # Selecting low-cost geometry for inspection is not the tactical
+        # distance button. Show the full soldier at normal review scale.
+        _infantry_helmet_focus=false
+        _zoom=1.0
     if not _infantry_review_rebuild(true,8):
         _guard_grip_requested=previous
         _guard_finish_requested=previous_finish
+        _guard_inspection_frame=previous_frame
+        _infantry_helmet_focus=previous_focus
+        _zoom=previous_zoom
         return false
-    if not was_tactical:
-        _infantry_helmet_focus=false
-        _zoom=0.38
-        _update_camera()
+    _update_camera()
     _refresh_unified_studio_navigation()
     if status_label!=null:
         status_label.text="Guardia · %s · mismo visor 3D"%_infantry_review_edition()
@@ -3162,6 +3173,8 @@ func _infantry_review_version(latest: bool) -> void:
 func _infantry_review_lod(lod: int) -> void:
     _infantry_helmet_focus=false
     if _infantry_review_rebuild(infantry_review_v2,lod):
+        if _role=="line":
+            _guard_inspection_frame=false
         # Orthographic preview at reduced visual size, not a separate map.
         # LOD8 uses physically rebuilt low-poly geometry; players may still
         # zoom/pan with the normal controls of the shared Godot Studio.
@@ -3382,6 +3395,8 @@ func _fighter_viewport_resized() -> void:
         _fighter_camera_update()
     elif (_role=="infantry_medic" and _medic_camera_owned or _role=="infantry_sniper" and _sniper_camera_owned or _role=="infantry_logistic" and _logistic_camera_owned) and is_instance_valid(model_root):
         _update_camera()
+    elif _role=="line" and _guard_inspection_frame and is_instance_valid(model_root):
+        _update_camera()
 
 # Full-body and helmet inspections use the actual visible meshes. During
 # a turntable rotation, the radial envelope conservatively covers EVERY yaw
@@ -3423,6 +3438,44 @@ func _medic_projected_bounds(orbit: bool=false) -> Rect2:
                 maximum=maximum.max(Vector2(point.x,point.y))
             count+=1
     return Rect2(minimum,maximum-minimum) if count>0 else Rect2()
+
+# Keep the shared camera transform and the user's zoom. An all-yaw envelope
+# only expands the existing frame when a narrow viewport would clip geometry.
+func _guard_review_camera_fit()->void:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var bounds: Rect2=_medic_projected_bounds(true)
+    if not bounds.has_area():
+        return
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var half_width: float=maxf(absf(bounds.position.x),absf(bounds.end.x))
+    var half_height: float=maxf(absf(bounds.position.y),absf(bounds.end.y))
+    var height: float=maxf(2.0*half_height/0.84,2.0*half_width/(0.86*aspect))
+    var orthographic_size: float=height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)
+    camera.size=maxf(camera.size,orthographic_size/maxf(0.35,_zoom))
+
+func _guard_framing_evidence()->Dictionary:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or camera.size<=0.0:
+        return {}
+    var bounds: Rect2=_medic_projected_bounds()
+    if not bounds.has_area():
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var rect: Rect2=get_viewport().get_visible_rect()
+        if rect.has_area():
+            var transform: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(transform*Vector2.ZERO-rect.position)/rect.size
+            var last: Vector2=(transform*model_holder.size-rect.position)/rect.size
+            holder=[first.x,first.y,last.x,last.y]
+    return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
+        "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "holder_normalized":holder,"zoom":_zoom,"camera_size":camera.size,
+        "inspection":_guard_inspection_frame}
 
 func _medic_framing_evidence() -> Dictionary:
     if not _medic_camera_owned or not is_instance_valid(preview) or not is_instance_valid(camera) or not is_instance_valid(model_root) or preview.size.y<=0 or camera.size<=0.0:
@@ -6315,6 +6368,8 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
+        _guard_review_camera_fit()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter":
@@ -6502,6 +6557,10 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _guard_inspection_frame=false
+    if OS.has_feature("web"):
+        # Static expressions only; this signal is scoped to the Guard role.
+        JavaScriptBridge.eval("document.documentElement.dataset.tarvokaGuardNav='1'" if role=="line" else "delete document.documentElement.dataset.tarvokaGuardNav",true)
     if role!="line":
         _guard_grip_requested=false
         _guard_finish_requested=false
