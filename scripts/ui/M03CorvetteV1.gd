@@ -148,7 +148,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _box(ship,"Ventana_%d"%i,Vector3(float(i)*0.16,0.95,-0.689),Vector3(0.135,0.105,0.018),glass)
     for side in [-1,1]:
         var s:float=float(side)
-        _box(ship,"PanelFaccion_%d"%side,Vector3(s*0.624,0.32,0.05),Vector3(0.028,0.12,0.87),painted).rotation.y=-s*0.035
+        _box(ship,"PanelFaccion_%d"%side,Vector3(s*0.654,0.27,0.05),Vector3(0.020,0.10,0.87),painted).rotation.y=s*0.037
         _box(ship,"CristalLateral_%d"%side,Vector3(s*0.356,0.95,-0.42),Vector3(0.019,0.105,0.26),glass)
         _box(ship,"Pasillo_%d"%side,Vector3(s*0.50,0.457,0.00),Vector3(0.09,0.025,1.18),deck)
         _block(ship,"CajonServicio_%d"%side,Vector3(s*0.31,0.57,0.66),Vector3(0.23,0.24,0.31),dark)
@@ -193,7 +193,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var smoke:=_mat(Color("#5e656b"),0.98,0.0)
     var scars:=_node(fx,"Marcas")
     for side in [-1,1]:
-        _box(scars,"Marca_%d"%side,Vector3(float(side)*0.59,0.37,-0.22),Vector3(0.027,0.075,0.18),soot).rotation.y=float(side)*0.04
+        _box(scars,"Marca_%d"%side,Vector3(float(side)*0.646,0.29,-0.22),Vector3(0.025,0.055,0.18),soot).rotation.y=float(side)*0.037
     var flames:=_node(fx,"Fuego",Vector3(0.20,0.79,0.40))
     for i in range(3):
         _round(flames,"Llama_%d"%i,Vector3(float(i-1)*0.065,0.13+0.025*i,0),0.055,0.25+0.05*i,6,fire,0.08)
@@ -203,6 +203,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var debris:=_node(fx,"Restos")
     for i in range(3):
         _box(debris,"Placa_%d"%i,Vector3(-0.18+i*0.15,0.49,0.91),Vector3(0.10,0.04,0.13),soot).rotation.y=0.45*i
+    var shot:=_node(turret,"DestelloProa",Vector3(0,0.15,-0.38))
+    _round(shot,"Luz",Vector3.ZERO,0.073,0.14,8,fire,0.05).rotation.x=PI*0.5
     var hit:=_node(ship,"Impacto",Vector3(0.67,0.48,0.08))
     _round(hit,"Destello",Vector3.ZERO,0.105,0.17,8,fire,0.05)
     _round(hit,"Onda",Vector3(0,0.03,0),0.20,0.08,10,smoke,0.9)
@@ -210,7 +212,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     return root
 
 static func pose(root:Node3D,action:String,phase:float)->bool:
-    if not is_instance_valid(root) or not root.has_meta("m03_art_revision") or not is_finite(phase) or action not in ["idle","move"] or int(root.get_meta("m03_damage",0))==4:
+    if not is_instance_valid(root) or not root.has_meta("m03_art_revision") or not is_finite(phase) or action not in ["idle","move","attack"] or int(root.get_meta("m03_damage",0))==4:
         return false
     var t:float=clampf(phase,0.0,1.0)
     var radar:Node3D=root.get_node("Buque/Radar") as Node3D
@@ -218,7 +220,12 @@ static func pose(root:Node3D,action:String,phase:float)->bool:
     var wake:Node3D=root.get_node("Estela") as Node3D
     wake.visible=action=="move"
     wake.scale=Vector3(1.0+0.08*sin(TAU*t),1.0,1.0+0.13*sin(TAU*t)) if wake.visible else Vector3.ONE
-    return true
+    var turret:Node3D=root.get_node("Buque/TorreProa") as Node3D
+    turret.rotation.y=0.38*sin(PI*t) if action=="attack" else 0.0
+    var shot:Node3D=turret.get_node("DestelloProa") as Node3D
+    shot.visible=action=="attack" and t>0.12 and t<0.42
+    shot.scale=Vector3.ONE*(0.7+0.5*sin(PI*t)) if shot.visible else Vector3.ONE
+    return animate_damage(root,t)
 
 static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
     if not is_instance_valid(root) or not root.has_meta("m03_art_revision") or stage<0 or stage>4 or not is_finite(sink_phase):
@@ -237,6 +244,9 @@ static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
     (fx.get_node("Humo") as Node3D).scale=Vector3.ONE*(1.23 if stage==3 else 1.0)
     (ship.get_node("Impacto") as Node3D).hide()
     (ship.get_node("Radar") as Node3D).rotation=Vector3.ZERO
+    (ship.get_node("TorreProa") as Node3D).rotation=Vector3.ZERO
+    (ship.get_node("TorreProa/DestelloProa") as Node3D).hide()
+    (fx.get_node("Humo") as Node3D).rotation=Vector3.ZERO
     var wake:Node3D=root.get_node("Estela") as Node3D
     wake.hide()
     wake.scale=Vector3.ONE
@@ -246,6 +256,17 @@ static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
         ship.rotation.z=0.32*t
         ship.rotation.x=0.18*t
         ship.visible=t<1.0
+    return true
+
+static func animate_damage(root:Node3D,phase:float)->bool:
+    if not is_instance_valid(root) or not root.has_meta("m03_art_revision") or not is_finite(phase) or int(root.get_meta("m03_damage",0))==4:
+        return false
+    var stage:int=int(root.get_meta("m03_damage",0))
+    var fx:Node3D=root.get_node("Buque/Dano") as Node3D
+    var t:float=clampf(phase,0.0,1.0)
+    var severity:float=1.23 if stage==3 else 1.0
+    (fx.get_node("Fuego") as Node3D).scale=Vector3(severity,severity*(1.0+0.15*sin(TAU*t)),severity)
+    (fx.get_node("Humo") as Node3D).rotation.z=0.08*sin(TAU*t)
     return true
 
 static func pose_impact(root:Node3D,kind:String,phase:float)->bool:
