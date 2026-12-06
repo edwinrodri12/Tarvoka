@@ -10,6 +10,15 @@ on:
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/core/BasicAI.gd'
       - 'scripts/core/BattleSession.gd'
+      - 'scripts/core/UnitRosterContract.gd'
+      - 'scripts/core/BattleActions.gd'
+      - 'scripts/core/MoveActions.gd'
+      - 'scripts/core/Rules.gd'
+      - 'scripts/core/UnitRoles.gd'
+      - 'scripts/core/ModernArsenal.gd'
+      - 'scripts/core/Domains.gd'
+      - 'scripts/core/AIObservation.gd'
+      - 'scripts/ui/FactionIdentity.gd'
       - 'scripts/core/Visibility.gd'
       - 'scripts/ui/CampOrderPlayback3D.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
@@ -34,6 +43,15 @@ on:
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/core/BasicAI.gd'
       - 'scripts/core/BattleSession.gd'
+      - 'scripts/core/UnitRosterContract.gd'
+      - 'scripts/core/BattleActions.gd'
+      - 'scripts/core/MoveActions.gd'
+      - 'scripts/core/Rules.gd'
+      - 'scripts/core/UnitRoles.gd'
+      - 'scripts/core/ModernArsenal.gd'
+      - 'scripts/core/Domains.gd'
+      - 'scripts/core/AIObservation.gd'
+      - 'scripts/ui/FactionIdentity.gd'
       - 'scripts/core/Visibility.gd'
       - 'scripts/ui/CampOrderPlayback3D.gd'
       - 'tests/test_m07_landing_ship_v1.gd'
@@ -74,6 +92,9 @@ jobs:
             scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd \
             scripts/ui/Battle3DOrders.gd scripts/ui/TouchBoard.gd \
             scripts/core/BasicAI.gd scripts/core/BattleSession.gd \
+              scripts/core/UnitRosterContract.gd scripts/core/BattleActions.gd scripts/core/MoveActions.gd \
+              scripts/core/Rules.gd scripts/core/UnitRoles.gd scripts/core/ModernArsenal.gd \
+              scripts/core/Domains.gd scripts/core/AIObservation.gd scripts/ui/FactionIdentity.gd \
             scripts/core/Visibility.gd scripts/ui/CampOrderPlayback3D.gd \
             tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
             tools/test_review_m07_evidence.py tools/review_m07_cross_proof.py \
@@ -88,6 +109,9 @@ jobs:
               scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd \
               scripts/ui/Battle3DOrders.gd scripts/ui/TouchBoard.gd \
               scripts/core/BasicAI.gd scripts/core/BattleSession.gd \
+              scripts/core/UnitRosterContract.gd scripts/core/BattleActions.gd scripts/core/MoveActions.gd \
+              scripts/core/Rules.gd scripts/core/UnitRoles.gd scripts/core/ModernArsenal.gd \
+              scripts/core/Domains.gd scripts/core/AIObservation.gd scripts/ui/FactionIdentity.gd \
               scripts/core/Visibility.gd scripts/ui/CampOrderPlayback3D.gd \
               tests/test_m07_landing_ship_v1.gd tools/review_m07_evidence.py \
               tools/test_review_m07_evidence.py tools/review_m01_evidence.py scripts/ui/VisualStyle.gd \
@@ -168,7 +192,7 @@ jobs:
                               raise ValueError("unexpected evidence directory: " + str(entry))
                           zipped.write(entry, entry.name)
                   archives.append(archive)
-              report = audit(*archives, os.environ["CANDIDATE_HEAD"], stage)
+              report = audit(*archives, os.environ["CANDIDATE_HEAD"], stage, require_core_sources=True)
           # The temporary ZIP hashes are not GitHub artifact archive hashes.
           report.pop("native_archive_sha256")
           report.pop("diagnostics_archive_sha256")
