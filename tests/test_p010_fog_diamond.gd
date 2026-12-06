@@ -67,6 +67,8 @@ func _initialize() -> void:
     for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
         var before: Array[int] = []
         var after: Array[int] = []
+        var separate_sight: Array[float] = []
+        var paired_sight: Array[float] = []
         for seed in range(6):
             var terrain: Array = []
             for y in range(dims.y):
@@ -115,6 +117,28 @@ func _initialize() -> void:
                         var bv: Dictionary = V.visible_cells(sample,side)
                         assert(av == bv and av.keys() == bv.keys())
                         assert(V.explored_cells(sample,side) == Ref.explored_cells(sample,side))
+                        var both: Dictionary = {}
+                        var separate: Dictionary = {}
+                        var separate_ticks := 0
+                        var paired_ticks := 0
+                        for arm in ([0,1,1,0] if checks%2 == 0 else [1,0,0,1]):
+                            var started: int = Time.get_ticks_usec()
+                            if arm == 0:
+                                separate = {"explored":V.explored_cells(sample,side),"visible":V.visible_cells(sample,side)}
+                                separate_ticks += Time.get_ticks_usec()-started
+                            else:
+                                both = V.sight_snapshot(sample,side)
+                                paired_ticks += Time.get_ticks_usec()-started
+                        separate_sight.append(separate_ticks/2.0)
+                        paired_sight.append(paired_ticks/2.0)
+                        assert(both == separate)
+                        assert(both["visible"] == bv and both["visible"].keys() == bv.keys())
+                        var old_explored: Dictionary = V.explored_cells(sample,side)
+                        assert(both["explored"] == old_explored and both["explored"].keys() == old_explored.keys())
+                        both["explored"].clear()
+                        assert(both["visible"] == bv)
+                        both["visible"][Vector2i(-1,-1)] = true
+                        assert(both["explored"].is_empty() and sample == snapshot)
                         assert(V.last_known_contacts(sample,side) == Ref.last_known_contacts(sample,side))
                         var projected: Dictionary = Observation.for_faction(sample,side)
                         for unit in a["units"]:
@@ -134,6 +158,13 @@ func _initialize() -> void:
                     assert(V.update_exploration(sample) == Ref.update_exploration(sample))
                     assert(sample == snapshot)
         assert(before.size() == 72 and after.size() == 72)
+        assert(separate_sight.size() == 72 and paired_sight.size() == 72)
+        separate_sight.sort()
+        paired_sight.sort()
+        print("SUPPLY_SIGHT_AB " + JSON.stringify({"map":"%dx%d" % [dims.x,dims.y],"samples":72,"order":"ABBA/BAAB",
+            "separate_median_us":(separate_sight[35]+separate_sight[36])/2.0,
+            "paired_median_us":(paired_sight[35]+paired_sight[36])/2.0,
+            "separate_p95_us":separate_sight[68],"paired_p95_us":paired_sight[68]}))
         before.sort()
         after.sort()
         print("FOG_DIAMOND_AB " + JSON.stringify({"map":"%dx%d" % [dims.x,dims.y],"samples":72,
@@ -141,6 +172,8 @@ func _initialize() -> void:
             "baseline_p95_us":before[68],"optimized_p95_us":after[68]}))
     assert(checks == 216)
     print("PASS fog diamond parity: %d exact snapshots and %d visible entries, detached projections" % [checks,cells])
+    _paired_sight_edge_cases()
+    print("PASS single-traversal sight: 216 exact paired projections, 12 edge cases and detached visibility maps")
     quit(0)
 
 # Public sight must never be created by type coercion or invalid identity.
@@ -198,3 +231,34 @@ func _malformed_sight_identity()->void:
         assert(state==baseline)
     assert(checks==36)
     print("PASS fog sight identity: 36 malformed scouts/contacts, independent sight and legacy radius")
+
+# Preserve existing behavior even when a viewer is invalid or has no sight.
+func _paired_sight_edge_cases() -> void:
+    var terrain: Array = []
+    for y in range(8):
+        var row: Array = []
+        row.resize(10)
+        row.fill("plain")
+        terrain.append(row)
+    var sample: Dictionary = {"terrain":terrain,"fog_enabled":true,
+        "units":[{"id":"A","faction":0,"hp":1,"pos":Vector2i(0,0),"vision":1}],
+        "explored":{"0":[Vector2i(9,7)],"1":[Vector2i(8,7)]}}
+    var checked := 0
+    for mode in ["normal","broken","clear"]:
+        var state: Dictionary = sample.duplicate(true)
+        if mode == "broken":
+            state["terrain"] = []
+        elif mode == "clear":
+            state["fog_enabled"] = false
+        var frozen: Dictionary = state.duplicate(true)
+        for side in [-1,0,1,2]:
+            var expected_visible: Dictionary = V.visible_cells(state,side)
+            var expected_explored: Dictionary = V.explored_cells(state,side)
+            var pair: Dictionary = V.sight_snapshot(state,side)
+            assert(pair["visible"] == expected_visible and pair["explored"] == expected_explored)
+            pair["visible"].clear()
+            assert(pair["explored"] == expected_explored)
+            pair["explored"][Vector2i(-1,-1)] = true
+            assert(pair["visible"].is_empty() and state == frozen)
+            checked += 1
+    assert(checked == 12)

@@ -105,6 +105,7 @@ func _initialize() -> void:
     _check_shared_air_approach()
     _check_competing_air_approach_order()
     _check_deterministic_recovery_recipient()
+    _check_expendable_reserve()
     print("PASS supply strategy: critical demand, first truck, remote delivery, no double spending, reserve, fog and healthy isolation")
     quit(0)
 
@@ -540,3 +541,72 @@ func _check_deterministic_recovery_recipient() -> void:
                                 checked += 1
     assert(checked == 504)
     print("PASS deterministic AI recovery: 504 legal transactions, symmetric priorities, layered ties and save parity")
+
+# The AI deliberately never returns one-shot craft to rearm. Their one-shot
+# magazines must not reserve treasury funds at full stock (or after a loss).
+# A real recoverable shortage in the same army still protects its budget.
+func _check_expendable_reserve() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for side in [0,1]:
+            var pos := Vector2i(3 if side == 0 else dims.x-4,3)
+            for role in ["fpv","loitering","usv"]:
+                var map: Array = []
+                for y in range(dims.y):
+                    var row: Array = []
+                    row.resize(dims.x)
+                    row.fill("plain")
+                    map.append(row)
+                if role == "usv":
+                    map[pos.y][pos.x] = "water"
+                for fog in [false,true]:
+                    for mode in ["full","ammo","fuel","both"]:
+                        var state: Dictionary = Session.start([
+                            Roles.make_unit("D",side,pos,role),
+                            Roles.make_unit("E",1-side,Vector2i(dims.x-1 if side == 0 else 0,dims.y-1),"line")
+                        ],map,side,fog,false,true,true)
+                        if mode in ["ammo","both"]:
+                            state["units"][0]["ammo"] = 0
+                        if mode in ["fuel","both"]:
+                            state["units"][0]["fuel"] = 0
+                        var budget: int = Economy.cost("scout")
+                        state["economy"]["credits"][side] = budget
+                        state = _supply_roundtrip(state)
+                        var frozen: Dictionary = state.duplicate(true)
+                        var known: Dictionary = Visibility.observed_state(state,side)
+                        var report: Dictionary = Strategy.assess(known,side)
+                        assert(report["air_sea_critical"] == 0 and report["ground_critical"] == 0)
+                        assert(report["reserve"] == 0 and not report["need_truck"])
+                        assert(report["friendly_combat"] == 1 and report["ready_combat"] == 0)
+                        assert(not Strategy.best_resupply(state,known,side)["valid"])
+                        assert(Strategy.can_spend_on_recruitment(state,side,"scout",budget,report))
+                        assert(state == frozen)
+                        # Force the real AI onto recruitment after its combat
+                        # unit has already spent its action this phase.
+                        var acted: Dictionary = state.duplicate(true)
+                        acted["units"][0]["acted"] = true
+                        acted["units"][0]["moved"] = true
+                        var untouched: Dictionary = acted.duplicate(true)
+                        var action: Dictionary = AI.step(acted)
+                        assert(action.get("valid",false) and action.get("action") == "produce" and action.get("role") == "scout",str([dims,side,role,fog,mode,action]))
+                        assert(action["cost"] == budget and action["state"]["economy"]["credits"][side] == 0)
+                        assert(acted == untouched)
+                        var produced: Dictionary = _supply_roundtrip(action["state"])
+                        assert(produced["units"].size() == acted["units"].size()+1)
+                        # A genuine shortage remains eligible for the exact
+                        # same reserve; ignore only the expendable platform.
+                        var mixed: Dictionary = state.duplicate(true)
+                        var tank: Dictionary = Roles.make_unit("T",side,pos+Vector2i.DOWN,"tank")
+                        Logistics.equip(tank)
+                        tank["fuel"] = 0
+                        mixed["units"].append(tank)
+                        if fog:
+                            mixed = Visibility.update_exploration(mixed)
+                        mixed = _supply_roundtrip(mixed)
+                        var mixed_report: Dictionary = Strategy.assess(Visibility.observed_state(mixed,side),side)
+                        assert(mixed_report["ground_critical"] == 1 and mixed_report["air_sea_critical"] == 0)
+                        assert(mixed_report["reserve"] == Strategy.REARM_RESERVE and mixed_report["need_truck"])
+                        assert(not Strategy.can_spend_on_recruitment(mixed,side,"scout",budget,mixed_report))
+                        checked += 1
+    assert(checked == 144)
+    print("PASS expendable AI reserve: 144 legal purchases, no fictitious refill reserve, real shortages preserved")

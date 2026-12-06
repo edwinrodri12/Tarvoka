@@ -40,6 +40,11 @@ static func assess(knowledge: Dictionary, side: int) -> Dictionary:
             else:
                 status["empty_trucks"] += 1
             continue
+        # These single-use platforms are never selected for AI recovery.
+        # A full one-shot magazine must not be classified as a shortage or
+        # cause credits to be hoarded for a refill the AI will never order.
+        if role in ["fpv", "loitering", "usv"]:
+            continue
         var domain: String = Domains.domain(unit)
         var ammo_low: bool = Logistics.ammo_capacity(role) > 0 and int(unit["ammo"]) <= 1
         var fuel_low: bool = Logistics.fuel_capacity(role) > 0 and int(unit["fuel"]) <= (3 if domain in ["air", "naval"] else 2)
