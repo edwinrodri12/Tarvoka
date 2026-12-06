@@ -186,10 +186,28 @@ static func _service_occupants(state:Dictionary,side:int) -> Dictionary:
     for camp in state.get("camps",[]):
         if camp["owner"]==side and camp["kind"] in ["suministros","medico"]:
             wanted[camp["pos"]]=true
-    var occupants:Dictionary={}
     if wanted.is_empty():
-        return occupants
-    for unit in state["units"]:
+        return {}
+    # Native paired benchmark #1306 found a median crossover between
+    # the 48- and 128-unit fixtures. Avoid per-unit hash probes on small
+    # armies and a single service cell; preserve the index for dense maps.
+    if state["units"].size()<=48 or wanted.size()==1:
+        return _scan_service_occupants(state["units"],wanted,side)
+    return _index_service_occupants(state["units"],wanted,side)
+
+static func _scan_service_occupants(units:Array,wanted:Dictionary,side:int)->Dictionary:
+    var occupants:Dictionary={}
+    for cell in wanted:
+        for unit in units:
+            if unit["pos"]!=cell or unit["faction"]!=side or unit["hp"]<=0 or Domains.domain(unit)!=Domains.GROUND:
+                continue
+            occupants[cell]=unit
+            break
+    return occupants
+
+static func _index_service_occupants(units:Array,wanted:Dictionary,side:int)->Dictionary:
+    var occupants:Dictionary={}
+    for unit in units:
         if unit["faction"]!=side or unit["hp"]<=0 or not wanted.has(unit["pos"]) or Domains.domain(unit)!=Domains.GROUND:
             continue
         occupants[unit["pos"]]=unit
