@@ -116,6 +116,18 @@ func variant(faction:int,lod:int)->int:
     closed(plume,180 if lod>=13 else 14*(8 if lod>=8 else 6),0.003)
     check(plume.get_aabb().size.y<0.95 and plume.get_aabb().size.x>0.34,"short billowing plume with broad lobes")
     if lod>=13:
+        var cloud_a:MeshInstance3D=m.get_node("Buque/Dano/Humo/NubeDerivaA")
+        var cloud_b:MeshInstance3D=m.get_node("Buque/Dano/Humo/NubeDerivaB")
+        closed(cloud_a,112,0.003)
+        closed(cloud_b,112,0.003)
+        var rest_a:Vector3=cloud_a.position
+        var rest_b:Vector3=cloud_b.position
+        Art.set_damage(m,3)
+        Art.animate_damage(m,0.25)
+        check(cloud_a.position!=rest_a and cloud_b.position!=rest_b,"independent drifting cloud motion")
+        Art.set_damage(m,0)
+        check(cloud_a.position==rest_a and cloud_b.position==rest_b,"repair resets cloud transforms")
+    if lod>=13:
         for side in [-1,1]:
             var rail:MeshInstance3D=m.get_node("Buque/EscaleraPopaRiel_%d"%side) as MeshInstance3D
             check(rail.position.z-rail.get_aabb().size.z*0.5<0.505 and rail.position.z+rail.get_aabb().size.z*0.5>0.505,"rear ladder physically attached")
@@ -129,7 +141,16 @@ func variant(faction:int,lod:int)->int:
         check(tex.get_width()==64 and tex.get_height()==64 and tex.get_image().has_mipmaps() and deck_mat.uv1_triplanar,"shared mipmapped deck grain")
     var color:Color=Style.faction_color(faction) if faction>=0 else Art.STEEL
     var bridge:MeshInstance3D=m.get_node("Buque/Puente") as MeshInstance3D
-    check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.38)),"restrained faction bridge paint")
+    check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.60 if lod>=13 else 0.38)),"faction bridge paint by LOD")
+    if lod>=13:
+        var sheer:MeshInstance3D=m.get_node("Buque/BordaContinuaV17")
+        var continuous_deck:MeshInstance3D=m.get_node("Buque/CubiertaContinuaV17")
+        closed(sheer,96,0.01)
+        closed(continuous_deck,96,0.005)
+        check((sheer.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.70)),"continuous faction hull finish")
+        check(absf(sheer.get_aabb().size.z-hull.get_aabb().size.z)<0.001 and absf(continuous_deck.get_aabb().size.z-hull.get_aabb().size.z)<0.001,"continuous skins follow actual hull length")
+    else:
+        check(not m.has_node("Buque/BordaContinuaV17") and not m.has_node("Buque/CubiertaContinuaV17"),"no close skins at tactical LOD")
     var band:MeshInstance3D=m.get_node("Buque/PanelFaccion_1") as MeshInstance3D
     check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"exact eight faction hull swatch")
     var structure:MeshInstance3D=m.get_node("Buque/Superestructura") as MeshInstance3D
@@ -280,7 +301,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.6","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.7","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -339,5 +360,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.6: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.7: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

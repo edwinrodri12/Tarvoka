@@ -271,7 +271,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.6")
+    root.set_meta("m03_art_revision","1.7")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -298,6 +298,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         hullmat.metallic=0.29
         steel.roughness=0.57
         steel.metallic=0.26
+        # Match the Bastion reference's readable faction-coated surfaces
+        # without losing the neutral marine steel and dark non-slip deck.
+        bridge_paint.albedo_color=STEEL.lerp(paint,0.60)
+        hullmat.albedo_color=Color.WHITE.lerp(paint,0.24)
         _inspection_steel(bridge_paint)
         _inspection_steel(painted)
         _inspection_steel(dark)
@@ -318,6 +322,22 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         rings[1]=_ring(-1.40,0.32,-0.035,0.46)
         rings[5]=_ring(1.70,0.38,0.02,0.44)
     _put(ship,"Casco",_loft("hull_inspection_v16" if lod>=13 else "hull",rings,true),hullmat,Vector3.ZERO)
+    if lod>=13:
+        # Continuous closed sheer and deck skins follow the six actual
+        # hull stations. No disconnected painted bars or flat rectangles.
+        var sheer_rings:Array[PackedVector3Array]=[]
+        var deck_rings:Array[PackedVector3Array]=[]
+        for ring in rings:
+            var z:float=ring[4].z
+            var w:float=ring[2].x
+            var top:float=ring[4].y
+            var chine:float=ring[3].y
+            sheer_rings.append(_ring(z,w*0.985,chine-0.020,top+0.006))
+            deck_rings.append(_ring(z,w*0.855,top-0.012,top+0.014))
+        var sheer:=_mat(STEEL.lerp(paint,0.70),0.54,0.26)
+        _inspection_steel(sheer)
+        _put(ship,"BordaContinuaV17",_loft("sheer_v17",sheer_rings),sheer,Vector3.ZERO)
+        _put(ship,"CubiertaContinuaV17",_loft("deck_v17",deck_rings),deck,Vector3.ZERO)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
     _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
@@ -450,7 +470,8 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(fittings,"PasamanosPopa_%d"%side,Vector3(s*0.397,0.604,1.12),Vector3(0.026,0.026,0.58),steel)
             _box(fittings,"TravesanoPopa_%d"%side,Vector3(s*0.397,0.548,1.12),Vector3(0.014,0.014,0.55),steel)
             # Midship hardware seated on the planar hull side.
-            _hull_plate(fittings,side,"Cintura_%d"%side,0.04,0.312,1.12,0.025,hull_trim)
+            # The old end at z=.60 crossed the midship plane ending .58.
+            _hull_plate(fittings,side,"Cintura_%d"%side,0.015,0.312,1.00,0.025,hull_trim)
             _hull_plate(fittings,side,"Defensa_%d"%side,0.04,0.112,0.74,0.036,rubber)
             _hull_plate(fittings,side,"Identificador_%d"%side,-0.56,0.249,0.078,0.074,enamel)
             # Sculpted deck access and a capped ventilator housing.
@@ -463,6 +484,11 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(fittings,"RanuraAmarre_%d"%side,Vector3(s*0.14,0.505,-1.48),Vector3(0.078,0.008,0.065),rubber)
             # Upper edge of the side passage, continuous low rail.
             _box(fittings,"TravesanoPasillo_%d"%side,Vector3(s*0.48,0.53,-0.14),Vector3(0.014,0.014,0.96),edge_metal)
+            # Raised deck seam and small integrated cable conduit.
+            _box(fittings,"JuntaCubierta_%d"%side,Vector3(s*0.29,0.475,1.09),Vector3(0.012,0.010,0.64),hull_trim)
+            _box(fittings,"Conducto_%d"%side,Vector3(s*0.453,0.493,-0.10),Vector3(0.024,0.024,0.62),panel)
+            for i in range(3):
+                _box(fittings,"Abrazadera_%d_%d"%[side,i],Vector3(s*0.453,0.509,-0.34+0.24*i),Vector3(0.034,0.016,0.025),edge_metal)
         _block(fittings,"EscotillaCubierta",Vector3(0,0.481,1.37),Vector3(0.22,0.026,0.15),panel)
         _box(fittings,"BisagraEscotilla",Vector3(0,0.502,1.435),Vector3(0.16,0.017,0.023),edge_metal)
         _box(fittings,"AsaEscotilla",Vector3(0,0.509,1.315),Vector3(0.075,0.017,0.018),edge_metal)
@@ -504,7 +530,19 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var plume:=_node(fx,"Humo",Vector3(0.20,0.96,0.40))
     var plume_mat:=_mat(Color.WHITE,0.98,0.0)
     plume_mat.vertex_color_use_as_albedo=true
-    _put(plume,"PlumaContinua",_smoke_mesh(10 if lod>=13 else (8 if lod>=8 else 6)),plume_mat,Vector3.ZERO)
+    var main_plume:=_put(plume,"PlumaContinua",_smoke_mesh(10 if lod>=13 else (8 if lod>=8 else 6)),plume_mat,Vector3.ZERO)
+    if lod>=13:
+        # A low, layered drifting cloud rather than a single tall column.
+        # Opaque stylized lobes preserve depth sorting on mobile/WebGL.
+        main_plume.scale=Vector3(1.10,0.76,1.08)
+        var cloud_mat:=_mat(Color("#b6b9b8"),0.98,0.0)
+        cloud_mat.vertex_color_use_as_albedo=true
+        var cloud_a:=_put(plume,"NubeDerivaA",_smoke_mesh(8),cloud_mat,Vector3(-0.055,0.075,0.17))
+        cloud_a.scale=Vector3(1.10,0.56,1.25)
+        cloud_a.rotation.z=0.32
+        var cloud_b:=_put(plume,"NubeDerivaB",_smoke_mesh(8),plume_mat,Vector3(0.07,0.22,0.26))
+        cloud_b.scale=Vector3(0.78,0.46,0.95)
+        cloud_b.rotation.z=-0.38
     var debris:=_node(fx,"Restos")
     for i in range(3):
         _box(debris,"Placa_%d"%i,Vector3(-0.18+i*0.15,0.49,0.91),Vector3(0.10,0.04,0.13),soot).rotation.y=0.45*i
@@ -567,7 +605,13 @@ static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
     (ship.get_node("Radar") as Node3D).rotation=Vector3.ZERO
     (ship.get_node("TorreProa") as Node3D).rotation=Vector3.ZERO
     (ship.get_node("TorreProa/DestelloProa") as Node3D).hide()
-    (fx.get_node("Humo") as Node3D).rotation=Vector3.ZERO
+    var smoke_group:Node3D=fx.get_node("Humo") as Node3D
+    smoke_group.rotation=Vector3.ZERO
+    var cloud_a:Node3D=smoke_group.get_node_or_null("NubeDerivaA") as Node3D
+    var cloud_b:Node3D=smoke_group.get_node_or_null("NubeDerivaB") as Node3D
+    if cloud_a!=null and cloud_b!=null:
+        cloud_a.position=Vector3(-0.055,0.075,0.17)
+        cloud_b.position=Vector3(0.07,0.22,0.26)
     var wake:Node3D=root.get_node("Estela") as Node3D
     wake.hide()
     wake.scale=Vector3.ONE
@@ -587,7 +631,13 @@ static func animate_damage(root:Node3D,phase:float)->bool:
     var t:float=clampf(phase,0.0,1.0)
     var severity:float=1.23 if stage==3 else 1.0
     (fx.get_node("Fuego") as Node3D).scale=Vector3(severity,severity*(1.0+0.15*sin(TAU*t)),severity)
-    (fx.get_node("Humo") as Node3D).rotation.z=0.08*sin(TAU*t)
+    var smoke_group:Node3D=fx.get_node("Humo") as Node3D
+    smoke_group.rotation.z=0.08*sin(TAU*t)
+    var cloud_a:Node3D=smoke_group.get_node_or_null("NubeDerivaA") as Node3D
+    var cloud_b:Node3D=smoke_group.get_node_or_null("NubeDerivaB") as Node3D
+    if cloud_a!=null and cloud_b!=null:
+        cloud_a.position=Vector3(-0.055+0.018*sin(TAU*t),0.075,0.17+0.035*sin(TAU*t))
+        cloud_b.position=Vector3(0.07,0.22+0.025*sin(TAU*t),0.26+0.022*cos(TAU*t))
     return true
 
 static func pose_impact(root:Node3D,kind:String,phase:float)->bool:
