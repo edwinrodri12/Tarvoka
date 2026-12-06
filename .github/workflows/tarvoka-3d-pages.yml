@@ -3231,6 +3231,15 @@ jobs:
               info['logistic_v95_revision'] = 'V95-review'
               info['logistic_v95_entry'] = '?unidad=logistico&arte=v95'
               info['logistic_v95_kit_sha256'] = hashlib.sha256(canteen.read_bytes()).hexdigest()
+          if 'func _guard_entry_evidence()' in adapter_text:
+              guard_helper = Path('scripts/ui/InfantryGuardGripReview.gd')
+              guard_adapter = Path('scripts/ui/BastionStudioAdapter.gd')
+              for file in (guard_helper, guard_adapter):
+                  assert file.read_bytes() == (Path('hq-android-v15') / file).read_bytes(), 'Guard source provenance drift: ' + str(file)
+              info['guard_grip_sha256'] = hashlib.sha256(guard_helper.read_bytes()).hexdigest()
+              info['guard_studio_sha256'] = hashlib.sha256(guard_adapter.read_bytes()).hexdigest()
+          elif 'func _guard_entry_evidence()' in Path('hq-android-v15/scripts/ui/BastionStudioAdapter.gd').read_text(encoding='utf-8'):
+              raise AssertionError('Guard runtime evidence lost during Studio overlay')
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -3405,6 +3414,100 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node /tmp/engineer-browser.cjs
+      - name: Verify real Guard grip entry in desktop and mobile WebGL
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_grip_sha256"' build/web/studio-version.json; then
+            echo 'Historical Studio snapshot has no Guard grip browser entry'
+            exit 0
+          fi
+          mkdir -p build/qa/guard-browser
+          cp build/web/studio-version.json build/qa/guard-browser/
+          python3 -m http.server 8139 --directory build/web > /tmp/guard-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          cat > /tmp/guard-browser.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          const assert=require('node:assert/strict');
+          const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+          (async()=>{
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            const rows=[];
+            try {
+              for(const [name,width,height,query,physical] of [
+                ['hero',1280,720,'?unidad=g01',false],
+                ['invalid',1280,720,'?unidad=g01&arte=unknown',false],
+                ['desktop',1280,720,'?unidad=g01&arte=agarre',true],
+                ['mobile',844,390,'?unidad=guardia&arte=agarre',true]
+              ]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name==='mobile'});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Program linking failed|Shader compilation failed/i.test(m.text()))errors.push(m.text());});
+                try{
+                  await page.goto('http://127.0.0.1:8139/'+query,{waitUntil:'domcontentloaded',timeout:60000});
+                  await page.waitForFunction(()=>window.__tarvokaGuardEntry?.role==='line',null,{timeout:180000});
+                  const info=await page.evaluate(()=>window.__tarvokaGuardEntry);
+                  assert.equal(info.role,'line');
+                  assert.equal(info.physical,physical);
+                  assert.equal(info.lod,physical?8:13);
+                  assert.equal(info.damage_stage,0);
+                  assert.ok(info.visible_meshes>20&&info.visible_triangles>1000);
+                  if(physical){
+                    assert.equal(info.visible_meshes,72);
+                    assert.equal(info.visible_triangles,5180);
+                    assert.equal(info.transparent_surfaces,0);
+                    assert.equal(info.seated_damage,true);
+                    assert.equal(info.contacts.length,2);
+                    assert.deepEqual(info.contacts.map(c=>c.side).sort((a,b)=>a-b),[-1,1]);
+                    for(const c of info.contacts){
+                      assert.equal(c.inside_grip,true);
+                      assert.equal(c.visible,true);
+                      for(const key of ['palm_error','wrist_error','elbow_error'])
+                        assert.ok(Number.isFinite(c[key])&&c[key]>=0&&c[key]<1e-5,key);
+                    }
+                  }else{
+                    assert.equal(info.contacts.length,0);
+                    assert.equal(info.seated_damage,false);
+                  }
+                  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+                  const canvas=page.locator('canvas').first();
+                  await canvas.waitFor({state:'visible',timeout:30000});
+                  const png=PNG.sync.read(await canvas.screenshot({path:'build/qa/guard-browser/'+name+'.png'}));
+                  assert.ok(png.width>=640&&png.height>=300);
+                  const colors=new Set();
+                  for(let y=0;y<png.height;y+=5)for(let x=0;x<png.width;x+=5){
+                    const i=(y*png.width+x)*4;
+                    colors.add((png.data[i]>>3)*1024+(png.data[i+1]>>3)*32+(png.data[i+2]>>3));
+                  }
+                  assert.ok(colors.size>=32,'blank or trivial canvas');
+                  assert.equal(errors.length,0,errors.join('\n'));
+                  rows.push({name,query,info,errors,canvas:{width:png.width,height:png.height,colors:colors.size}});
+                }finally{await page.close();}
+              }
+              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,rows},null,2));
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node /tmp/guard-browser.cjs
+      - name: Archive actual Guard WebGL entry evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-g01-grip-webgl
+          path: build/qa/guard-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify actual medical model on desktop and landscape mobile
         shell: bash
         run: |

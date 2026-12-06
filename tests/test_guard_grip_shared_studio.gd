@@ -46,6 +46,12 @@ func _run()->void:
     check(candidate!=base and candidate.has_meta(Grip.FLAG) and studio.infantry_review_lod==8,"physical variant selected")
     check(str(studio.call("_infantry_review_edition")).contains("agarre físico"),"true variant label")
     check(_error(candidate).get("wrist",1.0)<1e-5,"actual contact")
+    var evidence: Dictionary=studio.call("_guard_entry_evidence")
+    check(evidence.get("role","")=="line" and evidence.get("lod",0)==8 and evidence.get("physical",false) and evidence.get("seated_damage",false),"runtime Guard evidence uses actual model")
+    check(evidence.get("visible_meshes",0)==72 and evidence.get("visible_triangles",0)==5180 and evidence.get("transparent_surfaces",-1)==0,"runtime geometry evidence")
+    check(evidence.get("contacts",[]).size()==2,"runtime two contacts")
+    for contact in evidence.get("contacts",[]):
+        check(contact["inside_grip"] and contact["visible"] and contact["palm_error"]<1e-5 and contact["wrist_error"]<1e-5 and contact["elbow_error"]<1e-5,"runtime actual grip proof")
     check(await _studio_capture(preview,"guard_physical"),"candidate captured")
     var rows: Array[Dictionary]=[]
     for faction in range(8):
@@ -62,6 +68,8 @@ func _run()->void:
     check(studio.call("_guard_grip_compare",true),"reapply")
     studio.call("_infantry_review_lod",13)
     check(studio.infantry_review_lod==13 and not studio.model_root.has_meta(Grip.FLAG),"hero not altered")
+    evidence=studio.call("_guard_entry_evidence")
+    check(evidence.get("lod",0)==13 and not evidence.get("physical",true) and evidence.get("contacts",[1]).is_empty(),"runtime hero evidence stays original")
     studio.call("_infantry_review_lod",8)
     check(studio.model_root.has_meta(Grip.FLAG),"tactical option retained")
     studio.call("_display_role","infantry_engineer")
