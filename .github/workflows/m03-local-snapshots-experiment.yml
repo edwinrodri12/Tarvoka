@@ -1,0 +1,34 @@
+name: M03 exact local validation snapshots
+on:
+  push:
+    branches: [qa/m03-local-snapshots-20261206]
+permissions:
+  contents: read
+jobs:
+  snapshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Archive immutable candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/m03-source
+          for item in art:c78d38c41cb5a934b873159a32dac9f85be3e716 tactical:beb40724ad26cb044b65111d2273f83ee1ef63d3 frame:b73481b1a50bb87256ae18f12bcf72108fadd4f3 studio:b45f12f4a4c1d586a12ba66e913fd81c9bfe0778 main:8a3035e5b067a282b59773e6ead7ef31c84b443b; do
+            name="${item%%:*}"
+            sha="${item#*:}"
+            git cat-file -e "$sha^{commit}"
+            git archive --format=zip -o "/tmp/m03-source/$name.zip" "$sha"
+            printf '%s %s %s\n' "$name" "$sha" "$(git rev-parse "$sha^{tree}")" >> /tmp/m03-source/source-commits.txt
+          done
+          cd /tmp/m03-source
+          sha256sum ./*.zip > sources.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-exact-local-snapshots
+          path: /tmp/m03-source/
+          retention-days: 7
