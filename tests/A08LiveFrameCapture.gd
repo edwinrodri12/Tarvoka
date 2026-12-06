@@ -6,7 +6,7 @@ static func freeze(view:Control) -> void:
     var scene:=view.get("_scene") as Node3D
     if not is_instance_valid(scene):
         return
-    for name in ["A08_AccionesBatalla","A08_CrashEffects"]:
+    for name in ["A08_AccionesBatalla","A08_CrashEffects","A08_ImpactoObjetivo"]:
         var controller:=scene.get_node_or_null(name)
         if controller!=null:
             controller.set_process(false)
@@ -49,5 +49,24 @@ static func changed(a:Image,b:Image) -> int:
             var p:Color=a.get_pixel(x,y)
             var q:Color=b.get_pixel(x,y)
             if absf(p.r-q.r)+absf(p.g-q.g)+absf(p.b-q.b)>0.05:
+                n+=1
+    return n
+
+# Full-resolution RGB8 difference converted to luminance using the
+# same fixed-point coefficients and rounding as Pillow convert("L").
+# Do not compare the legacy stride-2 RGB sampler to this pixel budget.
+static func changed_luma_pixels(a:Image,b:Image) -> int:
+    if a==null or b==null or a.is_empty() or b.is_empty() or a.get_size()!=b.get_size():
+        return 0
+    var n:int=0
+    for y in range(a.get_height()):
+        for x in range(a.get_width()):
+            var p:Color=a.get_pixel(x,y)
+            var q:Color=b.get_pixel(x,y)
+            var r:int=absi(roundi(p.r*255.0)-roundi(q.r*255.0))
+            var g:int=absi(roundi(p.g*255.0)-roundi(q.g*255.0))
+            var blue:int=absi(roundi(p.b*255.0)-roundi(q.b*255.0))
+            var luminance:int=(19595*r+38470*g+7471*blue+32768)>>16
+            if luminance>8:
                 n+=1
     return n
