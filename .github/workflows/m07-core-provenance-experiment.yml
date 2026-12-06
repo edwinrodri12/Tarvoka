@@ -1,0 +1,30 @@
+name: M07 isolated core provenance regression
+on:
+  push:
+    branches: [qa/m07-core-source-provenance-tests-20261206]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact auditor and receipt closure
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_review_m07*.py' -v
+          PYTHONPATH=tools python3 - <<'PY'
+          import re
+          from pathlib import Path
+          from review_m07_tactical_proof import CORE_SOURCES
+          source = Path('.github/workflows/m07-native-qa.yml').read_text()
+          push, pr = source.split('  push:',1)[1].split('  workflow_dispatch:',1)[0], source.split('  push:',1)[0]
+          diff = source.split('git diff --exit-code',1)[1].split('          {',1)[0]
+          hashes = source.split('sha256sum ',1)[1].split('          }',1)[0]
+          for path in sorted(CORE_SOURCES):
+              assert Path(path).is_file(), path
+              for section in (push,pr,diff,hashes):
+                  assert path in section, (path, section[:60])
+          assert 'require_core_sources=True' in source
+          print('PASS M07 core receipt closure:',len(CORE_SOURCES),'paths in both triggers and both provenance checks')
+          PY
