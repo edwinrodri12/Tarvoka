@@ -1,0 +1,35 @@
+name: M03 independent V1.1 proof
+on:
+  push:
+    branches: [qa/m03-native-v11-proof-20261206]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify independent auditor regressions
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_evidence.py' -v
+      - name: Verify actual V1.1 raster, geometry, and exact source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15966351822/zip" > /tmp/m03.zip
+          echo "9c8b3df4bfb2e744251db95f1b24d4de32245f83d57516fc86cbae2b669a0fc6  /tmp/m03.zip" | sha256sum -c
+          unzip -tq /tmp/m03.zip
+          unzip -q /tmp/m03.zip -d /tmp/m03-native
+          mkdir -p build/qa/m03-proof
+          python3 -B tools/review_m03_evidence.py /tmp/m03-native --revision 1.1 --checkout b77cc2f9938a75f07d459a525ba9d9a9149a121c --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd
+          cp /tmp/m03-native/native-proof.json build/qa/m03-proof/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-v11-independent-proof
+          path: build/qa/m03-proof/
+          if-no-files-found: warn
+          retention-days: 14
