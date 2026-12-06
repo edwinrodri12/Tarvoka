@@ -191,28 +191,7 @@ static func _valid_profile(kind: String, profile: Dictionary) -> bool:
 # Validate the fields used by that refresh and the layer occupancy contract,
 # without rejecting optional legacy stats or requiring unfinished profiles.
 static func _validated_builder(units:Array,terrain:Array,builder_id:String)->Dictionary:
-    if builder_id.is_empty() or units.size()>Roster.MAX_UNITS:
-        return {}
-    var ids:Dictionary={}
-    var occupied:Dictionary={}
-    var builder:Dictionary={}
-    for unit in units:
-        if not unit is Dictionary or not Roster.valid_fields(unit) or ids.has(unit["id"]):
-            return {}
-        ids[unit["id"]]=true
-        if not Rules.inside(unit["pos"],terrain):
-            return {}
-        if unit["hp"]>0:
-            var cell:Vector2i=unit["pos"]
-            var key:=Vector3i(cell.x,cell.y,1 if Domains.layer(unit)==Domains.AIR else 0)
-            if occupied.has(key) or Rules.movement_cost_for(terrain[cell.y][cell.x],Domains.domain(unit))<0:
-                return {}
-            occupied[key]=true
-        if unit["id"]==builder_id:
-            builder=unit
-    if builder.is_empty():
-        return {}
-    return builder
+    return Roster.find_unit_on_board(units,terrain,builder_id)
 
 # Caller supplies a scenario-owned profile, not a UI-provided price.
 # Building consumes the active specialist's action and credits, not the

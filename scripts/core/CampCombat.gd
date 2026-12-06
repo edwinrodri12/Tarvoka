@@ -11,9 +11,7 @@ const Turns=preload("res://scripts/core/Turns.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Opening=preload("res://scripts/core/OpeningBalance.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
-const Rules=preload("res://scripts/core/Rules.gd")
 const Economy=preload("res://scripts/core/UrbanEconomy.gd")
-const Domains=preload("res://scripts/core/Domains.gd")
 const Relays=preload("res://scripts/core/RelayControl.gd")
 const Roster=preload("res://scripts/core/UnitRosterContract.gd")
 
@@ -32,28 +30,8 @@ static func _attacker_context(state:Dictionary,attacker_id:String) -> Dictionary
         return {}
     if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
         return {}
-    if state["units"].size()>Roster.MAX_UNITS:
-        return {}
     var side:int=state["faction"]
-    var attacker:Dictionary={}
-    # All entries feed winner calculation and fog refresh after a shot.
-    # Reject ambiguous identities and surface/air collisions before either.
-    var ids:Dictionary={}
-    var occupied:Dictionary={}
-    for unit in state["units"]:
-        if not unit is Dictionary or not Roster.valid_fields(unit) or ids.has(unit["id"]):
-            return {}
-        ids[unit["id"]]=true
-        if not Rules.inside(unit["pos"],state["terrain"]):
-            return {}
-        if unit["hp"]>0:
-            var pos:Vector2i=unit["pos"]
-            var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
-            if occupied.has(key) or Rules.movement_cost_for(str(state["terrain"][pos.y][pos.x]),Domains.domain(unit))<0:
-                return {}
-            occupied[key]=true
-        if unit["id"]==attacker_id:
-            attacker=unit
+    var attacker:Dictionary=Roster.find_unit_on_board(state["units"],state["terrain"],attacker_id)
     # Roster validation already established scalar/profile/stock authority.
     if attacker.is_empty() or attacker["attack"]<=0 or not Turns.can_act(attacker,side) or not Logistics.can_fire(attacker):
         return {}
