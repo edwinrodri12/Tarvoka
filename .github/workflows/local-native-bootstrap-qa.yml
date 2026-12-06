@@ -1,0 +1,63 @@
+name: TARVOKA isolated local Godot bootstrap
+on:
+  push:
+    branches: [qa/local-native-bootstrap-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact official Godot 4.3 Linux binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tarvoka-bootstrap/engine /tmp/tarvoka-bootstrap/sources
+          cd /tmp/tarvoka-bootstrap/engine
+          URL=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fLsS --retry 3 "$URL/Godot_v4.3-stable_linux.x86_64.zip" -o Godot_v4.3-stable_linux.x86_64.zip
+          curl -fLsS --retry 3 "$URL/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          grep -E '[ *]Godot_v4\.3-stable_linux\.x86_64\.zip$' SHA512-SUMS.txt > godot.sha512
+          test "$(wc -l < godot.sha512)" -eq 1
+          sha512sum -c godot.sha512
+          unzip -tq Godot_v4.3-stable_linux.x86_64.zip
+      - name: Archive exact current source candidates without Git history
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=/tmp/tarvoka-bootstrap/sources
+          while read -r label sha; do
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            git cat-file -e "$sha^{commit}"
+            git archive --format=zip --output="$OUT/$label.zip" "$sha"
+            printf '%s %s %s\n' "$label" "$sha" "$(git rev-parse "$sha^{tree}")" >> "$OUT/source-commits.txt"
+          done <<'REFS'
+          main f4eefd265b31c675ab7a5dd69c9f1e97ba9f38d6
+          engineer 10b0e62c4d18dfb6c7d5d95175ccb05617f04749
+          gesture 9f005ecf090ae0a843c188c3e5e53468b9222716
+          guard 5b7a844c150d081947da8dddd43a204d795b40a8
+          raster fcb054dc5055f964299f768b52600ff924872967
+          emulator 5843d3459bce87ff3e792fc33343dbab72d1d7ba
+          REFS
+          cd "$OUT"
+          sha256sum ./*.zip > sources.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-4.3-linux-official-verified
+          path: /tmp/tarvoka-bootstrap/engine/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-local-exact-source-snapshots
+          path: /tmp/tarvoka-bootstrap/sources/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
