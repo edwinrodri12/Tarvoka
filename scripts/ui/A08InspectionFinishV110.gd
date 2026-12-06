@@ -25,6 +25,8 @@ static var _end_roughness:ImageTexture
 static var _end_normal:ImageTexture
 const MAX_END_MESHES:int=8
 const HARDWARE_FLAG:String="a08_hardware_finish_review"
+const STRUCTURE_FLAG:String="a08_structural_panel_review"
+const STRUCTURE_TRIANGLE_BUDGET:int=476
 static var _hardware_albedo:ImageTexture
 static var _hardware_roughness:ImageTexture
 static var _satin_albedo:ImageTexture
@@ -781,4 +783,100 @@ static func apply_hardware_review(root:Node3D) -> bool:
         parts[i].material_override=replacements[i]
     root.set_meta("a08_hardware_door_enamel",materials["door"])
     root.set_meta(HARDWARE_FLAG,true)
+    return true
+
+# Inspection-only closed panel geometry. Fit every vertex to the real
+# supporting triangle surface, on the top or underside. No decals,
+# unparented pieces, or changes to the tactical model.
+static func structural_surface_y(support:MeshInstance3D,x:float,z:float,side:float) -> float:
+    if not is_instance_valid(support) or support.mesh==null or absf(side)!=1.0:
+        return -INF
+    var faces:PackedVector3Array=support.mesh.get_faces()
+    var farthest:float=-INF
+    for i in range(0,faces.size(),3):
+        var hit:Variant=Geometry3D.ray_intersects_triangle(Vector3(x,side*2.0,z),Vector3(0,-side,0),
+            support.transform*faces[i],support.transform*faces[i+1],support.transform*faces[i+2])
+        if hit is Vector3 and hit.is_finite():
+            farthest=maxf(farthest,hit.y*side)
+    return farthest*side if is_finite(farthest) else -INF
+
+static func _structural_panel_mesh(support:MeshInstance3D,center:Vector2,size:Vector2,side:float) -> ArrayMesh:
+    var low:=PackedVector3Array()
+    var high:=PackedVector3Array()
+    var outline:=PackedVector2Array([Vector2(-0.72,-1),Vector2(0.72,-1),Vector2(1,-0.72),Vector2(1,0.72),
+        Vector2(0.72,1),Vector2(-0.72,1),Vector2(-1,0.72),Vector2(-1,-0.72)])
+    for point in outline:
+        var p:Vector2=center+point*size*0.5
+        var q:Vector2=center+point*size*0.41
+        var a:float=structural_surface_y(support,p.x,p.y,side)
+        var b:float=structural_surface_y(support,q.x,q.y,side)
+        if not is_finite(a) or not is_finite(b): return null
+        low.append(Vector3(p.x,a-side*0.004,p.y))
+        high.append(Vector3(q.x,b+side*0.016,q.y))
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(-1)
+    var normal:=Vector3(0,side,0)
+    for i in range(1,7):
+        _face(st,high[0],high[i],high[i+1],normal)
+        _face(st,low[0],low[i],low[i+1],-normal)
+    for i in range(8):
+        var j:int=(i+1)%8
+        var outside:Vector3=(low[i]+low[j])*0.5-Vector3(center.x,0,center.y)
+        outside.y=0
+        _face(st,low[i],low[j],high[j],outside)
+        _face(st,low[i],high[j],high[i],outside)
+    st.generate_normals()
+    return st.commit()
+
+static func apply_structural_panel_review(root:Node3D) -> bool:
+    if not is_instance_valid(root) or root.get_meta("a08_lod",0)!=13 or not root.has_meta(HARDWARE_FLAG) or root.has_meta(STRUCTURE_FLAG):
+        return false
+    var body:=root.get_node("Airframe") as Node3D
+    var specs:Array[Dictionary]=[]
+    for i in range(3):
+        specs.append({"path":"DorsalSpine","label":"StructuralSpine_%d"%i,"center":Vector2(0,-0.10+float(i)*0.36),
+            "size":Vector2(0.13,0.18),"side":1.0,"light":true})
+    for side in [-1,1]:
+        var s:float=float(side)
+        specs.append({"path":"Fuselage","label":"StructuralRear_%d"%side,"center":Vector2(s*0.19,1.04),
+            "size":Vector2(0.075,0.15),"side":1.0,"light":false})
+        for i in range(2):
+            specs.append({"path":"Nacelle_%d/EngineShell"%side,"label":"StructuralService_%d"%i,"center":Vector2(0,-0.06+float(i)*0.36),
+                "size":Vector2(0.13,0.20),"side":-1.0,"light":false})
+            for face in [-1,1]:
+                specs.append({"path":"Bay/Door_%d/DoorShell"%side,"label":"StructuralDoor_%d_%d"%[face,i],
+                    "center":Vector2(-s*0.15,-0.20+float(i)*0.40),"size":Vector2(0.075 if face<0 else 0.12,0.24),
+                    "side":float(face),"light":face>0})
+    var parents:Array[Node3D]=[]
+    var meshes:Array[ArrayMesh]=[]
+    var supports:Array[MeshInstance3D]=[]
+    var total:int=0
+    # Prepare all pieces atomically. If any surface no longer fits,
+    # leave the prior candidate completely untouched.
+    for spec in specs:
+        var support:=body.get_node_or_null(NodePath(str(spec["path"]))) as MeshInstance3D
+        if support==null: return false
+        var parent:=support.get_parent() as Node3D
+        if parent==null or parent.has_node(NodePath(str(spec["label"]))): return false
+        var mesh:=_structural_panel_mesh(support,spec["center"],spec["size"],float(spec["side"]))
+        if mesh==null: return false
+        total+=int(mesh.get_faces().size()/3.0)
+        parents.append(parent)
+        meshes.append(mesh)
+        supports.append(support)
+    if total!=STRUCTURE_TRIANGLE_BUDGET: return false
+    var light:StandardMaterial3D=(body.get_node("DorsalSpine") as MeshInstance3D).material_override.duplicate() as StandardMaterial3D
+    light.albedo_color=Color("#6c7c87")
+    light.roughness=0.53
+    light.metallic=0.46
+    var dark:StandardMaterial3D=light.duplicate() as StandardMaterial3D
+    dark.albedo_color=Color("#414e57")
+    dark.roughness=0.62
+    for i in range(specs.size()):
+        var part:=_part(parents[i],str(specs[i]["label"]),meshes[i],light if bool(specs[i]["light"]) else dark,Vector3.ZERO)
+        part.set_meta("a08_structure_support",supports[i].name)
+        part.set_meta("a08_structure_side",float(specs[i]["side"]))
+    root.set_meta(STRUCTURE_FLAG,true)
+    root.set_meta("a08_structure_triangles",total)
     return true
