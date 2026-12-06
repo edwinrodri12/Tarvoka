@@ -104,6 +104,7 @@ func _initialize() -> void:
     _check_mirrored_route_ties()
     _check_shared_air_approach()
     _check_competing_air_approach_order()
+    _check_deterministic_recovery_recipient()
     print("PASS supply strategy: critical demand, first truck, remote delivery, no double spending, reserve, fog and healthy isolation")
     quit(0)
 
@@ -462,3 +463,80 @@ func _check_competing_air_approach_order() -> void:
                             ai_cycles += 1
     assert(checked == 432 and ai_cycles == 216)
     print("PASS competing field-air supply: 432 order-invariant plans and 216 real AI dispatch/resupply cycles")
+
+# Recovery scores still determine priority. Equal scores use a symmetric
+# spatial order and ground-first only when both recipients share a cell.
+func _check_deterministic_recovery_recipient() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var map: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            map.append(row)
+        for side in [0,1]:
+            var dx: int = 1 if side == 0 else -1
+            var origin := Vector2i(3 if side == 0 else dims.x-4,3)
+            for fog in [false,true]:
+                for role in ["line","tank","attack_heli","layered"]:
+                    var layouts: Array = [[Vector2i.UP,Vector2i.DOWN],[Vector2i(-dx,0),Vector2i(dx,0)]]
+                    if role == "layered":
+                        layouts = [[Vector2i.UP,Vector2i.UP]]
+                    for layout in layouts:
+                        for mode in ["equal","priority","unavailable"]:
+                            var first_role: String = "tank" if role == "layered" else role
+                            var second_role: String = "attack_heli" if role == "layered" else role
+                            var state: Dictionary = Session.start([
+                                Roles.make_unit("Z",side,origin+layout[0],first_role),
+                                Roles.make_unit("A",side,origin+layout[1],second_role),
+                                Roles.make_unit("L",side,origin,"logistics"),
+                                Roles.make_unit("E",1-side,Vector2i(dims.x-1 if side == 0 else 0,dims.y-1),"line")
+                            ],map,side,fog,false,true,true)
+                            for i in [0,1]:
+                                state["units"][i]["ammo"] = 0
+                                if state["units"][i].has("fuel"):
+                                    state["units"][i]["fuel"] = 0
+                            if role == "layered":
+                                # Equal ammunition and equal missing fuel, but
+                                # both craft can still move; score is identical.
+                                state["units"][0]["fuel"] = Logistics.fuel_capacity("tank")-28
+                                state["units"][1]["fuel"] = Logistics.fuel_capacity("attack_heli")-28
+                            if mode == "priority":
+                                state["units"][0]["ammo"] = 1
+                            elif mode == "unavailable":
+                                state["units"][0]["acted"] = true
+                            state["economy"]["credits"][side] = 0
+                            state = _supply_roundtrip(state)
+                            var expected: String = "Z" if mode == "equal" else "A"
+                            var expected_role: String = first_role if expected == "Z" else second_role
+                            for reversed in [false,true]:
+                                var ordered: Dictionary = state.duplicate(true)
+                                if reversed:
+                                    ordered["units"].reverse()
+                                var frozen: Dictionary = ordered.duplicate(true)
+                                var best: Dictionary = Strategy.best_resupply(ordered,Visibility.observed_state(ordered,side),side)
+                                assert(best.get("valid",false) and best.get("unit_id") == expected and best.get("cost") == 0,str([dims,side,fog,role,layout,mode,reversed,best]))
+                                var action: Dictionary = AI.step(ordered)
+                                assert(action.get("valid",false) and action.get("action") == "resupply" and action.get("unit_id") == expected)
+                                var replay: Dictionary = Session.resupply(ordered,expected)
+                                assert(replay["valid"] and replay["state"] == action["state"] and replay["cost"] == 0)
+                                assert(ordered == frozen)
+                                var next: Dictionary = _supply_roundtrip(action["state"])
+                                assert(next["economy"]["credits"][side] == 0)
+                                for i in range(ordered["units"].size()):
+                                    var before: Dictionary = ordered["units"][i]
+                                    var after: Dictionary = next["units"][i]
+                                    if before["id"] == expected:
+                                        assert(after["ammo"] == Logistics.ammo_capacity(expected_role))
+                                        assert(int(after.get("fuel",0)) == Logistics.fuel_capacity(expected_role))
+                                        assert(after["acted"] and after["moved"])
+                                    elif before["id"] == "L":
+                                        assert(after["supply_used"] and after["acted"] and after["moved"])
+                                        assert(after["supply_ammo"] == before["supply_ammo"]-replay["ammo"])
+                                        assert(after["supply_fuel"] == before["supply_fuel"]-replay["fuel"])
+                                    else:
+                                        assert(after == before)
+                                checked += 1
+    assert(checked == 504)
+    print("PASS deterministic AI recovery: 504 legal transactions, symmetric priorities, layered ties and save parity")

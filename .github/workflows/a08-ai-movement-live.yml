@@ -11,11 +11,15 @@ on:
       - 'scripts/core/BattleSession.gd'
       - 'tests/test_a08_*.gd'
       - 'tests/A08LiveFrameCapture.gd'
+      - 'tools/review_a08_live_evidence.py'
+      - 'tools/test_review_a08_live_evidence.py'
       - '.github/workflows/a08-ai-movement-live.yml'
   push:
-    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205', 'integration/a08-camp-reconciled-20261205', 'qa/a08-wreck-visible-transition-20261205', 'integration/a08-m07-reconciled-20261205', 'integration/a08-camp-public-roster-20261205', 'integration/a08-core-current-main-20261205']
+    branches: [main, 'integration/a08-ai-consolidated-20261204', 'integration/a08-ai-evidence-fixed-20261205', 'integration/a08-camp-reconciled-20261205', 'qa/a08-wreck-visible-transition-20261205', 'integration/a08-m07-reconciled-20261205', 'qa/a08-player-payload-20261205', 'integration/a08-camp-public-roster-20261205', 'integration/a08-full-fx-roster-20261205', 'qa/a08-faceted-fx-20261205', 'qa/a08-wreck-fx-readability-20261205', 'qa/a08-smoke-legibility-20261205', 'integration/a08-core-current-main-20261205', 'integration/a08-full-fx-current-main-20261205', 'integration/a08-v1102-full-fx-review-20261206', 'integration/a08-v1102-m07-reconciled-20261206', 'integration/a08-v1102-release-review-20261206', 'integration/a08-v1102-m07-receipt-reconciled-20261206']
     paths:
       - 'scripts/ui/A08AIAttackReceipt.gd'
+      - 'scripts/ui/A08PayloadImpact3D.gd'
+      - 'scripts/ui/A08BomberV1.gd'
       - 'tests/test_a08_ai_receipt.gd'
       - 'scripts/ui/Battle3DMapView.gd'
       - 'tests/test_a08_ai_live_playback.gd'
@@ -26,7 +30,13 @@ on:
       - 'tests/test_a08_ai_live_movement.gd'
       - 'tests/test_a08_main_ai_sequence.gd'
       - 'tests/test_a08_cold_load.gd'
+      - 'tests/test_a08_payload_domains.gd'
+      - 'tests/test_a08_payload_anchor.gd'
+      - 'scripts/ui/A08PayloadAnchor.gd'
+      - 'scripts/ui/A08PayloadFxArt.gd'
       - 'tests/A08LiveFrameCapture.gd'
+      - 'tools/review_a08_live_evidence.py'
+      - 'tools/test_review_a08_live_evidence.py'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/core/BasicAI.gd'
       - 'scripts/core/Visibility.gd'
@@ -38,7 +48,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +60,10 @@ jobs:
           sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify independent evidence auditor fixtures
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -m unittest discover -s tools -p test_review_a08_live_evidence.py -v
       - name: Cold-load production scripts before editor import
         run: |
           set -euo pipefail
@@ -133,6 +147,18 @@ jobs:
           set -euo pipefail
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m07_landing_ship_v1.gd 2>&1 | tee /tmp/a08-m07.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-m07.log; then exit 1; fi
+      - name: Verify public mesh anchoring and defeated target privacy
+        run: |
+          set -euo pipefail
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_payload_anchor.gd 2>&1 | tee /tmp/a08-payload-anchor.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-payload-anchor.log; then exit 1; fi
+          grep -F 'PASS A08 PAYLOAD ANCHOR:' /tmp/a08-payload-anchor.log
+      - name: Verify actual ground and naval attacks for both players and AI
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_payload_domains.gd 2>&1 | tee /tmp/a08-payload-domains.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-payload-domains.log; then exit 1; fi
+          grep -F 'PASS A08 PAYLOAD DOMAINS:' /tmp/a08-payload-domains.log
       - name: Verify exact viewport inventory and hash evidence
         run: |
           set -euo pipefail
@@ -141,7 +167,7 @@ jobs:
           import hashlib, json
           from PIL import Image, ImageChops
           root = Path('build/qa/a08-ai-live')
-          expected = {'flight-start','flight-mid','flight-end','attack-bay-closed','attack-bay-open','counter-bay-closed','counter-bay-open','counter-impact','wreck-delay','wreck-falling','hit-rest','hit-active'}
+          expected = {'flight-start','flight-mid','flight-end','attack-bay-closed','attack-bay-open','counter-bay-closed','counter-bay-open','counter-impact','wreck-delay','wreck-falling','wreck-grounded','wreck-grounded-fire','wreck-grounded-no-fx','wreck-cleared','hit-rest','hit-active','payload-target-impact','payload-target-rest','payload-counter-target-impact','payload-counter-target-rest','payload-target-smoke','payload-counter-target-smoke'}
           files = sorted(root.glob('*.png'))
           assert {p.stem for p in files} == expected
           hashes = {}
@@ -150,16 +176,31 @@ jobs:
                   assert im.size == (900,650), p
                   assert any(lo != hi for lo, hi in im.convert('RGB').getextrema()), p
               hashes[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
-          pairs = [('flight-start','flight-mid'),('flight-mid','flight-end'),('attack-bay-closed','attack-bay-open'),('counter-bay-closed','counter-bay-open'),('counter-bay-closed','counter-impact'),('wreck-delay','wreck-falling'),('hit-rest','hit-active')]
+          pairs = [('flight-start','flight-mid'),('flight-mid','flight-end'),('attack-bay-closed','attack-bay-open'),('counter-bay-closed','counter-bay-open'),('counter-bay-closed','counter-impact'),('wreck-delay','wreck-falling'),('wreck-grounded','wreck-cleared'),('wreck-grounded','wreck-grounded-fire'),('wreck-grounded-fire','wreck-grounded-no-fx'),('hit-rest','hit-active'),('payload-target-rest','payload-target-impact'),('payload-counter-target-rest','payload-counter-target-impact'),('payload-target-impact','payload-target-smoke'),('payload-target-smoke','payload-target-rest'),('payload-counter-target-impact','payload-counter-target-smoke'),('payload-counter-target-smoke','payload-counter-target-rest')]
           differences = {}
           for a,b in pairs:
               with Image.open(root/(a+'.png')) as x, Image.open(root/(b+'.png')) as y:
                   d = ImageChops.difference(x.convert('RGB'),y.convert('RGB')).convert('L')
                   differences[a+' -> '+b] = sum(d.histogram()[9:])
           assert min(differences.values()) > 8, differences
+          for label in ("payload-target","payload-counter-target"):
+              assert differences[label+"-smoke -> "+label+"-rest"] > 350, differences
           (root/'evidence.json').write_text(json.dumps({'hashes':hashes,'pixel_differences':differences},indent=2))
           print('PASS A08 VIEWPORT EVIDENCE:', len(hashes), 'native frames', differences)
           PY
+      - name: Independently audit exact evidence archive before upload
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('build/qa/a08-ai-live')
+          with ZipFile('/tmp/a08-independent-proof.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.iterdir()):
+                  assert path.is_file(), path
+                  archive.write(path, path.name)
+          PY
+          /usr/bin/python3 tools/review_a08_live_evidence.py /tmp/a08-independent-proof.zip --stage wreck
       - uses: actions/upload-artifact@v4
         if: always()
         with:

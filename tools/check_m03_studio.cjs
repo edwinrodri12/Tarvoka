@@ -125,7 +125,7 @@ async function main(){
   if(!/^V[0-9]+\.[0-9]+$/.test(manifest.m03)||manifest.m03_entry!=='?unidad=m03'||manifest.m03_status!=='EN REVISION'||
     localArtSha!==manifest.m03_source_sha256||localControlsSha!==manifest.m03_controls_sha256||localFrameSha!==manifest.m03_frame_sha256)
     throw Error('M03 manifest revision/source mismatch');
-  for(const [env,key] of [['EXPECTED_M03','m03'],['EXPECTED_M03_SOURCE','m03_source_sha256'],['EXPECTED_M03_CONTROLS','m03_controls_sha256']])
+  for(const [env,key] of [['EXPECTED_M03','m03'],['EXPECTED_M03_SOURCE','m03_source_sha256'],['EXPECTED_M03_CONTROLS','m03_controls_sha256'],['EXPECTED_M03_FRAME','m03_frame_sha256']])
     if(process.env[env]&&process.env[env]!==manifest[key])throw Error('M03 expected identity mismatch: '+key);
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
     args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
