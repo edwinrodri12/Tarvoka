@@ -1,0 +1,55 @@
+name: G13 V28 native clearance stage diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/g13-v28-clearance-stage-diagnostic.yml'
+      - 'tests/test_g13_v28_clearance_stage_diagnostic.gd'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fLsS --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -oq /tmp/godot.zip -d /tmp/
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/g13-clearance
+          git rev-parse HEAD > /tmp/g13-clearance/source.txt
+          test "$(git hash-object scripts/ui/UnitModels3D.gd)" = 002cefd7689e3ba819bcb64ce6228e32bc8a163f
+          sha256sum scripts/ui/UnitModels3D.gd tests/test_g13_radar_deck_mount_v28.gd tests/test_g13_v28_clearance_stage_diagnostic.gd > /tmp/g13-clearance/source.sha256
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/g13-ci-external-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/g13-ci-external-studio/
+          fi
+          timeout 160s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/g13-clearance/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error|Import failed' /tmp/g13-clearance/import.log; then exit 1; fi
+      - name: Trace legacy and visible clearance through exact factory stages
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_g13_v28_clearance_stage_diagnostic.gd 2>&1 | tee /tmp/g13-clearance/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error|Assertion failed' /tmp/g13-clearance/native.log; then exit 1; fi
+          grep -q 'OpenGL API' /tmp/g13-clearance/native.log
+          grep -Fxq 'PASS G13 V28 stage clearance diagnostic: original 25mm gate and eight final factory comparisons; no animated collision certification' /tmp/g13-clearance/native.log
+          test "$(grep -c '^G13_CLEARANCE_FINAL ' /tmp/g13-clearance/native.log)" = 8
+          sha256sum -c /tmp/g13-clearance/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: G13-V28-clearance-stage-diagnostic
+          path: /tmp/g13-clearance/
+          if-no-files-found: warn
