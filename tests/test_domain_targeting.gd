@@ -92,4 +92,87 @@ func _initialize() -> void:
             forged["units"][0][key] = malicious[key]
         assert(Codec.decode(JSON.stringify(forged)).is_empty())
     print("PASS domain target legality: ground/air/naval, anti-air, previews, AI, strict JSON, legacy saves")
+    _check_target_mask_parity()
     quit(0)
+
+# Exact prior validation and membership contract, including Variant types.
+func _reference_targets(value: Variant) -> bool:
+    if not value is Array or value.size() > Domains.TYPES.size():
+        return false
+    var seen: Dictionary = {}
+    for target in value:
+        if not Domains.valid_domain(target) or seen.has(target):
+            return false
+        seen[target] = true
+    return true
+
+func _reference_can_attack(attacker: Dictionary, defender: Dictionary) -> bool:
+    var source: String = Domains.domain(attacker)
+    var destination: String = Domains.domain(defender)
+    if source.is_empty() or destination.is_empty():
+        return false
+    var allowed: Variant = attacker.get("target_domains",[Domains.GROUND])
+    return _reference_targets(allowed) and destination in allowed
+
+func _check_target_mask_parity() -> void:
+    var pool: Array = ["ground","air","naval","space",null,42,StringName("air"),true]
+    var profiles: Array = [{},{"domain":"ground"},{"domain":"air"},{"domain":"naval"},{"domain":"space"},{"domain":null},{"domain":StringName("air")}]
+    var lists: Array = []
+    for length in range(5):
+        var combinations := 1
+        for i in range(length):
+            combinations *= pool.size()
+        for code in range(combinations):
+            var value: Array = []
+            var cursor: int = code
+            for i in range(length):
+                value.append(pool[cursor%pool.size()])
+                cursor /= pool.size()
+            lists.append(value)
+    lists.append_array([null,"air",42,true,{},PackedStringArray(["air"])])
+    var compared := 0
+    for value in lists:
+        assert(Domains.valid_targets(value) == _reference_targets(value))
+        for src in profiles:
+            var attacker: Dictionary = src.duplicate()
+            attacker["target_domains"] = value
+            for defender in profiles:
+                assert(Domains.can_attack(attacker,defender) == _reference_can_attack(attacker,defender))
+                compared += 1
+    for attacker in profiles:
+        for defender in profiles:
+            assert(Domains.can_attack(attacker,defender) == _reference_can_attack(attacker,defender))
+            compared += 1
+    assert(lists.size() == 4687 and compared == 229712)
+    # Benchmark only valid lists representative of gameplay. Alternate
+    # ABBA/BAAB on the same data and verify each arm's result count.
+    var attackers: Array = []
+    for value in lists:
+        if not _reference_targets(value):
+            continue
+        for src in profiles.slice(0,4):
+            var attacker: Dictionary = src.duplicate()
+            attacker["target_domains"] = value
+            attackers.append(attacker)
+    var before: Array[float] = []
+    var after: Array[float] = []
+    for sample in range(32):
+        var ticks := [0,0]
+        var hits := [0,0]
+        for arm in ([0,1,1,0] if sample%2 == 0 else [1,0,0,1]):
+            var started: int = Time.get_ticks_usec()
+            for repeat in range(12):
+                for attacker in attackers:
+                    for defender in profiles.slice(0,4):
+                        if (_reference_can_attack(attacker,defender) if arm == 0 else Domains.can_attack(attacker,defender)):
+                            hits[arm] += 1
+            ticks[arm] += Time.get_ticks_usec()-started
+        assert(hits[0] == hits[1])
+        before.append(ticks[0]/2.0)
+        after.append(ticks[1]/2.0)
+    before.sort()
+    after.sort()
+    print("DOMAIN_TARGET_AB " + JSON.stringify({"samples":32,"checks_per_arm":attackers.size()*4*12,
+        "baseline_median_us":(before[15]+before[16])/2.0,"mask_median_us":(after[15]+after[16])/2.0,
+        "baseline_p95_us":before[30],"mask_p95_us":after[30]}))
+    print("PASS domain target mask: 4687 target values, 229712 exact attack decisions, legacy and malformed parity")
