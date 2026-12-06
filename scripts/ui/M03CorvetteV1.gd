@@ -247,7 +247,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.3")
+    root.set_meta("m03_art_revision","1.4")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -270,6 +270,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     if lod>=13:
         _inspection_steel(hullmat)
         _inspection_steel(steel)
+        hullmat.roughness=0.61
+        hullmat.metallic=0.29
+        steel.roughness=0.57
+        steel.metallic=0.26
     var ship:=_node(root,"Buque")
     # Long, low escort hull, not the broad rectangular M07 landing hull.
     var rings:Array[PackedVector3Array]=[
@@ -319,17 +323,43 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         var panel:=_mat(Color("#5e6b72"),0.82)
         var hull_panel:=_mat(Color("#687780"),0.75,0.21)
         var hull_trim:=_mat(Color("#46545e"),0.85,0.12)
+        var fastener:=_mat(Color("#89969a"),0.52,0.38)
+        var window_trim:=_mat(Color("#273740"),0.67,0.14)
         _inspection_steel(hull_panel)
         _block(ship,"RegistroProa",Vector3(0,0.477,-1.39),Vector3(0.14,0.045,0.13),panel)
         _round(ship,"CabrestanteProa",Vector3(0,0.51,-1.28),0.055,0.09,8,dark)
         _block(ship,"RegistroPopa",Vector3(0,0.485,0.79),Vector3(0.27,0.045,0.16),panel)
+        for i in [-1,0,1]:
+            var x:float=float(i)*0.16
+            for edge in [-1,1]:
+                _box(ship,"MarcoFrenteH_%d_%d"%[i,edge],Vector3(x,0.95+float(edge)*0.052,-0.701),Vector3(0.148,0.012,0.013),window_trim)
+                _box(ship,"MarcoFrenteV_%d_%d"%[i,edge],Vector3(x+float(edge)*0.067,0.95,-0.701),Vector3(0.012,0.112,0.013),window_trim)
+        _box(ship,"TapaRegistroPopa",Vector3(0,0.511,0.79),Vector3(0.20,0.014,0.105),steel)
+        for edge in [-1,1]:
+            _box(ship,"AsaRegistro_%d"%edge,Vector3(float(edge)*0.065,0.527,0.79),Vector3(0.037,0.017,0.018),fastener)
+        _box(ship,"MarcoTecho",Vector3(0,1.137,-0.41),Vector3(0.49,0.016,0.34),panel)
+        _box(ship,"TapaTecho",Vector3(0,1.150,-0.41),Vector3(0.40,0.017,0.26),steel)
         for side in [-1,1]:
             var s:float=float(side)
             for i in range(3):
                 var z:float=-0.47+0.38*i
                 _hull_plate(ship,side,"PanelCasco_%d_%d"%[side,i],z,0.15,0.30,0.10,hull_panel)
                 _hull_plate(ship,side,"JuntaCasco_%d_%d"%[side,i],z-0.145,0.15,0.012,0.10,hull_trim)
+                for end in [-1,1]:
+                    for edge in [-1,1]:
+                        var bolt_z:float=z+float(end)*0.117
+                        var bolt_x:float=0.62+(bolt_z+0.77)*(0.67-0.62)/(0.58+0.77)
+                        var bolt:=_round(ship,"Fijacion_%d_%d_%d_%d"%[side,i,end,edge],Vector3(s*(bolt_x+0.011),0.15+float(edge)*0.032,bolt_z),0.014,0.012,6,fastener)
+                        bolt.rotation.z=s*PI*0.5
             _hull_plate(ship,side,"ListonCasco_%d"%side,0.03,0.205,0.91,0.013,hull_trim)
+            for edge in [-1,1]:
+                _box(ship,"MarcoLateralH_%d_%d"%[side,edge],Vector3(s*0.368,0.95+float(edge)*0.052,-0.42),Vector3(0.012,0.012,0.272),window_trim)
+                _box(ship,"MarcoLateralV_%d_%d"%[side,edge],Vector3(s*0.368,0.95,-0.42+float(edge)*0.13),Vector3(0.012,0.112,0.012),window_trim)
+            for i in range(3):
+                _box(ship,"AletaServicio_%d_%d"%[side,i],Vector3(s*0.429,0.58,0.59+0.045*i),Vector3(0.018,0.10,0.016),fastener)
+            _box(turret,"PanelTorre_%d"%side,Vector3(s*0.167,0.145,0.025),Vector3(0.019,0.095,0.19),panel)
+            for i in [-1,1]:
+                _box(turret,"FijacionTorre_%d_%d"%[side,i],Vector3(s*0.179,0.145,0.025+float(i)*0.068),Vector3(0.012,0.021,0.021),fastener)
             for i in range(5):
                 _round(ship,"Poste_%d_%d"%[side,i],Vector3(s*0.48,0.52,-0.62+0.24*i),0.013,0.14,6,steel)
             _box(ship,"Baranda_%d"%side,Vector3(s*0.48,0.59,-0.14),Vector3(0.025,0.025,0.99),steel)
@@ -340,6 +370,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _round(ship,"BitaProa_%d"%side,Vector3(s*0.19,0.51,-1.25),0.025,0.075,6,steel)
             _box(ship,"GuiaPopa_%d"%side,Vector3(s*0.34,0.477,1.32),Vector3(0.022,0.018,0.36),safety)
         _block(ship,"BaseAntena",Vector3(0.085,1.285,0.205),Vector3(0.12,0.12,0.15),panel)
+        _box(ship,"PlacaMastil",Vector3(0,0.925,0.10),Vector3(0.34,0.018,0.32),panel)
+        for side in [-1,1]:
+            for end in [-1,1]:
+                _round(ship,"FijacionMastil_%d_%d"%[side,end],Vector3(float(side)*0.145,0.942,0.10+float(end)*0.127),0.018,0.017,6,fastener)
         _round(ship,"Antena",Vector3(0.085,1.49,0.205),0.018,0.31,6,steel,0.45)
         _block(ship,"ModuloOptico",Vector3(0,1.30,-0.010),Vector3(0.15,0.13,0.13),panel)
         _box(ship,"FrenteOptico",Vector3(0,1.30,-0.077),Vector3(0.09,0.07,0.018),glass)
