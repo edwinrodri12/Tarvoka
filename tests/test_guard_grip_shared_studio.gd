@@ -44,7 +44,7 @@ func _run()->void:
         await process_frame
         studio.call("_display_role","line")
         await process_frame
-        for variant in ["agarre","acabado","detalle","insignia"]:
+        for variant in ["agarre","acabado","detalle","insignia","armadura"]:
             check(studio.call("_studio_apply_guard_entry",variant),"direct link "+variant)
             await process_frame
             var label: String="%dx%d_%s"%[size.x,size.y,variant]
@@ -140,6 +140,19 @@ func _run()->void:
     studio.call("_studio_run_animation","damage_3")
     studio.call("_studio_run_animation","damage_0")
     check(studio.call("_guard_entry_evidence").get("visible_triangles",0)==5448,"trim damage roundtrip")
+    check(studio.call("_studio_apply_guard_entry","armadura"),"explicit molded armor")
+    for faction in range(8):
+        studio.call("_on_faction",faction)
+        evidence=studio.call("_guard_entry_evidence")
+        var armor: Dictionary=evidence.get("armor_finish",{})
+        check(armor.get("parts",[]).size()==4,"actual four armor parts")
+        for part in armor.get("parts",[]):
+            check(part.get("triangles",0)==44 and part.get("visible",false) and part.get("opaque",false),"actual closed opaque armor")
+        check(evidence.get("visible_meshes",0)==69 and evidence.get("visible_triangles",0)==5576,"actual armor D0 geometry")
+    studio.call("_studio_run_animation","damage_3")
+    studio.call("_studio_run_animation","damage_0")
+    check(studio.call("_guard_entry_evidence").get("visible_triangles",0)==5576,"armor damage roundtrip")
+    check(studio.call("_studio_apply_guard_entry","insignia") and studio.call("_guard_entry_evidence").get("armor_finish",{}).is_empty(),"previous insignia available")
     check(studio.call("_studio_apply_guard_entry","detalle") and studio.call("_guard_entry_evidence").get("helmet_trim",{}).is_empty(),"previous detail available")
     check(studio.call("_studio_apply_guard_entry","acabado") and studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"previous finish still available")
     studio.call("_display_role","infantry_engineer")

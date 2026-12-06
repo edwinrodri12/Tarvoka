@@ -25,28 +25,31 @@ class GuardReceiptTest(unittest.TestCase):
         adapter = audit.ANCHOR
         if variant != "legacy":
             adapter += audit.MARKER + b":\n    pass\n"
-        if variant in ("finish", "detail", "trim"):
+        if variant in ("finish", "detail", "trim", "armor"):
             adapter += b"const GuardShoulderReview = preload('shoulder.gd')\n"
-        if variant in ("detail", "trim"):
+        if variant in ("detail", "trim", "armor"):
             adapter += b"const GuardBootFinish = preload('boot.gd')\n"
-        if variant == "trim":
+        if variant in ("trim", "armor"):
             adapter += b"const GuardHelmetTrim = preload('trim.gd')\n"
+        if variant == "armor":
+            adapter += b"const GuardArmorFinish = preload('armor.gd')\n"
         for root in (self.source, self.target):
             self.write(root, audit.ADAPTER, adapter)
             self.write(root, audit.HELPER, b"grip data")
             self.write(root, audit.SHOULDER, b"shoulder data")
             self.write(root, audit.BOOT, b"boot data")
             self.write(root, audit.TRIM, b"trim data")
+            self.write(root, audit.ARMOR, b"armor data")
         receipt = audit.capture(self.source, self.target, COMMIT)
         self.write(self.target, audit.ADAPTER, adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
         return receipt
 
     def test_valid_variants(self):
-        for variant in ("legacy", "grip", "finish", "detail", "trim"):
+        for variant in ("legacy", "grip", "finish", "detail", "trim", "armor"):
             with self.subTest(variant=variant):
                 receipt = self.fixture(variant)
                 proof = audit.verify(self.target, receipt, COMMIT)
-                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6}[variant])
+                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6, "armor": 7}[variant])
 
     def test_each_required_field(self):
         receipt = self.fixture("finish")
@@ -76,6 +79,17 @@ class GuardReceiptTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.verify(self.target, broken, COMMIT)
         self.write(self.target, audit.TRIM, b"tampered")
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, receipt, COMMIT)
+
+    def test_armor_required_and_exact(self):
+        receipt = self.fixture("armor")
+        for key in ("guard_armor_sha256", "guard_trim_sha256"):
+            broken = copy.copy(receipt)
+            del broken[key]
+            with self.assertRaises(ValueError):
+                audit.verify(self.target, broken, COMMIT)
+        self.write(self.target, audit.ARMOR, b"tampered")
         with self.assertRaises(ValueError):
             audit.verify(self.target, receipt, COMMIT)
 
