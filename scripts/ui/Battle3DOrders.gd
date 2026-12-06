@@ -7,6 +7,26 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+# UI-only ownership: never serialize a ticket or the pending reference.
+const PREVIEW_META: StringName=&"_tarvoka_3d_preview_ticket"
+
+static func _retire_preview(board:Control)->void:
+    if board.has_meta(PREVIEW_META):
+        board.remove_meta(PREVIEW_META)
+
+# Equal content does not establish identity. A→B→A, cancel/reprepare,
+# a replacement dictionary from 2D, or another board must not revive A.
+# RefCounted tokens keep identity even when a quote is duplicate(true).
+static func owns_preview(board:Control,quote:Dictionary)->bool:
+    if not is_instance_valid(board) or quote.get("valid",false)!=true:
+        return false
+    var record:Variant=board.get_meta(PREVIEW_META,{})
+    var token:Variant=quote.get("ticket")
+    var order:Variant=quote.get("order")
+    var pending:Variant=board.get("pending_order")
+    if not record is Dictionary or not token is RefCounted or not order is Dictionary or order.is_empty() or not pending is Dictionary:
+        return false
+    return is_same(token,record.get("ticket")) and is_same(pending,record.get("pending")) and pending==order
 
 # Reject malformed public fields before typed terrain/visibility calls.
 # No private roster fields are consulted by this presentation guard.
@@ -108,6 +128,7 @@ static func select(board: Control, unit_id: String) -> bool:
     # Changing the selected unit invalidates any older 2D/3D preview,
     # matching TouchBoard._tap's normal selection lifecycle.
     var pending: Dictionary = board.get("pending_order")
+    _retire_preview(board)
     pending.clear()
     # UI selection is not a serialized battle action.
     board.set("selected_id",unit_id)
@@ -143,6 +164,7 @@ static func request_preview(board: Control, intent: Dictionary) -> Dictionary:
     # TouchBoard's double tap would otherwise EXECUTE a matching preview.
     # Explicit Confirm is the only authorizing action in the 3D overlay.
     var pending: Dictionary = board.get("pending_order")
+    _retire_preview(board)
     pending.clear()
     var target: Dictionary = {}
     if safe["kind"] == "attack":
@@ -167,15 +189,17 @@ static func request_preview(board: Control, intent: Dictionary) -> Dictionary:
         if quoted == expected:
             quoted.clear()
         return {}
+    var ticket:=RefCounted.new()
+    board.set_meta(PREVIEW_META,{"ticket":ticket,"pending":quoted})
     board.queue_redraw()
     return {"valid":true,"order":expected,"state":before,
-        "message":str(board.get("message"))}
+        "message":str(board.get("message")),"ticket":ticket}
 
 # Only a preview owned by this exact live view can expose alternatives.
 # A replacement order created by another view, stale state, or changed
 # selection cannot be adopted or cancelled by this helper.
 static func attack_choices(board:Control,quote:Dictionary)->Dictionary:
-    if not can_control(board) or not bool(quote.get("valid",false)):
+    if not can_control(board) or not owns_preview(board,quote):
         return {}
     var order:Variant=quote.get("order")
     if not order is Dictionary or order.get("kind")!="attack":
@@ -202,26 +226,26 @@ static func cycle_attack_preview(board:Control,quote:Dictionary)->Dictionary:
     return request_preview(board,intent)
 
 static func cancel_preview(board: Control, quote: Dictionary) -> void:
-    if not is_instance_valid(board) or quote.is_empty():
+    if not owns_preview(board,quote):
         return
-    var pending: Dictionary = board.get("pending_order")
-    if pending == quote.get("order",{}):
-        pending.clear()
-        board.queue_redraw()
+    var pending:Dictionary=board.get("pending_order")
+    _retire_preview(board)
+    pending.clear()
+    board.queue_redraw()
 
 static func confirm(board: Control, quote: Dictionary) -> bool:
-    if not can_control(board) or not bool(quote.get("valid",false)):
+    if not can_control(board) or not owns_preview(board,quote):
         return false
-    var pending: Dictionary = board.get("pending_order")
-    var expected: Dictionary = quote.get("order",{})
-    if expected.is_empty() or pending != expected:
-        return false
+    var expected:Dictionary=quote["order"]
     if str(board.get("selected_id")) != str(expected.get("unit_id","")) or \
             board.get("state") != quote.get("state",{}):
         cancel_preview(board,quote)
         return false
     # Board.confirm_pending_order() rechecks fresh TacticalHints and commits
     # through BattleSession, updates VFX and autosave exactly as the 2D HUD.
+    # Retire before the synchronous action signal: a listener may prepare
+    # another quote during that signal and must keep its own ticket.
+    _retire_preview(board)
     return bool(board.call("confirm_pending_order"))
 
 # Synchronous receipt for structural visual playback. The real board is
