@@ -1,7 +1,7 @@
 name: TARVOKA M03 actual Bastion artistic comparison
 on:
   push:
-    branches: [qa/m03-bastion-actual-comparison-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206]
+    branches: [qa/m03-bastion-actual-comparison-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, qa/m03-bastion-damage-comparison-20261206]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'tests/test_m03_bastion_comparison.gd'
@@ -25,17 +25,17 @@ jobs:
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
           mkdir -p build/qa/m03-bastion
           git rev-parse HEAD > build/qa/m03-bastion/checkout.txt
-          sha256sum scripts/ui/M03CorvetteV1.gd scripts/ui/UnitModels3D.gd scripts/ui/APCClosedTiresV25.gd tests/test_m03_bastion_comparison.gd > build/qa/m03-bastion/source-sha256.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd scripts/ui/UnitModels3D.gd scripts/ui/APCFinishV3.gd scripts/ui/APCFinishV6.gd scripts/ui/APCDamageV7.gd scripts/ui/APCRearDesignV10.gd scripts/ui/APCExteriorV11.gd scripts/ui/APCTurretV12.gd scripts/ui/APCSurfaceV13.gd scripts/ui/APCWheelV14.gd scripts/ui/APCUndercarriageV15.gd scripts/ui/APCJointFinishV16.gd scripts/ui/APCContourV17.gd scripts/ui/APCWheelwellV18.gd scripts/ui/APCUnifiedFlankV19.gd scripts/ui/APCMicrodetailV20.gd scripts/ui/APCMaterialFinishV21.gd scripts/ui/APCWeatherFinishV22.gd scripts/ui/APCTireFinishV23.gd scripts/ui/APCRubberArchV24.gd scripts/ui/APCClosedTiresV25.gd tests/test_m03_bastion_comparison.gd > build/qa/m03-bastion/source-sha256.txt
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-bastion/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-bastion/import.log; then exit 1; fi
-          timeout 180s xvfb-run -a -s '-screen 0 1280x900x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_bastion_comparison.gd 2>&1 | tee build/qa/m03-bastion/comparison.log
+          timeout 240s xvfb-run -a -s '-screen 0 1280x900x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_bastion_comparison.gd 2>&1 | tee build/qa/m03-bastion/comparison.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-bastion/comparison.log; then exit 1; fi
-          grep -F 'PASS M03 BASTION COMPARISON: six actual model rasters, common lighting and PBR metrics; artistic approval pending' build/qa/m03-bastion/comparison.log
-          test "$(find build/qa/m03-bastion -name '*.png' | wc -l)" -eq 6
+          grep -F 'PASS M03 BASTION DAMAGE COMPARISON: 18 real D0/D3/repaired rasters; M03 repair exact; artistic approval pending' build/qa/m03-bastion/comparison.log
+          test "$(find build/qa/m03-bastion -name '*.png' | wc -l)" -eq 18
           sha256sum build/qa/m03-bastion/*.png > build/qa/m03-bastion/raster-sha256.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m03-v112-bastion-v25-real-comparison
+          name: m03-v112-bastion-v25-damage-comparison
           path: build/qa/m03-bastion/
           retention-days: 14

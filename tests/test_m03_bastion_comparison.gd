@@ -4,6 +4,25 @@ extends SceneTree
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Bastion=preload("res://scripts/ui/APCClosedTiresV25.gd")
 const Art=preload("res://scripts/ui/M03CorvetteV1.gd")
+const P06Finish = preload("res://scripts/ui/APCFinishV3.gd")
+const P06V6 = preload("res://scripts/ui/APCFinishV6.gd")
+const P06Wreck = preload("res://scripts/ui/APCDamageV7.gd")
+const P06RearV10 = preload("res://scripts/ui/APCRearDesignV10.gd")
+const P06ExteriorV11 = preload("res://scripts/ui/APCExteriorV11.gd")
+const P06TurretV12 = preload("res://scripts/ui/APCTurretV12.gd")
+const P06SurfaceV13 = preload("res://scripts/ui/APCSurfaceV13.gd")
+const P06WheelsV14 = preload("res://scripts/ui/APCWheelV14.gd")
+const P06UnderV15 = preload("res://scripts/ui/APCUndercarriageV15.gd")
+const P06JointV16 = preload("res://scripts/ui/APCJointFinishV16.gd")
+const P06ContourV17 = preload("res://scripts/ui/APCContourV17.gd")
+const P06WheelwellV18 = preload("res://scripts/ui/APCWheelwellV18.gd")
+const P06FlankV19 = preload("res://scripts/ui/APCUnifiedFlankV19.gd")
+const P06MicroV20 = preload("res://scripts/ui/APCMicrodetailV20.gd")
+const P06MaterialV21 = preload("res://scripts/ui/APCMaterialFinishV21.gd")
+const P06WeatherV22 = preload("res://scripts/ui/APCWeatherFinishV22.gd")
+const P06TireV23 = preload("res://scripts/ui/APCTireFinishV23.gd")
+const P06RubberV24 = preload("res://scripts/ui/APCRubberArchV24.gd")
+const P06ClosedV25 = preload("res://scripts/ui/APCClosedTiresV25.gd")
 var failures:int=0
 
 func _initialize()->void:
@@ -14,6 +33,30 @@ func check(ok:bool,label:String)->void:
         failures+=1
         push_error("M03 BASTION REVIEW: "+label)
 
+# Same staged surface/damage stack as the actual Bastion Studio adapter.
+func bastion_stage(model:Node3D,stage:int)->bool:
+    if not P06Finish.apply_stage(model,stage):
+        return false
+    P06V6.set_stage(model,stage)
+    P06Wreck.set_stage(model,stage)
+    P06RearV10.set_stage(model,stage)
+    P06ExteriorV11.set_stage(model,stage)
+    P06TurretV12.set_stage(model,stage)
+    P06SurfaceV13.set_stage(model,stage)
+    P06WheelsV14.set_stage(model,stage)
+    P06UnderV15.set_stage(model,stage)
+    P06JointV16.set_stage(model,stage)
+    P06ContourV17.set_stage(model,stage)
+    P06WheelwellV18.set_stage(model,stage)
+    P06FlankV19.set_stage(model,stage)
+    P06MicroV20.set_stage(model,stage)
+    P06MaterialV21.set_stage(model,stage)
+    P06WeatherV22.set_stage(model,stage)
+    P06TireV23.set_stage(model,stage)
+    P06RubberV24.set_stage(model,stage)
+    P06ClosedV25.set_stage(model,stage)
+    return true
+
 func corners(model:Node3D)->PackedVector3Array:
     var points:=PackedVector3Array()
     for item in model.find_children("*","MeshInstance3D",true,false):
@@ -21,6 +64,9 @@ func corners(model:Node3D)->PackedVector3Array:
         if not part.is_visible_in_tree() or part.mesh==null:
             continue
         var box:AABB=part.get_aabb()
+        if part.get_meta("m03_smoke_billboard",false) or part.get_meta("m03_flame_billboard",false):
+            var radius:float=box.size.length()*0.5
+            box=AABB(Vector3.ONE*(-radius),Vector3.ONE*(2.0*radius))
         for i in range(8):
             points.append(part.to_global(box.get_endpoint(i)))
     return points
@@ -46,8 +92,7 @@ func metrics(model:Node3D)->Dictionary:
                 rough+=1
     return {"visible_meshes":meshes,"triangles":triangles,"distinct_materials":materials.size(),"textured_meshes":textured,"roughness_mapped_meshes":rough}
 
-func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String)->Dictionary:
-    var points:=corners(model)
+func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String,points:PackedVector3Array)->Dictionary:
     check(points.size()>8,"actual visible geometry "+tag)
     if points.is_empty():
         return {}
@@ -132,11 +177,41 @@ func _run()->void:
         view.free()
         quit(1)
         return
+    var result:Dictionary={}
     view.add_child(reference)
-    var result:Dictionary={"Bastion_V25":await capture(view,cam,reference,"bastion",folder)}
+    check(bastion_stage(reference,0),"actual reference clean finish")
+    var reference_bounds:=corners(reference)
+    check(bastion_stage(reference,3),"actual reference D3 finish")
+    reference_bounds.append_array(corners(reference))
+    check(bastion_stage(reference,0),"actual reference repair")
+    result["Bastion_V25_D0"]=await capture(view,cam,reference,"bastion_D0",folder,reference_bounds)
+    check(bastion_stage(reference,3),"reference critical state")
+    result["Bastion_V25_D3"]=await capture(view,cam,reference,"bastion_D3",folder,reference_bounds)
+    check(bastion_stage(reference,0),"reference restored")
+    result["Bastion_V25_repaired"]=await capture(view,cam,reference,"bastion_repaired",folder,reference_bounds)
     reference.free()
     view.add_child(candidate)
-    result["M03_V1.12"]=await capture(view,cam,candidate,"corvette",folder)
+    var candidate_bounds:=corners(candidate)
+    check(Art.set_damage(candidate,3),"M03 critical state")
+    for phase in [0.0,0.25,0.5,0.75]:
+        Art.animate_damage(candidate,phase)
+        candidate_bounds.append_array(corners(candidate))
+    check(Art.set_damage(candidate,0),"M03 clean state")
+    result["M03_V1.12_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
+    check(Art.set_damage(candidate,3) and Art.animate_damage(candidate,0.25),"M03 critical animated pose")
+    result["M03_V1.12_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
+    check(Art.set_damage(candidate,0),"M03 repair")
+    result["M03_V1.12_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
+    for role in ["bastion","corvette"]:
+        for angle in range(3):
+            var healthy:=Image.load_from_file(folder+"/%s_D0_%d.png"%[role,angle])
+            var damaged:=Image.load_from_file(folder+"/%s_D3_%d.png"%[role,angle])
+            var restored:=Image.load_from_file(folder+"/%s_repaired_%d.png"%[role,angle])
+            check(healthy!=null and damaged!=null and restored!=null,"same-camera comparison images")
+            if healthy!=null and damaged!=null and restored!=null:
+                check(healthy.get_data()!=damaged.get_data(),"real visual damage at angle %s/%d"%[role,angle])
+                if role=="corvette":
+                    check(healthy.get_data()==restored.get_data(),"M03 pixel-exact repair at angle %d"%angle)
     for role in result:
         check(int(result[role].get("triangles",0))>0 and int(result[role].get("textured_meshes",0))>0 and int(result[role].get("roughness_mapped_meshes",0))>0,"physical mesh and PBR metrics "+role)
     var file:=FileAccess.open(folder+"/metrics.json",FileAccess.WRITE)
@@ -146,5 +221,5 @@ func _run()->void:
         file.close()
     view.free()
     if failures==0:
-        print("PASS M03 BASTION COMPARISON: six actual model rasters, common lighting and PBR metrics; artistic approval pending")
+        print("PASS M03 BASTION DAMAGE COMPARISON: 18 real D0/D3/repaired rasters; M03 repair exact; artistic approval pending")
     quit(0 if failures==0 else 1)
