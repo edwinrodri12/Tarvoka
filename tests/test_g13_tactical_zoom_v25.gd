@@ -3,6 +3,7 @@ extends SceneTree
 # G13 V25: genuine Godot 4.3 tactical zoom / original-vs-finished QA.
 # Never claim CI software render latency as physical Android FPS.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const History=preload("res://tests/g13_historical_tactical_fixture.gd")
 const Finish=preload("res://scripts/ui/G13TacticalSilhouetteV25.gd")
 const RadarV27=preload("res://scripts/ui/G13ElevatedRadarV27.gd")
 const G13=preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
@@ -97,7 +98,8 @@ func _run()->void:
 
     var counts:Array[int]=[]
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,8)
+        check(History.current_contract(faction),"current native V69 factory lineage and official V59 paint")
+        var model:=History.build(faction,false)
         check(model!=null,"eight original faction G13 3D models")
         if model==null:
             continue
@@ -182,7 +184,7 @@ func _run()->void:
         for amount in counts:
             check(amount==counts[0],"same low-cost draw count for all factions")
 
-    var subject:=Models.build("aa_mobile",0,true,8)
+    var subject:=History.build(0,false)
     check(subject!=null,"single G13 for tactical comparison")
     if subject==null:
         quit(1)
@@ -227,10 +229,12 @@ func _run()->void:
             "V25 mobile finish never touches LOD13 hero meshes")
         var tube:=hero.find_child("G13_Autocannon_-1",
             true,false) as MeshInstance3D
-        check(tube!=null and not is_equal_approx(
-            (tube.mesh as CylinderMesh).top_radius,
-            Finish.ENLARGED_BARREL_RADIUS),
-            "approved full hero cannon is not replaced")
+        var historic_barrel:=History.historical_hero_barrel(hero)
+        check(tube!=null and historic_barrel!=null and not is_equal_approx(
+            historic_barrel.top_radius,Finish.ENLARGED_BARREL_RADIUS),
+            "historical full hero cannon not altered by V25")
+        check(tube!=null and tube.mesh is ArrayMesh,
+            "current V69 hero retains actual machined barrel")
         view.add_child(hero)
         Models.restore_model_pose("aa_mobile",hero)
         camera.size=4.8
@@ -259,6 +263,7 @@ func _run()->void:
         print("FAIL G13 V25 TACTICAL ZOOM: ",failures," ",JSON.stringify(result))
         quit(1)
         return
+    print("PASS G13 V25 historical render lineage: eight native historical fixtures and eight current factories")
     print("PASS G13 V25 TACTICAL ZOOM: 17 native renders, eight factions, ",
         "seven animations, same draw node count, honest 3-zoom comparison, ",
         "unchanged V24 hero, 0 new mesh nodes, no Android FPS claims")

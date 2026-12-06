@@ -4,6 +4,7 @@ extends SceneTree
 # 8 faction models, same-camera V26/V27 zoom pairs, ground/air poses.
 # This is NOT an Android-device FPS benchmark or a gameplay integration.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const History=preload("res://tests/g13_historical_tactical_fixture.gd")
 const RadarV27=preload("res://scripts/ui/G13ElevatedRadarV27.gd")
 const DeckV28=preload("res://scripts/ui/G13RadarDeckMountV28.gd")
 const ArmorV26=preload("res://scripts/ui/G13TacticalArmorV26.gd")
@@ -105,7 +106,8 @@ func _run()->void:
 
     var tints:Dictionary={}
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,8)
+        verify(History.current_contract(faction),"current native V69 factory lineage and official V59 paint")
+        var model:=History.build(faction,true)
         verify(model!=null,"LOD8 exists for faction "+str(faction))
         if model==null:
             continue
@@ -193,7 +195,7 @@ func _run()->void:
         model.free()
     verify(tints.size()==8,"all eight distinct faction liveries")
 
-    var hero:=Models.build("aa_mobile",0,true,8)
+    var hero:=History.build(0,true)
     verify(hero!=null,"same-camera V26 vs V27 tactical model")
     if hero==null:
         quit(1)
@@ -271,6 +273,7 @@ func _run()->void:
             JSON.stringify(comparison))
         quit(1)
         return
+    print("PASS G13 V27 historical render lineage: eight native historical fixtures and eight current factories")
     print("PASS G13 V27 3D SEARCH RADAR: 19 real Godot views, 8 factions, ",
         "3 original radar nodes re-sculpted, no additional triangles or ",
         "draw objects, identical V26/V27 camera zooms, dual gun poses")

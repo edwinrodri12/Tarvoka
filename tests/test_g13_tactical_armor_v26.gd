@@ -4,6 +4,7 @@ extends SceneTree
 # Three existing mobile LOD8 meshes change 12->48 faces each. Zero new
 # render nodes; full detailed V24 mesh and all weapon poses remain intact.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const History=preload("res://tests/g13_historical_tactical_fixture.gd")
 const V25=preload("res://scripts/ui/G13TacticalSilhouetteV25.gd")
 const V26=preload("res://scripts/ui/G13TacticalArmorV26.gd")
 const RadarV27=preload("res://scripts/ui/G13ElevatedRadarV27.gd")
@@ -114,7 +115,8 @@ func _run()->void:
     view.add_child(cam)
     var faction_colors:Dictionary={}
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,8)
+        verify(History.current_contract(faction),"current native V69 factory lineage and official V59 paint")
+        var model:=History.build(faction,false)
         verify(model!=null,"native G13 LOD8 for faction "+str(faction))
         if model==null:
             continue
@@ -184,7 +186,7 @@ func _run()->void:
         model.free()
     verify(faction_colors.size()==8,"eight unique official paint identities")
 
-    var subject:=Models.build("aa_mobile",0,true,8)
+    var subject:=History.build(0,false)
     verify(subject!=null,"V26 model for controlled camera comparison")
     if subject==null:
         quit(1)
@@ -266,6 +268,7 @@ func _run()->void:
             " / real camera delta ",JSON.stringify(comparisons))
         quit(1)
         return
+    print("PASS G13 V26 historical render lineage: eight native historical fixtures and eight current factories")
     print("PASS G13 V26 FACETED 3D ARMOR: 19 real Godot PNGs, ",
         "8 factions, 3 replaced sculpt meshes, 0 added draw nodes, ",
         "108 extra triangles per LOD8 vehicle, 7 preserved animations")
