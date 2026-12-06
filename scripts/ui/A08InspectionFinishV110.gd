@@ -5,6 +5,12 @@ const FLAG:String="a08_inspection_finish_v110"
 const REAR_FLAG:String="a08_inspection_finish_v1101"
 const SATIN_FLAG:String="a08_inspection_finish_v1102"
 const PANEL_FLAG:String="a08_inspection_finish_v1103"
+# Optional review, not a new published revision. The approved default stays intact.
+const SURFACE_FLAG:String="a08_surface_atlas_review"
+static var _wing_surface_albedo:ImageTexture
+static var _wing_surface_roughness:ImageTexture
+static var _wing_surface_meshes:Dictionary={}
+const MAX_SURFACE_MESHES:int=8
 static var _satin_albedo:ImageTexture
 static var _satin_roughness:ImageTexture
 static var _rim: ArrayMesh
@@ -289,4 +295,93 @@ static func apply(root:Node3D,skin:StandardMaterial3D,armor:StandardMaterial3D,e
                 _fitted_plate(body,"V1103_FuselageJoin_%d"%side,hull,Vector2(s*0.32,0.22),Vector2(0.018,0.36),seam_material)
             root.set_meta(PANEL_FLAG,true)
     root.set_meta(FLAG,true)
+    return true
+
+# Span/chord atlas: shared neutral material detail, not faction-specific paint.
+# It follows the real WingShell and OuterWing coordinates. No overlay meshes,
+# transparency, additional triangles or shader requirement on mobile.
+static func _surface_atlas(rough:bool) -> ImageTexture:
+    var cached:ImageTexture=_wing_surface_roughness if rough else _wing_surface_albedo
+    if cached!=null:
+        return cached
+    var image:=Image.create(256,256,false,Image.FORMAT_RGBA8)
+    var base_value:float=0.95 if rough else 0.96
+    image.fill(Color(base_value,base_value,base_value,1.0))
+    # Broad replaceable panel faces with restrained satin variation.
+    var face_value:float=0.86 if rough else 0.90
+    for region in [Rect2i(106,92,48,125),Rect2i(157,120,47,93),Rect2i(205,153,50,48)]:
+        image.fill_rect(region,Color(face_value,face_value,face_value,1.0))
+    var joint:float=0.99 if rough else 0.68
+    var edge:float=0.90 if rough else 0.85
+    for seam in [Rect2i(105,82,2,140),Rect2i(154,107,2,126),Rect2i(203,137,2,82),
+                 Rect2i(107,213,47,2),Rect2i(156,207,48,2),Rect2i(205,195,51,2)]:
+        image.fill_rect(seam,Color(joint,joint,joint,1.0))
+    for lip in [Rect2i(108,82,1,130),Rect2i(157,108,1,98),Rect2i(206,139,1,55)]:
+        image.fill_rect(lip,Color(edge,edge,edge,1.0))
+    # Flush fastener rows are part of the surface, not protruding hardware.
+    var fastener:float=0.98 if rough else 0.75
+    var center:float=0.84 if rough else 0.91
+    for row in [Vector3i(112,91,204),Vector3i(161,124,200),Vector3i(210,153,191)]:
+        for y in range(row.y,row.z,13):
+            image.fill_rect(Rect2i(row.x,y,3,3),Color(fastener,fastener,fastener,1.0))
+            image.set_pixel(row.x+1,y+1,Color(center,center,center,1.0))
+    image.generate_mipmaps()
+    cached=ImageTexture.create_from_image(image)
+    if rough:
+        _wing_surface_roughness=cached
+    else:
+        _wing_surface_albedo=cached
+    return cached
+
+static func _surface_wing_mesh(source:Mesh) -> ArrayMesh:
+    if not source is ArrayMesh or source.get_surface_count()!=1:
+        return null
+    var cached:=_wing_surface_meshes.get(source) as ArrayMesh
+    if cached!=null:
+        return cached
+    var arrays:Array=source.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var uv:=PackedVector2Array()
+    uv.resize(vertices.size())
+    for i in range(vertices.size()):
+        var p:Vector3=vertices[i]
+        # Same neutral layout on left/right surfaces, continuous across the tip.
+        uv[i]=Vector2(clampf(absf(p.x)/1.84,0.0,1.0),clampf((p.z+0.96)/2.14,0.0,1.0))
+    arrays[Mesh.ARRAY_TEX_UV]=uv
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    if result.get_faces()!=source.get_faces():
+        return null
+    if _wing_surface_meshes.size()<MAX_SURFACE_MESHES:
+        _wing_surface_meshes[source]=result
+    return result
+
+static func apply_surface_review(root:Node3D,enamel:StandardMaterial3D) -> bool:
+    if not is_instance_valid(root) or root.get_meta("a08_lod",0)!=13 or not root.has_meta(PANEL_FLAG) or root.has_meta(SURFACE_FLAG):
+        return false
+    var parts:Array[MeshInstance3D]=[]
+    var meshes:Array[ArrayMesh]=[]
+    # Prepare every replacement before mutating the model.
+    for side in [-1,1]:
+        for label in ["WingShell","OuterWing"]:
+            var part:=root.get_node_or_null("Airframe/Wing_%d/%s"%[side,label]) as MeshInstance3D
+            if part==null or part.material_override!=enamel:
+                return false
+            var replacement:=_surface_wing_mesh(part.mesh)
+            if replacement==null:
+                return false
+            parts.append(part)
+            meshes.append(replacement)
+    var surface:=enamel.duplicate() as StandardMaterial3D
+    surface.albedo_texture=_surface_atlas(false)
+    surface.roughness_texture=_surface_atlas(true)
+    surface.uv1_triplanar=false
+    surface.uv1_scale=Vector3.ONE
+    surface.uv1_offset=Vector3.ZERO
+    surface.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    for i in range(parts.size()):
+        parts[i].mesh=meshes[i]
+        parts[i].material_override=surface
+    root.set_meta("a08_surface_enamel",surface)
+    root.set_meta(SURFACE_FLAG,true)
     return true
