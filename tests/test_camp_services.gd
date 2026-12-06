@@ -379,6 +379,7 @@ func _initialize() -> void:
     _test_service_field_contract(map,policy)
     _test_observed_service_authority(map,policy)
     _test_indexed_service_parity(map,policy)
+    _check_adaptive_service_selection(policy)
     _benchmark_service_index(policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
@@ -778,7 +779,36 @@ func _benchmark_service_index(policy:Dictionary)->void:
         print("CAMP_SERVICE_AB "+JSON.stringify({
             "map":"%dx%d" % [size.x,size.y],"units":count,"samples":72,"order":"ABBA/BAAB",
             "reference_median_us":(reference_samples[35]+reference_samples[36])/2.0,
-            "indexed_median_us":(indexed_samples[35]+indexed_samples[36])/2.0,
-            "reference_p95_us":reference_samples[68],"indexed_p95_us":indexed_samples[68]}))
+            "adaptive_median_us":(indexed_samples[35]+indexed_samples[36])/2.0,
+            "reference_p95_us":reference_samples[68],"adaptive_p95_us":indexed_samples[68]}))
     assert(total==216)
     print("PASS camp service index benchmark: 216 paired samples, three maps, exact bills and detached state")
+
+# Explicitly exercise both selection strategies near the crossover and
+# for sparse/empty service layouts. Reference billing remains independent.
+func _check_adaptive_service_selection(policy:Dictionary)->void:
+    var checked:=0
+    for spec in [[Vector2i(10,8),47],[Vector2i(10,8),48],[Vector2i(10,8),49],
+        [Vector2i(24,18),64],[Vector2i(24,18),128],[Vector2i(40,30),256]]:
+        var size:Vector2i=spec[0]
+        var count:int=spec[1]
+        for side in [0,1]:
+            for pattern in range(3):
+                var original:Dictionary=_service_benchmark_state(size,count,side,pattern)
+                for camps_count in range(4):
+                    var state:Dictionary=original.duplicate(true)
+                    state["camps"].resize(camps_count)
+                    var before:Dictionary=state.duplicate(true)
+                    var wanted:Dictionary={}
+                    for camp in state["camps"]:
+                        wanted[camp["pos"]]=true
+                    var scanned:Dictionary=Services._scan_service_occupants(state["units"],wanted,side)
+                    var indexed:Dictionary=Services._index_service_occupants(state["units"],wanted,side)
+                    assert(scanned==indexed and Services._service_occupants(state,side)==scanned)
+                    assert(Services.authoritative_plan(state,side,policy)==_scan_reference(state,side,policy))
+                    var applied:Dictionary=Services.apply_end_turn(state,policy)
+                    assert(applied==_scan_reference_apply(state,side,policy))
+                    assert(Codec.decode(Codec.encode(applied))==applied and state==before)
+                    checked+=1
+    assert(checked==144)
+    print("PASS camp adaptive service selection: 144 exact strategies and bills, sparse layouts and crossover boundaries")
