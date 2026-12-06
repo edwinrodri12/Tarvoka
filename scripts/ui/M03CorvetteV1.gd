@@ -10,6 +10,7 @@ const DECK:=Color("#48575d")
 const GLASS:=Color("#31586b")
 const SAFETY:=Color("#b9a66d")
 static var _geometry:Dictionary={}
+static var _deck_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72, metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -117,17 +118,115 @@ static func _block(parent:Node3D,label:String,where:Vector3,size:Vector3,mat:Mat
         _ring(z*0.77,w,-h,h),_ring(z,w*0.84,-h,h*0.82)]
     return _put(parent,label,_loft(key,rings),mat,where)
 
+# Original deterministic deck grain, no imported asset or runtime randomness.
+static func _deck_grain()->ImageTexture:
+    if _deck_texture!=null:
+        return _deck_texture
+    var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(64):
+            var grain:float=float((x*17+y*31+(x*y)%23)%17)/255.0
+            var value:float=0.87+grain
+            if x%16==0 or y%16==0:
+                value-=0.07
+            image.set_pixel(x,y,Color(value,value,value))
+    image.generate_mipmaps()
+    _deck_texture=ImageTexture.create_from_image(image)
+    return _deck_texture
+
+static func _smoke_vertex(t:SurfaceTool,p:Vector3)->void:
+    var tone:Color=Color("#343b41").lerp(Color("#767e82"),smoothstep(0.0,1.04,p.y))
+    t.set_color(tone.lerp(tone.lightened(0.10),0.5+0.5*sin(13.0*p.x+8.0*p.z+11.0*p.y)))
+    t.add_vertex(p)
+
+static func _smoke_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3)->void:
+    _smoke_vertex(t,a)
+    if (b-a).cross(c-a).dot(outward)>0.0:
+        _smoke_vertex(t,c)
+        _smoke_vertex(t,b)
+    else:
+        _smoke_vertex(t,b)
+        _smoke_vertex(t,c)
+
+# One continuous, closed lobed plume instead of four visibly stacked cones.
+static func _smoke_mesh(sides:int)->ArrayMesh:
+    var key:String="smoke:"+str(sides)
+    if _geometry.has(key):
+        return _geometry[key] as ArrayMesh
+    var heights:Array[float]=[0.0,0.13,0.29,0.46,0.64,0.83,1.04]
+    var radii:Array[float]=[0.055,0.11,0.135,0.155,0.17,0.19,0.065]
+    var rings:Array[PackedVector3Array]=[]
+    var centers:Array[Vector3]=[]
+    for i in range(heights.size()):
+        var h:float=heights[i]
+        var center:=Vector3(0.09*h+0.025*sin(7.0*h),h,0.26*h*h)
+        centers.append(center)
+        var ring:=PackedVector3Array()
+        for j in range(sides):
+            var angle:float=TAU*float(j)/float(sides)+0.11*sin(float(i))
+            var radius:float=radii[i]*(1.0+0.13*sin(3.0*angle+0.76*i))
+            ring.append(center+Vector3(cos(angle)*radius,0,sin(angle)*radius))
+        rings.append(ring)
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(0)
+    for i in range(rings.size()-1):
+        for j in range(sides):
+            var k:int=(j+1)%sides
+            var a:Vector3=rings[i][j]
+            var b:Vector3=rings[i][k]
+            var c:Vector3=rings[i+1][k]
+            var d:Vector3=rings[i+1][j]
+            var outward:Vector3=(a+b+c+d-centers[i]*2.0-centers[i+1]*2.0)*0.25
+            _smoke_face(t,a,b,c,outward)
+            _smoke_face(t,a,c,d,outward)
+    for i in [0,rings.size()-1]:
+        for j in range(sides):
+            _smoke_face(t,centers[i],rings[i][j],rings[i][(j+1)%sides],Vector3.DOWN if i==0 else Vector3.UP)
+    t.generate_normals()
+    var result:ArrayMesh=t.commit()
+    _geometry[key]=result
+    return result
+
+static func _wake_mesh(side:int)->ArrayMesh:
+    var key:String="wake:"+str(side)
+    if _geometry.has(key):
+        return _geometry[key] as ArrayMesh
+    var lengths:Array[float]=[1.54,1.70,1.91,2.13,2.34]
+    var centers:Array[float]=[0.28,0.31,0.39,0.48,0.60]
+    var widths:Array[float]=[0.025,0.076,0.085,0.055,0.012]
+    var colors:Array[Color]=[Color("#dae8e8"),Color("#c4dfe1"),Color("#9cbec6"),Color("#789ba5"),Color("#4f7685")]
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(lengths.size()-1):
+        var a:=Vector3(float(side)*centers[i]-widths[i],0.037,lengths[i])
+        var b:=Vector3(float(side)*centers[i]+widths[i],0.037,lengths[i])
+        var c:=Vector3(float(side)*centers[i+1]+widths[i+1],0.037,lengths[i+1])
+        var d:=Vector3(float(side)*centers[i+1]-widths[i+1],0.037,lengths[i+1])
+        for item in [[a,colors[i]],[b,colors[i]],[c,colors[i+1]],[a,colors[i]],[c,colors[i+1]],[d,colors[i+1]]]:
+            t.set_color(item[1])
+            t.add_vertex(item[0])
+    t.generate_normals()
+    var result:ArrayMesh=t.commit()
+    _geometry[key]=result
+    return result
+
 static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.0")
+    root.set_meta("m03_art_revision","1.1")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
     var steel:=_mat(STEEL)
     var dark:=_mat(DARK)
     var deck:=_mat(DECK,0.88)
+    if lod>=8:
+        deck.albedo_texture=_deck_grain()
+        deck.uv1_triplanar=true
+        deck.uv1_scale=Vector3(3.0,3.0,3.0)
+        deck.uv1_triplanar_sharpness=6.0
     var painted:=_mat(paint,0.64)
     var glass:=_mat(GLASS,0.28,0.34)
     var safety:=_mat(SAFETY,0.82)
@@ -141,6 +240,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _ring(1.42,0.55,-0.07,0.44),_ring(1.70,0.43,0.02,0.44)]
     _put(ship,"Casco",_loft("hull",rings,true),hullmat,Vector3.ZERO)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
+    _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
     _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
     _block(ship,"Puente",Vector3(0,0.94,-0.41),Vector3(0.72,0.25,0.55),painted)
     _block(ship,"Techo",Vector3(0,1.095,-0.41),Vector3(0.78,0.075,0.60),steel)
@@ -173,6 +273,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(ship,"Luz_%d"%side,Vector3(s*0.39,1.045,-0.37),Vector3(0.055,0.06,0.08),safety)
         _box(ship,"BarraPopa",Vector3(0,0.53,1.57),Vector3(0.68,0.035,0.035),steel)
     if lod>=13:
+        var panel:=_mat(Color("#5e6b72"),0.82)
+        _block(ship,"RegistroProa",Vector3(0,0.477,-1.39),Vector3(0.14,0.045,0.13),panel)
+        _round(ship,"CabrestanteProa",Vector3(0,0.51,-1.28),0.055,0.09,8,dark)
+        _block(ship,"RegistroPopa",Vector3(0,0.485,0.79),Vector3(0.27,0.045,0.16),panel)
         for side in [-1,1]:
             var s:float=float(side)
             for i in range(5):
@@ -180,11 +284,16 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(ship,"Baranda_%d"%side,Vector3(s*0.48,0.59,-0.14),Vector3(0.025,0.025,0.99),steel)
             for i in range(3):
                 _box(ship,"Junta_%d_%d"%[side,i],Vector3(s*0.456,0.56,-0.44+0.23*i),Vector3(0.02,0.12,0.025),dark)
+            _block(ship,"RegistroLateral_%d"%side,Vector3(s*0.452,0.63,-0.34),Vector3(0.045,0.18,0.20),panel)
+            _box(ship,"Tirador_%d"%side,Vector3(s*0.478,0.65,-0.31),Vector3(0.022,0.018,0.058),dark)
+            _round(ship,"BitaProa_%d"%side,Vector3(s*0.19,0.51,-1.25),0.025,0.075,6,steel)
+            _box(ship,"GuiaPopa_%d"%side,Vector3(s*0.34,0.477,1.32),Vector3(0.022,0.018,0.36),safety)
         _round(ship,"Antena",Vector3(0.16,1.49,0.28),0.018,0.31,6,steel,0.45)
     var wake:=_node(root,"Estela")
-    var foam:=_mat(Color("#b4d9df"),0.96,0.0)
+    var foam:=_mat(Color.WHITE,0.96,0.0)
+    foam.vertex_color_use_as_albedo=true
     for side in [-1,1]:
-        _box(wake,"Espuma_%d"%side,Vector3(float(side)*0.31,0.04,1.88),Vector3(0.09,0.015,0.55),foam).rotation.y=float(side)*0.19
+        _put(wake,"Espuma_%d"%side,_wake_mesh(side),foam,Vector3.ZERO)
     var fx:=_node(ship,"Dano")
     var soot:=_mat(Color("#262c30"),0.97,0.0)
     var fire:=_mat(Color("#f6a34b"),0.8,0.0)
@@ -198,8 +307,9 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     for i in range(3):
         _round(flames,"Llama_%d"%i,Vector3(float(i-1)*0.065,0.13+0.025*i,0),0.055,0.25+0.05*i,6,fire,0.08)
     var plume:=_node(fx,"Humo",Vector3(0.20,0.96,0.40))
-    for i in range(4):
-        _round(plume,"Nube_%d"%i,Vector3(0.04*i,0.16+i*0.18,0.035*i*i),0.10+0.025*i,0.25,8,smoke,0.83)
+    var plume_mat:=_mat(Color.WHITE,0.98,0.0)
+    plume_mat.vertex_color_use_as_albedo=true
+    _put(plume,"PlumaContinua",_smoke_mesh(10 if lod>=13 else (8 if lod>=8 else 6)),plume_mat,Vector3.ZERO)
     var debris:=_node(fx,"Restos")
     for i in range(3):
         _box(debris,"Placa_%d"%i,Vector3(-0.18+i*0.15,0.49,0.91),Vector3(0.10,0.04,0.13),soot).rotation.y=0.45*i
