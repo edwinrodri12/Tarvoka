@@ -32,13 +32,14 @@ static func _triangle(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,outward: 
 static func _index(row: int,col: int)->int:
     return row*(COLS+1)+col
 
-static func _front_valid(shell: MeshInstance3D,a: Vector3,b: Vector3,c: Vector3)->bool:
+static func _cap_valid(shell: MeshInstance3D,a: Vector3,b: Vector3,c: Vector3,front: bool)->bool:
     # Validate sampled interior as well as the original ray-projected vertices.
     for i in range(5):
         for j in range(5-i):
             var p: Vector3=(a*float(i)+b*float(j)+c*float(4-i-j))/4.0
             var z: float=surface_z(shell,Vector2(p.x,p.y))
-            if not is_finite(z) or z-p.z<0.003 or z-p.z>0.022:
+            var delta: float=z-p.z if front else p.z-z
+            if not is_finite(z) or delta<0.003 or delta>0.022:
                 return false
     return true
 
@@ -62,7 +63,7 @@ static func _shell(helmet: MeshInstance3D)->ArrayMesh:
             var b: int=_index(r,c+1)
             var d: int=_index(r+1,c)
             var e: int=_index(r+1,c+1)
-            if not _front_valid(helmet,front[a],front[b],front[d]) or not _front_valid(helmet,front[b],front[e],front[d]):
+            if not _cap_valid(helmet,front[a],front[b],front[d],true) or not _cap_valid(helmet,front[b],front[e],front[d],true) or not _cap_valid(helmet,back[a],back[b],back[d],false) or not _cap_valid(helmet,back[b],back[e],back[d],false):
                 return null
             _triangle(st,front[a],front[b],front[d],Vector3.FORWARD)
             _triangle(st,front[b],front[e],front[d],Vector3.FORWARD)
