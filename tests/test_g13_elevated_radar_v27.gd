@@ -4,6 +4,7 @@ extends SceneTree
 # 8 faction models, same-camera V26/V27 zoom pairs, ground/air poses.
 # This is NOT an Android-device FPS benchmark or a gameplay integration.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Fixture=preload("res://tests/helpers/G13HistoricalMobileFixture.gd")
 const RadarV27=preload("res://scripts/ui/G13ElevatedRadarV27.gd")
 const DeckV28=preload("res://scripts/ui/G13RadarDeckMountV28.gd")
 const ArmorV26=preload("res://scripts/ui/G13TacticalArmorV26.gd")
@@ -105,11 +106,12 @@ func _run()->void:
 
     var tints:Dictionary={}
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,8)
+        verify(Fixture.current_mobile_contract(faction),"actual current factory: exact V59 paint, V49 armor, V69 twin guns and seven poses")
+        var model:=Fixture.mobile(faction,27)
         verify(model!=null,"LOD8 exists for faction "+str(faction))
         if model==null:
             continue
-        verify(DeckV28.show_v27_reference(model,true),
+        verify(not bool(model.get_meta(DeckV28.FLAG,false)),
             "V27 historical test restores native tall cylinder before inspection")
         verify(bool(model.get_meta(RadarV27.FLAG,false)) and
             bool(model.get_meta(ArmorV26.FLAG,false)),
@@ -193,12 +195,12 @@ func _run()->void:
         model.free()
     verify(tints.size()==8,"all eight distinct faction liveries")
 
-    var hero:=Models.build("aa_mobile",0,true,8)
+    var hero:=Fixture.mobile(0,27)
     verify(hero!=null,"same-camera V26 vs V27 tactical model")
     if hero==null:
         quit(1)
         return
-    verify(DeckV28.show_v27_reference(hero,true),
+    verify(not bool(hero.get_meta(DeckV28.FLAG,false)),
         "historical V26/V27 images must not include later V28 deck foot")
     vp.add_child(hero)
     for level in ["close","medium","far"]:
@@ -234,7 +236,8 @@ func _run()->void:
     await _shot(vp,folder,"attack_ground_v27")
     vp.remove_child(hero)
     hero.free()
-    var full:=Models.build("aa_mobile",0,true,13)
+    verify(Fixture.current_hero_contract(),"current V69 hero preserves V24 flag and excludes V25")
+    var full:=Fixture.hero_v24(0)
     verify(full!=null,"full V24 details preserved")
     if full!=null:
         verify(bool(full.get_meta(IntakeV24.FLAG,false)) and
