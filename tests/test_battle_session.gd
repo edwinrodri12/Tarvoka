@@ -56,6 +56,7 @@ func _initialize() -> void:
     _check_ordinary_move_authority(terrain)
     _check_paid_action_authority(terrain)
     _check_owned_phase_snapshots()
+    _check_combined_maritime_phases()
     print("PASS battle session: move, turn ownership, attack, victory, immutability, faction fallback")
     quit(0)
 
@@ -394,7 +395,7 @@ func _check_paid_action_authority(terrain:Array)->void:
     print("PASS paid action authority: 144 invalid purchase/resupply orders, exact credits and legacy parity")
 
 # Frozen previous orchestration, including the independent public copy APIs.
-func _reference_end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
+func _reference_end_turn(state: Dictionary, camp_service_policy: Dictionary = {}, frozen_upkeep: bool = false) -> Dictionary:
     # Configured camp phases and explicit legacy service requests are
     # atomic: validate before any upkeep or end-turn side effect.
     if state.has(Camps.RULES_FIELD):
@@ -411,7 +412,7 @@ func _reference_end_turn(state: Dictionary, camp_service_policy: Dictionary = {}
             return {"valid":false,"state":state.duplicate(true)}
     elif not Session._valid_action_authority(state):
         return {"valid":false,"state":state.duplicate(true)}
-    var next: Dictionary = Logistics.apply_turn_upkeep(state)
+    var next: Dictionary = _frozen_combined_upkeep(state) if frozen_upkeep else Logistics.apply_turn_upkeep(state)
     if next.has("camps") and CampServices.valid_policy(camp_service_policy):
         next=CampServices.apply_end_turn(next,camp_service_policy)
     # Fuel attrition can destroy the last platform of a faction.
@@ -528,3 +529,121 @@ func _check_owned_phase_snapshots() -> void:
             "baseline_p95_us":before[91],"owned_p95_us":after[91]}))
     assert(checked == 288)
     print("PASS owned end-phase snapshots: 288 exact transitions, public copy contracts and save isolation")
+
+# Exact pre-index maintenance, for cumulative A/B against the previous
+# phase orchestration. The existing owned-state benchmark stays isolated.
+func _frozen_combined_upkeep(state: Dictionary) -> Dictionary:
+    var result: Dictionary = state.duplicate(true)
+    var side: int = int(result.get("faction", -1))
+    if side not in [0, 1]:
+        return result
+    for unit in result.get("units", []):
+        if not unit is Dictionary or int(unit.get("faction", -1)) != side or int(unit.get("hp", 0)) <= 0 or not unit.has("fuel"):
+            continue
+        var domain: String = str(unit.get("domain", "ground"))
+        if domain not in ["air", "naval"] or _frozen_combined_shelter(result, unit):
+            continue
+        var consumption: int = 2 if str(unit.get("role", "")) == "submarine" else 1
+        if int(unit["fuel"]) > 0:
+            unit["fuel"] = maxi(0, int(unit["fuel"]) - consumption)
+        else:
+            unit["hp"] = maxi(0, int(unit["hp"]) - Logistics.STRANDING_DAMAGE)
+    return result
+
+func _frozen_combined_shelter(state: Dictionary, unit: Dictionary) -> bool:
+    if not state.get("economy") is Dictionary:
+        return false
+    var domain: String = str(unit.get("domain", "ground"))
+    for site in state["economy"].get("sites", []):
+        if not site is Dictionary or int(site.get("owner", -1)) != int(unit.get("faction", -1)) or site.get("pos") != unit.get("pos"):
+            continue
+        if domain == "air" and str(site.get("kind", "")) in ["airbase", "drone_center"]:
+            return true
+        if domain == "naval" and str(site.get("kind", "")) == "shipyard":
+            return true
+    return false
+
+func _check_combined_maritime_phases() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("water" if y == 0 or y == dims.y-1 else "plain")
+            terrain.append(row)
+        var economy: Dictionary = Economy.create(terrain,true)
+        assert(economy["sites"].size() == 16)
+        var baseline: Array[float] = []
+        var optimized: Array[float] = []
+        for side in [0,1]:
+            for fog in [false,true]:
+                var army: Array = []
+                var occupied: Dictionary = {}
+                for i in range(economy["sites"].size()):
+                    var site: Dictionary = economy["sites"][i]
+                    var pos: Vector2i = site["pos"]
+                    var kind: String = site["kind"]
+                    if kind not in ["airbase","drone_center","shipyard"]:
+                        continue
+                    var role: String = "submarine" if kind == "shipyard" else ("attack_heli" if kind == "airbase" else "uav_recon")
+                    army.append(Roles.make_unit("S%d"%i,side,pos,role))
+                    occupied[pos] = true
+                var desired: int = 48 if dims.x == 10 else (128 if dims.x == 24 else 256)
+                for y in range(dims.y):
+                    for x in range(dims.x):
+                        var pos := Vector2i(x,y)
+                        if army.size() >= desired or occupied.has(pos):
+                            continue
+                        var id: int = army.size()
+                        var role: String = ("submarine" if id%2 == 0 else "frigate") if terrain[y][x] == "water" else ["line","tank","attack_heli","logistics"][id%4]
+                        army.append(Roles.make_unit("F%d"%id,id%2,pos,role))
+                assert(army.size() == desired)
+                for ownership in ["friendly","enemy","neutral"]:
+                    for dynamic in [false,true]:
+                        var state: Dictionary = Session.start(army,terrain,side,fog,true,true,true,false,"rain",dynamic)
+                        assert(state["economy"]["sites"].size() == 16 and state["winner"] == -1)
+                        if dynamic:
+                            state["weather_cycle"]["remaining"] = 1
+                        for site in state["economy"]["sites"]:
+                            if site["kind"] in ["airbase","drone_center","shipyard"]:
+                                site["owner"] = side if ownership == "friendly" else (1-side if ownership == "enemy" else -1)
+                        for i in range(state["units"].size()):
+                            var unit: Dictionary = state["units"][i]
+                            unit["acted"] = true
+                            unit["moved"] = true
+                            if unit.get("domain","ground") in ["air","naval"]:
+                                unit["fuel"] = i%3
+                                if str(unit["id"]).begins_with("S") and unit["fuel"] == 0:
+                                    unit["hp"] = 1
+                        for phase in range(2):
+                            var frozen: Dictionary = state.duplicate(true)
+                            var expected: Dictionary = {}
+                            var actual: Dictionary = {}
+                            var ticks := [0,0]
+                            for arm in ([0,1,1,0] if checked%2 == 0 else [1,0,0,1]):
+                                var started: int = Time.get_ticks_usec()
+                                if arm == 0:
+                                    expected = _reference_end_turn(state,{},true)
+                                else:
+                                    actual = Session.end_turn(state)
+                                ticks[arm] += Time.get_ticks_usec()-started
+                            baseline.append(ticks[0]/2.0)
+                            optimized.append(ticks[1]/2.0)
+                            assert(actual == expected and actual["valid"] and state == frozen)
+                            assert(Codec.decode(Codec.encode(actual["state"])) == actual["state"])
+                            var next: Dictionary = actual["state"].duplicate(true)
+                            actual["state"]["economy"]["credits"][0] = -1
+                            actual["state"]["units"][0]["hp"] = 9999
+                            actual["state"]["control"]["nodes"][0]["owner"] = 99
+                            assert(state == frozen and expected["state"] == next)
+                            state = next
+                            checked += 1
+        assert(baseline.size() == 48 and optimized.size() == 48)
+        baseline.sort()
+        optimized.sort()
+        print("COMBINED_PHASE_AB " + JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"samples":48,
+            "baseline_median_us":(baseline[23]+baseline[24])/2.0,"combined_median_us":(optimized[23]+optimized[24])/2.0,
+            "baseline_p95_us":baseline[45],"combined_p95_us":optimized[45]}))
+    assert(checked == 144)
+    print("PASS combined maritime phases: 144 exact transitions, indexed upkeep and owned snapshots, save isolation")
