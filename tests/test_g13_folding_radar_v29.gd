@@ -4,6 +4,7 @@ extends SceneTree
 # Native 360° gun envelopes at both ground/air pitch, 8 faction renderings,
 # real V28->V29 same-camera pictures. 3D ART, NOT gameplay nor Android FPS.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
+const Fixture=preload("res://tests/helpers/G13HistoricalMobileFixture.gd")
 const Fold=preload("res://scripts/ui/G13FoldingRadarV29.gd")
 const Deck=preload("res://scripts/ui/G13RadarDeckMountV28.gd")
 const G13=preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
@@ -81,7 +82,8 @@ func weapon_clearances(model:Node3D)->Vector2:
             var part:=gun_pivot.find_child(
                 weapon,false,false) as MeshInstance3D
             if part==null or not part.mesh is CylinderMesh:
-                continue
+                require(false,"historical V29 must measure all four native cylinders")
+                return Vector2(-100.0,-100.0)
             var tube:=part.mesh as CylinderMesh
             var radius:float=maxf(
                 tube.top_radius,tube.bottom_radius)
@@ -150,7 +152,8 @@ func _run()->void:
 
     var colors:Dictionary={}
     for faction in range(8):
-        var model:=Models.build("aa_mobile",faction,true,8)
+        require(Fixture.current_mobile_contract(faction),"actual current factory: exact V59 paint, V49 armor, V69 twin guns and seven poses")
+        var model:=Fixture.mobile(faction,29)
         require(model!=null,"LOD8 built for faction "+str(faction))
         if model==null:
             continue
@@ -210,7 +213,7 @@ func _run()->void:
         model.free()
     require(colors.size()==8,"eight distinct faction paints")
 
-    var subject:=Models.build("aa_mobile",0,true,8)
+    var subject:=Fixture.mobile(0,29)
     require(subject!=null,"native radar sweep hero")
     if subject==null:
         quit(1)
@@ -237,6 +240,7 @@ func _run()->void:
             max_foot_deviation=maxf(max_foot_deviation,
                 foot.distance_to(subject.to_global(
                     Vector3(0,1.095,Deck.RADAR_DECK_Z))))
+    require(worst_mast<100.0 and worst_dish<100.0,"all four weapon envelopes were actually measured")
     require(worst_mast>0.0,
         "real gun cylinder envelopes never hit rotating mast")
     require(worst_dish>0.0,
@@ -288,7 +292,8 @@ func _run()->void:
     vp.remove_child(subject)
     subject.free()
 
-    var detailed:=Models.build("aa_mobile",0,true,13)
+    require(Fixture.current_hero_contract(),"current V69 hero preserves V24 flag and excludes V25")
+    var detailed:=Fixture.hero_v24(0)
     require(detailed!=null,"hero still built")
     if detailed!=null:
         require(bool(detailed.get_meta(V24.FLAG,false)) and
