@@ -436,7 +436,7 @@ func _check_camp_destination_ties()->void:
                 # over the tie preference; no change to tactical scoring.
                 var unequal:Dictionary=state.duplicate(true)
                 if service:
-                    unequal["camps"][1]["pos"]=rear+Vector2i(0,1)
+                    unequal["camps"][1]["pos"]=rear+Vector2i(0,-1)
                 else:
                     unequal["camps"][1]["hp"]=2
                 unequal=Visibility.update_exploration(unequal)
