@@ -32,15 +32,15 @@ func _ready()->void:
 
 func _visible_water(cell:Variant)->bool:
     var scene:Node=get_parent()
-    if scene==null or not bool(scene.get_meta("visual_only",false)) or not cell is Vector2i:
+    if scene==null or not bool(scene.get_meta("visual_only",false)) or scene.get_meta("viewer",-1) not in [0,1] or not cell is Vector2i:
         return false
     var cells:Dictionary=scene.get_meta("public_cells",{})
     var tile:Dictionary=cells.get(cell,{})
     return tile.get("kind")=="water" and tile.get("seen")==true and tile.get("visible")==true
 
-func _public(model:Node3D)->bool:
+func _public(model:Variant)->bool:
     var scene:Node=get_parent()
-    if scene==null or not is_instance_valid(model) or model.is_queued_for_deletion() or model.get_parent()!=scene or not model.visible:
+    if scene==null or not is_instance_valid(model) or not model is Node3D or model.is_queued_for_deletion() or model.get_parent()!=scene or not model.visible or model.get_meta("faction",-1) not in [0,1]:
         return false
     var stage:Variant=model.get_meta("m03_damage",-1)
     return str(model.name).begins_with("Unidad3D_") and model.has_meta("m03_art_revision") and model.get_meta("tarvoka_m03_game_role","")=="corvette" and model.has_node("Buque/TorreProa/DestelloProa") and stage is int and stage>=0 and stage<4 and _visible_water(model.get_meta("cell",null))
@@ -71,7 +71,7 @@ func play_move(id:String,origin:Vector2i,from_position:Vector3,observed_enemy:bo
     var translate:bool=adjacent and expected.is_equal_approx(from_position)
     # Never invent a traversed route; only the friendly ship may sail in
     # place for a confirmed long move whose path is not known.
-    if (adjacent and not translate) or (observed_enemy and not translate):
+    if not expected.is_equal_approx(from_position) or (observed_enemy and not translate):
         return false
     _moves[id]={"model":model,"start":expected if translate else end,"end":end,"yaw":model.rotation.y,"elapsed":0.0}
     model.position=_moves[id]["start"]
@@ -199,6 +199,26 @@ func take_wrecks_for_refresh()->Array[Dictionary]:
     _refresh()
     return result
 
+# The host can retire this driver without retiring its public scene.
+func cancel_all()->void:
+    var ids:Dictionary={}
+    for entries in [_moves,_attacks,_hits]:
+        for id in entries:
+            ids[id]=true
+    for id in ids:
+        _stop_model(id)
+    for entry in _wrecks:
+        var wreck:Variant=entry.get("model")
+        if _owned(wreck):
+            wreck.queue_free()
+    _wrecks.clear()
+    _ambient.clear()
+    _ambient_cursor=0
+    _refresh()
+
+func _exit_tree()->void:
+    cancel_all()
+
 func _process(delta:float)->void:
     if not is_finite(delta) or delta<=0.0:
         return
@@ -271,7 +291,7 @@ func _process(delta:float)->void:
             if _ambient.is_empty():
                 break
             _ambient_cursor=posmod(_ambient_cursor,_ambient.size())
-            var model:Node3D=_ambient[_ambient_cursor]
+            var model:Variant=_ambient[_ambient_cursor]
             if not _public(model):
                 _ambient.remove_at(_ambient_cursor)
                 continue

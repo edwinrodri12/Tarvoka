@@ -17,7 +17,7 @@ on:
       - 'tests/test_m03_battle_motion_v1.gd'
       - '.github/workflows/m03-tactical-qa.yml'
   push:
-    branches: [main, integration/m03-public-motion-20261206]
+    branches: [main, fix/m03-motion-lifetime-20261206]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
