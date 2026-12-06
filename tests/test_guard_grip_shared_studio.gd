@@ -55,6 +55,7 @@ func _run()->void:
     root.size=Vector2i(1280,720)
     await process_frame
     await process_frame
+    studio.call("_display_role","infantry_engineer")
     studio.call("_display_role","line")
     await process_frame
     var hero: Node3D=studio.model_root
