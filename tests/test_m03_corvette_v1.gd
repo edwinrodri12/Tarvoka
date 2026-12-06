@@ -523,6 +523,39 @@ func _run()->void:
     check(int(second.get_meta("m03_damage"))==0 and not (second.get_node("Buque/Dano/Humo") as Node3D).visible,"damage isolation")
     first.free()
     second.free()
+    # The default model is unchanged. Optional compaction preserves
+    # triangle inventory, materials and the actual damage state machine.
+    for faction in range(-1,8):
+        var ordinary:Node3D=Art.build(faction,13)
+        var compact:Node3D=Art.build(faction,13,true)
+        root.add_child(ordinary)
+        root.add_child(compact)
+        var original_meshes:Array[MeshInstance3D]=[]
+        var compact_meshes:Array[MeshInstance3D]=[]
+        meshes(ordinary,original_meshes)
+        meshes(compact,compact_meshes)
+        var replaced:int=int(compact.get_meta("m03_static_batch_replaced",0))
+        var created:int=int(compact.get_meta("m03_static_batch_created",0))
+        print("M03 COMPACT INVENTORY faction=",faction," replaced=",replaced," created=",created," net=",replaced-created)
+        check(replaced-created>=20 and compact_meshes.size()==original_meshes.size()-replaced+created,"meaningful static mesh reduction")
+        for part in compact_meshes:
+            if part.has_meta("m03_static_batch_sources"):
+                check(part.mesh.get_surface_count()==1 and part.material_override!=null and part.get_meta("m03_static_batch_sources").size()>=2,"explicit one-surface batch provenance")
+                if part.get_parent().name=="Buque":
+                    for label in part.get_meta("m03_static_batch_sources"):
+                        check(not str(label).begins_with("PanelCasco_") and not str(label).begins_with("JuntaCasco_") and not str(label).begins_with("Fijacion_") and label!="Casco","damage authority excluded from direct batches")
+                closed(part,part.mesh.get_faces().size()/3,0.000000001)
+        for stage in range(5):
+            check(Art.set_damage(ordinary,stage) and Art.set_damage(compact,stage),"compacted damage stage")
+            var before:Vector4i=counts(ordinary,original_meshes)
+            var after:Vector4i=counts(compact,compact_meshes)
+            check(before.y==after.y and before.w==after.w and after.x<before.x and after.z<=before.z,"identical allocated and visible triangles after batching")
+        check(Art.set_damage(compact,0) and Art.pose(compact,"attack",0.25) and Art.pose_impact(compact,"explosive",0.25),"compacted original animation pivots")
+        ordinary.free()
+        compact.free()
+    var low_compact:Node3D=Art.build(0,6,true)
+    check(not low_compact.has_meta("m03_static_batch_created"),"no tactical compaction")
+    low_compact.free()
     var view:=SubViewport.new()
     view.size=Vector2i(900,650)
     view.own_world_3d=true
@@ -554,7 +587,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.22","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.23","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -613,5 +646,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.22: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.23: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
