@@ -16,6 +16,7 @@ SHOULDER = "scripts/ui/InfantryGuardShoulderReview.gd"
 BOOT = "scripts/ui/InfantryGuardBootFinish.gd"
 TRIM = "scripts/ui/InfantryGuardHelmetTrim.gd"
 ARMOR = "scripts/ui/InfantryGuardArmorFinish.gd"
+PACK = "scripts/ui/InfantryGuardPackFinish.gd"
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -57,6 +58,8 @@ def capture(source, target, commit):
         files.append((TRIM, "guard_trim_sha256"))
     if b"GuardArmorFinish" in source_adapter:
         files.append((ARMOR, "guard_armor_sha256"))
+    if b"GuardPackFinish" in source_adapter:
+        files.append((PACK, "guard_pack_sha256"))
     for path, key in files:
         data = (source / path).read_bytes()
         require(data and data == (target / path).read_bytes(), f"exact helper differs: {path}")
@@ -83,6 +86,8 @@ def verify(target, receipt, commit):
         checks.append((TRIM, "guard_trim_sha256"))
     if b"GuardArmorFinish" in actual:
         checks.append((ARMOR, "guard_armor_sha256"))
+    if b"GuardPackFinish" in actual:
+        checks.append((PACK, "guard_pack_sha256"))
     keys.add("guard_studio_source_sha256")
     keys.update(key for _, key in checks)
     require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")

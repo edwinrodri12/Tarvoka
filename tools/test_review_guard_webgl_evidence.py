@@ -105,6 +105,18 @@ class EvidenceTest(unittest.TestCase):
         self.row('armor')['info']['armor_finish']['parts'][0]['triangles']=12
         self.save()
         self.assertRaisesRegex(ValueError,'wrong actual molded armor',self.run_audit)
+        self.row('armor')['info']['armor_finish']['parts'][0]['triangles']=44
+        self.manifest['guard_pack_sha256']=self.report['pack_sha256']='e'*64
+        for name in audit.ARMOR_CASES:
+            row=self.row(name)
+            row['info']['visible_meshes']=68
+            row['info']['visible_triangles']=5700
+            row['info']['pack_finish']={'panel_triangles':176,'clasp_triangles':56,'panel_visible':True,'clasp_visible':True,'legacy_hidden':True,'same_material':True,'opaque':True}
+        self.save()
+        self.assertEqual(len(self.run_audit()['views']),12)
+        self.row('mobile-armor')['info']['pack_finish']['clasp_triangles']=12
+        self.save()
+        self.assertRaisesRegex(ValueError,'wrong actual pack finish',self.run_audit)
     def test_wrong_bundle(self):
         self.bundle.write_bytes(b'wrong'); self.assertRaisesRegex(ValueError,'bundle mismatch',self.run_audit)
     def test_wrong_hash(self):

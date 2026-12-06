@@ -136,6 +136,8 @@ def audit(source, commit, bundle=None, legacy=False):
     armor_enabled='guard_armor_sha256' in preview
     require(not armor_enabled or trim_enabled,'armor requires trim provenance')
     if armor_enabled: cases.update(ARMOR_CASES)
+    pack_enabled='guard_pack_sha256' in preview
+    require(not pack_enabled or armor_enabled,'pack requires armor provenance')
     files,archive_hash=load_files(source, ['report.json','studio-version.json']+[n+'.png' for n in cases])
     manifest=json.loads(files['studio-version.json']); report=json.loads(files['report.json'])
     require(manifest.get('source_commit')==report.get('source_commit')==commit,'wrong source commit')
@@ -144,6 +146,7 @@ def audit(source, commit, bundle=None, legacy=False):
     if detail_enabled: fields['boot_sha256']='guard_boot_sha256'
     if trim_enabled: fields['trim_sha256']='guard_trim_sha256'
     if armor_enabled: fields['armor_sha256']='guard_armor_sha256'
+    if pack_enabled: fields['pack_sha256']='guard_pack_sha256'
     for a,b in fields.items():
         require(valid_hash(report.get(a)) and report[a]==manifest.get(b),'source proof mismatch: '+a)
     require(valid_hash(manifest.get('bundle_sha256')),'invalid bundle hash')
@@ -160,6 +163,11 @@ def audit(source, commit, bundle=None, legacy=False):
         name=row['name']; query,width,height,physical,finish=cases[name]
         info=row.get('info',{}); canvas=row.get('canvas',{})
         armor=name in ARMOR_CASES
+        pack=armor and pack_enabled
+        pack_info=info.get('pack_finish',{})
+        require(bool(pack_info)==pack,'wrong pack finish state')
+        if pack:
+            require(pack_info.get('panel_triangles')==176 and pack_info.get('clasp_triangles')==56 and all(pack_info.get(k) is True for k in ('panel_visible','clasp_visible','legacy_hidden','same_material','opaque')),'wrong actual pack finish')
         trim=name in TRIM_CASES or armor
         armor_info=info.get('armor_finish',{})
         require(bool(armor_info)==armor,'wrong armor finish state')
@@ -181,7 +189,7 @@ def audit(source, commit, bundle=None, legacy=False):
         require(info.get('physical') is physical and info.get('curved_shoulders') is finish and info.get('seated_damage') is physical and info.get('lod')==(8 if physical else 13) and info.get('damage_stage')==0 and info.get('transparent_surfaces')==0,'wrong native model: '+name)
         contacts=info.get('contacts',[])
         if physical:
-            require(info.get('visible_meshes')==(69 if trim else 70 if finish else 72) and info.get('visible_triangles')==(5576 if armor else 5448 if trim else 5332 if detail else 5228 if finish else 5180),'wrong physical geometry')
+            require(info.get('visible_meshes')==(68 if pack else 69 if trim else 70 if finish else 72) and info.get('visible_triangles')==(5700 if pack else 5576 if armor else 5448 if trim else 5332 if detail else 5228 if finish else 5180),'wrong physical geometry')
             require(len(contacts)==2 and {c.get('side') for c in contacts}=={-1,1},'missing two contacts')
             for c in contacts:
                 require(c.get('inside_grip') is True and c.get('visible') is True and all(number(c.get(k)) and 0<=c[k]<1e-5 for k in ('palm_error','wrist_error','elbow_error')),'invalid physical contact')

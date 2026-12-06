@@ -11,6 +11,7 @@ const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderRevie
 const GuardBootFinish = preload("res://scripts/ui/InfantryGuardBootFinish.gd")
 const GuardHelmetTrim = preload("res://scripts/ui/InfantryGuardHelmetTrim.gd")
 const GuardArmorFinish = preload("res://scripts/ui/InfantryGuardArmorFinish.gd")
+const GuardPackFinish = preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
@@ -724,7 +725,7 @@ func _guard_entry_evidence()->Dictionary:
         "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
-        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence()}
+        "framing":_guard_framing_evidence(),"boot_finish":_guard_boot_evidence(),"helmet_trim":_guard_trim_evidence(),"armor_finish":_guard_armor_evidence(),"pack_finish":_guard_pack_evidence()}
 
 func _guard_boot_evidence()->Dictionary:
     if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardBootFinish.FLAG,false)):
@@ -767,6 +768,19 @@ func _guard_armor_evidence()->Dictionary:
             parts.append({"name":str(part.name),"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),
                 "opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
     return {"parts":parts}
+
+func _guard_pack_evidence()->Dictionary:
+    if not is_instance_valid(model_root) or not bool(model_root.get_meta(GuardPackFinish.FLAG,false)):
+        return {}
+    var panel: MeshInstance3D=model_root.find_child(GuardPackFinish.PANEL,true,false) as MeshInstance3D
+    var clasp: MeshInstance3D=model_root.find_child(GuardPackFinish.CLASP,true,false) as MeshInstance3D
+    var legacy: MeshInstance3D=model_root.find_child(GuardPackFinish.LEGACY,true,false) as MeshInstance3D
+    if panel==null or clasp==null or legacy==null or not panel.mesh is ArrayMesh or not clasp.mesh is ArrayMesh:
+        return {}
+    return {"panel_triangles":int(panel.mesh.get_faces().size()/3),"clasp_triangles":int(clasp.mesh.get_faces().size()/3),
+        "panel_visible":panel.is_visible_in_tree(),"clasp_visible":clasp.is_visible_in_tree(),
+        "legacy_hidden":not legacy.visible,"same_material":panel.material_override==legacy.material_override,
+        "opaque":GuardPackFinish._opaque(panel) and GuardPackFinish._opaque(clasp)}
 
 func _guard_web_entry_report()->void:
     if not OS.has_feature("web"):
@@ -1628,7 +1642,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Acabado curvo",func(): _guard_grip_compare(true,true))
     _button(_guard_grip_panel,"Casco y botas · revisión",func(): _guard_grip_compare(true,true,true))
     _button(_guard_grip_panel,"Insignia curva · revisión",func(): _guard_grip_compare(true,true,true,true))
-    _button(_guard_grip_panel,"Blindaje biselado · revisión",func(): _guard_grip_compare(true,true,true,true,true))
+    _button(_guard_grip_panel,"Blindaje y mochila · revisión",func(): _guard_grip_compare(true,true,true,true,true))
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -2772,7 +2786,7 @@ func _infantry_review_edition() -> String:
         return "V1"
     if _role=="line" and is_instance_valid(model_root) and bool(model_root.get_meta(GuardGripReview.FLAG,false)):
         if model_root.has_meta(GuardArmorFinish.FLAG):
-            return "V2 LOD8 · blindaje biselado (revisión)"
+            return "V2 LOD8 · blindaje y mochila (revisión)"
         if model_root.has_meta(GuardHelmetTrim.FLAG):
             return "V2 LOD8 · insignia curva (revisión)"
         if model_root.has_meta(GuardBootFinish.FLAG):
@@ -3114,7 +3128,7 @@ func _build_infantry_review(role: String,faction: int,lod: int)->Node3D:
         if _guard_trim_requested and not GuardHelmetTrim.apply(art):
             art.free()
             return null
-        if _guard_armor_requested and not GuardArmorFinish.apply(art):
+        if _guard_armor_requested and (not GuardArmorFinish.apply(art) or not GuardPackFinish.apply(art)):
             art.free()
             return null
     if role=="infantry_logistic" and lod==13 and _logistic_v95_requested:

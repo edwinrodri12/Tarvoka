@@ -25,14 +25,16 @@ class GuardReceiptTest(unittest.TestCase):
         adapter = audit.ANCHOR
         if variant != "legacy":
             adapter += audit.MARKER + b":\n    pass\n"
-        if variant in ("finish", "detail", "trim", "armor"):
+        if variant in ("finish", "detail", "trim", "armor", "pack"):
             adapter += b"const GuardShoulderReview = preload('shoulder.gd')\n"
-        if variant in ("detail", "trim", "armor"):
+        if variant in ("detail", "trim", "armor", "pack"):
             adapter += b"const GuardBootFinish = preload('boot.gd')\n"
-        if variant in ("trim", "armor"):
+        if variant in ("trim", "armor", "pack"):
             adapter += b"const GuardHelmetTrim = preload('trim.gd')\n"
-        if variant == "armor":
+        if variant in ("armor", "pack"):
             adapter += b"const GuardArmorFinish = preload('armor.gd')\n"
+        if variant == "pack":
+            adapter += b"const GuardPackFinish = preload('pack.gd')\n"
         for root in (self.source, self.target):
             self.write(root, audit.ADAPTER, adapter)
             self.write(root, audit.HELPER, b"grip data")
@@ -40,16 +42,17 @@ class GuardReceiptTest(unittest.TestCase):
             self.write(root, audit.BOOT, b"boot data")
             self.write(root, audit.TRIM, b"trim data")
             self.write(root, audit.ARMOR, b"armor data")
+            self.write(root, audit.PACK, b"pack data")
         receipt = audit.capture(self.source, self.target, COMMIT)
         self.write(self.target, audit.ADAPTER, adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
         return receipt
 
     def test_valid_variants(self):
-        for variant in ("legacy", "grip", "finish", "detail", "trim", "armor"):
+        for variant in ("legacy", "grip", "finish", "detail", "trim", "armor", "pack"):
             with self.subTest(variant=variant):
                 receipt = self.fixture(variant)
                 proof = audit.verify(self.target, receipt, COMMIT)
-                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6, "armor": 7}[variant])
+                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6, "armor": 7, "pack": 8}[variant])
 
     def test_each_required_field(self):
         receipt = self.fixture("finish")
@@ -90,6 +93,17 @@ class GuardReceiptTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.verify(self.target, broken, COMMIT)
         self.write(self.target, audit.ARMOR, b"tampered")
+        with self.assertRaises(ValueError):
+            audit.verify(self.target, receipt, COMMIT)
+
+    def test_pack_required_and_exact(self):
+        receipt = self.fixture("pack")
+        for key in ("guard_pack_sha256", "guard_armor_sha256"):
+            broken = copy.copy(receipt)
+            del broken[key]
+            with self.assertRaises(ValueError):
+                audit.verify(self.target, broken, COMMIT)
+        self.write(self.target, audit.PACK, b"tampered")
         with self.assertRaises(ValueError):
             audit.verify(self.target, receipt, COMMIT)
 
