@@ -1,0 +1,68 @@
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from review_m03_evidence import budget, difference, source_receipt, sha, SOURCES, frame_inventory
+
+def fixture():
+    rows=[]
+    for f in range(-1,8):
+        for l in (6,8,13):
+            for d in range(5):
+                rows.append(dict(faction=f,lod=l,damage=d,allocated_meshes=40+l,
+                    allocated_triangles=1000+l*50,visible_meshes=0 if d==4 else 25+d,
+                    visible_triangles=0 if d==4 else 500+l*30+d*30))
+    return dict(revision='1.0',states=rows,unique_resources=50,instances=9*sum(40+l for l in (6,8,13)))
+
+class ProofTests(unittest.TestCase):
+    def test_revision_inventory(self):
+        self.assertEqual(len(frame_inventory('1.0')),22)
+        self.assertEqual(frame_inventory('1.0'),frame_inventory('1.1'))
+        self.assertEqual(frame_inventory('1.2')-frame_inventory('1.1'),{'inspection_front.png','inspection_aft.png'})
+        self.assertEqual(frame_inventory('1.3'),frame_inventory('1.2'))
+        with self.assertRaisesRegex(ValueError,'unsupported'):
+            frame_inventory('999')
+    def test_budget(self):
+        self.assertEqual(len(budget(fixture(),'1.0')),3)
+    def test_duplicate(self):
+        r=fixture(); r['states'][-1]=copy.deepcopy(r['states'][0])
+        with self.assertRaisesRegex(ValueError,'duplicate'):
+            budget(r,'1.0')
+    def test_faction_drift(self):
+        r=fixture(); r['states'][-2]['visible_triangles']+=1
+        with self.assertRaisesRegex(ValueError,'faction geometry drift'):
+            budget(r,'1.0')
+    def test_sunk_nonzero(self):
+        r=fixture(); r['states'][-1]['visible_meshes']=1
+        with self.assertRaisesRegex(ValueError,'live/sunk'):
+            budget(r,'1.0')
+    def test_bool(self):
+        r=fixture(); r['states'][0]['faction']=True
+        with self.assertRaisesRegex(ValueError,'invalid workload row'):
+            budget(r,'1.0')
+    def test_cache(self):
+        r=fixture(); r['instances']-=1
+        with self.assertRaisesRegex(ValueError,'mesh cache'):
+            budget(r,'1.0')
+    def test_damage_allocation(self):
+        r=fixture()
+        for row in r['states']:
+            if row['lod']==6 and row['damage']==1:
+                row['allocated_triangles']+=1
+        with self.assertRaisesRegex(ValueError,'damage allocates'):
+            budget(r,'1.0')
+    def test_pixel_threshold(self):
+        self.assertEqual(difference([(0,0,0),(0,0,0)],[(12,0,0),(13,0,0)]),1)
+    def test_source_identity(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); a=root/'art'; t=root/'test'
+            a.write_bytes(b'art'); t.write_bytes(b'test')
+            (root/'checkout.txt').write_text('a'*40+'\n')
+            (root/'source-sha256.txt').write_text(''.join(f'{sha(p.read_bytes())}  {name}\n' for p,name in zip((a,t),SOURCES)))
+            self.assertEqual(len(source_receipt(root,'a'*40,a,t)),2)
+            t.write_bytes(b'mutated')
+            with self.assertRaisesRegex(ValueError,'source hash mismatch'):
+                source_receipt(root,'a'*40,a,t)
+if __name__=='__main__':
+    unittest.main()
