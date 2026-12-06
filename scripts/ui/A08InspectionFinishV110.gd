@@ -27,6 +27,8 @@ const MAX_END_MESHES:int=8
 const HARDWARE_FLAG:String="a08_hardware_finish_review"
 const STRUCTURE_FLAG:String="a08_structural_panel_review"
 const STRUCTURE_TRIANGLE_BUDGET:int=476
+const COCKPIT_FLAG:String="a08_cockpit_intake_review"
+const COCKPIT_TRIANGLE_BUDGET:int=360
 static var _hardware_albedo:ImageTexture
 static var _hardware_roughness:ImageTexture
 static var _satin_albedo:ImageTexture
@@ -879,4 +881,104 @@ static func apply_structural_panel_review(root:Node3D) -> bool:
         part.set_meta("a08_structure_side",float(specs[i]["side"]))
     root.set_meta(STRUCTURE_FLAG,true)
     root.set_meta("a08_structure_triangles",total)
+    return true
+
+# Optional LOD13 only: segmented opaque canopy framing and seated
+# closed intake detail. The original intake remains closed behind it.
+static func _front_surface(support:MeshInstance3D,x:float,y:float) -> float:
+    var nearest:float=INF
+    var faces:PackedVector3Array=support.mesh.get_faces()
+    for i in range(0,faces.size(),3):
+        var hit:Variant=Geometry3D.ray_intersects_triangle(Vector3(x,y,-2),Vector3.BACK,
+            support.transform*faces[i],support.transform*faces[i+1],support.transform*faces[i+2])
+        if hit is Vector3 and hit.is_finite(): nearest=minf(nearest,hit.z)
+    return nearest
+
+static func _intake_prism(st:SurfaceTool,support:MeshInstance3D,outline:PackedVector2Array) -> bool:
+    var front:=PackedVector3Array()
+    var rear:=PackedVector3Array()
+    var center:=Vector2.ZERO
+    for p in outline:
+        var z:float=_front_surface(support,p.x,p.y)
+        if not is_finite(z): return false
+        center+=p
+        front.append(Vector3(p.x,p.y,z-0.009))
+        rear.append(Vector3(p.x,p.y,z+0.002))
+    center/=float(outline.size())
+    for i in range(1,outline.size()-1):
+        _face(st,front[0],front[i],front[i+1],Vector3.FORWARD)
+        _face(st,rear[0],rear[i],rear[i+1],Vector3.BACK)
+    for i in range(outline.size()):
+        var j:int=(i+1)%outline.size()
+        var n:Vector2=(outline[i]+outline[j])*0.5-center
+        var outward:=Vector3(n.x,n.y,0)
+        _face(st,front[i],rear[i],rear[j],outward)
+        _face(st,front[i],rear[j],front[j],outward)
+    return true
+
+static func _intake_detail(support:MeshInstance3D) -> ArrayMesh:
+    # Stylized fixed inlet vanes, not a new moving mechanical subsystem.
+    # All eight closed vanes fit inside the existing opaque intake face.
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(-1)
+    var hub:=PackedVector2Array()
+    for i in range(8):
+        var q:float=TAU*float(i)/8
+        hub.append(Vector2(0.016*cos(q),0.013*sin(q)))
+    if not _intake_prism(st,support,hub): return null
+    for i in range(8):
+        var q:float=TAU*float(i)/8
+        var blade:=PackedVector2Array()
+        for param in [Vector2(0.32,-0.11),Vector2(0.86,0.05),Vector2(0.86,0.18),Vector2(0.32,0.04)]:
+            var radius:float=param.x
+            var angle:float=q+param.y
+            blade.append(Vector2(0.081*radius*cos(angle),0.061*radius*sin(angle)))
+        if not _intake_prism(st,support,blade): return null
+    st.generate_normals()
+    return st.commit()
+
+static func apply_cockpit_intake_review(root:Node3D) -> bool:
+    if not is_instance_valid(root) or root.get_meta("a08_lod",0)!=13 or not root.has_meta(STRUCTURE_FLAG) or root.has_meta(COCKPIT_FLAG):
+        return false
+    var body:=root.get_node("Airframe") as Node3D
+    var canopy:=body.get_node_or_null("OpaqueCanopy") as MeshInstance3D
+    var nose:=body.get_node_or_null("NoseCap") as MeshInstance3D
+    if canopy==null or nose==null: return false
+    var pieces:Array[Dictionary]=[]
+    for i in range(2):
+        var mesh:=_structural_panel_mesh(canopy,Vector2(0,-1.13+float(i)*0.36),Vector2(0.265,0.031),1.0)
+        if mesh==null: return false
+        pieces.append({"name":"ReviewCanopyFrame_%d"%i,"support":canopy,"mesh":mesh,"axis":"top"})
+    for side in [-1,1]:
+        var s:float=float(side)
+        var mesh:=_structural_panel_mesh(nose,Vector2(s*0.079,-1.51),Vector2(0.052,0.11),1.0)
+        if mesh==null: return false
+        pieces.append({"name":"ReviewNoseService_%d"%side,"support":nose,"mesh":mesh,"axis":"top"})
+        var inlet:=body.get_node_or_null("Nacelle_%d/OpaqueIntakeDepth"%side) as MeshInstance3D
+        if inlet==null: return false
+        var face:=_intake_detail(inlet)
+        if face==null: return false
+        pieces.append({"name":"ReviewIntakeVanes","support":inlet,"mesh":face,"axis":"front"})
+    var total:int=0
+    for item in pieces:
+        var mesh:ArrayMesh=item["mesh"]
+        total+=int(mesh.get_faces().size()/3.0)
+    if total!=COCKPIT_TRIANGLE_BUDGET: return false
+    var metal:=StandardMaterial3D.new()
+    metal.albedo_color=Color("#536571")
+    metal.roughness=0.48
+    metal.metallic=0.48
+    metal.albedo_texture=_hardware_grain(false)
+    metal.roughness_texture=_hardware_grain(true)
+    metal.uv1_triplanar=true
+    metal.uv1_scale=Vector3(5,5,5)
+    metal.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    for item in pieces:
+        var support:MeshInstance3D=item["support"]
+        var part:=_part(support.get_parent() as Node3D,str(item["name"]),item["mesh"],metal,Vector3.ZERO)
+        part.set_meta("a08_cockpit_support",support.name)
+        part.set_meta("a08_cockpit_axis",item["axis"])
+    root.set_meta(COCKPIT_FLAG,true)
+    root.set_meta("a08_cockpit_triangles",total)
     return true
