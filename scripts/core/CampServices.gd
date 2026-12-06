@@ -188,21 +188,22 @@ static func _service_occupants(state:Dictionary,side:int) -> Dictionary:
             wanted[camp["pos"]]=true
     if wanted.is_empty():
         return {}
-    # Native paired benchmark #1306 found a median crossover between
-    # the 48- and 128-unit fixtures. Avoid per-unit hash probes on small
-    # armies and a single service cell; preserve the index for dense maps.
-    if state["units"].size()<=48 or wanted.size()==1:
-        return _scan_service_occupants(state["units"],wanted,side)
     return _index_service_occupants(state["units"],wanted,side)
+
+# Sparse billing reads the matching occupant directly, avoiding both
+# the wanted-cell and occupant dictionaries on small armies.
+static func _find_service_occupant(units:Array,cell:Vector2i,side:int)->Dictionary:
+    for unit in units:
+        if unit["pos"]==cell and unit["faction"]==side and unit["hp"]>0 and Domains.domain(unit)==Domains.GROUND:
+            return unit
+    return {}
 
 static func _scan_service_occupants(units:Array,wanted:Dictionary,side:int)->Dictionary:
     var occupants:Dictionary={}
     for cell in wanted:
-        for unit in units:
-            if unit["pos"]!=cell or unit["faction"]!=side or unit["hp"]<=0 or Domains.domain(unit)!=Domains.GROUND:
-                continue
+        var unit:Dictionary=_find_service_occupant(units,cell,side)
+        if not unit.is_empty():
             occupants[cell]=unit
-            break
     return occupants
 
 static func _index_service_occupants(units:Array,wanted:Dictionary,side:int)->Dictionary:
@@ -223,11 +224,14 @@ static func _collect_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictio
     if not credits is Array or credits.size()!=2 or not credits[side] is int or credits[side]<0 or credits[side]>Economy.MAX_CREDITS or not economy.get("modern",false) is bool:
         return result
     var remaining:int=int(credits[side])
-    var occupants:Dictionary=_service_occupants(state,side)
+    var dense:bool=state["units"].size()>48
+    var occupants:Dictionary=_service_occupants(state,side) if dense else {}
     for camp in state.get("camps",[]):
-        if camp["owner"]!=side or not occupants.has(camp["pos"]):
+        if camp["owner"]!=side or camp["kind"] not in ["medico","suministros"]:
             continue
-        var unit:Dictionary=occupants[camp["pos"]]
+        var unit:Dictionary=occupants.get(camp["pos"],{}) if dense else _find_service_occupant(state["units"],camp["pos"],side)
+        if unit.is_empty():
+            continue
         var service:Dictionary=quote_unit(str(camp["kind"]),unit,bool(economy.get("modern",false)),remaining,policy)
         if not service.get("valid",false):
             continue
@@ -253,11 +257,14 @@ static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
     # never the input state. Credits and stock still evolve sequentially.
     var next: Dictionary=state.duplicate(true)
     var modern:bool=bool(next["economy"].get("modern",false))
-    var occupants:Dictionary=_service_occupants(next,side)
+    var dense:bool=next["units"].size()>48
+    var occupants:Dictionary=_service_occupants(next,side) if dense else {}
     for camp in next["camps"]:
-        if camp["owner"]!=side or not occupants.has(camp["pos"]):
+        if camp["owner"]!=side or camp["kind"] not in ["medico","suministros"]:
             continue
-        var unit:Dictionary=occupants[camp["pos"]]
+        var unit:Dictionary=occupants.get(camp["pos"],{}) if dense else _find_service_occupant(next["units"],camp["pos"],side)
+        if unit.is_empty():
+            continue
         var service:Dictionary=quote_unit(str(camp["kind"]),unit,modern,int(next["economy"]["credits"][side]),policy)
         if not service.get("valid",false):
             continue
