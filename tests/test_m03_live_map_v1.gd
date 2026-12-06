@@ -31,6 +31,13 @@ func driver(view:Control)->Node:
     return d
 func capture_live(view:Control,board:Control,label:String,focus:Vector3)->Image:
     var frozen:Dictionary=board.state.duplicate(true)
+    # Playback._refresh() may re-enable _process after a manual step.
+    # Freeze exactly the chosen phase before waiting for GPU readback.
+    var playback:Node=live_scene(view).get_node(Bridge.DRIVER)
+    playback.set_process(false)
+    var channels:Dictionary={}
+    for key in ["_moves","_attacks","_hits","_wrecks"]:
+        channels[key]=playback.get(key).duplicate(true)
     var viewport:SubViewport=view.get("preview") as SubViewport
     var holder:SubViewportContainer=view.get("holder") as SubViewportContainer
     var cam:Camera3D=view.get("camera") as Camera3D
@@ -67,6 +74,8 @@ func capture_live(view:Control,board:Control,label:String,focus:Vector3)->Image:
     else:
         viewport.size=rest_viewport
     check(board.state==frozen,"live raster read-only "+label)
+    for key in channels:
+        check(playback.get(key)==channels[key],"readback preserves chosen animation phase "+label+" "+key)
     return image
 
 func raster_change(a:Image,b:Image)->int:
@@ -138,10 +147,13 @@ func _run()->void:
     check(d!=null and d.get("_attacks").size()==1,"confirmed shooter flash")
     d._process(0.2)
     var attack_focus:Vector3=Terrain.world_at(Vector2i(3,2))+Vector3(Terrain.CELL*0.5,0,0)
+    check((live_scene(view).get_node("Unidad3D_a/Buque/TorreProa/DestelloProa") as Node3D).visible,"confirmed flash before raster")
     var firing:Image=await capture_live(view,board,"live-fire",attack_focus)
     var wreck:Node3D=live_scene(view).get_node("EfectoHundimientoM03_b") as Node3D
     var wreck_id:int=wreck.get_instance_id()
     d._process(0.55)
+    var sinking_ship:Node3D=wreck.get_node("Buque") as Node3D
+    check(sinking_ship.visible and sinking_ship.position.y<-0.25 and sinking_ship.position.y>-0.75,"chosen partial sinking phase above water")
     var sinking:Image=await capture_live(view,board,"live-sinking",attack_focus)
     check(raster_change(firing,sinking)>12,"actual firing and sinking change same-camera raster")
     view.call("_refresh_from_board")
@@ -182,6 +194,11 @@ func _run()->void:
         check(board.state==reference["state"],"visual playback read-only "+mode)
         if mode=="detailed" and d!=null:
             d._process(0.2)
+            var visible_hit:bool=false
+            for actor in ["own","enemy"]:
+                var impact:Node3D=live_scene(view).get_node_or_null("Unidad3D_"+actor+"/Buque/Impacto") as Node3D
+                visible_hit=visible_hit or (is_instance_valid(impact) and impact.visible)
+            check(visible_hit,"confirmed AI impact before raster")
             await capture_live(view,board,"live-ai-impact",Terrain.world_at(Vector2i(2,3)))
         view.close_view()
         board.call("_reset_ai_presentation")
