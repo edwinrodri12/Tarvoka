@@ -239,7 +239,8 @@ static func _glass_coat(source:StandardMaterial3D)->StandardMaterial3D:
     coat.uv1_scale=Vector3(2.7,2.7,2.7)
     coat.metallic=0.11
     coat.roughness=0.065
-    coat.specular=0.96
+    # Keep the inherited metallic_specular: the legacy Godot 3.x
+    # `specular` assignment was rejected by Godot 4.3 and had no effect.
     coat.clearcoat_enabled=true
     coat.clearcoat=0.94
     coat.clearcoat_roughness=0.055
