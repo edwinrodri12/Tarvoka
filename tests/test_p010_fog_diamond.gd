@@ -115,6 +115,14 @@ func _initialize() -> void:
                         var bv: Dictionary = V.visible_cells(sample,side)
                         assert(av == bv and av.keys() == bv.keys())
                         assert(V.explored_cells(sample,side) == Ref.explored_cells(sample,side))
+                        var both: Dictionary = V.sight_snapshot(sample,side)
+                        assert(both["visible"] == bv and both["visible"].keys() == bv.keys())
+                        var old_explored: Dictionary = V.explored_cells(sample,side)
+                        assert(both["explored"] == old_explored and both["explored"].keys() == old_explored.keys())
+                        both["explored"].clear()
+                        assert(both["visible"] == bv)
+                        both["visible"][Vector2i(-1,-1)] = true
+                        assert(both["explored"].is_empty() and sample == snapshot)
                         assert(V.last_known_contacts(sample,side) == Ref.last_known_contacts(sample,side))
                         var projected: Dictionary = Observation.for_faction(sample,side)
                         for unit in a["units"]:
@@ -141,6 +149,8 @@ func _initialize() -> void:
             "baseline_p95_us":before[68],"optimized_p95_us":after[68]}))
     assert(checks == 216)
     print("PASS fog diamond parity: %d exact snapshots and %d visible entries, detached projections" % [checks,cells])
+    _paired_sight_edge_cases()
+    print("PASS single-traversal sight: 216 exact paired projections, 12 edge cases and detached visibility maps")
     quit(0)
 
 # Public sight must never be created by type coercion or invalid identity.
@@ -198,3 +208,34 @@ func _malformed_sight_identity()->void:
         assert(state==baseline)
     assert(checks==36)
     print("PASS fog sight identity: 36 malformed scouts/contacts, independent sight and legacy radius")
+
+# Preserve existing behavior even when a viewer is invalid or has no sight.
+func _paired_sight_edge_cases() -> void:
+    var terrain: Array = []
+    for y in range(8):
+        var row: Array = []
+        row.resize(10)
+        row.fill("plain")
+        terrain.append(row)
+    var sample: Dictionary = {"terrain":terrain,"fog_enabled":true,
+        "units":[{"id":"A","faction":0,"hp":1,"pos":Vector2i(0,0),"vision":1}],
+        "explored":{"0":[Vector2i(9,7)],"1":[Vector2i(8,7)]}}
+    var checked := 0
+    for mode in ["normal","broken","clear"]:
+        var state: Dictionary = sample.duplicate(true)
+        if mode == "broken":
+            state["terrain"] = []
+        elif mode == "clear":
+            state["fog_enabled"] = false
+        var frozen: Dictionary = state.duplicate(true)
+        for side in [-1,0,1,2]:
+            var expected_visible: Dictionary = V.visible_cells(state,side)
+            var expected_explored: Dictionary = V.explored_cells(state,side)
+            var pair: Dictionary = V.sight_snapshot(state,side)
+            assert(pair["visible"] == expected_visible and pair["explored"] == expected_explored)
+            pair["visible"].clear()
+            assert(pair["explored"] == expected_explored)
+            pair["explored"][Vector2i(-1,-1)] = true
+            assert(pair["visible"].is_empty() and state == frozen)
+            checked += 1
+    assert(checked == 12)
