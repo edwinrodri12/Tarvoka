@@ -67,6 +67,36 @@ static func _round(parent:Node3D,label:String,where:Vector3,radius:float,height:
         _geometry[key]=m
     return _put(parent,label,m,mat,where)
 
+# A hex head needs no redundant cap centre. 12 side triangles plus
+# 4 per cap gives 20, rather than 24 on the original CylinderMesh.
+# The external dimensions and mounting transforms are unchanged.
+static func _fastener(parent:Node3D,label:String,where:Vector3,radius:float,height:float,mat:Material)->MeshInstance3D:
+    var key:String="hex_head_v121:"+str([radius,height])
+    var mesh:ArrayMesh=_geometry.get(key) as ArrayMesh
+    if mesh==null:
+        var low:=PackedVector3Array()
+        var high:=PackedVector3Array()
+        for i in range(6):
+            var angle:float=TAU*float(i)/6.0
+            var p:=Vector3(cos(angle)*radius,-height*0.5,sin(angle)*radius)
+            low.append(p)
+            high.append(p+Vector3.UP*height)
+        var t:=SurfaceTool.new()
+        t.begin(Mesh.PRIMITIVE_TRIANGLES)
+        t.set_smooth_group(-1)
+        for i in range(6):
+            var j:int=(i+1)%6
+            var radial:=Vector3(low[i].x+low[j].x,0,low[i].z+low[j].z)
+            _face(t,low[i],low[j],high[j],radial,false)
+            _face(t,low[i],high[j],high[i],radial,false)
+        for i in range(1,5):
+            _face(t,low[0],low[i],low[i+1],Vector3.DOWN,false)
+            _face(t,high[0],high[i],high[i+1],Vector3.UP,false)
+        t.generate_normals()
+        mesh=t.commit()
+        _geometry[key]=mesh
+    return _put(parent,label,mesh,mat,where)
+
 # Closed annular fitting with an intentional recessed bore. The hull
 # under the fitting remains its own watertight mesh.
 static func _annular(outer:Vector2,inner:Vector2,height:float,sides:int)->ArrayMesh:
@@ -871,7 +901,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.19")
+    root.set_meta("m03_art_revision","1.21")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1039,7 +1069,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
                     for edge in [-1,1]:
                         var bolt_z:float=z+float(end)*0.117
                         var bolt_x:float=0.62+(bolt_z+0.77)*(0.67-0.62)/(0.58+0.77)
-                        var bolt:=_round(ship,"Fijacion_%d_%d_%d_%d"%[side,i,end,edge],Vector3(s*(bolt_x+0.011),0.15+float(edge)*0.032,bolt_z),0.014,0.012,6,fastener)
+                        var bolt:=_fastener(ship,"Fijacion_%d_%d_%d_%d"%[side,i,end,edge],Vector3(s*(bolt_x+0.011),0.15+float(edge)*0.032,bolt_z),0.014,0.012,fastener)
                         bolt.rotation.z=s*PI*0.5
             _hull_plate(ship,side,"ListonCasco_%d"%side,0.03,0.205,0.91,0.013,hull_trim)
             for edge in [-1,1]:
@@ -1063,7 +1093,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _box(ship,"PlacaMastil",Vector3(0,0.842,0.10),Vector3(0.34,0.018,0.32),panel)
         for side in [-1,1]:
             for end in [-1,1]:
-                _round(ship,"FijacionMastil_%d_%d"%[side,end],Vector3(float(side)*0.145,0.859,0.10+float(end)*0.127),0.018,0.017,6,fastener)
+                _fastener(ship,"FijacionMastil_%d_%d"%[side,end],Vector3(float(side)*0.145,0.859,0.10+float(end)*0.127),0.018,0.017,fastener)
         _round(ship,"Antena",Vector3(0.085,1.49,0.205),0.018,0.31,6,steel,0.45)
         _block(ship,"ModuloOptico",Vector3(0,1.30,-0.010),Vector3(0.15,0.13,0.13),panel)
         _box(ship,"FrenteOptico",Vector3(0,1.30,-0.077),Vector3(0.09,0.07,0.018),glass)
@@ -1126,8 +1156,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         for side in [-1,1]:
             var s:float=float(side)
             _round(fittings,"CollarEscape_%d"%side,Vector3(s*0.16,0.824,0.33),0.10,0.032,8,edge_metal)
-            _round(fittings,"BordeEscape_%d"%side,Vector3(s*0.16,1.048,0.33),0.075,0.022,8,edge_metal)
-            _round(fittings,"BocaEscape_%d"%side,Vector3(s*0.16,1.061,0.33),0.049,0.007,8,rubber)
+            # Open-looking exhaust mouth is an actual closed annulus
+            # with a dark recessed floor. The stack remains sealed below.
+            _put(fittings,"BordeEscape_%d"%side,_annular(Vector2(0.075,0.075),Vector2(0.047,0.047),0.034,8),edge_metal,Vector3(s*0.16,1.056,0.33))
+            _round(fittings,"BocaEscape_%d"%side,Vector3(s*0.16,1.046,0.33),0.049,0.006,8,rubber)
         # All turret additions are children of the original moving pivot.
         var turret_finish:=_node(turret,"AcabadoTorreV16")
         _round(turret_finish,"Collar",Vector3(0,0.15,-0.301),0.045,0.048,8,edge_metal).rotation.x=PI*0.5

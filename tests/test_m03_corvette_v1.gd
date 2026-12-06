@@ -125,6 +125,23 @@ func variant(faction:int,lod:int)->int:
             for point in hull_strip.mesh.get_faces():
                 var p:Vector3=hull_strip.transform*point
                 check(p.z>=-0.77 and p.z<=0.58 and p.y>=0.025 and p.y<=0.326,"midship trim fits known hull plane")
+        for side in [-1,1]:
+            var rim:MeshInstance3D=finish.get_node("BordeEscape_%d"%side)
+            var floor:MeshInstance3D=finish.get_node("BocaEscape_%d"%side)
+            closed(rim,64,0.0001)
+            check(floor.position.y+floor.get_aabb().end.y<rim.position.y+rim.get_aabb().end.y-0.015,"exhaust floor recessed below rim")
+            var exhaust_faces:PackedVector3Array=rim.mesh.get_faces()
+            for i in range(0,exhaust_faces.size(),3):
+                var center:Vector3=(exhaust_faces[i]+exhaust_faces[i+1]+exhaust_faces[i+2])/3.0
+                check(Vector2(center.x,center.z).length()>0.039,"real annular exhaust opening")
+            for end in [-1,1]:
+                closed(m.get_node("Buque/FijacionMastil_%d_%d"%[side,end]),20,0.000001)
+            for panel_index in range(3):
+                for end in [-1,1]:
+                    for edge in [-1,1]:
+                        var bolt:MeshInstance3D=m.get_node("Buque/Fijacion_%d_%d_%d_%d"%[side,panel_index,end,edge])
+                        closed(bolt,20,0.0000001)
+                        check(absf(bolt.get_aabb().size.x-0.028)<0.001 and absf(bolt.get_aabb().size.y-0.012)<0.001,"same compact fastener mounting dimensions")
         var steel_finish:StandardMaterial3D=(finish.get_node("GoteronPuente") as MeshInstance3D).material_override
         var rubber_finish:StandardMaterial3D=(finish.get_node("BocaEscape_1") as MeshInstance3D).material_override
         check(steel_finish.metallic>0.70 and rubber_finish.metallic<0.05 and rubber_finish.roughness>0.85,"distinct metal and rubber finish")
@@ -472,7 +489,7 @@ func _run()->void:
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low==1332 and mid==1532 and mid<high and high<6500,"exact V1.1 tactical allocation and bounded inspection")
+        check(low==1332 and mid==1532 and high==6448,"exact tactical and optimized inspection allocations")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
@@ -517,7 +534,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.19","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.21","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -576,5 +593,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.19: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.21: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
