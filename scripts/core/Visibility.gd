@@ -106,6 +106,13 @@ static func _usable_sight_board(state:Dictionary,visible:Dictionary)->bool:
 static func explored_cells(state: Dictionary, faction: int) -> Dictionary:
     return _merge_explored(state,faction,visible_cells(state,faction))
 
+# A planner that needs current and historical sight can share one LOS
+# traversal. The maps remain independent: explored cells must never become
+# visible simply because the caller asks for both in the same operation.
+static func sight_snapshot(state: Dictionary, faction: int) -> Dictionary:
+    var visible: Dictionary = visible_cells(state,faction)
+    return {"visible":visible,"explored":_merge_explored(state,faction,visible.duplicate())}
+
 # Caller supplies a fresh sight snapshot from the same immutable state.
 # This helper mutates only the provided local dictionary.
 static func _merge_explored(state: Dictionary, faction: int, visible: Dictionary) -> Dictionary:
