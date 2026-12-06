@@ -43,10 +43,12 @@ static func in_attack_range(attacker: Dictionary, defender: Dictionary) -> bool:
     var high: int = int(attacker.get("attack_range", 1))
     if low < 1 or high < low or high > 8:
         return false
-    if not Domains.can_attack(attacker, defender):
-        return false
+    # The geometry rejection is cheaper than inspecting target domains.
+    # Both checks are pure; no out-of-range unit can be a legal target.
     var distance: int = absi(origin.x - target.x) + absi(origin.y - target.y)
-    return distance >= low and distance <= high
+    if distance < low or distance > high:
+        return false
+    return Domains.can_attack(attacker, defender)
 
 static func mark_acted(units: Array, unit_id: String, faction: int) -> Dictionary:
     var result := units.duplicate(true)
