@@ -74,7 +74,7 @@ def verify_alias_retention(receipt, baseline, indexed):
             'saved_live_selected_encoded_bytes': baseline-total}
 
 
-def verify_multi_index(receipt, rows):
+def verify_multi_index(receipt, rows, allow_shared=False):
     """Check measured unique resource lifetime and arithmetic, not device RAM."""
     multi = receipt['multi_index']
     need(type(multi) is dict, 'invalid simultaneous index evidence')
@@ -120,7 +120,8 @@ def verify_multi_index(receipt, rows):
          type(delta) is int and delta == total-baseline < 0,
          'no verified simultaneous net buffer reduction')
     need(integer('damage_isolation_checks') == 4, 'incomplete simultaneous damage isolation')
-    need(0 < n1 < ni and 0 < after_one < indexed and nf == after_all == 0 and
+    release_ok = (0 < n1 <= ni and 0 < after_one <= indexed) if allow_shared else (0 < n1 < ni and 0 < after_one < indexed)
+    need(release_ok and nf == after_all == 0 and
          nor <= no and original_after <= original,
          'simultaneous release or surviving resource accounting failed')
     integer('prepare_us')
@@ -131,6 +132,43 @@ def verify_multi_index(receipt, rows):
             'damage_isolation_checks': 4, 'indexed_after_all_free': 0,
             'host_prepare_us': multi['prepare_us'], 'host_install_us': multi['install_us'],
             'scope': 'native receipt arithmetic and lifetime; not Android RAM or FPS'}
+
+
+def verify_shared_index(receipt, rows):
+    """Check exact-sharing receipt against the paired unshared native run."""
+    unshared = receipt['multi_index']
+    shared = receipt['multi_shared_index']
+    baseline = verify_multi_index(receipt, rows)
+    result = verify_multi_index({'multi_index': shared}, rows, allow_shared=True)
+    need(shared['baseline_unique'] == unshared['baseline_unique'] and
+         shared['original_live'] == unshared['original_live'] and
+         shared['individual_before'] == unshared['individual_before'] and
+         shared['individual_after'] == unshared['individual_after'],
+         'shared run differs from paired baseline selection')
+    need(shared['indexed_live']['count'] < unshared['indexed_live']['count'] and
+         shared['indexed_live']['encoded_bytes'] < unshared['indexed_live']['encoded_bytes'] and
+         result['selected_live_encoded_bytes'] < baseline['selected_live_encoded_bytes'],
+         'shared indexing does not improve net selected resources')
+    session = shared['session']
+    need(type(session) is dict and set(session) == {'hits', 'misses', 'entries', 'scratch_bytes'} and
+         all(type(v) is int and v > 0 for v in session.values()), 'invalid shared session evidence')
+    accepted = sum(r['unique_resources'] for r in rows)
+    need(session['hits'] == accepted-shared['indexed_live']['count'] and
+         session['hits']+session['misses'] >= accepted and
+         session['entries'] <= min(512, session['misses'], shared['indexed_live']['count']) and
+         session['scratch_bytes'] <= 8*1024*1024, 'wrong shared resource accounting or scratch bound')
+    pixels = receipt['shared_pixels']
+    need(type(pixels) is dict and pixels.get('factions') == [0, 5] and
+         all(type(f) is int for f in pixels['factions']) and
+         type(pixels.get('exact_pixel_comparisons')) is int and pixels['exact_pixel_comparisons'] == 4 and
+         type(pixels.get('shared_resource_count')) is int and
+         0 < pixels['shared_resource_count'] <= shared['indexed_live']['count'],
+         'missing actual two-faction shared-resource pixel proof')
+    return {**result, 'session': session, 'native_reported_shared_pixel_comparisons': 4,
+            'shared_resource_count': pixels['shared_resource_count'],
+            'additional_saved_encoded_bytes': baseline['selected_live_encoded_bytes']-result['selected_live_encoded_bytes'],
+            'paired_unshared_prepare_us': baseline['host_prepare_us'],
+            'scope': 'native reported shared comparisons and buffer lifetime; shared PNG pairs not yet archived'}
 
 
 def history_png_names():
@@ -162,7 +200,7 @@ def verify_history_rasters(z):
 
 
 def audit(archive, expected_commit, source_root=None, require_retention=False,
-          require_alias_retention=False, require_multi_index=False):
+          require_alias_retention=False, require_multi_index=False, require_shared_index=False):
     need(re.fullmatch(r'[0-9a-f]{40}', expected_commit), 'invalid expected commit')
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
@@ -236,9 +274,13 @@ def audit(archive, expected_commit, source_root=None, require_retention=False,
             alias['independent_history_rasters'] = verify_history_rasters(z)
         need(not require_multi_index or 'multi_index' in receipt, 'missing simultaneous index evidence')
         multi = verify_multi_index(receipt, results) if 'multi_index' in receipt else None
+        has_shared = 'multi_shared_index' in receipt
+        need(has_shared == ('shared_pixels' in receipt), 'partial shared index evidence')
+        need(not require_shared_index or has_shared, 'missing shared index evidence')
+        shared = verify_shared_index(receipt, results) if has_shared else None
         return {'source_commit': expected_commit, 'source_files_checked': source_root is not None,
                 'source_sha256': hashes, 'native_receipt_sha256': sha(raw), 'factions': results,
-                'exact_comparisons': 24, 'png_count': len(expected_png), 'retention': retention, 'alias_proof': alias, 'multi_index_proof': multi,
+                'exact_comparisons': 24, 'png_count': len(expected_png), 'retention': retention, 'alias_proof': alias, 'multi_index_proof': multi, 'shared_index_proof': shared,
                 'scope': 'selected encoded buffers and exact raster evidence; not device RAM, GPU allocation or FPS'}
 
 
@@ -290,5 +332,6 @@ if __name__ == '__main__':
     parser.add_argument('--require-retention', action='store_true')
     parser.add_argument('--require-alias-retention', action='store_true')
     parser.add_argument('--require-multi-index', action='store_true')
+    parser.add_argument('--require-shared-index', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(audit(args.archive, args.expected_commit, args.source_root, args.require_retention, args.require_alias_retention, args.require_multi_index), indent=2, sort_keys=True))
+    print(json.dumps(audit(args.archive, args.expected_commit, args.source_root, args.require_retention, args.require_alias_retention, args.require_multi_index, args.require_shared_index), indent=2, sort_keys=True))
