@@ -15,8 +15,12 @@ static var _steel_texture:ImageTexture
 static var _roughness_texture:ImageTexture
 static var _steel_normal:ImageTexture
 static var _deck_normal:ImageTexture
+static var _hull_finish_maps:Dictionary={}
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
+static var _flash_texture:ImageTexture
+static var _shock_texture:ImageTexture
+static var _blast_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72, metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -62,6 +66,42 @@ static func _round(parent:Node3D,label:String,where:Vector3,radius:float,height:
         m.rings=0
         _geometry[key]=m
     return _put(parent,label,m,mat,where)
+
+# Closed annular fitting with an intentional recessed bore. The hull
+# under the fitting remains its own watertight mesh.
+static func _annular(outer:Vector2,inner:Vector2,height:float,sides:int)->ArrayMesh:
+    var key:String="annular:"+str([outer,inner,height,sides])
+    if _geometry.has(key):
+        return _geometry[key] as ArrayMesh
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(-1)
+    for i in range(sides):
+        var angle:float=TAU*float(i)/float(sides)
+        var next:float=TAU*float(i+1)/float(sides)
+        var u:=Vector2(cos(angle),sin(angle))
+        var v:=Vector2(cos(next),sin(next))
+        var a:=Vector3(u.x*outer.x,-height*0.5,u.y*outer.y)
+        var b:=Vector3(v.x*outer.x,-height*0.5,v.y*outer.y)
+        var c:=a+Vector3.UP*height
+        var d:=b+Vector3.UP*height
+        var e:=Vector3(u.x*inner.x,-height*0.5,u.y*inner.y)
+        var f:=Vector3(v.x*inner.x,-height*0.5,v.y*inner.y)
+        var g:=e+Vector3.UP*height
+        var h:=f+Vector3.UP*height
+        var radial:=Vector3(u.x+v.x,0,u.y+v.y)
+        _face(t,a,b,d,radial,false)
+        _face(t,a,d,c,radial,false)
+        _face(t,e,f,h,-radial,false)
+        _face(t,e,h,g,-radial,false)
+        _face(t,c,d,h,Vector3.UP,false)
+        _face(t,c,h,g,Vector3.UP,false)
+        _face(t,a,b,f,Vector3.DOWN,false)
+        _face(t,a,f,e,Vector3.DOWN,false)
+    t.generate_normals()
+    var mesh:ArrayMesh=t.commit()
+    _geometry[key]=mesh
+    return mesh
 
 static func _ring(z:float,w:float,low:float,high:float)->PackedVector3Array:
     var span:float=high-low
@@ -117,15 +157,27 @@ static func _loft(key:String,rings:Array[PackedVector3Array],paint_hull:bool=fal
 # One watertight hull skin. Vertex colours define the painted upper sheer,
 # dark lower steel and non-slip deck without coplanar overlay geometry.
 # The single mesh is shared by all eight factions; only material tint varies.
+# One watertight hull, with an actual waterline division and neutral
+# underwater paint. The split vertices lie on the original side plane.
 static func _finish_hull_vertex(t:SurfaceTool,p:Vector3,band:int)->void:
-    var c:Color=Color("#586670").lerp(Color("#c1c9ca"),smoothstep(-0.10,0.33,p.y))
-    if band in [3,5]:
+    var c:Color=Color("#829198").lerp(Color("#d2dcdf"),smoothstep(-0.12,0.33,p.y))
+    if band in [4,6]:
         c=Color.WHITE
-    elif band==4:
+    elif band==5:
         c=Color("#869398")
     elif band<0:
         c=c.lerp(Color.WHITE,smoothstep(0.30,0.43,p.y))
     t.set_color(c)
+    # Face-local UVs: topsides longitudinal, deck/keel horizontal,
+    # end caps transverse. All are nondegenerate, including raked ends.
+    var u:float=(p.z+1.84)/3.56
+    var v:float=(0.48-p.y)/0.61
+    if band in [0,5]:
+        u=(p.x+0.67)/1.34
+        v=(p.z+1.84)/3.56
+    elif band<0:
+        u=(p.x+0.67)/1.34
+    t.set_uv(Vector2(u,v))
     t.add_vertex(p)
 
 static func _finish_hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,band:int)->void:
@@ -137,19 +189,23 @@ static func _finish_hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outwar
         _finish_hull_vertex(t,b,band)
         _finish_hull_vertex(t,c,band)
 
-static func _finish_hull(rings:Array[PackedVector3Array])->ArrayMesh:
-    var key:String="hull_two_finishes_v113"
+static func _waterline_ring(ring:PackedVector3Array)->PackedVector3Array:
+    return PackedVector3Array([ring[0],ring[1],ring[2],ring[2].lerp(ring[3],0.36),ring[3],ring[4],ring[5],ring[6],ring[7].lerp(ring[6],0.36),ring[7]])
+
+static func _finish_hull(original:Array[PackedVector3Array])->ArrayMesh:
+    var key:String="hull_uv_finish_v118"
     if _geometry.has(key):
         return _geometry[key] as ArrayMesh
+    var rings:Array[PackedVector3Array]=[]
+    for ring in original:
+        rings.append(_waterline_ring(ring))
     var t:=SurfaceTool.new()
     t.begin(Mesh.PRIMITIVE_TRIANGLES)
     for i in range(rings.size()-1):
-        var center:Vector3=(rings[i][0]+rings[i][4]+rings[i+1][0]+rings[i+1][4])*0.25
-        for k in range(8):
-            # Smooth along the longitudinal run, retain the structural
-            # chines between adjacent strips and the sealed transom.
+        var center:Vector3=(rings[i][0]+rings[i][5]+rings[i+1][0]+rings[i+1][5])*0.25
+        for k in range(10):
             t.set_smooth_group(k)
-            var n:int=(k+1)%8
+            var n:int=(k+1)%10
             var a:Vector3=rings[i][k]
             var b:Vector3=rings[i][n]
             var c:Vector3=rings[i+1][n]
@@ -161,46 +217,52 @@ static func _finish_hull(rings:Array[PackedVector3Array])->ArrayMesh:
     t.set_smooth_group(-1)
     for i in [0,rings.size()-1]:
         var ring:PackedVector3Array=rings[i]
-        var center:=Vector3.ZERO
-        for p in ring:
-            center+=p/8.0
-        for k in range(8):
-            _finish_hull_face(t,center,ring[k],ring[(k+1)%8],Vector3.BACK if i>0 else Vector3.FORWARD,-1)
+        # On the waterline: the cap fan preserves the exact boundary
+        # between the two paint finishes across the raked transom.
+        var center:Vector3=(ring[3]+ring[8])*0.5
+        for k in range(10):
+            _finish_hull_face(t,center,ring[k],ring[(k+1)%10],Vector3.BACK if i>0 else Vector3.FORWARD,-1)
     t.generate_normals()
-    # Partition the same closed geometry by authored face strip. No
-    # duplicate deck shell, no depth fighting and no new triangles.
+    t.generate_tangents()
     var raw:ArrayMesh=t.commit()
     var arrays:Array=raw.surface_get_arrays(0)
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
     var colours:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
-    var side_vertices:int=(rings.size()-1)*48
-    var hull_vertices:=PackedVector3Array()
-    var hull_normals:=PackedVector3Array()
-    var hull_colours:=PackedColorArray()
-    var deck_vertices:=PackedVector3Array()
-    var deck_normals:=PackedVector3Array()
-    var deck_colours:=PackedColorArray()
-    for i in range(vertices.size()):
-        var is_deck:bool=i<side_vertices and (int(i/6)%8)==4
-        if is_deck:
-            deck_vertices.append(vertices[i])
-            deck_normals.append(normals[i])
-            deck_colours.append(colours[i])
-        else:
-            hull_vertices.append(vertices[i])
-            hull_normals.append(normals[i])
-            hull_colours.append(colours[i])
+    var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+    var tangents:PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT]
+    var side_vertices:int=(rings.size()-1)*60
     var mesh:=ArrayMesh.new()
-    for surface in [0,1]:
+    # 0 = faction-painted topsides, 1 = deck, 2 = neutral lower hull.
+    # Build surfaces without duplicating a single triangle.
+    for surface in [0,1,2]:
+        var sv:=PackedVector3Array()
+        var sn:=PackedVector3Array()
+        var sc:=PackedColorArray()
+        var su:=PackedVector2Array()
+        var st:=PackedFloat32Array()
+        for i in range(vertices.size()):
+            var side:bool=i<side_vertices
+            var band:int=int(i/6)%10 if side else int((i-side_vertices)/3)%10
+            var target:int=1 if side and band==5 else (2 if band in [0,1,2,8,9] else 0)
+            if target==surface:
+                sv.append(vertices[i])
+                sn.append(normals[i])
+                sc.append(colours[i])
+                su.append(uv[i])
+                for component in range(4):
+                    st.append(tangents[i*4+component])
         var part:Array=[]
         part.resize(Mesh.ARRAY_MAX)
-        part[Mesh.ARRAY_VERTEX]=hull_vertices if surface==0 else deck_vertices
-        part[Mesh.ARRAY_NORMAL]=hull_normals if surface==0 else deck_normals
-        part[Mesh.ARRAY_COLOR]=hull_colours if surface==0 else deck_colours
+        part[Mesh.ARRAY_VERTEX]=sv
+        part[Mesh.ARRAY_NORMAL]=sn
+        part[Mesh.ARRAY_COLOR]=sc
+        part[Mesh.ARRAY_TEX_UV]=su
+        part[Mesh.ARRAY_TANGENT]=st
         mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,part)
     mesh.surface_set_name(0,"CascoPintado")
     mesh.surface_set_name(1,"CubiertaAntideslizante")
+    mesh.surface_set_name(2,"ObraViva")
     _geometry[key]=mesh
     return mesh
 
@@ -214,7 +276,15 @@ static func _cabin_profile()->ArrayMesh:
         _ring(0.39,0.455,-0.205,0.205),
         _ring(0.53,0.425,-0.205,0.194),
         _ring(0.625,0.38,-0.205,0.17)]
-    return _loft("cabin_profile_v110",rings)
+    # Raked forward bulkhead, but keep the rear ladder, side access
+    # panels, and the existing top bridge support on their exact planes.
+    var front:PackedVector3Array=rings[0]
+    for i in range(front.size()):
+        var p:Vector3=front[i]
+        p.z=lerpf(-0.65,-0.58,(p.y+0.205)/0.377)
+        front[i]=p
+    rings[0]=front
+    return _loft("cabin_raked_v119",rings)
 
 # Six real longitudinal armour sections: a broad lower turret body,
 # tapered upper front and rear and a chamfered shoulder.
@@ -356,6 +426,58 @@ static func _finish_normal(deck_finish:bool)->ImageTexture:
     else:
         _steel_normal=result
     return result
+
+# Hull-space plating, directional drainage stains and coating wear.
+# Values are authored in UV space, not world space, so paint follows
+# the actual vessel from bow to stern and is shared across factions.
+static func _hull_finish_sample(x:int,y:int,lower:bool)->Vector3:
+    var xx:float=float(clampi(x,0,255))
+    var yy:float=float(clampi(y,0,127))
+    var row:int=int(yy/32.0)
+    var offset:float=16.0*float(row%2)
+    var seam_x:float=minf(fposmod(xx+offset,48.0),48.0-fposmod(xx+offset,48.0))
+    var seam_y:float=minf(fposmod(yy,32.0),32.0-fposmod(yy,32.0))
+    var weld:float=maxf(1.0-smoothstep(0.2,1.9,seam_x),1.0-smoothstep(0.15,1.6,seam_y))
+    var panel:float=sin(float(row)*7.13+floor((xx+offset)/48.0)*4.2)
+    var grain:float=0.5+0.24*sin(xx*1.77+yy*0.97)+0.16*cos(xx*0.57-yy*1.27)+0.10*sin(xx*2.29-yy*0.23)
+    var streak:float=pow(maxf(0.0,cos(xx*0.19+0.12*sin(yy*0.08))),8.0)*smoothstep(0.0,17.0,fposmod(yy,32.0))
+    var wear:float=0.0
+    if lower:
+        wear=0.10*smoothstep(56.0,106.0,yy)*(0.55+0.45*sin(xx*0.13+yy*0.11))
+    var relief:float=0.20*weld+0.024*(grain-0.5)
+    var value:float=clampf(0.92+0.035*panel+0.036*(grain-0.5)-0.105*weld-0.06*streak-wear,0.68,0.98)
+    var rough:float=clampf((0.77 if lower else 0.57)+0.16*weld+0.10*streak+0.14*wear+0.04*(grain-0.5),0.35,0.97)
+    return Vector3(relief,value,rough)
+
+static func _apply_hull_finish(mat:StandardMaterial3D,lower:bool)->void:
+    if not _hull_finish_maps.has(lower):
+        var albedo:=Image.create(256,128,false,Image.FORMAT_RGB8)
+        var rough:=Image.create(256,128,false,Image.FORMAT_RGB8)
+        var normal:=Image.create(256,128,false,Image.FORMAT_RGB8)
+        for y in range(128):
+            for x in range(256):
+                var p:Vector3=_hull_finish_sample(x,y,lower)
+                var dx:float=(_hull_finish_sample(x+1,y,lower).x-_hull_finish_sample(x-1,y,lower).x)*0.55
+                var dy:float=(_hull_finish_sample(x,y+1,lower).x-_hull_finish_sample(x,y-1,lower).x)*0.55
+                var n:Vector3=Vector3(-dx,-dy,1.0).normalized()
+                albedo.set_pixel(x,y,Color(p.y,p.y,p.y))
+                rough.set_pixel(x,y,Color(p.z,p.z,p.z))
+                normal.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
+        var maps:Array[ImageTexture]=[]
+        for image in [albedo,rough,normal]:
+            image.generate_mipmaps()
+            maps.append(ImageTexture.create_from_image(image))
+        _hull_finish_maps[lower]=maps
+    var maps:Array=_hull_finish_maps[lower]
+    mat.albedo_texture=maps[0]
+    mat.roughness_texture=maps[1]
+    mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    mat.normal_enabled=true
+    mat.normal_texture=maps[2]
+    mat.normal_scale=0.76
+    mat.uv1_triplanar=false
+    mat.uv1_scale=Vector3.ONE
+    mat.texture_repeat=false
 
 static func _inspection_steel(mat:StandardMaterial3D)->void:
     mat.normal_enabled=true
@@ -567,6 +689,161 @@ static func _soft_flame_pose(group:Node3D,phase:float,rest:bool=false)->void:
         var mat:=flame.material_override as StandardMaterial3D
         mat.albedo_color=Color(1.0,1.0,1.0,0.92 if rest else 0.81+0.11*cos(angle))
 
+# Deterministic transient FX, independent of the combat authority.
+# The radial texture and the wave are separate so a bullet never renders
+# the explosive shockwave; the physical model remains entirely opaque.
+static func _impact_grain(wave:bool)->ImageTexture:
+    if wave and _shock_texture!=null:
+        return _shock_texture
+    if not wave and _flash_texture!=null:
+        return _flash_texture
+    var image:=Image.create(96,96,false,Image.FORMAT_RGBA8)
+    for y in range(96):
+        for x in range(96):
+            var p:=Vector2((float(x)+0.5)/48.0-1.0,(float(y)+0.5)/48.0-1.0)
+            var radius:float=p.length()
+            var angle:float=atan2(p.y,p.x)
+            var alpha:float=0.0
+            var color:Color=Color("#ffb05b")
+            if wave:
+                var band:float=1.0-smoothstep(0.035,0.19,absf(radius-0.68))
+                alpha=band*(0.68+0.23*cos(7.0*angle)+0.09*sin(11.0*angle))
+                color=Color("#e4c7a1").lerp(Color("#f7ebd6"),band)
+            else:
+                var rays:float=pow(absf(cos(angle*3.0)),12.0)
+                var core:float=1.0-smoothstep(0.10,0.57,radius)
+                var flare:float=rays*(1.0-smoothstep(0.25,0.90,radius))
+                alpha=maxf(core,0.82*flare)
+                color=Color("#eb6a20").lerp(Color("#fff6c9"),1.0-smoothstep(0.05,0.55,radius))
+            color.a=clampf(alpha,0.0,0.98) if radius<0.99 else 0.0
+            image.set_pixel(x,y,color)
+    image.generate_mipmaps()
+    var tex:=ImageTexture.create_from_image(image)
+    if wave:
+        _shock_texture=tex
+    else:
+        _flash_texture=tex
+    return tex
+
+# Warm irregular fireball, distinct from a narrow bullet flash.
+# Generated once before any animation; no texture creation in playback.
+static func _blast_grain()->ImageTexture:
+    if _blast_texture!=null:
+        return _blast_texture
+    var image:=Image.create(128,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var p:=Vector2((float(x)+0.5)/64.0-1.0,(float(y)+0.5)/64.0-1.0)
+            var radius:float=p.length()
+            var angle:float=atan2(p.y,p.x)
+            var lobes:float=0.09*sin(angle*5.0)+0.05*cos(angle*9.0)+0.03*sin(19.0*p.x+11.0*p.y)
+            var body:float=radius+lobes*smoothstep(0.12,0.48,radius)
+            var alpha:float=1.0-smoothstep(0.48,0.93,body)
+            var grain:float=0.045*sin(24.0*p.x+18.0*p.y)+0.055*cos(23.0*p.y-8.0*p.x)
+            var hot:float=1.0-smoothstep(0.10,0.64,body+grain)
+            var c:Color=Color("#973a20").lerp(Color("#ffb144"),smoothstep(0.0,0.62,hot))
+            c=c.lerp(Color("#fff4c4"),smoothstep(0.58,0.98,hot))
+            c.a=clampf(alpha*0.98,0.0,0.98) if radius<0.99 else 0.0
+            image.set_pixel(x,y,c)
+    image.generate_mipmaps()
+    _blast_texture=ImageTexture.create_from_image(image)
+    return _blast_texture
+
+static func _impact_sprite(parent:Node3D,label:String,texture:Texture2D,size:float,position:Vector3,tint:Color)->MeshInstance3D:
+    var key:String="impact_quad:"+str(size)
+    var quad:QuadMesh=_geometry.get(key) as QuadMesh
+    if quad==null:
+        quad=QuadMesh.new()
+        quad.size=Vector2.ONE*size
+        _geometry[key]=quad
+    var mat:=_mat(tint,1.0,0.0)
+    mat.albedo_texture=texture
+    mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+    mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+    mat.billboard_keep_scale=true
+    mat.depth_draw_mode=BaseMaterial3D.DEPTH_DRAW_DISABLED
+    mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+    var sprite:=_put(parent,label,quad,mat,position)
+    sprite.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    var radius:float=size*0.72
+    sprite.custom_aabb=AABB(Vector3.ONE*(-radius),Vector3.ONE*(radius*2.0))
+    sprite.set_meta("m03_impact_billboard",true)
+    sprite.set_meta("m03_impact_rest_color",tint)
+    return sprite
+
+static func _impact_fade(part:MeshInstance3D,opacity:float)->void:
+    if part==null or not part.get_meta("m03_impact_billboard",false):
+        return
+    var c:Color=part.get_meta("m03_impact_rest_color")
+    c.a*=clampf(opacity,0.04,1.0)
+    (part.material_override as StandardMaterial3D).albedo_color=c
+
+static func _impact_rest(hit:Node3D)->void:
+    if not hit.has_node("FragmentosV115"):
+        return
+    hit.scale=Vector3.ONE
+    for label in ["Destello","Onda","NubeImpacto"]:
+        var sprite:MeshInstance3D=hit.get_node(label)
+        sprite.scale=Vector3.ONE
+        sprite.position=Vector3.ZERO if label!="NubeImpacto" else Vector3(0.06,0.08,0.0)
+        _impact_fade(sprite,1.0)
+        sprite.hide()
+    var flash:MeshInstance3D=hit.get_node("Destello")
+    (flash.material_override as StandardMaterial3D).albedo_texture=_impact_grain(false)
+    var lobes:Node3D=hit.get_node("NubesExplosionV117")
+    lobes.hide()
+    for item in lobes.get_children():
+        var lobe:=item as MeshInstance3D
+        lobe.position=Vector3.ZERO
+        lobe.scale=Vector3.ONE
+        _impact_fade(lobe,1.0)
+    var sparks:Node3D=hit.get_node("FragmentosV115")
+    sparks.hide()
+    for child in sparks.get_children():
+        var spark:=child as MeshInstance3D
+        spark.position=Vector3.ZERO
+        spark.scale=Vector3.ONE
+        spark.rotation=Vector3.ZERO
+
+static func _impact_motion(hit:Node3D,kind:String,t:float)->void:
+    if not hit.has_node("FragmentosV115"):
+        return
+    var explosive:bool=kind=="explosive"
+    var flash:MeshInstance3D=hit.get_node("Destello")
+    var wave:MeshInstance3D=hit.get_node("Onda")
+    var cloud:MeshInstance3D=hit.get_node("NubeImpacto")
+    var sparks:Node3D=hit.get_node("FragmentosV115")
+    flash.visible=hit.visible and t<0.45
+    wave.visible=hit.visible and explosive and t>0.05
+    cloud.visible=hit.visible and explosive and t>0.10
+    sparks.visible=hit.visible and t<0.70
+    (flash.material_override as StandardMaterial3D).albedo_texture=_blast_texture if explosive else _flash_texture
+    flash.scale=Vector3.ONE*((0.72+1.5*t) if explosive else 0.57)
+    _impact_fade(flash,1.0-t*1.65)
+    wave.scale=Vector3.ONE*(0.45+t*0.80)
+    _impact_fade(wave,1.0-t)
+    cloud.position=Vector3(0.06+0.08*t,0.08+0.18*t,0.0)
+    cloud.scale=Vector3.ONE*(0.65+t*0.70)
+    _impact_fade(cloud,1.0-t)
+    var lobes:Node3D=hit.get_node("NubesExplosionV117")
+    lobes.visible=hit.visible and explosive and t>0.08
+    for i in range(lobes.get_child_count()):
+        var lobe:=lobes.get_child(i) as MeshInstance3D
+        var spread:float=clampf((t-0.08)*1.12,0.0,1.0)
+        var direction:Vector3=Vector3(0.10+0.14*i,0.08+0.13*i,float(i-1)*0.25)
+        lobe.position=direction*spread
+        lobe.scale=Vector3.ONE*(0.55+spread*(0.78+0.12*i))
+        _impact_fade(lobe,smoothstep(0.08,0.24,t)*(1.0-smoothstep(0.42,1.0,t)))
+    for i in range(sparks.get_child_count()):
+        var spark:=sparks.get_child(i) as MeshInstance3D
+        var angle:float=TAU*float(i)/float(sparks.get_child_count())
+        var direction:=Vector3(0.5+0.22*cos(angle),0.32+0.55*sin(angle),0.45*cos(angle))
+        var travel:float=(0.38 if explosive else 0.16)*t
+        spark.position=direction*travel
+        spark.rotation.z=angle+t*2.1
+        spark.scale=Vector3.ONE*maxf(0.22,1.0-t)
+
 static func _wake_mesh(side:int)->ArrayMesh:
     var key:String="wake:"+str(side)
     if _geometry.has(key):
@@ -594,7 +871,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.14")
+    root.set_meta("m03_art_revision","1.19")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -615,7 +892,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var hullmat:=_mat(Color.WHITE)
     hullmat.vertex_color_use_as_albedo=true
     if lod>=13:
-        _inspection_steel(hullmat)
+        _apply_hull_finish(hullmat,false)
         _inspection_steel(steel)
         hullmat.roughness=0.61
         hullmat.metallic=0.29
@@ -624,7 +901,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         # Match the Bastion reference's readable faction-coated surfaces
         # without losing the neutral marine steel and dark non-slip deck.
         bridge_paint.albedo_color=STEEL.lerp(paint,0.60)
-        hullmat.albedo_color=STEEL.lightened(0.25).lerp(paint,0.68)
+        hullmat.albedo_color=STEEL.lightened(0.25).lerp(paint,0.55)
         _inspection_steel(bridge_paint)
         _inspection_steel(painted)
         _inspection_steel(dark)
@@ -644,19 +921,35 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     if lod>=13:
         # Additional longitudinal stations refine bow and stern while the
         # exact planar midship span remains unchanged for mounted fittings.
-        rings[0]=_ring(-1.76,0.034,0.16,0.48)
+        rings[0]=_ring(-1.76,0.021,0.16,0.48)
         rings[1]=_ring(-1.40,0.32,-0.035,0.46)
         rings[5]=_ring(1.70,0.38,0.02,0.44)
         rings.insert(1,_ring(-1.60,0.15,0.06,0.473))
         rings.insert(3,_ring(-1.10,0.49,-0.095,0.449))
         rings.insert(6,_ring(1.00,0.635,-0.11,0.44))
         rings.insert(8,_ring(1.59,0.455,-0.015,0.44))
+        # Raked bow and transom: change only end planes. All middle
+        # attachment coordinates and deck fitting stations stay exact.
+        for index in [0,rings.size()-1]:
+            var ring:PackedVector3Array=rings[index]
+            var lo:float=ring[0].y
+            var hi:float=ring[4].y
+            for i in range(ring.size()):
+                var p:Vector3=ring[i]
+                var h:float=(p.y-lo)/(hi-lo)
+                p.z=lerpf(-1.66,-1.84,h) if index==0 else lerpf(1.64,1.72,h)
+                ring[i]=p
+            rings[index]=ring
     var hull_mesh:ArrayMesh=_finish_hull(rings) if lod>=13 else _loft("hull",rings,true)
     var hull:=_put(ship,"Casco",hull_mesh,hullmat,Vector3.ZERO)
     if lod>=13:
         hull.material_override=null
         hull.set_surface_override_material(0,hullmat)
         hull.set_surface_override_material(1,deck)
+        var lower_finish:=_mat(Color("#47555e"),0.81,0.16)
+        lower_finish.vertex_color_use_as_albedo=true
+        _apply_hull_finish(lower_finish,true)
+        hull.set_surface_override_material(2,lower_finish)
         hull.set_meta("m03_hull_surface_finish",true)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
@@ -816,8 +1109,9 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             for i in range(4):
                 _box(fittings,"RejillaServicio_%d_%d"%[side,i],Vector3(s*0.31,0.716,0.56+0.063*i),Vector3(0.17,0.011,0.018),dark)
             # Anchor fairlead inset into the foredeck, closed flared cap.
-            _block(fittings,"GuiaAmarreProa_%d"%side,Vector3(s*0.14,0.473,-1.48),Vector3(0.13,0.06,0.12),steel)
-            _box(fittings,"RanuraAmarre_%d"%side,Vector3(s*0.14,0.505,-1.48),Vector3(0.078,0.008,0.065),rubber)
+            _put(fittings,"GuiaAmarreProa_%d"%side,_annular(Vector2(0.065,0.060),Vector2(0.039,0.028),0.060,8),steel,Vector3(s*0.14,0.473,-1.48))
+            # Dark floor stays below the actual rim, not above the opening.
+            _box(fittings,"RanuraAmarre_%d"%side,Vector3(s*0.14,0.472,-1.48),Vector3(0.078,0.008,0.060),rubber)
             # Upper edge of the side passage, continuous low rail.
             _box(fittings,"TravesanoPasillo_%d"%side,Vector3(s*0.48,0.53,-0.14),Vector3(0.014,0.014,0.96),edge_metal)
             # Raised deck seam and small integrated cable conduit.
@@ -867,6 +1161,20 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         var cabin_detail:=_node(ship,"AcabadoSuperestructuraV110")
         var mast_panel:=_mat(Color("#35454e"),0.67,0.32)
         _inspection_steel(mast_panel)
+        # Access grille mounted onto the actual inclined forward bulkhead.
+        # Four closed solids (48 triangles), without changing the silhouette
+        # of the tactical variant or adding arbitrary floating hardware.
+        var rake:float=0.07/0.377
+        var rake_angle:float=atan(rake)
+        var access_y:float=0.655
+        var access_z:float=-0.12-0.65+(access_y-0.425)*rake
+        var access:=_box(cabin_detail,"RejillaFrenteCabina",Vector3(0,access_y,access_z-0.005),Vector3(0.32,0.115,0.017),mast_panel)
+        access.rotation.x=rake_angle
+        for i in range(3):
+            var y:float=access_y+float(i-1)*0.031
+            var z:float=access_z+(y-access_y)*rake-0.017
+            var slat:=_box(cabin_detail,"LamaFrenteCabina_%d"%i,Vector3(0,y,z),Vector3(0.26,0.012,0.012),edge_metal)
+            slat.rotation.x=rake_angle
         # Angular glazing follows the actual original bridge chamfer.
         var slope:float=(0.36-0.3024)/0.06325
         var corner_z:float=-0.654
@@ -964,10 +1272,24 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _block(critical,"ChapaCubiertaLevantada",Vector3(-0.14,0.495,1.31),Vector3(0.20,0.035,0.15),exposed).rotation.x=-0.25
         _box(critical,"QuemaduraCubierta",Vector3(-0.17,0.471,1.16),Vector3(0.20,0.011,0.20),charred)
     var shot:=_node(turret,"DestelloProa",Vector3(0,0.15,-0.38))
-    _round(shot,"Luz",Vector3.ZERO,0.073,0.14,8,fire,0.05).rotation.x=PI*0.5
     var hit:=_node(ship,"Impacto",Vector3(0.67,0.48,0.08))
-    _round(hit,"Destello",Vector3.ZERO,0.105,0.17,8,fire,0.05)
-    _round(hit,"Onda",Vector3(0,0.03,0),0.20,0.08,10,smoke,0.9)
+    if lod>=13:
+        _impact_sprite(shot,"Luz",_impact_grain(false),0.29,Vector3.ZERO,Color(1,1,1,0.94))
+        _blast_grain()
+        _impact_sprite(hit,"Destello",_impact_grain(false),0.62,Vector3.ZERO,Color(1,1,1,0.96))
+        _impact_sprite(hit,"Onda",_impact_grain(true),0.64,Vector3.ZERO,Color(1,1,1,0.72))
+        _impact_sprite(hit,"NubeImpacto",_soft_smoke_texture(),0.39,Vector3(0.06,0.08,0),Color(0.58,0.55,0.52,0.76))
+        var lobes:=_node(hit,"NubesExplosionV117")
+        for i in range(3):
+            var shade:float=0.63-0.065*i
+            _impact_sprite(lobes,"Lobulo_%d"%i,_soft_smoke_texture(),0.36+0.08*i,Vector3.ZERO,Color(shade,shade*0.97,shade*0.92,0.78))
+        var sparks:=_node(hit,"FragmentosV115")
+        for i in range(5):
+            _box(sparks,"Chispa_%d"%i,Vector3.ZERO,Vector3(0.025,0.008,0.008),fire)
+    else:
+        _round(shot,"Luz",Vector3.ZERO,0.073,0.14,8,fire,0.05).rotation.x=PI*0.5
+        _round(hit,"Destello",Vector3.ZERO,0.105,0.17,8,fire,0.05)
+        _round(hit,"Onda",Vector3(0,0.03,0),0.20,0.08,10,smoke,0.9)
     set_damage(root,0)
     return root
 
@@ -985,6 +1307,7 @@ static func pose(root:Node3D,action:String,phase:float)->bool:
     var shot:Node3D=turret.get_node("DestelloProa") as Node3D
     shot.visible=action=="attack" and t>0.12 and t<0.42
     shot.scale=Vector3.ONE*(0.7+0.5*sin(PI*t)) if shot.visible else Vector3.ONE
+    _impact_fade(shot.get_node("Luz") as MeshInstance3D,1.0 if not shot.visible else 1.0-absf(t-0.25)*2.0)
     return animate_damage(root,t)
 
 static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
@@ -1014,10 +1337,13 @@ static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
             (ship.get_node("AcabadoNavalV16/"+label) as Node3D).visible=stage<3
     (fx.get_node("Fuego") as Node3D).scale=Vector3.ONE*(1.23 if stage==3 else 1.0)
     (fx.get_node("Humo") as Node3D).scale=Vector3.ONE*(1.23 if stage==3 else 1.0)
-    (ship.get_node("Impacto") as Node3D).hide()
+    var hit:Node3D=ship.get_node("Impacto") as Node3D
+    hit.hide()
+    _impact_rest(hit)
     (ship.get_node("Radar") as Node3D).rotation=Vector3.ZERO
     (ship.get_node("TorreProa") as Node3D).rotation=Vector3.ZERO
     (ship.get_node("TorreProa/DestelloProa") as Node3D).hide()
+    _impact_fade(ship.get_node("TorreProa/DestelloProa/Luz") as MeshInstance3D,1.0)
     var smoke_group:Node3D=fx.get_node("Humo") as Node3D
     smoke_group.rotation=Vector3.ZERO
     _soft_smoke_pose(smoke_group,0.0,true)
@@ -1056,4 +1382,5 @@ static func pose_impact(root:Node3D,kind:String,phase:float)->bool:
     hit.scale=Vector3.ONE*(0.6+1.4*t)
     (hit.get_node("Destello") as Node3D).visible=t<0.45
     (hit.get_node("Onda") as Node3D).visible=kind=="explosive" and t>0.05
+    _impact_motion(hit,kind,t)
     return true

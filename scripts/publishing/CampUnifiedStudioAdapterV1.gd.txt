@@ -1807,7 +1807,7 @@ func _m03_entry_evidence() -> Dictionary:
         if part.mesh==null:
             continue
         var path:String=str(model_root.get_path_to(part))
-        var fx_path:bool=(part.get_meta("m03_smoke_billboard",false) and path.begins_with("Buque/Dano/Humo/NubeSuave_")) or (part.get_meta("m03_flame_billboard",false) and path.begins_with("Buque/Dano/Fuego/LlamaSuave_")) or (part.get_meta("m03_impact_billboard",false) and path in ["Buque/TorreProa/DestelloProa/Luz","Buque/Impacto/Destello","Buque/Impacto/Onda","Buque/Impacto/NubeImpacto"])
+        var fx_path:bool=(part.get_meta("m03_smoke_billboard",false) and path.begins_with("Buque/Dano/Humo/NubeSuave_")) or (part.get_meta("m03_flame_billboard",false) and path.begins_with("Buque/Dano/Fuego/LlamaSuave_")) or (part.get_meta("m03_impact_billboard",false) and (path in ["Buque/TorreProa/DestelloProa/Luz","Buque/Impacto/Destello","Buque/Impacto/Onda","Buque/Impacto/NubeImpacto"] or path in ["Buque/Impacto/NubesExplosionV117/Lobulo_0","Buque/Impacto/NubesExplosionV117/Lobulo_1","Buque/Impacto/NubesExplosionV117/Lobulo_2"]))
         if path=="Buque/Casco":
             hull_surfaces=part.mesh.get_surface_count()
         for surface in range(part.mesh.get_surface_count()):
