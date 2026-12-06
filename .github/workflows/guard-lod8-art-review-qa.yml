@@ -1,0 +1,80 @@
+name: TARVOKA Guard LOD8 art review QA
+on:
+  pull_request:
+    paths:
+      - 'tests/test_guard_lod8_review.gd'
+      - '.github/workflows/guard-lod8-art-review-qa.yml'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/InfantryGuardLod8Review.gd'
+      - 'scripts/ui/InfantryGroundContact.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          pip install Pillow==11.3.0
+      - name: Actual Guard LOD8 sculpt and exact map A/B
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-lod8-review
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum tests/test_guard_lod8_review.gd scripts/ui/InfantryGuardLod8Review.gd scripts/ui/InfantryGroundContact.gd scripts/ui/InfantrySculptFinishV2.gd scripts/ui/BattleTerrain3D.gd scripts/ui/InfantryFamilyV1.gd scripts/ui/UnitModels3D.gd > build/qa/guard-lod8-review/source.sha256
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mkdir -p /tmp/infantry-published-studio
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/infantry-published-studio/
+          fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-lod8-review/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-lod8-review/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1024x768x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_lod8_review.gd 2>&1 | tee build/qa/guard-lod8-review/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-lod8-review/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD LOD8 REVIEW:' build/qa/guard-lod8-review/native.log
+          sha256sum -c build/qa/guard-lod8-review/source.sha256
+          python - <<'PY'
+          from pathlib import Path
+          import json, hashlib
+          from PIL import Image
+          p=Path("build/qa/guard-lod8-review")
+          r=json.loads((p/"receipt.json").read_text())
+          assert r["retained_geometry"]==0 and r["exact_raster_comparisons"]==2
+          assert r["faction_checks"]==8 and r["map_images"]==2
+          assert r["original"]["unique_geometry"]==784 and r["optimized"]["unique_geometry"]==58
+          assert r["optimized"]["unique_geometry"]<r["original"]["unique_geometry"]
+          assert r["optimized"]["unique_materials"]==r["original"]["unique_materials"]
+          assert len(list(p.glob("*.png")))==6
+          for d in (0,3):
+              images=[]
+              for k in ("baseline","shared"):
+                  with Image.open(p/f"d{d}_{k}.png") as im:
+                      assert im.format=="PNG" and im.size==(640,400)
+                      im=im.convert("RGBA")
+                      assert im.getchannel("A").getextrema()==(255,255)
+                      assert any(a!=b for a,b in im.convert("RGB").getextrema())
+                      images.append(im.tobytes())
+              assert images[0]==images[1],f"raster drift D{d}"
+              print("Exact Guard raster",d,hashlib.sha256(images[0]).hexdigest())
+          for a,b in (("d0_shared","d3_shared"),("actual_map_v1","actual_map_v2")):
+              with Image.open(p/f"{a}.png") as first, Image.open(p/f"{b}.png") as second:
+                  assert first.size==second.size==(640,400)
+                  assert first.convert("RGBA").tobytes()!=second.convert("RGBA").tobytes()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-lod8-review
+          path: build/qa/guard-lod8-review/
+          if-no-files-found: warn
