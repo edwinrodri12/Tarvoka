@@ -276,6 +276,7 @@ func _initialize()->void:
     _check_last_platform()
     _check_recruitment_reservation()
     _check_camp_destination_ties()
+    _check_local_service_context()
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)
 
@@ -448,3 +449,85 @@ func _check_camp_destination_ties()->void:
                 checks+=1
     assert(checks==24)
     print("PASS camp AI destination ties: 16 mirrored order invariances and 8 strict-priority actions")
+
+# Compare the cached eligibility with the former per-camp predicate and
+# the shared-bill planner with a fresh forecast and explicit fallback
+# construction. No artificial specialist roles or new prices are needed.
+func _check_local_service_context()->void:
+    var decisions:=0
+    var filters:=0
+    for side in [0,1]:
+        var mirror:=1 if side==0 else -1
+        var x:=3 if side==0 else 6
+        var origin:=Vector2i(x,3)
+        var supply:=origin+Vector2i(0,-1)
+        var alternative:=origin+Vector2i(-mirror,0)
+        var engineer:=origin+Vector2i(mirror,0)
+        var patient:=Vector2i(6 if side==0 else 3,2)
+        var foe:=engineer+Vector2i(0,2)
+        for fog in [false,true]:
+            var base:Dictionary=Session.start([
+                Roles.make_unit("tank",side,origin,"tank"),
+                Roles.make_unit("eng",side,engineer,"engineer"),
+                Roles.make_unit("patient",side,patient,"line"),
+                Roles.make_unit("foe",1-side,foe,"artillery")
+            ],_map(),side,fog,false,true,true)
+            base=Session.configure_camps(base,_rules())["state"]
+            base["units"][0]["ammo"]-=2
+            base["units"][2]["hp"]-=2
+            base["units"][2]["acted"]=true
+            for duplicate_kind in [false,true]:
+                var prepared:Dictionary=base.duplicate(true)
+                prepared["camps"]=[
+                    {"kind":"suministros","owner":side,"pos":supply,"hp":6,"max_hp":6,"vision":0},
+                    {"kind":"medico","owner":side,"pos":patient,"hp":5,"max_hp":5,"vision":0}]
+                if duplicate_kind:
+                    prepared["camps"].append({"kind":"suministros","owner":side,"pos":alternative,"hp":6,"max_hp":6,"vision":0})
+                assert(Camps.valid(prepared))
+                for reverse in [false,true]:
+                    for budget in [0,39,40,60,100,119,120,200]:
+                        var trial:Dictionary=prepared.duplicate(true)
+                        if reverse:
+                            trial["camps"].reverse()
+                        trial["economy"]["credits"][side]=budget
+                        trial=Visibility.update_exploration(trial)
+                        var before:Dictionary=trial.duplicate(true)
+                        var observed:Dictionary=Observe.for_faction(trial,side)
+                        var observed_before:Dictionary=observed.duplicate(true)
+                        var friends:Array=[]
+                        var enemies:Array=[]
+                        for unit in observed["units"]:
+                            if unit["faction"]==side:
+                                friends.append(unit)
+                            else:
+                                enemies.append(unit)
+                        var bill:Dictionary=Planner.service_reservation(observed,side)
+                        var bill_before:Dictionary=bill.duplicate(true)
+                        var available:int=budget-int(bill["cost"])
+                        for unit in friends:
+                            var old_filter:Array=[]
+                            for camp in observed["camps"]:
+                                if Planner._service_available(str(camp["kind"]),unit,observed,available):
+                                    old_filter.append(camp)
+                            var new_filter:Array=Planner._eligible_service_camps(observed["camps"],unit,observed,available)
+                            assert(new_filter==old_filter)
+                            filters+=1
+                        var fresh:Dictionary=Planner._move_to_service(trial,observed,friends,enemies,side)
+                        assert(Planner._move_to_service(trial,observed,friends,enemies,side,bill)==fresh)
+                        var expected:Dictionary=fresh
+                        if not expected.get("valid",false):
+                            var builder:Dictionary=friends[1]
+                            if available>=80 and Planner._useful("defensivo",builder,observed,enemies,side,available):
+                                var built:Dictionary=Session.deploy_camp(trial,"eng","defensivo")
+                                if built.get("valid",false):
+                                    built["action"]="deploy_camp"
+                                    built["unit_id"]="eng"
+                                    expected=built
+                        var actual:Dictionary=Planner.step(trial,observed,friends,enemies)
+                        assert(actual==expected)
+                        if actual.get("valid",false):
+                            assert(Codec.decode(Codec.encode(actual["state"]))==actual["state"])
+                        assert(bill==bill_before and observed==observed_before and trial==before)
+                        decisions+=1
+    assert(decisions==128 and filters==384)
+    print("PASS camp local service context: 128 exact decisions, 384 ordered eligibility comparisons and detached bills")
