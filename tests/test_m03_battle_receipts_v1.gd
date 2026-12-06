@@ -2,6 +2,8 @@ extends SceneTree
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Board=preload("res://scripts/ui/TouchBoard.gd")
+const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
 const Bridge=preload("res://scripts/ui/M03BattleReceiptsV1.gd")
 var failures:int=0
 func _initialize()->void:
@@ -29,22 +31,34 @@ func _run()->void:
     var a:Dictionary=Roles.make_unit("a",0,Vector2i(2,2),"corvette")
     var b:Dictionary=Roles.make_unit("b",1,Vector2i(4,2),"corvette")
     b["hp"]=1
+    var board:Control=Board.new()
+    root.add_child(board)
+    board.ai_enabled=false
+    board.autosave_enabled=false
     var prior:Dictionary=Session.start([a,b],water())
+    board.state=prior
+    var events:Array[Dictionary]=[]
+    board.tactical_action_committed.connect(func(event:Dictionary):events.append(event))
     var before:Node3D=scene(prior)
     check(before!=null,"actual public battle")
     if before==null:
         quit(1)
         return
     var order:Dictionary=move_order("a",Vector2i(3,2))
+    order["target_id"]=""
     var captured:Dictionary=Bridge.capture(before,prior,order,0,Terrain.CELL)
     check(not captured.is_empty(),"capture actual friendly move")
-    var moved:Dictionary=Session.move(prior,"a",Vector2i(3,2))
-    check(moved.get("valid",false),"actual engine move")
-    if not moved.get("valid",false):
+    board.selected_id="a"
+    board.pending_order=order.duplicate(true)
+    var committed:bool=Orders.confirm(board,{"valid":true,"order":order,"state":prior})
+    check(committed and events.size()==1,"actual board confirms move exactly once")
+    if not committed or events.size()!=1:
         before.free()
         quit(1)
         return
-    var after:Dictionary=moved["state"]
+    var moved:Dictionary=events.pop_back()
+    var after:Dictionary=board.state
+    check(is_same(moved["result"]["state"],after),"real board move identity")
     var frozen:Dictionary=after.duplicate(true)
     var stale:Dictionary=Bridge.capture(before,prior,order,0,Terrain.CELL)
     check(Bridge.seal(stale,moved,after.duplicate(true)).is_empty() and stale.is_empty(),"different state identity rejected and retired")
@@ -68,12 +82,16 @@ func _run()->void:
     check((model.get_node("Estela") as Node3D).visible and is_equal_approx(model.position.x,2*Terrain.CELL),"actual wake and origin")
     driver._process(5.0)
     check(is_equal_approx(model.position.x,3*Terrain.CELL) and after==frozen,"confirmed final and read-only state")
-    var attack_order:Dictionary={"kind":"attack","unit_id":"a","target_id":"b"}
+    var attack_order:Dictionary={"kind":"attack","unit_id":"a","target_id":"b","cell":Vector2i(4,2)}
     var attack_capture:Dictionary=Bridge.capture(next,after,attack_order,0,Terrain.CELL)
-    var hit:Dictionary=Session.attack(after,"a","b")
-    check(hit.get("valid",false),"actual engine attack")
-    if hit.get("valid",false):
-        var combat:Dictionary=hit["state"]
+    board.selected_id="a"
+    board.pending_order=attack_order.duplicate(true)
+    var hit_committed:bool=Orders.confirm(board,{"valid":true,"order":attack_order,"state":after})
+    check(hit_committed and events.size()==1,"actual board confirms attack exactly once")
+    if hit_committed and events.size()==1:
+        var hit:Dictionary=events.pop_back()
+        var combat:Dictionary=board.state
+        check(is_same(hit["result"]["state"],combat),"real board attack identity")
         var saved:Dictionary=combat.duplicate(true)
         var seal:Dictionary=Bridge.seal(attack_capture,hit,combat)
         check(not seal.is_empty(),"actual attack sealed")
@@ -101,6 +119,7 @@ func _run()->void:
     var fog_scene:Node3D=scene(fog)
     check(Bridge.capture(fog_scene,fog,move_order("enemy",Vector2i(8,7)),0,Terrain.CELL,true).is_empty(),"hidden observed receipt rejected")
     fog_scene.free()
+    board.free()
     if failures==0:
         print("PASS M03 committed receipt bridge: real engine move and fatal attack, exact identity, mutation, fog and wreck refresh")
     quit(0 if failures==0 else 1)

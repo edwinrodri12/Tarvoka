@@ -42,7 +42,7 @@ static func _matches(unit:Dictionary,record:Dictionary,hp:int,cell:Vector2i)->bo
     return not unit.is_empty() and unit.get("role")=="corvette" and unit.get("faction")==record["faction"] and unit.get("pos")==cell and unit.get("hp") is int and unit["hp"]==hp
 
 static func capture(scene:Node3D,prior:Dictionary,order:Dictionary,viewer:int,span:float,observed_enemy:bool=false)->Dictionary:
-    if not is_instance_valid(scene) or scene.get_meta("viewer")!=viewer or viewer not in [0,1] or not prior.get("terrain") is Array:
+    if not is_instance_valid(scene) or scene.get_meta("viewer",-1)!=viewer or viewer not in [0,1] or not prior.get("terrain") is Array:
         return {}
     var kind:Variant=order.get("kind")
     var actor:Variant=order.get("unit_id")
@@ -85,10 +85,16 @@ static func capture(scene:Node3D,prior:Dictionary,order:Dictionary,viewer:int,sp
 
 # Called from the authoritative commit event, never on a preview/quote.
 # The capture is consumed even if it is rejected.
-static func seal(captured:Dictionary,result:Dictionary,current:Dictionary)->Dictionary:
+static func seal(captured:Dictionary,event:Dictionary,current:Dictionary)->Dictionary:
     var capture_copy:Dictionary=captured.duplicate(false)
     captured.clear()
-    if capture_copy.is_empty() or result.get("valid")!=true or not result.get("state") is Dictionary or not is_same(result["state"],current) or result.get("action")!=capture_copy["kind"] or current.get("terrain")!=capture_copy["terrain"] or current.get("faction")!=capture_copy["side"]:
+    var result:Variant=event.get("result")
+    if capture_copy.is_empty() or not result is Dictionary or result.get("valid")!=true or not result.get("state") is Dictionary or not is_same(result["state"],current) or event.get("kind")!=capture_copy["kind"] or event.get("unit_id")!=capture_copy["actor"] or current.get("terrain")!=capture_copy["terrain"] or current.get("faction")!=capture_copy["side"]:
+        return {}
+    # Player TouchBoard emits kind/id in the event; BasicAI additionally
+    # carries the action and destination in its result. Require those
+    # extra facts for observed enemy replay, not for player orders.
+    if capture_copy["observed"] and result.get("action")!=capture_copy["kind"]:
         return {}
     var actor:String=capture_copy["actor"]
     var target:String=capture_copy["target"]
@@ -97,7 +103,7 @@ static func seal(captured:Dictionary,result:Dictionary,current:Dictionary)->Dict
     var participants:Dictionary=capture_copy["participants"]
     if kind=="move":
         var record:Dictionary=participants.get(actor,{})
-        if record.is_empty() or result.get("unit_id")!=actor or result.get("destination")!=record["target"] or not _matches(_unique(current,actor),record,record["hp"],record["target"]):
+        if record.is_empty() or (capture_copy["observed"] and (result.get("unit_id")!=actor or result.get("destination")!=record["target"])) or not _matches(_unique(current,actor),record,record["hp"],record["target"]):
             return {}
         expected[actor]={"cell":record["target"],"hp":record["hp"],"faction":record["faction"],"world":record["world"],"origin":record["cell"],"move":true}
     else:
@@ -140,7 +146,7 @@ static func _still_matches(expected:Dictionary,current:Dictionary)->bool:
 static func collect(receipt:Dictionary,scene:Node3D,current:Dictionary,span:float,enabled:bool=true)->Dictionary:
     var saved:Dictionary=receipt.duplicate(false)
     receipt.clear()
-    if not enabled or saved.is_empty() or not is_instance_valid(scene) or scene.get_meta("viewer")!=saved["viewer"] or not is_same(saved.get("after"),current):
+    if not enabled or saved.is_empty() or not is_instance_valid(scene) or scene.get_meta("viewer",-1)!=saved["viewer"] or not is_same(saved.get("after"),current):
         return {}
     var expected:Dictionary=saved["expected"]
     if not _still_matches(expected,current):
@@ -157,16 +163,20 @@ static func collect(receipt:Dictionary,scene:Node3D,current:Dictionary,span:floa
                 wrecks.append(wreck)
     return {"viewer":saved["viewer"],"observed":saved["observed"],"expected":expected,"wrecks":wrecks}
 
-static func adopt(scene:Node3D,entries:Array,span:float)->void:
+static func adopt(scene:Node3D,entries:Array,span:float)->int:
     if entries.is_empty():
-        return
+        return 0
+    var adopted:int=0
     var driver:Motion=ensure(scene,span,true)
     for entry in entries:
         var wreck:Variant=entry.get("model")
         if is_instance_valid(wreck) and wreck is Node3D and wreck.get_parent()==null:
             if driver==null or not driver.adopt_wreck(entry):
                 wreck.free()
+            else:
+                adopted+=1
     entries.clear()
+    return adopted
 
 static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)->bool:
     var saved:Dictionary=effects.duplicate(false)
@@ -174,14 +184,13 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
     if saved.is_empty():
         return false
     var entries:Array=saved.get("wrecks",[])
-    if not is_instance_valid(scene) or scene.get_meta("viewer")!=saved["viewer"] or not _still_matches(saved["expected"],current):
+    if not is_instance_valid(scene) or scene.get_meta("viewer",-1)!=saved["viewer"] or not _still_matches(saved["expected"],current):
         adopt(null,entries,span)
         return false
-    adopt(scene,entries,span)
+    var played:bool=adopt(scene,entries,span)>0
     var driver:Motion=ensure(scene,span)
     if driver==null:
-        return false
-    var played:bool=false
+        return played
     for id in saved["expected"]:
         var item:Dictionary=saved["expected"][id]
         if item.get("move",false):
