@@ -145,6 +145,25 @@ class TouchTests(unittest.TestCase):
         files,r=fixture(); r['manifest']['a08_finish_source_sha256']='e'*64
         self.write(files,r)
         with self.assertRaisesRegex(ValueError,'finish identity'): self.run_audit()
+    def test_public_touch_proof_required_and_bound_to_exact_package(self):
+        files,r=extended_fixture()
+        base='https://edwinrodri12.github.io/Tarvoka/'
+        proof=dict(page=base+'?unidad=bombardero&rev='+SOURCE,
+                   pck_url=base+'index.pck?rev='+SOURCE,before=BUNDLE,after=BUNDLE)
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'public origin'):
+            audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,public=True)
+        r['publicProof']=proof.copy(); self.write(files,r)
+        self.assertEqual(audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,public=True)['public'],proof)
+        with self.assertRaisesRegex(ValueError,'explicit independent public'):
+            self.run_audit(True)
+        for key,bad in [('page','https://example.org/'),('pck_url',base+'index.pck'),
+                        ('before','d'*64),('after','d'*64)]:
+            with self.subTest(key=key):
+                r['publicProof']=dict(proof,**{key:bad}); self.write(files,r)
+                with self.assertRaisesRegex(ValueError,'public origin'):
+                    audit(self.path,SOURCE,MODEL,BUNDLE,REV,True,public=True)
+
     def test_duplicate(self):
         with self.assertWarns(UserWarning): self.write(*fixture(),duplicate=True)
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()

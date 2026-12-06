@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206']
+    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'
@@ -25,13 +25,18 @@ on:
         required: false
         default: false
         type: boolean
+      public:
+        description: 'Exercise the actual public Studio instead of the archived local server'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
   actions: read
 jobs:
   mobile_touch:
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -41,11 +46,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Validate script syntax
-        run: node --check tools/check_a08_webgl_mobile_touch.cjs
+        run: |
+          node --check tools/check_a08_webgl_mobile_touch.cjs
+          node tools/check_a08_webgl_mobile_touch.cjs --self-test
       - name: Test real mobile touch controls on the exact archived native WebGL build
         if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-v1102-mobile-touch-20261206'
         env:
           A08_EXTENDED_TOUCH: ${{ inputs.extended || false }}
+          A08_POINTER_PUBLIC: ${{ inputs.public || false }}
           PAGES_RUN: ${{ inputs.pages_run || '47598073368' }}
           A08_POINTER_SOURCE: ${{ inputs.source || 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' }}
         run: |
@@ -93,7 +101,15 @@ jobs:
           assert hashlib.sha256((dest/'index.pck').read_bytes()).hexdigest()==m['bundle_sha256']
           print('PASS A08 exact archived PCK source identity')
           PY
+          export A08_POINTER_BUNDLE=$(jq -r .bundle_sha256 /tmp/a08-pointer-web/studio-version.json)
           npm install --no-save playwright-core pngjs
+          if [[ "$A08_POINTER_PUBLIC" == true ]]; then
+            test "$(gh run view "$PAGES_RUN" --json event --jq .event)" != pull_request
+            gh run view "$PAGES_RUN" --json jobs --jq '.jobs[] | select(.name=="deploy" and .conclusion=="success") | .name' | grep -Fx deploy
+            export A08_POINTER_BASE=https://edwinrodri12.github.io/Tarvoka/
+            timeout 480s node tools/check_a08_webgl_mobile_touch.cjs 2>&1 | tee build/qa/a08-webgl-touch/touch.log
+            exit
+          fi
           python3 -m http.server 8129 --bind 127.0.0.1 --directory /tmp/a08-pointer-web >/tmp/a08-pointer-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
