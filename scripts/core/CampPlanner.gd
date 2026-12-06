@@ -59,7 +59,11 @@ static func step(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Arr
                 continue
             var destroyed:bool=bool(quote["destroyed"])
             var damage:int=int(quote["damage"])
-            if chosen.is_empty() or (destroyed and not best_destruction) or (destroyed==best_destruction and damage>best_damage):
+            # Equal damage for the same actor must not depend on the
+            # serialized order of hostile camps. Preserve the existing
+            # actor priority and prefer forward, then upper, targets.
+            var tied:bool=not chosen.is_empty() and destroyed==best_destruction and damage==best_damage and chosen["id"]==unit["id"] and _prefer_camp_cell(cell,chosen["cell"],side,true)
+            if chosen.is_empty() or (destroyed and not best_destruction) or (destroyed==best_destruction and damage>best_damage) or tied:
                 best_destruction=destroyed
                 best_damage=damage
                 chosen={"id":str(unit["id"]),"cell":cell}
@@ -252,7 +256,12 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
                 if int(enemy.get("attack",0))>0 and Turns.in_attack_range(enemy,candidate):
                     threatened=true
                     break
-            if threatened or cost>=best_cost:
+            # Equal travel cost: stable rearward service destination
+            # for the same actor, matching mirrored logistics ordering.
+            # Never reorder the real camp array or its sequential bill.
+            if threatened or cost>best_cost:
+                continue
+            if cost==best_cost and (best.get("unit_id")!=unit["id"] or not _prefer_camp_cell(cell,best["destination"],side,false)):
                 continue
             if not _preserves_service_reservation(knowledge,side,candidate,reservation):
                 continue
@@ -268,6 +277,15 @@ static func _move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array
     moved["unit_id"]=best["unit_id"]
     moved["destination"]=best["destination"]
     return moved
+
+# Attack ties use the established forward tactical preference. Service
+# ties use upper row, then faction-relative rearward X as in logistics.
+static func _prefer_camp_cell(cell:Vector2i,previous:Vector2i,side:int,attack:bool)->bool:
+    if attack and cell.x!=previous.x:
+        return cell.x>previous.x if side==0 else cell.x<previous.x
+    if cell.y!=previous.y:
+        return cell.y<previous.y
+    return cell.x<previous.x if side==0 else cell.x>previous.x
 
 # Planner-only reservation: a unit already on a useful service camp stays
 # until end_turn unless higher-priority combat/survival/logistics moves it.

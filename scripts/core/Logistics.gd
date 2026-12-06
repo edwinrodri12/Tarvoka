@@ -150,13 +150,15 @@ static func _at_friendly_service(state: Dictionary, unit: Dictionary) -> bool:
     return false
 
 static func alert(unit: Dictionary) -> String:
-    if not unit.has("ammo"):
+    # Missing/invalid private stock must never invent a visible warning.
+    if not unit.has("ammo") or not valid_unit(unit):
         return ""
     var role: String = str(unit.get("role", ""))
     var messages: Array[String] = []
     var ammo_max: int = ammo_capacity(role)
     var fuel_max: int = fuel_capacity(role)
-    if ammo_max > 0 and int(unit["ammo"]) <= maxi(1, ammo_max / 4):
+    # A one-shot platform is fully armed at one round, not low on ammo.
+    if ammo_max > 0 and int(unit["ammo"]) < ammo_max and int(unit["ammo"]) <= maxi(1, ammo_max / 4):
         messages.append("MUNICION AGOTADA" if int(unit["ammo"]) == 0 else "Municion baja")
     if fuel_max > 0 and int(unit["fuel"]) <= maxi(2, fuel_max / 4):
         messages.append("SIN COMBUSTIBLE" if int(unit["fuel"]) == 0 else "Combustible bajo")
