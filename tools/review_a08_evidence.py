@@ -48,13 +48,21 @@ def rgb(path, dims):
     with Image.open(path) as im:
         return im.convert("RGB")
 
-def identity(manifest, expected_source, expected_model):
+def identity(manifest, expected_source, expected_model, expected_finish=None):
     need(re.fullmatch(r"[0-9a-f]{40}", manifest.get("source_commit", "")), "Invalid commit")
     need(manifest["source_commit"] == expected_source, "Wrong source commit")
     need(re.fullmatch(r"[0-9a-f]{64}", manifest.get("bundle_sha256", "")), "Invalid package digest")
     need(re.fullmatch(r"V[0-9]+(?:\.[0-9]+)+ EN REVISION", manifest.get("a08", "")), "Wrong review revision")
+    need(re.fullmatch(r"[0-9a-f]{64}", expected_model or ""), "Invalid independent model digest")
     need(manifest.get("a08_source_sha256") == expected_model, "Wrong A08 source digest")
-    return {k: manifest[k] for k in IDENTITY}
+    revision = tuple(map(int, manifest["a08"].split()[0][1:].split(".")))
+    key = {k: manifest[k] for k in IDENTITY}
+    finish_key = "a08_finish_source_sha256"
+    if revision >= (1, 10, 3) or finish_key in manifest:
+        need(bool(re.fullmatch(r"[0-9a-f]{64}", expected_finish or "")), "Missing independent finish digest")
+        need(manifest.get(finish_key) == expected_finish, "Wrong A08 finish digest")
+        key[finish_key] = expected_finish
+    return key
 
 def difference(a, b):
     return sum(ImageChops.difference(a, b).convert("L").histogram()[9:])
@@ -158,11 +166,12 @@ def comparison_evidence(root, revision):
     return {}
 
 
-def browser(root, expected_source, expected_model, public=False, expected_identity=None):
+def browser(root, expected_source, expected_model, public=False, expected_identity=None, expected_finish=None):
     report = read_json(unique(root, "report.json"))
     manifest = report["manifest"]
-    key = identity(manifest, expected_source, expected_model)
-    need(all(report["served"].get(k) == v for k,v in key.items()), "Served identity differs")
+    key = identity(manifest, expected_source, expected_model, expected_finish)
+    served = identity(report["served"], expected_source, expected_model, expected_finish)
+    need(served == key, "Served identity differs")
     if expected_identity is not None:
         need(key == expected_identity, "Public identity differs from tested build")
     if not public:
@@ -232,10 +241,12 @@ def main():
     result = native(args.native, model["revision"])
     result["model_identity"] = model
     if args.browser:
-        result.update(browser(args.browser, args.source, model["model_sha256"]))
+        result.update(browser(args.browser, args.source, model["model_sha256"],
+                              expected_finish=model.get("finish_sha256")))
         need(result["identity"]["a08"] == "V"+model["revision"]+" EN REVISION", "Manifest/source revision mismatch")
         if args.public:
-            result["public"] = browser(args.public, args.source, model["model_sha256"], True, result["identity"])
+            result["public"] = browser(args.public, args.source, model["model_sha256"], True,
+                                       result["identity"], expected_finish=model.get("finish_sha256"))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False))
     print("PASS INDEPENDENT A08 ARCHIVE AUDIT:", model, len(result["native_hashes"]), "native frames;", len(result["native_differences"]), "differences; browser:", bool(args.browser), "public:", bool(args.public))
