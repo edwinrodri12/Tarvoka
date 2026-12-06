@@ -23,9 +23,11 @@ const MAX_STAT := Roster.MAX_STAT
 static func encode(state: Dictionary) -> String:
     if not _valid_state(state):
         return ""
+    # This projection never escapes encode(): JSON.stringify only reads it.
+    # Clone the dictionaries whose coordinates change, not their nested data.
     var units: Array = []
     for unit in state["units"]:
-        var copy: Dictionary = unit.duplicate(true)
+        var copy: Dictionary = unit.duplicate(false)
         var pos: Vector2i = unit["pos"]
         copy["pos"] = [pos.x, pos.y]
         units.append(copy)
@@ -41,32 +43,42 @@ static func encode(state: Dictionary) -> String:
     if state.has(Winter.FIELD):
         snapshot[Winter.FIELD] = state[Winter.FIELD]
     if state.has("weather_cycle"):
-        snapshot["weather_cycle"] = state["weather_cycle"].duplicate(true)
+        snapshot["weather_cycle"] = state["weather_cycle"]
     if state.has(Identity.STATE_FIELD):
-        snapshot[Identity.STATE_FIELD] = state[Identity.STATE_FIELD].duplicate(true)
+        snapshot[Identity.STATE_FIELD] = state[Identity.STATE_FIELD]
     if state.has("map_seed"):
         snapshot["map_seed"] = int(state["map_seed"])
     if state.has("opening"):
-        snapshot["opening"] = state["opening"].duplicate(true)
+        snapshot["opening"] = state["opening"]
     if state.has("control"):
-        var control: Dictionary = state["control"].duplicate(true)
-        for node in control["nodes"]:
+        var control: Dictionary = state["control"].duplicate(false)
+        var nodes: Array = []
+        for source_node in state["control"]["nodes"]:
+            var node: Dictionary = source_node.duplicate(false)
             var pos: Vector2i = node["pos"]
             node["pos"] = [pos.x, pos.y]
+            nodes.append(node)
+        control["nodes"] = nodes
         snapshot["control"] = control
     if state.has("economy"):
-        var urban: Dictionary = state["economy"].duplicate(true)
-        for site in urban["sites"]:
+        var urban: Dictionary = state["economy"].duplicate(false)
+        var sites: Array = []
+        for source_site in state["economy"]["sites"]:
+            var site: Dictionary = source_site.duplicate(false)
             var position: Vector2i = site["pos"]
             site["pos"] = [position.x, position.y]
+            sites.append(site)
+        urban["sites"] = sites
         snapshot["economy"] = urban
     if state.has(Camps.RULES_FIELD):
-        snapshot[Camps.RULES_FIELD]=state[Camps.RULES_FIELD].duplicate(true)
+        snapshot[Camps.RULES_FIELD]=state[Camps.RULES_FIELD]
     if state.has("camps"):
-        var camps: Array = state["camps"].duplicate(true)
-        for camp in camps:
+        var camps: Array = []
+        for source_camp in state["camps"]:
+            var camp: Dictionary = source_camp.duplicate(false)
             var camp_pos: Vector2i = camp["pos"]
             camp["pos"] = [camp_pos.x, camp_pos.y]
+            camps.append(camp)
         snapshot["camps"] = camps
     if Visibility.enabled(state):
         snapshot["fog_enabled"] = true

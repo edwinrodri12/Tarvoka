@@ -85,6 +85,7 @@ func _initialize() -> void:
     _check_board_roster_contract(terrain)
     _check_indexed_save_contacts()
     _check_owned_json_decode()
+    _check_shallow_save_projection()
     print("PASS save codec: roundtrip, immutability, version, invalid JSON, bounds, IDs")
     quit(0)
 
@@ -630,3 +631,144 @@ func _check_owned_json_decode() -> void:
             "baseline_p95_us":copied[15],"owned_p95_us":owned[15]}))
     assert(checked == 48 and rejected == 192)
     print("PASS owned JSON decode: 48 exact portable snapshots, 192 malformed denials and independent reads")
+
+# Exact former serialization path; same current validation, frozen copying.
+func _reference_deep_encode(state: Dictionary) -> String:
+    if not Codec._valid_state(state):
+        return ""
+    var units: Array = []
+    for unit in state["units"]:
+        var copy: Dictionary = unit.duplicate(true)
+        var pos: Vector2i = unit["pos"]
+        copy["pos"] = [pos.x, pos.y]
+        units.append(copy)
+    var snapshot: Dictionary = {
+        "version": Codec.VERSION,
+        "faction": state["faction"],
+        "winner": state["winner"],
+        "terrain": state["terrain"],
+        "units": units
+    }
+    if state.has("weather"):
+        snapshot["weather"] = state["weather"]
+    if state.has(Winter.FIELD):
+        snapshot[Winter.FIELD] = state[Winter.FIELD]
+    if state.has("weather_cycle"):
+        snapshot["weather_cycle"] = state["weather_cycle"].duplicate(true)
+    if state.has(Identity.STATE_FIELD):
+        snapshot[Identity.STATE_FIELD] = state[Identity.STATE_FIELD].duplicate(true)
+    if state.has("map_seed"):
+        snapshot["map_seed"] = int(state["map_seed"])
+    if state.has("opening"):
+        snapshot["opening"] = state["opening"].duplicate(true)
+    if state.has("control"):
+        var control: Dictionary = state["control"].duplicate(true)
+        for node in control["nodes"]:
+            var pos: Vector2i = node["pos"]
+            node["pos"] = [pos.x, pos.y]
+        snapshot["control"] = control
+    if state.has("economy"):
+        var urban: Dictionary = state["economy"].duplicate(true)
+        for site in urban["sites"]:
+            var position: Vector2i = site["pos"]
+            site["pos"] = [position.x, position.y]
+        snapshot["economy"] = urban
+    if state.has(Camps.RULES_FIELD):
+        snapshot[Camps.RULES_FIELD]=state[Camps.RULES_FIELD].duplicate(true)
+    if state.has("camps"):
+        var camps: Array = state["camps"].duplicate(true)
+        for camp in camps:
+            var camp_pos: Vector2i = camp["pos"]
+            camp["pos"] = [camp_pos.x, camp_pos.y]
+        snapshot["camps"] = camps
+    if Visibility.enabled(state):
+        snapshot["fog_enabled"] = true
+        var explored: Dictionary = {}
+        for faction in [0, 1]:
+            var cells: Array = []
+            for cell in state["explored"][str(faction)]:
+                cells.append([cell.x, cell.y])
+            explored[str(faction)] = cells
+        snapshot["explored"] = explored
+        if state.has("contacts"):
+            var stored: Dictionary = {}
+            for faction in [0, 1]:
+                var side: Dictionary = {}
+                for enemy_id in state["contacts"][str(faction)]:
+                    var cell: Vector2i = state["contacts"][str(faction)][enemy_id]
+                    side[str(enemy_id)] = [cell.x, cell.y]
+                stored[str(faction)] = side
+            snapshot["contacts"] = stored
+    return JSON.stringify(snapshot)
+
+func _check_shallow_save_projection() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            terrain.append(row)
+        var deep: Array[float] = []
+        var shallow: Array[float] = []
+        for side in [0,1]:
+            for modern in [false,true]:
+                var army: Array = []
+                var desired: int = 48 if dims.x == 10 else (128 if dims.x == 24 else 256)
+                for y in range(dims.y):
+                    for x in range(dims.x):
+                        if army.size() >= desired:
+                            continue
+                        var id: int = army.size()
+                        var role: String = ["line","scout","tank","attack_heli","logistics"][id%5] if modern else ["line","scout","artillery"][id%3]
+                        army.append(Roles.make_unit("P%d"%id,id%2,Vector2i(x,y),role))
+                for fog in [false,true]:
+                    for camp in [false,true]:
+                        var state: Dictionary = Session.start(army,terrain,side,fog,true,true,modern,false,"rain",true)
+                        if camp:
+                            var camp_pos := Vector2i(dims.x-1,dims.y-1)
+                            assert(not Camps._reserved(state,camp_pos))
+                            state["camps"] = [{"kind":"defensivo","owner":side,"pos":camp_pos,
+                                "hp":5,"max_hp":5,"vision":0}]
+                            if fog:
+                                state = Visibility.update_exploration(state)
+                        var frozen: Dictionary = state.duplicate(true)
+                        var expected: String = ""
+                        var actual: String = ""
+                        var ticks := [0,0]
+                        for arm in ([0,1,1,0] if checked%2 == 0 else [1,0,0,1]):
+                            var started: int = Time.get_ticks_usec()
+                            if arm == 0:
+                                expected = _reference_deep_encode(state)
+                            else:
+                                actual = Codec.encode(state)
+                            ticks[arm] += Time.get_ticks_usec()-started
+                        deep.append(ticks[0]/2.0)
+                        shallow.append(ticks[1]/2.0)
+                        assert(not actual.is_empty() and actual == expected and state == frozen)
+                        assert(Codec.decode(actual) == frozen)
+                        var restored: Dictionary = Codec.decode(actual)
+                        # Legacy infantry deliberately omit target_domains.
+                        # Mutate the nested array on a modern unit if present.
+                        for unit in restored["units"]:
+                            if unit.has("target_domains"):
+                                unit["target_domains"].clear()
+                                break
+                        restored["units"][0]["hp"] = 9999
+                        restored["control"]["nodes"][0]["owner"] = 99
+                        restored["economy"]["credits"][0] = -1
+                        if camp:
+                            restored["camps"][0]["hp"] = 0
+                        if fog:
+                            restored["contacts"]["0"].clear()
+                        assert(state == frozen and Codec.encode(state) == expected)
+                        checked += 1
+        assert(deep.size() == 16 and shallow.size() == 16)
+        deep.sort()
+        shallow.sort()
+        print("SHALLOW_SAVE_AB " + JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"samples":16,
+            "baseline_median_us":(deep[7]+deep[8])/2.0,"projection_median_us":(shallow[7]+shallow[8])/2.0,
+            "baseline_p95_us":deep[15],"projection_p95_us":shallow[15]}))
+    assert(checked == 48)
+    print("PASS shallow save projection: 48 byte-exact snapshots, detached reads and unchanged input")
