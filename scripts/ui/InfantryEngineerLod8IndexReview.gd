@@ -208,7 +208,7 @@ static func begin_prepare(model: Node3D,session: Dictionary={})->Dictionary:
     var parent: Node=model.get_parent()
     return {"model":weakref(model),"parent_id":parent.get_instance_id() if parent!=null else 0,
         "slots":selection["slots"],"excluded":selection["excluded"],"cursor":0,
-        "session":session,"cache":{},"entries":[],"before_bytes":0,"after_bytes":0,
+        "session":session,"cache":{},"fingerprints":{},"entries":[],"before_bytes":0,"after_bytes":0,
         "before_vertices":0,"after_vertices":0,"accepted":0,"reasons":{},"done":false}
 
 static func _active_prepare_model(work: Dictionary)->Node3D:
@@ -257,6 +257,11 @@ static func advance_prepare(work: Dictionary,max_slots: int=8,budget_us: int=200
             reasons[reason]=int(reasons.get(reason,0))+1
             local_cache[id]=reduced
             if reduced!=null:
+                work["fingerprints"][id]={"source":_surface(source).duplicate(true),
+                    "replacement":_surface(reduced).duplicate(true),
+                    "source_name":source.surface_get_name(0),"replacement_name":reduced.surface_get_name(0),
+                    "source_material":source.surface_get_material(0),"replacement_material":reduced.surface_get_material(0),
+                    "source_bounds":source.get_aabb(),"replacement_bounds":reduced.get_aabb()}
                 work["accepted"]=int(work["accepted"])+1
                 work["before_bytes"]=int(work["before_bytes"])+payload(source)
                 work["after_bytes"]=int(work["after_bytes"])+payload(reduced)
@@ -287,6 +292,18 @@ static func finish_prepare(work: Dictionary)->Dictionary:
         return {}
     for i in range(before.size()):
         if before[i]["part_id"]!=after[i]["part_id"] or before[i]["mesh_id"]!=after[i]["mesh_id"]:
+            cancel_prepare(work)
+            return {}
+    var checked: Dictionary={}
+    for entry in work["entries"]:
+        var source: ArrayMesh=entry["before"] as ArrayMesh
+        var replacement: ArrayMesh=entry["after"] as ArrayMesh
+        var identity: int=source.get_instance_id()
+        if checked.has(identity):
+            continue
+        checked[identity]=true
+        var proof: Dictionary=work["fingerprints"][identity]
+        if not source.resource_path.is_empty() or source.get_blend_shape_count()!=0 or source.shadow_mesh!=null or source.custom_aabb!=AABB() or replacement.custom_aabb!=AABB() or _surface(source)!=proof["source"] or _surface(replacement)!=proof["replacement"] or source.surface_get_name(0)!=proof["source_name"] or replacement.surface_get_name(0)!=proof["replacement_name"] or source.surface_get_material(0)!=proof["source_material"] or replacement.surface_get_material(0)!=proof["replacement_material"] or source.get_aabb()!=proof["source_bounds"] or replacement.get_aabb()!=proof["replacement_bounds"]:
             cancel_prepare(work)
             return {}
     var result: Dictionary={"entries":work["entries"],"unique_resources":work["accepted"],
