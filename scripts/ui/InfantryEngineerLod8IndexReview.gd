@@ -250,6 +250,33 @@ static func _replacement(value: Variant,by_id: Dictionary)->ArrayMesh:
         return by_id.get(value.get_instance_id()) as ArrayMesh
     return null
 
+# Metadata can retain the selected original resource even outside a
+# MeshInstance3D or below an unexpected dictionary/array field. Refuse
+# unknown aliases (or an unbounded container graph) before any mutation.
+const ALIAS_SCAN_DEPTH: int=12
+const ALIAS_SCAN_LIMIT: int=32768
+
+static func _contains_original(value: Variant,by_id: Dictionary,budget: Dictionary,depth: int=0)->bool:
+    budget["visited"]=int(budget["visited"])+1
+    if int(budget["visited"])>ALIAS_SCAN_LIMIT:
+        return true
+    if value is ArrayMesh:
+        return by_id.has(value.get_instance_id())
+    if value is Dictionary:
+        if depth>=ALIAS_SCAN_DEPTH:
+            return true
+        for key in value:
+            if _contains_original(key,by_id,budget,depth+1) or _contains_original(value[key],by_id,budget,depth+1):
+                return true
+    elif value is Array:
+        if depth>=ALIAS_SCAN_DEPTH:
+            return true
+        for item in value:
+            if _contains_original(item,by_id,budget,depth+1):
+                return true
+    return false
+
+
 static func install_aliases(model: Node3D,plan: Dictionary)->Dictionary:
     if not is_instance_valid(model) or not V17.has_model(model):
         return {}
@@ -266,6 +293,15 @@ static func install_aliases(model: Node3D,plan: Dictionary)->Dictionary:
         if by_id.has(old.get_instance_id()) and by_id[old.get_instance_id()]!=new:
             return {}
         by_id[old.get_instance_id()]=new
+    var budget: Dictionary={"visited":0}
+    var all_nodes: Array[Node]=[model]
+    all_nodes.append_array(model.find_children("*","",true,false))
+    for node in all_nodes:
+        if node is MeshInstance3D:
+            continue
+        for key in node.get_meta_list():
+            if _contains_original(node.get_meta(key),by_id,budget):
+                return {}
     var edits: Array[Dictionary]=[]
     var mesh_slots: int=0
     var meta_slots: int=0
@@ -286,11 +322,16 @@ static func install_aliases(model: Node3D,plan: Dictionary)->Dictionary:
             if value is Dictionary:
                 nested=_replacement(value.get("mesh"),by_id)
             if direct==null and nested==null:
+                if _contains_original(value,by_id,budget):
+                    return {}
                 continue
             if str(key) not in ALIAS_META or excluded_scope(part,model):
                 return {}
             var updated: Variant=direct
             if nested!=null:
+                for field in value:
+                    if _contains_original(field,by_id,budget) or (field!="mesh" and _contains_original(value[field],by_id,budget)):
+                        return {}
                 updated=value.duplicate()
                 updated["mesh"]=nested
             edits.append({"part":part,"key":str(key),"value":updated})
