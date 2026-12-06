@@ -1,0 +1,32 @@
+name: TARVOKA M03 independent cross-evidence auditor
+on:
+  pull_request:
+    paths:
+      - 'tools/review_m03_cross_proof.py'
+      - 'tools/test_review_m03_cross_proof.py'
+      - 'tools/review_m03_evidence.py'
+      - 'tools/review_m07_cross_proof.py'
+      - 'tools/review_m01_evidence.py'
+      - '.github/workflows/m03-evidence-audit-qa.yml'
+  push:
+    branches: [main, qa/m03-cross-audit-main-20261206]
+    paths:
+      - 'tools/review_m03_cross_proof.py'
+      - 'tools/test_review_m03_cross_proof.py'
+      - 'tools/review_m03_evidence.py'
+      - 'tools/review_m07_cross_proof.py'
+      - 'tools/review_m01_evidence.py'
+      - '.github/workflows/m03-evidence-audit-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Independent evidence contract and tampering regressions
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_cross_proof.py' -v
