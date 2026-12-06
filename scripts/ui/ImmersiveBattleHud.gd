@@ -445,8 +445,13 @@ func refresh_from_board() -> void:
                     if not forecast.is_empty():
                         if not attack_choices.is_empty():
                             order_title.text="ELIGE Y CONFIRMA"
-                            order_detail.text="%s · -%d PV · Resp. %d" % [uid,int(forecast["damage"]),int(forecast["counter_damage"])]
-                            order_detail.tooltip_text=order_detail.text+" · Toca la casilla otra vez para atacar."
+                            var target_label:String=uid
+                            for enemy in state["units"]:
+                                if enemy.get("id")==uid:
+                                    target_label=Roles.label(str(enemy.get("role","")))
+                                    break
+                            order_detail.text="%s · -%d PV" % [target_label,int(forecast["damage"])]
+                            order_detail.tooltip_text="%s (%s) · Respuesta hasta %d PV · Toca la casilla otra vez para atacar." % [order_detail.text,uid,int(forecast["counter_damage"])]
                         else:
                             order_detail.text="Daño %d PV · Respuesta hasta %d PV" % [int(forecast["damage"]),int(forecast["counter_damage"])]
                     else:
