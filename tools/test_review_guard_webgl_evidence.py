@@ -56,6 +56,25 @@ class EvidenceTest(unittest.TestCase):
             self.report['rows'].append(row)
         self.save()
         self.assertEqual(len(self.run_audit()['views']),8)
+        self.manifest['guard_trim_sha256']=self.report['trim_sha256']='c'*64
+        self.save()
+        self.assertRaisesRegex(ValueError,'missing or unexpected',self.run_audit)
+        for name,(query,w,h,physical,finish) in audit.TRIM_CASES.items():
+            source='mobile-detail' if name.startswith('mobile') else 'detail'
+            row=copy.deepcopy(self.row(source))
+            row.update(name=name,query=query)
+            row['info'].update(visible_triangles=5448,visible_meshes=69,helmet_trim={'triangles':176,'visible':True,'legacy_hidden':True,'same_material':True})
+            with Image.open(self.root/(source+'.png')) as raw: im=raw.convert('RGB')
+            ImageDraw.Draw(im).rectangle((int(w*.32),int(h*.40),int(w*.34),int(h*.44)),fill=(250,110,210))
+            im.save(self.root/(name+'.png'))
+            row['canvas']['colors']=len({(r>>3)*1024+(g>>3)*32+(b>>3) for r,g,b in (im.getpixel((x,y)) for y in range(0,h,5) for x in range(0,w,5))})
+            self.report['rows'].append(row)
+        self.save()
+        self.assertEqual(len(self.run_audit()['views']),10)
+        self.row('trim')['info']['helmet_trim']['legacy_hidden']=False
+        self.save()
+        self.assertRaisesRegex(ValueError,'physical helmet trim',self.run_audit)
+        self.row('trim')['info']['helmet_trim']['legacy_hidden']=True
         self.row('detail')['info']['boot_finish']['soles'][0]['triangles']=12
         self.save()
         self.assertRaisesRegex(ValueError,'sole geometry',self.run_audit)
