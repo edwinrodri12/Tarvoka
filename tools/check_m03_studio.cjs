@@ -27,6 +27,21 @@ function checkPixelPair(hashes){
     throw Error('M03 D0 and D3 decoded pixels identical');
 }
 
+function checkFrame(info){
+  const nums=[info.width_ratio,info.height_ratio,info.center_x,info.center_y];
+  if(!nums.every(Number.isFinite)||info.viewport_width<=0||info.viewport_height<=0||
+    info.width_ratio<=0||info.height_ratio<=0||Math.max(info.width_ratio,info.height_ratio)<0.4||info.width_ratio>0.98||info.height_ratio>0.98||
+    info.center_x-info.width_ratio/2<0||info.center_x+info.width_ratio/2>1||
+    info.center_y-info.height_ratio/2<0||info.center_y+info.height_ratio/2>1)
+    throw Error('M03 actual frame clipped: '+JSON.stringify(info));
+  if(info.revision==='1.23'){
+    const env=[info.envelope_min_x,info.envelope_min_y,info.envelope_max_x,info.envelope_max_y];
+    if(info.projection_method!=='physical_vertices_fx_envelope'||!Number.isInteger(info.projected_vertices)||
+      info.projected_vertices<info.triangles*3||info.behind_camera!==0||!env.every(Number.isFinite)||
+      env[0]<0||env[1]<0||env[2]>1||env[3]>1||env[2]<=env[0]||env[3]<=env[1])
+      throw Error('M03 complete animation envelope clipped: '+JSON.stringify(info));
+  }
+}
 function selfTest(){
   const assert=require('node:assert/strict');
   const sample={width:2,height:1,data:Buffer.from([1,2,3,255,4,5,6,255])};
@@ -44,6 +59,12 @@ function selfTest(){
   assert.throws(()=>opaqueRgbSha({...sample,width:3}),/invalid decoded framebuffer/);
   assert.throws(()=>opaqueRgbSha({...sample,data:Buffer.alloc(7)}),/invalid decoded framebuffer/);
   assert.throws(()=>opaqueRgbSha({...sample,width:4097}),/invalid decoded framebuffer/);
+  const good={revision:'1.23',width_ratio:.7,height_ratio:.6,center_x:.5,center_y:.5,viewport_width:966,viewport_height:720,projection_method:'physical_vertices_fx_envelope',triangles:5852,projected_vertices:17556,behind_camera:0,envelope_min_x:.05,envelope_min_y:.08,envelope_max_x:.95,envelope_max_y:.92};
+  checkFrame(good);
+  assert.throws(()=>checkFrame({...good,center_y:.71}),/actual frame clipped/);
+  assert.throws(()=>checkFrame({...good,envelope_max_y:1.001}),/animation envelope clipped/);
+  assert.throws(()=>checkFrame({...good,behind_camera:1}),/animation envelope clipped/);
+  assert.throws(()=>checkFrame({...good,projected_vertices:100}),/animation envelope clipped/);
   console.log('PASS M03 browser RGB self-test');
 }
 
@@ -184,12 +205,7 @@ async function main(){
           !Number.isFinite(panel.min_visible_ratio)||panel.min_visible_ratio<0.97||
           !Number.isFinite(info.frame_points)||info.frame_points<=0)
           throw Error('M03 quick controls or camera envelope invalid: '+JSON.stringify(info));
-        const nums=[info.width_ratio,info.height_ratio,info.center_x,info.center_y];
-        if(!nums.every(Number.isFinite)||info.viewport_width<=0||info.viewport_height<=0||
-          info.width_ratio<=0||info.height_ratio<=0||Math.max(info.width_ratio,info.height_ratio)<0.4||info.width_ratio>0.98||info.height_ratio>0.98||
-          info.center_x-info.width_ratio/2<0||info.center_x+info.width_ratio/2>1||
-          info.center_y-info.height_ratio/2<0||info.center_y+info.height_ratio/2>1)
-          throw Error('M03 actual frame clipped: '+JSON.stringify(info));
+        checkFrame(info);
         if(new URL(page.url()).href!==url.href)throw Error('M03 navigation differs');
         if(!(await page.content()).includes(manifest.source_commit.slice(0,12)))throw Error('M03 served HTML source differs');
         const menu=page.locator('#tarvoka-a02-compact-nav');
