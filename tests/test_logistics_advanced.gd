@@ -7,6 +7,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const AI = preload("res://scripts/core/BasicAI.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 func _initialize() -> void:
     var map: Array = Scenarios.terrain(0)
@@ -171,6 +172,7 @@ func _initialize() -> void:
     assert(Codec.decode(Codec.encode(ai_order["state"])) == ai_order["state"])
 
     _check_legacy_truck_sources()
+    _check_indexed_upkeep()
     print("PASS advanced logistics: finite stock, partial credit buys, truck refill, fair AI, air/naval upkeep, saves")
     quit(0)
 
@@ -215,3 +217,126 @@ func _check_legacy_truck_sources() -> void:
             checked += 1
     assert(checked == 4)
     print("PASS legacy truck source authority: 4 valid equipped defaults and 4 unequipped denials")
+
+# Frozen former service search and fuel/HP transition.
+func _reference_upkeep(state: Dictionary) -> Dictionary:
+    var result: Dictionary = state.duplicate(true)
+    var side: int = int(result.get("faction", -1))
+    if side not in [0, 1]:
+        return result
+    for unit in result.get("units", []):
+        if not unit is Dictionary or int(unit.get("faction", -1)) != side or int(unit.get("hp", 0)) <= 0 or not unit.has("fuel"):
+            continue
+        var domain: String = str(unit.get("domain", "ground"))
+        if domain not in ["air", "naval"] or _reference_shelter(result, unit):
+            continue
+        var consumption: int = 2 if str(unit.get("role", "")) == "submarine" else 1
+        if int(unit["fuel"]) > 0:
+            unit["fuel"] = maxi(0, int(unit["fuel"]) - consumption)
+        else:
+            unit["hp"] = maxi(0, int(unit["hp"]) - Logistics.STRANDING_DAMAGE)
+    return result
+
+func _reference_shelter(state: Dictionary, unit: Dictionary) -> bool:
+    if not state.get("economy") is Dictionary:
+        return false
+    var domain: String = str(unit.get("domain", "ground"))
+    for site in state["economy"].get("sites", []):
+        if not site is Dictionary or int(site.get("owner", -1)) != int(unit.get("faction", -1)) or site.get("pos") != unit.get("pos"):
+            continue
+        if domain == "air" and str(site.get("kind", "")) in ["airbase", "drone_center"]:
+            return true
+        if domain == "naval" and str(site.get("kind", "")) == "shipyard":
+            return true
+    return false
+
+func _check_indexed_upkeep() -> void:
+    var checked := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("water" if y == 0 or y == dims.y-1 else "plain")
+            terrain.append(row)
+        var economy: Dictionary = Economy.create(terrain,true)
+        assert(economy["sites"].size() == 16)
+        var before: Array[float] = []
+        var after: Array[float] = []
+        for side in [0,1]:
+            for fog in [false,true]:
+                var army: Array = []
+                var occupied: Dictionary = {}
+                for i in range(economy["sites"].size()):
+                    var site: Dictionary = economy["sites"][i]
+                    var pos: Vector2i = site["pos"]
+                    var role: String = "tank"
+                    if site["kind"] in ["airbase","drone_center"]:
+                        role = "attack_heli" if site["kind"] == "airbase" else "uav_recon"
+                    elif site["kind"] == "shipyard":
+                        role = "submarine" if i%2 == 0 else "frigate"
+                    army.append(Roles.make_unit("S%d"%i,side,pos,role))
+                    occupied[pos] = true
+                var desired: int = 48 if dims.x == 10 else (128 if dims.x == 24 else 256)
+                for y in range(dims.y):
+                    for x in range(dims.x):
+                        var pos := Vector2i(x,y)
+                        if army.size() >= desired or occupied.has(pos):
+                            continue
+                        var id: int = army.size()
+                        var role: String = ("submarine" if id%2 == 0 else "patrol") if terrain[y][x] == "water" else ("fighter" if id%3 == 0 else "line")
+                        army.append(Roles.make_unit("F%d"%id,id%2,pos,role))
+                assert(army.size() == desired)
+                var initial: Dictionary = Session.start(army,terrain,side,fog,false,true,true)
+                for owner_mode in ["friendly","enemy","neutral"]:
+                    for stock in ["full","one","empty"]:
+                        for reversed in [false,true]:
+                            var state: Dictionary = initial.duplicate(true)
+                            for site in state["economy"]["sites"]:
+                                site["owner"] = side if owner_mode == "friendly" else (1-side if owner_mode == "enemy" else -1)
+                            for unit in state["units"]:
+                                if unit.has("fuel") and unit["faction"] == side:
+                                    if stock != "full":
+                                        unit["fuel"] = 1 if stock == "one" else 0
+                                    if stock == "empty" and unit.get("domain","ground") in ["air","naval"] and str(unit["id"]).begins_with("S"):
+                                        unit["hp"] = 1
+                            if reversed:
+                                state["units"].reverse()
+                                state["economy"]["sites"].reverse()
+                            var frozen: Dictionary = state.duplicate(true)
+                            var expected: Dictionary = {}
+                            var actual: Dictionary = {}
+                            var old_us := 0
+                            var new_us := 0
+                            for arm in ([0,1,1,0] if checked%2 == 0 else [1,0,0,1]):
+                                var start: int = Time.get_ticks_usec()
+                                if arm == 0:
+                                    expected = _reference_upkeep(state)
+                                    old_us += Time.get_ticks_usec()-start
+                                else:
+                                    actual = Logistics.apply_turn_upkeep(state)
+                                    new_us += Time.get_ticks_usec()-start
+                            before.append(old_us/2.0)
+                            after.append(new_us/2.0)
+                            assert(actual == expected and state == frozen)
+                            var phase: Dictionary = Session.end_turn(state)
+                            assert(phase["valid"])
+                            var next_units: Array = phase["state"]["units"]
+                            assert(next_units.size() == expected["units"].size())
+                            for i in range(next_units.size()):
+                                assert(next_units[i]["id"] == expected["units"][i]["id"])
+                                assert(next_units[i]["hp"] == expected["units"][i]["hp"])
+                                assert(next_units[i].get("fuel",-1) == expected["units"][i].get("fuel",-1))
+                            assert(Codec.decode(Codec.encode(phase["state"])) == phase["state"])
+                            actual["units"][0]["hp"] = 9999
+                            actual["economy"]["sites"][0]["owner"] = 99
+                            assert(state == frozen and expected["units"][0]["hp"] != 9999)
+                            checked += 1
+        assert(before.size() == 72 and after.size() == 72)
+        before.sort()
+        after.sort()
+        print("UPKEEP_SERVICE_AB " + JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"samples":72,
+            "baseline_median_us":(before[35]+before[36])/2.0,"indexed_median_us":(after[35]+after[36])/2.0,
+            "baseline_p95_us":before[68],"indexed_p95_us":after[68]}))
+    assert(checked == 216)
+    print("PASS indexed logistics upkeep: 216 exact phases, air/naval shelter ownership, fuel attrition and save parity")
