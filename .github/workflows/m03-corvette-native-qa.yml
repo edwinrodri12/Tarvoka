@@ -14,7 +14,7 @@ on:
       - 'scripts/ui/VisualStyle.gd'
       - '.github/workflows/m03-corvette-native-qa.yml'
   push:
-    branches: [main, art/m03-corvette-v15-20261206, art/m03-v15-inspection-angle-20261206, art/m03-v16-commercial-finish-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, art/m03-v113-deck-materials-20261206, art/m03-v114-sculpted-turret-and-relief-20261206, art/m03-v115-impact-finish-20261206, art/m03-v116-raked-stem-20261206, art/m03-v117-layered-blast-20261206, art/m03-v118-hull-uv-weathering-20261206, art/m03-v119-raked-cabin-fairleads-20261206, art/m03-v121-compact-fasteners-exhausts-20261206]
+    branches: [main, art/m03-corvette-v15-20261206, art/m03-v15-inspection-angle-20261206, art/m03-v16-commercial-finish-20261206, art/m03-v17-silhouette-and-effects-20261206, art/m03-v18-integrated-hull-20261206, art/m03-v19-soft-smoke-20261206, art/m03-v110-sculpted-superstructure-20261206, art/m03-v111-structural-damage-20261206, art/m03-v112-flame-finish-20261206, art/m03-v113-deck-materials-20261206, art/m03-v114-sculpted-turret-and-relief-20261206, art/m03-v115-impact-finish-20261206, art/m03-v116-raked-stem-20261206, art/m03-v117-layered-blast-20261206, art/m03-v118-hull-uv-weathering-20261206, art/m03-v119-raked-cabin-fairleads-20261206, art/m03-v121-compact-fasteners-exhausts-20261206, qa/m03-tight-safe-frame-20261206]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'tests/test_m03_corvette_v1.gd'
@@ -74,6 +74,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-v1/frame.log; then exit 1; fi
           grep -F 'PASS M03 shared-camera helper: three viewport shapes, two aspect modes, four angles, stable D4 and zoom' build/qa/m03-v1/frame.log
           grep -F 'PASS M03 default host yaw: longitudinal profile, bow, four actual inspection rasters' build/qa/m03-v1/frame.log
+          grep -F 'PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters' build/qa/m03-v1/frame.log
           test "$(find build/qa/m03-inspection-angle -name '*.png' | wc -l)" -eq 4
           sha256sum scripts/ui/M03StudioFrameV1.gd tests/test_m03_studio_frame_v1.gd > build/qa/m03-v1/frame-sha256.txt
           sha256sum scripts/ui/M03StudioControlsV1.gd tests/test_m03_studio_controls_v1.gd tools/review_m03_evidence.py tools/test_review_m03_evidence.py scripts/ui/VisualStyle.gd tools/review_m01_evidence.py > build/qa/m03-v1/controls-audit-sha256.txt
