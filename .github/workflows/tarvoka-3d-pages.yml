@@ -365,6 +365,7 @@ jobs:
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
       a08_source_sha256: ${{ steps.studio_identity.outputs.a08_source_sha256 }}
+      a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -3195,6 +3196,10 @@ jobs:
               assert bomber_revision, 'Missing A08 revision'
               info['a08'] = 'V' + bomber_revision.group(1).decode() + ' EN REVISION'
               info['a08_source_sha256'] = hashlib.sha256(bomber_source.read_bytes()).hexdigest()
+              if b'res://scripts/ui/A08InspectionFinishV110.gd' in bomber_source.read_bytes():
+                  finish_source = Path('scripts/ui/A08InspectionFinishV110.gd')
+                  assert finish_source.is_file() and finish_source.stat().st_size > 0, 'Missing A08 inspection finish source'
+                  info['a08_finish_source_sha256'] = hashlib.sha256(finish_source.read_bytes()).hexdigest()
           landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
           if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
               landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()
@@ -3279,6 +3284,7 @@ jobs:
               output.write('a07_edition=' + info.get('a07', '') + '\n')
               output.write('a08_edition=' + info.get('a08', '') + '\n')
               output.write('a08_source_sha256=' + info.get('a08_source_sha256', '') + '\n')
+              output.write('a08_finish_source_sha256=' + info.get('a08_finish_source_sha256', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -4155,6 +4161,8 @@ jobs:
           cp build/web/studio-version.json build/qa/a07-browser/studio-version.json
       - name: Verify A08 in the same native WebGL Studio
         shell: bash
+        env:
+          EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
         run: |
           set -euo pipefail
           if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
@@ -4261,6 +4269,7 @@ jobs:
           EXPECTED_A07_SOURCE: ${{ needs.build.outputs.a07_source_sha256 }}
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
+          EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -4288,6 +4297,9 @@ jobs:
           a07_source = os.environ['EXPECTED_A07_SOURCE']
           a08 = os.environ['EXPECTED_A08']
           a08_source = os.environ['EXPECTED_A08_SOURCE']
+          a08_finish = os.environ['EXPECTED_A08_FINISH']
+          if a08_finish:
+              assert re.fullmatch('[a-f0-9]{64}', a08_finish), 'Invalid A08 finish source digest'
           medic = os.environ['EXPECTED_MEDIC']
           assert re.fullmatch(r'V[0-9]+', medic)
           medic_sculpt = os.environ['EXPECTED_MEDIC_SCULPT']
@@ -4364,6 +4376,7 @@ jobs:
                       assert manifest['a07'] in page, 'Public A07 version watermark mismatch'
                   if a08:
                       assert manifest.get('a08') == a08 and manifest.get('a08_source_sha256') == a08_source
+                      assert manifest.get('a08_finish_source_sha256', '') == a08_finish, 'Public A08 finish differs from tested source'
                       assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
@@ -4599,6 +4612,7 @@ jobs:
           A08_EVIDENCE_DIR: /tmp/a08-public-evidence
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
           EXPECTED_A08_SOURCE: ${{ needs.build.outputs.a08_source_sha256 }}
+          EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs

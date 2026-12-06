@@ -61,19 +61,21 @@ def difference(a, b):
 
 def native_plan(revision):
     """Explicit known archive contracts, never guess inventory from filenames."""
-    supported = {"1.6", "1.7", "1.8", "1.9", "1.9.1", "1.10", "1.10.1", "1.10.2"}
+    supported = {"1.6", "1.7", "1.8", "1.9", "1.9.1", "1.10", "1.10.1", "1.10.2", "1.10.3"}
     need(revision in supported, f"Unsupported native revision: {revision}")
     expected = set(NATIVE)
     pairs = [(f"a08_damage_{i}.png", f"a08_damage_{i+1}.png") for i in range(4)]
     pairs.append(("a08_impact_rest.png", "a08_impact.png"))
     pairs.extend((f"a08_faction_{i}.png", f"a08_faction_{j}.png") for i,j in itertools.combinations(range(8),2))
     groups = []
-    if revision in {"1.10", "1.10.1", "1.10.2"}:
+    if revision in {"1.10", "1.10.1", "1.10.2", "1.10.3"}:
         groups.append(("finish", 4))
-    if revision in {"1.10.1", "1.10.2"}:
+    if revision in {"1.10.1", "1.10.2", "1.10.3"}:
         groups.append(("rear", 2))
-    if revision == "1.10.2":
+    if revision in {"1.10.2", "1.10.3"}:
         groups.append(("satin", 2))
+    if revision == "1.10.3":
+        groups.append(("panel", 3))
     for group, count in groups:
         for i in range(count):
             a, b = f"a08_{group}_{i}_old.png", f"a08_{group}_{i}_new.png"
@@ -117,7 +119,7 @@ def native(root, revision="1.6"):
     evidence_path = unique(root, "evidence.json")
     evidence = read_json(evidence_path)
     need(set(evidence) == expected, "Native inventory mismatch")
-    modern = revision in {"1.10", "1.10.1", "1.10.2"}
+    modern = revision in {"1.10", "1.10.1", "1.10.2", "1.10.3"}
     if modern:
         need({p.name for p in evidence_path.parent.glob("*.png")} == expected | {"a08-shared-studio.png"}, "Unexpected native frames")
     images, digests = {}, {}
@@ -142,11 +144,18 @@ def native(root, revision="1.6"):
         need(im.format == "PNG" and min(im.size) >= 120, "Invalid shared Studio image")
         im.verify()
     result = {"native_revision":revision,"native_hashes":digests,"native_differences":diffs,"shared_frame_sha256":sha(studio)}
-    if revision in {"1.10.1","1.10.2"}:
-        result["bastion_comparison"] = bastion(root, require_neutral=True)
-    elif revision == "1.10" and list(Path(root).rglob("hashes.json")):
-        result["bastion_comparison"] = bastion(root, require_neutral=False)
+    result.update(comparison_evidence(root, revision))
     return result
+
+def comparison_evidence(root, revision):
+    # Later inspection revisions must preserve the six independent
+    # same-lighting Bastion comparison frames. A valid native inventory
+    # alone is not enough to certify the new art.
+    if revision in {"1.10.1","1.10.2","1.10.3"}:
+        return {"bastion_comparison": bastion(root, require_neutral=True)}
+    if revision == "1.10" and list(Path(root).rglob("hashes.json")):
+        return {"bastion_comparison": bastion(root, require_neutral=False)}
+    return {}
 
 
 def browser(root, expected_source, expected_model, public=False, expected_identity=None):
