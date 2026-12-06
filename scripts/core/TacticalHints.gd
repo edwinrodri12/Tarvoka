@@ -27,9 +27,17 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     var empty := {"moves": {}, "attacks": {}}
     if unit_id.is_empty() or not _valid_order_phase(state):
         return empty
-    var units: Array = state["units"]
     var faction:int=state["faction"]
-    var visible: Dictionary = Visibility.visible_cells(state, faction) if Visibility.enabled(state) else {}
+    var fogged:bool=Visibility.enabled(state)
+    var visible:Dictionary=Visibility.visible_cells(state,faction) if fogged else {}
+    return _unit_hints(state,unit_id,faction,fogged,visible,true)
+
+# Private synchronous helper: only callers with a validated phase and a
+# fresh sight dictionary from this exact state may reuse it. The coverage
+# overlay needs endpoints, not damage/counterattack previews.
+static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,visible:Dictionary,include_attacks:bool) -> Dictionary:
+    var empty:Dictionary={"moves":{},"attacks":{}}
+    var units:Array=state["units"]
     # Nonempty sight proves the board valid. Otherwise validate explicitly,
     # including the legal no-fog and zero-sight paths, before any preview.
     if visible.is_empty() and not Rules.valid_terrain(state["terrain"]):
@@ -51,7 +59,7 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
             return empty
         if Domains.domain(candidate).is_empty():
             return empty
-        if not Visibility.enabled(state) or int(candidate.get("faction", -1)) == faction or visible.has(location):
+        if not fogged or int(candidate.get("faction", -1)) == faction or visible.has(location):
             var layer: String = Domains.layer(candidate)
             if not occupied_by_layer.has(layer):
                 occupied_by_layer[layer] = []
@@ -68,7 +76,7 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     for candidate in units:
         if int(candidate.get("hp", 0)) <= 0 or str(candidate.get("id", "")) == unit_id or Domains.layer(candidate) != Domains.layer(unit):
             continue
-        if Visibility.enabled(state) and int(candidate.get("faction", -1)) != faction and not visible.has(candidate["pos"]):
+        if fogged and int(candidate.get("faction", -1)) != faction and not visible.has(candidate["pos"]):
             continue
         if int(candidate.get("faction", -1)) == faction:
             transit_only.append(candidate["pos"])
@@ -78,12 +86,12 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     if Turns.can_move(unit, faction):
         moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
         moves.erase(origin)
-    if Visibility.enabled(state):
+    if fogged:
         for cell in moves.keys():
             if not visible.has(cell):
                 moves.erase(cell)
     var attacks: Dictionary = {}
-    if not Logistics.can_fire(unit):
+    if not include_attacks or not Logistics.can_fire(unit):
         return {"moves": moves, "attacks": attacks}
     # Match Session.attack on malformed camp authority; keep legal movement
     # hints and the no-camp fast path unchanged.
@@ -97,7 +105,7 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
         if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
             continue
         var enemy_pos: Vector2i = enemy["pos"]
-        if Visibility.enabled(state) and not visible.has(enemy_pos):
+        if fogged and not visible.has(enemy_pos):
             continue
         if not Turns.in_attack_range(unit, enemy):
             continue
@@ -246,12 +254,12 @@ static func friendly_weapon_coverage(state: Dictionary, unit_id: String) -> Dict
     if not Rules.inside(origin,terrain):
         return coverage
     var positions: Array[Vector2i] = [origin]
-    if Turns.can_move(firing,faction):
-        var movement: Dictionary = for_unit(state,unit_id)["moves"]
-        for endpoint in movement:
-            positions.append(endpoint)
     var fogged: bool = Visibility.enabled(state)
     var visible: Dictionary = Visibility.visible_cells(state,faction) if fogged else {}
+    if Turns.can_move(firing,faction):
+        var movement:Dictionary=_unit_hints(state,unit_id,faction,fogged,visible,false)["moves"]
+        for endpoint in movement:
+            positions.append(endpoint)
     return _weapon_footprint(terrain,positions,low,high,targets,fogged,visible)
 
 # Explain movement costs without implying combat bonuses from terrain:
