@@ -79,6 +79,35 @@ func _run() -> void:
         var aspect: float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
         var h: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
         check(bounds.has_area() and bounds.get_center().length()<0.02 and bounds.size.x/(h*aspect)<=0.83 and bounds.size.y/h<=0.79,"actual adaptive framing "+focus)
+    # Regression from real mobile WebGL: D4 -> LOD8 -> D0 previously
+    # retained the wreck's smaller camera framing and clipped intact wings.
+    # Check both real Studio layouts, all three LODs, and the selected angle.
+    for viewport_size in [Vector2i(1280,720),Vector2i(844,390)]:
+        root.size=viewport_size
+        await process_frame
+        await process_frame
+        studio.call("_a08_look","general")
+        for lod in [6,8,13]:
+            studio.call("_studio_run_animation","a08_lod%d"%lod)
+            studio.call("_studio_run_animation","damage_0")
+            var original_transform:Transform3D=camera.global_transform
+            var original_size:float=camera.size
+            for stage in [1,2,3,4]:
+                studio.call("_studio_run_animation","damage_%d"%stage)
+                studio.call("_studio_run_animation","a08_lod%d"%lod)
+                model=studio.get("model_root") as Node3D
+                check(Art.stage(model)==stage and int(model.get_meta("a08_lod"))==lod,"rebuild preserves damage at LOD%d"%lod)
+                studio.call("_studio_run_animation","damage_0")
+                check(Art.stage(model)==0,"restored intact stage")
+                check(camera.global_transform.is_equal_approx(original_transform) and is_equal_approx(camera.size,original_size),"D%d to D0 restores original camera LOD%d viewport %s"%[stage,lod,viewport_size])
+                var restored_bounds:Rect2=studio.call("_fighter_projected_bounds")
+                var restored_aspect:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
+                var restored_height:float=camera.size/restored_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+                check(restored_bounds.has_area() and restored_bounds.get_center().length()<0.02 and restored_bounds.size.x/(restored_height*restored_aspect)<=0.83 and restored_bounds.size.y/restored_height<=0.79,"D0 remains framed after rebuild")
+    root.size=Vector2i(1280,720)
+    await process_frame
+    await process_frame
+    studio.call("_a08_look","general")
     studio.call("_a08_spin_start")
     check(studio.get("_a08_spin")!=null,"real turntable")
     studio.call("_rotate",10.0)

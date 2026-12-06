@@ -14,7 +14,7 @@ on:
       - 'tests/test_a08_bastion_comparison.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
-    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'integration/a08-wreck-lifecycle-20261204', 'art/a08-v110-bastion-detail-20261205', 'art/a08-v110-surface-fit-20261205', 'art/a08-v1101-rear-surface-20261205', 'integration/a08-v1101-core-normalized-20261205', 'art/a08-v1102-satin-finish-20261205', 'integration/a08-v1102-full-fx-review-20261206', 'integration/a08-v1102-release-review-20261206']
+    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'integration/a08-wreck-lifecycle-20261204', 'art/a08-v110-bastion-detail-20261205', 'art/a08-v110-surface-fit-20261205', 'art/a08-v1101-rear-surface-20261205', 'integration/a08-v1101-core-normalized-20261205', 'art/a08-v1102-satin-finish-20261205', 'integration/a08-v1102-full-fx-review-20261206', 'integration/a08-v1102-release-review-20261206', 'fix/a08-stage-camera-fit-20261206']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/A08InspectionFinishV110.gd'

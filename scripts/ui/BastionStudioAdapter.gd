@@ -6929,7 +6929,12 @@ func _set_damage(stage: int) -> void:
         _a08_stop()
         if A08PreviewArt.pose(model_root,"idle",0.0,stage):
             damage_picker.select(stage)
+            # Damage changes the visible bounds. Keep the selected angle
+            # and zoom, but refit the camera before the next render.
+            # Otherwise rebuilding a wreck then restoring D0 clips the wings.
+            _a08_camera_update()
             _update_details()
+            _a08_web_entry_report.call_deferred()
             if stage==4:
                 _a08_play("destroy")
         return
