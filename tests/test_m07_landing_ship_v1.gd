@@ -892,6 +892,7 @@ func check_observed_ai_attack(sea: Array) -> void:
         view.free()
         board.free()
     print("M07 AI ATTACKS: observed hit/sink, hidden defeat, first-turn attack, exact receipt and disconnect; fast mode and real mode switch suppress replay")
+    print("M07 AI RECEIPT INTEGRITY: two HP mutations, six structural mutations, two suppressed syncs")
 
 # Real AI chooses its own legal destination. The small movement budget
 # is a test fixture only, not an alteration of the commercial M07 profile.
@@ -977,6 +978,7 @@ func check_observed_ai_navigation(sea: Array) -> void:
         view.free()
         board.free()
     print("M07 AI NAVIGATION: real observed adjacent movement, hidden arrival and unknown long-route rejection; fast mode suppresses wake")
+    print("M07 AI MOVE INTEGRITY: mutated confirmed HP rejected")
 
 func _initialize() -> void:
     call_deferred("_run")
