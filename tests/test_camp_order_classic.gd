@@ -206,6 +206,7 @@ func _run()->void:
     _check_layered_enemy_ui(main,board)
     _check_layered_enemy_3d_bridge(board)
     _check_3d_order_ui_authority(board)
+    _check_3d_preview_ticket(board)
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
@@ -537,3 +538,96 @@ func _check_3d_order_ui_authority(board:Control)->void:
     board.tactical_action_committed.disconnect(listener)
     assert(checked==46)
     print("PASS 3D order UI authority: 46 locked or malformed previews denied, owned cancellation and valid retry")
+
+# Repeated equal values are not repeated ownership. Deep copies of the
+# current quote retain the same ticket, but old and fabricated quotes do not.
+func _check_3d_preview_ticket(board:Control)->void:
+    var checked:=0
+    var committed:=0
+    var events:Array=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    var other:Control=board.get_script().new()
+    root.add_child(other)
+    other.ai_enabled=false
+    other.autosave_enabled=false
+    other.require_order_confirmation=true
+    for side in [0,1]:
+        var origin:=Vector2i(3 if side==0 else 6,3)
+        var cell:=origin+Vector2i(1 if side==0 else -1,0)
+        for fog in [false,true]:
+            var base:Dictionary=Session.start([
+                Roles.make_unit("attacker",side,origin,"fighter"),
+                Roles.make_unit("surface",1-side,cell,"line"),
+                Roles.make_unit("air",1-side,cell,"fighter")
+            ],Scenarios.terrain(0),side,fog,false,false,true)
+            for mode in ["cycle","reprepare","2d","board","forged","move"]:
+                board.state=base.duplicate(true)
+                board.campaign_locked=false
+                board._ai_running=false
+                board.compare_mode=false
+                board.require_order_confirmation=true
+                board.ai_enabled=false
+                assert(Orders.select(board,"attacker"))
+                var intent:Dictionary=Orders.legal_intent(board.state,"attacker",cell,"air")
+                if mode=="move":
+                    var moves:Dictionary=Hints.for_unit(board.state,"attacker")["moves"]
+                    assert(not moves.is_empty())
+                    intent=Orders.legal_intent(board.state,"attacker",moves.keys()[0])
+                var first:Dictionary=Orders.request_preview(board,intent)
+                assert(Orders.owns_preview(board,first))
+                var before:Dictionary=board.state.duplicate(true)
+                var next:Dictionary={}
+                events.clear()
+                if mode=="cycle":
+                    var middle:Dictionary=Orders.cycle_attack_preview(board,first)
+                    assert(Orders.owns_preview(board,middle))
+                    next=Orders.cycle_attack_preview(board,middle)
+                    assert(next.get("order")==first["order"] and not Orders.owns_preview(board,middle))
+                elif mode=="2d":
+                    board.cancel_prepared_order()
+                    board._request_order(cell,base["units"][2])
+                    assert(board.pending_order==first["order"])
+                    assert(not Orders.owns_preview(board,first))
+                    assert(not Orders.confirm(board,first))
+                    Orders.cancel_preview(board,first)
+                    assert(board.pending_order==first["order"] and board.state==before and events.is_empty())
+                    next=Orders.request_preview(board,intent)
+                else:
+                    Orders.cancel_preview(board,first)
+                    assert(board.pending_order.is_empty())
+                    next=Orders.request_preview(board,intent)
+                assert(Orders.owns_preview(board,next) and not Orders.owns_preview(board,first))
+                assert(not Orders.confirm(board,first) and Orders.cycle_attack_preview(board,first).is_empty())
+                Orders.cancel_preview(board,first)
+                assert(board.pending_order==next["order"] and board.state==before and events.is_empty())
+                if mode=="board":
+                    other.state=before.duplicate(true)
+                    assert(Orders.select(other,"attacker"))
+                    var foreign:Dictionary=Orders.request_preview(other,intent)
+                    assert(Orders.owns_preview(other,foreign) and not Orders.owns_preview(other,next))
+                    assert(not Orders.confirm(other,next))
+                    Orders.cancel_preview(other,next)
+                    assert(other.pending_order==foreign["order"] and other.state==before)
+                    Orders.cancel_preview(other,foreign)
+                if mode=="forged":
+                    var fake:Dictionary=next.duplicate(true)
+                    fake.erase("ticket")
+                    assert(not Orders.owns_preview(board,fake) and not Orders.confirm(board,fake))
+                    fake["ticket"]=RefCounted.new()
+                    assert(not Orders.owns_preview(board,fake) and not Orders.confirm(board,fake))
+                    Orders.cancel_preview(board,fake)
+                    assert(board.pending_order==next["order"])
+                var copy:Dictionary=next.duplicate(true)
+                assert(Orders.owns_preview(board,copy))
+                var expected:Dictionary=Session.move(before,"attacker",intent["cell"]) if mode=="move" else Session.attack(before,"attacker","air")
+                assert(expected["valid"] and Orders.confirm(board,copy))
+                assert(board.state==expected["state"] and events.size()==1 and not Orders.owns_preview(board,next))
+                assert(not Orders.confirm(board,next))
+                assert(Codec.decode(Codec.encode(board.state))==board.state)
+                committed+=1
+                checked+=1
+    other.free()
+    board.tactical_action_committed.disconnect(listener)
+    assert(checked==24 and committed==24)
+    print("PASS 3D preview ticket identity: 24 replacements, 24 exact commits, equal-order replay and forged ticket denial")
