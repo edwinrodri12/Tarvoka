@@ -12,6 +12,7 @@ const SAFETY:=Color("#b9a66d")
 static var _geometry:Dictionary={}
 static var _deck_texture:ImageTexture
 static var _steel_texture:ImageTexture
+static var _roughness_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72, metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -151,8 +152,27 @@ static func _steel_grain()->ImageTexture:
     _steel_texture=ImageTexture.create_from_image(image)
     return _steel_texture
 
+# A separate mipmapped roughness map models paint grain without changing
+# the faction swatch or allocating one texture per ship.
+static func _roughness_grain()->ImageTexture:
+    if _roughness_texture!=null:
+        return _roughness_texture
+    var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(64):
+            var grain:float=float((x*37+y*29+x*y*3)%41)/255.0
+            var value:float=0.72+grain
+            if y%16==0:
+                value-=0.11
+            image.set_pixel(x,y,Color(value,value,value))
+    image.generate_mipmaps()
+    _roughness_texture=ImageTexture.create_from_image(image)
+    return _roughness_texture
+
 static func _inspection_steel(mat:StandardMaterial3D)->void:
     mat.albedo_texture=_steel_grain()
+    mat.roughness_texture=_roughness_grain()
+    mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
     mat.uv1_triplanar=true
     mat.uv1_scale=Vector3(2.2,2.2,2.2)
     mat.uv1_triplanar_sharpness=5.0
@@ -251,7 +271,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.5")
+    root.set_meta("m03_art_revision","1.6")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -278,13 +298,26 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         hullmat.metallic=0.29
         steel.roughness=0.57
         steel.metallic=0.26
+        _inspection_steel(bridge_paint)
+        _inspection_steel(painted)
+        _inspection_steel(dark)
+        deck.roughness_texture=_roughness_grain()
+        deck.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+        glass.metallic=0.45
+        glass.roughness=0.20
     var ship:=_node(root,"Buque")
     # Long, low escort hull, not the broad rectangular M07 landing hull.
     var rings:Array[PackedVector3Array]=[
         _ring(-1.76,0.085,0.14,0.48),_ring(-1.40,0.39,-0.035,0.46),
         _ring(-0.77,0.62,-0.13,0.44),_ring(0.58,0.67,-0.13,0.44),
         _ring(1.42,0.55,-0.07,0.44),_ring(1.70,0.43,0.02,0.44)]
-    _put(ship,"Casco",_loft("hull",rings,true),hullmat,Vector3.ZERO)
+    if lod>=13:
+        # Keep midship attachment planes exact. A finer bow and tapered
+        # transom remove the blunt ferry-like end profile at close range.
+        rings[0]=_ring(-1.76,0.034,0.16,0.48)
+        rings[1]=_ring(-1.40,0.32,-0.035,0.46)
+        rings[5]=_ring(1.70,0.38,0.02,0.44)
+    _put(ship,"Casco",_loft("hull_inspection_v16" if lod>=13 else "hull",rings,true),hullmat,Vector3.ZERO)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
     _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
@@ -389,6 +422,68 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             var s:float=float(side)
             _block(ship,"SoporteSensor_%d"%side,Vector3(s*0.115,1.25,0.10),Vector3(0.08,0.13,0.13),panel)
             _box(ship,"PanelSensor_%d"%side,Vector3(s*0.162,1.25,0.10),Vector3(0.018,0.078,0.085),glass)
+        # V1.6 commercial finish pass: layered maritime hardware, not
+        # decorative floating blocks. All close meshes are closed solids.
+        var fittings:=_node(ship,"AcabadoNavalV16")
+        var edge_metal:=_mat(Color("#a0adb0"),0.48,0.76)
+        var rubber:=_mat(Color("#262e34"),0.92,0.02)
+        var enamel:=_mat(Color("#d0d9d6"),0.66,0.15)
+        var nav_red:=_mat(Color("#a43c39"),0.38,0.10)
+        var nav_green:=_mat(Color("#38906d"),0.38,0.10)
+        _inspection_steel(edge_metal)
+        _inspection_steel(rubber)
+        _inspection_steel(enamel)
+        # Raised bridge brow and side mullions read as real glazing frames.
+        _block(fittings,"ViseraPuente",Vector3(0,1.077,-0.674),Vector3(0.73,0.035,0.095),dark)
+        _box(fittings,"GoteronPuente",Vector3(0,1.083,-0.721),Vector3(0.66,0.018,0.018),edge_metal)
+        for side in [-1,1]:
+            var s:float=float(side)
+            _box(fittings,"MontanteCristal_%d"%side,Vector3(s*0.368,0.95,-0.42),Vector3(0.016,0.106,0.022),window_trim)
+            _box(fittings,"AleroLateral_%d"%side,Vector3(s*0.388,1.075,-0.41),Vector3(0.028,0.024,0.49),dark)
+            # Navigation light on a solid mount, not painted onto glazing.
+            _box(fittings,"SoporteLuz_%d"%side,Vector3(s*0.379,1.015,-0.37),Vector3(0.040,0.071,0.095),dark)
+            _box(fittings,"LenteLuz_%d"%side,Vector3(s*0.405,1.015,-0.37),Vector3(0.020,0.043,0.064),nav_red if side<0 else nav_green)
+            # Aft deck edge: stanchions enter the actual deck surface.
+            for i in range(3):
+                var z:float=0.85+0.27*i
+                _box(fittings,"PostePopa_%d_%d"%[side,i],Vector3(s*0.397,0.535,z),Vector3(0.020,0.145,0.022),edge_metal)
+            _box(fittings,"PasamanosPopa_%d"%side,Vector3(s*0.397,0.604,1.12),Vector3(0.026,0.026,0.58),steel)
+            _box(fittings,"TravesanoPopa_%d"%side,Vector3(s*0.397,0.548,1.12),Vector3(0.014,0.014,0.55),steel)
+            # Midship hardware seated on the planar hull side.
+            _hull_plate(fittings,side,"Cintura_%d"%side,0.04,0.312,1.12,0.025,hull_trim)
+            _hull_plate(fittings,side,"Defensa_%d"%side,0.04,0.112,0.74,0.036,rubber)
+            _hull_plate(fittings,side,"Identificador_%d"%side,-0.56,0.249,0.078,0.074,enamel)
+            # Sculpted deck access and a capped ventilator housing.
+            _box(fittings,"PedestalServicio_%d"%side,Vector3(s*0.31,0.452,0.66),Vector3(0.25,0.022,0.34),edge_metal)
+            _block(fittings,"TapaServicio_%d"%side,Vector3(s*0.31,0.699,0.66),Vector3(0.24,0.028,0.32),panel)
+            for i in range(4):
+                _box(fittings,"RejillaServicio_%d_%d"%[side,i],Vector3(s*0.31,0.716,0.56+0.063*i),Vector3(0.17,0.011,0.018),dark)
+            # Anchor fairlead inset into the foredeck, closed flared cap.
+            _block(fittings,"GuiaAmarreProa_%d"%side,Vector3(s*0.14,0.473,-1.48),Vector3(0.13,0.06,0.12),steel)
+            _box(fittings,"RanuraAmarre_%d"%side,Vector3(s*0.14,0.505,-1.48),Vector3(0.078,0.008,0.065),rubber)
+            # Upper edge of the side passage, continuous low rail.
+            _box(fittings,"TravesanoPasillo_%d"%side,Vector3(s*0.48,0.53,-0.14),Vector3(0.014,0.014,0.96),edge_metal)
+        _block(fittings,"EscotillaCubierta",Vector3(0,0.481,1.37),Vector3(0.22,0.026,0.15),panel)
+        _box(fittings,"BisagraEscotilla",Vector3(0,0.502,1.435),Vector3(0.16,0.017,0.023),edge_metal)
+        _box(fittings,"AsaEscotilla",Vector3(0,0.509,1.315),Vector3(0.075,0.017,0.018),edge_metal)
+        # Deck-mounted collars around the visible exhausts.
+        for side in [-1,1]:
+            var s:float=float(side)
+            _round(fittings,"CollarEscape_%d"%side,Vector3(s*0.16,0.824,0.33),0.10,0.032,8,edge_metal)
+            _round(fittings,"BordeEscape_%d"%side,Vector3(s*0.16,1.048,0.33),0.075,0.022,8,edge_metal)
+            _round(fittings,"BocaEscape_%d"%side,Vector3(s*0.16,1.061,0.33),0.049,0.007,8,rubber)
+        # All turret additions are children of the original moving pivot.
+        var turret_finish:=_node(turret,"AcabadoTorreV16")
+        _round(turret_finish,"Collar",Vector3(0,0.15,-0.301),0.045,0.048,8,edge_metal).rotation.x=PI*0.5
+        _round(turret_finish,"Boca",Vector3(0,0.15,-0.332),0.026,0.008,8,rubber).rotation.x=PI*0.5
+        _block(turret_finish,"Escotilla",Vector3(0,0.249,0.025),Vector3(0.13,0.025,0.13),panel)
+        _box(turret_finish,"Visor",Vector3(0.094,0.221,-0.12),Vector3(0.074,0.032,0.036),glass)
+        # Sensor detail rotates with the existing radar, not with the hull.
+        var radar_finish:=_node(radar,"AcabadoRadarV16")
+        for i in range(4):
+            _box(radar_finish,"Celda_%d"%i,Vector3(-0.135+i*0.09,0.15,-0.057),Vector3(0.053,0.052,0.010),glass)
+        _box(radar_finish,"VigaPosterior",Vector3(0,0.15,0.05),Vector3(0.34,0.04,0.018),dark)
+        _round(fittings,"BalizaMastil",Vector3(0,1.409,0.10),0.032,0.026,6,enamel)
     var wake:=_node(root,"Estela")
     var foam:=_mat(Color.WHITE,0.96,0.0)
     foam.vertex_color_use_as_albedo=true
@@ -413,6 +508,22 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var debris:=_node(fx,"Restos")
     for i in range(3):
         _box(debris,"Placa_%d"%i,Vector3(-0.18+i*0.15,0.49,0.91),Vector3(0.10,0.04,0.13),soot).rotation.y=0.45*i
+    if lod>=13:
+        # Damage follows the hull structure and is fully reversible. The
+        # nested groups inherit existing stage timing without new allocations.
+        var exposed:=_mat(Color("#655149"),0.90,0.40)
+        var charred:=_mat(Color("#252729"),0.98,0.01)
+        _inspection_steel(exposed)
+        _inspection_steel(charred)
+        for side in [-1,1]:
+            _hull_plate(scars,side,"PinturaDescascada_%d"%side,-0.30,0.30,0.20,0.045,exposed)
+            _hull_plate(scars,side,"Cicatriz_%d"%side,-0.27,0.278,0.12,0.014,charred)
+        _block(debris,"ChapaDoblada",Vector3(-0.24,0.52,0.99),Vector3(0.16,0.045,0.17),exposed).rotation.z=0.24
+        _box(debris,"HollinCubierta",Vector3(0.20,0.471,0.95),Vector3(0.25,0.012,0.27),charred)
+        var inner:=_mat(Color("#ffe09a"),0.70,0.0)
+        inner.emission_enabled=true
+        inner.emission=Color("#f5a138")
+        _round(flames,"Nucleo",Vector3(0,0.095,0),0.038,0.18,6,inner,0.10)
     var shot:=_node(turret,"DestelloProa",Vector3(0,0.15,-0.38))
     _round(shot,"Luz",Vector3.ZERO,0.073,0.14,8,fire,0.05).rotation.x=PI*0.5
     var hit:=_node(ship,"Impacto",Vector3(0.67,0.48,0.08))

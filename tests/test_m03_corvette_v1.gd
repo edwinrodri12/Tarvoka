@@ -76,6 +76,27 @@ func variant(faction:int,lod:int)->int:
     check((steel_mat.albedo_texture!=null)==(lod>=13),"inspection-only hull texture")
     if lod>=13:
         check(steel_mat.albedo_texture.get_width()==64 and steel_mat.albedo_texture.get_image().has_mipmaps(),"mipmapped steel grain")
+        check(steel_mat.roughness_texture!=null and steel_mat.roughness_texture.get_image().has_mipmaps(),"real mipmapped roughness map")
+        var finish:Node3D=m.get_node("Buque/AcabadoNavalV16")
+        check(finish.get_child_count()>=40,"close maritime finish groups")
+        var all_finish:Array[MeshInstance3D]=[]
+        meshes(finish,all_finish)
+        for part in all_finish:
+            var faces:int=part.mesh.get_faces().size()/3
+            closed(part,faces,0.000000001)
+        for side in [-1,1]:
+            var rail:MeshInstance3D=finish.get_node("PasamanosPopa_%d"%side)
+            for i in range(3):
+                var post:MeshInstance3D=finish.get_node("PostePopa_%d_%d"%[side,i])
+                check(post.position.y+post.get_aabb().position.y<=0.468 and post.position.y+post.get_aabb().end.y>=rail.position.y+rail.get_aabb().position.y,"aft rail physically seated and connected")
+            var hull_strip:MeshInstance3D=finish.get_node("Cintura_%d"%side)
+            for point in hull_strip.mesh.get_faces():
+                var p:Vector3=hull_strip.transform*point
+                check(p.z>=-0.77 and p.z<=0.58 and p.y>=0.025 and p.y<=0.326,"midship trim fits known hull plane")
+        var steel_finish:StandardMaterial3D=(finish.get_node("GoteronPuente") as MeshInstance3D).material_override
+        var rubber_finish:StandardMaterial3D=(finish.get_node("BocaEscape_1") as MeshInstance3D).material_override
+        check(steel_finish.metallic>0.70 and rubber_finish.metallic<0.05 and rubber_finish.roughness>0.85,"distinct metal and rubber finish")
+        check(m.has_node("Buque/TorreProa/AcabadoTorreV16") and m.has_node("Buque/Radar/AcabadoRadarV16"),"hardware attached to original animated pivots")
         for side in [-1,1]:
             for i in range(3):
                 var plate:MeshInstance3D=m.get_node("Buque/PanelCasco_%d_%d"%[side,i]) as MeshInstance3D
@@ -90,7 +111,7 @@ func variant(faction:int,lod:int)->int:
                     check(p.z>=-0.77 and p.z<=0.58 and p.y>=0.025 and p.y<=0.326,"panel stays on planar hull section")
                 check(low<-0.001 and high>0.005 and high<0.016,"panel embedded without floating")
     else:
-        check(not m.has_node("Buque/PanelCasco_1_0"),"no close details at tactical LOD")
+        check(not m.has_node("Buque/PanelCasco_1_0") and not m.has_node("Buque/AcabadoNavalV16"),"no close details at tactical LOD")
     var plume:MeshInstance3D=m.get_node("Buque/Dano/Humo/PlumaContinua") as MeshInstance3D
     closed(plume,180 if lod>=13 else 14*(8 if lod>=8 else 6),0.003)
     check(plume.get_aabb().size.y<0.95 and plume.get_aabb().size.x>0.34,"short billowing plume with broad lobes")
@@ -163,6 +184,9 @@ func variant(faction:int,lod:int)->int:
     check(counts(m,list)==original,"repair restores exact budget")
     check(Art.pose(m,"move",0.25) and (m.get_node("Estela") as Node3D).visible,"wake animates")
     check(Art.pose(m,"attack",0.25) and (m.get_node("Buque/TorreProa/DestelloProa") as Node3D).visible,"attack flash visible")
+    if lod>=13:
+        check(absf((m.get_node("Buque/TorreProa") as Node3D).rotation.y)>0.1,"finished turret retains live pivot")
+        check(absf((m.get_node("Buque/Radar") as Node3D).rotation.y)>0.1,"finished radar retains live pivot")
     check(Art.pose(m,"idle",0.0) and not (m.get_node("Estela") as Node3D).visible and not (m.get_node("Buque/TorreProa/DestelloProa") as Node3D).visible,"idle clears effects")
     check(Art.pose_impact(m,"bullet",0.1) and (m.get_node("Buque/Impacto") as Node3D).visible,"bullet visual")
     check(Art.pose_impact(m,"explosive",0.25) and (m.get_node("Buque/Impacto/Onda") as Node3D).visible,"explosive visual")
@@ -211,7 +235,7 @@ func _run()->void:
         var low:int=variant(faction,6)
         var mid:int=variant(faction,8)
         var high:int=variant(faction,13)
-        check(low==1332 and mid==1532 and mid<high and high<4500,"exact V1.1 tactical allocation and bounded inspection")
+        check(low==1332 and mid==1532 and mid<high and high<6500,"exact V1.1 tactical allocation and bounded inspection")
     check(workload.size()==135 and resources.size()*3<instances,"135 states and immutable mesh reuse")
     var first:Node3D=Art.build(0,13)
     var second:Node3D=Art.build(1,13)
@@ -256,7 +280,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.5","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.6","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -315,5 +339,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.5: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.6: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
