@@ -29,6 +29,26 @@ func _run() -> void:
     assert(mobile.portraits[1].texture != null)
     assert(board.state == original)
 
+    # The original compatibility crests remain hidden and tree-owned.
+    for strip in [desktop,mobile,screen.results_panel.commander_matchup]:
+        assert(strip.crests.size()==2)
+        for crest in strip.crests:
+            assert(strip.is_ancestor_of(crest) and not crest.visible)
+    var strip_script=desktop.get_script()
+    var retired:Array[WeakRef]=[]
+    for index in range(16):
+        var sample:Control=strip_script.new()
+        sample.compact=index%2==0
+        root.add_child(sample)
+        for crest in sample.crests:
+            assert(sample.is_ancestor_of(crest) and not crest.visible)
+            retired.append(weakref(crest))
+        sample.free()
+    assert(retired.size()==32)
+    for reference in retired:
+        assert(reference.get_ref()==null)
+    print("PASS commander crest lifetime: 32 hidden nodes freed across 16 desktop/mobile strips")
+
     # Both presentation surfaces must share exactly the same game state,
     # never silently choose names from an unrelated selected unit.
     var picks: Dictionary = {"0":"sindicato_violeta","1":"orden_onix"}
