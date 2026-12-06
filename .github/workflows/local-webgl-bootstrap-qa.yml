@@ -1,0 +1,50 @@
+name: TARVOKA isolated local WebGL bootstrap
+on:
+  push:
+    branches: [qa/local-webgl-bootstrap-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  template:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify official Godot 4.3 Web template and archive only necessary members
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tarvoka-web-bootstrap
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          cd /tmp
+          curl -fLsS --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o Godot_v4.3-stable_export_templates.tpz
+          curl -fLsS --retry 3 "$BASE/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          grep -E '[ *]Godot_v4\.3-stable_export_templates\.tpz$' SHA512-SUMS.txt > tarvoka-web-bootstrap/official.sha512
+          test "$(wc -l < tarvoka-web-bootstrap/official.sha512)" -eq 1
+          sha512sum -c tarvoka-web-bootstrap/official.sha512
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/web_nothreads_release.zip > tarvoka-web-bootstrap/web_nothreads_release.zip
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/version.txt > tarvoka-web-bootstrap/version.txt
+          grep -Fx '4.3.stable' tarvoka-web-bootstrap/version.txt
+          unzip -tq tarvoka-web-bootstrap/web_nothreads_release.zip
+          cd tarvoka-web-bootstrap
+          sha256sum web_nothreads_release.zip version.txt > extracted.sha256
+          rm -f /tmp/Godot_v4.3-stable_export_templates.tpz
+      - name: Archive exact candidate source for local native Web export
+        shell: bash
+        run: |
+          set -euo pipefail
+          git cat-file -e "f712d4258fa603d0a38af897a937a54258cc50ea^{commit}" || git fetch --no-tags origin f712d4258fa603d0a38af897a937a54258cc50ea
+          git archive --format=zip --output=/tmp/tarvoka-web-bootstrap/source.zip f712d4258fa603d0a38af897a937a54258cc50ea
+          printf '%s %s\n' f712d4258fa603d0a38af897a937a54258cc50ea "$(git rev-parse "f712d4258fa603d0a38af897a937a54258cc50ea^{tree}")" > /tmp/tarvoka-web-bootstrap/source.txt
+          cd /tmp/tarvoka-web-bootstrap
+          sha256sum source.zip > source.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-local-webgl-template-and-exact-source
+          path: /tmp/tarvoka-web-bootstrap/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
