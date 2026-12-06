@@ -124,20 +124,24 @@ def audit(path, source, model, bundle, revision, extended=False):
     result = dict(source=source,revision=revision,model=model,bundle=bundle,frames=len(frames),touch_sequences=len(groups),trusted_events=len(r['events']),motion=motion,restoration=restoration,scroll=moved['top']-first['top'],extended=extended)
     if extended:
         rows=r['lodReceipts']
-        need(set(rows)=={'lod6','lod8','lod13','destroyed8','restored13'}, 'Wrong extended native receipts')
-        for key,lod,stage in [('lod6',6,0),('lod8',8,0),('lod13',13,0),('destroyed8',8,4),('restored13',13,0)]:
+        need(set(rows)=={'lod6','lod8','lod13','destroyed13','destroyed8','restored8','restored13'}, 'Wrong extended native receipts')
+        for key,lod,stage in [('lod6',6,0),('lod8',8,0),('lod13',13,0),('destroyed13',13,4),('destroyed8',8,4),('restored8',8,0),('restored13',13,0)]:
             receipt(rows[key],revision,lod,stage)
         need(rows['lod6']['triangles']<rows['lod8']['triangles']<rows['lod13']['triangles']==r['receipt']['triangles']==rows['restored13']['triangles'], 'Wrong LOD budget')
+        need(rows['restored8']['triangles']==rows['lod8']['triangles'] and rows['restored8']['visible_meshes']==rows['lod8']['visible_meshes'], 'Restored LOD8 geometry mismatch')
+        for key in ('width_ratio','height_ratio'):
+            need(type(rows['restored8'].get(key)) in (int,float) and type(rows['lod8'].get(key)) in (int,float) and abs(rows['restored8'][key]-rows['lod8'][key])<=0.001, 'Restored LOD8 camera mismatch')
         diffs={a+' -> '+b:delta(frames[a],frames[b]) for a,b in [('scrolled','lod6'),('lod6','lod8'),('lod8','lod13')]}
         deeper=thumb(frames['damage-menu'])
         shift=int(0.5+(deeper['top']-moved['top'])*270/(moved['top']-first['top']))
         damage=delta(frames['lod13'],frames['damage4'])
         restore=delta(frames['lod13'],frames['restored-lod13'])
-        need((diffs,deeper,shift,damage,restore)==(r['lodDeltas'],r['deeper'],r['shift'],r['damageDelta'],r['damageRestore']), 'Extended pixel receipt mismatch')
-        need(min(diffs.values())>100 and damage>1000 and delta(frames['lod8'],frames['damage4-lod8'])>1000 and restore<=100 and delta(frames['lod8'],frames['restored-lod8'])<=100, 'Extended damage/LOD thresholds not met')
+        restore8=delta(frames['lod8'],frames['restored-lod8'])
+        need((diffs,deeper,shift,damage,restore,restore8)==(r['lodDeltas'],r['deeper'],r['shift'],r['damageDelta'],r['damageRestore'],r['damageRestore8']), 'Extended pixel receipt mismatch')
+        need(min(diffs.values())>100 and damage>1000 and delta(frames['lod8'],frames['damage4-lod8'])>1000 and restore<=100 and restore8<=100, 'Extended damage/LOD thresholds not met')
         ys=[233,280,327,562-shift,280-shift,374-shift,327-shift]
         need([groups[i][0]['y'] for i in (2,3,4,6,7,8,9)]==ys, 'Wrong touch control positions')
-        result.update(lod_deltas=diffs,damage_delta=damage,damage_restore=restore)
+        result.update(lod_deltas=diffs,damage_delta=damage,damage_restore=restore,damage_restore8=restore8)
     return result
 
 

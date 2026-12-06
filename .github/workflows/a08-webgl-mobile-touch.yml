@@ -1,7 +1,7 @@
 name: TARVOKA A08 mobile landscape native touch QA
 on:
   push:
-    branches: ['qa/a08-v1102-mobile-touch-20261206']
+    branches: ['qa/a08-v1102-mobile-touch-20261206', 'qa/a08-mobile-damage-v2-20261206']
     paths:
       - 'tools/check_a08_webgl_mobile_touch.cjs'
       - '.github/workflows/a08-webgl-mobile-touch.yml'
@@ -20,6 +20,11 @@ on:
         description: 'Reviewed exact head SHA of export'
         required: true
         type: string
+      extended:
+        description: 'Exercise native LOD and destruction/restoration controls'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
   actions: read
@@ -38,8 +43,9 @@ jobs:
       - name: Validate script syntax
         run: node --check tools/check_a08_webgl_mobile_touch.cjs
       - name: Test real mobile touch controls on the exact archived native WebGL build
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-v1102-mobile-touch-20261206'
         env:
+          A08_EXTENDED_TOUCH: ${{ inputs.extended || false }}
           PAGES_RUN: ${{ inputs.pages_run || '47598073368' }}
           A08_POINTER_SOURCE: ${{ inputs.source || 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' }}
         run: |
@@ -89,7 +95,7 @@ jobs:
           done
           timeout 240s node tools/check_a08_webgl_mobile_touch.cjs 2>&1 | tee build/qa/a08-webgl-touch/touch.log
       - uses: actions/upload-artifact@v4
-        if: always() && github.event_name != 'pull_request'
+        if: always() && (github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-v1102-mobile-touch-20261206')
         with:
           name: tarvoka-a08-webgl-mobile-touch
           path: build/qa/a08-webgl-touch/
