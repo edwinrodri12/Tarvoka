@@ -7,6 +7,7 @@ const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
+const Payload=preload("res://scripts/ui/A08PayloadImpact3D.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 var failures: int=0
 
@@ -80,10 +81,23 @@ func _run() -> void:
     before=board.state.duplicate(true)
     check(prepare(view,board,"A08-A",Vector2i(6,4),"attack"),"legal ground attack quote")
     expected=Session.attack(before,"A08-A","G01-E")
+    check((view.get("_scene") as Node3D).get_node_or_null(Payload.CONTROLLER)==null,"preview never creates target effect")
     view.call("_confirm_3d_order")
     actions=driver(view)
     model=aircraft(view,"A08-A")
     check(board.state==expected.get("state",{}) and actions!=null and Art.has_model(model),"exact authoritative attack")
+    var pulse:Node3D=(view.get("_scene") as Node3D).get_node_or_null(Payload.CONTROLLER) as Node3D
+    check(pulse!=null,"player confirmed strike has target effect")
+    if pulse!=null:
+        pulse.set_process(false)
+        check(not pulse.visible and pulse.get_meta("visual_only",false) and not pulse.has_meta("cell"),"visual only delayed player pulse")
+        pulse.call("advance",0.54)
+        check(not pulse.visible,"player pulse not before release")
+        pulse.call("advance",0.02)
+        check(pulse.visible,"player pulse visible after release")
+        pulse.call("advance",0.21)
+        check(not pulse.visible and pulse.is_queued_for_deletion(),"player pulse expires")
+    check(board.state==expected.get("state",{}),"player pulse preserves engine state")
     if actions!=null and model!=null:
         actions.set_process(false)
         actions.call("advance",0.55)
@@ -120,6 +134,8 @@ func _run() -> void:
         wrecks.set_process(false)
         var wreck := wrecks.get_child(0) as Node3D
         check(wreck.get_instance_id()==old_id and not wreck.has_meta("cell") and wreck.visible and Art.stage(wreck)==old_stage,"same old public mesh remains visible without tactical identity")
+        var flash:=wreck.get_node("Effects/Impact") as Node3D
+        check(flash.scale.x>=1.40 and flash.scale.x<=2.10,"bounded player tactical flash")
         check((wreck.get_node("Effects/Impact") as Node3D).visible,"actual initial defeat impact")
         var inherited_cursor:=view.get("_cursor") as MeshInstance3D
         check(inherited_cursor!=null and not inherited_cursor.visible,"newly defeated A08 does not retain inspection ring")
