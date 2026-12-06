@@ -9,6 +9,7 @@ const MIN_DENSE: int=4
 const MAX_DETAILED: int=8
 const STEP_SLOTS: int=7
 const STEP_SOFT_US: int=2000
+const INTERACTION_SETTLE_FRAMES: int=3
 const INSTALLED: String="tarvoka_engineer_index_installed"
 var _scene: WeakRef
 var _queue: Array[WeakRef]=[]
@@ -17,6 +18,7 @@ var _session: Dictionary={}
 var _current: WeakRef
 var _receipt: Dictionary={}
 var _generation: int=0
+var _settle_frames: int=0
 
 func _eligible(model: Node3D,scene: Node3D)->bool:
     return is_instance_valid(model) and not model.is_queued_for_deletion() and model.get_parent()==scene and model.is_visible_in_tree() and str(model.name).begins_with("Unidad3D_") and str(model.get_meta("tarvoka_engineer_game_role",""))=="engineer" and int(model.get_meta("tarvoka_infantry_lod",0))==8 and int(model.get_meta(Accessory.INSTALLED,0))==Accessory.EXPECTED_SAVING and Review._eligible(model)
@@ -35,6 +37,7 @@ func _cancel_work()->void:
     _queue.clear()
     _current=null
     _scene=null
+    _settle_frames=0
 
 # Before a view frees/replaces its tree, cancel private unfinished work.
 # Retain the bounded session only for another dense map in this view.
@@ -58,6 +61,7 @@ func attach(scene: Node3D)->Dictionary:
             visible.append(child as Node3D)
     _receipt={"generation":_generation,"eligible":visible.size(),"installed":0,"rejected":0,
         "steps":0,"processed_slots":0,"peak_begin_us":0,"peak_prepare_us":0,"peak_finish_install_us":0,
+        "interaction_paused_frames":0,"settle_paused_frames":0,
         "policy":"dense" if visible.size()>=MIN_DENSE and visible.size()<=MAX_DETAILED else "skip"}
     # Sparse maps do not subsidize a retained raw-snapshot cache.
     # Fail closed if the actual battle detail budget ever changes.
@@ -95,7 +99,7 @@ func _reject_current()->void:
 # Exactly one incremental preparation step or one finish/install per call.
 # Finishing is deliberately on a separate frame; its validation/install
 # is atomic and measured independently, not subject to a hard deadline.
-func step()->void:
+func step(interaction_busy: bool=false)->void:
     if _scene==null:
         return
     var scene: Node3D=_active_scene()
@@ -103,6 +107,17 @@ func step()->void:
         close()
         return
     if not pending():
+        return
+    # Never spend conversion/atomic-install CPU during gestures or
+    # authoritative order playback. Still validate the scene above so
+    # interaction cannot keep a freed scene or its cache alive.
+    if interaction_busy:
+        _settle_frames=INTERACTION_SETTLE_FRAMES
+        _receipt["interaction_paused_frames"]=int(_receipt.get("interaction_paused_frames",0))+1
+        return
+    if _settle_frames>0:
+        _settle_frames-=1
+        _receipt["settle_paused_frames"]=int(_receipt.get("settle_paused_frames",0))+1
         return
     if _work.is_empty():
         var handle: WeakRef=_queue.pop_front()

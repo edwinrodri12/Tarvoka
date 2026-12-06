@@ -79,9 +79,40 @@ func _run()->void:
         # Invalid input must not cancel valid current work.
         check(not view.open_from_state({"terrain":[]},"",0,false),"invalid rebuild rejected")
         check(view.engineer_index_receipt().get("generation",-1)==initial.get("generation",-2),"invalid rebuild preserves generation")
+        if round_index==0:
+            # Hold a real view gesture while its work is pending, using
+            # the same fields consumed by the production input handler.
+            view.preview.render_target_update_mode=SubViewport.UPDATE_DISABLED
+            view._mouse_down=true
+            var frozen: Dictionary=view.engineer_index_receipt()
+            for i in range(5):
+                await process_frame
+            var paused: Dictionary=view.engineer_index_receipt()
+            check(paused["processed_slots"]==frozen["processed_slots"] and paused["installed"]==frozen["installed"],"mouse interaction pauses all optimization")
+            check(int(paused["interaction_paused_frames"])>=4,"actual process hook records mouse pause")
+            view._mouse_down=false
+            view._touch_points={0:Vector2(120,120),1:Vector2(180,120)}
+            for i in range(4):
+                await process_frame
+            var touch_paused: Dictionary=view.engineer_index_receipt()
+            check(touch_paused["processed_slots"]==frozen["processed_slots"] and touch_paused["installed"]==frozen["installed"],"multitouch interaction pauses all optimization")
+            view._touch_points.clear()
+            view._order_quote={"qa_pending":true}
+            for i in range(4):
+                await process_frame
+            var order_paused: Dictionary=view.engineer_index_receipt()
+            check(order_paused["processed_slots"]==frozen["processed_slots"] and order_paused["installed"]==frozen["installed"],"pending order pauses background work")
+            view._order_quote.clear()
+            # The next few frames are reserved for settling after input.
+            for i in range(2):
+                await process_frame
+            var settling: Dictionary=view.engineer_index_receipt()
+            check(settling["processed_slots"]==frozen["processed_slots"],"settling frames do not process geometry")
         var frames: int=await _wait_for_view(view)
         var receipt: Dictionary=view.engineer_index_receipt()
         check(int(receipt.get("installed",0))==8 and int(receipt.get("rejected",-1))==0,"actual live view installs all eight")
+        if round_index==0:
+            check(int(receipt["interaction_paused_frames"])>=10 and int(receipt["settle_paused_frames"])==Controller.INTERACTION_SETTLE_FRAMES,"gesture pause and resume measured")
         check(_engineer_snapshots(view._scene)==before,"full live view geometry/material/selection unchanged")
         check(state==saved,"live view never changes game state")
         for i in range(8):

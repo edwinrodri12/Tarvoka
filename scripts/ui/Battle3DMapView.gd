@@ -736,11 +736,16 @@ func _process(_delta: float) -> void:
             _engineer_index.close()
         return
     if _engineer_index_enabled:
-        _engineer_index.step()
+        _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
         _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
     if preview.size.x > 1280 or preview.size.y > 800:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
+
+func _engineer_index_interaction_busy() -> bool:
+    # Cosmetic background work has lower priority than touch/camera,
+    # order confirmation and the real AI turn. No state is modified.
+    return _mouse_down or not _touch_points.is_empty() or not _order_quote.is_empty() or (is_instance_valid(_live_board) and bool(_live_board.get("_ai_running")))
 
 func set_engineer_index_enabled(enabled: bool) -> void:
     # Developer/QA escape hatch; disabling stops new work and releases the
