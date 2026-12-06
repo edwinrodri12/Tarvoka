@@ -51,7 +51,10 @@ static func create(terrain: Array, target: int = DEFAULT_TARGET, fair_round: boo
 
 # Immutable and deterministic. Scoring happens BEFORE faction switches.
 static func finish_turn(state: Dictionary) -> Dictionary:
-    var result: Dictionary = state.duplicate(true)
+    return finish_turn_owned(state.duplicate(true))
+
+# Internal session fast path, after the original state was detached.
+static func finish_turn_owned(result: Dictionary) -> Dictionary:
     if not result.has("control") or not result["control"] is Dictionary:
         return result
     var objectives: Dictionary = result["control"]

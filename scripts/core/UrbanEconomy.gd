@@ -91,7 +91,10 @@ static func can_capture(unit: Dictionary) -> bool:
     return int(unit.get("hp", 0)) > 0 and Domains.domain(unit) == Domains.GROUND and str(unit.get("role", "")) in ["line", "scout", "assault", "engineer"]
 
 static func finish_turn(state: Dictionary) -> Dictionary:
-    var next: Dictionary = state.duplicate(true)
+    return finish_turn_owned(state.duplicate(true))
+
+# Internal session fast path. The caller already owns all nested fields.
+static func finish_turn_owned(next: Dictionary) -> Dictionary:
     if not next.has("economy") or not valid(next["economy"], next.get("terrain", [])):
         return next
     var side: int = int(next.get("faction", -1))
