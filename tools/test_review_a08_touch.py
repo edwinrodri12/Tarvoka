@@ -31,6 +31,31 @@ def fixture():
     return files,report
 
 
+def extended_fixture():
+    files,r=fixture()
+    base=Image.open(io.BytesIO(files['initial.png'])).convert('RGB')
+    scroll=Image.open(io.BytesIO(files['scrolled.png'])).convert('RGB')
+    low=scroll.copy(); ImageDraw.Draw(low).rectangle((80,100,120,140),fill=(120,120,120))
+    medium=scroll.copy(); ImageDraw.Draw(medium).rectangle((130,100,180,140),fill=(180,180,180))
+    deeper=scroll.copy(); draw=ImageDraw.Draw(deeper)
+    draw.rectangle((840,112,840,280),fill=(20,20,20))
+    draw.rectangle((840,196,840,364),fill=(120,120,120))
+    broken=deeper.copy(); ImageDraw.Draw(broken).rectangle((230,100,290,150),fill=(220,90,30))
+    broken8=broken.copy(); ImageDraw.Draw(broken8).rectangle((130,100,180,140),fill=(180,180,180))
+    frames={'lod6':low,'lod8':medium,'lod13':scroll,'damage-menu':deeper,'damage4':broken,'damage4-lod8':broken8,'restored-lod8':medium,'restored-lod13':base}
+    for n,im in frames.items():
+        f=io.BytesIO(); im.save(f,format='PNG'); files[n+'.png']=f.getvalue(); r['hashes'][n]=digest(f.getvalue())
+    r['lodReceipts']={name:dict(r['receipt'],lod=lod,stage=stage,triangles=tri) for name,lod,stage,tri in [('lod6',6,0,1412),('lod8',8,0,2016),('lod13',13,0,3520),('destroyed8',8,4,1800),('restored13',13,0,3520)]}
+    r['lodDeltas']={a+' -> '+b:delta(frames.get(a,scroll),frames[b]) for a,b in [('scrolled','lod6'),('lod6','lod8'),('lod8','lod13')]}
+    r['deeper']=thumb(deeper); r['shift']=203
+    r['damageDelta']=delta(scroll,broken); r['damageRestore']=delta(scroll,base)
+    def tap(y): return [('touchstart',680,y),('touchend',680,y)]
+    tail=tap(233)+tap(280)+tap(327)+[('touchstart',840,196),('touchmove',840,238),('touchend',840,280)]
+    for y in (562-203,280-203,374-203,327-203): tail+=tap(y)
+    r['events'] += [dict(type=t,x=x,y=y,trusted=True,target='CANVAS') for t,x,y in tail]
+    return files,r
+
+
 class TouchTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.path=Path(self.tmp.name)/'proof.zip'
@@ -70,6 +95,18 @@ class TouchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()
         self.write(*fixture())
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit(True)
+    def test_extended_valid(self):
+        self.write(*extended_fixture()); result=self.run_audit(True)
+        self.assertEqual((result['frames'],result['touch_sequences'],result['damage_restore']),(15,10,0))
+    def test_extended_wrong_damage_state(self):
+        files,r=extended_fixture(); r['lodReceipts']['destroyed8']['stage']=0; self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'LOD/damage'): self.run_audit(True)
+    def test_extended_wrong_control(self):
+        files,r=extended_fixture(); r['events'][-1]['y']+=1; r['events'][-2]['y']+=1; self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'control positions'): self.run_audit(True)
+    def test_extended_fake_pixel_receipt(self):
+        files,r=extended_fixture(); r['damageDelta']+=1; self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'Extended pixel receipt'): self.run_audit(True)
     def test_duplicate(self):
         with self.assertWarns(UserWarning): self.write(*fixture(),duplicate=True)
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()
