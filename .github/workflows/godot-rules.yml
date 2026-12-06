@@ -869,7 +869,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_visibility.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_visibility.gd 2>&1 | tee /tmp/tarvoka-headless-visibility.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-visibility.log; then exit 1; fi
+          grep -Fxq 'PASS fog engine: faction visibility, exploration, safe legacy/v1 saves, no hidden observations' /tmp/tarvoka-headless-visibility.log
+          grep -Fxq 'PASS owned capture and intel: 192 exact phases, 8 terminal paths, public snapshot and save isolation' /tmp/tarvoka-headless-visibility.log
 
       - name: Run portable save codec regression tests
         shell: bash
@@ -883,6 +886,7 @@ jobs:
           grep -Fxq 'PASS save integer bounds: 78 malformed inputs rejected before conversion; valid snapshot unchanged' /tmp/tarvoka-headless-save_codec.log
           grep -Fxq 'PASS shared board roster: 18 invalid armies, 256-unit limit, layered occupancy and full-scan lookup' /tmp/tarvoka-headless-save_codec.log
           grep -Fxq 'PASS indexed save contacts: 96 exact roundtrips, 576 forged snapshots denied, fog and legacy parity' /tmp/tarvoka-headless-save_codec.log
+          grep -Fxq 'PASS owned JSON decode: 48 exact portable snapshots, 192 malformed denials and independent reads' /tmp/tarvoka-headless-save_codec.log
           # Registry size can grow; the native test checks exact per-role counts.
           grep -Exq 'PASS shared roster codec parity: [1-9][0-9]* legal roundtrips, [1-9][0-9]* invalid field cases, [1-9][0-9]* registered roles' /tmp/tarvoka-headless-save_codec.log
 
@@ -918,3 +922,4 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-save_store.log; then exit 1; fi
           grep -Fxq 'PASS save store: roundtrip, rejected invalid state/path, malformed and missing file' /tmp/tarvoka-headless-save_store.log
           grep -Fxq 'PASS save recovery interruption: seven filesystem scenarios, independent manual save preserved' /tmp/tarvoka-headless-save_store.log
+          grep -Fxq 'PASS staged save identity: 12 filesystem checks, wrong valid snapshots rejected before rotation' /tmp/tarvoka-headless-save_store.log
