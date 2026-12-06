@@ -443,8 +443,12 @@ func refresh_from_board() -> void:
                     var uid:String=str(order.get("target_id",""))
                     var forecast:Dictionary=TacticalHints.attack_options(state,unit_id,cell).get(uid,{})
                     if not forecast.is_empty():
-                        order_detail.text="%s · -%d PV · Resp. %d" % [uid,int(forecast["damage"]),int(forecast["counter_damage"])]
-                        order_detail.tooltip_text=order_detail.text
+                        if not attack_choices.is_empty():
+                            order_title.text="ELIGE Y CONFIRMA"
+                            order_detail.text="%s · -%d PV · Resp. %d" % [uid,int(forecast["damage"]),int(forecast["counter_damage"])]
+                            order_detail.tooltip_text=order_detail.text+" · Toca la casilla otra vez para atacar."
+                        else:
+                            order_detail.text="Daño %d PV · Respuesta hasta %d PV" % [int(forecast["damage"]),int(forecast["counter_damage"])]
                     else:
                         order_detail.text="Objetivo ya no disponible"
                 elif kind=="move":
