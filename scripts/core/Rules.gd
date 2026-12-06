@@ -97,6 +97,12 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
     while cursor < frontier.size():
         var current: Vector2i = frontier[cursor]
         cursor += 1
+        var current_cost:int=int(distances[current])
+        # Every legal edge costs at least one internal point. An endpoint
+        # with no budget left cannot improve any neighbor. If a cheaper
+        # route later reaches it, relaxation queues it again normally.
+        if current_cost>=budget:
+            continue
         for direction in DIRECTIONS:
             var next: Vector2i = current + direction
             if not bounds.has_point(next) or blocked_set.has(next):
@@ -110,7 +116,7 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
             # move allowance. No chain of mountain shortcuts is permitted.
             if domain == Domains.GROUND and kind == "mountain" and current == origin and points > 0 and cost > budget:
                 cost = budget
-            var total: int = int(distances[current]) + cost
+            var total: int = current_cost + cost
             if total > budget or (distances.has(next) and int(distances[next]) <= total):
                 continue
             distances[next] = total
