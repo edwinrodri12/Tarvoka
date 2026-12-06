@@ -11,6 +11,7 @@ const GLASS:=Color("#31586b")
 const SAFETY:=Color("#b9a66d")
 static var _geometry:Dictionary={}
 static var _deck_texture:ImageTexture
+static var _steel_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72, metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -134,6 +135,37 @@ static func _deck_grain()->ImageTexture:
     _deck_texture=ImageTexture.create_from_image(image)
     return _deck_texture
 
+# Fine opaque mottling for the close inspection model. The tactical materials
+# stay byte-identical and no per-instance textures or shader variants are made.
+static func _steel_grain()->ImageTexture:
+    if _steel_texture!=null:
+        return _steel_texture
+    var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(64):
+            var grain:float=float((x*43+y*19+(x*y)%37)%23)/255.0
+            var seam:float=0.05 if y%32==0 else 0.0
+            var value:float=0.89+grain-seam
+            image.set_pixel(x,y,Color(value,value,value))
+    image.generate_mipmaps()
+    _steel_texture=ImageTexture.create_from_image(image)
+    return _steel_texture
+
+static func _inspection_steel(mat:StandardMaterial3D)->void:
+    mat.albedo_texture=_steel_grain()
+    mat.uv1_triplanar=true
+    mat.uv1_scale=Vector3(2.2,2.2,2.2)
+    mat.uv1_triplanar_sharpness=5.0
+
+# The midship hull side is one planar section (-0.77 <= z <= 0.58).
+# Fit closed panel plates to its actual slope rather than floating above it.
+static func _hull_plate(ship:Node3D,side:int,label:String,z:float,y:float,length:float,height:float,mat:Material)->MeshInstance3D:
+    var slope:float=(0.67-0.62)/(0.58+0.77)
+    var x:float=0.62+(z+0.77)*slope
+    var n:=_box(ship,label,Vector3(float(side)*(x+0.003),y,z),Vector3(0.014,height,length),mat)
+    n.rotation.y=float(side)*atan(slope)
+    return n
+
 static func _smoke_vertex(t:SurfaceTool,p:Vector3)->void:
     var tone:Color=Color("#343b41").lerp(Color("#767e82"),smoothstep(0.0,1.04,p.y))
     t.set_color(tone.lerp(tone.lightened(0.10),0.5+0.5*sin(13.0*p.x+8.0*p.z+11.0*p.y)))
@@ -215,7 +247,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.1")
+    root.set_meta("m03_art_revision","1.2")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -232,6 +264,9 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var safety:=_mat(SAFETY,0.82)
     var hullmat:=_mat(Color.WHITE)
     hullmat.vertex_color_use_as_albedo=true
+    if lod>=13:
+        _inspection_steel(hullmat)
+        _inspection_steel(steel)
     var ship:=_node(root,"Buque")
     # Long, low escort hull, not the broad rectangular M07 landing hull.
     var rings:Array[PackedVector3Array]=[
@@ -274,11 +309,19 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _box(ship,"BarraPopa",Vector3(0,0.53,1.57),Vector3(0.68,0.035,0.035),steel)
     if lod>=13:
         var panel:=_mat(Color("#5e6b72"),0.82)
+        var hull_panel:=_mat(Color("#687780"),0.75,0.21)
+        var hull_trim:=_mat(Color("#46545e"),0.85,0.12)
+        _inspection_steel(hull_panel)
         _block(ship,"RegistroProa",Vector3(0,0.477,-1.39),Vector3(0.14,0.045,0.13),panel)
         _round(ship,"CabrestanteProa",Vector3(0,0.51,-1.28),0.055,0.09,8,dark)
         _block(ship,"RegistroPopa",Vector3(0,0.485,0.79),Vector3(0.27,0.045,0.16),panel)
         for side in [-1,1]:
             var s:float=float(side)
+            for i in range(3):
+                var z:float=-0.47+0.38*i
+                _hull_plate(ship,side,"PanelCasco_%d_%d"%[side,i],z,0.15,0.30,0.10,hull_panel)
+                _hull_plate(ship,side,"JuntaCasco_%d_%d"%[side,i],z-0.145,0.15,0.012,0.10,hull_trim)
+            _hull_plate(ship,side,"ListonCasco_%d"%side,0.03,0.205,0.91,0.013,hull_trim)
             for i in range(5):
                 _round(ship,"Poste_%d_%d"%[side,i],Vector3(s*0.48,0.52,-0.62+0.24*i),0.013,0.14,6,steel)
             _box(ship,"Baranda_%d"%side,Vector3(s*0.48,0.59,-0.14),Vector3(0.025,0.025,0.99),steel)
@@ -289,6 +332,12 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _round(ship,"BitaProa_%d"%side,Vector3(s*0.19,0.51,-1.25),0.025,0.075,6,steel)
             _box(ship,"GuiaPopa_%d"%side,Vector3(s*0.34,0.477,1.32),Vector3(0.022,0.018,0.36),safety)
         _round(ship,"Antena",Vector3(0.16,1.49,0.28),0.018,0.31,6,steel,0.45)
+        _block(ship,"ModuloOptico",Vector3(0,1.35,-0.035),Vector3(0.15,0.13,0.13),panel)
+        _box(ship,"FrenteOptico",Vector3(0,1.35,-0.102),Vector3(0.09,0.07,0.018),glass)
+        for side in [-1,1]:
+            var s:float=float(side)
+            _block(ship,"SoporteSensor_%d"%side,Vector3(s*0.125,1.25,0.10),Vector3(0.08,0.13,0.13),panel)
+            _box(ship,"PanelSensor_%d"%side,Vector3(s*0.172,1.25,0.10),Vector3(0.018,0.078,0.085),glass)
     var wake:=_node(root,"Estela")
     var foam:=_mat(Color.WHITE,0.96,0.0)
     foam.vertex_color_use_as_albedo=true
