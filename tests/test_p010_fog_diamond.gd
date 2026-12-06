@@ -59,6 +59,7 @@ func _edge_contracts() -> void:
 
 func _initialize() -> void:
     _edge_contracts()
+    _malformed_sight_identity()
     var checks := 0
     var cells := 0
     var rng := RandomNumberGenerator.new()
@@ -141,3 +142,59 @@ func _initialize() -> void:
     assert(checks == 216)
     print("PASS fog diamond parity: %d exact snapshots and %d visible entries, detached projections" % [checks,cells])
     quit(0)
+
+# Public sight must never be created by type coercion or invalid identity.
+# Reject only the invalid record; unrelated legal observers retain sight.
+func _malformed_sight_identity()->void:
+    var terrain:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        for x in range(10):
+            row.append("plain")
+        terrain.append(row)
+    var checks:=0
+    for side in [0,1]:
+        var state:Dictionary={"terrain":terrain,"fog_enabled":true,
+            "units":[{"id":"scout","faction":side,"hp":100,"pos":Vector2i(1,1),"vision":3},
+                {"id":"enemy","faction":1-side,"hp":100,"pos":Vector2i(2,1),"vision":3},
+                {"id":"reserve","faction":side,"hp":100,"pos":Vector2i(8,6),"vision":1}]}
+        var baseline:Dictionary=state.duplicate(true)
+        var without:Dictionary=state.duplicate(true)
+        without["units"].remove_at(0)
+        var expected:Dictionary=V.visible_cells(without,side)
+        assert(V.is_unit_visible(state,side,"enemy"))
+        assert(not V.is_unit_visible(without,side,"enemy"))
+        var specs:Array=[["faction",str(side)],["faction",float(side)],["faction",null],
+            ["hp","100"],["hp",100.0],["hp",[]],["hp",-1],
+            ["vision","8"],["vision",null],["vision",{}],
+            ["id",null],["id",""],["id",123],["pos",[1,1]]]
+        for spec in specs:
+            var bad:Dictionary=state.duplicate(true)
+            bad["units"][0][spec[0]]=spec[1]
+            var snapshot:Dictionary=bad.duplicate(true)
+            assert(V.visible_cells(bad,side)==expected)
+            assert(not V.is_unit_visible(bad,side,"scout"))
+            assert(not V.is_unit_visible(bad,side,"enemy"))
+            assert(V.observed_state(bad,side)["units"]==[bad["units"][2]])
+            var updated:Dictionary=V.update_exploration(bad)
+            assert(not updated["contacts"][str(side)].has("enemy"))
+            assert(not updated["contacts"][str(1-side)].has("scout"))
+            assert(bad==snapshot)
+            checks+=1
+        for spec in [["hp","100"],["faction",str(1-side)],["id",123],["vision",[]]]:
+            var bad:Dictionary=state.duplicate(true)
+            bad["units"][1][spec[0]]=spec[1]
+            assert(V.visible_cells(bad,side)==V.visible_cells(state,side))
+            assert(not V.is_unit_visible(bad,side,"enemy"))
+            assert(V.observed_state(bad,side)["units"]==[bad["units"][0],bad["units"][2]])
+            assert(V.update_exploration(bad)["contacts"][str(side)].is_empty())
+            checks+=1
+        var broken:Dictionary=state.duplicate(true)
+        broken["terrain"]=[]
+        assert(not V.is_unit_visible(broken,side,"scout"))
+        var legacy:Dictionary=state.duplicate(true)
+        legacy["units"][0].erase("vision")
+        assert(V.visible_cells(legacy,side)==V.visible_cells(state,side))
+        assert(state==baseline)
+    assert(checks==36)
+    print("PASS fog sight identity: 36 malformed scouts/contacts, independent sight and legacy radius")
