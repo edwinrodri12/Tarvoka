@@ -159,6 +159,11 @@ jobs:
           
           static func sight_snapshot(state: Dictionary, faction: int) -> Dictionary:
               return {"visible":visible_cells(state,faction),"explored":explored_cells(state,faction)}
+
+          # Current Session may own its snapshot. The historical arm must
+          # still execute the original copying exploration implementation.
+          static func update_exploration_owned(state: Dictionary) -> Dictionary:
+              return update_exploration(state)
           LEGACY_SIGHT_API
           trap 'cp /tmp/p010/optimized.gd scripts/core/BasicAI.gd; cp /tmp/p010/optimized-visibility.gd scripts/core/Visibility.gd' EXIT
           for variant in baseline optimized optimized baseline; do
