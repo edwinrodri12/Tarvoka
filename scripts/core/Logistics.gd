@@ -238,6 +238,7 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
         return invalid
     var best: Dictionary = invalid
     var best_units := 0
+    var best_pos := Vector2i(-1,-1)
     for truck in state["units"]:
         if not truck is Dictionary or truck.get("role") != "logistics" or truck.get("domain","ground") != "ground":
             continue
@@ -258,9 +259,23 @@ static func quote(state: Dictionary, unit_id: String) -> Dictionary:
             continue
         var proposed: Dictionary = _calculate_quote(recipient, credits, "truck", str(truck["id"]), int(truck.get("supply_ammo", TRUCK_AMMO_CAP)), int(truck.get("supply_fuel", TRUCK_FUEL_CAP)))
         var count: int = int(proposed.get("ammo", 0)) + int(proposed.get("fuel", 0))
-        if proposed.get("valid", false) and count > best_units:
+        if not proposed.get("valid", false):
+            continue
+        # The amount delivered still decides first. For equal amounts use
+        # the same Y-first, faction-relative X order as supply navigation.
+        # A reordered save must not silently debit a different truck.
+        var preferred := false
+        if count == best_units:
+            if truck_pos.y != best_pos.y:
+                preferred = truck_pos.y < best_pos.y
+            elif truck_pos.x != best_pos.x:
+                preferred = truck_pos.x < best_pos.x if side == 0 else truck_pos.x > best_pos.x
+            else:
+                preferred = str(truck["id"]) < str(best.get("source_id",""))
+        if count > best_units or preferred:
             best = proposed
             best_units = count
+            best_pos = truck_pos
     return best
 
 # Validate only transaction participants, without scanning every map cell
