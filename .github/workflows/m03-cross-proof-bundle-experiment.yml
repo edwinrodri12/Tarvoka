@@ -1,0 +1,34 @@
+name: M03 historical native and browser cross-proof
+on:
+  push:
+    branches: [qa/m03-cross-proof-bundle-tests-20261206]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run negative provenance fixtures
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_cross_proof.py' -v
+      - name: Reconcile exact V1.3 native and WebGL archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15966534007/zip" > /tmp/native.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15968347234/zip" > /tmp/web.zip
+          echo "06962a551db6dd945cb9cfaee55d8678d787725a3bc6399a404b5a6a7f2416e1  /tmp/native.zip" | sha256sum -c
+          echo "7fc5c89d3f4f791830f99c579326ae5152514cde869b51d557a34ab3934d2f88  /tmp/web.zip" | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15967919468/zip" > /tmp/pages.zip
+          echo "bc2ab2b9a9b9fb9c6168923cbc43b6ed759785955d85f9bd04432519b4245aef  /tmp/pages.zip" | sha256sum -c
+          mkdir -p build/qa/m03-cross
+          python3 -B tools/review_m03_cross_proof.py /tmp/native.zip /tmp/web.zip --candidate b45f12f4a4c1d586a12ba66e913fd81c9bfe0778 --historical-v13-no-native-frame-receipt --bundle /tmp/pages.zip | tee build/qa/m03-cross/proof.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-historical-cross-proof
+          path: build/qa/m03-cross/
+          retention-days: 14
