@@ -577,23 +577,29 @@ func _test_service_field_contract(map:Array,policy:Dictionary)->void:
 
 # Frozen reference of the former nested scan: every friendly camp checks
 # all units in roster order, and the bill follows the original camp order.
-func _scan_reference(state:Dictionary,side:int,policy:Dictionary)->Dictionary:
+func _scan_reference(state:Dictionary,side:int,policy:Dictionary) -> Dictionary:
     var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
-    var remaining:int=state["economy"]["credits"][side]
+    var economy:Dictionary=state["economy"]
+    var credits:Variant=economy.get("credits",[])
+    if not credits is Array or credits.size()!=2 or not credits[side] is int or credits[side]<0 or credits[side]>Economy.MAX_CREDITS or not economy.get("modern",false) is bool:
+        return result
+    var remaining:int=int(credits[side])
     for camp in state.get("camps",[]):
-        if camp["owner"]!=side or camp["hp"]<=0:
+        if not camp is Dictionary or int(camp.get("owner",-1))!=side or int(camp.get("hp",0))<=0:
             continue
         for unit in state["units"]:
-            if unit["faction"]!=side or unit["pos"]!=camp["pos"]:
+            if not unit is Dictionary or int(unit.get("faction",-1))!=side or unit.get("pos")!=camp.get("pos"):
                 continue
-            var service:Dictionary=Services.quote_unit(camp["kind"],unit,bool(state["economy"].get("modern",false)),remaining,policy)
+            var service:Dictionary=Services.quote_unit(str(camp["kind"]),unit,bool(economy.get("modern",false)),remaining,policy)
             if not service.get("valid",false):
                 continue
-            remaining-=service["cost"]
-            result["cost"]+=service["cost"]
-            result["occupants"][unit["id"]]=true
-            service["kind"]=camp["kind"]
-            result["quotes"][unit["id"]]=service
+            var cost:int=int(service["cost"])
+            var uid:String=str(unit["id"])
+            remaining-=cost
+            result["cost"]+=cost
+            result["occupants"][uid]=true
+            service["kind"]=str(camp["kind"])
+            result["quotes"][uid]=service
             break
     return result
 
@@ -777,7 +783,7 @@ func _benchmark_service_index(policy:Dictionary)->void:
         indexed_samples.sort()
         assert(reference_samples.size()==72 and indexed_samples.size()==72)
         print("CAMP_SERVICE_AB "+JSON.stringify({
-            "map":"%dx%d" % [size.x,size.y],"units":count,"samples":72,"order":"ABBA/BAAB",
+            "map":"%dx%d" % [size.x,size.y],"units":count,"samples":72,"order":"ABBA/BAAB","reference":"pre-1295-full-collection",
             "reference_median_us":(reference_samples[35]+reference_samples[36])/2.0,
             "adaptive_median_us":(indexed_samples[35]+indexed_samples[36])/2.0,
             "reference_p95_us":reference_samples[68],"adaptive_p95_us":indexed_samples[68]}))
@@ -802,7 +808,12 @@ func _check_adaptive_service_selection(policy:Dictionary)->void:
                     var wanted:Dictionary={}
                     for camp in state["camps"]:
                         wanted[camp["pos"]]=true
-                    var scanned:Dictionary=Services._scan_service_occupants(state["units"],wanted,side)
+                    var scanned:Dictionary={}
+                    for cell in wanted:
+                        for unit in state["units"]:
+                            if unit["pos"]==cell and unit["faction"]==side and unit["hp"]>0 and unit.get("domain","ground")=="ground":
+                                scanned[cell]=unit
+                                break
                     var indexed:Dictionary=Services._index_service_occupants(state["units"],wanted,side)
                     assert(scanned==indexed and Services._service_occupants(state,side)==scanned)
                     assert(Services.authoritative_plan(state,side,policy)==_scan_reference(state,side,policy))
