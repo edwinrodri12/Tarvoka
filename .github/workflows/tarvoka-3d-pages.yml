@@ -195,6 +195,7 @@ on:
       - "scripts/ui/G13MobileAirDefenseV1.gd"
       - "scripts/ui/G13GroundAirFinishV4.gd"
       - "scripts/ui/BattleTerrain3D.gd"
+      - "scripts/ui/InfantryGroundContact.gd"
       - "scripts/ui/BastionDamage3D.gd"
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/M07LandingShipV1.gd"
@@ -257,6 +258,8 @@ on:
   # Verify publication inside the same workflow before touching live Pages.
   pull_request:
     paths:
+      - "scripts/ui/BattleTerrain3D.gd"
+      - "scripts/ui/InfantryGroundContact.gd"
       # Native model-only revisions must exercise the real shared browser viewer.
       - "scripts/ui/UnitModels3D.gd"
       - "scripts/ui/M07LandingShipV1.gd"
@@ -434,6 +437,14 @@ jobs:
             fi
             test -s hq-android-v15/tests/test_a08_shared_studio.gd
             cp hq-android-v15/tests/test_a08_shared_studio.gd tests/
+          fi
+          # BattleTerrain3D now calls the shared infantry contact solver. Keep
+          # the exact same checkout; do not require it for older Studio exports.
+          if grep -Fq 'res://scripts/ui/InfantryGroundContact.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s hq-android-v15/scripts/ui/InfantryGroundContact.gd
+            cp hq-android-v15/scripts/ui/InfantryGroundContact.gd scripts/ui/InfantryGroundContact.gd
+            cmp -s hq-android-v15/scripts/ui/InfantryGroundContact.gd scripts/ui/InfantryGroundContact.gd
+            sha256sum scripts/ui/InfantryGroundContact.gd > /tmp/tarvoka-infantry-ground-contact.sha256
           fi
           # Keep the M01 live-battle dependency in the same snapshot as the
           # overlaid BattleTerrain3D. Older release snapshots may not use it.
@@ -1456,6 +1467,10 @@ jobs:
           test -s scripts/ui/G13MobileAirDefenseV1.gd
           test -s scripts/ui/G13GroundAirFinishV4.gd
           test -s scripts/ui/BattleTerrain3D.gd
+          if grep -Fq 'res://scripts/ui/InfantryGroundContact.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s /tmp/tarvoka-infantry-ground-contact.sha256
+            sha256sum -c /tmp/tarvoka-infantry-ground-contact.sha256
+          fi
           if grep -Fq 'res://scripts/ui/PatrolBattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
             test -s scripts/ui/PatrolBattleActionsV1.gd
             test -s /tmp/tarvoka-patrol-actions.sha256
@@ -3118,6 +3133,10 @@ jobs:
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             sha256sum -c /tmp/tarvoka-a08-model.sha256
             sha256sum -c /tmp/tarvoka-a08-auditor.sha256
+          fi
+          if grep -Fq 'res://scripts/ui/InfantryGroundContact.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s /tmp/tarvoka-infantry-ground-contact.sha256
+            sha256sum -c /tmp/tarvoka-infantry-ground-contact.sha256
           fi
           if test -s /tmp/tarvoka-patrol-actions.sha256; then
             sha256sum -c /tmp/tarvoka-patrol-actions.sha256
