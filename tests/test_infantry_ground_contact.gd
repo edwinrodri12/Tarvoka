@@ -4,6 +4,10 @@ const Ground=preload("res://scripts/ui/InfantryGroundContact.gd")
 const Battle=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
+const View=preload("res://scripts/ui/Battle3DMapView.gd")
+const Context=preload("res://scripts/ui/G11BattleContextV25.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Biomes=preload("res://scripts/ui/WinterBattleBiome.gd")
 const OUT: String="res://build/qa/infantry-ground-contact"
 var failures: int=0
 
@@ -28,6 +32,69 @@ func _snapshot(model: Node3D)->Dictionary:
             var mat: Material=(part as MeshInstance3D).material_override
             row["material"]=mat.get_instance_id() if mat!=null else 0
         rows[str(model.get_path_to(part))]=row
+    return rows
+
+func _capture(view: Control,label: String)->PackedByteArray:
+    for i in range(2):
+        await process_frame
+        await RenderingServer.frame_post_draw
+    var image: Image=view.preview.get_texture().get_image()
+    if image==null or image.is_empty():
+        check(false,"actual battle frame "+label)
+        return PackedByteArray()
+    check(image.get_size()==Vector2i(640,400),"visual evidence dimensions")
+    image.convert(Image.FORMAT_RGBA8)
+    check(image.save_png(OUT+"/"+label+".png")==OK,"archive "+label)
+    return image.get_data()
+
+func _visual_probe()->Array[Dictionary]:
+    var rows: Array[Dictionary]=[]
+    var state: Dictionary=Context.make_state(0,Biomes.TEMPERATE)
+    var units: Array[Dictionary]=[
+        Roles.make_unit("contact_guard",0,Vector2i(3,3),"line"),
+        Roles.make_unit("contact_engineer",0,Vector2i(5,3),"engineer")]
+    state["units"]=units
+    for y in range(2,5):
+        for x in range(2,7):
+            state["terrain"][y][x]="plain"
+    var saved: Dictionary=state.duplicate(true)
+    var view: Control=View.new()
+    root.add_child(view)
+    await process_frame
+    check(view.open_from_state(state,"contact_guard",0,false),"actual real tactical view")
+    if view._scene==null:
+        view.free()
+        return rows
+    view.holder.stretch=false
+    view.preview.size=Vector2i(640,400)
+    view.preview.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    for unit in units:
+        var id: String=unit["id"]
+        var cell: Vector2i=unit["pos"]
+        var actor: Node3D=view._scene.get_node_or_null("Unidad3D_"+id) as Node3D
+        if actor==null:
+            check(false,"real tactical actor "+id)
+            continue
+        var grounded: Vector3=actor.position
+        var original: float=Battle.height_at(view._cells,cell)+0.43
+        var snapshot: Dictionary=_snapshot(actor)
+        check(bool(actor.get_meta("tarvoka_infantry_ground_contact",false)) and original-grounded.y>0.25,"visible legacy vertical offset corrected")
+        view._look_at=grounded+Vector3(0,0.9,0)
+        view._camera_size=4.2
+        view._yaw=PI*0.75
+        view._refresh_camera()
+        actor.position.y=original
+        var before: PackedByteArray=await _capture(view,id+"_legacy")
+        actor.position=grounded
+        var after: PackedByteArray=await _capture(view,id+"_grounded")
+        check(not before.is_empty() and before!=after,"actual visible placement change "+id)
+        check(_snapshot(actor)==snapshot,"visual proof preserves every model part")
+        rows.append({"id":id,"legacy_y":original,"grounded_y":grounded.y,"rgba_bytes":after.size(),"different":before!=after})
+    check(state==saved,"full tactical view read-only")
+    view.close_view(false)
+    await process_frame
+    await process_frame
+    view.free()
     return rows
 
 func _run()->void:
@@ -110,9 +177,11 @@ func _run()->void:
     else:
         check(false,"hero rejection fixture")
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
+    var visuals: Array[Dictionary]=await _visual_probe()
+    check(visuals.size()==2,"both real tactical close views archived")
     var file: FileAccess=FileAccess.open(OUT+"/receipt.json",FileAccess.WRITE)
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"records":records,"scope":"actual factory placement candidate; sole vertex and terrain fan extrema, not integrated main"},"  "))
+        file.store_string(JSON.stringify({"schema":1,"records":records,"visuals":visuals,"scope":"actual factory placement candidate; sole vertex and terrain fan extrema, not integrated main"},"  "))
         file.close()
     else:
         check(false,"receipt")
