@@ -100,21 +100,25 @@ static func finish_turn(state: Dictionary) -> Dictionary:
     # A unit may capture at most one position; index the eligible positions
     # once instead of traversing the whole army for every installation.
     var capture_cells: Dictionary = {}
+    var other_positions: Array = []
     for unit in next.get("units", []):
         if not unit is Dictionary or int(unit.get("faction", -1)) != side or not can_capture(unit):
             continue
         var pos: Variant = unit.get("pos")
         if pos is Vector2i:
             capture_cells[pos] = true
-        elif pos is Vector2:
-            # Preserve the old equality behavior of the lightweight API
-            # for integral Vector2 positions. Session validates Vector2i.
-            var cell := Vector2i(pos)
-            if pos == Vector2(cell):
-                capture_cells[cell] = true
+        else:
+            # The lightweight helper historically compared Variant positions.
+            # Preserve that fallback without affecting authoritative boards.
+            other_positions.append(pos)
     for site in next["economy"]["sites"]:
         if capture_cells.has(site["pos"]):
             site["owner"] = side
+        else:
+            for pos in other_positions:
+                if pos == site["pos"]:
+                    site["owner"] = side
+                    break
     # Turns count completed phases, not arbitrary production requests.
     next["economy"]["turn"] = int(next["economy"]["turn"]) + 1
     return next
