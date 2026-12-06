@@ -9,6 +9,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Adapter = preload("res://scripts/ui/TerrainVisualMapBridge3D.gd")
 const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 const SurfaceSampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
+const InfantryGroundContact = preload("res://scripts/ui/InfantryGroundContact.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
@@ -1724,7 +1725,8 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
     return Vector2i(instances,reused)
 
 static func _make_units(parent: Node3D,state: Dictionary,
-        cells: Dictionary, selected_id: String, viewer: int = 0) -> Dictionary:
+        cells: Dictionary, selected_id: String, viewer: int = 0,
+        share_guard_primitives: bool = true) -> Dictionary:
     var visible_count := 0
     var detailed := 0
     var apc_lod := 0
@@ -1736,6 +1738,11 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var landing_visible := 0
     var landing_lod8 := 0
     var patrol_primitives: Dictionary={}
+    # Same exact typed primitive key already proven for M01. Keep the
+    # Guard pool separate and local to this single public map build.
+    var guard_primitives: Dictionary={}
+    var guard_primitive_instances: int=0
+    var guard_primitive_reused: int=0
     var patrol_primitive_instances: int=0
     var patrol_primitive_reused: int=0
     var fighter_visible := 0
@@ -1884,6 +1891,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
             model = Models.build(role,faction,false,6)
             if model != null:
                 detailed += 1
+                # Only the approved basic Guard tactical V1 factory: no
+                # specialist, hero, imported mesh or gameplay role change.
+                # Its pose/damage code changes nodes, never primitive geometry.
+                if share_guard_primitives and role=="line" and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(model.get_meta("tarvoka_infantry_role",""))=="line" and not bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)):
+                    var guard_shared: Vector2i=_share_patrol_primitives(model,guard_primitives)
+                    guard_primitive_instances+=guard_shared.x
+                    guard_primitive_reused+=guard_shared.y
         if model == null:
             model = Node3D.new()
             var disc := MeshInstance3D.new()
@@ -1905,6 +1919,17 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if role=="landing_ship" and model.has_meta("m07_art_revision"):
             altitude=-0.04
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
+        # Infantry boots are not centered vehicle proxies. Keep their
+        # approved geometry and rig, but align the actual sole triangles
+        # to this public terrain fan. Fallbacks and water stay unchanged.
+        if role in ["line","engineer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
+            var ground_center: float=_cell_height(cells[cell])
+            var ground_corners: PackedFloat32Array=_corners(cells,cell)
+            var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)
+            var contact: Dictionary=InfantryGroundContact.align_rest(model,world_at(cell),CELL*0.5,sampler)
+            if not contact.is_empty():
+                model.set_meta("tarvoka_infantry_ground_contact",true)
+                model.set_meta("tarvoka_infantry_ground_offset",contact["correction"])
         if role=="apc" and APCTactical.has_model(model):
             APCTactical.rebase(model)
         model.set_meta("visual_layer",Domains.layer(unit))
@@ -1921,6 +1946,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "patrol_primitive_instances":patrol_primitive_instances,
         "patrol_primitive_unique":patrol_primitives.size(),
         "patrol_primitive_reused":patrol_primitive_reused,
+        "guard_primitive_instances":guard_primitive_instances,
+        "guard_primitive_unique":guard_primitives.size(),
+        "guard_primitive_reused":guard_primitive_reused,
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "bomber_visible":bomber_visible,"bomber_lod8":bomber_lod8,
         "hidden_enemies":hidden_enemies}
