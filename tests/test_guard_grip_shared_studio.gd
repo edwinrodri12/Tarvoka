@@ -107,6 +107,7 @@ func _run()->void:
     studio.call("_infantry_review_lod",8)
     check(studio.model_root.has_meta(Grip.FLAG),"tactical option retained")
     check(studio.call("_studio_apply_guard_entry","detalle"),"optional detail variant")
+    _check_direct_frame(studio,preview,"explicit_tactical_to_detail")
     check(str(studio.call("_infantry_review_edition")).contains("casco y botas"),"truthful detail label")
     for faction in range(8):
         studio.call("_on_faction",faction)
@@ -129,6 +130,7 @@ func _run()->void:
     studio.call("_infantry_review_lod",8)
     check(not studio.call("_guard_entry_evidence").get("boot_finish",{}).is_empty(),"detail retained on explicit LOD")
     check(studio.call("_studio_apply_guard_entry","casco"),"optional conformal helmet band")
+    _check_direct_frame(studio,preview,"explicit_tactical_to_trim")
     for faction in range(8):
         studio.call("_on_faction",faction)
         evidence=studio.call("_guard_entry_evidence")
