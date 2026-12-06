@@ -1,0 +1,68 @@
+name: TARVOKA A08 packaged script integrity
+on:
+  push:
+    branches: ['qa/a08-packaged-script-integrity-20261206']
+    paths:
+      - 'tools/review_a08_pck.py'
+      - 'tools/test_review_a08_pck.py'
+      - '.github/workflows/a08-packaged-script-integrity.yml'
+  pull_request:
+    paths:
+      - 'tools/review_a08_pck.py'
+      - 'tools/test_review_a08_pck.py'
+      - '.github/workflows/a08-packaged-script-integrity.yml'
+  workflow_dispatch:
+    inputs:
+      pages_run:
+        description: 'Exact successful Pages export run'
+        type: string
+        required: true
+      source:
+        description: 'Reviewed exact export source commit'
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Audit PCK parser fixtures
+        run: python3 -m unittest discover -s tools -p test_review_a08_pck.py -v
+      - name: Inspect exact archived package and compiled script remaps
+        if: github.event_name != 'pull_request'
+        env:
+          RUN: ${{ inputs.pages_run || '47595152251' }}
+          SOURCE: ${{ inputs.source || '108f8d57cb1efbff7fa226d8f9c10488dfb23d58' }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          meta=$(gh run view "$RUN" --json headSha,conclusion,workflowName)
+          test "$(jq -r .headSha <<< "$meta")" = "$SOURCE"
+          test "$(jq -r .conclusion <<< "$meta")" = success
+          test "$(jq -r .workflowName <<< "$meta")" = "Publish TARVOKA native 3D art studio"
+          artifact=$(gh api "repos/$GH_REPO/actions/runs/$RUN/artifacts?per_page=100" --jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)]')
+          test "$(jq length <<< "$artifact")" = 1
+          id=$(jq -r '.[0].id' <<< "$artifact")
+          digest=$(jq -r '.[0].digest' <<< "$artifact")
+          [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" >/tmp/a08-pages.zip
+          echo "${digest#sha256:}  /tmp/a08-pages.zip" | sha256sum -c -
+          git show "$SOURCE:scripts/ui/A08BomberV1.gd" >/tmp/a08-model.gd
+          python3 tools/review_a08_pck.py /tmp/a08-pages.zip --source "$SOURCE" --model /tmp/a08-model.gd --out build/qa/a08-pck/receipt.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: tarvoka-a08-packaged-script-integrity
+          path: build/qa/a08-pck/receipt.json
+          if-no-files-found: error
+          retention-days: 14
