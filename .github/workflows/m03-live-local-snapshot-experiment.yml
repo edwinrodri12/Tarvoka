@@ -1,0 +1,28 @@
+name: M03 exact live map local validation
+on:
+  push:
+    branches: [qa/m03-live-map-local-20261206]
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Exact source archive
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/m03-live
+          git archive --format=zip -o /tmp/m03-live/live.zip 8f31ecc20292a498cecf4a1d0d53b9ae2d46059f
+          cd /tmp/m03-live
+          sha256sum live.zip > sources.sha256
+          printf '%s\n' '8f31ecc20292a498cecf4a1d0d53b9ae2d46059f' > source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-live-map-exact-source
+          path: /tmp/m03-live/
+          retention-days: 7
