@@ -2,6 +2,7 @@ extends SceneTree
 
 const Store = preload("res://scripts/core/SaveStore.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize() -> void:
     var path := "user://tarvoka_test_save.json"
@@ -63,6 +64,7 @@ func _initialize() -> void:
     DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
     assert(Store.load(path).is_empty())
     _check_interrupted_writes(state)
+    _check_staged_snapshot_identity(state)
     print("PASS save store: roundtrip, rejected invalid state/path, malformed and missing file")
     quit(0)
 
@@ -147,3 +149,51 @@ func _check_interrupted_writes(initial: Dictionary) -> void:
     assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(folder)) == OK)
     assert(checked == 7)
     print("PASS save recovery interruption: seven filesystem scenarios, independent manual save preserved")
+
+func _check_staged_snapshot_identity(initial: Dictionary) -> void:
+    var folder := "user://tarvoka_staged_identity_" + str(Time.get_ticks_usec())
+    var path := folder + "/battle.json"
+    var backup := path + ".bak"
+    var staged := path + ".tmp"
+    assert(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder)) == OK)
+    var current: Dictionary = initial.duplicate(true)
+    current["units"][0]["hp"] = 9
+    var intended: Dictionary = initial.duplicate(true)
+    intended["units"][0]["hp"] = 8
+    assert(Store.save(initial,path) and Store.save(current,path))
+    var expected: String = Codec.encode(intended)
+    var committed: String = Codec.encode(current)
+    var prior: String = Codec.encode(initial)
+    assert(not expected.is_empty() and expected != committed and expected != prior)
+    var checked := 0
+    # Missing staging file must not validate.
+    assert(not Store._verified_temporary(staged,expected))
+    checked += 1
+    # The previous verifier would accept either valid but wrong snapshot.
+    for text in [committed,prior,expected+" ",expected.substr(0,expected.length()-1),"{broken"," ".repeat(Store.MAX_BYTES+1),""]:
+        _write_fixture(staged,text)
+        assert(not Store._verified_temporary(staged,expected))
+        assert(Store.load_report(path) == {"state":current,"recovered":false})
+        assert(Store._load_single(backup) == initial)
+        checked += 1
+    _write_fixture(staged,expected)
+    assert(Store._verified_temporary(staged,expected))
+    assert(not Store._verified_temporary(staged,""))
+    assert(Store.load_report(path) == {"state":current,"recovered":false})
+    assert(Store._load_single(backup) == initial)
+    checked += 2
+    # Equality alone is not sufficient: a forged expected string must
+    # still be rejected by the codec's authority.
+    _write_fixture(staged,"{broken")
+    assert(not Store._verified_temporary(staged,"{broken"))
+    checked += 1
+    assert(Store.save(intended,path))
+    assert(Store.load_report(path) == {"state":intended,"recovered":false})
+    assert(Store._load_single(backup) == current)
+    assert(not FileAccess.file_exists(staged))
+    checked += 1
+    for suffix in ["",".bak",".tmp"]:
+        DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
+    assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(folder)) == OK)
+    assert(checked == 12)
+    print("PASS staged save identity: 12 filesystem checks, wrong valid snapshots rejected before rotation")
