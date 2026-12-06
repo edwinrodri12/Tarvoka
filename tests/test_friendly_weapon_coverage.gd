@@ -306,10 +306,13 @@ func _old_unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,vis
 
 func _check_layer_occupancy_index()->void:
     var checked:=0
+    var measured:=0
     for spec in [[Vector2i(10,8),48],[Vector2i(24,18),128],[Vector2i(40,30),256]]:
         var size:Vector2i=spec[0]
         var count:int=spec[1]
         var map:Array=Scenarios.terrain(0,size)
+        var old_samples:Array[float]=[]
+        var new_samples:Array[float]=[]
         for side in [0,1]:
             var origin:=Vector2i(2 if side==0 else size.x-3,2)
             var neighbor:=origin+Vector2i(1 if side==0 else -1,0)
@@ -332,7 +335,8 @@ func _check_layer_occupancy_index()->void:
             assert(army.size()==count)
             for fogged in [false,true]:
                 var base:Dictionary=Session.start(army,map,side,fogged,false,false,true)
-                for variant in range(6):
+                assert(not fogged or not Visibility.visible_cells(base,side).has(hidden))
+                for variant in range(7):
                     var state:Dictionary=base.duplicate(true)
                     match variant:
                         1: state["units"][1]["domain"]="ground"
@@ -344,6 +348,8 @@ func _check_layer_occupancy_index()->void:
                             state["units"][3]["pos"]=neighbor
                         5:
                             state["units"][3]["id"]="enemy"
+                        6:
+                            state["units"][4]["pos"]=hidden
                     for reverse in [false,true]:
                         var trial:Dictionary=state.duplicate(true)
                         if reverse:
@@ -356,5 +362,33 @@ func _check_layer_occupancy_index()->void:
                             assert(actual==expected and actual["moves"].keys()==expected["moves"].keys() and actual["attacks"].keys()==expected["attacks"].keys())
                             assert(trial==frozen)
                             checked+=1
-    assert(checked==288)
-    print("PASS HUD indexed layer occupancy: 288 exact ordered projections, dense rosters, collisions and fog parity")
+                var sight:Dictionary=Visibility.visible_cells(base,side) if fogged else {}
+                var baseline:Dictionary=base.duplicate(true)
+                var bill:Dictionary=_old_unit_hints(base,"own",side,fogged,sight,false)
+                for sample in range(18):
+                    var old_total:=0
+                    var new_total:=0
+                    var order:Array=[false,true,true,false] if sample%2==0 else [true,false,false,true]
+                    for indexed in order:
+                        var began:int=Time.get_ticks_usec()
+                        var result:Dictionary=Hints._unit_hints(base,"own",side,fogged,sight,false) if indexed else _old_unit_hints(base,"own",side,fogged,sight,false)
+                        var elapsed:int=Time.get_ticks_usec()-began
+                        assert(result==bill and result["moves"].keys()==bill["moves"].keys())
+                        if indexed:
+                            new_total+=elapsed
+                        else:
+                            old_total+=elapsed
+                    old_samples.append(float(old_total)/2.0)
+                    new_samples.append(float(new_total)/2.0)
+                    measured+=1
+                assert(base==baseline)
+        old_samples.sort()
+        new_samples.sort()
+        assert(old_samples.size()==72 and new_samples.size()==72)
+        print("HUD_LAYER_AB "+JSON.stringify({"map":"%dx%d" % [size.x,size.y],
+            "units":count,"samples":72,"order":"ABBA/BAAB",
+            "reference_median_us":(old_samples[35]+old_samples[36])/2.0,
+            "indexed_median_us":(new_samples[35]+new_samples[36])/2.0,
+            "reference_p95_us":old_samples[68],"indexed_p95_us":new_samples[68]}))
+    assert(checked==336 and measured==216)
+    print("PASS HUD indexed layer occupancy: 336 exact ordered projections, 216 paired samples, dense rosters and fog parity")
