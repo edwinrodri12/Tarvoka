@@ -118,10 +118,10 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
     # hints and the no-camp fast path unchanged.
     if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
         return {"moves": moves, "attacks": attacks}
-    var observed: Dictionary=Visibility.observed_state(state,faction)
-    # A malformed objective collection cannot supply combat previews.
-    if observed.is_empty():
-        return {"moves":moves,"attacks":attacks}
+    # No observed snapshot is needed unless a visible, in-range enemy
+    # exists. Build once at the first eligible exchange, retaining the
+    # same public authority and the original enemy iteration order.
+    var observed:Dictionary={}
     for enemy in units:
         if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
             continue
@@ -132,6 +132,11 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
             continue
         if not Turns.in_attack_range(unit, enemy):
             continue
+        if observed.is_empty():
+            observed=Visibility.observed_state(state,faction)
+            # Malformed public objectives still deny all combat previews.
+            if observed.is_empty():
+                return {"moves":moves,"attacks":attacks}
         var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),observed["units"],observed.get("camps",[]))
         if result.get("valid", false):
             var key:Variant=enemy_pos if target_cell==null else enemy["id"]
