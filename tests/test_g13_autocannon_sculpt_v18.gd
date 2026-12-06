@@ -5,6 +5,19 @@ extends SceneTree
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Sculpt=preload("res://scripts/ui/G13AutocannonSculptV18.gd")
 const V12=preload("res://scripts/ui/G13MechanicalFinishV12.gd")
+const V66=preload("res://scripts/ui/G13CannonMountFinishV66.gd")
+const V69=preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
+
+func _old_mesh(model:Node3D,key:String,name:String)->Mesh:
+    var state:Dictionary=model.get_meta(key,{})
+    var before:Dictionary=state.get("before_meshes",{})
+    return before.get(name) as Mesh
+
+func _active_mesh(model:Node3D,key:String,node:MeshInstance3D)->bool:
+    var state:Dictionary=model.get_meta(key,{})
+    var after:Dictionary=state.get("after_meshes",{})
+    return node.mesh!=null and node.mesh==after.get(str(node.name))
+
 var failures:int=0
 
 func check(ok:bool,detail:String)->void:
@@ -80,12 +93,20 @@ func _run()->void:
                     "all modeled cannon hardware follows original pitch pivot")
                 check(muzzle.mesh is ArrayMesh,
                     "V12 hollow muzzle retained; never replaced by missile tip")
-                check(cannon.mesh is CylinderMesh and (
-                    (cannon.mesh as CylinderMesh).top_radius<=0.065),
-                    "authentic thin cannon barrel, not a launcher tube")
-                check(collar.mesh is CylinderMesh and (
-                    absf((collar.mesh as CylinderMesh).top_radius-0.075)<0.001),
-                    "short support collar wraps each cannon, not a missile cell")
+                # V66/V69 replace these original resources in-place.
+                # Validate both preserved historical meshes and active machined ones.
+                var old_barrel:=_old_mesh(hero,V69.SAVED,cannon.name) as CylinderMesh
+                var old_collar:=_old_mesh(hero,V66.SAVED,collar.name) as CylinderMesh
+                check(old_barrel!=null and old_barrel.top_radius<=0.065,
+                    "historical authentic thin cannon barrel, not a launcher tube")
+                check(old_collar!=null and absf(old_collar.top_radius-0.075)<0.001,
+                    "historical short support collar wraps each cannon, not a missile cell")
+                check(_active_mesh(hero,V69.SAVED,cannon) and cannon.mesh is ArrayMesh
+                    and cannon.mesh.get_faces().size()==28*V69.HERO_SECTORS*3,
+                    "active V69 stepped barrel exact mesh and triangle count")
+                check(_active_mesh(hero,V66.SAVED,collar) and collar.mesh is ArrayMesh
+                    and collar.mesh.get_faces().size()==V66.HERO_BARREL_TRIANGLES*3,
+                    "active V66 hollow collar exact mesh and triangle count")
         var fasteners:=hero.find_child(Sculpt.RIVETS,
             true,false) as MultiMeshInstance3D
         check(fasteners!=null and fasteners.multimesh!=null and (
@@ -140,5 +161,6 @@ func _run()->void:
     if failures>0:
         quit(1)
         return
+    print("PASS G13 V18 lineage: sixteen historical cylinders and collars, exact active V66/V69 geometry")
     print("PASS G13 V18: 8 faction hero sculptures, twin real autocannon bores, 0 missile launchers, physically faceted gun breech, 4 batched bolts, full animations and unchanged Android LOD8")
     quit(0)

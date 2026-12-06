@@ -4,6 +4,19 @@ const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const V19=preload("res://scripts/ui/G13GunTrunnionV19.gd")
 const V18=preload("res://scripts/ui/G13AutocannonSculptV18.gd")
 const V12=preload("res://scripts/ui/G13MechanicalFinishV12.gd")
+const V66=preload("res://scripts/ui/G13CannonMountFinishV66.gd")
+const V69=preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
+
+func _old_mesh(model:Node3D,key:String,name:String)->Mesh:
+    var state:Dictionary=model.get_meta(key,{})
+    var before:Dictionary=state.get("before_meshes",{})
+    return before.get(name) as Mesh
+
+func _active_mesh(model:Node3D,key:String,node:MeshInstance3D)->bool:
+    var state:Dictionary=model.get_meta(key,{})
+    var after:Dictionary=state.get("after_meshes",{})
+    return node.mesh!=null and node.mesh==after.get(str(node.name))
+
 var failures:int=0
 
 func check(ok:bool,detail:String)->void:
@@ -56,18 +69,25 @@ func _run()->void:
             check(fixed.get_parent()==azimuth and cap.get_parent()==pitch and
                 cheek.get_parent()==pitch,
                 "bearing ring on fixed yaw, spindle and closed armored cheek on moving pitch")
-            check(fixed.mesh is ArrayMesh and cheek.mesh is ArrayMesh and
-                cap.mesh is CylinderMesh,
-                "hollow machined annulus, closed sculpted cheek and cylindrical spindle")
+            var historical_fixed:=_old_mesh(hero,V66.SAVED,fixed.name) as ArrayMesh
+            var historical_cap:=_old_mesh(hero,V69.SAVED,cap.name) as CylinderMesh
+            check(historical_fixed!=null and cheek.mesh is ArrayMesh and historical_cap!=null,
+                "historical hollow annulus, closed sculpted cheek and cylindrical spindle")
+            check(_active_mesh(hero,V66.SAVED,fixed) and fixed.mesh is ArrayMesh
+                and fixed.mesh.get_faces().size()==V66.HERO_TRUNNION_TRIANGLES*3,
+                "active V66 fixed annulus exact mesh and triangle count")
+            check(_active_mesh(hero,V69.SAVED,cap) and cap.mesh is ArrayMesh
+                and cap.mesh.get_faces().size()==V69.HUB_TRIANGLES*3,
+                "active V69 spindle exact mesh and triangle count")
             check(fixed.position.is_equal_approx(
                 Vector3(float(side)*0.482,0.28,-0.215)),
                 "fixed annulus concentric with original trunnion joint center")
             check(cap.position.is_equal_approx(
                 Vector3(float(side)*0.529,0.0,0.0)),
                 "spindle cap protrudes from V19 bearing while staying coaxial")
-            if fixed.mesh is ArrayMesh:
+            if historical_fixed!=null:
                 var vertices:PackedVector3Array=(
-                    fixed.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+                    historical_fixed.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
                 var least_radius:float=INF
                 var largest:float=0.0
                 for vertex in vertices:
@@ -108,8 +128,8 @@ func _run()->void:
                     if absf(point.x)>0.400:
                         check(Vector2(point.y,point.z).length()<0.099,
                             "moving support stays inside open ring, avoiding interpenetration")
-            if cap.mesh is CylinderMesh:
-                var cyl:=cap.mesh as CylinderMesh
+            if historical_cap!=null:
+                var cyl:=historical_cap
                 check(absf(cyl.top_radius-0.080)<0.001 and
                     absf(cyl.height-0.018)<0.001 and
                     cyl.top_radius<0.100,
@@ -152,5 +172,6 @@ func _run()->void:
     if failures>0:
         quit(1)
         return
+    print("PASS G13 V19 lineage: sixteen historical rings and spindles, exact active V66/V69 geometry")
     print("PASS G13 V19: eight factions, real open annular trunnions, two closed receiver cheek connections, gun elevation and ground/air attack, radar isolation, no missiles and unchanged LOD8")
     quit(0)
