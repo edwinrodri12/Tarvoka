@@ -5,6 +5,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 func _initialize() -> void:
     var terrain := []
@@ -47,6 +48,7 @@ func _initialize() -> void:
     _check_ordinary_turn_authority(terrain)
     _check_ordinary_attack_authority(terrain)
     _check_ordinary_move_authority(terrain)
+    _check_paid_action_authority(terrain)
     print("PASS battle session: move, turn ownership, attack, victory, immutability, faction fallback")
     quit(0)
 
@@ -300,3 +302,86 @@ func _check_ordinary_move_authority(terrain:Array)->void:
                 assert(state==snapshot)
     assert(checks==216)
     print("PASS ordinary movement authority: 216 invalid armies/objectives, three climates, layered destination and legacy parity")
+
+# Both paid actions must preserve the same portable state as movement and
+# ordinary combat. Keep the actual price and supply source rules unchanged.
+func _check_paid_action_authority(terrain:Array)->void:
+    var checks:=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            var x:int=0 if side==0 else 9
+            var factory:=Vector2i(x,3)
+            var state:Dictionary=Session.start([
+                Roles.make_unit("tank",side,Vector2i(x,1),"tank"),
+                Roles.make_unit("enemy",1-side,Vector2i(5,5),"line"),
+                Roles.make_unit("air",side,Vector2i(4,2),"fighter")
+            ],terrain,side,fog,true,true,true)
+            state["units"][0]["ammo"]-=1
+            state["units"][0]["fuel"]-=2
+            var snapshot:Dictionary=state.duplicate(true)
+            assert(Codec.decode(Codec.encode(state))==state)
+            assert(Economy.can_purchase(state,factory,"line"))
+            var bought:Dictionary=Session.purchase(state,factory,"line")
+            assert(bought["valid"] and bought["cost"]==Economy.cost("line"))
+            assert(bought["state"]["economy"]["credits"][side]==state["economy"]["credits"][side]-bought["cost"])
+            assert(bought["state"]["units"].size()==4 and bought["state"]["units"].back()["pos"]==factory)
+            assert(Codec.decode(Codec.encode(bought["state"]))==bought["state"])
+            var quote:Dictionary=Logistics.quote(state,"tank")
+            assert(quote["valid"] and quote["cost"]==20 and quote["ammo"]==1 and quote["fuel"]==2)
+            var supplied:Dictionary=Session.resupply(state,"tank")
+            assert(supplied["valid"] and supplied["cost"]==quote["cost"])
+            assert(supplied["state"]["economy"]["credits"][side]==state["economy"]["credits"][side]-20)
+            assert(supplied["state"]["units"][0]["ammo"]==Logistics.ammo_capacity("tank"))
+            assert(supplied["state"]["units"][0]["fuel"]==Logistics.fuel_capacity("tank"))
+            assert(Codec.decode(Codec.encode(supplied["state"]))==supplied["state"])
+            var cases:Array=[]
+            for spec in [["role","unknown"],["domain","ground"],["target_domains",["ground"]],
+                ["hp","10"],["fuel",-1],["acted",0],["cover",null],["vision",0],
+                ["pos",Vector2i(-1,0)],["id","tank"]]:
+                var bad:Dictionary=state.duplicate(true)
+                bad["units"][2][spec[0]]=spec[1]
+                cases.append(bad)
+            var wrong_side:Dictionary=state.duplicate(true)
+            wrong_side["units"][1]["faction"]=str(1-side)
+            cases.append(wrong_side)
+            var collision:Dictionary=state.duplicate(true)
+            collision["units"][1]["pos"]=collision["units"][0]["pos"]
+            cases.append(collision)
+            var ledger:Dictionary=state.duplicate(true)
+            ledger["economy"]["credits"][1-side]=-1
+            cases.append(ledger)
+            var scores:Dictionary=state.duplicate(true)
+            scores["control"]["scores"]=[0]
+            cases.append(scores)
+            for key in ["camp_rules","camps"]:
+                var bad:Dictionary=state.duplicate(true)
+                bad[key]=42
+                cases.append(bad)
+            var modern:Dictionary=state.duplicate(true)
+            modern["economy"]["modern"]=1
+            cases.append(modern)
+            var serial:Dictionary=state.duplicate(true)
+            serial["economy"]["next_unit"]=0
+            cases.append(serial)
+            assert(cases.size()==18)
+            for bad in cases:
+                var before:Dictionary=bad.duplicate(true)
+                assert(Codec.encode(bad).is_empty())
+                for denied in [Session.purchase(bad,factory,"line"),Session.resupply(bad,"tank")]:
+                    assert(not denied["valid"] and denied["state"]==before and bad==before)
+                    denied["state"]["units"][0]["hp"]=0
+                    assert(bad==before)
+                    checks+=1
+            var legacy:Dictionary=state.duplicate(true)
+            for key in ["role","ammo","fuel","vision","attack_range","attack_min_range","moved","reacted"]:
+                legacy["units"][1].erase(key)
+            assert(Codec.decode(Codec.encode(legacy))==legacy)
+            var legacy_buy:Dictionary=Session.purchase(legacy,factory,"line")
+            var legacy_supply:Dictionary=Session.resupply(legacy,"tank")
+            assert(legacy_buy["valid"] and legacy_buy["cost"]==bought["cost"])
+            assert(legacy_supply["valid"] and legacy_supply["cost"]==supplied["cost"])
+            assert(Codec.decode(Codec.encode(legacy_buy["state"]))==legacy_buy["state"])
+            assert(Codec.decode(Codec.encode(legacy_supply["state"]))==legacy_supply["state"])
+            assert(state==snapshot)
+    assert(checks==144)
+    print("PASS paid action authority: 144 invalid purchase/resupply orders, exact credits and legacy parity")

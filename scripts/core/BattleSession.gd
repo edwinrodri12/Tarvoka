@@ -101,7 +101,7 @@ static func attack_camp(state: Dictionary, attacker_id: String, cell: Vector2i) 
     return CampCombat.attack(state,attacker_id,cell)
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
-    if not _active(state) or not Opening.can_order(state):
+    if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid":false, "state":state.duplicate(true)}
     var order: Dictionary = Economy.purchase(state, factory_pos, role)
     if order.get("valid", false):
@@ -111,7 +111,7 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
     return order
 
 static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
-    if not _active(state) or not Opening.can_order(state):
+    if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid":false, "state":state.duplicate(true)}
     var action: Dictionary = Logistics.resupply(state, unit_id)
     if action.get("valid",false):
