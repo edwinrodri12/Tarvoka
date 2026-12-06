@@ -19,7 +19,7 @@ func sea()->Array:
     var rows:Array=[]
     for y in range(8):
         var row:Array=[]
-        for x in range(12):
+        for x in range(10):
             row.append("plain" if y==0 else "water")
         rows.append(row)
     return rows
@@ -77,13 +77,13 @@ func _run()->void:
         var u:Dictionary=Roles.make_unit("C%d"%i,0,Vector2i(i,2),"corvette")
         u["hp"]=health[i]
         units.append(u)
-    units.append(Roles.make_unit("enemy",1,Vector2i(10,6),"corvette"))
+    units.append(Roles.make_unit("enemy",1,Vector2i(9,6),"corvette"))
     units.append(Roles.make_unit("landing",0,Vector2i(5,3),"landing_ship"))
     units.append(Roles.make_unit("patrol",0,Vector2i(6,3),"patrol"))
     units.append(Roles.make_unit("air",0,Vector2i(5,2),"fighter"))
     var state:Dictionary=Session.start(units,map)
     state["visual_factions"]={"0":"dominio_turquesa","1":"confederacion_solar"}
-    var dead:Dictionary=Roles.make_unit("dead",1,Vector2i(11,6),"corvette")
+    var dead:Dictionary=Roles.make_unit("dead",1,Vector2i(8,6),"corvette")
     dead["hp"]=0
     state["units"].append(dead)
     var before:Dictionary=state.duplicate(true)
@@ -126,7 +126,7 @@ func _run()->void:
     for viewer in [0,1]:
         var own:Dictionary=Roles.make_unit("own",viewer,Vector2i(1,2),"corvette")
         own["hp"]=2
-        var hidden:Dictionary=Roles.make_unit("hidden",1-viewer,Vector2i(11,7),"corvette")
+        var hidden:Dictionary=Roles.make_unit("hidden",1-viewer,Vector2i(9,7),"corvette")
         hidden["hp"]=1
         var fog:Dictionary=Session.start([own,hidden],map,viewer,true)
         var frozen:Dictionary=fog.duplicate(true)
