@@ -23,7 +23,7 @@ on:
       - 'tests/test_m03_live_map_v1.gd'
       - '.github/workflows/m03-tactical-qa.yml'
   push:
-    branches: [main, integration/m03-live-map-receipts-20261206]
+    branches: [main, fix/m03-confirmed-playback-edge-cases-20261206]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'scripts/ui/BattleTerrain3D.gd'

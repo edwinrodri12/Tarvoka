@@ -140,6 +140,7 @@ func take_defeated(id:String,after:Dictionary)->Dictionary:
             return {}
     if matches!=1:
         return {}
+    var defeated_faction:int=int(model.get_meta("faction",-1))
     _stop_model(id)
     _ambient.erase(model)
     get_parent().remove_child(model)
@@ -150,7 +151,7 @@ func take_defeated(id:String,after:Dictionary)->Dictionary:
     model.set_meta("m03_wreck_visual",true)
     Art.set_damage(model,4,0.0)
     _refresh()
-    return {"model":model,"id":id,"cell":cell,"viewer":viewer,"elapsed":0.0}
+    return {"model":model,"id":id,"cell":cell,"viewer":viewer,"defeated_faction":defeated_faction,"elapsed":0.0}
 
 func adopt_wreck(entry:Dictionary)->bool:
     var wreck:Variant=entry.get("model")
@@ -158,7 +159,7 @@ func adopt_wreck(entry:Dictionary)->bool:
     if scene==null or not is_instance_valid(wreck) or not wreck is Node3D or wreck.get_parent()!=null or wreck.is_queued_for_deletion() or _wrecks.size()>=MAX_WRECKS:
         return false
     var viewer:int=int(scene.get_meta("viewer",-1))
-    if viewer not in [0,1] or entry.get("viewer")!=viewer or not _visible_water(entry.get("cell")) or not entry.get("id") is String:
+    if viewer not in [0,1] or entry.get("viewer")!=viewer or entry.get("defeated_faction") not in [0,1] or not _visible_water(entry.get("cell")) or not entry.get("id") is String:
         return false
     var id:String=entry["id"]
     var cell:Vector2i=entry["cell"]
@@ -228,8 +229,12 @@ func _process(delta:float)->void:
         if not _public(e["model"]):
             _stop_model(id)
             continue
-        e["elapsed"]=minf(MOVE_TIME,float(e["elapsed"])+delta)
-        var phase:float=e["elapsed"]/MOVE_TIME
+        var elapsed:float=minf(MOVE_TIME,float(e["elapsed"])+delta)
+        # A slow first render must not erase the entire visible journey.
+        if float(e["elapsed"])==0.0 and elapsed>=MOVE_TIME:
+            elapsed=MOVE_TIME*0.5
+        e["elapsed"]=elapsed
+        var phase:float=elapsed/MOVE_TIME
         var model:Node3D=e["model"]
         model.position=e["start"].lerp(e["end"],smoothstep(0.0,1.0,phase))
         Art.pose(model,"move",phase)

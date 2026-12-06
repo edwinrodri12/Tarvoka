@@ -71,15 +71,21 @@ func _run()->void:
     live["hp"]=hp-1
     check(Bridge.collect(invalid_receipt,before,after,Terrain.CELL).is_empty(),"in-place mutation rejected")
     live["hp"]=hp
+    var replaced_capture:Dictionary=Bridge.capture(before,prior,order,0,Terrain.CELL)
+    var replaced_receipt:Dictionary=Bridge.seal(replaced_capture,moved,after)
+    var replaced_effects:Dictionary=Bridge.collect(replaced_receipt,before,after,Terrain.CELL)
     var effects:Dictionary=Bridge.collect(sealed,before,after,Terrain.CELL)
     check(not effects.is_empty() and sealed.is_empty(),"confirmed move consumed once")
     before.free()
     var next:Node3D=scene(after)
+    check(not Bridge.play(replaced_effects,next,after.duplicate(true),Terrain.CELL) and replaced_effects.is_empty(),"replaced state between collect and rebuild rejected")
     check(Bridge.play(effects,next,after,Terrain.CELL) and effects.is_empty(),"confirmed move starts on rebuilt scene")
     var driver:Node=next.get_node(Bridge.DRIVER)
     driver.set_process(false)
     var model:Node3D=next.get_node("Unidad3D_a")
     check((model.get_node("Estela") as Node3D).visible and is_equal_approx(model.position.x,2*Terrain.CELL),"actual wake and origin")
+    driver._process(5.0)
+    check((model.get_node("Estela") as Node3D).visible,"first slow frame retains wake")
     driver._process(5.0)
     check(is_equal_approx(model.position.x,3*Terrain.CELL) and after==frozen,"confirmed final and read-only state")
     var attack_order:Dictionary={"kind":"attack","unit_id":"a","target_id":"b","cell":Vector2i(4,2)}

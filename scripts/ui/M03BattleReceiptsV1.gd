@@ -161,7 +161,7 @@ static func collect(receipt:Dictionary,scene:Node3D,current:Dictionary,span:floa
             var wreck:Dictionary=driver.take_defeated(id,current)
             if not wreck.is_empty():
                 wrecks.append(wreck)
-    return {"viewer":saved["viewer"],"observed":saved["observed"],"expected":expected,"wrecks":wrecks}
+    return {"after":current,"viewer":saved["viewer"],"observed":saved["observed"],"expected":expected,"wrecks":wrecks}
 
 static func adopt(scene:Node3D,entries:Array,span:float)->int:
     if entries.is_empty():
@@ -184,7 +184,7 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
     if saved.is_empty():
         return false
     var entries:Array=saved.get("wrecks",[])
-    if not is_instance_valid(scene) or scene.get_meta("viewer",-1)!=saved["viewer"] or not _still_matches(saved["expected"],current):
+    if not is_instance_valid(scene) or scene.get_meta("viewer",-1)!=saved["viewer"] or not is_same(saved.get("after"),current) or not _still_matches(saved["expected"],current):
         adopt(null,entries,span)
         return false
     var played:bool=adopt(scene,entries,span)>0
@@ -213,7 +213,7 @@ static func carry(scene:Node3D,prior:Dictionary,current:Dictionary)->Array[Dicti
         var id:String=entry["id"]
         var a:Dictionary=_unique(prior,id)
         var b:Dictionary=_unique(current,id)
-        if prior.get("terrain")==current.get("terrain") and a.get("role")=="corvette" and a.get("hp") is int and a["hp"]==0 and a.get("pos")==entry["cell"] and a.get("faction") in [0,1] and _matches(b,{"faction":a["faction"]},0,entry["cell"]):
+        if prior.get("terrain")==current.get("terrain") and a.get("role")=="corvette" and a.get("hp") is int and a["hp"]==0 and a.get("pos")==entry["cell"] and a.get("faction") in [0,1] and a.get("faction")==entry.get("defeated_faction") and _matches(b,{"faction":a["faction"]},0,entry["cell"]):
             kept.append(entry)
         else:
             var wreck:Variant=entry.get("model")
