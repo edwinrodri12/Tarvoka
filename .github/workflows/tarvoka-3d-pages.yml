@@ -419,6 +419,25 @@ jobs:
             cmp -s hq-android-v15/scripts/ui/InfantryEngineerLod8AccessoryReview.gd scripts/ui/InfantryEngineerLod8AccessoryReview.gd
             sha256sum scripts/ui/InfantryEngineerLod8AccessoryReview.gd > /tmp/tarvoka-engineer-lod8-source.sha256
           fi
+          # Keep optional infantry dependencies byte-exact with the source snapshot.
+          # The pinned legacy Studio may not use these newer helpers.
+          copy_infantry_dependency() {
+            local caller="$1" dependency="$2"
+            if test -f "scripts/ui/$caller" && grep -Fq "res://scripts/ui/$dependency" "scripts/ui/$caller"; then
+              test -s "hq-android-v15/scripts/ui/$dependency"
+              cp "hq-android-v15/scripts/ui/$dependency" "scripts/ui/$dependency"
+              cmp -s "hq-android-v15/scripts/ui/$dependency" "scripts/ui/$dependency"
+              echo "PASS Studio infantry dependency $caller -> $dependency"
+            fi
+          }
+          copy_infantry_dependency BattleTerrain3D.gd InfantryGroundContact.gd
+          copy_infantry_dependency BattleTerrain3D.gd InfantryGuardLod8Review.gd
+          copy_infantry_dependency BattleTerrain3D.gd InfantryGuardGripReview.gd
+          copy_infantry_dependency UnitModels3D.gd InfantryGuardGripReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardGripReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLod8Review.gd
+          copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
+          copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
           # A08 must come from the identical source as its shared factory.
           if grep -Fq "res://scripts/ui/A08BomberV1.gd" scripts/ui/UnitModels3D.gd; then
             test -s hq-android-v15/scripts/ui/A08BomberV1.gd

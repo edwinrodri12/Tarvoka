@@ -7,6 +7,8 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 
 func _initialize() -> void:
     # Artillery attacks from 2 to 4 cells, not adjacent cells. Movement and
@@ -84,6 +86,7 @@ func _initialize() -> void:
         assert(Visibility.visible_cells(fog,0).has(cell))
     assert(fog["units"][1]["pos"] == Vector2i(8,2))
     _check_public_phase_authority()
+    _check_movement_only_coverage()
     print("PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog")
     quit(0)
 
@@ -140,3 +143,72 @@ func _check_public_phase_authority()->void:
             assert(Hints.friendly_weapon_coverage(state,"own")==footprint)
     assert(checks==64)
     print("PASS public HUD phase authority: 64 malformed phases/boards, mirrored fog and action parity")
+
+# Independent reference: the previous public flow always requested full
+# move+exchange hints before building the weapon footprint. Iterate every
+# map tile for each endpoint rather than the optimized diamond helper.
+func _coverage_reference(state:Dictionary,unit:Dictionary)->Dictionary:
+    var origins:Array[Vector2i]=[unit["pos"]]
+    if Turns.can_move(unit,state["faction"]):
+        for cell in Hints.for_unit(state,unit["id"])["moves"]:
+            origins.append(cell)
+    var fogged:bool=Visibility.enabled(state)
+    var visible:Dictionary=Visibility.visible_cells(state,state["faction"]) if fogged else {}
+    var terrain:Array=state["terrain"]
+    var size:Vector2i=Rules.map_size(terrain)
+    var targets:Array=Domains.targets(unit)
+    var result:Dictionary={}
+    for y in range(size.y):
+        for x in range(size.x):
+            var cell:=Vector2i(x,y)
+            if fogged and not visible.has(cell):
+                continue
+            if Domains.AIR not in targets and (Domains.NAVAL not in targets or terrain[y][x]!="water") and (Domains.GROUND not in targets or terrain[y][x]=="water"):
+                continue
+            for origin in origins:
+                var distance:int=absi(origin.x-x)+absi(origin.y-y)
+                if distance>=unit["attack_min_range"] and distance<=unit["attack_range"]:
+                    result[cell]=true
+                    break
+    return result
+
+func _check_movement_only_coverage()->void:
+    var checked:=0
+    for side in [0,1]:
+        var direction:=1 if side==0 else -1
+        for fogged in [false,true]:
+            for modern in [false,true]:
+                for scenario in [0,1,2,3]:
+                    for role in ["line","spg","mobile_aa","attack_heli","missile_boat"]:
+                        if role=="missile_boat" and scenario!=3:
+                            continue
+                        var origin:=Vector2i(1 if side==0 else 8,0 if role=="missile_boat" else 3)
+                        var friend_pos:=origin+Vector2i(direction,0)
+                        var enemy_pos:=origin+Vector2i(direction*2,0)
+                        var enemy_role:="patrol" if role=="missile_boat" else ("uav_recon" if role=="mobile_aa" else "line")
+                        var friend_role:="patrol" if role=="missile_boat" else "line"
+                        var map:Array=Scenarios.terrain(scenario)
+                        var state:Dictionary=Session.start([
+                            Roles.make_unit("own",side,origin,role),
+                            Roles.make_unit("friend",side,friend_pos,friend_role),
+                            Roles.make_unit("enemy",1-side,enemy_pos,enemy_role)
+                        ],map,side,fogged,false,true,modern)
+                        for moved in [false,true]:
+                            var trial:Dictionary=state.duplicate(true)
+                            trial["units"][0]["moved"]=moved
+                            var unit:Dictionary=trial["units"][0]
+                            var before:Dictionary=trial.duplicate(true)
+                            var legal:Dictionary=Hints.for_unit(trial,"own")
+                            var visible:Dictionary=Visibility.visible_cells(trial,side) if fogged else {}
+                            var projection:Dictionary=Hints._unit_hints(trial,"own",side,fogged,visible,false)
+                            assert(projection["moves"]==legal["moves"] and projection["moves"].keys()==legal["moves"].keys())
+                            assert(projection["attacks"].is_empty())
+                            var expected:Dictionary=_coverage_reference(trial,unit)
+                            var actual:Dictionary=Hints.friendly_weapon_coverage(trial,"own")
+                            assert(actual==expected and not actual.is_empty())
+                            assert(Hints.for_unit(trial,"own")==legal and trial==before)
+                            actual.clear()
+                            assert(Hints.friendly_weapon_coverage(trial,"own")==expected)
+                            checked+=1
+    assert(checked==272)
+    print("PASS HUD movement-only coverage: 272 exact projections, separate combat hints, layered domains and fog parity")

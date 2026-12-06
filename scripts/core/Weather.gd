@@ -100,7 +100,13 @@ static func advance_after_turn(state: Dictionary) -> Dictionary:
     var cycle = state.get("weather_cycle",null)
     if not valid_cycle(cycle) or not valid(state.get("weather",null)):
         return state
-    var result: Dictionary = state.duplicate(true)
+    return advance_after_turn_owned(state.duplicate(true))
+
+# The session owns its post-upkeep state; avoid copying it again.
+static func advance_after_turn_owned(result: Dictionary) -> Dictionary:
+    var cycle = result.get("weather_cycle",null)
+    if not valid_cycle(cycle) or not valid(result.get("weather",null)):
+        return result
     var remaining: int = int(cycle["remaining"])-1
     if remaining == 0:
         result["weather"] = next_weather(str(result["weather"]))

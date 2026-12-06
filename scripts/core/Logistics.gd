@@ -123,11 +123,26 @@ static func apply_turn_upkeep(state: Dictionary) -> Dictionary:
     var side: int = int(result.get("faction", -1))
     if side not in [0, 1]:
         return result
+    # Build the friendly service index lazily: land-only turns need no
+    # facility scan. The authoritative board uses typed Vector2i cells.
+    var service_index: Dictionary = {}
+    var service_index_ready := false
     for unit in result.get("units", []):
         if not unit is Dictionary or int(unit.get("faction", -1)) != side or int(unit.get("hp", 0)) <= 0 or not unit.has("fuel"):
             continue
         var domain: String = str(unit.get("domain", "ground"))
-        if domain not in ["air", "naval"] or _at_friendly_service(result, unit):
+        if domain not in ["air", "naval"]:
+            continue
+        if not service_index_ready:
+            service_index = _upkeep_service_index(result,side)
+            service_index_ready = true
+        var pos: Variant = unit.get("pos")
+        var sheltered: bool
+        if pos is Vector2i and not service_index["fallback"]:
+            sheltered = service_index[domain].has(pos)
+        else:
+            sheltered = _at_friendly_service(result,unit)
+        if sheltered:
             continue
         var consumption: int = 2 if str(unit.get("role", "")) == "submarine" else 1
         if int(unit["fuel"]) > 0:
@@ -135,6 +150,26 @@ static func apply_turn_upkeep(state: Dictionary) -> Dictionary:
         else:
             unit["hp"] = maxi(0, int(unit["hp"]) - STRANDING_DAMAGE)
     return result
+
+# Preserve the lightweight helper's previous Variant equality for unusual
+# positions. Valid sessions never need the fallback.
+static func _upkeep_service_index(state: Dictionary, side: int) -> Dictionary:
+    var index: Dictionary = {"air":{},"naval":{},"fallback":false}
+    if not state.get("economy") is Dictionary:
+        return index
+    for site in state["economy"].get("sites", []):
+        if not site is Dictionary or int(site.get("owner",-1)) != side:
+            continue
+        var kind: String = str(site.get("kind",""))
+        if kind not in ["airbase","drone_center","shipyard"]:
+            continue
+        var pos: Variant = site.get("pos")
+        if not pos is Vector2i:
+            index["fallback"] = true
+            continue
+        var domain: String = "naval" if kind == "shipyard" else "air"
+        index[domain][pos] = true
+    return index
 
 static func _at_friendly_service(state: Dictionary, unit: Dictionary) -> bool:
     if not state.get("economy") is Dictionary:

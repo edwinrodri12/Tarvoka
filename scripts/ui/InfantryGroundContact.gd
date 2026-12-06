@@ -12,7 +12,9 @@ static func _sole_prefix(model: Node3D)->String:
     if not is_instance_valid(model) or model.is_queued_for_deletion() or not bool(model.get_meta("tarvoka_infantry_family_v1",false)) or int(model.get_meta("tarvoka_infantry_lod",0))!=8:
         return ""
     var role: String=str(model.get_meta("tarvoka_infantry_role",""))
-    if role=="line" and not bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)):
+    if role=="line":
+        if bool(model.get_meta("tarvoka_infantry_sculpt_finish_v2",false)):
+            return "V2_Suela" if not bool(model.get_meta("tarvoka_infantry_v2_hero",true)) else ""
         return "Bota"
     if role=="infantry_engineer" and bool(model.get_meta("tarvoka_engineer_outer_armor_v17",false)) and bool(model.get_meta("tarvoka_engineer_v17_visible",false)) and not bool(model.get_meta("tarvoka_engineer_v17_hero",true)):
         return "V2_Suela"

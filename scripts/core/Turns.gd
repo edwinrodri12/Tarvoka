@@ -5,7 +5,11 @@ const Domains = preload("res://scripts/core/Domains.gd")
 
 # Pure turn bookkeeping, independent of scene nodes and Android input.
 static func begin_turn(units: Array, faction: int) -> Array:
-    var result := units.duplicate(true)
+    return begin_turn_owned(units.duplicate(true),faction)
+
+# Internal phase fast path: caller must exclusively own the array and its
+# nested dictionaries. Public begin_turn remains detached.
+static func begin_turn_owned(result: Array, faction: int) -> Array:
     for unit in result:
         if unit is Dictionary and int(unit.get("faction", -1)) == faction and int(unit.get("hp", 0)) > 0:
             unit["acted"] = false
