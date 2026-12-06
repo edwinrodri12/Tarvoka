@@ -1,0 +1,36 @@
+name: M03 V1.4 strict native and actual Pages archive replay
+on:
+  push:
+    branches: [qa/m03-v14-strict-cross-replay-20261206]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Independent auditor regressions
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_cross_proof.py' -v
+      - name: Verify strict V1.4 native, browser and actual package
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15969591186/zip" > /tmp/native.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15969539697/zip" > /tmp/web.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15970230632/zip" > /tmp/pages.zip
+          echo "6e341dc6ed38f4d50d2a6dcde83199d59c7139652433244e7e19640a90bef077  /tmp/native.zip" | sha256sum -c
+          echo "cfb44c91b02c9027fcc4a44deef429e5e5e4f71d72138f630a59bef45111b27c  /tmp/web.zip" | sha256sum -c
+          echo "d318658161cf61a6c6c27cfc2ee39b20add0c1dee57275e65400ac7eeff9d37f  /tmp/pages.zip" | sha256sum -c
+          mkdir -p build/qa/m03-cross
+          python3 -B tools/review_m03_cross_proof.py /tmp/native.zip /tmp/web.zip --candidate 77cadf4f4b4627d73f96be4969e53b4d6f4b2b27 --bundle /tmp/pages.zip | tee build/qa/m03-cross/proof.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m03-v14-strict-cross-proof
+          path: build/qa/m03-cross/
+          retention-days: 14
