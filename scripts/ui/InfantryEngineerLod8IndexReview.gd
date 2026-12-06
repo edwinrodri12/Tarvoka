@@ -181,6 +181,121 @@ static func _session_indexed(source: ArrayMesh,diagnostic: Dictionary,session: D
     return reduced
 
 
+# Incremental, cancelable preparation for a live visual scene.
+# A step is bounded by mesh slots and a soft host time budget. One mesh
+# can exceed the time budget; this is not a guaranteed frame deadline.
+# No geometry is changed until the existing atomic alias installer runs.
+static func _eligible(model: Node3D)->bool:
+    return is_instance_valid(model) and not model.is_queued_for_deletion() and V17.has_model(model) and not bool(model.get_meta("tarvoka_engineer_v17_hero",true)) and bool(model.get_meta("tarvoka_engineer_v17_visible",false))
+
+static func _prepare_slots(model: Node3D)->Dictionary:
+    var slots: Array[Dictionary]=[]
+    var excluded: int=0
+    for item in model.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if not part.is_visible_in_tree() or not part.mesh is ArrayMesh:
+            continue
+        if excluded_scope(part,model):
+            excluded+=1
+            continue
+        slots.append({"part":weakref(part),"part_id":part.get_instance_id(),"mesh_id":part.mesh.get_instance_id()})
+    return {"slots":slots,"excluded":excluded}
+
+static func begin_prepare(model: Node3D,session: Dictionary={})->Dictionary:
+    if not _eligible(model) or not model.is_visible_in_tree():
+        return {}
+    var selection: Dictionary=_prepare_slots(model)
+    var parent: Node=model.get_parent()
+    return {"model":weakref(model),"parent_id":parent.get_instance_id() if parent!=null else 0,
+        "slots":selection["slots"],"excluded":selection["excluded"],"cursor":0,
+        "session":session,"cache":{},"entries":[],"before_bytes":0,"after_bytes":0,
+        "before_vertices":0,"after_vertices":0,"accepted":0,"reasons":{},"done":false}
+
+static func _active_prepare_model(work: Dictionary)->Node3D:
+    if work.is_empty():
+        return null
+    var handle: WeakRef=work["model"] as WeakRef
+    var model: Node3D=handle.get_ref() as Node3D
+    if not _eligible(model) or not model.is_visible_in_tree():
+        return null
+    var parent: Node=model.get_parent()
+    if (parent.get_instance_id() if parent!=null else 0)!=int(work["parent_id"]):
+        return null
+    return model
+
+static func cancel_prepare(work: Dictionary)->void:
+    # Release private plans and mesh references, not the caller-owned
+    # batch cache. Its owner decides when to clear that shared session.
+    work.clear()
+
+static func advance_prepare(work: Dictionary,max_slots: int=8,budget_us: int=2000)->Dictionary:
+    var model: Node3D=_active_prepare_model(work)
+    if model==null or max_slots<=0 or budget_us<=0:
+        cancel_prepare(work)
+        return {"status":"cancelled","processed":0}
+    if bool(work["done"]):
+        return {"status":"ready","processed":0}
+    var slots: Array=work["slots"]
+    var local_cache: Dictionary=work["cache"]
+    var reasons: Dictionary=work["reasons"]
+    var entries: Array=work["entries"]
+    var started: int=Time.get_ticks_usec()
+    var processed: int=0
+    while int(work["cursor"])<slots.size() and processed<max_slots:
+        var slot: Dictionary=slots[int(work["cursor"])]
+        var handle: WeakRef=slot["part"] as WeakRef
+        var part: MeshInstance3D=handle.get_ref() as MeshInstance3D
+        if not is_instance_valid(part) or part.is_queued_for_deletion() or not model.is_ancestor_of(part) or not part.is_visible_in_tree() or not part.mesh is ArrayMesh or part.mesh.get_instance_id()!=int(slot["mesh_id"]) or excluded_scope(part,model):
+            cancel_prepare(work)
+            return {"status":"cancelled","processed":processed}
+        var source: ArrayMesh=part.mesh as ArrayMesh
+        var id: int=source.get_instance_id()
+        if not local_cache.has(id):
+            var diagnostic: Dictionary={}
+            var reduced: ArrayMesh=_session_indexed(source,diagnostic,work["session"])
+            var reason: String=diagnostic.get("reason","unknown")
+            reasons[reason]=int(reasons.get(reason,0))+1
+            local_cache[id]=reduced
+            if reduced!=null:
+                work["accepted"]=int(work["accepted"])+1
+                work["before_bytes"]=int(work["before_bytes"])+payload(source)
+                work["after_bytes"]=int(work["after_bytes"])+payload(reduced)
+                work["before_vertices"]=int(work["before_vertices"])+source.surface_get_array_len(0)
+                work["after_vertices"]=int(work["after_vertices"])+reduced.surface_get_array_len(0)
+        var replacement: ArrayMesh=local_cache[id] as ArrayMesh
+        if replacement!=null:
+            entries.append({"part":part,"before":source,"after":replacement})
+        work["cursor"]=int(work["cursor"])+1
+        processed+=1
+        if Time.get_ticks_usec()-started>=budget_us:
+            break
+    work["done"]=int(work["cursor"])==slots.size()
+    return {"status":"ready" if bool(work["done"]) else "pending","processed":processed}
+
+static func finish_prepare(work: Dictionary)->Dictionary:
+    var model: Node3D=_active_prepare_model(work)
+    if model==null or not bool(work.get("done",false)):
+        cancel_prepare(work)
+        return {}
+    # Detect changed selection since preparation began, including a
+    # newly visible mesh or a replaced already-processed slot.
+    var current: Dictionary=_prepare_slots(model)
+    var before: Array=work["slots"]
+    var after: Array=current["slots"]
+    if before.size()!=after.size() or int(current["excluded"])!=int(work["excluded"]):
+        cancel_prepare(work)
+        return {}
+    for i in range(before.size()):
+        if before[i]["part_id"]!=after[i]["part_id"] or before[i]["mesh_id"]!=after[i]["mesh_id"]:
+            cancel_prepare(work)
+            return {}
+    var result: Dictionary={"entries":work["entries"],"unique_resources":work["accepted"],
+        "before_bytes":work["before_bytes"],"after_bytes":work["after_bytes"],
+        "before_vertices":work["before_vertices"],"after_vertices":work["after_vertices"],
+        "reasons":work["reasons"],"excluded_shield_instances":work["excluded"]}
+    work.clear()
+    return result
+
 static func prepare(model: Node3D,session: Dictionary={})->Dictionary:
     if not V17.has_model(model) or bool(model.get_meta("tarvoka_engineer_v17_hero",true)) or not bool(model.get_meta("tarvoka_engineer_v17_visible",false)):
         return {}
