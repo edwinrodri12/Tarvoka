@@ -151,7 +151,10 @@ jobs:
           camp_order_classic|human signal replacement
           REQUIRED_CAMP_EVIDENCE
           grep -Fq 'PASS shared roster codec parity: 256 legal roundtrips, 2304 invalid field cases, 32 registered roles' /tmp/tarvoka-save_codec.log
-          echo 'PASS camp integrated evidence: 24 mandatory scenario receipts'
+          grep -Fq 'PASS ordinary turn authority: 120 malformed phase actions and 72 invalid turn states, legacy and fog parity' /tmp/tarvoka-battle_session.log
+          grep -Fq 'PASS shared board roster: 18 invalid armies, 256-unit limit, layered occupancy and full-scan lookup' /tmp/tarvoka-save_codec.log
+          grep -Fq 'PASS ordinary unit combat authority: 76 invalid armies/objectives, exact exchange and legacy parity' /tmp/tarvoka-battle_session.log
+          echo 'PASS camp integrated evidence: 27 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks

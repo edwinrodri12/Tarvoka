@@ -171,6 +171,35 @@ def verify_shared_index(receipt, rows):
             'scope': 'native reported shared comparisons and buffer lifetime; shared PNG pairs not yet archived'}
 
 
+def shared_png_names():
+    return {f'history/shared_f{f}_{mode}_{kind}.png'
+            for f in (0, 5) for mode in ('rest', 'damaged_move')
+            for kind in ('baseline', 'candidate')}
+
+
+def verify_shared_rasters(z):
+    rows = []
+    for f in (0, 5):
+        for mode in ('rest', 'damaged_move'):
+            images, hashes = [], {}
+            for kind in ('baseline', 'candidate'):
+                name = f'history/shared_f{f}_{mode}_{kind}.png'
+                payload = z.read(name)
+                with Image.open(io.BytesIO(payload)) as raw:
+                    need(raw.format == 'PNG' and raw.size == (840, 700) and
+                         raw.mode in ('RGB', 'RGBA'), 'invalid shared raster: ' + name)
+                    img = raw.convert('RGBA')
+                need(img.getchannel('A').getextrema() == (255, 255) and
+                     any(lo != hi for lo, hi in img.convert('RGB').getextrema()),
+                     'transparent or blank shared raster: ' + name)
+                images.append(img.tobytes())
+                hashes[kind] = sha(payload)
+            need(images[0] == images[1], f'shared raster drift: faction {f} {mode}')
+            rows.append({'faction': f, 'mode': mode, 'rgba_sha256': sha(images[0]),
+                         'png_sha256': hashes, 'exact_comparisons': 1})
+    return {'png_count': 8, 'exact_comparisons': 4, 'states': rows}
+
+
 def history_png_names():
     return {f'history/f{f}_{i}_{kind}.png' for f in (0, 5) for i in range(6)
             for kind in ('baseline', 'repeat', 'candidate')}
@@ -200,7 +229,8 @@ def verify_history_rasters(z):
 
 
 def audit(archive, expected_commit, source_root=None, require_retention=False,
-          require_alias_retention=False, require_multi_index=False, require_shared_index=False):
+          require_alias_retention=False, require_multi_index=False, require_shared_index=False,
+          require_shared_rasters=False):
     need(re.fullmatch(r'[0-9a-f]{40}', expected_commit), 'invalid expected commit')
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
@@ -222,6 +252,14 @@ def audit(archive, expected_commit, source_root=None, require_retention=False,
         expected_png = {f'{v}_f{f}.png' for v in VERSIONS for f in range(8)}
         if require_alias_retention or 'alias_retention' in receipt:
             expected_png |= history_png_names()
+        pixel_receipt = receipt.get('shared_pixels', {})
+        need(type(pixel_receipt) is dict, 'invalid shared pixel receipt')
+        has_shared_rasters = 'archived_pairs' in pixel_receipt
+        if has_shared_rasters:
+            need(type(pixel_receipt['archived_pairs']) is int and pixel_receipt['archived_pairs'] == 4,
+                 'wrong shared raster pair count')
+            expected_png |= shared_png_names()
+        need(not require_shared_rasters or has_shared_rasters, 'missing archived shared raster proof')
         need({n for n in names if n.endswith('.png')} == expected_png, 'wrong PNG coverage')
         rows = receipt['records']
         need(len(rows) == 8 and {r['faction'] for r in rows} == set(range(8)), 'wrong faction coverage')
@@ -278,6 +316,9 @@ def audit(archive, expected_commit, source_root=None, require_retention=False,
         need(has_shared == ('shared_pixels' in receipt), 'partial shared index evidence')
         need(not require_shared_index or has_shared, 'missing shared index evidence')
         shared = verify_shared_index(receipt, results) if has_shared else None
+        if has_shared_rasters:
+            need(shared is not None, 'shared raster receipt without resource proof')
+            shared['independent_shared_rasters'] = verify_shared_rasters(z)
         return {'source_commit': expected_commit, 'source_files_checked': source_root is not None,
                 'source_sha256': hashes, 'native_receipt_sha256': sha(raw), 'factions': results,
                 'exact_comparisons': 24, 'png_count': len(expected_png), 'retention': retention, 'alias_proof': alias, 'multi_index_proof': multi, 'shared_index_proof': shared,
@@ -333,5 +374,6 @@ if __name__ == '__main__':
     parser.add_argument('--require-alias-retention', action='store_true')
     parser.add_argument('--require-multi-index', action='store_true')
     parser.add_argument('--require-shared-index', action='store_true')
+    parser.add_argument('--require-shared-rasters', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(audit(args.archive, args.expected_commit, args.source_root, args.require_retention, args.require_alias_retention, args.require_multi_index, args.require_shared_index), indent=2, sort_keys=True))
+    print(json.dumps(audit(args.archive, args.expected_commit, args.source_root, args.require_retention, args.require_alias_retention, args.require_multi_index, args.require_shared_index, args.require_shared_rasters), indent=2, sort_keys=True))
