@@ -1,10 +1,11 @@
 """Negative cases for identity/PNG checks, using synthetic fixtures only."""
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from PIL import Image
-from review_a08_evidence import browser, read_json, rgb, identity, unique
+from review_a08_evidence import browser, read_json, rgb, identity, unique, native_plan, model_identity, bastion
 
 class AuditTests(unittest.TestCase):
     def test_identity_rejects_wrong_revision_source_and_hash(self):
@@ -49,6 +50,59 @@ class AuditTests(unittest.TestCase):
                 browser(root,"a"*40,"b"*64,True)
             with self.assertRaisesRegex(ValueError,"Wrong source"):
                 browser(root,"d"*40,"b"*64)
+
+    def test_exact_revision_inventories(self):
+        for rev, frames, pairs in [("1.6",25,33),("1.9.1",25,33),("1.10",33,37),("1.10.1",37,39),("1.10.2",41,41)]:
+            with self.subTest(revision=rev):
+                names, comparisons = native_plan(rev)
+                self.assertEqual((len(names), len(comparisons)), (frames,pairs))
+                self.assertTrue(all(a in names and b in names for a,b in comparisons))
+        with self.assertRaisesRegex(ValueError,"Unsupported"):
+            native_plan("1.10.99")
+
+    def test_exact_model_and_finish_dependency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            model=root/"model.gd"
+            finish=root/"finish.gd"
+            model.write_text('const REVISION := "1.9.1"\n')
+            self.assertEqual(model_identity(model)["revision"],"1.9.1")
+            model.write_text('const REVISION := "1.10.2"\nconst F=preload("res://scripts/ui/A08InspectionFinishV110.gd")\n')
+            with self.assertRaisesRegex(ValueError,"dependency"):
+                model_identity(model)
+            finish.write_text("extends RefCounted")
+            self.assertEqual(model_identity(model,finish)["finish_sha256"],hashlib.sha256(finish.read_bytes()).hexdigest())
+            finish.write_text("")
+            with self.assertRaisesRegex(ValueError,"Missing"):
+                model_identity(model,finish)
+
+    def test_bastion_receipt_rejects_duplicate_pixels_and_background(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            hashes={}
+            for i,name in enumerate(f"{role}_{j}.png" for role in ("apc","bomber") for j in range(3)):
+                path=root/name
+                image=Image.new("RGB",(160,120),(20,30,40))
+                image.putpixel((20+i,20),(200,50,90))
+                image.save(path)
+                hashes[name]=hashlib.sha256(path.read_bytes()).hexdigest()
+            metrics={role:{"visible_meshes":5,"triangles":10,"distinct_override_materials":2,"textured_meshes":3} for role in ("apc","bomber")}
+            (root/"hashes.json").write_text(json.dumps(hashes))
+            (root/"metrics.json").write_text(json.dumps(metrics))
+            self.assertTrue(bastion(root,True)["same_background"])
+            p=root/"bomber_0.png"
+            image=Image.open(p).copy()
+            image.putpixel((0,0),(1,2,3))
+            image.save(p)
+            hashes[p.name]=hashlib.sha256(p.read_bytes()).hexdigest()
+            (root/"hashes.json").write_text(json.dumps(hashes))
+            with self.assertRaisesRegex(ValueError,"background"):
+                bastion(root,True)
+            Image.open(root/"apc_0.png").save(p,compress_level=0)
+            hashes[p.name]=hashlib.sha256(p.read_bytes()).hexdigest()
+            (root/"hashes.json").write_text(json.dumps(hashes))
+            with self.assertRaisesRegex(ValueError,"Duplicate"):
+                bastion(root,True)
 
 if __name__ == "__main__":
     unittest.main()
