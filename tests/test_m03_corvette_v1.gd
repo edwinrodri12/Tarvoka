@@ -109,6 +109,14 @@ func variant(faction:int,lod:int)->int:
             var faces:int=part.mesh.get_faces().size()/3
             closed(part,faces,0.000000001)
         for side in [-1,1]:
+            var guide:MeshInstance3D=finish.get_node("GuiaAmarreProa_%d"%side)
+            closed(guide,64,0.0001)
+            var guide_faces:PackedVector3Array=guide.mesh.get_faces()
+            for i in range(0,guide_faces.size(),3):
+                var center:Vector3=(guide_faces[i]+guide_faces[i+1]+guide_faces[i+2])/3.0
+                check(Vector2(center.x/0.039,center.z/0.028).length()>0.8,"actual unobstructed annular bore")
+            var floor:MeshInstance3D=finish.get_node("RanuraAmarre_%d"%side)
+            check(floor.position.y+floor.get_aabb().end.y<guide.position.y+guide.get_aabb().end.y-0.015,"fairlead floor recessed below real rim")
             var rail:MeshInstance3D=finish.get_node("PasamanosPopa_%d"%side)
             for i in range(3):
                 var post:MeshInstance3D=finish.get_node("PostePopa_%d_%d"%[side,i])
@@ -122,7 +130,30 @@ func variant(faction:int,lod:int)->int:
         check(steel_finish.metallic>0.70 and rubber_finish.metallic<0.05 and rubber_finish.roughness>0.85,"distinct metal and rubber finish")
         check(m.has_node("Buque/TorreProa/AcabadoTorreV16") and m.has_node("Buque/Radar/AcabadoRadarV16"),"hardware attached to original animated pivots")
         var sculpt:Node3D=m.get_node("Buque/AcabadoSuperestructuraV110")
-        check(sculpt.get_child_count()>=25,"physical cabin and mast finish")
+        check(sculpt.get_child_count()>=29,"physical cabin and mast finish")
+        var cabin:MeshInstance3D=m.get_node("Buque/Superestructura")
+        var low_front:float=0.0
+        var upper_front:float=0.0
+        for p in cabin.mesh.get_faces():
+            if p.y<-0.19:
+                low_front=minf(low_front,p.z)
+            if p.y>0.16:
+                upper_front=minf(upper_front,p.z)
+        check(low_front<-0.64 and upper_front>-0.59 and upper_front-low_front>0.06,"raked forward bulkhead")
+        var grille:MeshInstance3D=sculpt.get_node("RejillaFrenteCabina")
+        var rake:float=0.07/0.377
+        check(absf(grille.rotation.x-atan(rake))<0.001,"grille follows inclined front plane")
+        var nearest:float=INF
+        var farthest:float=-INF
+        for p in grille.mesh.get_faces():
+            var world:Vector3=grille.transform*p
+            var plane:float=-0.77+(world.y-0.425)*rake
+            nearest=minf(nearest,world.z-plane)
+            farthest=maxf(farthest,world.z-plane)
+        check(nearest<-0.010 and farthest>0.001,"front grille fitted into structural face")
+        for i in range(3):
+            var slat:MeshInstance3D=sculpt.get_node("LamaFrenteCabina_%d"%i)
+            check(is_equal_approx(slat.rotation.x,grille.rotation.x) and absf(slat.position.z-(-0.77+(slat.position.y-0.425)*rake))<0.02,"vent slats on fitted plane")
         for side in [-1,1]:
             var glazing:MeshInstance3D=sculpt.get_node("CristalEsquina_%d"%side)
             var frame_corner:MeshInstance3D=sculpt.get_node("MarcoCristalEsquina_%d"%side)
@@ -486,7 +517,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.18","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.19","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -545,5 +576,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.18: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.19: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

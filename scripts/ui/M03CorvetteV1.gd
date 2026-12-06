@@ -67,6 +67,42 @@ static func _round(parent:Node3D,label:String,where:Vector3,radius:float,height:
         _geometry[key]=m
     return _put(parent,label,m,mat,where)
 
+# Closed annular fitting with an intentional recessed bore. The hull
+# under the fitting remains its own watertight mesh.
+static func _annular(outer:Vector2,inner:Vector2,height:float,sides:int)->ArrayMesh:
+    var key:String="annular:"+str([outer,inner,height,sides])
+    if _geometry.has(key):
+        return _geometry[key] as ArrayMesh
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(-1)
+    for i in range(sides):
+        var angle:float=TAU*float(i)/float(sides)
+        var next:float=TAU*float(i+1)/float(sides)
+        var u:=Vector2(cos(angle),sin(angle))
+        var v:=Vector2(cos(next),sin(next))
+        var a:=Vector3(u.x*outer.x,-height*0.5,u.y*outer.y)
+        var b:=Vector3(v.x*outer.x,-height*0.5,v.y*outer.y)
+        var c:=a+Vector3.UP*height
+        var d:=b+Vector3.UP*height
+        var e:=Vector3(u.x*inner.x,-height*0.5,u.y*inner.y)
+        var f:=Vector3(v.x*inner.x,-height*0.5,v.y*inner.y)
+        var g:=e+Vector3.UP*height
+        var h:=f+Vector3.UP*height
+        var radial:=Vector3(u.x+v.x,0,u.y+v.y)
+        _face(t,a,b,d,radial,false)
+        _face(t,a,d,c,radial,false)
+        _face(t,e,f,h,-radial,false)
+        _face(t,e,h,g,-radial,false)
+        _face(t,c,d,h,Vector3.UP,false)
+        _face(t,c,h,g,Vector3.UP,false)
+        _face(t,a,b,f,Vector3.DOWN,false)
+        _face(t,a,f,e,Vector3.DOWN,false)
+    t.generate_normals()
+    var mesh:ArrayMesh=t.commit()
+    _geometry[key]=mesh
+    return mesh
+
 static func _ring(z:float,w:float,low:float,high:float)->PackedVector3Array:
     var span:float=high-low
     return PackedVector3Array([
@@ -240,7 +276,15 @@ static func _cabin_profile()->ArrayMesh:
         _ring(0.39,0.455,-0.205,0.205),
         _ring(0.53,0.425,-0.205,0.194),
         _ring(0.625,0.38,-0.205,0.17)]
-    return _loft("cabin_profile_v110",rings)
+    # Raked forward bulkhead, but keep the rear ladder, side access
+    # panels, and the existing top bridge support on their exact planes.
+    var front:PackedVector3Array=rings[0]
+    for i in range(front.size()):
+        var p:Vector3=front[i]
+        p.z=lerpf(-0.65,-0.58,(p.y+0.205)/0.377)
+        front[i]=p
+    rings[0]=front
+    return _loft("cabin_raked_v119",rings)
 
 # Six real longitudinal armour sections: a broad lower turret body,
 # tapered upper front and rear and a chamfered shoulder.
@@ -827,7 +871,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.18")
+    root.set_meta("m03_art_revision","1.19")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1065,8 +1109,9 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             for i in range(4):
                 _box(fittings,"RejillaServicio_%d_%d"%[side,i],Vector3(s*0.31,0.716,0.56+0.063*i),Vector3(0.17,0.011,0.018),dark)
             # Anchor fairlead inset into the foredeck, closed flared cap.
-            _block(fittings,"GuiaAmarreProa_%d"%side,Vector3(s*0.14,0.473,-1.48),Vector3(0.13,0.06,0.12),steel)
-            _box(fittings,"RanuraAmarre_%d"%side,Vector3(s*0.14,0.505,-1.48),Vector3(0.078,0.008,0.065),rubber)
+            _put(fittings,"GuiaAmarreProa_%d"%side,_annular(Vector2(0.065,0.060),Vector2(0.039,0.028),0.060,8),steel,Vector3(s*0.14,0.473,-1.48))
+            # Dark floor stays below the actual rim, not above the opening.
+            _box(fittings,"RanuraAmarre_%d"%side,Vector3(s*0.14,0.472,-1.48),Vector3(0.078,0.008,0.060),rubber)
             # Upper edge of the side passage, continuous low rail.
             _box(fittings,"TravesanoPasillo_%d"%side,Vector3(s*0.48,0.53,-0.14),Vector3(0.014,0.014,0.96),edge_metal)
             # Raised deck seam and small integrated cable conduit.
@@ -1116,6 +1161,20 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         var cabin_detail:=_node(ship,"AcabadoSuperestructuraV110")
         var mast_panel:=_mat(Color("#35454e"),0.67,0.32)
         _inspection_steel(mast_panel)
+        # Access grille mounted onto the actual inclined forward bulkhead.
+        # Four closed solids (48 triangles), without changing the silhouette
+        # of the tactical variant or adding arbitrary floating hardware.
+        var rake:float=0.07/0.377
+        var rake_angle:float=atan(rake)
+        var access_y:float=0.655
+        var access_z:float=-0.12-0.65+(access_y-0.425)*rake
+        var access:=_box(cabin_detail,"RejillaFrenteCabina",Vector3(0,access_y,access_z-0.005),Vector3(0.32,0.115,0.017),mast_panel)
+        access.rotation.x=rake_angle
+        for i in range(3):
+            var y:float=access_y+float(i-1)*0.031
+            var z:float=access_z+(y-access_y)*rake-0.017
+            var slat:=_box(cabin_detail,"LamaFrenteCabina_%d"%i,Vector3(0,y,z),Vector3(0.26,0.012,0.012),edge_metal)
+            slat.rotation.x=rake_angle
         # Angular glazing follows the actual original bridge chamfer.
         var slope:float=(0.36-0.3024)/0.06325
         var corner_z:float=-0.654
