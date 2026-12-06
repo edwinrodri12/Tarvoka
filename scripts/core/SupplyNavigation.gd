@@ -203,7 +203,18 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
         var needy: Vector2i = recipient["pos"]
         if absi(needy.x-origin.x) + absi(needy.y-origin.y) <= 1:
             continue # Let the regular direct resupply action handle adjacent allies.
-        for direction in Rules.DIRECTIONS:
+        # Ground and landing-capable air units occupy different layers.
+        # If every adjacent staging option fails, the truck may legally
+        # stop underneath the aircraft, including after friendly transit.
+        # Preserve the existing adjacent preference when it is feasible.
+        var approaches: Array[Vector2i] = []
+        approaches.assign(Rules.DIRECTIONS)
+        if Domains.domain(recipient) == Domains.AIR:
+            approaches.append(Vector2i.ZERO)
+        var adjacent_plan_found := false
+        for direction in approaches:
+            if direction == Vector2i.ZERO and adjacent_plan_found:
+                continue
             var staging: Vector2i = needy + direction
             if not Rules.inside(staging,state["terrain"]) or staging in blocked or staging in transit_only or staging == origin:
                 continue
@@ -213,7 +224,12 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
             if not distances.has(origin):
                 continue
             var whole: int = int(distances[origin])
-            if whole > usable_fuel or whole > best_cost:
+            if whole > usable_fuel:
+                continue
+            # A more expensive adjacent route can still be feasible. Do not
+            # let a different recipient's current best cost unlock the shared
+            # cell fallback; that would make the result depend on roster order.
+            if whole > best_cost and (direction == Vector2i.ZERO or adjacent_plan_found or Domains.domain(recipient) != Domains.AIR):
                 continue
             var next_cell := Vector2i(-1,-1)
             var remaining := 1000000
@@ -227,7 +243,9 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
                 if left < remaining or (left == remaining and _prefer_route_tie(cell,next_cell,side)):
                     remaining = left
                     next_cell = cell
-            if next_cell.x >= 0 and (whole < best_cost or _prefer_delivery_tie(next_cell,staging,needy,best_destination,best_staging,best_recipient,Domains.domain(recipient),best_recipient_domain,side)):
+            if next_cell.x >= 0 and direction != Vector2i.ZERO:
+                adjacent_plan_found = true
+            if next_cell.x >= 0 and whole <= best_cost and (whole < best_cost or _prefer_delivery_tie(next_cell,staging,needy,best_destination,best_staging,best_recipient,Domains.domain(recipient),best_recipient_domain,side)):
                 best_cost = whole
                 best_destination = next_cell
                 best_staging = staging

@@ -18,6 +18,7 @@ const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const CampPlayback = preload("res://scripts/ui/CampOrderPlayback3D.gd")
 const A08Continuity = preload("res://scripts/ui/A08WreckContinuity.gd")
 const A08AIReceipt = preload("res://scripts/ui/A08AIAttackReceipt.gd")
+const A08Payload = preload("res://scripts/ui/A08PayloadImpact3D.gd")
 const A08MoveReceipt = preload("res://scripts/ui/A08AIMoveReceipt.gd")
 const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
@@ -452,6 +453,9 @@ func _play_a08_ai_impacts(participants:Dictionary) -> void:
             var model:=_scene.get_node_or_null("Unidad3D_"+str(id)) as Node3D
             if is_instance_valid(model):
                 primary=actions.play_observed_attack(str(id),model.position,heading,damaged)
+                if primary and record.get("attack_target") is Vector2i and record.get("target_anchor") is Dictionary:
+                    A08Payload.start(_scene,str(id),record["cell"],record["attack_target"],str(record.get("target_domain","")),
+                        Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if damaged else Terrain.BomberActions.AI_ATTACK_TIME,record["target_anchor"])
         if damaged:
             actions.queue_observed_impact(str(id),primary)
 
@@ -527,6 +531,7 @@ func _record_m07_ai_attack(facts: Dictionary) -> void:
             continue
         var loss: int=int(record["hp"])-int(unit["hp"])
         if int(unit["hp"])>=0 and loss>0 and loss<=int(damage):
+            record["after_hp"]=unit["hp"]
             supported[id]=record
     if not supported.is_empty():
         captured["participants"]=supported
@@ -550,6 +555,7 @@ func _record_m07_observed_move(facts: Dictionary, result: Dictionary, after: Dic
     var target: Vector2i=result["destination"]
     if not Terrain.LandingActions.can_interpolate(_cells,origin,target):
         return
+    var confirmed_hp: int=-1
     for snapshot in [_state_snapshot,after]:
         var matches: int=0
         for unit in snapshot.get("units",[]):
@@ -557,20 +563,48 @@ func _record_m07_observed_move(facts: Dictionary, result: Dictionary, after: Dic
                 continue
             matches+=1
             var expected: Vector2i=origin if is_same(snapshot,_state_snapshot) else target
-            if str(unit.get("role",""))!="landing_ship" or int(unit.get("faction",-1))!=1 or int(unit.get("hp",0))<=0 or unit.get("pos")!=expected:
+            if str(unit.get("role",""))!="landing_ship" or int(unit.get("faction",-1))!=1 or not unit.get("hp") is int or unit["hp"]<=0 or unit.get("pos")!=expected:
                 return
+            if is_same(snapshot,after):
+                confirmed_hp=unit["hp"]
         if matches!=1:
             return
     var world: Vector3=Terrain.world_at(origin)+Vector3(0,Terrain.height_at(_cells,origin)-0.04,0)
     _m07_ai_receipt={"after":after,"captured":{"participants":{},"move":{
-        "id":id,"origin":origin,"target":target,"world":world,"faction":1,"observed_ai":true}}}
+        "id":id,"origin":origin,"target":target,"world":world,"faction":1,"observed_ai":true,"after_hp":confirmed_hp}}}
 
 func _consume_m07_ai_attack(current: Dictionary) -> Dictionary:
     var receipt: Dictionary=_m07_ai_receipt
     _m07_ai_receipt={}
     if not _m07_detailed_ai_active() or receipt.is_empty() or not is_same(receipt.get("after"),current):
         return {}
-    return receipt.get("captured",{})
+    var captured: Dictionary=receipt.get("captured",{})
+    # Dictionary identity alone cannot detect an in-place edit after the
+    # signal. Retain only scalar facts for already-public M07 participants.
+    # No full private snapshot, hidden unit coordinates or new gameplay rule.
+    if current.get("faction")!=1 or not current.get("units") is Array:
+        return {}
+    var expected: Dictionary={}
+    for id in captured.get("participants",{}):
+        var record: Dictionary=captured["participants"][id]
+        expected[id]={"cell":record["cell"],"faction":record["faction"],"hp":record["after_hp"]}
+    var move: Dictionary=captured.get("move",{})
+    if not move.is_empty():
+        expected[move["id"]]={"cell":move["target"],"faction":move["faction"],"hp":move["after_hp"]}
+    if expected.is_empty():
+        return {}
+    var seen: Dictionary={}
+    for unit in current["units"]:
+        if not unit is Dictionary:
+            continue
+        var id: String=str(unit.get("id",""))
+        if not expected.has(id):
+            continue
+        var record: Dictionary=expected[id]
+        if seen.has(id) or unit.get("role")!="landing_ship" or unit.get("pos")!=record["cell"] or unit.get("faction")!=record["faction"] or not unit.get("hp") is int or unit["hp"]!=record["hp"]:
+            return {}
+        seen[id]=true
+    return captured if seen.size()==expected.size() else {}
 
 func _disconnect_camp_ai() -> void:
     _camp_ai_receipt={}
@@ -596,6 +630,7 @@ func sync_live_battle(sync_key: int) -> void:
             _camp_ai_receipt={}
             _a08_ai_receipt.clear()
             _a08_move_receipt.clear()
+            _m07_ai_receipt={}
             return
         if int(current.get("winner",-1)) != -1:
             close_view()
@@ -626,6 +661,7 @@ func sync_live_battle(sync_key: int) -> void:
     _camp_ai_receipt={}
     _a08_ai_receipt.clear()
     _a08_move_receipt.clear()
+    _m07_ai_receipt={}
     _sync_immersive_hud()
     if immersive_hud != null and immersive_hud.radar != null:
         immersive_hud.radar.queue_redraw()
@@ -1344,9 +1380,26 @@ func _confirm_3d_order() -> void:
                     "faction":_viewing_side}
                 break
     var before_scene: Node3D=_scene
+    # Listen only for this one confirmed player bomber attack. No duplicate
+    # Session call and no change to the camp confirmation bridge.
+    var payload_events:Array[Dictionary]=[]
+    var payload_state_refs:Array=[]
+    var payload_listener:Callable=func(event:Dictionary):
+        payload_events.append(event.duplicate(true))
+        var result:Variant=event.get("result")
+        payload_state_refs.append(result.get("state") if result is Dictionary else null)
+    var wants_payload:bool=order_kind=="attack" and visual.get("role")=="bomber" and _live_board.has_signal("tactical_action_committed")
+    var payload_listening:bool=false
+    if wants_payload:
+        payload_listening=_live_board.connect("tactical_action_committed",payload_listener)==OK
     # Confirm exactly once; the camp bridge only captures public visual data.
     var confirmation:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
+    if payload_listening and is_instance_valid(_live_board) and _live_board.is_connected("tactical_action_committed",payload_listener):
+        _live_board.disconnect("tactical_action_committed",payload_listener)
     var committed:bool=confirmation["committed"]
+    var player_payload:Dictionary={}
+    if committed and payload_listening and payload_state_refs.size()==1 and is_same(payload_state_refs[0],_current_state()):
+        player_payload=A08Payload.capture_player(payload_events,order,_order_quote.get("state",{}),_current_state(),before_scene,_viewing_side)
     if not committed:
         # A rejected confirmation cannot leak a queued order into the 2D HUD.
         Orders.cancel_preview(_live_board,_order_quote)
@@ -1413,6 +1466,11 @@ func _confirm_3d_order() -> void:
                     if str(visual["role"])=="patrol":
                         actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"]))
+                    elif str(visual["role"])=="bomber":
+                        var played:bool=bool(actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin))
+                        if played and not player_payload.is_empty():
+                            A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,player_payload["target_anchor"],_viewing_side,_viewing_side)
                     else:
                         actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin)

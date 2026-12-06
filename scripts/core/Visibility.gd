@@ -10,6 +10,12 @@ const MAX_VISION := 8
 static func enabled(state: Dictionary) -> bool:
     return state.get("fog_enabled", false) == true
 
+# Sight/contact identity is a minimal public contract, not a full save.
+# Legacy integer vision still clamps to the existing 1..8 interval.
+# Never coerce a malformed faction, HP or radius into a new scout.
+static func _valid_sight_record(unit:Variant)->bool:
+    return unit is Dictionary and unit.get("id") is String and not unit["id"].is_empty() and unit["id"].length()<=64 and unit.get("faction") is int and unit["faction"] in [0,1] and unit.get("hp") is int and unit["hp"]>=0 and unit.get("pos") is Vector2i and unit.get("vision",DEFAULT_VISION) is int
+
 # Sight first uses a Manhattan radius, then a deterministic grid ray.
 # Mountains block sight *behind* them, but their own tile is visible.
 # Forests affect movement, not occlusion yet; both factions use equal rules.
@@ -27,12 +33,12 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
                 visible[Vector2i(x, y)] = true
         return visible
     for unit in state["units"]:
-        if not unit is Dictionary or int(unit.get("hp", 0)) <= 0 or int(unit.get("faction", -1)) != faction:
+        if not _valid_sight_record(unit) or unit["hp"]<=0 or unit["faction"]!=faction:
             continue
-        var center = unit.get("pos", null)
-        if not center is Vector2i or not Rules.inside(center, terrain):
+        var center:Vector2i=unit["pos"]
+        if not Rules.inside(center,terrain):
             continue
-        var radius: int = clampi(int(unit.get("vision", DEFAULT_VISION)), 1, MAX_VISION)
+        var radius:int=clampi(unit.get("vision",DEFAULT_VISION),1,MAX_VISION)
         for y in range(maxi(0, center.y - radius), mini(dimensions.y - 1, center.y + radius) + 1):
             # Enumerate only the Manhattan diamond, in the same row-major
             # order. Preserve the exact symmetric line-of-sight predicate.
@@ -124,11 +130,11 @@ static func is_unit_visible(state: Dictionary, faction: int, unit_id: String) ->
     if not state.get("units") is Array:
         return false
     for unit in state["units"]:
-        if not unit is Dictionary or str(unit.get("id", "")) != unit_id or int(unit.get("hp", 0)) <= 0:
+        if not _valid_sight_record(unit) or unit["id"]!=unit_id or unit["hp"]<=0:
             continue
-        if int(unit.get("faction", -1)) == faction:
-            return true
-        return visible_cells(state, faction).has(unit.get("pos", null))
+        if unit["faction"]==faction:
+            return state.get("terrain") is Array and Rules.valid_terrain(state["terrain"]) and Rules.inside(unit["pos"],state["terrain"])
+        return visible_cells(state,faction).has(unit["pos"])
     return false
 
 # Authoritative, immutable snapshot of what each team has ever explored.
@@ -185,13 +191,11 @@ static func update_exploration(state: Dictionary) -> Dictionary:
                 if old_pos is Vector2i and Rules.inside(old_pos,result.get("terrain",[])) and not currently.has(old_pos):
                     remembered[str(enemy_id)] = old_pos
         for unit in result.get("units", []):
-            if not unit is Dictionary or int(unit.get("hp", 0)) <= 0:
+            if not _valid_sight_record(unit) or unit["hp"]<=0 or unit["faction"]==faction:
                 continue
-            if int(unit.get("faction", -1)) == faction:
-                continue
-            var position = unit.get("pos", null)
-            if position is Vector2i and currently.has(position):
-                remembered[str(unit["id"])] = position
+            var position:Vector2i=unit["pos"]
+            if currently.has(position):
+                remembered[unit["id"]]=position
         next_contacts[str(faction)] = remembered
     result["contacts"] = next_contacts
     return result
@@ -271,9 +275,9 @@ static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     # The projection already owns a deep copy of the entire unit array.
     # Retain only allowed entries from that copy, not live source units.
     for unit in observed["units"]:
-        if not unit is Dictionary:
+        if not _valid_sight_record(unit):
             continue
-        if int(unit.get("faction", -1)) == faction or (int(unit.get("hp", 0)) > 0 and visible.has(unit.get("pos", null))):
+        if unit["faction"]==faction or (unit["hp"]>0 and visible.has(unit["pos"])):
             units.append(unit)
     observed["units"] = units
     if observed.has("camps"):

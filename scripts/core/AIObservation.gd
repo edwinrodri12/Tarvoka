@@ -12,7 +12,9 @@ static func for_faction(state: Dictionary, side: int) -> Dictionary:
         return {}
     var observed: Dictionary = Visibility.observed_state(state,side)
     for unit in observed.get("units",[]):
-        if not unit is Dictionary or int(unit.get("faction",-1)) == side:
+        if not unit is Dictionary or not unit.get("faction") is int or unit["faction"] not in [0,1]:
+            return {}
+        if unit["faction"]==side:
             continue
         for key in PRIVATE_STOCK:
             unit.erase(key)

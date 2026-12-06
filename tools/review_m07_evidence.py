@@ -5,6 +5,7 @@ This proves neither artistic approval nor Android frame rate.
 """
 import argparse
 import hashlib
+import itertools
 import json
 import re
 from pathlib import Path
@@ -112,6 +113,10 @@ def audit(root, revision, checkout, head, art, controls):
         hashes[name] = sha(data)
         samples[name] = _smoke_rgb_samples(data, step=2)
     need(len({hashes[n] for n in VIEWS}) == 4, 'duplicate inspection views')
+    # Re-encoding the same viewpoint changes its PNG hash, not its pixels.
+    for first, second in itertools.combinations(sorted(VIEWS), 2):
+        need(changed(samples[first], samples[second]) > 8,
+             'duplicate decoded inspection views: '+first+' and '+second)
     reference = samples['m07_clean.png']
     comparisons = {n: changed(reference, samples[n]) for n in sorted(ACTIONS | DAMAGE |
                     {'m07_sunk.png', 'm07_repaired.png'})}

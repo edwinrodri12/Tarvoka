@@ -23,7 +23,7 @@ def fixture_workload():
             'geometry_cache': {'unique_resources': 80, 'mesh_instances': 9*sum(60+lod for lod in (6,8,13))}}
 
 
-def png(rectangles, alpha=255):
+def png(rectangles, alpha=255, compression=-1):
     width, height = 900, 650
     def chunk(kind, data):
         return struct.pack('>I', len(data))+kind+data+struct.pack('>I', zlib.crc32(kind+data)&0xffffffff)
@@ -34,7 +34,7 @@ def png(rectangles, alpha=255):
             if y0 <= y < y1:
                 line[x0*4:x1*4] = bytes((*color, alpha))*(x1-x0)
         raw.extend(b'\0'+line)
-    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw, compression))+chunk(b'IEND',b'')
 
 
 class EvidenceTests(unittest.TestCase):
@@ -72,6 +72,28 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(proof['sampled_pixels'], 146250)
         self.assertEqual(len(proof['silhouettes']), 16)
         self.assertEqual(proof['silhouettes']['m07_sunk.png']['foreground_samples'], 0)
+
+    def test_reencoded_duplicate_inspection_view_rejected(self):
+        source = self.root/'m07_view_0.png'
+        target = self.root/'m07_view_1.png'
+        original = target.read_bytes()
+        # Preserve the exact raster but change the IDAT compression level.
+        image = source.read_bytes()
+        # Decode IDAT through its explicit length; fixture has one IDAT.
+        size = struct.unpack('>I', image[33:37])[0]
+        self.assertEqual(image[37:41], b'IDAT')
+        raw = zlib.decompress(image[41:41+size])
+        payload = zlib.compress(raw, 1)
+        chunk = struct.pack('>I',len(payload))+b'IDAT'+payload+struct.pack('>I',zlib.crc32(b'IDAT'+payload)&0xffffffff)
+        altered = image[:33]+chunk+image[45+size:]
+        self.assertNotEqual(altered, image)
+        try:
+            target.write_bytes(altered)
+            self.assertEqual(m07._smoke_rgb_samples(altered, step=2), m07._smoke_rgb_samples(image, step=2))
+            with self.assertRaisesRegex(ValueError, 'duplicate decoded inspection views'):
+                self.audit()
+        finally:
+            target.write_bytes(original)
 
     def test_silhouette_blank_rejected(self):
         empty = m07._smoke_rgb_samples(png([]), step=2)
@@ -177,6 +199,8 @@ class EvidenceTests(unittest.TestCase):
         samples['m07_repaired.png'] = [(100,100,100)]*160
         samples['m07_ramp_100.png'] = [(50,60,70)]*160
         samples['m07_damage_3.png'] = [(70,80,90)]*160
+        for index, name in enumerate(sorted(m07.VIEWS)):
+            samples[name] = [(20+index*20,30,40)]*160
         def fake(data, step):
             for p in self.root.glob('*.png'):
                 if p.read_bytes() == data:

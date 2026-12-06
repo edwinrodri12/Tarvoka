@@ -59,12 +59,70 @@ def identity(manifest, expected_source, expected_model):
 def difference(a, b):
     return sum(ImageChops.difference(a, b).convert("L").histogram()[9:])
 
-def native(root):
-    evidence = read_json(unique(root, "evidence.json"))
-    need(set(evidence) == NATIVE, "Native inventory mismatch")
+def native_plan(revision):
+    """Explicit known archive contracts, never guess inventory from filenames."""
+    supported = {"1.6", "1.7", "1.8", "1.9", "1.9.1", "1.10", "1.10.1", "1.10.2"}
+    need(revision in supported, f"Unsupported native revision: {revision}")
+    expected = set(NATIVE)
+    pairs = [(f"a08_damage_{i}.png", f"a08_damage_{i+1}.png") for i in range(4)]
+    pairs.append(("a08_impact_rest.png", "a08_impact.png"))
+    pairs.extend((f"a08_faction_{i}.png", f"a08_faction_{j}.png") for i,j in itertools.combinations(range(8),2))
+    groups = []
+    if revision in {"1.10", "1.10.1", "1.10.2"}:
+        groups.append(("finish", 4))
+    if revision in {"1.10.1", "1.10.2"}:
+        groups.append(("rear", 2))
+    if revision == "1.10.2":
+        groups.append(("satin", 2))
+    for group, count in groups:
+        for i in range(count):
+            a, b = f"a08_{group}_{i}_old.png", f"a08_{group}_{i}_new.png"
+            expected.update((a,b))
+            pairs.append((a,b))
+    return expected, pairs
+
+
+def bastion(root, require_neutral):
+    path = unique(root, "hashes.json")
+    recorded = read_json(path)
+    expected = {f"{role}_{i}.png" for role in ("apc","bomber") for i in range(3)}
+    need(set(recorded) == expected, "Wrong Bastion comparison inventory")
+    need({p.name for p in path.parent.glob("*.png")} == expected, "Unexpected comparison frames")
+    sizes, backgrounds, decoded = set(), set(), set()
+    for name in sorted(expected):
+        p = unique(path.parent, name)
+        need(sha(p) == recorded[name], f"Comparison hash mismatch: {name}")
+        with Image.open(p) as im:
+            dims = im.size
+        need(min(dims) >= 120 and max(dims) <= 4096, "Wrong comparison dimensions")
+        im = rgb(p, dims)
+        need(any(lo != hi for lo,hi in im.getextrema()), "Blank comparison image")
+        sizes.add(dims)
+        backgrounds.add(im.getpixel((0,0)))
+        decoded.add(hashlib.sha256(im.tobytes()).hexdigest())
+    need(len(sizes) == 1 and len(decoded) == 6, "Duplicate or inconsistent comparison frames")
+    if require_neutral:
+        need(len(backgrounds) == 1, "Bastion comparison lighting/background mismatch")
+    metrics = read_json(unique(path.parent, "metrics.json"))
+    need(set(metrics) == {"apc","bomber"}, "Wrong comparison metric inventory")
+    for role, row in metrics.items():
+        for key in ("visible_meshes","triangles","distinct_override_materials","textured_meshes"):
+            need(type(row.get(key)) is int and row[key] > 0, f"Invalid {role} metric {key}")
+        need(row["textured_meshes"] <= row["visible_meshes"], "Invalid textured mesh count")
+    return {"hashes":recorded, "metrics":metrics, "same_background":len(backgrounds)==1}
+
+
+def native(root, revision="1.6"):
+    expected, pairs = native_plan(revision)
+    evidence_path = unique(root, "evidence.json")
+    evidence = read_json(evidence_path)
+    need(set(evidence) == expected, "Native inventory mismatch")
+    modern = revision in {"1.10", "1.10.1", "1.10.2"}
+    if modern:
+        need({p.name for p in evidence_path.parent.glob("*.png")} == expected | {"a08-shared-studio.png"}, "Unexpected native frames")
     images, digests = {}, {}
-    for name in sorted(NATIVE):
-        path = unique(root, name)
+    for name in sorted(expected):
+        path = unique(evidence_path.parent, name)
         digest = sha(path)
         need(evidence[name] == digest, f"Native hash mismatch: {name}")
         image = rgb(path, (900, 650))
@@ -72,16 +130,24 @@ def native(root):
         pixels = sum(max(abs(a-b) for a,b in zip(px,bg)) > 12 for px in image.getdata())
         need(pixels > 1200, f"Blank native frame: {name}")
         images[name], digests[name] = image, digest
-    pairs = [(f"a08_damage_{i}.png", f"a08_damage_{i+1}.png") for i in range(4)]
-    pairs.append(("a08_impact_rest.png", "a08_impact.png"))
-    pairs.extend((f"a08_faction_{i}.png", f"a08_faction_{j}.png") for i,j in itertools.combinations(range(8),2))
     diffs = {a+" -> "+b:difference(images[a], images[b]) for a,b in pairs}
     need(min(diffs.values()) >= 20, "Invisible native transition")
-    studio = unique(root, "a08-shared-studio.png")
+    if revision not in {"1.6", "1.7"}:
+        need(diffs["a08_damage_2.png -> a08_damage_3.png"] >= 600, "Invisible critical damage")
+    if modern:
+        observed = read_json(unique(evidence_path.parent, "pixel-differences.json"))
+        need(observed == diffs and all(type(v) is int for v in observed.values()), "Native difference receipt mismatch")
+    studio = unique(evidence_path.parent, "a08-shared-studio.png")
     with Image.open(studio) as im:
         need(im.format == "PNG" and min(im.size) >= 120, "Invalid shared Studio image")
         im.verify()
-    return {"native_hashes":digests, "native_differences":diffs, "shared_frame_sha256":sha(studio)}
+    result = {"native_revision":revision,"native_hashes":digests,"native_differences":diffs,"shared_frame_sha256":sha(studio)}
+    if revision in {"1.10.1","1.10.2"}:
+        result["bastion_comparison"] = bastion(root, require_neutral=True)
+    elif revision == "1.10" and list(Path(root).rglob("hashes.json")):
+        result["bastion_comparison"] = bastion(root, require_neutral=False)
+    return result
+
 
 def browser(root, expected_source, expected_model, public=False, expected_identity=None):
     report = read_json(unique(root, "report.json"))
@@ -126,23 +192,44 @@ def browser(root, expected_source, expected_model, public=False, expected_identi
     need(len(set(hashes.values())) == 2, "Duplicate browser screenshots")
     return {"identity":key, "browser_hashes":hashes, "public_origin_verified":public}
 
+def model_identity(model, finish=None):
+    source = Path(model).read_bytes()
+    found = re.findall(rb'const REVISION := "([0-9.]+)"', source)
+    need(len(found) == 1, "Missing or ambiguous source revision")
+    revision = found[0].decode("ascii")
+    native_plan(revision)
+    dependency = b'res://scripts/ui/A08InspectionFinishV110.gd' in source
+    need(dependency == (finish is not None), "Inspection dependency must match exact model source")
+    result = {"revision":revision,"model_sha256":sha(model)}
+    if dependency:
+        need(Path(finish).is_file() and Path(finish).stat().st_size > 0, "Missing inspection finish source")
+        result["finish_sha256"] = sha(finish)
+    return result
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--native", type=Path, required=True)
-    p.add_argument("--browser", type=Path, required=True)
+    p.add_argument("--browser", type=Path)
     p.add_argument("--model", type=Path, required=True)
-    p.add_argument("--source", required=True)
+    p.add_argument("--finish", type=Path)
+    p.add_argument("--source")
     p.add_argument("--public", type=Path)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
-    model = sha(args.model)
-    result = native(args.native)
-    result.update(browser(args.browser, args.source, model))
-    if args.public:
-        result["public"] = browser(args.public, args.source, model, True, result["identity"])
+    need(bool(args.browser) == bool(args.source), "Browser/source must be supplied together")
+    need(not args.public or args.browser, "Public proof requires predeployment evidence")
+    model = model_identity(args.model, args.finish)
+    result = native(args.native, model["revision"])
+    result["model_identity"] = model
+    if args.browser:
+        result.update(browser(args.browser, args.source, model["model_sha256"]))
+        need(result["identity"]["a08"] == "V"+model["revision"]+" EN REVISION", "Manifest/source revision mismatch")
+        if args.public:
+            result["public"] = browser(args.public, args.source, model["model_sha256"], True, result["identity"])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False))
-    print("PASS INDEPENDENT A08 ARCHIVE AUDIT:", result["identity"], "25 native frames; 33 differences; two browser aliases; public:", bool(args.public))
+    print("PASS INDEPENDENT A08 ARCHIVE AUDIT:", model, len(result["native_hashes"]), "native frames;", len(result["native_differences"]), "differences; browser:", bool(args.browser), "public:", bool(args.public))
 
 if __name__ == "__main__":
     main()

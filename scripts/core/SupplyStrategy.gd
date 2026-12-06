@@ -124,10 +124,13 @@ static func best_resupply(state: Dictionary, knowledge: Dictionary, side: int) -
         return none
     var best: Dictionary = none
     var best_score := -9999999
+    var best_pos := Vector2i(-1,-1)
+    var best_domain := ""
+    var best_role := ""
     for unit in knowledge.get("units", []):
         if not unit is Dictionary or int(unit.get("faction",-1)) != side or int(unit.get("hp",0)) <= 0:
             continue
-        if bool(unit.get("acted", true)) or not unit.has("ammo"):
+        if bool(unit.get("acted", true)) or not unit.has("ammo") or not unit.get("pos") is Vector2i:
             continue
         var role: String = str(unit.get("role", ""))
         if Logistics.fuel_capacity(role) > 0 and not unit.has("fuel"):
@@ -173,8 +176,27 @@ static func best_resupply(state: Dictionary, knowledge: Dictionary, side: int) -
             score += 120
         if str(quote.get("source_kind","")) == "truck":
             score += 200
-        if score > best_score:
+        # Compare the unchanged tactical score first. Equivalent recovery
+        # orders must not depend on army serialization order or faction IDs.
+        var pos: Vector2i = unit["pos"]
+        var domain: String = Domains.domain(unit)
+        var preferred := false
+        if score == best_score:
+            if pos.y != best_pos.y:
+                preferred = pos.y < best_pos.y
+            elif pos.x != best_pos.x:
+                preferred = pos.x < best_pos.x if side == 0 else pos.x > best_pos.x
+            elif domain != best_domain:
+                preferred = domain == Domains.GROUND or (best_domain != Domains.GROUND and domain < best_domain)
+            elif role != best_role:
+                preferred = role < best_role
+            else:
+                preferred = str(unit["id"]) < str(best.get("unit_id",""))
+        if score > best_score or preferred:
             best_score = score
+            best_pos = pos
+            best_domain = domain
+            best_role = role
             best = {"valid":true, "unit_id":str(unit["id"]), "score":score, "cost":paid,
                 "source_kind":str(quote.get("source_kind","")), "reason":"critical" if depleted else "efficient"}
     return best

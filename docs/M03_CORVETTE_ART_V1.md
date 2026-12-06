@@ -36,3 +36,11 @@ Run 47601487990 / 145930473033 SUCCESS: 27 variantes, 135 estados, 24 PNG, diez 
 ## V1.4 candidato separado
 
 Acabado de inspección: 24 fijaciones ajustadas a placas, marcos de cristales, registros con relieve, paneles de torre y rejillas, contraste de acero; base de mástil ahora físicamente asentada en superestructura. Conserva conteo geométrico LOD6/8, sin cambio de mecánicas. Revisión nativa y artística pendientes; integración V1.3 separada no invalidada.
+
+## V1.4 local y consolidación limpia
+
+Instantánea exacta c78d38c4 recuperada de artifact 15967453226, ZIP SHA256 a98a9eb6da323e999dd3d1a90d69dd1aafb55d2189ceffb69b9848431ade91c9; Godot oficial 4.3 SHA512 verificado. Prueba local en proyecto aislado con las fuentes exactas de arte y dependencias: 27 variantes/135 estados/24 renders, auditor 10/10, controles PASS, inspección visual directa. LOD6/8/13 asignados 1332/1532/3940 y sanos visibles 996/1168/3548, 72 recursos/2421 instancias. V1.4 conserva LOD tácticos. No implica importación completa ni aprobación artística.
+
+Cámara 929841bb probada localmente con blobs exactos ffe8a5eb y bacbfea6, 24 combinaciones de pantalla/aspecto/ángulo, entradas inválidas y D4 estable. Se calcula el candidato antes de tocar la cámara compartida. Workflow permanente añade este test y sus hashes; ningún runner experimental se incorpora.
+
+Mapa táctico beb40724 pasó localmente en snapshot completo con caché de clases: flota, niebla para dos observadores, movimiento/combate real, 2 renders, estado intacto. Aún no integrado; preservar cambios concurrentes de BattleTerrain3D y validar de nuevo con V1.4. No se altera el perfil existente. El candidato limpio #1262 solo reserva archivos propios de arte/control/QA; no activa mapa, Studio, Pages, catálogo ni mecánicas. CI nuevo y coordinación pendientes.

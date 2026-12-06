@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'scripts/ui/**'
+      - 'scripts/core/Weather.gd'
       - 'assets/factions/**'
       - 'tests/test_commander_presentation.gd'
       - 'tests/test_battle_focus_hud.gd'
@@ -40,6 +41,9 @@ on:
     branches: [main]
     paths:
       - 'scripts/ui/**'
+      - 'scripts/core/Weather.gd'
+      - 'tests/test_weather_battles.gd'
+      - 'tests/test_dynamic_weather_forecast.gd'
       - 'assets/factions/**'
       - 'tests/test_commander_presentation.gd'
       - 'tests/test_battle_focus_hud.gd'

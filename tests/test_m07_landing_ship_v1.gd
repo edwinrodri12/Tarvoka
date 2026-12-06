@@ -718,14 +718,14 @@ func capture_m07_live(view: Control, actions: BattleTerrain.LandingActions, boar
 # The real board advances one AI action and emits its committed receipt.
 # Presentation must not invent impacts from a later replacement snapshot.
 func check_observed_ai_attack(sea: Array) -> void:
-    for mode in ["hit","sink","hidden_sink","replaced","first","fast","fast_sink","disabled_receipt","switch"]:
+    for mode in ["hit","sink","hidden_sink","replaced","first","fast","fast_sink","disabled_receipt","switch","mutated_hit","mutated_defeat","hidden_sync","unchanged_sync","mutated_role","mutated_faction","mutated_cell","mutated_type","mutated_missing","mutated_duplicate"]:
         var victim: Dictionary=Roles.make_unit("M07-ai-target",0,Vector2i(2,3),"landing_ship")
         if mode in ["sink","hidden_sink","fast_sink"]:
             victim["hp"]=1
         var enemy: Dictionary=Roles.make_unit("M07-ai-patrol",1,Vector2i(3,3),"patrol")
         # Visible defeat needs independent friendly sight after HP reaches 0.
         # The distant reserve intentionally leaves the destroyed cell hidden.
-        var reserve_cell:=Vector2i(2,5) if mode in ["sink","fast_sink"] else Vector2i(9,7)
+        var reserve_cell:=Vector2i(2,5) if mode in ["sink","fast_sink","mutated_defeat"] else Vector2i(9,7)
         var reserve: Dictionary=Roles.make_unit("M07-ai-reserve",0,reserve_cell,"patrol")
         var before: Dictionary=BattleSession.start([victim,enemy,reserve],sea,0 if mode=="first" else 1,true)
         var ai_before: Dictionary=before
@@ -801,10 +801,61 @@ func check_observed_ai_attack(sea: Array) -> void:
             # Equality is insufficient: a replaced snapshot must not
             # impersonate the exact action event.
             board.set("state",expected["state"].duplicate(true))
+        if mode in ["mutated_role","mutated_faction","mutated_cell","mutated_type","mutated_missing","mutated_duplicate"]:
+            # Exercise the structural guard on the exact event before
+            # handing any malformed fixture to the real scene renderer.
+            var live: Dictionary=board.get("state")
+            var receipt: Dictionary=view.get("_m07_ai_receipt")
+            check(is_same(live,receipt.get("after")),"M07 structural mutation retains committed identity "+mode)
+            var units: Array=live["units"]
+            for index in range(units.size()):
+                var unit: Dictionary=units[index]
+                if unit.get("id")!="M07-ai-target":
+                    continue
+                match mode:
+                    "mutated_role": unit["role"]="patrol"
+                    "mutated_faction": unit["faction"]=1
+                    "mutated_cell": unit["pos"]=Vector2i(1,3)
+                    "mutated_type": unit["hp"]=str(unit["hp"])
+                    "mutated_missing": units.remove_at(index)
+                    "mutated_duplicate": units.append(unit.duplicate(true))
+                break
+            var invalid: Dictionary=live.duplicate(true)
+            check(invalid!=expected["state"],"M07 structural fixture differs from confirmed action "+mode)
+            var rejected: Dictionary=view.call("_consume_m07_ai_attack",live)
+            check(rejected.is_empty() and (view.get("_m07_ai_receipt") as Dictionary).is_empty(),"M07 structural mutation retires receipt "+mode)
+            check(live==invalid,"M07 structural rejection is read-only "+mode)
+            # Restore the legal result independently; no invalid state is
+            # ever supplied to the renderer or used as gameplay evidence.
+            board.set("state",expected["state"].duplicate(true))
+        if mode in ["hidden_sync","unchanged_sync"]:
+            # A suppressed sync must retire its receipt even when the board
+            # later returns to the exact committed Dictionary identity.
+            var committed: Dictionary=board.get("state")
+            if mode=="hidden_sync":
+                board.set("_ai_last_action_observable",false)
+            else:
+                board.set("state",(view.get("_state_snapshot") as Dictionary).duplicate(true))
+            view.sync_live_battle(100)
+            check((view.get("_m07_ai_receipt") as Dictionary).is_empty(),"M07 skipped sync retires pending receipt "+mode)
+            board.set("state",committed)
+            board.set("_ai_last_action_observable",true)
+        if mode in ["mutated_hit","mutated_defeat"]:
+            # Deliberately corrupt only the fixture after the real committed
+            # event. The board retains the exact Dictionary identity.
+            var live: Dictionary=board.get("state")
+            var receipt: Dictionary=view.get("_m07_ai_receipt")
+            check(is_same(live,receipt.get("after")),"M07 mutation uses exact committed identity "+mode)
+            for unit in live["units"]:
+                if unit.get("id")=="M07-ai-target":
+                    check(int(unit["hp"])>1,"M07 mutation starts from nonlethal confirmed hit "+mode)
+                    unit["hp"]=0 if mode=="mutated_defeat" else maxi(1,int(unit["hp"])-1)
+            presented_state=live.duplicate(true)
+            check(presented_state!=expected["state"],"M07 fixture differs from confirmed result "+mode)
         view.sync_live_battle(101)
         scene=view.get("_scene") as Node3D
         var actions:=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
-        if mode in ["hidden_sink","fast_sink"]:
+        if mode in ["hidden_sink","fast_sink","mutated_defeat"]:
             check(scene.get_node_or_null("EfectoHundimientoM07_M07-ai-target")==null and not is_instance_valid(prior),"M07 non-replayed defeat removes model without exposing wreck "+mode)
             check(scene.get_node_or_null("Unidad3D_M07-ai-target")==null,"M07 non-replayed defeat no live ghost "+mode)
             check(actions==null or actions.wreck_count()==0,"M07 non-replayed defeat creates no active wreck "+mode)
@@ -841,11 +892,12 @@ func check_observed_ai_attack(sea: Array) -> void:
         view.free()
         board.free()
     print("M07 AI ATTACKS: observed hit/sink, hidden defeat, first-turn attack, exact receipt and disconnect; fast mode and real mode switch suppress replay")
+    print("M07 AI RECEIPT INTEGRITY: two HP mutations, six structural mutations, two suppressed syncs")
 
 # Real AI chooses its own legal destination. The small movement budget
 # is a test fixture only, not an alteration of the commercial M07 profile.
 func check_observed_ai_navigation(sea: Array) -> void:
-    for mode in ["adjacent","arrival","long","fast","disabled_receipt"]:
+    for mode in ["adjacent","arrival","long","fast","disabled_receipt","mutated"]:
         var origin:=Vector2i(5,3)
         var observer: Dictionary=Roles.make_unit("M07-watch",0,Vector2i(2,3),"patrol")
         observer["vision"]=2 if mode=="arrival" else 5
@@ -883,9 +935,18 @@ func check_observed_ai_navigation(sea: Array) -> void:
         check(bool(board.call("_begin_ai_turn")) and bool(board.call("_advance_ai_action")),"M07 real AI commits navigation "+mode)
         check(board.get("state")==expected["state"],"M07 AI navigation matches independent engine "+mode)
         var receipt: Dictionary=view.get("_m07_ai_receipt")
-        check(receipt.is_empty()!=(mode in ["adjacent","disabled_receipt"]),"M07 records only detailed previously public adjacent navigation "+mode)
+        check(receipt.is_empty()!=(mode in ["adjacent","disabled_receipt","mutated"]),"M07 records only detailed previously public adjacent navigation "+mode)
         if mode=="disabled_receipt":
             board.set("ai_detailed",false)
+        var presented_state: Dictionary=expected["state"]
+        if mode=="mutated":
+            var live: Dictionary=board.get("state")
+            check(is_same(live,receipt.get("after")),"M07 movement mutation retains exact identity")
+            for unit in live["units"]:
+                if unit.get("id")=="M07-ai-sail":
+                    unit["hp"]=int(unit["hp"])-1
+            presented_state=live.duplicate(true)
+            check(presented_state!=expected["state"],"M07 movement fixture differs from confirmed result")
         view.sync_live_battle(201)
         scene=view.get("_scene") as Node3D
         var actions:=scene.get_node_or_null("M07_AccionesBatalla") as BattleTerrain.LandingActions
@@ -912,11 +973,12 @@ func check_observed_ai_navigation(sea: Array) -> void:
             else:
                 check(not actions.moving() and model.position.is_equal_approx(end) and not wake.visible,"M07 no replay for hidden, long or fast movement "+mode)
         check((view.get("_m07_ai_receipt") as Dictionary).is_empty(),"M07 navigation receipt consumed once "+mode)
-        check(board.get("state")==expected["state"],"M07 AI navigation is read-only "+mode)
+        check(board.get("state")==presented_state,"M07 AI navigation is read-only "+mode)
         view.call("close_view")
         view.free()
         board.free()
     print("M07 AI NAVIGATION: real observed adjacent movement, hidden arrival and unknown long-route rejection; fast mode suppresses wake")
+    print("M07 AI MOVE INTEGRITY: mutated confirmed HP rejected")
 
 func _initialize() -> void:
     call_deferred("_run")
