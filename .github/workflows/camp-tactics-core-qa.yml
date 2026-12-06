@@ -213,7 +213,9 @@ jobs:
           PY
           grep -Fxq 'PASS layered enemy attack options: 56 ordered public projections, 96 legal attacks, private stock and stale target denial' /tmp/tarvoka-friendly_weapon_coverage.log
           grep -Fxq 'PASS layered enemy UI choices: 32 real previews, 16 exact attacks, cancellation and stale-ID denial' /tmp/tarvoka-camp_order_classic.log
-          echo 'PASS camp integrated evidence: 53 mandatory scenario receipts'
+          grep -Fxq 'PASS layered enemy 3D bridge: 40 owned previews, 8 exact attacks, stale and replacement denial' /tmp/tarvoka-camp_order_classic.log
+          grep -Fxq 'PASS 3D order UI authority: 46 locked or malformed previews denied, owned cancellation and valid retry' /tmp/tarvoka-camp_order_classic.log
+          echo 'PASS camp integrated evidence: 55 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks

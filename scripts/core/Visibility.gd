@@ -160,6 +160,7 @@ static func update_exploration_owned(result: Dictionary) -> Dictionary:
         result["explored"]={"0":[],"1":[]}
         result["contacts"]={"0":{},"1":{}}
         return result
+    var dimensions: Vector2i = Rules.map_size(result.get("terrain",[]))
     var explored = result.get("explored", {})
     if not explored is Dictionary:
         explored = {}
@@ -169,13 +170,12 @@ static func update_exploration_owned(result: Dictionary) -> Dictionary:
         var old = explored.get(str(faction), [])
         if old is Array:
             for cell in old:
-                if cell is Vector2i and Rules.inside(cell,result.get("terrain",[])):
+                if cell is Vector2i and cell.x>=0 and cell.y>=0 and cell.x<dimensions.x and cell.y<dimensions.y:
                     existing[cell] = true
         var currently: Dictionary = visibility_by_side[faction]
         for cell in currently:
             existing[cell] = true
         var ordered: Array[Vector2i] = []
-        var dimensions: Vector2i = Rules.map_size(result.get("terrain",[]))
         for y in range(dimensions.y):
             for x in range(dimensions.x):
                 var cell := Vector2i(x, y)
@@ -198,15 +198,18 @@ static func update_exploration_owned(result: Dictionary) -> Dictionary:
                 var old_pos = old_side[enemy_id]
                 # If the old location is now visible and empty, the sighting
                 # has been disproven; otherwise preserve it as uncertain.
-                if old_pos is Vector2i and Rules.inside(old_pos,result.get("terrain",[])) and not currently.has(old_pos):
+                if old_pos is Vector2i and old_pos.x>=0 and old_pos.y>=0 and old_pos.x<dimensions.x and old_pos.y<dimensions.y and not currently.has(old_pos):
                     remembered[str(enemy_id)] = old_pos
-        for unit in result.get("units", []):
-            if not _valid_sight_record(unit) or unit["hp"]<=0 or unit["faction"]==faction:
-                continue
-            var position:Vector2i=unit["pos"]
-            if currently.has(position):
-                remembered[unit["id"]]=position
         next_contacts[str(faction)] = remembered
+    # One unit scan serves both observers. Each observer still receives
+    # sightings in roster order after its own stale records.
+    for unit in result.get("units", []):
+        if not _valid_sight_record(unit) or unit["hp"]<=0:
+            continue
+        var observer:int=1-unit["faction"]
+        var position:Vector2i=unit["pos"]
+        if visibility_by_side[observer].has(position):
+            next_contacts[str(observer)][unit["id"]]=position
     result["contacts"] = next_contacts
     return result
 
