@@ -154,20 +154,18 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
         if kind=="deploy_camp":
             return "CONSTRUCCIÓN PREPARADA: %s · %d créditos. Confirma o cancela." % [intent["target_id"],int(details["cost"])]
         return "ATAQUE ESTRUCTURAL PREPARADO: %s · -%d PV previstos. Confirma o cancela." % [camp_attack_readout(intent),int(details["damage"])]
-    var hints: Dictionary = TacticalHints.for_unit(state, unit_id)
-    if str(pending.get("kind", "")) == "attack":
-        if not hints["attacks"].has(cell):
+    if kind=="attack":
+        var target:Dictionary=TacticalHints.attack_options(state,unit_id,cell).get(str(pending.get("target_id","")),{})
+        if target.is_empty():
             return "El objetivo ya no esta disponible. Cancela la seleccion."
-        var target: Dictionary = hints["attacks"][cell]
-        if str(target.get("id", "")) != str(pending.get("target_id", "")):
-            return "El objetivo cambio. Cancela la seleccion."
         var bonus: int = int(target.get("terrain_attack_bonus",0))
         var cover: int = int(target.get("terrain_defense_cover",0))
         var position_note := " | terreno ATQ %+d, cobertura +%d%s" % [bonus, cover, ", flanqueo" if bool(target.get("flanked",false)) else ""]
         return "ATAQUE PREPARADO: %s contra %s | dano previsto %d HP al enemigo | respuesta posible hasta -%d HP propios%s.\nConfirma o toca el objetivo otra vez." % [
             unit_id, str(target["id"]), int(target["damage"]), int(target.get("counter_damage",0)), position_note
         ]
-    if str(pending.get("kind", "")) == "move" and hints["moves"].has(cell):
+    var hints:Dictionary=TacticalHints.for_unit(state,unit_id)
+    if kind=="move" and hints["moves"].has(cell):
         return "MOVIMIENTO PREPARADO: %s a (%d,%d) | costo %d.\nConfirma o toca el destino otra vez." % [
             unit_id, cell.x + 1, cell.y + 1, int(hints["moves"][cell])
         ]
