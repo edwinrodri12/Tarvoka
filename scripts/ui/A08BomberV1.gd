@@ -8,7 +8,8 @@ const STEEL := Color("#74828e")
 const DARK := Color("#26343f")
 const GLASS := Color("#315f75")
 const TRIM := Color("#a0adb4")
-const REVISION := "1.9.1"
+const REVISION := "1.10.2"
+const Finish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 const MAX_SHARED_LOFTS := 96
 static var _loft_cache: Dictionary={}
 const MAX_BATCHES:int=64
@@ -139,7 +140,7 @@ static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array
         _loft_cache[key]=result
     return _mesh(parent,label,result,mat)
 
-static func build(faction: int=-1, detail: int=8) -> Node3D:
+static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true, rear_finish:bool=true, satin_finish:bool=true) -> Node3D:
     var lod: int=6 if detail<=6 else (13 if detail>=13 else 8)
     var sides: int=8 if lod==6 else (16 if lod==13 else 12)
     var root := Node3D.new()
@@ -388,6 +389,8 @@ static func build(faction: int=-1, detail: int=8) -> Node3D:
     var flash: Array[PackedVector3Array]=[
         _ring(-0.08,0.07,0.07,8),_ring(0,0.16,0.12,8),_ring(0.18,0.03,0.03,8)]
     _loft(effects,"Impact",flash,fire).position=Vector3(-0.86,0.23,0.23)
+    if lod==13 and inspection_finish:
+        Finish.apply(root,skin,armor,enamel,trim,rear_finish,satin_finish)
     pose(root,"idle",0.0,0)
     return root
 
@@ -428,7 +431,45 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
         var heat_mark:=body.get_node_or_null(path) as Node3D
         if heat_mark!=null:
             heat_mark.visible=damage>=3 or destroyed
-    (effects.get_node("Impact") as Node3D).visible=action=="impact" and t>0.0 and t<0.65
+    var impact:=effects.get_node("Impact") as Node3D
+    impact.visible=action=="impact" and t>0.0 and t<0.65
+    impact.scale=Vector3.ONE
+    return true
+
+# Tactical readability only: reuse the existing flash mesh, with a
+# bounded pulse after pose(). Studio LODs and material/geometry stay intact.
+static func emphasize_tactical_impact(root:Node3D,phase:float) -> bool:
+    if not has_model(root) or not is_finite(phase) or int(root.get_meta("a08_lod",0)) not in [6,8]:
+        return false
+    var impact:=root.get_node("Effects/Impact") as Node3D
+    if not impact.visible:
+        return false
+    var t:float=clampf(phase/0.65,0.0,1.0)
+    impact.scale=Vector3.ONE*(1.40+0.70*sin(PI*t))
+    return true
+
+# Tactical wreck only. Reuse the original nacelle fire/smoke meshes;
+# the upright plume must remain readable when the fuselage tilts into
+# the ground. This is not invoked on living or Studio models.
+static func emphasize_tactical_wreck(root:Node3D,fall:float,seconds:float) -> bool:
+    if not has_model(root) or stage(root)!=4 or not is_finite(fall) or not is_finite(seconds) or int(root.get_meta("a08_lod",0)) not in [6,8] or not bool(root.get_meta("tarvoka_a08_crash_visual_only",false)):
+        return false
+    var t:float=clampf(fall,0.0,1.0)
+    var effects:=root.get_node("Effects") as Node3D
+    var body:=root.get_node("Airframe") as Node3D
+    # Blend only the effect frame, not the crashed aircraft pose.
+    effects.transform=body.transform.interpolate_with(Transform3D.IDENTITY,t)
+    var smoke:=effects.get_node("Smoke") as Node3D
+    var flame:=effects.get_node("Fire") as Node3D
+    var core:=effects.get_node("FireCore") as Node3D
+    smoke.position=Vector3(0.64,0.12,0.68).lerp(Vector3(0.58,0.67,0.70),t)
+    smoke.scale=Vector3.ONE*(lerpf(1.0,2.45,t)+0.12*sin(seconds*4.0))
+    flame.position=Vector3(0.76,0.23,0.93).lerp(Vector3(0.58,0.34,0.70),t)
+    core.position=Vector3(0.76,0.32,0.99).lerp(Vector3(0.58,0.40,0.70),t)
+    flame.rotation.x=-PI*0.5*t
+    core.rotation.x=-PI*0.5*t
+    flame.scale=Vector3.ONE*(lerpf(1.0,2.15,t)+0.08*sin(seconds*11.0))
+    core.scale=Vector3.ONE*(lerpf(1.0,2.10,t)+0.08*sin(seconds*11.0))
     return true
 
 # Bounded ambient tick does not overwrite action/body transforms.

@@ -60,8 +60,11 @@ func _run() -> void:
     var isolation_checks:int=0
     for faction in range(-1,8):
         var old:Node3D=baseline.build(faction,13)
-        var current:Node3D=Candidate.build(faction,13)
+        # Keep the historical V1.9.1 damage contract exact: later optional
+        # inspection geometry/materials are covered by test_a08_bomber_v1.
+        var current:Node3D=Candidate.build(faction,13,false)
         var independent:Node3D=Candidate.build(faction,13)
+        check(not current.has_meta("a08_inspection_finish_v110") and independent.has_meta("a08_inspection_finish_v110"),"explicit historical and production finishes")
         var prefix:String="faction %d LOD13 "%faction
         var independent_hash:PackedByteArray=fingerprint(independent)
         var body:=current.get_node("Airframe") as Node3D
