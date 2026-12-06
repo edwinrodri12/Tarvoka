@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           # Real GL compatibility renderer (Mesa software), never dummy mesh storage.
-          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_immersive_battle_3d_hud.gd 2>&1 | tee /tmp/hud-3d-test.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --verbose --path . --script res://tests/test_immersive_battle_3d_hud.gd 2>&1 | tee /tmp/hud-3d-test.log
           grep -F 'OpenGL API' /tmp/hud-3d-test.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-3d-test.log; then
             exit 1
@@ -55,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           # Real GL compatibility renderer (Mesa software), never dummy mesh storage.
-          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_3d_multiturn_hotseat.gd 2>&1 | tee /tmp/hud-multiturn.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --verbose --path . --script res://tests/test_3d_multiturn_hotseat.gd 2>&1 | tee /tmp/hud-multiturn.log
           grep -F 'OpenGL API' /tmp/hud-multiturn.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-multiturn.log; then
             exit 1
