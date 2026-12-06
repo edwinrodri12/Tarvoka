@@ -151,6 +151,15 @@ jobs:
           git show "$baseline:scripts/core/BasicAI.gd" > /tmp/p010/baseline.gd
           cp scripts/core/Visibility.gd /tmp/p010/optimized-visibility.gd
           git show "$baseline:scripts/core/Visibility.gd" > /tmp/p010/baseline-visibility.gd
+          # The historical file predates the paired sight API used by the
+          # shared current supply planner. Verify its exact bytes before
+          # adding an adapter that performs the original TWO traversals.
+          test "$(git hash-object /tmp/p010/baseline-visibility.gd)" = "$(git rev-parse "$baseline:scripts/core/Visibility.gd")"
+          cat >> /tmp/p010/baseline-visibility.gd <<'LEGACY_SIGHT_API'
+          
+          static func sight_snapshot(state: Dictionary, faction: int) -> Dictionary:
+              return {"visible":visible_cells(state,faction),"explored":explored_cells(state,faction)}
+          LEGACY_SIGHT_API
           trap 'cp /tmp/p010/optimized.gd scripts/core/BasicAI.gd; cp /tmp/p010/optimized-visibility.gd scripts/core/Visibility.gd' EXIT
           for variant in baseline optimized optimized baseline; do
             cp "/tmp/p010/$variant.gd" scripts/core/BasicAI.gd
