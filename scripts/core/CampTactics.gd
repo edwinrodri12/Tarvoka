@@ -237,19 +237,21 @@ static func deployment_quote(state: Dictionary, builder_id: String, kind: String
     var pos: Variant = builder.get("pos", null)
     if not pos is Vector2i or not Rules.inside(pos, state["terrain"]) or _reserved(state, pos):
         return denied
-    # Only the camp array and top-level view are copied. Validation reads all
-    # shared terrain/economy/units without modifying them.
-    var entry: Dictionary = {
-        "kind": kind, "owner": int(side), "pos": pos,
-        "hp": int(profile["hp"]), "max_hp": int(profile["hp"]),
-        "vision": int(profile.get("vision", 0))
-    }
-    var projected: Dictionary = state.duplicate(false)
-    var proposed: Array = state.get("camps", []).duplicate(false)
-    proposed.append(entry)
-    projected["camps"] = proposed
-    if not valid(projected):
+    # Existing camps, the complete terrain, economy, optional relays,
+    # builder and authoritative profile have already passed validation.
+    # The new entry can only violate passability, cell uniqueness or the
+    # per-faction cap. Check precisely those remaining conditions rather
+    # than allocating a hypothetical state and validating the map again.
+    if Rules.movement_cost_for(str(state["terrain"][pos.y][pos.x]),Domains.GROUND)<0:
         return denied
+    var own_count:int=0
+    for camp in state.get("camps",[]):
+        if camp["pos"]==pos:
+            return denied
+        if camp["owner"]==side:
+            own_count+=1
+            if own_count>=MAX_PER_SIDE:
+                return denied
     return {"valid": true, "camp_pos": pos, "camp_kind": kind,
         "cost": int(profile["cost"]), "hp": int(profile["hp"]),
         "vision": int(profile.get("vision", 0)), "owner": int(side)}
