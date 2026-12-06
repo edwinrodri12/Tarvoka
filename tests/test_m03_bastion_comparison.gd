@@ -83,13 +83,17 @@ func metrics(model:Node3D)->Dictionary:
             continue
         meshes+=1
         triangles+=int(part.mesh.get_faces().size()/3.0)
-        var material:=part.material_override as StandardMaterial3D
-        if material!=null:
+        var has_texture:bool=false
+        var has_roughness:bool=false
+        for surface in range(part.mesh.get_surface_count()):
+            var material:=part.get_active_material(surface) as StandardMaterial3D
+            if material==null:
+                continue
             materials[material.get_instance_id()]=true
-            if material.albedo_texture!=null:
-                textured+=1
-            if material.roughness_texture!=null:
-                rough+=1
+            has_texture=has_texture or material.albedo_texture!=null
+            has_roughness=has_roughness or material.roughness_texture!=null
+        textured+=1 if has_texture else 0
+        rough+=1 if has_roughness else 0
     return {"visible_meshes":meshes,"triangles":triangles,"distinct_materials":materials.size(),"textured_meshes":textured,"roughness_mapped_meshes":rough}
 
 func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String,points:PackedVector3Array)->Dictionary:
@@ -168,7 +172,7 @@ func _run()->void:
     var reference:Node3D=Models.build("apc",0,true,14)
     var candidate:Node3D=Art.build(0,13)
     check(reference!=null and reference.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
-    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.12" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.12")
+    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.13" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.13")
     if failures>0:
         if reference!=null:
             reference.free()
@@ -197,11 +201,11 @@ func _run()->void:
         Art.animate_damage(candidate,phase)
         candidate_bounds.append_array(corners(candidate))
     check(Art.set_damage(candidate,0),"M03 clean state")
-    result["M03_V1.12_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
+    result["M03_V1.13_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
     check(Art.set_damage(candidate,3) and Art.animate_damage(candidate,0.25),"M03 critical animated pose")
-    result["M03_V1.12_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
+    result["M03_V1.13_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
     check(Art.set_damage(candidate,0),"M03 repair")
-    result["M03_V1.12_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
+    result["M03_V1.13_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
     for role in ["bastion","corvette"]:
         for angle in range(3):
             var healthy:=Image.load_from_file(folder+"/%s_D0_%d.png"%[role,angle])

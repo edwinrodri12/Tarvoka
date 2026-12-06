@@ -45,10 +45,15 @@ func meshes(n:Node,out:Array[MeshInstance3D])->void:
     for child in n.get_children():
         meshes(child,out)
 
+func primary_material(n:MeshInstance3D)->StandardMaterial3D:
+    if n.get_meta("m03_hull_surface_finish",false):
+        return n.get_surface_override_material(0) as StandardMaterial3D
+    return n.material_override as StandardMaterial3D
+
 func counts(model:Node3D,all_meshes:Array[MeshInstance3D])->Vector4i:
     var result:=Vector4i.ZERO
     for n in all_meshes:
-        check(n.mesh!=null and n.material_override is StandardMaterial3D,"complete material and geometry")
+        check(n.mesh!=null and primary_material(n)!=null,"complete material and geometry")
         if n.mesh==null:
             continue
         var triangles:int=n.mesh.get_faces().size()/3
@@ -58,7 +63,7 @@ func counts(model:Node3D,all_meshes:Array[MeshInstance3D])->Vector4i:
         if n.is_visible_in_tree():
             result.z+=1
             result.w+=triangles
-        var mat:=n.material_override as StandardMaterial3D
+        var mat:=primary_material(n)
         if n.get_meta("m03_smoke_billboard",false) or n.get_meta("m03_flame_billboard",false):
             var path:String=str(model.get_path_to(n))
             var allowed:bool=path.begins_with("Buque/Dano/Humo/NubeSuave_") if n.get_meta("m03_smoke_billboard",false) else path.begins_with("Buque/Dano/Fuego/LlamaSuave_")
@@ -78,7 +83,7 @@ func variant(faction:int,lod:int)->int:
     for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
         var expected:int=96 if lod>=13 and label=="Superestructura" else (80 if lod>=13 and label=="SoporteMastil" else 64)
         closed(m.get_node("Buque/"+label) as MeshInstance3D,expected,0.001)
-    var steel_mat:StandardMaterial3D=hull.material_override as StandardMaterial3D
+    var steel_mat:StandardMaterial3D=primary_material(hull)
     check((steel_mat.albedo_texture!=null)==(lod>=13),"inspection-only hull texture")
     if lod>=13:
         check(steel_mat.albedo_texture.get_width()==64 and steel_mat.albedo_texture.get_image().has_mipmaps(),"mipmapped steel grain")
@@ -212,19 +217,37 @@ func variant(faction:int,lod:int)->int:
     check((bridge.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Art.STEEL.lerp(color,0.60 if lod>=13 else 0.38)),"faction bridge paint by LOD")
     check(not m.has_node("Buque/BordaContinuaV17") and not m.has_node("Buque/CubiertaContinuaV17"),"no overlapping hull skins")
     if lod>=13:
-        check(hull.mesh.get_surface_count()==1 and steel_mat.vertex_color_use_as_albedo,"single closed painted hull")
+        check(hull.mesh.get_surface_count()==2 and hull.material_override==null and steel_mat.vertex_color_use_as_albedo,"single closed hull with two real material surfaces")
         check(steel_mat.albedo_color.is_equal_approx(Art.STEEL.lightened(0.25).lerp(color,0.68)),"integrated faction coating")
-        var colours:PackedColorArray=hull.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+        var deck_surface:StandardMaterial3D=hull.get_surface_override_material(1) as StandardMaterial3D
+        check(deck_surface==deck_mat and deck_surface!=steel_mat and deck_surface.albedo_color==Art.DECK and deck_surface.roughness>0.85 and deck_surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral matte deck not tinted by hull faction")
         var has_sheer:bool=false
-        var has_deck:bool=false
-        for c in colours:
-            has_sheer=has_sheer or c.is_equal_approx(Color.WHITE)
-            has_deck=has_deck or c.is_equal_approx(Color("#869398"))
-        check(has_sheer and has_deck,"real surface-specific vertex finish")
-        var normals:PackedVector3Array=hull.mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
-        check(normals.size()==colours.size(),"authored hull normals present")
-        for n in normals:
-            check(n.is_finite() and absf(n.length()-1.0)<0.001,"unit hull normal")
+        for surface in range(2):
+            var colours:PackedColorArray=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
+            var vertices:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+            var normals:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_NORMAL]
+            check(normals.size()==colours.size() and vertices.size()==colours.size(),"authored hull surface arrays")
+            check(vertices.size()==426 if surface==0 else vertices.size()==54,"exact deck partition without duplicated faces")
+            for i in range(colours.size()):
+                if surface==0:
+                    has_sheer=has_sheer or colours[i].is_equal_approx(Color.WHITE)
+                else:
+                    check(colours[i].is_equal_approx(Color("#869398")) and vertices[i].y>=0.439 and vertices[i].y<=0.481,"only real top deck strip in deck material")
+                check(normals[i].is_finite() and absf(normals[i].length()-1.0)<0.001,"unit hull normal")
+        check(has_sheer,"upper sheer vertex finish")
+        var details:Node3D=m.get_node("Buque/AcabadoCubiertaV113")
+        var parts:Array[MeshInstance3D]=[]
+        meshes(details,parts)
+        check(parts.size()==12,"physical deck fitting inventory")
+        for part in parts:
+            closed(part,12,0.000000001)
+        for side in [-1,1]:
+            var rail:MeshInstance3D=details.get_node("PasamanosProa_%d"%side)
+            for i in range(2):
+                var foot:MeshInstance3D=details.get_node("PieProa_%d_%d"%[side,i])
+                check(foot.position.y+foot.get_aabb().position.y<=0.475 and foot.position.y+foot.get_aabb().end.y>=rail.position.y+rail.get_aabb().position.y,"foredeck rail connected")
+    else:
+        check(hull.mesh.get_surface_count()==1 and not m.has_node("Buque/AcabadoCubiertaV113"),"tactical hull unchanged")
     var band:MeshInstance3D=m.get_node("Buque/PanelFaccion_1") as MeshInstance3D
     check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(color),"exact eight faction hull swatch")
     var structure:MeshInstance3D=m.get_node("Buque/Superestructura") as MeshInstance3D
@@ -364,7 +387,7 @@ func _run()->void:
     var second:Node3D=Art.build(1,13)
     var a:MeshInstance3D=first.get_node("Buque/Casco") as MeshInstance3D
     var b:MeshInstance3D=second.get_node("Buque/Casco") as MeshInstance3D
-    check(a.mesh==b.mesh and a.material_override!=b.material_override,"geometry shared and instance material isolated")
+    check(a.mesh==b.mesh and primary_material(a)!=primary_material(b) and a.get_surface_override_material(1)!=b.get_surface_override_material(1),"geometry shared and both instance materials isolated")
     var deck_a:=((first.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
     var deck_b:=((second.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
     check(deck_a!=deck_b and deck_a.albedo_texture==deck_b.albedo_texture,"texture resource reuse without shared material state")
@@ -403,7 +426,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.12","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.13","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -462,5 +485,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.12: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.13: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

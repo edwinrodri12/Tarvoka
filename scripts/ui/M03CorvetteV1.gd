@@ -136,7 +136,7 @@ static func _finish_hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outwar
         _finish_hull_vertex(t,c,band)
 
 static func _finish_hull(rings:Array[PackedVector3Array])->ArrayMesh:
-    var key:String="hull_finish_v18"
+    var key:String="hull_two_finishes_v113"
     if _geometry.has(key):
         return _geometry[key] as ArrayMesh
     var t:=SurfaceTool.new()
@@ -165,7 +165,40 @@ static func _finish_hull(rings:Array[PackedVector3Array])->ArrayMesh:
         for k in range(8):
             _finish_hull_face(t,center,ring[k],ring[(k+1)%8],Vector3.BACK if i>0 else Vector3.FORWARD,-1)
     t.generate_normals()
-    var mesh:ArrayMesh=t.commit()
+    # Partition the same closed geometry by authored face strip. No
+    # duplicate deck shell, no depth fighting and no new triangles.
+    var raw:ArrayMesh=t.commit()
+    var arrays:Array=raw.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    var colours:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+    var side_vertices:int=(rings.size()-1)*48
+    var hull_vertices:=PackedVector3Array()
+    var hull_normals:=PackedVector3Array()
+    var hull_colours:=PackedColorArray()
+    var deck_vertices:=PackedVector3Array()
+    var deck_normals:=PackedVector3Array()
+    var deck_colours:=PackedColorArray()
+    for i in range(vertices.size()):
+        var is_deck:bool=i<side_vertices and (int(i/6)%8)==4
+        if is_deck:
+            deck_vertices.append(vertices[i])
+            deck_normals.append(normals[i])
+            deck_colours.append(colours[i])
+        else:
+            hull_vertices.append(vertices[i])
+            hull_normals.append(normals[i])
+            hull_colours.append(colours[i])
+    var mesh:=ArrayMesh.new()
+    for surface in [0,1]:
+        var part:Array=[]
+        part.resize(Mesh.ARRAY_MAX)
+        part[Mesh.ARRAY_VERTEX]=hull_vertices if surface==0 else deck_vertices
+        part[Mesh.ARRAY_NORMAL]=hull_normals if surface==0 else deck_normals
+        part[Mesh.ARRAY_COLOR]=hull_colours if surface==0 else deck_colours
+        mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,part)
+    mesh.surface_set_name(0,"CascoPintado")
+    mesh.surface_set_name(1,"CubiertaAntideslizante")
     _geometry[key]=mesh
     return mesh
 
@@ -502,7 +535,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.12")
+    root.set_meta("m03_art_revision","1.13")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -557,7 +590,12 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         rings.insert(6,_ring(1.00,0.635,-0.11,0.44))
         rings.insert(8,_ring(1.59,0.455,-0.015,0.44))
     var hull_mesh:ArrayMesh=_finish_hull(rings) if lod>=13 else _loft("hull",rings,true)
-    _put(ship,"Casco",hull_mesh,hullmat,Vector3.ZERO)
+    var hull:=_put(ship,"Casco",hull_mesh,hullmat,Vector3.ZERO)
+    if lod>=13:
+        hull.material_override=null
+        hull.set_surface_override_material(0,hullmat)
+        hull.set_surface_override_material(1,deck)
+        hull.set_meta("m03_hull_surface_finish",true)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
     if lod>=13:
@@ -738,6 +776,16 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(radar_finish,"Celda_%d"%i,Vector3(-0.135+i*0.09,0.15,-0.057),Vector3(0.053,0.052,0.010),glass)
         _box(radar_finish,"VigaPosterior",Vector3(0,0.15,0.05),Vector3(0.34,0.04,0.018),dark)
         _round(fittings,"BalizaMastil",Vector3(0,1.409,0.10),0.032,0.026,6,enamel)
+        var deck_detail:=_node(ship,"AcabadoCubiertaV113")
+        # Foredeck rails sit on the existing platform, not on air.
+        for side in [-1,1]:
+            var s:float=float(side)
+            for i in range(2):
+                _box(deck_detail,"PieProa_%d_%d"%[side,i],Vector3(s*0.235,0.507,-1.16+0.20*i),Vector3(0.024,0.065,0.024),edge_metal)
+            _box(deck_detail,"PasamanosProa_%d"%side,Vector3(s*0.235,0.535,-1.06),Vector3(0.024,0.022,0.225),steel)
+            _box(deck_detail,"FranjaAntideslizante_%d"%side,Vector3(s*0.245,0.471,1.03),Vector3(0.062,0.008,0.34),rubber)
+            _box(deck_detail,"MarcoEscotilla_%d"%side,Vector3(s*0.115,0.472,1.37),Vector3(0.020,0.014,0.175),edge_metal)
+            _box(deck_detail,"MarcoEscotillaExtremo_%d"%side,Vector3(0,0.472,1.37+s*0.087),Vector3(0.235,0.014,0.018),edge_metal)
         var cabin_detail:=_node(ship,"AcabadoSuperestructuraV110")
         var mast_panel:=_mat(Color("#35454e"),0.67,0.32)
         _inspection_steel(mast_panel)
