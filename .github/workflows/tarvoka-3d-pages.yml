@@ -3348,10 +3348,10 @@ jobs:
                   navigation = Path("/tmp/tarvoka-guard-navigation.py")
                   assert navigation.is_file() and 'id="tarvoka-guard-navigation"' in (root / "index.html").read_text(encoding="utf-8")
                   info["guard_navigation_sha256"] = hashlib.sha256(navigation.read_bytes()).hexdigest()
-                  html = (root / "index.html").read_text(encoding="utf-8")
-                  if 'data-guard-nav-version="3"' in html:
+                  guard_page_html = (root / "index.html").read_text(encoding="utf-8")
+                  if 'data-guard-nav-version="3"' in guard_page_html:
                       info["guard_navigation_version"] = 3
-                  elif 'data-guard-nav-version="2"' in html:
+                  elif 'data-guard-nav-version="2"' in guard_page_html:
                       info["guard_navigation_version"] = 2
                   raster_audit = Path("/tmp/tarvoka-guard-raster-audit.py")
                   assert raster_audit.is_file()
