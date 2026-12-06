@@ -54,6 +54,7 @@ jobs:
           git rev-parse HEAD > artifacts/engineer_android/source_commit.txt
           sha256sum tests/android_engineer_index/* tools/qa/android_engineer_index.sh scripts/ui/Battle3DMapView.gd scripts/ui/InfantryEngineerBattleIndexController.gd scripts/ui/InfantryEngineerLod8IndexReview.gd > artifacts/engineer_android/source.sha256
           cp tests/android_engineer_index/runner.gd tests/android_engineer_index/runner.tscn qa_android_engineer/
+          sed -i 's|res://tests/android_engineer_index/runner.gd|res://qa_android_engineer/runner.gd|' qa_android_engineer/runner.tscn
           # tests/* is excluded by production export. Copy only the test
           # scene into a temporary exported directory on the runner.
           python3 - <<'PY'
