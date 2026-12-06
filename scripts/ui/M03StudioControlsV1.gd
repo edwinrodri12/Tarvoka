@@ -17,6 +17,8 @@ var _phase:float=0.0
 var _ambient:float=0.0
 var _playing:bool=false
 var _started:bool=false
+var _attack_flash_seen:bool=false
+var _impact_wave_seen:bool=false
 var _impact:String=""
 var _impact_phase:float=0.0
 var _impact_started:bool=false
@@ -86,6 +88,10 @@ func attach_model(model:Node3D)->bool:
     if not is_instance_valid(model) or not model.has_meta("m03_art_revision") or not model.has_node("Buque/TorreProa/DestelloProa"):
         return false
     _model=model
+    if faction_picker!=null:
+        faction_picker.select(int(model.get_meta("m03_faction",-1))+1)
+    if lod_picker!=null:
+        lod_picker.select(LEVELS.find(int(model.get_meta("m03_lod",13))))
     Art.set_damage(_model,_stage,_phase if _stage==4 else 0.0)
     _apply()
     if _stage in [2,3]:
@@ -95,6 +101,7 @@ func attach_model(model:Node3D)->bool:
     return true
 
 func detach_model()->void:
+    stop()
     _model=null
     _playing=false
     _started=false
@@ -111,6 +118,7 @@ func _clear_impact()->void:
     _impact=""
     _impact_phase=0.0
     _impact_started=false
+    _impact_wave_seen=false
 
 func select_damage(stage:int)->void:
     if stage<0 or stage>4:
@@ -122,6 +130,7 @@ func select_damage(stage:int)->void:
     _ambient=0.0
     _playing=false
     _started=false
+    _attack_flash_seen=false
     if damage_picker!=null:
         damage_picker.select(stage)
     if is_instance_valid(_model):
@@ -139,6 +148,7 @@ func play_action(action:String)->void:
     _action=action
     _phase=0.0
     _started=false
+    _attack_flash_seen=false
     _playing=true
     _apply()
 
@@ -148,6 +158,7 @@ func play_impact(kind:String)->void:
     _impact=kind
     _impact_phase=0.0
     _impact_started=false
+    _impact_wave_seen=false
     Art.pose_impact(_model,kind,0.0)
 
 func stop()->void:
@@ -176,11 +187,12 @@ func _process(delta:float)->void:
         else:
             var next:float=minf(1.0,_phase+delta*(0.42 if _action=="sink" else 1.0))
             # Preserve one visible phase even after a delayed frame.
-            if not _started:
-                if _action=="attack" and next>=0.42:
-                    next=0.25
-                elif _action=="sink" and next>=1.0:
-                    next=0.5
+            if _action=="attack" and not _attack_flash_seen and next>=0.42:
+                next=0.25
+            elif _action=="sink" and not _started and next>=1.0:
+                next=0.5
+            if _action=="attack" and next>0.12 and next<0.42:
+                _attack_flash_seen=true
             _started=true
             _phase=next
             _playing=_phase<1.0
@@ -197,6 +209,10 @@ func _process(delta:float)->void:
         var next:float=minf(1.0,_impact_phase+delta*(2.0 if _impact=="bullet" else 1.0))
         if not _impact_started and next>=end:
             next=0.10 if _impact=="bullet" else 0.25
+        elif _impact=="explosive" and not _impact_wave_seen and next>=1.0:
+            next=0.25
+        if _impact=="explosive" and next>0.05 and next<1.0:
+            _impact_wave_seen=true
         _impact_started=true
         _impact_phase=next
         Art.pose_impact(_model,_impact,_impact_phase)
