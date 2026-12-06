@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from review_m03_evidence import budget, difference, source_receipt, sha, SOURCES
+from review_m03_evidence import budget, difference, source_receipt, sha, SOURCES, frame_inventory
 
 def fixture():
     rows=[]
@@ -16,6 +16,12 @@ def fixture():
     return dict(revision='1.0',states=rows,unique_resources=50,instances=9*sum(40+l for l in (6,8,13)))
 
 class ProofTests(unittest.TestCase):
+    def test_revision_inventory(self):
+        self.assertEqual(len(frame_inventory('1.0')),22)
+        self.assertEqual(frame_inventory('1.0'),frame_inventory('1.1'))
+        self.assertEqual(frame_inventory('1.2')-frame_inventory('1.1'),{'inspection_front.png','inspection_aft.png'})
+        with self.assertRaisesRegex(ValueError,'unsupported'):
+            frame_inventory('999')
     def test_budget(self):
         self.assertEqual(len(budget(fixture(),'1.0')),3)
     def test_duplicate(self):
