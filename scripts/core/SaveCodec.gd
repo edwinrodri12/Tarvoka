@@ -328,6 +328,7 @@ static func _valid_state(state: Dictionary) -> bool:
     if state.has("fog_enabled"):
         if not state["fog_enabled"] is bool or not state["fog_enabled"] or not state.get("explored") is Dictionary:
             return false
+        var explored_by_side: Dictionary = {}
         for faction in [0, 1]:
             var cells = state["explored"].get(str(faction), null)
             if not cells is Array or cells.size() > dimensions.x * dimensions.y:
@@ -340,28 +341,29 @@ static func _valid_state(state: Dictionary) -> bool:
             for currently_visible in Visibility.visible_cells(state, faction):
                 if not unique.has(currently_visible):
                     return false
+            # The saved set now demonstrably contains all current sight.
+            # Reuse it when validating last-seen coordinates below.
+            explored_by_side[faction] = unique
         if state.has("contacts"):
             if not state["contacts"] is Dictionary:
                 return false
+            # The authoritative roster has already passed unique ID and
+            # faction validation. Index it once, including dead units.
+            var faction_by_id: Dictionary = {}
+            for unit in state["units"]:
+                faction_by_id[unit["id"]] = unit["faction"]
             for faction in [0, 1]:
                 var side = state["contacts"].get(str(faction), null)
                 if not side is Dictionary or side.size() > MAX_UNITS:
                     return false
-                var explored: Dictionary = Visibility.explored_cells(state, faction)
+                var explored: Dictionary = explored_by_side[faction]
                 for enemy_id in side:
                     if not enemy_id is String or enemy_id.is_empty() or enemy_id.length() > 64:
                         return false
                     var old_cell = side[enemy_id]
                     if not old_cell is Vector2i or not Rules.inside(old_cell,state["terrain"]) or not explored.has(old_cell):
                         return false
-                    var has_enemy := false
-                    for enemy in state["units"]:
-                        if str(enemy.get("id", "")) == enemy_id:
-                            if int(enemy.get("faction", -1)) == faction:
-                                return false
-                            has_enemy = true
-                            break
-                    if not has_enemy:
+                    if not faction_by_id.has(enemy_id) or faction_by_id[enemy_id] == faction:
                         return false
     elif state.has("explored") or state.has("contacts"):
         return false
