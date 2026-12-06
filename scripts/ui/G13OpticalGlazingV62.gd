@@ -65,7 +65,8 @@ static func _optical_coat(original:StandardMaterial3D,
     # Glass is a dielectric, not bright metallic paint.
     coat.metallic=0.04
     coat.roughness=0.041
-    coat.specular=0.97
+    # Keep the inherited metallic_specular: the legacy Godot 3.x
+    # `specular` assignment was rejected by Godot 4.3 and had no effect.
     coat.clearcoat_enabled=true
     coat.clearcoat=0.98
     coat.clearcoat_roughness=0.028
