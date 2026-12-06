@@ -1830,6 +1830,37 @@ func _m03_entry_evidence() -> Dictionary:
         "water_visible":is_instance_valid(_destroyer_water) and _destroyer_water.visible,
         "visible_smoke":(model_root.get_node("Buque/Dano/Humo") as Node3D).is_visible_in_tree(),
         "visible_fire":(model_root.get_node("Buque/Dano/Fuego") as Node3D).is_visible_in_tree(),
-        "visible_meshes":meshes,"triangles":triangles,"unexpected_alpha":alpha,"frame_points":_m03_points.size(),
+        "visible_meshes":meshes,"triangles":triangles,"unexpected_alpha":alpha,"frame_points":_m03_points.size(),"compact_panel":_m03_compact_panel_evidence(),
         "viewport_width":preview.size.x,"viewport_height":preview.size.y,
         "width_ratio":extent.x,"height_ratio":extent.y,"center_x":center.x,"center_y":center.y}
+
+
+func _m03_compact_panel_evidence() -> Dictionary:
+    if not is_instance_valid(m03_controls):
+        return {}
+    var scroll: ScrollContainer
+    var ancestor: Node=m03_controls.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            scroll=ancestor as ScrollContainer
+            break
+        ancestor=ancestor.get_parent()
+    var count: int=0
+    var ratio: float=1.0
+    var touch: float=INF
+    if scroll!=null:
+        var clip: Rect2=scroll.get_global_rect()
+        for item in m03_controls.find_children("*","Button",true,false):
+            var button:=item as Button
+            if button.text not in ["NAVEGAR","DETENER"]:
+                continue
+            var bounds: Rect2=button.get_global_rect()
+            if not button.is_visible_in_tree() or not bounds.has_area():
+                continue
+            count+=1
+            ratio=minf(ratio,bounds.intersection(clip).get_area()/bounds.get_area())
+            touch=minf(touch,bounds.size.y)
+    return {"state_row":m03_controls.lod_picker.get_parent()==m03_controls.damage_picker.get_parent(),
+        "quick_actions":count,"min_visible_ratio":ratio if count>0 else 0.0,
+        "min_touch_height":touch if count>0 else 0.0}
+
