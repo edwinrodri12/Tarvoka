@@ -6,7 +6,7 @@ import warnings
 import zlib
 from pathlib import Path
 from zipfile import ZipFile
-from review_m07_tactical_proof import audit, sha, BASE_SOURCES, AI_SOURCES, STAGES, BASE_FRAMES
+from review_m07_tactical_proof import audit, sha, BASE_SOURCES, AI_SOURCES, CORE_SOURCES, STAGES, BASE_FRAMES
 
 HEAD = 'a' * 40
 CHECKOUT = 'b' * 40
@@ -46,7 +46,7 @@ class TacticalProofTests(unittest.TestCase):
         self.d.update(self.images)
         self.identity_extra = ''
 
-    def run_audit(self, stage='ai_navigation', head=HEAD, expected_hashes=None):
+    def run_audit(self, stage='ai_navigation', head=HEAD, expected_hashes=None, require_core_sources=False):
         self.n['native-proof.json'] = json.dumps(self.proof).encode()
         self.d['source-identity.txt'] = (f'candidate_head={HEAD}\ncheckout={CHECKOUT}\n' +
             ''.join(f'{h}  {p}\n' for p, h in sorted(self.hashes.items())) + self.identity_extra).encode()
@@ -54,7 +54,7 @@ class TacticalProofTests(unittest.TestCase):
             with ZipFile(path, 'w') as archive:
                 for name, data in entries.items():
                     archive.writestr(name, data)
-        return audit(self.native, self.diag, head, stage, expected_hashes)
+        return audit(self.native, self.diag, head, stage, expected_hashes, require_core_sources)
 
     def rejects(self, message, **kwargs):
         with self.assertRaisesRegex(ValueError, message):
@@ -93,6 +93,22 @@ class TacticalProofTests(unittest.TestCase):
     def test_incomplete_source_receipt(self):
         del self.hashes['scripts/core/BasicAI.gd']
         self.rejects('incomplete source receipt')
+
+    def test_historical_core_source_receipts_optional(self):
+        self.assertFalse(self.run_audit()['core_source_receipts'])
+
+    def test_required_core_source_receipts(self):
+        self.rejects('incomplete strict core source receipt', require_core_sources=True)
+        self.hashes.update({path: 'e' * 64 for path in CORE_SOURCES})
+        self.assertTrue(self.run_audit(require_core_sources=True)['core_source_receipts'])
+
+    def test_every_core_source_required(self):
+        self.hashes.update({path: 'e' * 64 for path in CORE_SOURCES})
+        for path in sorted(CORE_SOURCES):
+            with self.subTest(path=path):
+                del self.hashes[path]
+                self.rejects('incomplete strict core source receipt', require_core_sources=True)
+                self.hashes[path] = 'e' * 64
 
     def test_duplicate_source_identity(self):
         self.identity_extra = f'candidate_head={HEAD}\n'

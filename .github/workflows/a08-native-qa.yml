@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/A08InspectionFinishV110.gd'
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
@@ -10,11 +11,13 @@ on:
       - 'scripts/ui/Battle3DMapView.gd'
       - 'tests/test_a08_live_battle_actions.gd'
       - 'tests/test_a08_bomber_v1.gd'
+      - 'tests/test_a08_bastion_comparison.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
-    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'integration/a08-wreck-lifecycle-20261204']
+    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'integration/a08-wreck-lifecycle-20261204', 'art/a08-v110-bastion-detail-20261205', 'art/a08-v110-surface-fit-20261205', 'art/a08-v1101-rear-surface-20261205', 'integration/a08-v1101-core-normalized-20261205', 'art/a08-v1102-satin-finish-20261205', 'integration/a08-v1102-full-fx-review-20261206', 'integration/a08-v1102-release-review-20261206']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
+      - 'scripts/ui/A08InspectionFinishV110.gd'
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
@@ -22,6 +25,7 @@ on:
       - 'scripts/ui/Battle3DMapView.gd'
       - 'tests/test_a08_live_battle_actions.gd'
       - 'tests/test_a08_bomber_v1.gd'
+      - 'tests/test_a08_bastion_comparison.gd'
       - '.github/workflows/a08-native-qa.yml'
   workflow_dispatch:
 permissions:
@@ -59,6 +63,9 @@ jobs:
           root = Path('build/qa/a08-v1')
           files = sorted(root.glob('*.png'))
           expected = {f"a08_view_{i}.png" for i in range(6)} | {f"a08_damage_{i}.png" for i in range(5)} | {f"a08_faction_{i}.png" for i in range(8)} | {"a08_bay_open.png","a08_impact.png","a08_impact_rest.png","a08_macro_nose.png","a08_macro_engine.png","a08_macro_bay.png"}
+          expected |= {f"a08_finish_{i}_{v}.png" for i in range(4) for v in ("old","new")}
+          expected |= {f"a08_rear_{i}_{v}.png" for i in range(2) for v in ("old","new")}
+          expected |= {f"a08_satin_{i}_{v}.png" for i in range(2) for v in ("old","new")}
           assert {p.name for p in files} == expected, "incorrect image inventory"
           hashes = {}
           for path in files:
@@ -77,6 +84,9 @@ jobs:
           pairs=[(f"a08_damage_{i}.png",f"a08_damage_{i+1}.png") for i in range(4)]
           pairs += [("a08_impact_rest.png","a08_impact.png")]
           pairs += [(f"a08_faction_{i}.png",f"a08_faction_{j}.png") for i in range(8) for j in range(i+1,8)]
+          pairs += [(f"a08_finish_{i}_old.png",f"a08_finish_{i}_new.png") for i in range(4)]
+          pairs += [(f"a08_rear_{i}_old.png",f"a08_rear_{i}_new.png") for i in range(2)]
+          pairs += [(f"a08_satin_{i}_old.png",f"a08_satin_{i}_new.png") for i in range(2)]
           diffs={a+" -> "+b:difference(a,b) for a,b in pairs}
           print(json.dumps(diffs,indent=2),flush=True)
           (root/'pixel-differences.json').write_text(json.dumps(diffs,indent=2))
@@ -91,6 +101,32 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-studio.log; then exit 1; fi
           grep -F 'PASS A08 shared Studio' /tmp/a08-studio.log
           test -s build/qa/a08-v1/a08-shared-studio.png
+      - name: Compare A08 and Bastion actual Studio models
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_bastion_comparison.gd 2>&1 | tee /tmp/a08-bastion.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-bastion.log; then exit 1; fi
+          grep -F 'PASS A08 BASTION COMPARISON:' /tmp/a08-bastion.log
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import hashlib,json
+          root=Path('build/qa/a08-bastion')
+          files=sorted(root.glob('*.png'))
+          assert {p.name for p in files} == {f'{role}_{i}.png' for role in ('apc','bomber') for i in range(3)}
+          hashes={}
+          sizes=set()
+          backgrounds=set()
+          for p in files:
+              with Image.open(p) as img:
+                  sizes.add(img.size)
+                  backgrounds.add(img.convert('RGB').getpixel((0,0)))
+                  assert any(lo != hi for lo,hi in img.convert('RGB').getextrema()),p
+              hashes[p.name]=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert len(sizes)==1 and len(set(hashes.values()))==6
+          assert len(backgrounds)==1, f'Comparison backgrounds differ: {backgrounds}'
+          (root/'hashes.json').write_text(json.dumps(hashes,indent=2))
+          PY
       - name: Confirmed native battle actions
         run: |
           set -euo pipefail
@@ -103,6 +139,8 @@ jobs:
           name: tarvoka-a08-v1-native
           path: |
             build/qa/a08-v1/
+            build/qa/a08-bastion/
+            /tmp/a08-bastion.log
             /tmp/a08.log
             /tmp/a08-import.log
             /tmp/a08-studio.log
