@@ -5,6 +5,8 @@ extends RefCounted
 ## before rebuilding the public scene, and discard on close/new board.
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Art=preload("res://scripts/ui/A08BomberV1.gd")
+const Domains=preload("res://scripts/core/Domains.gd")
+const Anchor=preload("res://scripts/ui/A08PayloadAnchor.gd")
 
 static func _unique(state:Dictionary,id:String) -> Dictionary:
     var found:Dictionary={}
@@ -52,11 +54,15 @@ static func capture(facts:Dictionary,before:Dictionary,current:Dictionary,scene:
         # release its payload without receiving a counterattack. Both
         # endpoints must be visible before AND after the exchange.
         var heading:Vector2i=Vector2i.ZERO
+        var target_domain:String=""
         if id==attacker and int(now["hp"])>0 and result.get("damage") is int and int(result["damage"])>0 and target_before.get("pos") is Vector2i and target_before.get("pos")==target_after.get("pos") and target_before.get("hp") is int and target_after.get("hp") is int:
             var target_cell:Vector2i=target_before["pos"]
             var target_loss:int=int(target_before["hp"])-int(target_after["hp"])
             if target_loss>0 and target_loss<=int(result["damage"]) and int(target_after["hp"])>=0 and target_before.get("faction")==0 and public_before.has(target_cell) and public_after.has(target_cell):
-                heading=target_cell-cell
+                var domain:String=Domains.domain(target_before)
+                if domain in [Domains.GROUND,Domains.NAVAL] and Domains.domain(target_after)==domain:
+                    heading=target_cell-cell
+                    target_domain=domain
         if loss==0 and heading==Vector2i.ZERO:
             continue
         if not public_before.has(cell) or not public_after.has(cell):
@@ -65,6 +71,13 @@ static func capture(facts:Dictionary,before:Dictionary,current:Dictionary,scene:
         if not Art.has_model(model) or model.get_parent()!=scene or not model.visible or model.has_meta("tarvoka_a08_crash_visual_only"):
             continue
         participants[id]={"model":model,"cell":cell,"faction":old["faction"],"hp":old["hp"],"after_hp":now["hp"],"attack_heading":heading}
+        if heading!=Vector2i.ZERO:
+            participants[id]["attack_target"]=cell+heading
+            participants[id]["target_domain"]=target_domain
+            var anchor:Dictionary=Anchor.capture(scene,defender,cell+heading,0,viewer)
+            if not anchor.is_empty():
+                anchor["after_hp"]=target_after["hp"]
+                participants[id]["target_anchor"]=anchor
     if participants.is_empty():
         return {}
     return {"after":after,"after_snapshot":after.duplicate(true),"participants":participants}
