@@ -9,6 +9,9 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
+const BattleActions = preload("res://scripts/core/BattleActions.gd")
 
 func _initialize() -> void:
     # Artillery attacks from 2 to 4 cells, not adjacent cells. Movement and
@@ -87,6 +90,7 @@ func _initialize() -> void:
     assert(fog["units"][1]["pos"] == Vector2i(8,2))
     _check_public_phase_authority()
     _check_movement_only_coverage()
+    _check_layer_occupancy_index()
     print("PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog")
     quit(0)
 
@@ -212,3 +216,145 @@ func _check_movement_only_coverage()->void:
                             checked+=1
     assert(checked==272)
     print("PASS HUD movement-only coverage: 272 exact projections, separate combat hints, layered domains and fog parity")
+
+# Frozen pre-index HUD validation. Preserve the entire preview and order.
+func _old_unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,visible:Dictionary,include_attacks:bool) -> Dictionary:
+    var empty:Dictionary={"moves":{},"attacks":{}}
+    var units:Array=state["units"]
+    # Nonempty sight proves the board valid. Otherwise validate explicitly,
+    # including the legal no-fog and zero-sight paths, before any preview.
+    if visible.is_empty() and not Rules.valid_terrain(state["terrain"]):
+        return empty
+    var unit: Dictionary = {}
+    var occupied_by_layer: Dictionary = {}
+    var ids := {}
+    for candidate in units:
+        if not (candidate is Dictionary):
+            return empty
+        var candidate_id = candidate.get("id", null)
+        if not (candidate_id is String) or candidate_id.is_empty() or ids.has(candidate_id):
+            return empty
+        ids[candidate_id] = true
+        if int(candidate.get("hp", 0)) <= 0:
+            continue
+        var location = candidate.get("pos", null)
+        if not (location is Vector2i) or not Rules.inside(location,state.get("terrain",[])):
+            return empty
+        if Domains.domain(candidate).is_empty():
+            return empty
+        if not fogged or int(candidate.get("faction", -1)) == faction or visible.has(location):
+            var layer: String = Domains.layer(candidate)
+            if not occupied_by_layer.has(layer):
+                occupied_by_layer[layer] = []
+            if location in occupied_by_layer[layer]:
+                return empty
+            occupied_by_layer[layer].append(location)
+        if candidate_id == unit_id:
+            unit = candidate
+    if unit.is_empty() or not Turns.can_act(unit, faction):
+        return empty
+    var origin: Vector2i = unit["pos"]
+    var blockers: Array[Vector2i] = []
+    var transit_only: Array[Vector2i] = []
+    for candidate in units:
+        if int(candidate.get("hp", 0)) <= 0 or str(candidate.get("id", "")) == unit_id or Domains.layer(candidate) != Domains.layer(unit):
+            continue
+        if fogged and int(candidate.get("faction", -1)) != faction and not visible.has(candidate["pos"]):
+            continue
+        if int(candidate.get("faction", -1)) == faction:
+            transit_only.append(candidate["pos"])
+        else:
+            blockers.append(candidate["pos"])
+    var moves: Dictionary = {}
+    if Turns.can_move(unit, faction):
+        moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
+        moves.erase(origin)
+    if fogged:
+        for cell in moves.keys():
+            if not visible.has(cell):
+                moves.erase(cell)
+    var attacks: Dictionary = {}
+    if not include_attacks or not Logistics.can_fire(unit):
+        return {"moves": moves, "attacks": attacks}
+    # Match Session.attack on malformed camp authority; keep legal movement
+    # hints and the no-camp fast path unchanged.
+    if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
+        return {"moves": moves, "attacks": attacks}
+    var observed: Dictionary=Visibility.observed_state(state,faction)
+    # A malformed objective collection cannot supply combat previews.
+    if observed.is_empty():
+        return {"moves":moves,"attacks":attacks}
+    for enemy in units:
+        if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
+            continue
+        var enemy_pos: Vector2i = enemy["pos"]
+        if fogged and not visible.has(enemy_pos):
+            continue
+        if not Turns.in_attack_range(unit, enemy):
+            continue
+        var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),observed["units"],observed.get("camps",[]))
+        if result.get("valid", false):
+            attacks[enemy_pos] = {
+                "id": str(enemy["id"]), "damage": int(result["damage"]),
+                "counter_damage": int(result["counter_damage"]),
+                "terrain_attack_bonus":int(result["terrain_attack_bonus"]),
+                "terrain_defense_cover":int(result["terrain_defense_cover"]),
+                "flanked":bool(result["flanked"]),
+                "defeated": bool(result["defeated"])
+            }
+    return {"moves": moves, "attacks": attacks}
+
+func _check_layer_occupancy_index()->void:
+    var checked:=0
+    for spec in [[Vector2i(10,8),48],[Vector2i(24,18),128],[Vector2i(40,30),256]]:
+        var size:Vector2i=spec[0]
+        var count:int=spec[1]
+        var map:Array=Scenarios.terrain(0,size)
+        for side in [0,1]:
+            var origin:=Vector2i(2 if side==0 else size.x-3,2)
+            var neighbor:=origin+Vector2i(1 if side==0 else -1,0)
+            var hidden:=Vector2i(size.x-1 if side==0 else 0,size.y-1)
+            var army:Array=[
+                Roles.make_unit("own",side,origin,"tank"),
+                Roles.make_unit("air",side,origin,"fighter"),
+                Roles.make_unit("enemy",1-side,neighbor,"line"),
+                Roles.make_unit("remote",1-side,hidden,"line")]
+            for y in range(size.y):
+                for x in range(size.x):
+                    var cell:=Vector2i(x,y)
+                    if cell in [origin,neighbor,hidden]:
+                        continue
+                    if army.size()>=count:
+                        break
+                    army.append(Roles.make_unit("filler-%d" % army.size(),1-side,cell,"line"))
+                if army.size()>=count:
+                    break
+            assert(army.size()==count)
+            for fogged in [false,true]:
+                var base:Dictionary=Session.start(army,map,side,fogged,false,false,true)
+                for variant in range(6):
+                    var state:Dictionary=base.duplicate(true)
+                    match variant:
+                        1: state["units"][1]["domain"]="ground"
+                        2: state["units"][2]["pos"]=origin
+                        3:
+                            state["units"][3]["pos"]=neighbor
+                            state["units"][3]["hp"]=0
+                        4:
+                            state["units"][3]["pos"]=neighbor
+                        5:
+                            state["units"][3]["id"]="enemy"
+                    for reverse in [false,true]:
+                        var trial:Dictionary=state.duplicate(true)
+                        if reverse:
+                            trial["units"].reverse()
+                        var frozen:Dictionary=trial.duplicate(true)
+                        var visible:Dictionary=Visibility.visible_cells(trial,side) if fogged else {}
+                        for include_attacks in [false,true]:
+                            var expected:Dictionary=_old_unit_hints(trial,"own",side,fogged,visible,include_attacks)
+                            var actual:Dictionary=Hints._unit_hints(trial,"own",side,fogged,visible,include_attacks)
+                            assert(actual==expected and actual["moves"].keys()==expected["moves"].keys() and actual["attacks"].keys()==expected["attacks"].keys())
+                            assert(trial==frozen)
+                            checked+=1
+    assert(checked==288)
+    print("PASS HUD indexed layer occupancy: 288 exact ordered projections, dense rosters, collisions and fog parity")
