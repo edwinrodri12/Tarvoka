@@ -168,6 +168,46 @@ static func _finish_hull(rings:Array[PackedVector3Array])->ArrayMesh:
     _geometry[key]=mesh
     return mesh
 
+# Closed longitudinal cabin and tapered mast. The exact existing side,
+# rear ladder and radar attachment planes remain available to hardware.
+static func _cabin_profile()->ArrayMesh:
+    var rings:Array[PackedVector3Array]=[
+        _ring(-0.625,0.36,-0.205,0.172),
+        _ring(-0.54,0.44,-0.205,0.205),
+        _ring(-0.43,0.455,-0.205,0.205),
+        _ring(0.39,0.455,-0.205,0.205),
+        _ring(0.53,0.425,-0.205,0.194),
+        _ring(0.625,0.38,-0.205,0.17)]
+    return _loft("cabin_profile_v110",rings)
+
+static func _mast_profile()->ArrayMesh:
+    var key:String="mast_profile_v110"
+    if _geometry.has(key):
+        return _geometry[key] as ArrayMesh
+    var rings:Array[PackedVector3Array]=[
+        _ring(-0.325,0.135,-0.135,0.135),
+        _ring(-0.23,0.145,-0.14,0.14),
+        _ring(-0.02,0.135,-0.13,0.13),
+        _ring(0.16,0.116,-0.118,0.118),
+        _ring(0.325,0.085,-0.085,0.085)]
+    var raw:ArrayMesh=_loft("mast_profile_local_v110",rings)
+    var arrays:Array=raw.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    # Proper rotation preserves winding and places the loft on the Y axis.
+    for i in range(vertices.size()):
+        var v:Vector3=vertices[i]
+        vertices[i]=Vector3(v.x,v.z,-v.y)
+    for i in range(normals.size()):
+        var n:Vector3=normals[i]
+        normals[i]=Vector3(n.x,n.z,-n.y)
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    arrays[Mesh.ARRAY_NORMAL]=normals
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    _geometry[key]=result
+    return result
+
 static func _block(parent:Node3D,label:String,where:Vector3,size:Vector3,mat:Material)->MeshInstance3D:
     var w:float=size.x*0.5
     var h:float=size.y*0.5
@@ -330,16 +370,17 @@ static func _soft_smoke(parent:Node3D)->void:
         _geometry["smoke_soft_quad"]=quad
     for i in range(6):
         var t:float=float(i)/5.0
-        var mat:=_mat(Color(0.31+0.13*t,0.33+0.13*t,0.35+0.13*t,0.78-0.33*t),1.0,0.0)
+        var mat:=_mat(Color(0.28+0.14*t,0.30+0.14*t,0.32+0.14*t,0.86-0.30*t),1.0,0.0)
         mat.albedo_texture=_soft_smoke_texture()
         mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
         mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
         mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+        mat.billboard_keep_scale=true
         mat.depth_draw_mode=BaseMaterial3D.DEPTH_DRAW_DISABLED
         mat.cull_mode=BaseMaterial3D.CULL_DISABLED
         var p:=Vector3(0.045*sin(float(i)*2.2),0.03+0.105*i,0.03+0.085*i)
         var cloud:=_put(parent,"NubeSuave_%d"%i,quad,mat,p)
-        cloud.scale=Vector3.ONE*(0.62+0.72*t)
+        cloud.scale=Vector3.ONE*(0.72+0.94*t)
         cloud.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         cloud.custom_aabb=AABB(Vector3(-0.41,-0.41,-0.41),Vector3(0.82,0.82,0.82))
         cloud.set_meta("m03_smoke_billboard",true)
@@ -391,7 +432,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.9")
+    root.set_meta("m03_art_revision","1.10")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -449,7 +490,12 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _put(ship,"Casco",hull_mesh,hullmat,Vector3.ZERO)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
     _block(ship,"PlataformaProa",Vector3(0,0.461,-1.04),Vector3(0.60,0.034,0.48),deck)
-    _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
+    if lod>=13:
+        var cabin_finish:=_mat(STEEL.lerp(paint,0.42),0.59,0.27)
+        _inspection_steel(cabin_finish)
+        _put(ship,"Superestructura",_cabin_profile(),cabin_finish,Vector3(0,0.63,-0.12))
+    else:
+        _block(ship,"Superestructura",Vector3(0,0.63,-0.12),Vector3(0.91,0.41,1.25),steel)
     _block(ship,"Puente",Vector3(0,0.94,-0.41),Vector3(0.72,0.25,0.55),bridge_paint)
     _block(ship,"Techo",Vector3(0,1.095,-0.41),Vector3(0.78,0.075,0.60),steel)
     for i in [-1,0,1]:
@@ -465,7 +511,10 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _round(turret,"Base",Vector3(0,0.035,0),0.185,0.07,10,dark)
     _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
     _round(turret,"Silueta",Vector3(0,0.15,-0.19),0.044,0.28,8,steel,0.78).rotation.x=PI*0.5
-    _block(ship,"SoporteMastil",Vector3(0,1.075,0.10),Vector3(0.27,0.65,0.27),steel)
+    if lod>=13:
+        _put(ship,"SoporteMastil",_mast_profile(),steel,Vector3(0,1.075,0.10))
+    else:
+        _block(ship,"SoporteMastil",Vector3(0,1.075,0.10),Vector3(0.27,0.65,0.27),steel)
     var radar:=_node(ship,"Radar",Vector3(0,1.38,0.10))
     _round(radar,"Eje",Vector3(0,0.065,0),0.044,0.13,8,dark)
     _block(radar,"Panel",Vector3(0,0.15,0),Vector3(0.48,0.14,0.09),steel)
@@ -619,6 +668,38 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _box(radar_finish,"Celda_%d"%i,Vector3(-0.135+i*0.09,0.15,-0.057),Vector3(0.053,0.052,0.010),glass)
         _box(radar_finish,"VigaPosterior",Vector3(0,0.15,0.05),Vector3(0.34,0.04,0.018),dark)
         _round(fittings,"BalizaMastil",Vector3(0,1.409,0.10),0.032,0.026,6,enamel)
+        var cabin_detail:=_node(ship,"AcabadoSuperestructuraV110")
+        var mast_panel:=_mat(Color("#35454e"),0.67,0.32)
+        _inspection_steel(mast_panel)
+        # Angular glazing follows the actual original bridge chamfer.
+        var slope:float=(0.36-0.3024)/0.06325
+        var corner_z:float=-0.654
+        var corner_x:float=0.3024+(corner_z+0.685)*slope
+        for side in [-1,1]:
+            var s:float=float(side)
+            var frame_corner:=_box(cabin_detail,"MarcoCristalEsquina_%d"%side,Vector3(s*(corner_x+0.002),0.95,corner_z),Vector3(0.014,0.103,0.063),window_trim)
+            frame_corner.rotation.y=s*atan(slope)
+            var glass_corner:=_box(cabin_detail,"CristalEsquina_%d"%side,Vector3(s*(corner_x+0.012),0.95,corner_z),Vector3(0.010,0.079,0.052),glass)
+            glass_corner.rotation.y=frame_corner.rotation.y
+            # Rear access doors flank the original ladder; depth intersects
+            # the real transom of the new six-station cabin.
+            _box(cabin_detail,"MarcoServicioPopa_%d"%side,Vector3(s*0.225,0.61,0.511),Vector3(0.19,0.205,0.022),mast_panel)
+            _box(cabin_detail,"PuertaServicioPopa_%d"%side,Vector3(s*0.225,0.61,0.524),Vector3(0.158,0.173,0.018),steel)
+            _box(cabin_detail,"TiradorServicioPopa_%d"%side,Vector3(s*0.18,0.61,0.538),Vector3(0.019,0.047,0.016),edge_metal)
+            for i in [-1,1]:
+                _box(cabin_detail,"BisagraServicio_%d_%d"%[side,i],Vector3(s*0.302,0.61+float(i)*0.058,0.531),Vector3(0.021,0.029,0.019),edge_metal)
+            # Fine structural seam follows the original planar side.
+            _box(cabin_detail,"CosturaSuperior_%d"%side,Vector3(s*0.455,0.737,-0.12),Vector3(0.014,0.013,0.70),edge_metal)
+            for i in range(3):
+                _box(cabin_detail,"RemateCostura_%d_%d"%[side,i],Vector3(s*0.463,0.737,-0.38+0.25*i),Vector3(0.009,0.025,0.018),mast_panel)
+        # The tapered mast has a physically mounted dark intake and
+        # five inset vanes rather than an uninterrupted flat tower.
+        _box(cabin_detail,"PanelMastilFrontal",Vector3(0,1.105,-0.031),Vector3(0.142,0.152,0.024),mast_panel)
+        for i in range(5):
+            _box(cabin_detail,"VanoMastil_%d"%i,Vector3(0,1.053+0.024*i,-0.047),Vector3(0.105,0.011,0.010),dark)
+        _box(cabin_detail,"TravesanoMastil",Vector3(0,1.195,0.10),Vector3(0.33,0.025,0.052),steel)
+        for side in [-1,1]:
+            _box(cabin_detail,"ExtremoTravesano_%d"%side,Vector3(float(side)*0.157,1.213,0.10),Vector3(0.025,0.035,0.055),mast_panel)
     var wake:=_node(root,"Estela")
     var foam:=_mat(Color.WHITE,0.96,0.0)
     foam.vertex_color_use_as_albedo=true

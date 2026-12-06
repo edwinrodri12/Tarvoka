@@ -60,7 +60,7 @@ func counts(model:Node3D,all_meshes:Array[MeshInstance3D])->Vector4i:
             result.w+=triangles
         var mat:=n.material_override as StandardMaterial3D
         if n.get_meta("m03_smoke_billboard",false):
-            check(str(model.get_path_to(n)).begins_with("Buque/Dano/Humo/NubeSuave_") and mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and mat.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED and mat.albedo_color.a>0.0 and mat.albedo_color.a<1.0,"only explicit soft smoke may be transparent")
+            check(str(model.get_path_to(n)).begins_with("Buque/Dano/Humo/NubeSuave_") and mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and mat.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED and mat.billboard_keep_scale and mat.albedo_color.a>0.0 and mat.albedo_color.a<1.0,"only explicit soft smoke may be transparent")
         else:
             check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(mat.albedo_color.a,1.0),"opaque physical material")
     return result
@@ -74,7 +74,8 @@ func variant(faction:int,lod:int)->int:
     closed(hull,160 if lod>=13 else 96,0.25)
     check(hull.get_aabb().size.z>3.4 and hull.get_aabb().size.x<1.4,"long narrow escort hull")
     for label in ["Superestructura","Puente","Techo","SoporteMastil","PlataformaProa"]:
-        closed(m.get_node("Buque/"+label) as MeshInstance3D,64,0.001)
+        var expected:int=96 if lod>=13 and label=="Superestructura" else (80 if lod>=13 and label=="SoporteMastil" else 64)
+        closed(m.get_node("Buque/"+label) as MeshInstance3D,expected,0.001)
     var steel_mat:StandardMaterial3D=hull.material_override as StandardMaterial3D
     check((steel_mat.albedo_texture!=null)==(lod>=13),"inspection-only hull texture")
     if lod>=13:
@@ -100,6 +101,18 @@ func variant(faction:int,lod:int)->int:
         var rubber_finish:StandardMaterial3D=(finish.get_node("BocaEscape_1") as MeshInstance3D).material_override
         check(steel_finish.metallic>0.70 and rubber_finish.metallic<0.05 and rubber_finish.roughness>0.85,"distinct metal and rubber finish")
         check(m.has_node("Buque/TorreProa/AcabadoTorreV16") and m.has_node("Buque/Radar/AcabadoRadarV16"),"hardware attached to original animated pivots")
+        var sculpt:Node3D=m.get_node("Buque/AcabadoSuperestructuraV110")
+        check(sculpt.get_child_count()>=25,"physical cabin and mast finish")
+        for side in [-1,1]:
+            var glazing:MeshInstance3D=sculpt.get_node("CristalEsquina_%d"%side)
+            var frame_corner:MeshInstance3D=sculpt.get_node("MarcoCristalEsquina_%d"%side)
+            check(absf(glazing.rotation.y)>0.6 and is_equal_approx(glazing.rotation.y,frame_corner.rotation.y),"glazing follows actual chamfer")
+            var door:MeshInstance3D=sculpt.get_node("MarcoServicioPopa_%d"%side)
+            check(door.position.z+door.get_aabb().position.z<0.505 and door.position.z+door.get_aabb().end.z>0.505,"rear access meets closed cabin")
+        var detail_meshes:Array[MeshInstance3D]=[]
+        meshes(sculpt,detail_meshes)
+        for part in detail_meshes:
+            closed(part,part.mesh.get_faces().size()/3,0.000000001)
         for side in [-1,1]:
             for i in range(3):
                 var plate:MeshInstance3D=m.get_node("Buque/PanelCasco_%d_%d"%[side,i]) as MeshInstance3D
@@ -194,6 +207,16 @@ func variant(faction:int,lod:int)->int:
     var mast:MeshInstance3D=m.get_node("Buque/SoporteMastil") as MeshInstance3D
     var axle:MeshInstance3D=m.get_node("Buque/Radar/Eje") as MeshInstance3D
     check(mast.position.y+mast.get_aabb().position.y<=structure.position.y+structure.get_aabb().end.y,"mast seated on structure")
+    if lod>=13:
+        var mast_faces:PackedVector3Array=mast.mesh.get_faces()
+        var lower:float=0.0
+        var upper:float=0.0
+        for point in mast_faces:
+            if point.y<-0.20:
+                lower=maxf(lower,absf(point.x))
+            if point.y>0.30:
+                upper=maxf(upper,absf(point.x))
+        check(lower>0.13 and upper<0.09 and upper<lower,"real tapered mast, not rectangular box")
     var mast_top:float=mast.position.y+mast.get_aabb().end.y
     var axle_bottom:float=axle.position.y+axle.get_aabb().position.y+(axle.get_parent() as Node3D).position.y
     check(axle_bottom<=mast_top and axle_bottom>=mast_top-0.03,"radar axle physically meets mast")
@@ -332,7 +355,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.9","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.10","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -391,5 +414,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.9: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.10: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
