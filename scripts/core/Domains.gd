@@ -19,23 +19,43 @@ static func targets(unit: Dictionary) -> Array:
     # Empty means a noncombat role; legacy attackers can hit ground only.
     return unit.get("target_domains", [GROUND]) if unit.get("target_domains", [GROUND]) is Array else []
 
-static func valid_targets(value: Variant) -> bool:
+# Three registered domains fit in three bits. Validate every element,
+# including duplicates, without allocating a temporary Dictionary.
+static func _domain_bit(value: Variant) -> int:
+    if not value is String:
+        return 0
+    match value:
+        GROUND:
+            return 1
+        AIR:
+            return 2
+        NAVAL:
+            return 4
+    return 0
+
+# Negative means malformed; zero is a legal noncombat target list.
+static func _target_mask(value: Variant) -> int:
     if not value is Array or value.size() > TYPES.size():
-        return false
-    var seen: Dictionary = {}
+        return -1
+    var mask := 0
     for target in value:
-        if not valid_domain(target) or seen.has(target):
-            return false
-        seen[target] = true
-    return true
+        var bit: int = _domain_bit(target)
+        if bit == 0 or (mask & bit) != 0:
+            return -1
+        mask |= bit
+    return mask
+
+static func valid_targets(value: Variant) -> bool:
+    return _target_mask(value) >= 0
 
 static func can_attack(attacker: Dictionary, defender: Dictionary) -> bool:
-    var source := domain(attacker)
-    var destination := domain(defender)
-    if source.is_empty() or destination.is_empty():
+    if _domain_bit(attacker.get("domain",GROUND)) == 0:
         return false
-    var allowed = attacker.get("target_domains", [GROUND])
-    return valid_targets(allowed) and destination in allowed
+    var destination: int = _domain_bit(defender.get("domain",GROUND))
+    if destination == 0:
+        return false
+    var mask: int = _target_mask(attacker.get("target_domains",[GROUND]))
+    return mask >= 0 and (mask & destination) != 0
 
 static func layer(unit: Dictionary) -> String:
     # Aircraft fly above the surface; ships and soldiers share the surface
