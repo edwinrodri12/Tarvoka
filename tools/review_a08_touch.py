@@ -86,7 +86,8 @@ def events_ok(events, extended):
     return groups
 
 
-def audit(path, source, model, bundle, revision, extended=False, finish=None, public=False):
+def audit(path, source, model, bundle, revision, extended=False, finish=None, public=False, require_loaded=False):
+    need(not require_loaded or public, 'Loaded package proof requires public mode')
     for value, size in ((source,40),(model,64),(bundle,64)):
         need(re.fullmatch('[0-9a-f]{'+str(size)+'}',value), 'Invalid independent identity')
     need(re.fullmatch(r'[0-9]+(?:\.[0-9]+)+',revision), 'Invalid revision')
@@ -109,7 +110,14 @@ def audit(path, source, model, bundle, revision, extended=False, finish=None, pu
             expected_proof = dict(page=base+'?unidad=bombardero&rev='+source,
                                   pck_url=base+'index.pck?rev='+source,
                                   before=bundle, after=bundle)
-            need(proof == expected_proof, 'Wrong public origin or package proof')
+            need(isinstance(proof,dict), 'Wrong public origin or package proof')
+            need({k:v for k,v in proof.items() if k!='loaded'} == expected_proof, 'Wrong public origin or package proof')
+            if require_loaded or 'loaded' in proof:
+                loaded=proof.get('loaded')
+                need(isinstance(loaded,dict) and set(loaded)=={'url','sha256','bytes'}, 'Missing or invalid browser-loaded package proof')
+                need(loaded['url'] in (base+'index.pck',expected_proof['pck_url']) and loaded['sha256']==bundle
+                     and type(loaded['bytes']) is int and 0<loaded['bytes']<=128*1024*1024,
+                     'Wrong browser-loaded package identity')
         else:
             need('publicProof' not in r, 'Public proof requires explicit independent public audit')
         need(r['errors'] == [] and r['modelArea'] == dict(x=8,y=42,w=514,h=340), 'Browser errors or wrong model area')
@@ -172,9 +180,10 @@ def main():
     p.add_argument('--extended',action='store_true')
     p.add_argument('--finish',help='Independent exact inspection module SHA-256 for V1.10.3 or later')
     p.add_argument('--public',action='store_true',help='Require exact public Studio origin and matching pre/post PCK')
+    p.add_argument('--require-loaded',action='store_true',help='Require actual Chromium native loader response receipt')
     p.add_argument('--out',type=Path)
     args=p.parse_args()
-    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish,args.public)
+    result=audit(args.archive,args.source,args.model,args.bundle,args.revision,args.extended,args.finish,args.public,args.require_loaded)
     if args.out:
         args.out.write_text(json.dumps(result,indent=2)+'\n')
     print('PASS A08 INDEPENDENT TOUCH ARCHIVE',json.dumps(result))

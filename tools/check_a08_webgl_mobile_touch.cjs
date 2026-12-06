@@ -41,6 +41,18 @@ async function publicPackDigest(url,expected,fetcher=fetch){
   need(actual===expected,'Public PCK differs from tested package');
   return actual;
 }
+function loadedPckUrl(url,source){
+  return url===PUBLIC_BASE+'index.pck'||url===PUBLIC_BASE+'index.pck?rev='+source;
+}
+async function browserPckProof(response,source,bundle){
+  const url=response.url();
+  need(loadedPckUrl(url,source)&&response.status()===200&&!response.fromServiceWorker(),'Unexpected browser PCK response');
+  const body=await response.body();
+  need(body.length>0&&body.length<=128*1024*1024,'Invalid browser PCK size');
+  const actual=sha(body);
+  need(actual===bundle,'Browser-loaded PCK differs from tested package');
+  return {url,sha256:actual,bytes:body.length};
+}
 async function selfTest(){
   const assert=require('node:assert/strict'),source='a'.repeat(40),data=Buffer.from('fixture'),expected=sha(data);
   const urls=publicUrls(PUBLIC_BASE,source,expected);
@@ -55,6 +67,13 @@ async function selfTest(){
   await assert.rejects(publicPackDigest(urls.pack,expected,async()=>response(data,{url:PUBLIC_BASE})),/response/);
   await assert.rejects(publicPackDigest(urls.pack,expected,async()=>response(data,{status:206})),/response/);
   await assert.rejects(publicPackDigest(urls.pack,expected,async()=>response(Buffer.alloc(0))),/Empty/);
+  const loaded=(bytes=data,overrides={})=>({url:()=>PUBLIC_BASE+'index.pck',status:()=>200,fromServiceWorker:()=>false,body:async()=>bytes,...overrides});
+  assert.deepEqual(await browserPckProof(loaded(),source,expected),{url:PUBLIC_BASE+'index.pck',sha256:expected,bytes:data.length});
+  assert.equal((await browserPckProof(loaded(data,{url:()=>urls.pack}),source,expected)).sha256,expected);
+  await assert.rejects(browserPckProof(loaded(Buffer.from('mutated')),source,expected),/differs/);
+  for(const overrides of [{url:()=>PUBLIC_BASE+'index.pck?rev='+'b'.repeat(40)},{url:()=> 'https://example.org/index.pck'},{status:()=>206},{fromServiceWorker:()=>true}])
+    await assert.rejects(browserPckProof(loaded(data,overrides),source,expected),/response/);
+  await assert.rejects(browserPckProof(loaded(Buffer.alloc(0)),source,expected),/size/);
   console.log('PASS A08 public touch package contract');
 }
 if(process.argv.includes('--self-test')){
@@ -107,6 +126,14 @@ if(process.argv.includes('--self-test')){
     });
     page.on('pageerror',e=>errors.push(String(e)));
     page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text())});
+    const loaded=[];
+    if(publicMode)page.on('response',response=>{
+      // Observe the actual native loader response, not an extra probe.
+      const u=new URL(response.url());
+      if(u.origin==='https://edwinrodri12.github.io'&&u.pathname==='/Tarvoka/index.pck'){
+        loaded.push(browserPckProof(response,source,expectedBundle).then(value=>({value}),error=>({error:String(error)})));
+      }
+    });
     const url=new URL(base);url.searchParams.set('unidad','bombardero');url.searchParams.set('rev',source);
     await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:90000});
     await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
@@ -205,6 +232,10 @@ if(process.argv.includes('--self-test')){
     report.events=events;
     if(publicMode){
       need(page.url()===urls.page,'Unexpected final public page URL');
+      need(loaded.length===1,'Expected exactly one actual browser PCK response, got '+loaded.length);
+      const observed=await loaded[0];
+      need(!observed.error,observed.error);
+      publicProof.loaded=observed.value;
       const final=await fetch(manifestUrl,{redirect:'error',headers:{'Cache-Control':'no-cache'}});
       need(final.status===200,'Missing final public manifest');
       const after=await final.json();
