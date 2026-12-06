@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from PIL import Image
-from review_a08_evidence import browser, read_json, rgb, identity, unique, native_plan, model_identity, bastion
+from review_a08_evidence import browser, read_json, rgb, identity, unique, native_plan, model_identity, bastion, comparison_evidence
 
 class AuditTests(unittest.TestCase):
     def test_identity_rejects_wrong_revision_source_and_hash(self):
@@ -52,7 +52,7 @@ class AuditTests(unittest.TestCase):
                 browser(root,"d"*40,"b"*64)
 
     def test_exact_revision_inventories(self):
-        for rev, frames, pairs in [("1.6",25,33),("1.9.1",25,33),("1.10",33,37),("1.10.1",37,39),("1.10.2",41,41)]:
+        for rev, frames, pairs in [("1.6",25,33),("1.9.1",25,33),("1.10",33,37),("1.10.1",37,39),("1.10.2",41,41),("1.10.3",47,44)]:
             with self.subTest(revision=rev):
                 names, comparisons = native_plan(rev)
                 self.assertEqual((len(names), len(comparisons)), (frames,pairs))
@@ -76,6 +76,15 @@ class AuditTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Missing"):
                 model_identity(model,finish)
 
+    def test_modern_comparison_is_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for rev in ("1.10.1","1.10.2","1.10.3"):
+                with self.subTest(revision=rev), self.assertRaisesRegex(ValueError,"hashes.json"):
+                    comparison_evidence(root,rev)
+            for rev in ("1.6","1.9.1","1.10"):
+                self.assertEqual(comparison_evidence(root,rev),{})
+
     def test_bastion_receipt_rejects_duplicate_pixels_and_background(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -90,6 +99,7 @@ class AuditTests(unittest.TestCase):
             (root/"hashes.json").write_text(json.dumps(hashes))
             (root/"metrics.json").write_text(json.dumps(metrics))
             self.assertTrue(bastion(root,True)["same_background"])
+            self.assertTrue(comparison_evidence(root,"1.10.3")["bastion_comparison"]["same_background"])
             p=root/"bomber_0.png"
             image=Image.open(p).copy()
             image.putpixel((0,0),(1,2,3))
@@ -97,7 +107,7 @@ class AuditTests(unittest.TestCase):
             hashes[p.name]=hashlib.sha256(p.read_bytes()).hexdigest()
             (root/"hashes.json").write_text(json.dumps(hashes))
             with self.assertRaisesRegex(ValueError,"background"):
-                bastion(root,True)
+                comparison_evidence(root,"1.10.3")
             Image.open(root/"apc_0.png").save(p,compress_level=0)
             hashes[p.name]=hashlib.sha256(p.read_bytes()).hexdigest()
             (root/"hashes.json").write_text(json.dumps(hashes))

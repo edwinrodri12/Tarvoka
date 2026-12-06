@@ -14,7 +14,7 @@ on:
       - 'tests/test_a08_bastion_comparison.gd'
       - '.github/workflows/a08-native-qa.yml'
   push:
-    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'integration/a08-wreck-lifecycle-20261204', 'art/a08-v110-bastion-detail-20261205', 'art/a08-v110-surface-fit-20261205', 'art/a08-v1101-rear-surface-20261205', 'integration/a08-v1101-core-normalized-20261205', 'art/a08-v1102-satin-finish-20261205', 'integration/a08-v1102-full-fx-review-20261206', 'integration/a08-v1102-release-review-20261206']
+    branches: [main, 'art/a08-bomber-v1-20261202', 'art/a08-v16-finish-20261202', 'art/a08-v17-inspection-finish-20261204', 'integration/a08-v18-20261204', 'art/a08-v19-damage-coverage-20261204', 'integration/a08-v191-20261204', 'integration/a08-wreck-lifecycle-20261204', 'art/a08-v110-bastion-detail-20261205', 'art/a08-v110-surface-fit-20261205', 'art/a08-v1101-rear-surface-20261205', 'integration/a08-v1101-core-normalized-20261205', 'art/a08-v1102-satin-finish-20261205', 'integration/a08-v1102-full-fx-review-20261206', 'integration/a08-v1102-release-review-20261206', 'art/a08-v1103-conformal-hatches-20261206', 'integration/a08-v1103-main-review-20261206', 'integration/a08-v1103-camera-provenance-20261206']
     paths:
       - 'scripts/ui/A08BomberV1.gd'
       - 'scripts/ui/A08InspectionFinishV110.gd'
@@ -50,6 +50,8 @@ jobs:
           set -euo pipefail
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-import.log; then exit 1; fi
+      - name: Check independent archive contract
+        run: /usr/bin/python3 tools/test_review_a08_evidence.py
       - name: Native geometry, pose and framebuffer tests
         run: |
           set -euo pipefail
@@ -66,6 +68,7 @@ jobs:
           expected |= {f"a08_finish_{i}_{v}.png" for i in range(4) for v in ("old","new")}
           expected |= {f"a08_rear_{i}_{v}.png" for i in range(2) for v in ("old","new")}
           expected |= {f"a08_satin_{i}_{v}.png" for i in range(2) for v in ("old","new")}
+          expected |= {f"a08_panel_{i}_{v}.png" for i in range(3) for v in ("old","new")}
           assert {p.name for p in files} == expected, "incorrect image inventory"
           hashes = {}
           for path in files:
@@ -87,6 +90,7 @@ jobs:
           pairs += [(f"a08_finish_{i}_old.png",f"a08_finish_{i}_new.png") for i in range(4)]
           pairs += [(f"a08_rear_{i}_old.png",f"a08_rear_{i}_new.png") for i in range(2)]
           pairs += [(f"a08_satin_{i}_old.png",f"a08_satin_{i}_new.png") for i in range(2)]
+          pairs += [(f"a08_panel_{i}_old.png",f"a08_panel_{i}_new.png") for i in range(3)]
           diffs={a+" -> "+b:difference(a,b) for a,b in pairs}
           print(json.dumps(diffs,indent=2),flush=True)
           (root/'pixel-differences.json').write_text(json.dumps(diffs,indent=2))
