@@ -7,6 +7,7 @@ const Sculpt=preload("res://scripts/ui/G13AutocannonSculptV18.gd")
 const V12=preload("res://scripts/ui/G13MechanicalFinishV12.gd")
 const V66=preload("res://scripts/ui/G13CannonMountFinishV66.gd")
 const V69=preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
+var failures:int=0
 
 func _old_mesh(model:Node3D,key:String,name:String)->Mesh:
     var state:Dictionary=model.get_meta(key,{})
@@ -16,9 +17,9 @@ func _old_mesh(model:Node3D,key:String,name:String)->Mesh:
 func _active_mesh(model:Node3D,key:String,node:MeshInstance3D)->bool:
     var state:Dictionary=model.get_meta(key,{})
     var after:Dictionary=state.get("after_meshes",{})
-    return node.mesh!=null and node.mesh==after.get(str(node.name))
-
-var failures:int=0
+    var before:Dictionary=state.get("before_meshes",{})
+    return node.mesh!=null and node.mesh==after.get(str(node.name)) and (
+        before.has(str(node.name))) and node.mesh!=before.get(str(node.name))
 
 func check(ok:bool,detail:String)->void:
     if not ok:
@@ -95,8 +96,8 @@ func _run()->void:
                     "V12 hollow muzzle retained; never replaced by missile tip")
                 # V66/V69 replace these original resources in-place.
                 # Validate both preserved historical meshes and active machined ones.
-                var old_barrel:=_old_mesh(hero,V69.SAVED,cannon.name) as CylinderMesh
-                var old_collar:=_old_mesh(hero,V66.SAVED,collar.name) as CylinderMesh
+                var old_barrel:=_old_mesh(hero,V69.SAVED,str(cannon.name)) as CylinderMesh
+                var old_collar:=_old_mesh(hero,V66.SAVED,str(collar.name)) as CylinderMesh
                 check(old_barrel!=null and old_barrel.top_radius<=0.065,
                     "historical authentic thin cannon barrel, not a launcher tube")
                 check(old_collar!=null and absf(old_collar.top_radius-0.075)<0.001,

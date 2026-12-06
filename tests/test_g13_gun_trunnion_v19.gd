@@ -6,6 +6,7 @@ const V18=preload("res://scripts/ui/G13AutocannonSculptV18.gd")
 const V12=preload("res://scripts/ui/G13MechanicalFinishV12.gd")
 const V66=preload("res://scripts/ui/G13CannonMountFinishV66.gd")
 const V69=preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
+var failures:int=0
 
 func _old_mesh(model:Node3D,key:String,name:String)->Mesh:
     var state:Dictionary=model.get_meta(key,{})
@@ -15,9 +16,9 @@ func _old_mesh(model:Node3D,key:String,name:String)->Mesh:
 func _active_mesh(model:Node3D,key:String,node:MeshInstance3D)->bool:
     var state:Dictionary=model.get_meta(key,{})
     var after:Dictionary=state.get("after_meshes",{})
-    return node.mesh!=null and node.mesh==after.get(str(node.name))
-
-var failures:int=0
+    var before:Dictionary=state.get("before_meshes",{})
+    return node.mesh!=null and node.mesh==after.get(str(node.name)) and (
+        before.has(str(node.name))) and node.mesh!=before.get(str(node.name))
 
 func check(ok:bool,detail:String)->void:
     if not ok:
@@ -69,8 +70,8 @@ func _run()->void:
             check(fixed.get_parent()==azimuth and cap.get_parent()==pitch and
                 cheek.get_parent()==pitch,
                 "bearing ring on fixed yaw, spindle and closed armored cheek on moving pitch")
-            var historical_fixed:=_old_mesh(hero,V66.SAVED,fixed.name) as ArrayMesh
-            var historical_cap:=_old_mesh(hero,V69.SAVED,cap.name) as CylinderMesh
+            var historical_fixed:=_old_mesh(hero,V66.SAVED,str(fixed.name)) as ArrayMesh
+            var historical_cap:=_old_mesh(hero,V69.SAVED,str(cap.name)) as CylinderMesh
             check(historical_fixed!=null and cheek.mesh is ArrayMesh and historical_cap!=null,
                 "historical hollow annulus, closed sculpted cheek and cylindrical spindle")
             check(_active_mesh(hero,V66.SAVED,fixed) and fixed.mesh is ArrayMesh
