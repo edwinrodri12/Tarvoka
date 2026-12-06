@@ -1,7 +1,7 @@
 name: TARVOKA A08 export finish identity contract
 on:
   push:
-    branches: ['qa/a08-finish-public-provenance-20261206', 'integration/a08-v1103-camera-provenance-20261206', 'fix/a08-pages-infantry-contact-overlay-20261206']
+    branches: ['qa/a08-finish-public-provenance-20261206', 'integration/a08-v1103-camera-provenance-20261206', 'fix/a08-pages-infantry-contact-overlay-20261206', 'integration/a08-v1103-main-infantry-reconciled-20261206']
     paths:
       - '.github/workflows/tarvoka-3d-pages.yml'
       - 'tools/check_a08_shared_webgl.cjs'

@@ -68,6 +68,44 @@ class GroundContactOverlayTests(unittest.TestCase):
         (self.root/'contact.sha256').unlink()
         self.assertNotEqual(self.bash(VERIFY).returncode,0)
 
+    def test_combined_optional_infantry_dependency_closure(self):
+        start = "          # Keep optional infantry dependencies byte-exact"
+        end = "          # A08 must come from the identical source"
+        self.assertEqual(WORKFLOW.count(start), 1)
+        closure = textwrap.dedent(WORKFLOW[WORKFLOW.index(start):WORKFLOW.index(end)])
+        edges = (
+            ("BattleTerrain3D.gd", "InfantryGroundContact.gd"),
+            ("BattleTerrain3D.gd", "InfantryGuardLod8Review.gd"),
+            ("BattleTerrain3D.gd", "InfantryGuardGripReview.gd"),
+            ("UnitModels3D.gd", "InfantryGuardGripReview.gd"),
+            ("BastionStudioAdapter.gd", "InfantryGuardGripReview.gd"),
+            ("BastionStudioAdapter.gd", "InfantryGuardLod8Review.gd"),
+            ("Battle3DMapView.gd", "InfantryEngineerBattleIndexController.gd"),
+            ("InfantryEngineerBattleIndexController.gd", "InfantryEngineerLod8IndexReview.gd"),
+        )
+        # Populate the authoritative checkout before copying any transitive caller.
+        for caller, dependency in edges:
+            path = self.src/caller
+            with path.open("a") as f:
+                f.write('preload("res://scripts/ui/'+dependency+'")\n')
+            if not (self.src/dependency).exists():
+                (self.src/dependency).write_text("source:"+dependency)
+        callers = {caller for caller, _ in edges}
+        for caller in callers:
+            if caller != "InfantryEngineerBattleIndexController.gd":
+                (self.ui/caller).write_bytes((self.src/caller).read_bytes())
+        for _, dependency in edges:
+            (self.ui/dependency).write_text("stale:"+dependency)
+        result = self.bash(closure+"\n"+COPY)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for _, dependency in edges:
+            with self.subTest(dependency=dependency):
+                self.assertEqual((self.ui/dependency).read_bytes(), (self.src/dependency).read_bytes())
+        self.assertEqual(self.bash(VERIFY).returncode, 0)
+        # A missing transitive source must stop the export, not leave stale data.
+        (self.src/"InfantryEngineerLod8IndexReview.gd").unlink()
+        self.assertNotEqual(self.bash(closure).returncode, 0)
+
     def test_actual_workflow_wiring(self):
         self.assertEqual(WORKFLOW.count(START),1)
         self.assertEqual(WORKFLOW.count(CHECK),2)
