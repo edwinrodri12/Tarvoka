@@ -32,10 +32,27 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     var visible:Dictionary=Visibility.visible_cells(state,faction) if fogged else {}
     return _unit_hints(state,unit_id,faction,fogged,visible,true)
 
+# Explicit per-enemy previews for a shared cell. Old callers retain the
+# cell-keyed moves/attacks schema and its established default target.
+# Sorting IDs makes the choice list independent of serialized army order.
+static func attack_options(state:Dictionary,unit_id:String,cell:Vector2i)->Dictionary:
+    if unit_id.is_empty() or not _valid_order_phase(state):
+        return {}
+    var faction:int=state["faction"]
+    var fogged:bool=Visibility.enabled(state)
+    var visible:Dictionary=Visibility.visible_cells(state,faction) if fogged else {}
+    var options:Dictionary=_unit_hints(state,unit_id,faction,fogged,visible,true,cell)["attacks"]
+    var keys:Array=options.keys()
+    keys.sort()
+    var ordered:Dictionary={}
+    for uid in keys:
+        ordered[uid]=options[uid]
+    return ordered
+
 # Private synchronous helper: only callers with a validated phase and a
 # fresh sight dictionary from this exact state may reuse it. The coverage
 # overlay needs endpoints, not damage/counterattack previews.
-static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,visible:Dictionary,include_attacks:bool) -> Dictionary:
+static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,visible:Dictionary,include_attacks:bool,target_cell:Variant=null) -> Dictionary:
     var empty:Dictionary={"moves":{},"attacks":{}}
     var units:Array=state["units"]
     # Nonempty sight proves the board valid. Otherwise validate explicitly,
@@ -71,25 +88,29 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
     if unit.is_empty() or not Turns.can_act(unit, faction):
         return empty
     var origin: Vector2i = unit["pos"]
-    var blockers: Array[Vector2i] = []
-    var transit_only: Array[Vector2i] = []
-    for candidate in units:
-        if int(candidate.get("hp", 0)) <= 0 or str(candidate.get("id", "")) == unit_id or Domains.layer(candidate) != Domains.layer(unit):
-            continue
-        if fogged and int(candidate.get("faction", -1)) != faction and not visible.has(candidate["pos"]):
-            continue
-        if int(candidate.get("faction", -1)) == faction:
-            transit_only.append(candidate["pos"])
-        else:
-            blockers.append(candidate["pos"])
     var moves: Dictionary = {}
-    if Turns.can_move(unit, faction):
-        moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
-        moves.erase(origin)
-    if fogged:
-        for cell in moves.keys():
-            if not visible.has(cell):
-                moves.erase(cell)
+    # A request for one attack cell never needs a movement projection.
+    if target_cell==null:
+        var blockers: Array[Vector2i] = []
+        var transit_only: Array[Vector2i] = []
+        for candidate in units:
+            if int(candidate.get("hp", 0)) <= 0 or str(candidate.get("id", "")) == unit_id or Domains.layer(candidate) != Domains.layer(unit):
+                continue
+            if fogged and int(candidate.get("faction", -1)) != faction and not visible.has(candidate["pos"]):
+                continue
+            if int(candidate.get("faction", -1)) == faction:
+                transit_only.append(candidate["pos"])
+            else:
+                blockers.append(candidate["pos"])
+        if Turns.can_move(unit, faction):
+            moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
+            moves.erase(origin)
+        if fogged:
+            for cell in moves.keys():
+                if not visible.has(cell):
+                    moves.erase(cell)
+    elif not Rules.inside(target_cell,state["terrain"]) or (fogged and not visible.has(target_cell)):
+        return empty
     var attacks: Dictionary = {}
     if not include_attacks or not Logistics.can_fire(unit):
         return {"moves": moves, "attacks": attacks}
@@ -105,13 +126,16 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
         if int(enemy.get("hp", 0)) <= 0 or int(enemy.get("faction", -1)) == faction:
             continue
         var enemy_pos: Vector2i = enemy["pos"]
+        if target_cell!=null and enemy_pos!=target_cell:
+            continue
         if fogged and not visible.has(enemy_pos):
             continue
         if not Turns.in_attack_range(unit, enemy):
             continue
         var result: Dictionary = BattleActions.public_preview_exchange(unit, enemy, state["terrain"],state.get("economy",{}),observed["units"],observed.get("camps",[]))
         if result.get("valid", false):
-            attacks[enemy_pos] = {
+            var key:Variant=enemy_pos if target_cell==null else enemy["id"]
+            attacks[key] = {
                 "id": str(enemy["id"]), "damage": int(result["damage"]),
                 "counter_damage": int(result["counter_damage"]),
                 "terrain_attack_bonus":int(result["terrain_attack_bonus"]),

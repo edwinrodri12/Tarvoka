@@ -9,7 +9,7 @@ const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 
 # Public, pure, confirmation-time forecast. All numbers come from
-# TacticalHints.for_unit: the same legal forecast used to confirm attacks.
+# TacticalHints.attack_options: the same exact-ID forecast used to confirm attacks.
 # Enemy ammunition and 'reacted' status are intentionally never read.
 static func estimate(state: Dictionary, pending: Dictionary) -> Dictionary:
     var none: Dictionary = {"valid":false,"reason":"Sin ataque preparado"}
@@ -23,9 +23,8 @@ static func estimate(state: Dictionary, pending: Dictionary) -> Dictionary:
     var faction: int = int(state.get("faction",-1))
     if faction not in [0,1] or not state.get("units") is Array:
         return none
-    var hints: Dictionary = Hints.for_unit(state,attacker_id)
-    var entry: Dictionary = hints.get("attacks",{}).get(cell,{})
-    if entry.is_empty() or str(entry.get("id","")) != defender_id:
+    var entry:Dictionary=Hints.attack_options(state,attacker_id,cell).get(defender_id,{})
+    if entry.is_empty():
         return {"valid":false,"reason":"Objetivo fuera de alcance. Cancela la orden."}
     var own: Dictionary = {}
     for unit in state["units"]:

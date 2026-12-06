@@ -10,6 +10,7 @@ signal objectives_requested
 signal battle_3d_requested
 signal cancel_order_requested
 signal camp_action_requested
+signal attack_target_requested
 signal camp_confirm_requested
 signal end_turn_requested
 signal zoom_requested(step: int)
@@ -55,6 +56,7 @@ var end_turn_button: Button
 var supply_button: Button
 var camp_action_button: Button
 var camp_confirm_button: Button
+var attack_target_button: Button
 var compact_phone := false
 var last_viewer := 0
 
@@ -265,6 +267,15 @@ func _build() -> void:
     order_cancel.pressed.connect(func(): cancel_order_requested.emit())
     Chrome.emphasize(order_cancel,"secondary")
     order_row.add_child(order_cancel)
+    attack_target_button=Button.new()
+    attack_target_button.name="ElegirObjetivoSobreMapa"
+    attack_target_button.text="Otro"
+    attack_target_button.tooltip_text="Cambiar de objetivo sin atacar."
+    attack_target_button.custom_minimum_size=Vector2(48,44)
+    attack_target_button.pressed.connect(func(): attack_target_requested.emit())
+    Chrome.emphasize(attack_target_button,"secondary")
+    order_row.add_child(attack_target_button)
+    attack_target_button.hide()
     camp_confirm_button=Button.new()
     camp_confirm_button.name="ConfirmarOrdenCampamento"
     camp_confirm_button.text="OK"
@@ -394,6 +405,9 @@ func refresh_from_board() -> void:
     var order: Dictionary = board.pending_order
     var kind: String = str(order.get("kind",""))
     var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]
+    var attack_choices:Dictionary=board.attack_target_choices()
+    attack_target_button.visible=not attack_choices.is_empty()
+    attack_target_button.disabled=attack_choices.is_empty()
     camp_confirm_button.visible=is_camp_order
     camp_confirm_button.disabled=true
     camp_confirm_button.tooltip_text="Orden no disponible. Cancela la selección."
@@ -425,15 +439,27 @@ func refresh_from_board() -> void:
                 else:
                     order_detail.text="Orden ya no disponible"
             else:
-                var hints: Dictionary = TacticalHints.for_unit(state,unit_id)
-                if kind == "attack" and hints.get("attacks",{}).has(cell):
-                    var forecast: Dictionary = hints["attacks"][cell]
-                    if str(forecast.get("id","")) == str(order.get("target_id","")):
-                        order_detail.text = "Daño %d PV · Respuesta hasta %d PV" % [
-                            int(forecast.get("damage",0)),
-                            int(forecast.get("counter_damage",0))]
-                elif kind == "move" and hints.get("moves",{}).has(cell):
-                    order_detail.text += " · Coste %d" % int(hints["moves"][cell])
+                if kind=="attack":
+                    var uid:String=str(order.get("target_id",""))
+                    var forecast:Dictionary=TacticalHints.attack_options(state,unit_id,cell).get(uid,{})
+                    if not forecast.is_empty():
+                        if not attack_choices.is_empty():
+                            order_title.text="ELIGE Y CONFIRMA"
+                            var target_label:String=uid
+                            for enemy in state["units"]:
+                                if enemy.get("id")==uid:
+                                    target_label=Roles.label(str(enemy.get("role","")))
+                                    break
+                            order_detail.text="%s · -%d PV" % [target_label,int(forecast["damage"])]
+                            order_detail.tooltip_text="%s (%s) · Respuesta hasta %d PV · Toca la casilla otra vez para atacar." % [order_detail.text,uid,int(forecast["counter_damage"])]
+                        else:
+                            order_detail.text="Daño %d PV · Respuesta hasta %d PV" % [int(forecast["damage"]),int(forecast["counter_damage"])]
+                    else:
+                        order_detail.text="Objetivo ya no disponible"
+                elif kind=="move":
+                    var hints:Dictionary=TacticalHints.for_unit(state,unit_id)
+                    if hints.get("moves",{}).has(cell):
+                        order_detail.text += " · Coste %d" % int(hints["moves"][cell])
     var winner: int = int(state.get("winner",-1))
     end_turn_button.disabled = (
         winner != -1 or not order.is_empty() or

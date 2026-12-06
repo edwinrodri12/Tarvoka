@@ -91,6 +91,7 @@ func _initialize() -> void:
     _check_public_phase_authority()
     _check_movement_only_coverage()
     _check_layer_occupancy_index()
+    _check_layered_attack_options()
     print("PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog")
     quit(0)
 
@@ -392,3 +393,75 @@ func _check_layer_occupancy_index()->void:
             "reference_p95_us":old_samples[68],"indexed_p95_us":new_samples[68]}))
     assert(checked==336 and measured==216)
     print("PASS HUD indexed layer occupancy: 336 exact ordered projections, 216 paired samples, dense rosters and fog parity")
+
+# Both occupants are independently legitimate targets, not substitute
+# profiles. Preserve the legacy cell preview while exposing the other ID.
+func _check_layered_attack_options()->void:
+    var checked:=0
+    var legal_shots:=0
+    for side in [0,1]:
+        var dx:int=1 if side==0 else -1
+        for role in ["fighter","mobile_aa","tank","patrol","corvette","frigate","destroyer"]:
+            var naval:bool=role in ["patrol","corvette","frigate","destroyer"]
+            var origin:=Vector2i(3 if side==0 else 6,0 if naval else 3)
+            var cell:=origin+Vector2i(dx*(2 if role=="destroyer" else 1),0)
+            var surface_role:="patrol" if naval else "line"
+            var map:Array=Scenarios.terrain(3 if naval else 0)
+            for fog in [false,true]:
+                for reverse in [false,true]:
+                    var state:Dictionary=Session.start([
+                        Roles.make_unit("attacker",side,origin,role),
+                        Roles.make_unit("surface",1-side,cell,surface_role),
+                        Roles.make_unit("air",1-side,cell,"fighter")
+                    ],map,side,fog,false,false,true)
+                    if reverse:
+                        state["units"].reverse()
+                    var original:Dictionary=state.duplicate(true)
+                    var expected:Dictionary={}
+                    for uid in ["air","surface"]:
+                        var hit:Dictionary=Session.attack(state,"attacker",uid)
+                        if hit.get("valid",false):
+                            expected[uid]=true
+                            legal_shots+=1
+                    var options:Dictionary=Hints.attack_options(state,"attacker",cell)
+                    var expected_count:int=1 if role in ["mobile_aa","tank"] else 2
+                    assert(options.keys()==expected.keys() and options.size()==expected_count)
+                    var legacy:Dictionary=Hints.for_unit(state,"attacker")
+                    assert(options[legacy["attacks"][cell]["id"]]==legacy["attacks"][cell])
+                    for uid in options:
+                        assert(options[uid]["id"]==uid and options[uid]["damage"]>0)
+                        var alternate:Dictionary=state.duplicate(true)
+                        # Freeze private opponent resources in the projected
+                        # preview: ammunition must not change public options.
+                        for unit in alternate["units"]:
+                            if unit["faction"]!=side and unit.has("ammo"):
+                                unit["ammo"]=0
+                        assert(Hints.attack_options(alternate,"attacker",cell)==options)
+                    var reordered:Dictionary=state.duplicate(true)
+                    reordered["units"].reverse()
+                    var other:Dictionary=Hints.attack_options(reordered,"attacker",cell)
+                    assert(other==options and other.keys()==options.keys())
+                    var detached:Dictionary=Hints.attack_options(state,"attacker",cell)
+                    detached[detached.keys()[0]]["damage"]=-999
+                    assert(Hints.attack_options(state,"attacker",cell)==options and state==original)
+                    assert(Hints.attack_options(state,"missing",cell).is_empty())
+                    assert(Hints.attack_options(state,"attacker",Vector2i(-1,-1)).is_empty())
+                    assert(Hints.attack_options(state,"attacker",origin).is_empty())
+                    var stale:Dictionary=state.duplicate(true)
+                    for unit in stale["units"]:
+                        if unit["id"]=="attacker":
+                            unit["acted"]=true
+                    assert(Hints.attack_options(stale,"attacker",cell).is_empty())
+                    stale=state.duplicate(true)
+                    stale["winner"]=side
+                    assert(Hints.attack_options(stale,"attacker",cell).is_empty())
+                    stale=state.duplicate(true)
+                    for unit in stale["units"]:
+                        if unit["id"]=="air":
+                            unit["hp"]=0
+                    var remaining:Dictionary=Hints.attack_options(stale,"attacker",cell)
+                    assert(not remaining.has("air"))
+                    assert(remaining.has("surface")==expected.has("surface"))
+                    checked+=1
+    assert(checked==56 and legal_shots==96)
+    print("PASS layered enemy attack options: 56 ordered public projections, 96 legal attacks, private stock and stale target denial")

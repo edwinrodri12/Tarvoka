@@ -136,6 +136,7 @@ var end_button: Button
 var cancel_button: Button
 var confirm_button: Button
 var sidebar_camp_button: Button
+var sidebar_target_button: Button
 var new_game_dialog: ConfirmationDialog
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
@@ -189,6 +190,7 @@ var compact_info_panel: PanelContainer
 var compact_info_title: Label
 var compact_info_body: Label
 var compact_confirm: Button
+var compact_target_button: Button
 var compact_cancel: Button
 var compact_end_turn: Button
 var compact_resupply: Button
@@ -206,6 +208,7 @@ var _turn_banner_tween: Tween
 var _last_turn_side := -2
 var expanded_actions: PanelContainer
 var expanded_confirm: Button
+var expanded_target_button: Button
 var expanded_cancel: Button
 var expanded_end_turn: Button
 
@@ -631,10 +634,13 @@ func _ready() -> void:
     sidebar_camp_button.pressed.connect(_prepare_contextual_camp)
     panel.add_child(sidebar_camp_button)
     sidebar_camp_button.hide()
+    sidebar_target_button=_new_attack_target_button("ElegirObjetivoClasico")
+    panel.add_child(sidebar_target_button)
     # Prevent accidental turn endings: confirm/cancel the pending order first.
     panel.move_child(confirm_button, end_button.get_index())
     panel.move_child(cancel_button, end_button.get_index())
     panel.move_child(sidebar_camp_button,confirm_button.get_index())
+    panel.move_child(sidebar_target_button,confirm_button.get_index())
     # Keep action buttons on-screen before the longer legend on small devices.
     panel.move_child(legend, end_button.get_index() + 1)
 
@@ -1072,7 +1078,7 @@ func _polish_battle_sidebar(panel: VBoxContainer, heading: Label, camera_row: HB
     orders_title.text = "ACCIONES DISPONIBLES"
     GameUiTheme.section(orders_title)
     orders.add_child(orders_title)
-    for widget in [sidebar_camp_button,confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
+    for widget in [sidebar_camp_button,sidebar_target_button,confirm_button,cancel_button,end_button,resupply_button, factory_status,production_picker,produce_button]:
         widget.reparent(orders,false)
     GameUiTheme.emphasize(confirm_button,"success")
     GameUiTheme.emphasize(end_button,"danger")
@@ -1277,6 +1283,8 @@ func _build_battle_hud() -> void:
     other_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
     other_actions.add_theme_constant_override("separation",5)
     action_rows.add_child(other_actions)
+    compact_target_button=_new_attack_target_button("ElegirObjetivoMovil")
+    action_rows.add_child(compact_target_button)
     for shortcut in [compact_menu_button,compact_objectives_button,compact_resupply]:
         shortcut.reparent(other_actions,false)
     compact_compare_button = Button.new()
@@ -1380,6 +1388,9 @@ func _build_battle_hud() -> void:
     expanded_confirm.pressed.connect(_confirm_order)
     GameUiTheme.emphasize(expanded_confirm,"success")
     tactical_rail.add_child(expanded_confirm)
+    expanded_target_button=_new_attack_target_button("ElegirObjetivoAmpliado")
+    expanded_target_button.text="Otro objetivo"
+    tactical_rail.add_child(expanded_target_button)
     expanded_end_turn = Button.new()
     expanded_end_turn.text = "FIN TURNO  »"
     expanded_end_turn.custom_minimum_size.y = 48
@@ -1488,6 +1499,7 @@ func _build_battle_hud() -> void:
     immersive_battle_hud.objectives_requested.connect(_open_objectives_radar)
     immersive_battle_hud.cancel_order_requested.connect(_cancel_prepared_order)
     immersive_battle_hud.camp_action_requested.connect(_prepare_contextual_camp)
+    immersive_battle_hud.attack_target_requested.connect(_cycle_attack_target)
     immersive_battle_hud.camp_confirm_requested.connect(_confirm_order)
     immersive_battle_hud.end_turn_requested.connect(_end_turn)
     immersive_battle_hud.zoom_requested.connect(
@@ -1682,6 +1694,7 @@ func _process(_delta: float) -> void:
         if immersive_battle_hud != null:
             immersive_battle_hud.refresh_from_board()
         _refresh_camp_controls()
+        _refresh_attack_target_controls()
         var readout: Dictionary = TurnReadout.snapshot(
             board.state,board.selected_id,board.pending_order,board.ai_enabled)
         var climate: String = Weather.from_state(board.state)
@@ -2251,6 +2264,31 @@ func _reroll_map_seed() -> void:
         next = (next % Scenarios.MAX_SEED) + 1
     map_seed_picker.value = next
     scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+
+func _new_attack_target_button(node_name:String)->Button:
+    var button:=Button.new()
+    button.name=node_name
+    button.text="Otro objetivo"
+    button.custom_minimum_size.y=44
+    button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    button.pressed.connect(_cycle_attack_target)
+    button.hide()
+    return button
+
+func _refresh_attack_target_controls()->void:
+    var choices:Dictionary=board.attack_target_choices()
+    for button in [sidebar_target_button,compact_target_button,expanded_target_button]:
+        if button==null:
+            continue
+        button.visible=not choices.is_empty()
+        button.disabled=choices.is_empty()
+        button.tooltip_text="Cambiar al otro enemigo de la casilla sin atacar."
+
+func _cycle_attack_target()->void:
+    if board==null or not board.cycle_pending_attack_target():
+        return
+    _unit_summary_cache_key=-1
+    _process(0.0)
 
 func _refresh_camp_controls() -> void:
     var intent:Dictionary=board.contextual_camp_intent()

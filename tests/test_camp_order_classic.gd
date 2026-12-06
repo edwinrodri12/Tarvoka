@@ -8,6 +8,7 @@ const Report=preload("res://scripts/ui/BattleReport.gd")
 const TurnReadout=preload("res://scripts/ui/BattleTurnReadout.gd")
 const Orders=preload("res://scripts/ui/Battle3DOrders.gd")
 const Hints=preload("res://scripts/core/TacticalHints.gd")
+const CombatPreview=preload("res://scripts/ui/CombatPreviewData.gd")
 
 func _initialize()->void:
     call_deferred("_run")
@@ -202,6 +203,7 @@ func _run()->void:
     _check_stale_orders(board,before,pre_hit)
     _check_3d_camp_receipt(board,before,pre_hit)
     _check_ai_structure_privacy(board,rules)
+    _check_layered_enemy_ui(main,board)
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
@@ -283,3 +285,91 @@ func _check_3d_camp_receipt(board:Control,build_state:Dictionary,attack_state:Di
     board.tactical_action_committed.disconnect(watcher)
     print("PASS camp 3D confirmation receipt: actual build, hit, destruction, cancellation, stale and detached facts")
     print("PASS camp human signal replacement: valid order retained, obsolete visual facts suppressed")
+
+# Actual classic and compact HUD buttons change only the exact pending ID.
+# Both confirmation paths must match Session.attack on the chosen enemy.
+func _check_layered_enemy_ui(main:Control,board:Control)->void:
+    var hud:Control=main.immersive_battle_hud
+    var events:Array=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    var checked:=0
+    var executed:=0
+    for side in [0,1]:
+        var origin:=Vector2i(3 if side==0 else 6,3)
+        var cell:=origin+Vector2i(1 if side==0 else -1,0)
+        for fog in [false,true]:
+            for reverse in [false,true]:
+                var base:Dictionary=Session.start([
+                    Roles.make_unit("attacker",side,origin,"fighter"),
+                    Roles.make_unit("surface",1-side,cell,"line"),
+                    Roles.make_unit("air",1-side,cell,"fighter")
+                ],Scenarios.terrain(0),side,fog,false,false,true)
+                if reverse:
+                    base["units"].reverse()
+                for mode in ["confirm","tap","cancel","stale"]:
+                    board.state=base.duplicate(true)
+                    board.cancel_selection()
+                    events.clear()
+                    _tap(board,origin)
+                    _tap(board,cell)
+                    main._process(0.0)
+                    assert(board.selected_id=="attacker" and board.pending_order["kind"]=="attack")
+                    assert(hud.attack_target_button.visible and main.sidebar_target_button.visible and main.compact_target_button.visible and main.expanded_target_button.visible)
+                    var before:Dictionary=board.state.duplicate(true)
+                    var first:String=board.pending_order["target_id"]
+                    # Real button signals in both layouts. No orders or
+                    # damage until the explicit confirmation/second tap.
+                    if reverse:
+                        main.sidebar_target_button.pressed.emit()
+                    else:
+                        hud.attack_target_button.pressed.emit()
+                    var chosen:String=board.pending_order["target_id"]
+                    assert(chosen!=first and board.state==before and events.is_empty())
+                    assert(Report.pending_preview(board.state,board.pending_order).contains("contra "+chosen))
+                    var forecast:Dictionary=CombatPreview.estimate(board.state,board.pending_order)
+                    assert(forecast.get("valid",false) and forecast["defender_id"]==chosen)
+                    var quote:Dictionary=Hints.attack_options(board.state,"attacker",cell)[chosen]
+                    assert(forecast["enemy_loss"]==mini(forecast["defender_hp"],quote["damage"]))
+                    if mode=="cancel":
+                        hud.order_cancel.pressed.emit()
+                        main._process(0.0)
+                        assert(board.pending_order.is_empty() and board.state==before and events.is_empty())
+                    elif mode=="stale":
+                        for unit in board.state["units"]:
+                            if unit["id"]==chosen:
+                                unit["hp"]=0
+                        var stale:Dictionary=board.state.duplicate(true)
+                        assert(not board.cycle_pending_attack_target())
+                        _tap(board,cell)
+                        assert(board.pending_order.is_empty() and board.state==stale and events.is_empty())
+                    else:
+                        var expected:Dictionary=Session.attack(before,"attacker",chosen)
+                        assert(expected["valid"])
+                        if mode=="tap":
+                            _tap(board,cell)
+                        else:
+                            main._confirm_order()
+                        assert(board.state==expected["state"] and board.pending_order.is_empty())
+                        assert(events.size()==1 and events[0]["result"]["defender_id"]==chosen)
+                        assert(Codec.decode(Codec.encode(board.state))==board.state)
+                        executed+=1
+                    main._process(0.0)
+                    assert(not hud.attack_target_button.visible and not main.sidebar_target_button.visible)
+                    checked+=1
+    # A weapon with one legal layer must not acquire another target.
+    board.state=Session.start([
+        Roles.make_unit("attacker",0,Vector2i(3,3),"mobile_aa"),
+        Roles.make_unit("surface",1,Vector2i(4,3),"line"),
+        Roles.make_unit("air",1,Vector2i(4,3),"fighter")
+    ],Scenarios.terrain(0),0,false,false,false,true)
+    board.cancel_selection()
+    _tap(board,Vector2i(3,3))
+    _tap(board,Vector2i(4,3))
+    main._process(0.0)
+    assert(board.pending_order["target_id"]=="air" and not hud.attack_target_button.visible)
+    assert(not board.cycle_pending_attack_target())
+    board.cancel_prepared_order()
+    board.tactical_action_committed.disconnect(listener)
+    assert(checked==32 and executed==16)
+    print("PASS layered enemy UI choices: 32 real previews, 16 exact attacks, cancellation and stale-ID denial")
