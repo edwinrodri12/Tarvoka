@@ -5,6 +5,8 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Vision = preload("res://scripts/core/Visibility.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
 
 static func _cell(board: Control, position: Vector2i) -> Vector2:
     return board._board_origin() + (Vector2(position)+Vector2(0.5,0.5))*board._cell_size()
@@ -99,6 +101,20 @@ func _run() -> void:
     assert(not visible_intel["attacks"].has(Vector2i(8,2)))
     assert(Codec.decode(Codec.encode(board.state)) == board.state)
 
+    # A stale selected ID during the AI phase must still use the human
+    # presentation viewer. Never fall back to the AI's private stock HUD.
+    board.cancel_selection()
+    board.state=Session.start(Logistics.equip_army([blue,red]),Scenarios.terrain(0),1,false)
+    board.ai_enabled=true
+    board.selected_id="X"
+    var expected_summary:String=Hints.inspect_enemy(board.state,"X",0)["summary"]
+    assert(not expected_summary.is_empty())
+    assert(board.selected_unit_summary()==expected_summary)
+    board.state["units"][1]["ammo"]=0
+    board.state["units"][1]["fuel"]=0
+    assert(board.selected_unit_summary()==expected_summary)
+    board.ai_enabled=false
+    board.cancel_selection()
     # Turn transition and new game clear purely visual enemy selection.
     board.finish_turn()
     assert(board.inspected_enemy_id.is_empty())

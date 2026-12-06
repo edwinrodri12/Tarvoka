@@ -71,6 +71,7 @@ func _initialize() -> void:
             assert(not Session.attack(own_dry,"A","X")["valid"])
     _check_collection_shapes(terrain)
     _check_public_exchange_stock(terrain)
+    _check_summary_viewer_privacy(terrain)
     assert(Observation.for_faction({},-1).is_empty())
     print("PASS AI observation stock boundary: mirrored fog/clear, own stock intact, actual counterattack and save unchanged")
     quit(0)
@@ -163,3 +164,37 @@ func _check_public_exchange_stock(terrain:Array)->void:
             assert(Hints.for_unit(dry,"own")==hud)
     assert(checks==64)
     print("PASS public exchange stock privacy: 64 private variants, HUD parity and real counterattack")
+
+# Summary fallback is private only to the presentation viewer, even if
+# the opposing side is currently active and the selection is stale.
+func _check_summary_viewer_privacy(terrain:Array)->void:
+    var checks:=0
+    for viewer in [0,1]:
+        for fog in [false,true]:
+            for active in [viewer,1-viewer]:
+                var state:Dictionary=Session.start(Logistics.equip_army([
+                    Roles.make_unit("own",viewer,Vector2i(3,2),"tank"),
+                    Roles.make_unit("enemy",1-viewer,Vector2i(4,2),"tank")
+                ]),terrain,active,fog)
+                var expected:Dictionary=Hints.inspect_enemy(state,"enemy",viewer)
+                assert(expected["valid"])
+                assert(Hints.unit_summary(state,"enemy",viewer)==expected["summary"])
+                assert(Hints.unit_summary(state,"own",viewer).contains("Municion 5/5"))
+                for spec in [["ammo",0],["ammo",[]],["fuel",0],["fuel",null],
+                    ["acted",true],["moved",true],["reacted",true],["supply_used",{}]]:
+                    var altered:Dictionary=state.duplicate(true)
+                    altered["units"][1][spec[0]]=spec[1]
+                    var before:Dictionary=altered.duplicate(true)
+                    assert(Hints.unit_summary(altered,"enemy",viewer)==expected["summary"])
+                    assert(altered==before)
+                    checks+=1
+                var hidden:Dictionary=state.duplicate(true)
+                hidden["units"][1]["pos"]=Vector2i(9,7)
+                if fog:
+                    assert(Hints.unit_summary(hidden,"enemy",viewer)=="Unidad no disponible.")
+                var malformed:Dictionary=state.duplicate(true)
+                malformed["units"][0]["fuel"]=[]
+                assert(Hints.unit_summary(malformed,"own",viewer)=="Unidad no disponible.")
+                assert(Hints.unit_summary(state,"enemy",2)=="Unidad no disponible.")
+    assert(checks==64)
+    print("PASS unit summary viewer privacy: 64 private variants, active/opposing phase and hidden contact denial")

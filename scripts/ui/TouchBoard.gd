@@ -1165,7 +1165,7 @@ func selected_unit_summary() -> String:
         var intel: Dictionary = enemy_inspection_hints()
         if bool(intel.get("valid",false)):
             return str(intel["summary"])
-    return TacticalHints.unit_summary(state, selected_id)
+    return TacticalHints.unit_summary(state, selected_id, presentation_viewer())
 
 func enemy_inspection_hints() -> Dictionary:
     return TacticalHints.inspect_enemy(state, inspected_enemy_id, presentation_viewer())
