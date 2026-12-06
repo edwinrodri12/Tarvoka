@@ -176,7 +176,10 @@ jobs:
           grep -Fxq 'PASS shared-cell air service: 72 legal deliveries, 72 adjacent preferences, 216 invalid approaches denied' /tmp/tarvoka-supply_strategy.log
           grep -Fxq 'PASS competing field-air supply: 432 order-invariant plans and 216 real AI dispatch/resupply cycles' /tmp/tarvoka-supply_strategy.log
           grep -Fxq 'PASS public HUD phase authority: 64 malformed phases/boards, mirrored fog and action parity' /tmp/tarvoka-friendly_weapon_coverage.log
-          echo 'PASS camp integrated evidence: 37 mandatory scenario receipts'
+          grep -Fxq 'PASS deterministic supply sources: 672 mirrored transactions, stable stock debit and save parity' /tmp/tarvoka-logistics.log
+          grep -Fxq 'PASS deterministic AI recovery: 504 legal transactions, symmetric priorities, layered ties and save parity' /tmp/tarvoka-supply_strategy.log
+          grep -Fxq 'PASS expendable AI reserve: 144 legal purchases, no fictitious refill reserve, real shortages preserved' /tmp/tarvoka-supply_strategy.log
+          echo 'PASS camp integrated evidence: 40 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
