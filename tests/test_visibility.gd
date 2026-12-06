@@ -244,6 +244,10 @@ func _check_owned_capture_intel() -> void:
                     terrain.append(row)
                 var army: Array = [Roles.make_unit("A",side,Vector2i(4,2),"attack_heli" if mode == "attrition" else "line"),
                     Roles.make_unit("B",1-side,Vector2i(8,5),"line")]
+                # No economy in this terminal fixture: equip explicitly
+                # so the attrition case has both authoritative stock fields.
+                if mode == "attrition":
+                    army = Logistics.equip_army(army)
                 var state: Dictionary = Session.start(army,terrain,side,fog,mode == "relay",false,false)
                 if mode == "attrition":
                     state["units"][0]["fuel"] = 0
