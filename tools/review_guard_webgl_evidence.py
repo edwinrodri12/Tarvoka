@@ -140,6 +140,11 @@ def audit(source, commit, bundle=None, legacy=False):
         require(valid_hash(report.get(a)) and report[a]==manifest.get(b),'source proof mismatch: '+a)
     require(valid_hash(manifest.get('bundle_sha256')),'invalid bundle hash')
     if bundle is not None: require(digest(bundle.read_bytes())==manifest['bundle_sha256'],'actual bundle mismatch')
+    if manifest.get('guard_navigation_version')==3:
+        matrix=report.get('scope_matrix',[])
+        expected={(alias,w,h) for alias in ('francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia') for w,h in ((1280,720),(844,390))}
+        require(isinstance(matrix,list) and len(matrix)==len(expected) and all(isinstance(x,dict) for x in matrix),'incomplete navigation scope matrix')
+        require({(x.get('alias'),x.get('width'),x.get('height')) for x in matrix}==expected and all(x.get('sniper_links')==1 and x.get('roundtrips')==2 and type(x.get('destinations')) is int and x['destinations']>=3 for x in matrix),'invalid navigation scope matrix')
     rows=report.get('rows',[])
     require(isinstance(rows,list) and len(rows)==len(cases) and {r.get('name') for r in rows}==set(cases),'incorrect case coverage')
     images={}; projected={}; summaries={}
