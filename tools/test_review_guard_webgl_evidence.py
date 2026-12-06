@@ -97,6 +97,17 @@ class EvidenceTest(unittest.TestCase):
         self.save(); self.assertTrue(self.run_audit()['strict_frame_gate'])
         self.row('mobile')['nav']['badge']['hidden']=False; self.save()
         self.assertRaisesRegex(ValueError,'overlay Guard',self.run_audit)
+    def test_scope_requires_no_duplicate_specialist_links(self):
+        self.manifest['guard_navigation_version']=3
+        for row in self.report['rows']:
+            row['nav']['links'].extend(['?unidad=francotirador','studio-version.json'])
+            row['nav']['badge']={'hidden':True,'compact_hidden':True,'links':['?unidad=francotirador','studio-version.json'],'label':'Estudio '+COMMIT[:12]}
+            if row['info']['physical']:
+                row['nav']['scope']={'cleared':True,'sniper_links':1,'restored':True}
+        self.save(); self.assertTrue(self.run_audit()['strict_frame_gate'])
+        self.row('mobile')['nav']['scope']['sniper_links']=2
+        self.save()
+        self.assertRaisesRegex(ValueError,'specialist navigation scope regression',self.run_audit)
     def test_tiny_model(self):
         self.row('mobile')['info']['framing']['height_ratio']=.20; self.save(); self.assertRaisesRegex(ValueError,'unreadable',self.run_audit)
     def test_clipping(self):

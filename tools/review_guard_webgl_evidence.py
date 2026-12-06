@@ -86,7 +86,7 @@ def projected_rect(info, nav, width, height):
     return model
 
 
-def navigation(row, width, height, extended=False):
+def navigation(row, width, height, extended=False, scoped=False):
     nav=row.get('nav')
     require(isinstance(nav,dict) and nav.get('closed') is True and nav.get('old_visible')==0, 'navigation is not collapsed')
     links=nav.get('links',[])
@@ -97,6 +97,9 @@ def navigation(row, width, height, extended=False):
         more=badge.get('links',[])
         require(isinstance(more,list) and all(isinstance(x,str) for x in more) and len(more)>=2 and 'studio-version.json' in more and set(more).issubset(links), 'missing build badge destinations')
         require(isinstance(badge.get('label'),str) and len(badge['label'])>=12, 'missing build identity label')
+    if scoped:
+        proof=nav.get('scope',{})
+        require(proof.get('cleared') is True and proof.get('sniper_links')==1 and proof.get('restored') is True, 'specialist navigation scope regression')
     b=nav.get('summary',{})
     require(all(number(b.get(k)) for k in ('x','y','width','height')), 'invalid navigation geometry')
     require(b['x']>=0 and b['y']>=0 and b['width']>0 and b['height']>=44 and b['x']+b['width']<=width and b['y']+b['height']<=height, 'invalid navigation hit target')
@@ -166,8 +169,10 @@ def audit(source, commit, bundle=None, legacy=False):
         else:
             require(contacts==[] and info.get('visible_meshes',0)>20 and info.get('visible_triangles',0)>1000,'wrong original hero')
         if not legacy:
-            nav=navigation(row,width,height,manifest.get('guard_navigation_version')==2)
-            if manifest.get('guard_navigation_version')==2:
+            version=manifest.get('guard_navigation_version')
+            require(version in (None,2,3),'unknown Guard navigation version')
+            nav=navigation(row,width,height,version in (2,3),version==3 and physical)
+            if version in (2,3):
                 require(commit[:12] in nav['badge']['label'], 'wrong build identity label')
             if physical: projected[name]=projected_rect(info,nav,width,height)
         data=files[name+'.png']

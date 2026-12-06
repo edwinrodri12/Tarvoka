@@ -10,17 +10,24 @@ class NavigationTest(unittest.TestCase):
         out=install(self.html)
         self.assertEqual(NAV.findall(out),NAV.findall(self.html))
         self.assertEqual(out.count(MARKER),1)
-        for url in self.links: self.assertEqual(out.count('href="%s"'%url),2)
+        for url in self.links: self.assertEqual(out.count('href="%s"'%url),1)
         self.assertIn('data-tarvoka-guard-nav="1"',out)
         self.assertIn('min-height:44px',out)
-    def test_v2_defers_badge_copy_and_preserves_original(self):
+    def test_v3_scopes_badge_copy_and_preserves_original(self):
         badge='<div id="tarvoka-engineer-build">Estudio · a123 · <a href="?unidad=a02">A02</a><a href="?unidad=a07">A07</a></div>'
         out=install(self.html.replace('</body>',badge+'</body>'))
         self.assertIn(badge,out)
-        self.assertIn('data-guard-nav-version="2"',out)
+        self.assertIn('data-guard-nav-version="3"',out)
         self.assertIn('DOMContentLoaded',out)
         self.assertIn('root.dataset.tarvokaGuardNavReady',out)
         self.assertIn('seen.has(href)',out)
+    def test_specialist_direct_link_unique_before_activation(self):
+        badge='<div id="tarvoka-engineer-build"><a href="?unidad=francotirador">Francotirador</a></div>'
+        out=install(self.html.replace('</body>',badge+'</body>'))
+        self.assertEqual(out.count('href="?unidad=francotirador"'),1)
+        self.assertIn('panel.replaceChildren();',out)
+        self.assertIn('delete root.dataset.tarvokaGuardNavReady;',out)
+        self.assertIn('panel.replaceChildren(...items)',out)
     def test_missing_expected_link(self):
         self.assertRaises(ValueError,install,self.html.replace('href="apc/"','href="missing/"'))
     def test_repeated_destination(self):

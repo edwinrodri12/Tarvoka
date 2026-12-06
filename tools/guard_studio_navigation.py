@@ -8,8 +8,8 @@ NAV = re.compile(r'<nav aria-label="Navegacion TARVOKA Estudio 3D"[^>]*>(<a\b[^>
 MARKER = 'id="tarvoka-guard-navigation"'
 STYLE = '''<style id="tarvoka-guard-navigation-style">
 #tarvoka-guard-navigation { display:none; position:fixed; top:12px; left:12px; z-index:1001; color:#ffe5a0; font:700 14px system-ui,Arial,sans-serif; max-width:calc(100vw - 24px); }
-html[data-tarvoka-guard-nav="1"] body > nav[aria-label="Navegacion TARVOKA Estudio 3D"] { display:none !important; }
-html[data-tarvoka-guard-nav="1"] #tarvoka-guard-navigation { display:block; }
+html[data-tarvoka-guard-nav="1"][data-tarvoka-guard-nav-ready="1"] body > nav[aria-label="Navegacion TARVOKA Estudio 3D"] { display:none !important; }
+html[data-tarvoka-guard-nav="1"][data-tarvoka-guard-nav-ready="1"] #tarvoka-guard-navigation { display:block; }
 html[data-tarvoka-guard-nav="1"][data-tarvoka-guard-nav-ready="1"] #tarvoka-engineer-build,
 html[data-tarvoka-guard-nav="1"][data-tarvoka-guard-nav-ready="1"] #tarvoka-a02-compact-nav { display:none !important; }
 #tarvoka-guard-navigation #tarvoka-guard-build-label { font:600 12px system-ui,Arial,sans-serif; overflow-wrap:anywhere; color:#ffe3a5; padding:8px 3px; border-top:1px solid #e1c275; }
@@ -26,32 +26,47 @@ SCRIPT = r'''<script id="tarvoka-guard-navigation-init">
   const drawer = document.getElementById('tarvoka-guard-navigation');
   const key = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
   if (['g01','guardia','line','infanteria','infantería'].includes(key)) root.dataset.tarvokaGuardNav = '1';
-  new MutationObserver(() => { if (root.dataset.tarvokaGuardNav !== '1') drawer.open = false; }).observe(root, {attributes:true, attributeFilter:['data-tarvoka-guard-nav']});
-  // The publisher adds its build badge after this script. Copy destinations
-  // after parsing, and hide the old bar only once the complete drawer exists.
-  const completeDrawer = () => {
+  const panel = drawer.querySelector('div');
+  const syncDrawer = () => {
+    // Do not leave hidden duplicate direct links in specialist pages.
+    // The original links and their IDs stay owned by the publisher.
+    if (root.dataset.tarvokaGuardNav !== '1') {
+      drawer.open = false;
+      panel.replaceChildren();
+      delete root.dataset.tarvokaGuardNavReady;
+      return;
+    }
+    if (root.dataset.tarvokaGuardNavReady === '1') return;
     const badge = document.getElementById('tarvoka-engineer-build');
-    const panel = drawer.querySelector('div');
-    if (!badge || !panel || root.dataset.tarvokaGuardNavReady === '1') return;
+    const originals = [...document.querySelectorAll('body > nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href]')];
+    if (!badge || originals.length < 3) return;
+    const items = [];
+    const seen = new Set();
+    const add = (anchor, buildLink) => {
+      const href = anchor.getAttribute('href');
+      if (!href || seen.has(href)) return;
+      const copy = anchor.cloneNode(true);
+      copy.removeAttribute('id');
+      if (buildLink) {
+        copy.removeAttribute('style');
+        copy.setAttribute('data-guard-build-link','');
+      }
+      items.push(copy);
+      seen.add(href);
+    };
+    originals.forEach(a => add(a, false));
     const label = document.createElement('div');
     label.id = 'tarvoka-guard-build-label';
     label.textContent = (badge.firstChild?.textContent || '').trim().replace(/·\s*$/, '').trim();
-    const seen = new Set([...panel.querySelectorAll('a')].map(a => a.getAttribute('href')));
-    panel.append(label);
-    for (const a of badge.querySelectorAll('a[href]')) {
-      const href = a.getAttribute('href');
-      if (!href || seen.has(href)) continue;
-      const copy = a.cloneNode(true);
-      copy.removeAttribute('id');
-      copy.removeAttribute('style');
-      copy.setAttribute('data-guard-build-link','');
-      panel.append(copy);
-      seen.add(href);
-    }
+    items.push(label);
+    badge.querySelectorAll('a[href]').forEach(a => add(a, true));
+    panel.replaceChildren(...items);
     root.dataset.tarvokaGuardNavReady = '1';
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', completeDrawer, {once:true});
-  else completeDrawer();
+  new MutationObserver(syncDrawer).observe(root, {attributes:true, attributeFilter:['data-tarvoka-guard-nav']});
+  // The publisher adds the badge after this script during HTML assembly.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncDrawer, {once:true});
+  else syncDrawer();
   drawer.addEventListener('keydown', event => {
     if (event.key === 'Escape' && drawer.open) { drawer.open = false; drawer.querySelector('summary').focus(); event.preventDefault(); }
   });
@@ -72,8 +87,8 @@ def install(html: str) -> str:
     if len(set(destinations)) != len(destinations) or not {'batalla/', 'batalla-g09/', 'apc/'}.issubset(destinations):
         raise ValueError('unexpected Studio navigation destinations')
     # Copy only existing trusted export anchors; never evaluate URL input.
-    drawer = ('<details id="tarvoka-guard-navigation" data-guard-nav-version="2"><summary>Menú del Estudio</summary>'
-              '<div aria-label="Navegación del Estudio">' + ''.join(links) + '</div></details>')
+    drawer = ('<details id="tarvoka-guard-navigation" data-guard-nav-version="3"><summary>Menú del Estudio</summary>'
+              '<div aria-label="Navegación del Estudio"></div></details>')
     return html.replace('</body>', STYLE + '\n' + drawer + '\n' + SCRIPT + '\n</body>', 1)
 
 
