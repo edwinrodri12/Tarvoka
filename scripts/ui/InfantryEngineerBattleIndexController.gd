@@ -57,7 +57,7 @@ func attach(scene: Node3D)->Dictionary:
         if child is Node3D and _eligible(child as Node3D,scene):
             visible.append(child as Node3D)
     _receipt={"generation":_generation,"eligible":visible.size(),"installed":0,"rejected":0,
-        "steps":0,"processed_slots":0,"peak_prepare_us":0,"peak_finish_install_us":0,
+        "steps":0,"processed_slots":0,"peak_begin_us":0,"peak_prepare_us":0,"peak_finish_install_us":0,
         "policy":"dense" if visible.size()>=MIN_DENSE and visible.size()<=MAX_DETAILED else "skip"}
     # Sparse maps do not subsidize a retained raw-snapshot cache.
     # Fail closed if the actual battle detail budget ever changes.
@@ -96,11 +96,13 @@ func _reject_current()->void:
 # Finishing is deliberately on a separate frame; its validation/install
 # is atomic and measured independently, not subject to a hard deadline.
 func step()->void:
-    if not pending():
+    if _scene==null:
         return
     var scene: Node3D=_active_scene()
     if scene==null:
         close()
+        return
+    if not pending():
         return
     if _work.is_empty():
         var handle: WeakRef=_queue.pop_front()
@@ -108,7 +110,9 @@ func step()->void:
         if not _eligible(model,scene) or bool(model.get_meta(INSTALLED,false)):
             _reject_current()
             return
+        var started: int=Time.get_ticks_usec()
         _work=Review.begin_prepare(model,_session)
+        _receipt["peak_begin_us"]=maxi(int(_receipt["peak_begin_us"]),Time.get_ticks_usec()-started)
         if _work.is_empty():
             _reject_current()
             return
