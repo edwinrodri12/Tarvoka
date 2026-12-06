@@ -144,7 +144,7 @@ static func _loft(parent: Node3D, label: String, rings: Array[PackedVector3Array
         _loft_cache[key]=result
     return _mesh(parent,label,result,mat)
 
-static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true, rear_finish:bool=true, satin_finish:bool=true, panel_finish:bool=true, surface_review:bool=false) -> Node3D:
+static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true, rear_finish:bool=true, satin_finish:bool=true, panel_finish:bool=true, surface_review:bool=false, relief_review:bool=false) -> Node3D:
     var lod: int=6 if detail<=6 else (13 if detail>=13 else 8)
     var sides: int=8 if lod==6 else (16 if lod==13 else 12)
     var root := Node3D.new()
@@ -396,7 +396,8 @@ static func build(faction: int=-1, detail: int=8, inspection_finish:bool=true, r
     if lod==13 and inspection_finish:
         Finish.apply(root,skin,armor,enamel,trim,rear_finish,satin_finish,panel_finish)
         if surface_review:
-            Finish.apply_surface_review(root,enamel)
+            if Finish.apply_surface_review(root,enamel) and relief_review:
+                Finish.apply_relief_review(root)
     pose(root,"idle",0.0,0)
     return root
 

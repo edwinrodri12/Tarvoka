@@ -45,6 +45,37 @@ func compare(old:Node3D,new:Node3D,enabled:bool) -> void:
     check(new.has_meta(Finish.SURFACE_FLAG)==enabled,"inspection-only flag")
     check(old.get_node("Airframe").transform==new.get_node("Airframe").transform,"same airframe pose")
 
+func compare_relief(old:Node3D,new:Node3D,enabled:bool) -> void:
+    var a:Array[Node]=old.find_children("*","MeshInstance3D",true,false)
+    var b:Array[Node]=new.find_children("*","MeshInstance3D",true,false)
+    check(a.size()==b.size(),"relief mesh count unchanged")
+    var changed:int=0
+    for i in range(mini(a.size(),b.size())):
+        var x:=a[i] as MeshInstance3D
+        var y:=b[i] as MeshInstance3D
+        var am:=x.material_override as StandardMaterial3D
+        var bm:=y.material_override as StandardMaterial3D
+        check(old.get_path_to(x)==new.get_path_to(y) and x.mesh.get_faces()==y.mesh.get_faces() and x.mesh.get_aabb()==y.mesh.get_aabb(),"relief preserves exact geometry")
+        check(x.transform==y.transform and x.visible==y.visible,"relief preserves pose")
+        check(am.albedo_color==bm.albedo_color and am.roughness==bm.roughness and am.metallic==bm.metallic and am.transparency==bm.transparency,"relief preserves palette and constants")
+        if enabled and x.name in ["WingShell","OuterWing","Fuselage","EngineShell"]:
+            changed+=1
+            check(bm.normal_enabled and bm.normal_texture!=null and bm.normal_texture.get_image().has_mipmaps(),"normal atlas with mipmaps")
+            var arr:Array=(y.mesh as ArrayMesh).surface_get_arrays(0)
+            var vertices:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+            var normals:PackedVector3Array=arr[Mesh.ARRAY_NORMAL]
+            var uv:PackedVector2Array=arr[Mesh.ARRAY_TEX_UV]
+            var tangent:PackedFloat32Array=arr[Mesh.ARRAY_TANGENT]
+            check(uv.size()==vertices.size() and tangent.size()==vertices.size()*4,"complete UV and tangent basis")
+            for n in range(vertices.size()):
+                var v:=Vector3(tangent[n*4],tangent[n*4+1],tangent[n*4+2])
+                check(v.is_finite() and absf(v.length()-1.0)<0.001 and absf(v.dot(normals[n]))<0.001 and absf(tangent[n*4+3])==1.0,"orthonormal tangent basis")
+        else:
+            check(am.albedo_texture==bm.albedo_texture and am.roughness_texture==bm.roughness_texture and am.normal_texture==bm.normal_texture,"unchanged non-target material")
+    check(changed==(7 if enabled else 0),"only seven shell materials changed")
+    check(new.has_meta(Finish.RELIEF_FLAG)==enabled,"relief opt-in and LOD isolation")
+    check(old.get_node("Airframe").transform==new.get_node("Airframe").transform,"same relief body pose")
+
 func _run() -> void:
     var shared:Texture2D
     for faction in range(-1,8):
@@ -52,12 +83,19 @@ func _run() -> void:
             var old:Node3D=Art.build(faction,lod)
             var new:Node3D=Art.build(faction,lod,true,true,true,true,true)
             compare(old,new,lod==13)
+            var relief:Node3D=Art.build(faction,lod,true,true,true,true,true,true)
+            compare_relief(new,relief,lod==13)
             for stage in range(5):
                 for action in ["idle","move","attack","impact","destroy"]:
                     check(Art.pose(old,action,0.35,stage) and Art.pose(new,action,0.35,stage),"same action acceptance")
                     compare(old,new,lod==13)
+                    check(Art.pose(relief,action,0.35,stage),"relief action")
+                    compare_relief(new,relief,lod==13)
             check(Art.repaint(old,7) and Art.repaint(new,7),"repaint")
             compare(old,new,lod==13)
+            check(Art.repaint(relief,7),"relief repaint")
+            compare_relief(new,relief,lod==13)
+            relief.free()
             if lod==13:
                 var surface:=new.get_meta("a08_surface_enamel") as StandardMaterial3D
                 check(surface.albedo_color==Style.faction_color(7),"faction repaint reaches atlas")
@@ -108,6 +146,24 @@ func _run() -> void:
             if img!=null and not img.is_empty():
                 check(img.save_png(folder+"/surface_%d_%s.png"%[i,"new" if enabled else "old"])==OK,"save frame")
             model.free()
+    # Compare the already validated wing atlas against relief/axial upgrade.
+    for i in range(4):
+        var eyes:Array[Vector3]=[Vector3(4,4,-6),Vector3(3,8,-2),Vector3(2.4,2.7,-2.8),Vector3(-2.6,1.5,4.0)]
+        var targets:Array[Vector3]=[Vector3.ZERO,Vector3.ZERO,Vector3(0,0.13,-0.7),Vector3(0,0.0,0.8)]
+        camera.position=eyes[i]
+        camera.look_at(targets[i])
+        camera.size=4.45 if i<2 else 2.4
+        for enabled in [false,true]:
+            var model:Node3D=Art.build(0,13,true,true,true,true,true,enabled)
+            view.add_child(model)
+            await process_frame
+            await process_frame
+            await RenderingServer.frame_post_draw
+            var img:Image=view.get_texture().get_image()
+            check(img!=null and not img.is_empty(),"actual relief frame")
+            if img!=null and not img.is_empty():
+                check(img.save_png(folder+"/relief_%d_%s.png"%[i,"new" if enabled else "old"])==OK,"save relief frame")
+            model.free()
     view.queue_free()
-    if failures==0: print("PASS A08 SURFACE REVIEW: 27 variants, 675 action pairs, 8 real frames; geometry and defaults preserved")
+    if failures==0: print("PASS A08 SURFACE REVIEW: 27 variants, 1350 action pairs, 16 real frames; geometry and defaults preserved")
     quit(0 if failures==0 else 1)

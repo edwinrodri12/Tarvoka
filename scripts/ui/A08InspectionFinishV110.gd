@@ -11,6 +11,13 @@ static var _wing_surface_albedo:ImageTexture
 static var _wing_surface_roughness:ImageTexture
 static var _wing_surface_meshes:Dictionary={}
 const MAX_SURFACE_MESHES:int=8
+const RELIEF_FLAG:String="a08_surface_relief_review"
+static var _relief_wing_normal:ImageTexture
+static var _relief_axial_albedo:ImageTexture
+static var _relief_axial_roughness:ImageTexture
+static var _relief_axial_normal:ImageTexture
+static var _relief_meshes:Dictionary={}
+const MAX_RELIEF_MESHES:int=12
 static var _satin_albedo:ImageTexture
 static var _satin_roughness:ImageTexture
 static var _rim: ArrayMesh
@@ -384,4 +391,165 @@ static func apply_surface_review(root:Node3D,enamel:StandardMaterial3D) -> bool:
         parts[i].material_override=surface
     root.set_meta("a08_surface_enamel",surface)
     root.set_meta(SURFACE_FLAG,true)
+    return true
+
+# A separate opt-in finish experiment. Atlas depth is represented by a
+# tangent-space normal map, never by detached decals or extra geometry.
+static func _normal_from_height(height:Image,strength:float) -> ImageTexture:
+    var size:int=height.get_width()
+    var image:=Image.create(size,size,false,Image.FORMAT_RGBA8)
+    for y in range(size):
+        for x in range(size):
+            var dx:float=(height.get_pixel((x+1)%size,y).r-height.get_pixel((x+size-1)%size,y).r)*strength
+            var dy:float=(height.get_pixel(x,(y+1)%size).r-height.get_pixel(x,(y+size-1)%size).r)*strength
+            var n:Vector3=Vector3(-dx,-dy,1.0).normalized()
+            image.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5,1.0))
+    image.generate_mipmaps()
+    return ImageTexture.create_from_image(image)
+
+static func _wing_relief() -> ImageTexture:
+    if _relief_wing_normal==null:
+        # Use the existing neutral atlas as a bounded height field.
+        _relief_wing_normal=_normal_from_height(_surface_atlas(false).get_image(),2.0)
+    return _relief_wing_normal
+
+static func _axial_atlas(channel:int) -> ImageTexture:
+    var cached:ImageTexture=_relief_axial_albedo if channel==0 else (_relief_axial_roughness if channel==1 else _relief_axial_normal)
+    if cached!=null:
+        return cached
+    var image:=Image.create(256,256,false,Image.FORMAT_RGBA8)
+    var base_value:float=0.96 if channel==0 else (0.94 if channel==1 else 0.5)
+    image.fill(Color(base_value,base_value,base_value,1.0))
+    var face:float=0.90 if channel==0 else (0.83 if channel==1 else 0.54)
+    var joint:float=0.72 if channel==0 else (0.99 if channel==1 else 0.29)
+    var rim:float=0.89 if channel==0 else (0.90 if channel==1 else 0.65)
+    # Circumferential joints align around the shell; avoid the tips.
+    for z in [78,151,205]:
+        image.fill_rect(Rect2i(0,z,256,2),Color(joint,joint,joint,1.0))
+        image.fill_rect(Rect2i(0,z+2,256,1),Color(rim,rim,rim,1.0))
+    # Two mirrored long service panels on the shoulders; not the glazing.
+    for x in [48,168]:
+        image.fill_rect(Rect2i(x,96,40,44),Color(face,face,face,1.0))
+        for rect in [Rect2i(x,96,40,2),Rect2i(x,138,40,2),Rect2i(x,98,2,40),Rect2i(x+38,98,2,40)]:
+            image.fill_rect(rect,Color(joint,joint,joint,1.0))
+        for y in [102,132]:
+            for u in [x+5,x+32]:
+                image.fill_rect(Rect2i(u,y,3,3),Color(joint,joint,joint,1.0))
+                image.set_pixel(u+1,y+1,Color(rim,rim,rim,1.0))
+    if channel==2:
+        cached=_normal_from_height(image,2.0)
+        _relief_axial_normal=cached
+    else:
+        image.generate_mipmaps()
+        cached=ImageTexture.create_from_image(image)
+        if channel==0:
+            _relief_axial_albedo=cached
+        else:
+            _relief_axial_roughness=cached
+    return cached
+
+static func _relief_mesh(source:Mesh,axial:bool) -> ArrayMesh:
+    if not source is ArrayMesh or source.get_surface_count()!=1:
+        return null
+    var key:String=str(source.get_instance_id())+":"+str(axial)
+    var cached:=_relief_meshes.get(key) as ArrayMesh
+    if cached!=null:
+        return cached
+    var arrays:Array=source.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    if vertices.size()!=normals.size() or vertices.is_empty():
+        return null
+    var uv:=PackedVector2Array()
+    if not axial:
+        if not arrays[Mesh.ARRAY_TEX_UV] is PackedVector2Array:
+            return null
+        uv=arrays[Mesh.ARRAY_TEX_UV]
+        if uv.size()!=vertices.size():
+            return null
+    else:
+        # Native lofts are unindexed triangles. Unwrap across the hidden
+        # underside seam per triangle, without splitting any geometry.
+        if arrays[Mesh.ARRAY_INDEX] is PackedInt32Array and not (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
+            return null
+        if vertices.size()%3!=0:
+            return null
+        var bounds:AABB=source.get_aabb()
+        if bounds.size.z<=0.0:
+            return null
+        uv.resize(vertices.size())
+        for i in range(vertices.size()):
+            var p:Vector3=vertices[i]
+            uv[i]=Vector2(atan2(p.x,p.y)/TAU+0.5,(p.z-bounds.position.z)/bounds.size.z)
+        for i in range(0,vertices.size(),3):
+            var low:float=minf(uv[i].x,minf(uv[i+1].x,uv[i+2].x))
+            var high:float=maxf(uv[i].x,maxf(uv[i+1].x,uv[i+2].x))
+            if high-low>0.5:
+                for j in range(i,i+3):
+                    if uv[j].x<0.5:
+                        uv[j].x+=1.0
+    var tangents:=PackedFloat32Array()
+    tangents.resize(vertices.size()*4)
+    for i in range(vertices.size()):
+        var p:Vector3=vertices[i]
+        var n:Vector3=normals[i].normalized()
+        var direction:Vector3=Vector3(p.y,-p.x,0).normalized() if axial else Vector3(-1.0 if p.x<0 else 1.0,0,0)
+        var tangent:Vector3=direction-n*n.dot(direction)
+        if tangent.length_squared()<0.000001:
+            tangent=Vector3.FORWARD-n*n.dot(Vector3.FORWARD)
+        if tangent.length_squared()<0.000001:
+            tangent=Vector3.RIGHT-n*n.dot(Vector3.RIGHT)
+        tangent=tangent.normalized()
+        if not tangent.is_finite() or tangent.length_squared()<0.9:
+            return null
+        tangents[i*4]=tangent.x
+        tangents[i*4+1]=tangent.y
+        tangents[i*4+2]=tangent.z
+        tangents[i*4+3]=1.0 if n.cross(tangent).dot(Vector3.BACK)>=0.0 else -1.0
+    arrays[Mesh.ARRAY_TEX_UV]=uv
+    arrays[Mesh.ARRAY_TANGENT]=tangents
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    if result.get_faces()!=source.get_faces() or result.get_aabb()!=source.get_aabb():
+        return null
+    if _relief_meshes.size()<MAX_RELIEF_MESHES:
+        _relief_meshes[key]=result
+    return result
+
+static func apply_relief_review(root:Node3D) -> bool:
+    if not is_instance_valid(root) or not root.has_meta(SURFACE_FLAG) or root.has_meta(RELIEF_FLAG):
+        return false
+    var parts:Array[MeshInstance3D]=[]
+    var meshes:Array[ArrayMesh]=[]
+    var labels:Array[String]=["Wing_-1/WingShell","Wing_-1/OuterWing","Wing_1/WingShell","Wing_1/OuterWing",
+        "Fuselage","Nacelle_-1/EngineShell","Nacelle_1/EngineShell"]
+    for i in range(labels.size()):
+        var part:=root.get_node_or_null("Airframe/"+labels[i]) as MeshInstance3D
+        if part==null or not part.material_override is StandardMaterial3D:
+            return false
+        var replacement:=_relief_mesh(part.mesh,i>=4)
+        if replacement==null:
+            return false
+        parts.append(part)
+        meshes.append(replacement)
+    var wing:=parts[0].material_override.duplicate() as StandardMaterial3D
+    wing.normal_enabled=true
+    wing.normal_texture=_wing_relief()
+    wing.normal_scale=0.65
+    var axial:=parts[4].material_override.duplicate() as StandardMaterial3D
+    axial.albedo_texture=_axial_atlas(0)
+    axial.roughness_texture=_axial_atlas(1)
+    axial.normal_enabled=true
+    axial.normal_texture=_axial_atlas(2)
+    axial.normal_scale=0.65
+    axial.uv1_triplanar=false
+    axial.uv1_scale=Vector3.ONE
+    axial.uv1_offset=Vector3.ZERO
+    axial.texture_repeat=true
+    axial.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+    for i in range(parts.size()):
+        parts[i].mesh=meshes[i]
+        parts[i].material_override=wing if i<4 else axial
+    root.set_meta("a08_surface_enamel",wing)
+    root.set_meta(RELIEF_FLAG,true)
     return true
