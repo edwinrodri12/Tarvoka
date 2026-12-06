@@ -275,6 +275,7 @@ func _initialize()->void:
     assert(purchased["state"]["economy"]["credits"][0]>=40)
     _check_last_platform()
     _check_recruitment_reservation()
+    _check_camp_destination_ties()
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)
 
@@ -367,3 +368,83 @@ func _check_recruitment_reservation()->void:
                     assert(Codec.decode(Codec.encode(finished["state"]))==finished["state"])
                 assert(trial==before)
     print("PASS camp AI recruitment reserve: both factions and economies, twelve exact budget cases")
+
+# Camp storage order remains authoritative for service bills. Only the
+# choice between equally useful, legal destinations for one actor is
+# independent of that order. Test horizontal symmetry in real actions.
+func _check_camp_destination_ties()->void:
+    var checks:=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for service in [false,true]:
+                var origin:=Vector2i(4 if side==0 else 5,3)
+                var forward:Vector2i=origin+Vector2i(1 if side==0 else -1,0)
+                var rear:Vector2i=origin+Vector2i(-1 if side==0 else 1,0)
+                var state:Dictionary=Session.start([
+                    Roles.make_unit("actor",side,origin,"tank" if service else "line"),
+                    Roles.make_unit("foe",1-side,Vector2i(8 if side==0 else 1,6),"tank")
+                ],_map(),side,fog,false,true,true)
+                state=Session.configure_camps(state,_rules())["state"]
+                var expected:Vector2i=rear if service else forward
+                var kind:String="suministros" if service else "medico"
+                var owner:int=side if service else 1-side
+                var hp:int=6 if service else 1
+                var max_hp:int=6 if service else 5
+                state["camps"]=[
+                    {"kind":kind,"owner":owner,"pos":forward,"hp":hp,"max_hp":max_hp,"vision":0},
+                    {"kind":kind,"owner":owner,"pos":rear,"hp":hp,"max_hp":max_hp,"vision":0}
+                ]
+                state["economy"]["credits"][side]=200
+                if service:
+                    state["units"][0]["ammo"]-=2
+                for reverse in [false,true]:
+                    var trial:Dictionary=state.duplicate(true)
+                    if reverse:
+                        trial["camps"].reverse()
+                    trial=Visibility.update_exploration(trial)
+                    assert(Camps.valid(trial))
+                    var before:Dictionary=trial.duplicate(true)
+                    var observed:Dictionary=Observe.for_faction(trial,side)
+                    var observed_before:Dictionary=observed.duplicate(true)
+                    var friends:Array=[]
+                    var enemies:Array=[]
+                    for unit in observed["units"]:
+                        if unit["faction"]==side:
+                            friends.append(unit)
+                        else:
+                            enemies.append(unit)
+                    assert(observed["camps"].size()==2)
+                    var order:Dictionary=Planner.step(trial,observed,friends,enemies)
+                    assert(order["valid"])
+                    assert(order["unit_id"]=="actor")
+                    if service:
+                        assert(order["action"]=="move" and order["reason"]=="camp_service")
+                        assert(order["destination"]==expected)
+                        var plan:Dictionary=Services.authoritative_plan(order["state"],side,_rules()["medical"])
+                        assert(plan["quotes"].has("actor"))
+                        assert(plan["quotes"]["actor"]["ammo"]==2)
+                        var paid:Dictionary=Session.end_turn(order["state"])
+                        assert(paid["valid"])
+                        assert(paid["state"]["units"][0]["ammo"]==Logistics.ammo_capacity("tank"))
+                    else:
+                        assert(order["action"]=="attack_camp" and order["destroyed"])
+                        assert(order["camp_pos"]==expected)
+                    assert(Codec.decode(Codec.encode(order["state"]))==order["state"])
+                    assert(trial==before and observed==observed_before)
+                    checks+=1
+                # A strictly better target/cost must still take precedence
+                # over the tie preference; no change to tactical scoring.
+                var unequal:Dictionary=state.duplicate(true)
+                if service:
+                    unequal["camps"][1]["pos"]=rear+Vector2i(0,1)
+                else:
+                    unequal["camps"][1]["hp"]=2
+                unequal=Visibility.update_exploration(unequal)
+                assert(Camps.valid(unequal))
+                var view:Dictionary=Observe.for_faction(unequal,side)
+                var chosen:Dictionary=Planner.step(unequal,view,[view["units"][0]],[])
+                assert(chosen["valid"])
+                assert(chosen.get("destination",chosen.get("camp_pos"))==(forward if service else rear))
+                checks+=1
+    assert(checks==24)
+    print("PASS camp AI destination ties: 16 mirrored order invariances and 8 strict-priority actions")
