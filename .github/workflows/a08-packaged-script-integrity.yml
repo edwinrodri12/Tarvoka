@@ -1,5 +1,6 @@
 name: TARVOKA A08 packaged script integrity
 on:
+  # Check the exact archived V1.10.2 package alongside the pointer replay.
   push:
     branches: ['qa/a08-packaged-script-integrity-20261206', 'qa/a08-v1102-export-proof-20261206']
     paths:

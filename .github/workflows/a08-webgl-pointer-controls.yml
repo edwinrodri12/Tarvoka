@@ -1,5 +1,6 @@
 name: TARVOKA A08 archived WebGL pointer controls QA
 on:
+  # Run independently on the completed V1.10.2 export, without rebuilding Pages.
   push:
     branches: ['qa/a08-webgl-pointer-controls-20261206', 'qa/a08-v1102-export-proof-20261206']
     paths:

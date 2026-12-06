@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent archive identity audit
 on:
   push:
-    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206']
+    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206', 'qa/a08-v1102-export-proof-20261206']
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
   pull_request:
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
@@ -45,10 +45,10 @@ jobs:
       # The branch push reproduces the initial accepted evidence; manual runs
       # can audit any current native/browser pair and require public proof.
       - name: Reopen exact original native and WebGL artifacts
-        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-independent-public-proof-20261203'
+        if: github.event_name == 'workflow_dispatch' || github.ref_name == 'qa/a08-independent-public-proof-20261203' || github.ref_name == 'qa/a08-v1102-export-proof-20261206'
         env:
-          NATIVE_RUN: ${{ inputs.native_run || '47036754270' }}
-          BROWSER_RUN: ${{ inputs.browser_run || '47033672477' }}
+          NATIVE_RUN: ${{ inputs.native_run || (github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073404' || '47036754270') }}
+          BROWSER_RUN: ${{ inputs.browser_run || (github.ref_name == 'qa/a08-v1102-export-proof-20261206' && '47598073368' || '47033672477') }}
           INCLUDE_PUBLIC: ${{ inputs.include_public || false }}
         run: |
           set -euo pipefail
@@ -63,6 +63,10 @@ jobs:
           native_sha=$(jq -r .headSha <<< "$native_meta")
           source_sha=$(jq -r .headSha <<< "$browser_meta")
           [[ "$native_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$GITHUB_REF_NAME" == "qa/a08-v1102-export-proof-20261206" ]]; then
+            test "$native_sha" = deba0ad4f3302b65f2597886aeeb2e8ca66612fc
+            test "$source_sha" = "$native_sha"
+          fi
           gh run download "$NATIVE_RUN" -n tarvoka-a08-v1-native -D /tmp/a08-audit/native
           gh run download "$BROWSER_RUN" -n tarvoka-a08-webgl-replay -D /tmp/a08-audit/browser
           git show "$source_sha:scripts/ui/A08BomberV1.gd" >/tmp/a08-audit/model.gd
