@@ -1,0 +1,91 @@
+name: M07 isolated exact historical public cross-proof
+on:
+  push:
+    branches: [qa/m07-historical-public-cross-proof-20261206]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HISTORICAL: 41cd3b27b9693c895f6610a360918517ac9a71d8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 41cd3b27b9693c895f6610a360918517ac9a71d8
+          path: historical
+          persist-credentials: false
+      - name: Retrieve and authenticate exact predeploy and public archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p proof
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15924343879/zip" > proof/web.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15925256991/zip" > proof/public.zip
+          echo "e868d727dd1bd3f6847f95204beee0b1076031b2b6538828fbc9b8ad5223dd89  proof/web.zip" | sha256sum -c
+          echo "7336715a5ee8853e626097b621be67f57523bdeb1c097234b6ec635b5a881fad  proof/public.zip" | sha256sum -c
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import json, os
+          with ZipFile('proof/web.zip') as z:
+              assert z.testzip() is None
+              manifest = json.loads(z.read('studio-version.json'))
+              assert manifest['source_commit'] == os.environ['HISTORICAL']
+              for name in ('M07LandingShipV1.gd','M07StudioControlsV1.gd'):
+                  assert z.read(name) == (Path('historical/scripts/ui')/name).read_bytes(), name
+          assert os.popen('git -C historical rev-parse HEAD').read().strip() == os.environ['HISTORICAL']
+          print('PASS historical native sources match exact published WebGL')
+          PY
+      - name: Download Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version | tee proof/godot-version.txt
+          grep -F '4.3.stable' proof/godot-version.txt
+      - name: Reproduce actual historical native renders at exact source
+        working-directory: historical
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/
+          fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee ../proof/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' ../proof/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m07_landing_ship_v1.gd 2>&1 | tee ../proof/m07.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' ../proof/m07.log; then exit 1; fi
+          grep -F 'PASS M07 V1.5: 27 variants, 135 budget states and sixteen rendered views' ../proof/m07.log
+          cp scripts/ui/M07LandingShipV1.gd scripts/ui/M07StudioControlsV1.gd build/qa/m07-v1/
+      - name: Independently verify native and archived public frame identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          native=historical/build/qa/m07-v1
+          python3 -B tools/review_m07_evidence.py "$native" --revision 1.5 --checkout "$HISTORICAL" --head "$HISTORICAL" --art "$native/M07LandingShipV1.gd" --controls "$native/M07StudioControlsV1.gd" | tee proof/native-verification.log
+          (cd "$native" && zip -q -r "$GITHUB_WORKSPACE/proof/native.zip" .)
+          python3 -B tools/review_m07_cross_proof.py proof/native.zip proof/web.zip --candidate "$HISTORICAL" --public proof/public.zip --require-manual-selector | tee proof/cross-proof.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path('proof/cross-proof.json').read_text())
+          assert r['mode']=='public-cross-proof' and r['native_states']==135
+          assert len(r['browser_cases'])==len(r['public_cases'])==4
+          assert r['manual_selector_cases']==r['public_manual_selector_cases']==2
+          print('PASS exact historical M07 native/public cross-proof; no new deployment claimed')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m07-historical-public-cross-proof
+          path: proof/
+          if-no-files-found: warn
+          retention-days: 14
