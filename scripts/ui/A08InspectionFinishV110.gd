@@ -123,21 +123,18 @@ static func _fitted_plate(parent:Node3D,label:String,support:MeshInstance3D,cent
     part.set_meta("a08_v110_support",support.name)
     return true
 
-# Closed, chamfered service-hatch perimeter. Four rings share the
-# same real supporting airfoil. No transparent decals or free-floating bolts.
-static func _chamfer_loop(half_size:Vector2,chamfer:float) -> PackedVector2Array:
+# Closed four-sided service-hatch perimeter. Four rings share the
+# actual airfoil. Halve the initial chamfered topology to preserve the
+# full aircraft's original <4500 triangle ceiling, including hidden FX.
+static func _hatch_loop(half_size:Vector2) -> PackedVector2Array:
     var x:float=half_size.x
     var z:float=half_size.y
-    return PackedVector2Array([
-        Vector2(-x+chamfer,-z),Vector2(x-chamfer,-z),
-        Vector2(x,-z+chamfer),Vector2(x,z-chamfer),
-        Vector2(x-chamfer,z),Vector2(-x+chamfer,z),
-        Vector2(-x,z-chamfer),Vector2(-x,-z+chamfer)])
+    return PackedVector2Array([Vector2(-x,-z),Vector2(x,-z),Vector2(x,z),Vector2(-x,z)])
 
 static func _fitted_hatch(parent:Node3D,label:String,support:MeshInstance3D,center:Vector2,mat:Material) -> bool:
     var loops:Array[PackedVector2Array]=[
-        _chamfer_loop(Vector2(0.085,0.115),0.024),
-        _chamfer_loop(Vector2(0.072,0.102),0.018)]
+        _hatch_loop(Vector2(0.085,0.115)),
+        _hatch_loop(Vector2(0.072,0.102))]
     var outer_bottom:=PackedVector3Array()
     var outer_top:=PackedVector3Array()
     var inner_bottom:=PackedVector3Array()
@@ -157,8 +154,8 @@ static func _fitted_hatch(parent:Node3D,label:String,support:MeshInstance3D,cent
     var st:=SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     st.set_smooth_group(-1)
-    for i in range(8):
-        var j:int=(i+1)%8
+    for i in range(4):
+        var j:int=(i+1)%4
         var outside:Vector3=(outer_top[i]+outer_top[j])*0.5-Vector3(center.x,0,center.y)
         outside.y=0.0
         _face(st,outer_top[i],outer_top[j],inner_top[j],Vector3.UP)

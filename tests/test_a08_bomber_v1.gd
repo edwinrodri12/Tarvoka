@@ -215,10 +215,10 @@ func _panel_parity() -> void:
             var a:=item.material_override as StandardMaterial3D
             var b:=baseline.material_override as StandardMaterial3D
             check(a.albedo_color==b.albedo_color and a.roughness==b.roughness and a.metallic==b.metallic and a.albedo_texture==b.albedo_texture and a.roughness_texture==b.roughness_texture and a.transparency==b.transparency,"preserve original materials")
-        check(count==8 and triangles==200,"bounded high-detail geometry cost")
+        check(count==8 and triangles==136,"bounded high-detail geometry cost")
         _surface_fit(after)
         var hatch:=after.get_node("Airframe/Wing_1/V1103_ServiceHatch") as MeshInstance3D
-        check(hatch.mesh.get_faces().size()/3==64,"closed chamfered ring")
+        check(hatch.mesh.get_faces().size()/3==32,"closed economical ring")
         var wing:=hatch.get_parent() as Node3D
         check(Art.pose(after,"destroy",1.0,4) and not (wing.get_node("OuterWing") as Node3D).visible and hatch.visible,"hatch stays on surviving inner wing")
         check(Art.pose(after,"idle",0.0,0) and (wing.get_node("OuterWing") as Node3D).visible and wing.rotation.is_zero_approx(),"reversible damage with new details")
@@ -233,6 +233,7 @@ func _run() -> void:
         var low: int=variant(faction,6)
         var medium: int=variant(faction,8)
         var high: int=variant(faction,13)
+        print("A08 TOTAL TRIANGLES faction=",faction," low=",low," medium=",medium," high=",high)
         check(low<medium and medium<high and high<4500,"LOD budget order")
     var legacy:Node3D=Art.build(0,13,false)
     var refined:Node3D=Art.build(0,13,true,true,true,false)
