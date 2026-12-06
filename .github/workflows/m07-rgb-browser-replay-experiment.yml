@@ -1,0 +1,91 @@
+name: M07 isolated RGB browser replay
+on:
+  push:
+    branches: [qa/m07-rgb-browser-replay-20261206]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve exact already-tested Pages and browser artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/web build/old-browser build/qa/m07-browser
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15960682125/zip" > /tmp/m07-pages.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15960347451/zip" > /tmp/m07-browser.zip
+          echo "cadb7072210c72cc79866f0212623354c521a56436f9450ce94a2c6d4db50602  /tmp/m07-pages.zip" | sha256sum -c
+          echo "714135de46d4525cf41ef567d9d2097801f6d7cb6587cda3a0f554f2e9fbab98  /tmp/m07-browser.zip" | sha256sum -c
+          unzip -q /tmp/m07-pages.zip -d /tmp/m07-pages
+          tar -xf /tmp/m07-pages/artifact.tar -C build/web
+          unzip -q /tmp/m07-browser.zip -d build/old-browser
+          cmp build/web/studio-version.json build/old-browser/studio-version.json
+      - name: Test exact offline auditors and browser RGB helper
+        run: |
+          cd tools
+          python3 -m unittest -v test_review_m07_cross_proof
+          node --check check_m07_studio.cjs
+          node check_m07_studio.cjs --self-test
+      - name: Re-render four cases from immutable archived WebGL bundle
+        shell: bash
+        env:
+          M07_ART_SOURCE: build/old-browser/M07LandingShipV1.gd
+          M07_CONTROLS_SOURCE: build/old-browser/M07StudioControlsV1.gd
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8127 --directory build/web >/tmp/m07-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node tools/check_m07_studio.cjs
+      - name: Independently decode actual captures and check all four RGB receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from review_m07_cross_proof import (need, sha, opaque_rgb_sha, rgb_receipt_coverage,
+                                              check_browser_contract, check_manual_selection, png_size)
+          old = Path('build/old-browser')
+          new = Path('build/qa/m07-browser')
+          manifest = json.loads((old/'studio-version.json').read_text())
+          prior = json.loads((old/'report.json').read_text())
+          report = json.loads((new/'report.json').read_text())
+          expected = {(1280,720,0),(1280,720,3),(844,390,0),(844,390,3)}
+          case = lambda r: (r['width'],r['height'],r['stage'])
+          need(len(prior)==len(report)==4 and {case(r) for r in prior}=={case(r) for r in report}==expected, 'case inventory mismatch')
+          rgb_receipt_coverage(report, 'browser replay', required=True)
+          rows = {case(r):r for r in prior}
+          identities = ('source_commit','bundle_sha256','art_sha256','controls_sha256')
+          pixels = {}
+          for r in report:
+              w,h,d = k = case(r)
+              p = rows[k]
+              need(all(r[key]==p[key] for key in identities), 'archive identity mismatch')
+              need(r['errors']==[], 'runtime error')
+              check_browser_contract(r,k,manifest['source_commit'])
+              check_manual_selection(r,required=True)
+              need(all(r['info'][key]==p['info'][key] for key in ('role','revision','stage','lod','triangles','visible_meshes')), 'model mismatch')
+              frame = (new/f'm07-{w}-D{d}.png').read_bytes()
+              need(png_size(frame)==(w,h) and sha(frame)==r['png_sha256'], 'PNG identity mismatch')
+              pixels[k] = opaque_rgb_sha(frame)
+              need(pixels[k]==r['rgb_sha256'], 'independent RGB receipt mismatch')
+          for w,h in ((1280,720),(844,390)):
+              need(pixels[w,h,0]!=pixels[w,h,3], 'decoded damage identical')
+          print('PASS M07 archived browser RGB replay: 4/4 receipts, 2/2 manual selectors, exact model identity')
+          (new/'archive-replay-proof.json').write_text(json.dumps({'mode':'archived-browser-replay-not-public-or-native-cross-proof','source_commit':manifest['source_commit'],'bundle_sha256':manifest['bundle_sha256'],'pixels':[{ 'case':list(k),'rgb_sha256':v} for k,v in sorted(pixels.items())]},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m07-archived-rgb-replay
+          path: build/qa/m07-browser/
+          if-no-files-found: warn
+          retention-days: 14
