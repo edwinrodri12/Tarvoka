@@ -53,6 +53,44 @@ async function browserPckProof(response,source,bundle){
   need(actual===bundle,'Browser-loaded PCK differs from tested package');
   return {url,sha256:actual,bytes:body.length};
 }
+// A separate CDP Network agent owns the large-response buffer. Playwright's
+// default response cache can evict a 35+ MB PCK before response.body().
+async function watchBrowserPck(client,source,bundle){
+  const loaded=[],pending=new Map();
+  await client.send('Network.enable',{maxTotalBufferSize:256*1024*1024,maxResourceBufferSize:128*1024*1024});
+  await client.send('Network.setCacheDisabled',{cacheDisabled:true});
+  await client.send('Network.setBypassServiceWorker',{bypass:true});
+  client.on('Network.responseReceived',event=>{
+    const response=event.response,u=new URL(response.url);
+    if(u.origin!=='https://edwinrodri12.github.io'||u.pathname!=='/Tarvoka/index.pck')return;
+    let complete;
+    const receipt=new Promise(resolve=>{complete=resolve});
+    loaded.push(receipt);
+    pending.set(event.requestId,{response,complete});
+  });
+  client.on('Network.loadingFailed',event=>{
+    const entry=pending.get(event.requestId);
+    if(entry){pending.delete(event.requestId);entry.complete({error:event.errorText||'PCK network failure'});}
+  });
+  client.on('Network.loadingFinished',event=>{
+    const entry=pending.get(event.requestId);
+    if(!entry)return;
+    pending.delete(event.requestId);
+    const r=entry.response;
+    (async()=>{
+      need(!r.fromDiskCache&&!r.fromPrefetchCache,'Browser PCK unexpectedly cached');
+      return browserPckProof({
+        url:()=>r.url,status:()=>r.status,fromServiceWorker:()=>Boolean(r.fromServiceWorker),
+        body:async()=>{
+          const content=await client.send('Network.getResponseBody',{requestId:event.requestId});
+          need(content.base64Encoded===true,'Expected binary PCK response');
+          return Buffer.from(content.body,'base64');
+        }
+      },source,bundle);
+    })().then(value=>entry.complete({value}),error=>entry.complete({error:String(error)}));
+  });
+  return loaded;
+}
 async function selfTest(){
   const assert=require('node:assert/strict'),source='a'.repeat(40),data=Buffer.from('fixture'),expected=sha(data);
   const urls=publicUrls(PUBLIC_BASE,source,expected);
@@ -74,6 +112,29 @@ async function selfTest(){
   for(const overrides of [{url:()=>PUBLIC_BASE+'index.pck?rev='+'b'.repeat(40)},{url:()=> 'https://example.org/index.pck'},{status:()=>206},{fromServiceWorker:()=>true}])
     await assert.rejects(browserPckProof(loaded(data,overrides),source,expected),/response/);
   await assert.rejects(browserPckProof(loaded(Buffer.alloc(0)),source,expected),/size/);
+  const {EventEmitter}=require('node:events');
+  class FakeNetwork extends EventEmitter{
+    async send(method,params){
+      if(method==='Network.getResponseBody'){
+        assert.equal(params.requestId,'pck');
+        return {base64Encoded:true,body:data.toString('base64')};
+      }
+      if(method==='Network.enable')assert.ok(params.maxResourceBufferSize>=128*1024*1024);
+      return {};
+    }
+  }
+  const agent=new FakeNetwork(),receipts=await watchBrowserPck(agent,source,expected);
+  agent.emit('Network.responseReceived',{requestId:'other',response:{url:PUBLIC_BASE+'index.js'}});
+  agent.emit('Network.responseReceived',{requestId:'pck',response:{url:urls.pack,status:200}});
+  agent.emit('Network.loadingFinished',{requestId:'pck'});
+  assert.equal(receipts.length,1);
+  assert.deepEqual(await receipts[0],{value:{url:urls.pack,sha256:expected,bytes:data.length}});
+  agent.emit('Network.responseReceived',{requestId:'failed',response:{url:urls.pack,status:200}});
+  agent.emit('Network.loadingFailed',{requestId:'failed',errorText:'fixture failure'});
+  assert.deepEqual(await receipts[1],{error:'fixture failure'});
+  agent.emit('Network.responseReceived',{requestId:'cached',response:{url:urls.pack,status:200,fromDiskCache:true}});
+  agent.emit('Network.loadingFinished',{requestId:'cached'});
+  assert.match((await receipts[2]).error,/cached/);
   console.log('PASS A08 public touch package contract');
 }
 if(process.argv.includes('--self-test')){
@@ -126,17 +187,17 @@ if(process.argv.includes('--self-test')){
     });
     page.on('pageerror',e=>errors.push(String(e)));
     page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text())});
-    const loaded=[];
-    if(publicMode)page.on('response',response=>{
-      // Observe the actual native loader response, not an extra probe.
-      const u=new URL(response.url());
-      if(u.origin==='https://edwinrodri12.github.io'&&u.pathname==='/Tarvoka/index.pck'){
-        loaded.push(browserPckProof(response,source,expectedBundle).then(value=>({value}),error=>({error:String(error)})));
-      }
-    });
+    const network=publicMode?await page.context().newCDPSession(page):null;
+    const loaded=publicMode?await watchBrowserPck(network,source,expectedBundle):[];
     const url=new URL(base);url.searchParams.set('unidad','bombardero');url.searchParams.set('rev',source);
     await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:90000});
     await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
+    if(publicMode){
+      need(loaded.length===1,'Expected exactly one actual browser PCK response, got '+loaded.length);
+      const observed=await loaded[0];
+      need(!observed.error,observed.error);
+      publicProof.loaded=observed.value;
+    }
     const receipt=await page.evaluate(()=>window.__tarvokaA08Entry);
     need(receipt.revision===revision&&receipt.lod===13&&receipt.stage===0&&receipt.same_selector&&receipt.transparent===0&&receipt.actions.includes('a08_move'),'Invalid native entry');
     const canvas=page.locator('canvas').first();
@@ -233,9 +294,7 @@ if(process.argv.includes('--self-test')){
     if(publicMode){
       need(page.url()===urls.page,'Unexpected final public page URL');
       need(loaded.length===1,'Expected exactly one actual browser PCK response, got '+loaded.length);
-      const observed=await loaded[0];
-      need(!observed.error,observed.error);
-      publicProof.loaded=observed.value;
+      need(publicProof.loaded?.sha256===expectedBundle,'Missing actual loader receipt');
       const final=await fetch(manifestUrl,{redirect:'error',headers:{'Cache-Control':'no-cache'}});
       need(final.status===200,'Missing final public manifest');
       const after=await final.json();
