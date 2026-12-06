@@ -496,6 +496,7 @@ func _run() -> void:
     print("PASS 3D replacement: rejected load preserves scene, successful restore suppresses stale focus")
 
     _check_layered_enemy_map(main,view)
+    _check_equal_replacement_3d_map(main,view)
 
     view.queue_free()
     main.board.autosave_enabled = false
@@ -601,3 +602,67 @@ func _check_layered_enemy_map(main:Control,view:Control)->void:
     board.tactical_action_committed.disconnect(listener)
     assert(checked==6 and committed==2)
     print("PASS layered enemy live 3D selector: six actual map scenarios, two exact attacks, stale/replaced denial and camera parity")
+
+# Regression: equal dictionary values do not imply ownership. Exercise both
+# actual confirmation entry points, preserving the external preview and scene.
+func _check_equal_replacement_3d_map(main:Control,view:Control)->void:
+    var board:Control=main.board
+    var hud:Control=view.immersive_hud
+    var events:Array=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    board.ai_enabled=false
+    board.autosave_enabled=false
+    board.require_order_confirmation=true
+    var checked:=0
+    for side in [0,1]:
+        for kind in ["attack","move"]:
+            for entry in ["tap","button"]:
+                if view.visible:
+                    view.close_view()
+                var origin:=Vector2i(3 if side==0 else 6,3)
+                var enemy_cell:=origin+Vector2i(1 if side==0 else -1,0)
+                board.state=Session.start([
+                    Roles.make_unit("attacker",side,origin,"fighter"),
+                    Roles.make_unit("surface",1-side,enemy_cell,"line"),
+                    Roles.make_unit("air",1-side,enemy_cell,"fighter")
+                ],Scenarios.terrain(0),side,side==0,false,false,true)
+                board.cancel_selection()
+                main._open_battle_3d()
+                assert(view.visible and view._live_board==board)
+                assert(view.tap_battle_cell(origin))
+                var cell:Vector2i=enemy_cell
+                if kind=="move":
+                    var moves:Dictionary=Hints.for_unit(board.state,"attacker")["moves"]
+                    assert(not moves.is_empty())
+                    cell=moves.keys()[0]
+                var before:Dictionary=board.state.duplicate(true)
+                var scene_id:int=view._scene.get_instance_id()
+                var camera:Vector3=view._look_at
+                events.clear()
+                assert(view.tap_battle_cell(cell))
+                var old:Dictionary=view._order_quote.duplicate(true)
+                assert(Orders.owns_preview(board,old) and old["order"]["kind"]==kind)
+                var external:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,"attacker",cell,str(old["order"]["target_id"])))
+                assert(Orders.owns_preview(board,external) and not Orders.owns_preview(board,old))
+                assert(external["order"]==old["order"] and external["state"]==old["state"])
+                var pending_ref:Dictionary=board.pending_order
+                view._update_order_ui()
+                assert(not view._confirm_order_button.visible and not hud.camp_confirm_button.visible)
+                assert(not hud.attack_target_button.visible and not view._choose_enemy_button.visible)
+                if entry=="tap":
+                    assert(not view.tap_battle_cell(cell))
+                elif kind=="attack":
+                    hud.camp_confirm_button.pressed.emit()
+                else:
+                    view._confirm_order_button.pressed.emit()
+                assert(view._order_quote.is_empty() and board.state==before and events.is_empty())
+                assert(is_same(board.pending_order,pending_ref) and Orders.owns_preview(board,external))
+                assert(view._scene.get_instance_id()==scene_id and view._look_at.is_equal_approx(camera))
+                Orders.cancel_preview(board,external)
+                assert(board.pending_order.is_empty())
+                view.close_view()
+                checked+=1
+    board.tactical_action_committed.disconnect(listener)
+    assert(checked==8)
+    print("PASS 3D equal replacement UI: eight rejected taps or buttons, external ticket preserved, no state or scene mutation")
