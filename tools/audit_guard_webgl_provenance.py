@@ -56,16 +56,32 @@ def capture(source, target, commit):
 
 
 def verify(target, receipt, commit):
-    require(receipt.get("source_commit") == commit, "Guard provenance commit changed")
+    require(isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit), "invalid source commit")
+    require(isinstance(receipt, dict) and receipt.get("source_commit") == commit, "Guard provenance commit changed")
     actual = (target / ADAPTER).read_bytes()
-    require((MARKER in actual) == receipt.get("active"), "Guard runtime entry evidence lost or unexpected")
-    if not receipt["active"]:
+    active = MARKER in actual
+    require(receipt.get("active") is active, "Guard runtime entry evidence lost or unexpected")
+    keys = {"source_commit", "active"}
+    if not active:
+        require(set(receipt) == keys, "unexpected legacy Guard receipt fields")
         return {}
     checks = [(ADAPTER, "guard_studio_sha256"), (HELPER, "guard_grip_sha256")]
-    if "guard_shoulder_sha256" in receipt:
+    if b"GuardShoulderReview" in actual:
         checks.append((SHOULDER, "guard_shoulder_sha256"))
+    keys.add("guard_studio_source_sha256")
+    keys.update(key for _, key in checks)
+    require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")
+    for key in keys - {"source_commit", "active"}:
+        value = receipt[key]
+        require(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value), f"invalid Guard digest: {key}")
+    transformed = ANCHOR + G09
+    require(actual.count(transformed) == 1, "approved G09 insertion missing or ambiguous")
+    original = actual.replace(transformed, ANCHOR, 1)
+    require(original.count(ANCHOR) == 1, "approved G09 source anchor ambiguous")
+    require(digest(original) == receipt["guard_studio_source_sha256"], "original Guard adapter digest differs")
     for path, key in checks:
-        require(digest((target / path).read_bytes()) == receipt.get(key), f"final exported source differs: {path}")
+        data = (target / path).read_bytes()
+        require(data and digest(data) == receipt[key], f"final exported source differs: {path}")
     return {key: value for key, value in receipt.items() if key.startswith("guard_")}
 
 
