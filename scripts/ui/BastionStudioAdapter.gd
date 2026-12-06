@@ -3397,6 +3397,8 @@ func _fighter_viewport_resized() -> void:
         _update_camera()
     elif _role=="line" and _guard_inspection_frame and is_instance_valid(model_root):
         _update_camera()
+        if OS.has_feature("web"):
+            _guard_web_entry_report.call_deferred()
 
 # Full-body and helmet inspections use the actual visible meshes. During
 # a turntable rotation, the radial envelope conservatively covers EVERY yaw
@@ -3855,6 +3857,9 @@ func _refresh_unified_studio_navigation() -> void:
     if studio_overview_label==null:
         return
     var building: bool=category_picker!=null and category_picker.selected==1
+    if OS.has_feature("web"):
+        # Only fixed expressions; clear the scoped drawer on other roles or buildings.
+        JavaScriptBridge.eval("document.documentElement.dataset.tarvokaGuardNav='1'" if not building and _role=="line" else "delete document.documentElement.dataset.tarvokaGuardNav",true)
     var label: String=""
     if building:
         label="EDIFICIO · "+str(_role).replace("_"," ").to_upper()
@@ -6558,9 +6563,6 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _guard_inspection_frame=false
-    if OS.has_feature("web"):
-        # Static expressions only; this signal is scoped to the Guard role.
-        JavaScriptBridge.eval("document.documentElement.dataset.tarvokaGuardNav='1'" if role=="line" else "delete document.documentElement.dataset.tarvokaGuardNav",true)
     if role!="line":
         _guard_grip_requested=false
         _guard_finish_requested=false
