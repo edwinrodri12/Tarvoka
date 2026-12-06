@@ -88,15 +88,15 @@ func variant(faction:int,lod:int)->int:
     var steel_mat:StandardMaterial3D=primary_material(hull)
     check((steel_mat.albedo_texture!=null)==(lod>=13),"inspection-only hull texture")
     if lod>=13:
-        check(steel_mat.albedo_texture.get_width()==64 and steel_mat.albedo_texture.get_image().has_mipmaps(),"mipmapped steel grain")
+        check(steel_mat.albedo_texture.get_width()==256 and steel_mat.albedo_texture.get_height()==128 and steel_mat.albedo_texture.get_image().has_mipmaps() and not steel_mat.uv1_triplanar,"mipmapped authored hull UV grain")
         check(steel_mat.roughness_texture!=null and steel_mat.roughness_texture.get_image().has_mipmaps(),"real mipmapped roughness map")
         check(steel_mat.normal_enabled and steel_mat.normal_texture!=null and steel_mat.normal_texture.get_image().has_mipmaps(),"real shared steel normal finish")
         var normal_image:Image=steel_mat.normal_texture.get_image()
-        check(normal_image.get_width()==64 and normal_image.get_pixel(3,5)!=normal_image.get_pixel(14,9),"normal map contains relief, not a flat colour")
+        check(normal_image.get_width()==256 and normal_image.get_pixel(3,5)!=normal_image.get_pixel(14,9),"normal map contains relief, not a flat colour")
         var turret_body:MeshInstance3D=m.get_node("Buque/TorreProa/Carcasa")
         closed(turret_body,96,0.002)
         var turret_material:=turret_body.material_override as StandardMaterial3D
-        check(turret_material.normal_texture==steel_mat.normal_texture and turret_material.albedo_color!=steel_mat.albedo_color,"shared relief and independent turret paint")
+        check(turret_material.normal_texture!=steel_mat.normal_texture and turret_material.normal_texture!=null and turret_material.albedo_color!=steel_mat.albedo_color,"independent hull UV and turret microrelief")
         var turret_detail:Node3D=m.get_node("Buque/TorreProa/AcabadoTorreV16")
         var collar:MeshInstance3D=turret_detail.get_node("Manguito")
         var barrel:MeshInstance3D=m.get_node("Buque/TorreProa/Silueta")
@@ -236,7 +236,7 @@ func variant(faction:int,lod:int)->int:
         check(deck_surface==deck_mat and deck_surface!=steel_mat and deck_surface.albedo_color==Art.DECK and deck_surface.roughness>0.85 and deck_surface.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral matte deck not tinted by hull faction")
         check(deck_surface.normal_enabled and deck_surface.normal_texture!=null and deck_surface.normal_texture!=steel_mat.normal_texture and deck_surface.normal_texture.get_image().has_mipmaps(),"independent anti-slip normal map")
         var lower_finish:=hull.get_surface_override_material(2) as StandardMaterial3D
-        check(lower_finish!=null and lower_finish!=steel_mat and lower_finish.albedo_color==Color("#47555e") and lower_finish.normal_texture==steel_mat.normal_texture and lower_finish.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral underwater paint with shared microrelief")
+        check(lower_finish!=null and lower_finish!=steel_mat and lower_finish.albedo_color==Color("#47555e") and lower_finish.normal_texture!=steel_mat.normal_texture and lower_finish.normal_texture!=null and lower_finish.albedo_texture!=steel_mat.albedo_texture and lower_finish.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"neutral underwater paint with shared microrelief")
         var has_sheer:bool=false
         var top_bow:float=0.0
         var bottom_bow:float=0.0
@@ -244,7 +244,14 @@ func variant(faction:int,lod:int)->int:
             var colours:PackedColorArray=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
             var vertices:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
             var normals:PackedVector3Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_NORMAL]
-            check(normals.size()==colours.size() and vertices.size()==colours.size(),"authored hull surface arrays")
+            var uv:PackedVector2Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_TEX_UV]
+            var tangents:PackedFloat32Array=hull.mesh.surface_get_arrays(surface)[Mesh.ARRAY_TANGENT]
+            check(normals.size()==colours.size() and vertices.size()==colours.size() and uv.size()==vertices.size() and tangents.size()==vertices.size()*4,"authored hull UV and tangent arrays")
+            for j in range(uv.size()):
+                var q:Vector2=uv[j]
+                var tangent:=Vector3(tangents[j*4],tangents[j*4+1],tangents[j*4+2])
+                check(q.is_finite() and q.x>=-0.001 and q.x<=1.001 and q.y>=-0.001 and q.y<=1.001,"bounded hull UV")
+                check(tangent.is_finite() and absf(tangent.length()-1.0)<0.01 and absf(tangent.dot(normals[j]))<0.01 and is_equal_approx(absf(tangents[j*4+3]),1.0),"valid orthogonal tangent basis")
             check(vertices.size()==[246,54,300][surface],"exact three-surface partition without duplicated faces")
             for i in range(colours.size()):
                 if surface==0:
@@ -259,6 +266,10 @@ func variant(faction:int,lod:int)->int:
                     bottom_bow=minf(bottom_bow,vertices[i].z)
                 check(normals[i].is_finite() and absf(normals[i].length()-1.0)<0.001,"unit hull normal")
         check(has_sheer,"upper sheer vertex finish")
+        var plating:Image=steel_mat.albedo_texture.get_image()
+        var roughness:Image=steel_mat.roughness_texture.get_image()
+        check(plating.get_pixel(48,12).r<plating.get_pixel(56,12).r and roughness.get_pixel(48,12).r>roughness.get_pixel(56,12).r,"visible plate weld and independent roughness seam")
+        check(lower_finish.albedo_texture.get_image().get_pixel(60,100).r<plating.get_pixel(60,100).r,"lower coating wear distinct from topsides")
         check(top_bow<-1.83 and bottom_bow>-1.68 and bottom_bow-top_bow>0.15,"actual raked stem, not vertical bow")
         var details:Node3D=m.get_node("Buque/AcabadoCubiertaV113")
         var parts:Array[MeshInstance3D]=[]
@@ -475,7 +486,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.17","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.18","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -534,5 +545,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.17: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.18: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)

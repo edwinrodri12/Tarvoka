@@ -15,6 +15,7 @@ static var _steel_texture:ImageTexture
 static var _roughness_texture:ImageTexture
 static var _steel_normal:ImageTexture
 static var _deck_normal:ImageTexture
+static var _hull_finish_maps:Dictionary={}
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
 static var _flash_texture:ImageTexture
@@ -131,6 +132,16 @@ static func _finish_hull_vertex(t:SurfaceTool,p:Vector3,band:int)->void:
     elif band<0:
         c=c.lerp(Color.WHITE,smoothstep(0.30,0.43,p.y))
     t.set_color(c)
+    # Face-local UVs: topsides longitudinal, deck/keel horizontal,
+    # end caps transverse. All are nondegenerate, including raked ends.
+    var u:float=(p.z+1.84)/3.56
+    var v:float=(0.48-p.y)/0.61
+    if band in [0,5]:
+        u=(p.x+0.67)/1.34
+        v=(p.z+1.84)/3.56
+    elif band<0:
+        u=(p.x+0.67)/1.34
+    t.set_uv(Vector2(u,v))
     t.add_vertex(p)
 
 static func _finish_hull_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,band:int)->void:
@@ -146,7 +157,7 @@ static func _waterline_ring(ring:PackedVector3Array)->PackedVector3Array:
     return PackedVector3Array([ring[0],ring[1],ring[2],ring[2].lerp(ring[3],0.36),ring[3],ring[4],ring[5],ring[6],ring[7].lerp(ring[6],0.36),ring[7]])
 
 static func _finish_hull(original:Array[PackedVector3Array])->ArrayMesh:
-    var key:String="hull_three_finishes_v116"
+    var key:String="hull_uv_finish_v118"
     if _geometry.has(key):
         return _geometry[key] as ArrayMesh
     var rings:Array[PackedVector3Array]=[]
@@ -176,11 +187,14 @@ static func _finish_hull(original:Array[PackedVector3Array])->ArrayMesh:
         for k in range(10):
             _finish_hull_face(t,center,ring[k],ring[(k+1)%10],Vector3.BACK if i>0 else Vector3.FORWARD,-1)
     t.generate_normals()
+    t.generate_tangents()
     var raw:ArrayMesh=t.commit()
     var arrays:Array=raw.surface_get_arrays(0)
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
     var colours:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+    var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+    var tangents:PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT]
     var side_vertices:int=(rings.size()-1)*60
     var mesh:=ArrayMesh.new()
     # 0 = faction-painted topsides, 1 = deck, 2 = neutral lower hull.
@@ -189,6 +203,8 @@ static func _finish_hull(original:Array[PackedVector3Array])->ArrayMesh:
         var sv:=PackedVector3Array()
         var sn:=PackedVector3Array()
         var sc:=PackedColorArray()
+        var su:=PackedVector2Array()
+        var st:=PackedFloat32Array()
         for i in range(vertices.size()):
             var side:bool=i<side_vertices
             var band:int=int(i/6)%10 if side else int((i-side_vertices)/3)%10
@@ -197,11 +213,16 @@ static func _finish_hull(original:Array[PackedVector3Array])->ArrayMesh:
                 sv.append(vertices[i])
                 sn.append(normals[i])
                 sc.append(colours[i])
+                su.append(uv[i])
+                for component in range(4):
+                    st.append(tangents[i*4+component])
         var part:Array=[]
         part.resize(Mesh.ARRAY_MAX)
         part[Mesh.ARRAY_VERTEX]=sv
         part[Mesh.ARRAY_NORMAL]=sn
         part[Mesh.ARRAY_COLOR]=sc
+        part[Mesh.ARRAY_TEX_UV]=su
+        part[Mesh.ARRAY_TANGENT]=st
         mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,part)
     mesh.surface_set_name(0,"CascoPintado")
     mesh.surface_set_name(1,"CubiertaAntideslizante")
@@ -361,6 +382,58 @@ static func _finish_normal(deck_finish:bool)->ImageTexture:
     else:
         _steel_normal=result
     return result
+
+# Hull-space plating, directional drainage stains and coating wear.
+# Values are authored in UV space, not world space, so paint follows
+# the actual vessel from bow to stern and is shared across factions.
+static func _hull_finish_sample(x:int,y:int,lower:bool)->Vector3:
+    var xx:float=float(clampi(x,0,255))
+    var yy:float=float(clampi(y,0,127))
+    var row:int=int(yy/32.0)
+    var offset:float=16.0*float(row%2)
+    var seam_x:float=minf(fposmod(xx+offset,48.0),48.0-fposmod(xx+offset,48.0))
+    var seam_y:float=minf(fposmod(yy,32.0),32.0-fposmod(yy,32.0))
+    var weld:float=maxf(1.0-smoothstep(0.2,1.9,seam_x),1.0-smoothstep(0.15,1.6,seam_y))
+    var panel:float=sin(float(row)*7.13+floor((xx+offset)/48.0)*4.2)
+    var grain:float=0.5+0.24*sin(xx*1.77+yy*0.97)+0.16*cos(xx*0.57-yy*1.27)+0.10*sin(xx*2.29-yy*0.23)
+    var streak:float=pow(maxf(0.0,cos(xx*0.19+0.12*sin(yy*0.08))),8.0)*smoothstep(0.0,17.0,fposmod(yy,32.0))
+    var wear:float=0.0
+    if lower:
+        wear=0.10*smoothstep(56.0,106.0,yy)*(0.55+0.45*sin(xx*0.13+yy*0.11))
+    var relief:float=0.20*weld+0.024*(grain-0.5)
+    var value:float=clampf(0.92+0.035*panel+0.036*(grain-0.5)-0.105*weld-0.06*streak-wear,0.68,0.98)
+    var rough:float=clampf((0.77 if lower else 0.57)+0.16*weld+0.10*streak+0.14*wear+0.04*(grain-0.5),0.35,0.97)
+    return Vector3(relief,value,rough)
+
+static func _apply_hull_finish(mat:StandardMaterial3D,lower:bool)->void:
+    if not _hull_finish_maps.has(lower):
+        var albedo:=Image.create(256,128,false,Image.FORMAT_RGB8)
+        var rough:=Image.create(256,128,false,Image.FORMAT_RGB8)
+        var normal:=Image.create(256,128,false,Image.FORMAT_RGB8)
+        for y in range(128):
+            for x in range(256):
+                var p:Vector3=_hull_finish_sample(x,y,lower)
+                var dx:float=(_hull_finish_sample(x+1,y,lower).x-_hull_finish_sample(x-1,y,lower).x)*0.55
+                var dy:float=(_hull_finish_sample(x,y+1,lower).x-_hull_finish_sample(x,y-1,lower).x)*0.55
+                var n:Vector3=Vector3(-dx,-dy,1.0).normalized()
+                albedo.set_pixel(x,y,Color(p.y,p.y,p.y))
+                rough.set_pixel(x,y,Color(p.z,p.z,p.z))
+                normal.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5))
+        var maps:Array[ImageTexture]=[]
+        for image in [albedo,rough,normal]:
+            image.generate_mipmaps()
+            maps.append(ImageTexture.create_from_image(image))
+        _hull_finish_maps[lower]=maps
+    var maps:Array=_hull_finish_maps[lower]
+    mat.albedo_texture=maps[0]
+    mat.roughness_texture=maps[1]
+    mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    mat.normal_enabled=true
+    mat.normal_texture=maps[2]
+    mat.normal_scale=0.76
+    mat.uv1_triplanar=false
+    mat.uv1_scale=Vector3.ONE
+    mat.texture_repeat=false
 
 static func _inspection_steel(mat:StandardMaterial3D)->void:
     mat.normal_enabled=true
@@ -754,7 +827,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.17")
+    root.set_meta("m03_art_revision","1.18")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -775,7 +848,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var hullmat:=_mat(Color.WHITE)
     hullmat.vertex_color_use_as_albedo=true
     if lod>=13:
-        _inspection_steel(hullmat)
+        _apply_hull_finish(hullmat,false)
         _inspection_steel(steel)
         hullmat.roughness=0.61
         hullmat.metallic=0.29
@@ -831,7 +904,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         hull.set_surface_override_material(1,deck)
         var lower_finish:=_mat(Color("#47555e"),0.81,0.16)
         lower_finish.vertex_color_use_as_albedo=true
-        _inspection_steel(lower_finish)
+        _apply_hull_finish(lower_finish,true)
         hull.set_surface_override_material(2,lower_finish)
         hull.set_meta("m03_hull_surface_finish",true)
     _box(ship,"CubiertaPopa",Vector3(0,0.455,1.08),Vector3(0.83,0.026,0.91),deck)
