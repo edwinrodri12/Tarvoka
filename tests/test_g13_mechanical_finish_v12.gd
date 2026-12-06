@@ -6,6 +6,7 @@ const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Finish = preload("res://scripts/ui/G13MechanicalFinishV12.gd")
 const G13 = preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
 const V4 = preload("res://scripts/ui/G13GroundAirFinishV4.gd")
+const V69 = preload("res://scripts/ui/G13MuzzleMountFinishV69.gd")
 var failures: int = 0
 
 func check(ok: bool, why: String) -> void:
@@ -136,14 +137,37 @@ func _run() -> void:
             check(not bool(mobile.get_meta(Finish.FLAG, false)) and
                 mobile.find_child(Finish.FASTENERS, true, false) == null,
                 "V12 mesh cost excluded entirely from Android LOD8")
-            var old_muzzle := mobile.find_child(Finish.MOUTH % -1,
-                true, false) as MeshInstance3D
-            check(old_muzzle != null and old_muzzle.mesh is CylinderMesh,
-                "existing lightweight mobile muzzle remains untouched")
+            # V69 intentionally replaced both mobile cylinders in-place.
+            # Preserve the old V12 assertion on the real reversible V68 geometry.
+            check(bool(mobile.get_meta(V69.FLAG, false)), "current mobile V69 finish installed")
+            var current_meshes: Dictionary = {}
+            var mobile_count: int = Models.inspect_meshes(mobile)
+            for side in [-1, 1]:
+                var mouth := mobile.find_child(Finish.MOUTH % side, true, false) as MeshInstance3D
+                check(mouth != null and mouth.mesh is ArrayMesh,
+                    "current mobile muzzle is a true V69 mesh")
+                if mouth != null and mouth.mesh is ArrayMesh:
+                    current_meshes[side] = mouth.mesh
+                    check(mouth.mesh.get_faces().size() == (32 * V69.ANDROID_SECTORS + 8) * 3,
+                        "current mobile muzzle retains the reduced V69 port geometry")
+            check(V69.show_finish(mobile, false), "restore genuine historical V68 geometry")
+            for side in [-1, 1]:
+                var old_muzzle := mobile.find_child(Finish.MOUTH % side, true, false) as MeshInstance3D
+                check(old_muzzle != null and old_muzzle.mesh is CylinderMesh,
+                    "historical lightweight mobile muzzle remains untouched")
+            check(V69.show_finish(mobile, true), "restore current mobile V69 geometry")
+            for side in [-1, 1]:
+                var mouth := mobile.find_child(Finish.MOUTH % side, true, false) as MeshInstance3D
+                check(mouth != null and current_meshes.has(side)
+                    and mouth.mesh == current_meshes.get(side),
+                    "restore the exact current mesh resource")
+            check(Models.inspect_meshes(mobile) == mobile_count,
+                "historical comparison never changes mobile mesh count")
             mobile.free()
     check(paints.size() == 8, "all 8 official paints retained")
     if failures != 0:
         quit(1)
         return
+    print("PASS G13 V12 mobile compatibility: eight historical cylinder pairs and exact current V69 restores")
     print("PASS G13 V12: real sealed panel joints, 8 batched bolts, hollow mouths, linked cannon trunnions, 8 faction colors and dual-domain recoil; LOD8 unchanged")
     quit(0)
