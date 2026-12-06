@@ -84,6 +84,7 @@ func _initialize() -> void:
     _check_shared_unit_contract(terrain)
     _check_board_roster_contract(terrain)
     _check_indexed_save_contacts()
+    _check_owned_json_decode()
     print("PASS save codec: roundtrip, immutability, version, invalid JSON, bounds, IDs")
     quit(0)
 
@@ -538,3 +539,94 @@ func _check_indexed_save_contacts() -> void:
             "baseline_p95_us":baseline[15],"indexed_p95_us":indexed[15]}))
     assert(checked == 96 and rejected == 576)
     print("PASS indexed save contacts: 96 exact roundtrips, 576 forged snapshots denied, fog and legacy parity")
+
+# Same parse, header and normalization path; the only intentional
+# difference from the public decoder is the historical deep clone.
+func _reference_copied_json_decode(raw: String) -> Dictionary:
+    var parser := JSON.new()
+    if parser.parse(raw) != OK:
+        return {}
+    var data: Variant = parser.data
+    if not data is Dictionary or not Codec._whole(data.get("version")) or data["version"] != Codec.VERSION:
+        return {}
+    if not data.get("units") is Array or data["units"].size() > Roster.MAX_UNITS or not data.get("terrain") is Array:
+        return {}
+    if not Rules.valid_terrain(data["terrain"]):
+        return {}
+    return Codec._decode_owned_data(data.duplicate(true),Rules.map_size(data["terrain"]))
+
+func _check_owned_json_decode() -> void:
+    var checked := 0
+    var rejected := 0
+    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        var terrain: Array = []
+        for y in range(dims.y):
+            var row: Array = []
+            row.resize(dims.x)
+            row.fill("plain")
+            terrain.append(row)
+        var copied: Array[float] = []
+        var owned: Array[float] = []
+        for side in [0,1]:
+            for modern in [false,true]:
+                var army: Array = []
+                var desired: int = 48 if dims.x == 10 else (128 if dims.x == 24 else 256)
+                for y in range(dims.y):
+                    for x in range(dims.x):
+                        if army.size() >= desired:
+                            continue
+                        var id: int = army.size()
+                        var role: String = ["line","scout","tank","attack_heli","logistics"][id%5] if modern else ["line","scout","artillery"][id%3]
+                        army.append(Roles.make_unit("D%d"%id,id%2,Vector2i(x,y),role))
+                for fog in [false,true]:
+                    for reverse in [false,true]:
+                        var state: Dictionary = Session.start(army,terrain,side,fog,true,true,modern,false,"rain",true)
+                        if reverse:
+                            state["units"].reverse()
+                        var raw: String = Codec.encode(state)
+                        assert(not raw.is_empty() and state["units"].size() == desired)
+                        var expected: Dictionary = {}
+                        var actual: Dictionary = {}
+                        var ticks := [0,0]
+                        for arm in ([0,1,1,0] if checked%2 == 0 else [1,0,0,1]):
+                            var started: int = Time.get_ticks_usec()
+                            if arm == 0:
+                                expected = _reference_copied_json_decode(raw)
+                            else:
+                                actual = Codec.decode(raw)
+                            ticks[arm] += Time.get_ticks_usec()-started
+                        copied.append(ticks[0]/2.0)
+                        owned.append(ticks[1]/2.0)
+                        assert(actual == expected and actual == state and Codec.encode(actual) == raw)
+                        actual["units"][0]["hp"] = 9999
+                        actual["terrain"][0][0] = "water"
+                        actual["economy"]["credits"][0] = -1
+                        if fog:
+                            actual["explored"]["0"].clear()
+                        assert(expected == state and Codec.decode(raw) == state)
+                        # Reject mutations after the parser owns its graph.
+                        # Each denial must leave subsequent reads independent.
+                        for defect in ["position","unit_hp","credits","winner"]:
+                            var forged: Dictionary = JSON.parse_string(raw)
+                            match defect:
+                                "position":
+                                    forged["units"][0]["pos"] = [dims.x,0]
+                                "unit_hp":
+                                    forged["units"][0]["hp"] = -1
+                                "credits":
+                                    forged["economy"]["credits"][0] = -1
+                                "winner":
+                                    forged["winner"] = side
+                            var bad: String = JSON.stringify(forged)
+                            assert(_reference_copied_json_decode(bad).is_empty() and Codec.decode(bad).is_empty())
+                            rejected += 1
+                        assert(Codec.decode(raw) == state)
+                        checked += 1
+        assert(copied.size() == 16 and owned.size() == 16)
+        copied.sort()
+        owned.sort()
+        print("OWNED_JSON_DECODE_AB " + JSON.stringify({"map":"%dx%d"%[dims.x,dims.y],"samples":16,
+            "baseline_median_us":(copied[7]+copied[8])/2.0,"owned_median_us":(owned[7]+owned[8])/2.0,
+            "baseline_p95_us":copied[15],"owned_p95_us":owned[15]}))
+    assert(checked == 48 and rejected == 192)
+    print("PASS owned JSON decode: 48 exact portable snapshots, 192 malformed denials and independent reads")
