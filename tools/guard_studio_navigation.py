@@ -20,7 +20,7 @@ html[data-tarvoka-guard-nav="1"][data-tarvoka-guard-nav-ready="1"] #tarvoka-a02-
 #tarvoka-guard-navigation a { box-sizing:border-box; display:flex !important; align-items:center; min-height:44px; white-space:normal; }
 #tarvoka-guard-navigation :focus-visible { outline:3px solid white; outline-offset:2px; }
 </style>'''
-SCRIPT = '''<script id="tarvoka-guard-navigation-init">
+SCRIPT = r'''<script id="tarvoka-guard-navigation-init">
 (() => {
   const root = document.documentElement;
   const drawer = document.getElementById('tarvoka-guard-navigation');
