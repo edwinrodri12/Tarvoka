@@ -205,6 +205,7 @@ func _run()->void:
     _check_ai_structure_privacy(board,rules)
     _check_layered_enemy_ui(main,board)
     _check_layered_enemy_3d_bridge(board)
+    _check_3d_order_ui_authority(board)
     main.queue_free()
     await process_frame
     print("PASS camp classic orders: actual Main controls, explicit confirm, cancel, occupied target and save")
@@ -459,3 +460,80 @@ func _check_layered_enemy_3d_bridge(board:Control)->void:
     board.tactical_action_committed.disconnect(listener)
     assert(checked==40 and executed==8)
     print("PASS layered enemy 3D bridge: 40 owned previews, 8 exact attacks, stale and replacement denial")
+
+# UI locks are separate from serialized battle authority. The bridge
+# must reject both fresh staging and confirmation of a previously legal
+# quote without modifying selection, comparison state or the board.
+func _check_3d_order_ui_authority(board:Control)->void:
+    var checked:=0
+    var events:Array=[]
+    var listener:Callable=func(event:Dictionary): events.append(event)
+    board.tactical_action_committed.connect(listener)
+    for side in [0,1]:
+        var origin:=Vector2i(3 if side==0 else 6,3)
+        var cell:=origin+Vector2i(1 if side==0 else -1,0)
+        for fog in [false,true]:
+            var base:Dictionary=Session.start([
+                Roles.make_unit("attacker",side,origin,"fighter"),
+                Roles.make_unit("surface",1-side,cell,"line"),
+                Roles.make_unit("air",1-side,cell,"fighter")
+            ],Scenarios.terrain(0),side,fog,false,false,true)
+            for mode in ["campaign","ai_running","compare","no_confirm","wrong_ai_side","faction_text","faction_bool","winner_text","winner_bool","terrain_text","terrain_empty","units_text"]:
+                if mode=="wrong_ai_side" and side==0:
+                    continue
+                board.state=base.duplicate(true)
+                board.campaign_locked=false
+                board._ai_running=false
+                board.compare_mode=false
+                board.require_order_confirmation=true
+                board.ai_enabled=false
+                assert(Orders.select(board,"attacker"))
+                var intent:Dictionary=Orders.legal_intent(board.state,"attacker",cell)
+                var quote:Dictionary=Orders.request_preview(board,intent)
+                assert(quote.get("valid",false))
+                events.clear()
+                match mode:
+                    "campaign": board.campaign_locked=true
+                    "ai_running": board._ai_running=true
+                    "compare": board.compare_mode=true
+                    "no_confirm": board.require_order_confirmation=false
+                    "wrong_ai_side": board.ai_enabled=true
+                    "faction_text": board.state["faction"]=str(side)
+                    "faction_bool": board.state["faction"]=bool(side)
+                    "winner_text": board.state["winner"]="-1"
+                    "winner_bool": board.state["winner"]=false
+                    "terrain_text": board.state["terrain"]="bad"
+                    "terrain_empty": board.state["terrain"]=[]
+                    "units_text": board.state["units"]="bad"
+                var before:Dictionary=board.state.duplicate(true)
+                var pending:Dictionary=board.pending_order.duplicate(true)
+                var selected:String=board.selected_id
+                var message:String=board.message
+                assert(not Orders.can_control(board))
+                assert(not Orders.select(board,"attacker"))
+                assert(Orders.request_preview(board,intent).is_empty())
+                assert(Orders.attack_choices(board,quote).is_empty())
+                assert(Orders.cycle_attack_preview(board,quote).is_empty())
+                assert(not Orders.confirm(board,quote))
+                assert(board.pending_order==pending and board.selected_id==selected and board.state==before and board.message==message and events.is_empty())
+                if mode in ["faction_text","faction_bool","winner_text","winner_bool","terrain_text","terrain_empty","units_text"]:
+                    assert(Orders.legal_intent(board.state,"attacker",cell).is_empty())
+                    if mode not in ["winner_text","winner_bool"]:
+                        assert(Orders.visible_friends(board.state,origin).is_empty())
+                # Cancel must remain possible when an owned quote is locked.
+                Orders.cancel_preview(board,quote)
+                assert(board.pending_order.is_empty() and board.state==before)
+                checked+=1
+    board.state=Session.start([Roles.make_unit("attacker",0,Vector2i(3,3),"fighter"),Roles.make_unit("enemy",1,Vector2i(4,3),"line")],Scenarios.terrain(0),0,false,false,false,true)
+    board.campaign_locked=false
+    board._ai_running=false
+    board.compare_mode=false
+    board.require_order_confirmation=true
+    board.ai_enabled=false
+    assert(Orders.can_control(board) and Orders.select(board,"attacker"))
+    var retry:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,"attacker",Vector2i(4,3)))
+    assert(retry.get("valid",false) and Orders.confirm(board,retry))
+    assert(events.size()==1)
+    board.tactical_action_committed.disconnect(listener)
+    assert(checked==46)
+    print("PASS 3D order UI authority: 46 locked or malformed previews denied, owned cancellation and valid retry")
