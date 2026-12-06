@@ -77,7 +77,7 @@ func _run()->void:
                 var ratio:float=float(dimensions.x)/float(dimensions.y)
                 var h:float=cam.size/ratio if aspect==Camera3D.KEEP_WIDTH else cam.size
                 var w:float=h*ratio
-                check(rect.size.x/w<=0.841 and rect.size.y/h<=0.761,"envelope fits actual aspect")
+                check(rect.size.x/w<=0.901 and rect.size.y/h<=0.841,"envelope fits actual aspect")
                 check(rect.get_center().length()<0.001,"envelope centered")
                 var before:Transform3D=cam.global_transform
                 var size:float=cam.size

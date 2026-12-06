@@ -29,6 +29,7 @@ class ProofTests(unittest.TestCase):
         self.assertEqual(frame_inventory('1.9'),frame_inventory('1.8'))
         self.assertEqual(frame_inventory('1.10'),frame_inventory('1.9'))
         self.assertEqual(frame_inventory('1.11'),frame_inventory('1.10'))
+        self.assertEqual(frame_inventory('1.12'),frame_inventory('1.11'))
         with self.assertRaisesRegex(ValueError,'unsupported'):
             frame_inventory('999')
     def test_budget(self):

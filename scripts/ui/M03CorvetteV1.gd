@@ -14,6 +14,7 @@ static var _deck_texture:ImageTexture
 static var _steel_texture:ImageTexture
 static var _roughness_texture:ImageTexture
 static var _smoke_texture:ImageTexture
+static var _flame_texture:ImageTexture
 
 static func _mat(color:Color, roughness:float=0.72, metallic:float=0.18)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -413,6 +414,67 @@ static func _soft_smoke_pose(group:Node3D,phase:float,rest:bool=false)->void:
             c.a*=0.83+0.17*cos(angle)
         mat.albedo_color=c
 
+# Procedural soft flame; the only transparent surfaces are explicit FX.
+# Shared texture and quad, independent per-instance colour and motion.
+static func _flame_grain()->ImageTexture:
+    if _flame_texture!=null:
+        return _flame_texture
+    var image:=Image.create(96,128,false,Image.FORMAT_RGBA8)
+    for y in range(128):
+        var h:float=1.0-(float(y)+0.5)/128.0
+        for x in range(96):
+            var u:float=(float(x)+0.5)/48.0-1.0
+            var center:float=0.12*sin(h*8.0)+0.09*sin(h*17.0)
+            var width:float=maxf(0.025,0.56*pow(maxf(0.0,1.0-h),0.62)*(0.76+0.24*sin(h*13.0+0.7)))
+            var edge:float=absf(u-center)/width
+            var alpha:float=(1.0-smoothstep(0.54,1.0,edge))*smoothstep(0.0,0.10,h)*(1.0-smoothstep(0.77,1.0,h))
+            var heat:float=clampf((1.0-edge)*1.25-h*0.6,0.0,1.0)
+            var color:Color=Color("#da4b17").lerp(Color("#ffdb63"),heat)
+            color=color.lerp(Color("#fff4c8"),smoothstep(0.72,1.0,heat))
+            color.a=alpha
+            image.set_pixel(x,y,color)
+    image.generate_mipmaps()
+    _flame_texture=ImageTexture.create_from_image(image)
+    return _flame_texture
+
+static func _soft_flames(parent:Node3D)->void:
+    var quad:QuadMesh=_geometry.get("flame_soft_quad") as QuadMesh
+    if quad==null:
+        quad=QuadMesh.new()
+        quad.size=Vector2(0.28,0.46)
+        _geometry["flame_soft_quad"]=quad
+    for i in range(5):
+        var mat:=_mat(Color(1.0,1.0,1.0,0.92),1.0,0.0)
+        mat.albedo_texture=_flame_grain()
+        mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+        mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+        mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+        mat.billboard_keep_scale=true
+        mat.depth_draw_mode=BaseMaterial3D.DEPTH_DRAW_DISABLED
+        mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+        var p:=Vector3(float(i-2)*0.066,0.14+0.015*float(i%3),0.032*float(i%2))
+        var flame:=_put(parent,"LlamaSuave_%d"%i,quad,mat,p)
+        flame.scale=Vector3(0.88+0.08*float(i%3),0.78+0.13*float(i%3),1.0)
+        flame.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        flame.custom_aabb=AABB(Vector3(-0.28,-0.28,-0.28),Vector3(0.56,0.56,0.56))
+        flame.set_meta("m03_flame_billboard",true)
+        flame.set_meta("m03_flame_index",i)
+        flame.set_meta("m03_flame_rest_pos",p)
+        flame.set_meta("m03_flame_rest_scale",flame.scale)
+
+static func _soft_flame_pose(group:Node3D,phase:float,rest:bool=false)->void:
+    for item in group.get_children():
+        var flame:=item as MeshInstance3D
+        if flame==null or not flame.get_meta("m03_flame_billboard",false):
+            continue
+        var p:Vector3=flame.get_meta("m03_flame_rest_pos")
+        var s:Vector3=flame.get_meta("m03_flame_rest_scale")
+        var angle:float=TAU*phase+float(flame.get_meta("m03_flame_index"))*1.13
+        flame.position=p if rest else p+Vector3(0.016*sin(angle),0.018*cos(angle),0.012*sin(angle+0.3))
+        flame.scale=s if rest else Vector3(s.x*(1.0+0.10*cos(angle)),s.y*(1.0+0.18*sin(angle+0.4)),s.z)
+        var mat:=flame.material_override as StandardMaterial3D
+        mat.albedo_color=Color(1.0,1.0,1.0,0.92 if rest else 0.81+0.11*cos(angle))
+
 static func _wake_mesh(side:int)->ArrayMesh:
     var key:String="wake:"+str(side)
     if _geometry.has(key):
@@ -440,7 +502,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.11")
+    root.set_meta("m03_art_revision","1.12")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -723,8 +785,11 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     for side in [-1,1]:
         _box(scars,"Marca_%d"%side,Vector3(float(side)*0.646,0.29,-0.22),Vector3(0.025,0.055,0.18),soot).rotation.y=float(side)*0.037
     var flames:=_node(fx,"Fuego",Vector3(0.20,0.79,0.40))
-    for i in range(3):
-        _round(flames,"Llama_%d"%i,Vector3(float(i-1)*0.065,0.13+0.025*i,0),0.055,0.25+0.05*i,6,fire,0.08)
+    if lod>=13:
+        _soft_flames(flames)
+    else:
+        for i in range(3):
+            _round(flames,"Llama_%d"%i,Vector3(float(i-1)*0.065,0.13+0.025*i,0),0.055,0.25+0.05*i,6,fire,0.08)
     var plume:=_node(fx,"Humo",Vector3(0.20,0.96,0.40))
     var plume_mat:=_mat(Color.WHITE,0.98,0.0)
     plume_mat.vertex_color_use_as_albedo=true
@@ -747,10 +812,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             _hull_plate(scars,side,"Cicatriz_%d"%side,-0.27,0.278,0.12,0.014,charred)
         _block(debris,"ChapaDoblada",Vector3(-0.24,0.52,0.99),Vector3(0.16,0.045,0.17),exposed).rotation.z=0.24
         _box(debris,"HollinCubierta",Vector3(0.20,0.471,0.95),Vector3(0.25,0.012,0.27),charred)
-        var inner:=_mat(Color("#ffe09a"),0.70,0.0)
-        inner.emission_enabled=true
-        inner.emission=Color("#f5a138")
-        _round(flames,"Nucleo",Vector3(0,0.095,0),0.038,0.18,6,inner,0.10)
+
         # Replace damaged physical fittings rather than overlaying a
         # pristine panel with smoke. The underlying hull stays closed.
         var moderate:=_node(fx,"DanoModeradoV111")
@@ -833,6 +895,7 @@ static func set_damage(root:Node3D,stage:int,sink_phase:float=0.0)->bool:
     var smoke_group:Node3D=fx.get_node("Humo") as Node3D
     smoke_group.rotation=Vector3.ZERO
     _soft_smoke_pose(smoke_group,0.0,true)
+    _soft_flame_pose(fx.get_node("Fuego") as Node3D,0.0,true)
     var wake:Node3D=root.get_node("Estela") as Node3D
     wake.hide()
     wake.scale=Vector3.ONE
@@ -855,6 +918,7 @@ static func animate_damage(root:Node3D,phase:float)->bool:
     var smoke_group:Node3D=fx.get_node("Humo") as Node3D
     smoke_group.rotation.z=0.08*sin(TAU*t)
     _soft_smoke_pose(smoke_group,t)
+    _soft_flame_pose(fx.get_node("Fuego") as Node3D,t)
     return true
 
 static func pose_impact(root:Node3D,kind:String,phase:float)->bool:

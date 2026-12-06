@@ -12,7 +12,7 @@ static func _append_visible(model:Node3D,points:PackedVector3Array)->PackedVecto
             continue
         var local:Transform3D=inverse*part.global_transform
         var bounds:AABB=part.get_aabb()
-        if part.get_meta("m03_smoke_billboard",false):
+        if part.get_meta("m03_smoke_billboard",false) or part.get_meta("m03_flame_billboard",false):
             # Conservative envelope for a quad rotating toward the camera.
             var radius:float=bounds.size.length()*0.5
             bounds=AABB(Vector3.ONE*(-radius),Vector3.ONE*(radius*2.0))
@@ -89,7 +89,7 @@ static func fit(camera:Camera3D,model:Node3D,viewport:SubViewport,points:PackedV
     var center:Vector2=bounds.get_center()
     next.origin+=next.basis*Vector3(center.x,center.y,0.0)
     var aspect:float=maxf(0.1,float(viewport.size.x)/float(viewport.size.y))
-    var height:float=maxf(bounds.size.y/0.76,bounds.size.x/(0.84*aspect))
+    var height:float=maxf(bounds.size.y/0.84,bounds.size.x/(0.90*aspect))
     var frame:float=height*aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else height
     var size:float=maxf(0.5,frame)/clampf(zoom,0.65,2.8)
     if not next.is_finite() or not is_finite(size) or size<=0.0:

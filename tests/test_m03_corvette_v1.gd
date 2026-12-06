@@ -59,8 +59,10 @@ func counts(model:Node3D,all_meshes:Array[MeshInstance3D])->Vector4i:
             result.z+=1
             result.w+=triangles
         var mat:=n.material_override as StandardMaterial3D
-        if n.get_meta("m03_smoke_billboard",false):
-            check(str(model.get_path_to(n)).begins_with("Buque/Dano/Humo/NubeSuave_") and mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and mat.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED and mat.billboard_keep_scale and mat.albedo_color.a>0.0 and mat.albedo_color.a<1.0,"only explicit soft smoke may be transparent")
+        if n.get_meta("m03_smoke_billboard",false) or n.get_meta("m03_flame_billboard",false):
+            var path:String=str(model.get_path_to(n))
+            var allowed:bool=path.begins_with("Buque/Dano/Humo/NubeSuave_") if n.get_meta("m03_smoke_billboard",false) else path.begins_with("Buque/Dano/Fuego/LlamaSuave_")
+            check(allowed and mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and mat.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED and mat.billboard_keep_scale and mat.albedo_color.a>0.0 and mat.albedo_color.a<1.0,"only explicit soft FX may be transparent")
         else:
             check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(mat.albedo_color.a,1.0),"opaque physical material")
     return result
@@ -129,6 +131,34 @@ func variant(faction:int,lod:int)->int:
     else:
         check(not m.has_node("Buque/PanelCasco_1_0") and not m.has_node("Buque/AcabadoNavalV16"),"no close details at tactical LOD")
     if lod>=13:
+        var flames:Node3D=m.get_node("Buque/Dano/Fuego")
+        check(flames.get_child_count()==5 and not flames.has_node("Llama_0"),"five soft flame tongues replace cones")
+        var flame_texture:Texture2D=null
+        var flame_positions:Array[Vector3]=[]
+        var flame_scales:Array[Vector3]=[]
+        var flame_materials:Dictionary={}
+        for i in range(5):
+            var part:MeshInstance3D=flames.get_node("LlamaSuave_%d"%i)
+            var flame_mat:=part.material_override as StandardMaterial3D
+            check(part.mesh is QuadMesh and part.mesh.get_faces().size()==6 and part.get_meta("m03_flame_billboard",false),"lightweight soft flame")
+            if flame_texture==null:
+                flame_texture=flame_mat.albedo_texture
+            check(flame_mat.albedo_texture==flame_texture,"shared flame texture")
+            flame_materials[flame_mat.get_instance_id()]=true
+            flame_positions.append(part.position)
+            flame_scales.append(part.scale)
+        check(flame_materials.size()==5 and flame_texture.get_width()==96 and flame_texture.get_height()==128 and flame_texture.get_image().has_mipmaps(),"flame materials isolated and texture mipmapped")
+        var flame_image:Image=flame_texture.get_image()
+        check(flame_image.get_pixel(0,0).a==0.0 and flame_image.get_pixel(95,127).a==0.0 and flame_image.get_pixel(48,86).a>0.5,"flame transparent border and visible warm core")
+        Art.set_damage(m,3)
+        Art.animate_damage(m,0.25)
+        for i in range(5):
+            var part:MeshInstance3D=flames.get_node("LlamaSuave_%d"%i)
+            check(part.position!=flame_positions[i] and part.scale!=flame_scales[i],"independent flame motion")
+        Art.set_damage(m,0)
+        for i in range(5):
+            var part:MeshInstance3D=flames.get_node("LlamaSuave_%d"%i)
+            check(part.position==flame_positions[i] and part.scale==flame_scales[i] and is_equal_approx((part.material_override as StandardMaterial3D).albedo_color.a,0.92),"flame exact rest")
         var smoke:Node3D=m.get_node("Buque/Dano/Humo")
         check(smoke.get_child_count()==6 and not smoke.has_node("PlumaContinua"),"six soft puffs replace solid inspection plume")
         var texture:Texture2D=null
@@ -373,7 +403,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.11","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.12","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -432,5 +462,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.11: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.12: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
