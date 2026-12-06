@@ -78,11 +78,17 @@ def projected_rect(info, nav, width, height):
     return model
 
 
-def navigation(row, width, height):
+def navigation(row, width, height, extended=False):
     nav=row.get('nav')
     require(isinstance(nav,dict) and nav.get('closed') is True and nav.get('old_visible')==0, 'navigation is not collapsed')
     links=nav.get('links',[])
     require(isinstance(links,list) and all(isinstance(x,str) for x in links) and len(links)==len(set(links)) and {'batalla/','batalla-g09/','apc/'}.issubset(links), 'lost or repeated Studio links')
+    if extended:
+        badge=nav.get('badge',{})
+        require(badge.get('hidden') is True and badge.get('compact_hidden') is True, 'old build links still overlay Guard')
+        more=badge.get('links',[])
+        require(isinstance(more,list) and all(isinstance(x,str) for x in more) and len(more)>=2 and 'studio-version.json' in more and set(more).issubset(links), 'missing build badge destinations')
+        require(isinstance(badge.get('label'),str) and len(badge['label'])>=12, 'missing build identity label')
     b=nav.get('summary',{})
     require(all(number(b.get(k)) for k in ('x','y','width','height')), 'invalid navigation geometry')
     require(b['x']>=0 and b['y']>=0 and b['width']>0 and b['height']>=44 and b['x']+b['width']<=width and b['y']+b['height']<=height, 'invalid navigation hit target')
@@ -125,7 +131,9 @@ def audit(source, commit, bundle=None, legacy=False):
         else:
             require(contacts==[] and info.get('visible_meshes',0)>20 and info.get('visible_triangles',0)>1000,'wrong original hero')
         if not legacy:
-            nav=navigation(row,width,height)
+            nav=navigation(row,width,height,manifest.get('guard_navigation_version')==2)
+            if manifest.get('guard_navigation_version')==2:
+                require(commit[:12] in nav['badge']['label'], 'wrong build identity label')
             if physical: projected[name]=projected_rect(info,nav,width,height)
         data=files[name+'.png']
         with Image.open(io.BytesIO(data)) as raw:

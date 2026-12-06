@@ -43,6 +43,14 @@ class EvidenceTest(unittest.TestCase):
         self.bundle.write_bytes(b'wrong'); self.assertRaisesRegex(ValueError,'bundle mismatch',self.run_audit)
     def test_wrong_hash(self):
         self.report['shoulder_sha256']='0'*64; self.save(); self.assertRaisesRegex(ValueError,'source proof mismatch',self.run_audit)
+    def test_extended_badge(self):
+        self.manifest['guard_navigation_version']=2
+        for row in self.report['rows']:
+            row['nav']['links'].extend(['?unidad=a02','studio-version.json'])
+            row['nav']['badge']={'hidden':True,'compact_hidden':True,'links':['?unidad=a02','studio-version.json'],'label':'Estudio '+COMMIT[:12]}
+        self.save(); self.assertTrue(self.run_audit()['strict_frame_gate'])
+        self.row('mobile')['nav']['badge']['hidden']=False; self.save()
+        self.assertRaisesRegex(ValueError,'overlay Guard',self.run_audit)
     def test_tiny_model(self):
         self.row('mobile')['info']['framing']['height_ratio']=.20; self.save(); self.assertRaisesRegex(ValueError,'unreadable',self.run_audit)
     def test_clipping(self):

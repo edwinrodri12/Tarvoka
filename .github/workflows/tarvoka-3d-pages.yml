@@ -3334,6 +3334,8 @@ jobs:
                   navigation = Path("/tmp/tarvoka-guard-navigation.py")
                   assert navigation.is_file() and 'id="tarvoka-guard-navigation"' in (root / "index.html").read_text(encoding="utf-8")
                   info["guard_navigation_sha256"] = hashlib.sha256(navigation.read_bytes()).hexdigest()
+                  if 'data-guard-nav-version="2"' in (root / "index.html").read_text(encoding="utf-8"):
+                      info["guard_navigation_version"] = 2
                   raster_audit = Path("/tmp/tarvoka-guard-raster-audit.py")
                   assert raster_audit.is_file()
                   info["guard_raster_audit_sha256"] = hashlib.sha256(raster_audit.read_bytes()).hexdigest()
@@ -3555,6 +3557,7 @@ jobs:
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
             const rows=[];
             const framed=typeof manifest.guard_navigation_sha256==='string';
+            const extended=manifest.guard_navigation_version===2;
             try {
               for(const [name,width,height,query,physical] of [
                 ['hero',1280,720,'?unidad=g01',false],
@@ -3602,7 +3605,22 @@ jobs:
                     const summary=drawer.locator('summary');
                     await summary.waitFor({state:'visible',timeout:30000});
                     const original=page.locator('body > nav[aria-label="Navegacion TARVOKA Estudio 3D"]');
-                    const hrefs=await original.locator('a').evaluateAll(a=>a.map(x=>x.getAttribute('href')));
+                    let hrefs=await original.locator('a').evaluateAll(a=>a.map(x=>x.getAttribute('href')));
+                    let badgeProof=null;
+                    if(extended){
+                      await page.waitForFunction(()=>document.documentElement.dataset.tarvokaGuardNavReady==='1');
+                      const badge=page.locator('#tarvoka-engineer-build');
+                      assert.equal(await badge.count(),1);
+                      const more=await badge.locator('a[href]').evaluateAll(a=>a.map(x=>x.getAttribute('href')));
+                      assert.ok(more.length>=2&&more.includes('studio-version.json'));
+                      hrefs=[...new Set([...hrefs,...more])];
+                      const label=await drawer.locator('#tarvoka-guard-build-label').textContent();
+                      assert.ok(label.includes(manifest.source_commit.slice(0,12)));
+                      assert.equal(await badge.isVisible(),false);
+                      const compact=page.locator('#tarvoka-a02-compact-nav');
+                      assert.equal(await compact.isVisible(),false);
+                      badgeProof={hidden:true,compact_hidden:true,links:more,label};
+                    }
                     assert.ok(hrefs.length>=3);
                     for(let i=0;i<await original.count();i++)assert.equal(await original.nth(i).isVisible(),false);
                     assert.equal(await drawer.evaluate(d=>d.open),false);
@@ -3627,7 +3645,7 @@ jobs:
                       await summary.press('Escape');
                       assert.equal(await drawer.evaluate(d=>d.open),false);
                     }
-                    navProof={closed:true,links:hrefs,summary:box,old_visible:0};
+                    navProof={closed:true,links:hrefs,summary:box,old_visible:0,...(extended?{badge:badgeProof}:{})};
                   }
                   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
                   const canvas=page.locator('canvas').first();
