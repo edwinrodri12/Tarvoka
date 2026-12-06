@@ -56,8 +56,10 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
     if int(observed["economy"]["credits"][faction]) < Logistics.MIN_SERVICE_PRICE:
         return none # Bases do not dispense free supplies.
     var origin: Vector2i = unit["pos"]
-    var known: Dictionary = Visibility.explored_cells(state, faction) if Visibility.enabled(state) else {}
-    var visible: Dictionary = Visibility.visible_cells(state, faction) if Visibility.enabled(state) else {}
+    var fog: bool = Visibility.enabled(state)
+    var sight: Dictionary = Visibility.sight_snapshot(state,faction) if fog else {"visible":{},"explored":{}}
+    var known: Dictionary = sight["explored"]
+    var visible: Dictionary = sight["visible"]
     var blocked: Array[Vector2i] = []
     var transit_only: Array[Vector2i] = []
     var other_observer := false
@@ -79,7 +81,7 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
         if camp is Dictionary and camp.get("kind") == "reconocimiento" and int(camp.get("owner",-1)) == faction and int(camp.get("hp",0)) > 0:
             other_observer = true
             break
-    var isolated_fog: bool = Visibility.enabled(state) and not other_observer
+    var isolated_fog: bool = fog and not other_observer
     var own_sight: int = clampi(int(unit.get("vision",Visibility.DEFAULT_VISION)),1,Visibility.MAX_VISION)
     var move_budget: int = Logistics.movement_budget(unit)
     if move_budget <= 0:
@@ -96,7 +98,7 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
         var target: Vector2i = site["pos"]
         if target == origin or target in blocked or target in transit_only:
             continue
-        var dist: Dictionary = _distance_to_target(observed["terrain"], target, blocked, domain, known, Visibility.enabled(state), Weather.from_state(observed), Weather.traction(unit), Logistics.road_fast(unit))
+        var dist: Dictionary = _distance_to_target(observed["terrain"], target, blocked, domain, known, fog, Weather.from_state(observed), Weather.traction(unit), Logistics.road_fast(unit))
         if not dist.has(origin):
             continue
         var total: int = int(dist[origin])
@@ -111,7 +113,7 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
         for cell in destinations:
             if cell == origin or not dist.has(cell):
                 continue
-            if Visibility.enabled(state) and not visible.has(cell):
+            if fog and not visible.has(cell):
                 continue
             var left: int = int(dist[cell])
             var spent: int = int(destinations[cell])
@@ -166,8 +168,9 @@ static func plan_truck_delivery(state: Dictionary, observed: Dictionary, truck: 
     if usable_fuel <= 0:
         return none
     var fog: bool = Visibility.enabled(state)
-    var known: Dictionary = Visibility.explored_cells(state, side) if fog else {}
-    var visible: Dictionary = Visibility.visible_cells(state, side) if fog else {}
+    var sight: Dictionary = Visibility.sight_snapshot(state,side) if fog else {"visible":{},"explored":{}}
+    var known: Dictionary = sight["explored"]
+    var visible: Dictionary = sight["visible"]
     var origin: Vector2i = truck["pos"]
     var blocked: Array[Vector2i] = []
     var transit_only: Array[Vector2i] = []
