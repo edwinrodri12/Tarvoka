@@ -10,6 +10,11 @@ const Logistics=preload("res://scripts/core/Logistics.gd")
 const Services=preload("res://scripts/core/CampServices.gd")
 const Economy=preload("res://scripts/core/UrbanEconomy.gd")
 const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Rules=preload("res://scripts/core/Rules.gd")
+const Turns=preload("res://scripts/core/Turns.gd")
+const Domains=preload("res://scripts/core/Domains.gd")
+const Actions=preload("res://scripts/core/BattleActions.gd")
+const Weather=preload("res://scripts/core/Weather.gd")
 
 func _rules()->Dictionary:
     return {"construction":{"defensivo":{"cost":80,"hp":7},
@@ -277,6 +282,7 @@ func _initialize()->void:
     _check_recruitment_reservation()
     _check_camp_destination_ties()
     _check_local_service_context()
+    _check_shared_surface_paths()
     print("PASS camp AI: observed structural target, hidden camp isolation, useful defensive construction and opt-in policy")
     quit(0)
 
@@ -531,3 +537,159 @@ func _check_local_service_context()->void:
                         decisions+=1
     assert(decisions==128 and filters==384)
     print("PASS camp local service context: 128 exact decisions, 384 ordered eligibility comparisons and detached bills")
+
+# Frozen per-actor surface scan; all service and movement rules shared.
+func _old_move_to_service(state:Dictionary,knowledge:Dictionary,friends:Array,enemies:Array,side:int,reservation:Dictionary={}) -> Dictionary:
+    var idle:Dictionary={"valid":false}
+    var credits:Array=knowledge.get("economy",{}).get("credits",[])
+    if credits.size()!=2 or knowledge.get("camps",[]).is_empty():
+        return idle
+    if reservation.is_empty():
+        reservation=Planner.service_reservation(knowledge,side)
+    var available:int=int(credits[side])-int(reservation["cost"])
+    if available<=0:
+        return idle
+    var fog:bool=Visibility.enabled(state)
+    var visible:Dictionary=Visibility.visible_cells(state,side) if fog else {}
+    var service_camps:Array=[]
+    for camp in knowledge["camps"]:
+        if int(camp.get("owner",-1))==side and str(camp.get("kind","")) in ["medico","suministros"]:
+            if not fog or visible.has(camp["pos"]):
+                service_camps.append(camp)
+    if service_camps.is_empty():
+        return idle
+    var best:Dictionary={}
+    var best_cost:int=1000000
+    for unit in friends:
+        if not Turns.can_move(unit,side) or Domains.domain(unit)!=Domains.GROUND or str(unit.get("role","")) in Actions.ONE_WAY_ROLES or reservation["occupants"].has(str(unit["id"])):
+            continue
+        # Skip pathfinding when none of the available service types can
+        # benefit this unit at the current affordable tariff.
+        var eligible:Array=Planner._eligible_service_camps(service_camps,unit,knowledge,available)
+        if eligible.is_empty():
+            continue
+        var blocked:Array[Vector2i]=[]
+        var transit:Array[Vector2i]=[]
+        for other in knowledge.get("units",[]):
+            if int(other.get("hp",0))<=0 or other.get("id")==unit.get("id") or Domains.layer(other)!=Domains.layer(unit):
+                continue
+            if int(other.get("faction",-1))==side:
+                transit.append(other["pos"])
+            else:
+                blocked.append(other["pos"])
+        var reachable:Dictionary=Rules.reachable(unit["pos"],Logistics.movement_budget(unit),knowledge["terrain"],blocked,Domains.GROUND,Logistics.road_fast(unit),transit,Weather.from_state(knowledge),Weather.traction(unit))
+        for camp in eligible:
+            var cell:Vector2i=camp["pos"]
+            if cell==unit["pos"] or not reachable.has(cell) or cell in blocked or cell in transit or (fog and not visible.has(cell)):
+                continue
+            var candidate:Dictionary=unit.duplicate()
+            candidate["pos"]=cell
+            var cost:int=int(reachable[cell])
+            Logistics.consume_move(candidate,cost)
+            if not Planner._service_available(str(camp["kind"]),candidate,knowledge,available):
+                continue
+            var threatened:bool=false
+            for enemy in enemies:
+                if int(enemy.get("attack",0))>0 and Turns.in_attack_range(enemy,candidate):
+                    threatened=true
+                    break
+            # Equal travel cost: stable rearward service destination
+            # for the same actor, matching mirrored logistics ordering.
+            # Never reorder the real camp array or its sequential bill.
+            if threatened or cost>best_cost:
+                continue
+            if cost==best_cost and (best.get("unit_id")!=unit["id"] or not Planner._prefer_camp_cell(cell,best["destination"],side,false)):
+                continue
+            if not Planner._preserves_service_reservation(knowledge,side,candidate,reservation):
+                continue
+            best_cost=cost
+            best={"unit_id":str(unit["id"]),"destination":cell}
+    if best.is_empty():
+        return idle
+    var moved:Dictionary=Session.move(state,best["unit_id"],best["destination"])
+    if not moved.get("valid",false):
+        return idle
+    moved["action"]="move"
+    moved["reason"]="camp_service"
+    moved["unit_id"]=best["unit_id"]
+    moved["destination"]=best["destination"]
+    return moved
+
+func _check_shared_surface_paths()->void:
+    var decisions:=0
+    var paths:=0
+    for side in [0,1]:
+        var dx:int=1 if side==0 else -1
+        var origin:=Vector2i(3 if side==0 else 6,3)
+        var rear:=origin+Vector2i(-dx,0)
+        var forward:=origin+Vector2i(dx,0)
+        var patient:=origin+Vector2i(0,2)
+        var foe:=Vector2i(8 if side==0 else 1,6)
+        for fog in [false,true]:
+            for threat in [false,true]:
+                var state:Dictionary=Session.start([
+                    Roles.make_unit("tank",side,origin,"tank"),
+                    Roles.make_unit("air",side,origin,"fighter"),
+                    Roles.make_unit("patient",side,patient,"line"),
+                    Roles.make_unit("enemy",1-side,foe if not threat else origin+Vector2i(0,1),"tank")
+                ],_map(),side,fog,false,true,true)
+                state=Session.configure_camps(state,_rules())["state"]
+                state["units"][0]["ammo"]-=2
+                state["units"][2]["hp"]-=2
+                state["camps"]=[
+                    {"kind":"suministros","owner":side,"pos":rear,"hp":6,"max_hp":6,"vision":0},
+                    {"kind":"suministros","owner":side,"pos":forward,"hp":6,"max_hp":6,"vision":0},
+                    {"kind":"medico","owner":side,"pos":patient+Vector2i(dx,0),"hp":5,"max_hp":5,"vision":0}]
+                assert(Camps.valid(state))
+                for reverse_units in [false,true]:
+                    for reverse_camps in [false,true]:
+                        for budget in [0,40,100,200]:
+                            var trial:Dictionary=state.duplicate(true)
+                            if reverse_units:
+                                trial["units"].reverse()
+                            if reverse_camps:
+                                trial["camps"].reverse()
+                            trial["economy"]["credits"][side]=budget
+                            trial=Visibility.update_exploration(trial)
+                            var frozen:Dictionary=trial.duplicate(true)
+                            var observed:Dictionary=Observe.for_faction(trial,side)
+                            var observed_before:Dictionary=observed.duplicate(true)
+                            var friends:Array=[]
+                            var enemies:Array=[]
+                            for unit in observed["units"]:
+                                if unit["faction"]==side:
+                                    friends.append(unit)
+                                else:
+                                    enemies.append(unit)
+                            var context:Dictionary=Planner._surface_path_context(observed,side)
+                            for unit in friends:
+                                if Domains.domain(unit)!=Domains.GROUND:
+                                    continue
+                                var old_blocked:Array[Vector2i]=[]
+                                var old_transit:Array[Vector2i]=[]
+                                for other in observed["units"]:
+                                    if other["hp"]<=0 or other["id"]==unit["id"] or Domains.layer(other)!=Domains.layer(unit):
+                                        continue
+                                    if other["faction"]==side:
+                                        old_transit.append(other["pos"])
+                                    else:
+                                        old_blocked.append(other["pos"])
+                                var shared_blocked:Array[Vector2i]=context["blocked"]
+                                var shared_transit:Array[Vector2i]=context["transit"]
+                                var filtered:Array[Vector2i]=shared_transit.duplicate()
+                                filtered.erase(unit["pos"])
+                                assert(shared_blocked==old_blocked and filtered==old_transit)
+                                var old_route:Dictionary=Rules.reachable(unit["pos"],Logistics.movement_budget(unit),observed["terrain"],old_blocked,Domains.GROUND,Logistics.road_fast(unit),old_transit,Weather.from_state(observed),Weather.traction(unit))
+                                var new_route:Dictionary=Rules.reachable(unit["pos"],Logistics.movement_budget(unit),observed["terrain"],shared_blocked,Domains.GROUND,Logistics.road_fast(unit),shared_transit,Weather.from_state(observed),Weather.traction(unit))
+                                assert(new_route==old_route and new_route.keys()==old_route.keys())
+                                paths+=1
+                            var bill:Dictionary=Planner.service_reservation(observed,side)
+                            var bill_before:Dictionary=bill.duplicate(true)
+                            var expected:Dictionary=_old_move_to_service(trial,observed,friends,enemies,side,bill)
+                            var actual:Dictionary=Planner._move_to_service(trial,observed,friends,enemies,side,bill)
+                            assert(actual==expected and observed==observed_before and trial==frozen and bill==bill_before)
+                            if actual.get("valid",false):
+                                assert(Codec.decode(Codec.encode(actual["state"]))==actual["state"])
+                            decisions+=1
+    assert(decisions==128 and paths==256)
+    print("PASS camp AI shared surface paths: 128 exact decisions, 256 ordered routes, layered occupancy and reservation parity")
