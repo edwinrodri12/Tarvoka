@@ -378,6 +378,8 @@ func _initialize() -> void:
     _test_service_platform_authority(map,policy)
     _test_service_field_contract(map,policy)
     _test_observed_service_authority(map,policy)
+    _test_indexed_service_parity(map,policy)
+    _benchmark_service_index(policy)
     print("PASS camp services: exact occupancy, paid supply, infantry medicine, budget, save and explicit turn policy")
     quit(0)
 
@@ -571,3 +573,212 @@ func _test_service_field_contract(map:Array,policy:Dictionary)->void:
         assert(Services.authoritative_plan(legacy,side,policy)==expected)
         assert(Session.end_turn(legacy)["valid"])
     print("PASS camp shared unit fields: 36 malformed turn phases, empty camps, masked stock and legacy parity")
+
+# Frozen reference of the former nested scan: every friendly camp checks
+# all units in roster order, and the bill follows the original camp order.
+func _scan_reference(state:Dictionary,side:int,policy:Dictionary)->Dictionary:
+    var result:Dictionary={"cost":0,"occupants":{},"quotes":{}}
+    var remaining:int=state["economy"]["credits"][side]
+    for camp in state.get("camps",[]):
+        if camp["owner"]!=side or camp["hp"]<=0:
+            continue
+        for unit in state["units"]:
+            if unit["faction"]!=side or unit["pos"]!=camp["pos"]:
+                continue
+            var service:Dictionary=Services.quote_unit(camp["kind"],unit,bool(state["economy"].get("modern",false)),remaining,policy)
+            if not service.get("valid",false):
+                continue
+            remaining-=service["cost"]
+            result["cost"]+=service["cost"]
+            result["occupants"][unit["id"]]=true
+            service["kind"]=camp["kind"]
+            result["quotes"][unit["id"]]=service
+            break
+    return result
+
+func _scan_reference_apply(state:Dictionary,side:int,policy:Dictionary)->Dictionary:
+    var next:Dictionary=state.duplicate(true)
+    for camp in next["camps"]:
+        if camp["owner"]!=side:
+            continue
+        for unit in next["units"]:
+            if unit["faction"]!=side or unit["pos"]!=camp["pos"]:
+                continue
+            var service:Dictionary=Services.quote_unit(camp["kind"],unit,bool(next["economy"].get("modern",false)),next["economy"]["credits"][side],policy)
+            if not service.get("valid",false):
+                continue
+            next["economy"]["credits"][side]-=service["cost"]
+            unit["hp"]+=service["hp"]
+            if unit.has("ammo"):
+                unit["ammo"]+=service["ammo"]
+            if unit.has("fuel"):
+                unit["fuel"]+=service["fuel"]
+            break
+    return next
+
+func _test_indexed_service_parity(map:Array,policy:Dictionary)->void:
+    var rules:Dictionary={"construction":{
+        "defensivo":{"cost":80,"hp":5},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},"medical":policy}
+    var checks:=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for modern in [false,true]:
+                var a:=Vector2i(3,2) if side==0 else Vector2i(6,2)
+                var b:=Vector2i(6,2) if side==0 else Vector2i(3,2)
+                var c:=Vector2i(4,5) if side==0 else Vector2i(5,5)
+                var d:=Vector2i(5,5) if side==0 else Vector2i(4,5)
+                var state:Dictionary=Session.start([
+                    Roles.make_unit("air",side,a,"fighter"),
+                    Roles.make_unit("dead",side,a,"line"),
+                    Roles.make_unit("supply",side,a,"tank"),
+                    Roles.make_unit("patient",side,b,"line"),
+                    Roles.make_unit("hostile",1-side,c,"line"),
+                    Roles.make_unit("opponent",1-side,d,"line")
+                ],map,side,fog,false,true,modern)
+                var configured:Dictionary=Session.configure_camps(state,rules)
+                assert(configured["valid"])
+                state=configured["state"]
+                state["units"][1]["hp"]=0
+                state["units"][3]["hp"]-=3
+                state["units"][4]["hp"]-=2
+                state["units"][5]["hp"]-=2
+                if modern:
+                    state["units"][0]["ammo"]-=1
+                    state["units"][2]["ammo"]-=2
+                    state["units"][2]["fuel"]-=4
+                state["camps"]=[_camp("suministros",a,side),_camp("medico",b,side),
+                    _camp("medico",c,side),_camp("medico",d,1-side)]
+                assert(Camps.valid(state))
+                for reverse_units in [false,true]:
+                    for reverse_camps in [false,true]:
+                        for budget in [0,19,20,39,40,100]:
+                            var trial:Dictionary=state.duplicate(true)
+                            if reverse_units:
+                                trial["units"].reverse()
+                            if reverse_camps:
+                                trial["camps"].reverse()
+                            trial["economy"]["credits"][side]=budget
+                            trial=Visibility.update_exploration(trial)
+                            var frozen:Dictionary=trial.duplicate(true)
+                            assert(Roster.valid_army_on_board(trial["units"],trial["terrain"]))
+                            var expected:Dictionary=_scan_reference(trial,side,policy)
+                            var actual:Dictionary=Services.authoritative_plan(trial,side,policy)
+                            assert(actual==expected and actual["quotes"].keys()==expected["quotes"].keys())
+                            assert(actual["occupants"].keys()==expected["occupants"].keys())
+                            var observed:Dictionary=Observation.for_faction(trial,side)
+                            var observed_before:Dictionary=observed.duplicate(true)
+                            assert(Services.plan_services(observed,side,policy)==_scan_reference(observed,side,policy))
+                            var applied:Dictionary=Services.apply_end_turn(trial,policy)
+                            assert(applied==_scan_reference_apply(trial,side,policy))
+                            assert(Codec.decode(Codec.encode(applied))==applied)
+                            assert(trial==frozen and observed==observed_before)
+                            assert(not actual["quotes"].has("air") and not actual["quotes"].has("dead"))
+                            assert(not actual["quotes"].has("hostile") and not actual["quotes"].has("opponent"))
+                            checks+=1
+    assert(checks==192)
+    print("PASS camp indexed service parity: 192 exact forecasts and applications, layered occupants, sequential billing and save parity")
+
+# Measure the exact collection kernel on the same validated state. The
+# reference and indexed arms exclude shared authority validation and
+# return identical detached bills. Timings are evidence, never thresholds.
+func _service_benchmark_state(size:Vector2i,count:int,side:int,pattern:int)->Dictionary:
+    var terrain:Array=[]
+    for y in range(size.y):
+        var row:Array=[]
+        row.resize(size.x)
+        row.fill("plain")
+        terrain.append(row)
+    var economy:Dictionary=Economy.create(terrain,true)
+    var reserved:Dictionary={}
+    for site in economy["sites"]:
+        reserved[site["pos"]]=true
+    var cells:Array[Vector2i]=[]
+    for y in range(1,size.y-1):
+        for x in range(1,size.x-1):
+            var cell:=Vector2i(x,y)
+            if not reserved.has(cell):
+                cells.append(cell)
+            if cells.size()==3:
+                break
+        if cells.size()==3:
+            break
+    assert(cells.size()==3)
+    var services:Array=[]
+    if pattern!=2:
+        services.append(Roles.make_unit("service-a",side,cells[0],"tank"))
+        services.append(Roles.make_unit("service-b",side,cells[1],"line"))
+        services.append(Roles.make_unit("service-c",side,cells[2],"tank"))
+    var fillers:Array=[]
+    for y in range(size.y):
+        for x in range(size.x):
+            var cell:=Vector2i(x,y)
+            if cell in cells:
+                continue
+            var index:int=fillers.size()
+            fillers.append(Roles.make_unit("filler-%d" % index,index%2,cell,"line"))
+            if fillers.size()==count-services.size():
+                break
+        if fillers.size()==count-services.size():
+            break
+    assert(fillers.size()+services.size()==count)
+    var army:Array=services+fillers if pattern==0 else fillers+services
+    var state:Dictionary=Session.start(army,terrain,side,false,false,true,true)
+    state["camps"]=[_camp("suministros",cells[0],side),_camp("medico",cells[1],side),
+        _camp("suministros",cells[2],side)]
+    state["economy"]["credits"][side]=100
+    for unit in state["units"]:
+        if unit["id"] in ["service-a","service-c"]:
+            unit["ammo"]-=2
+            unit["fuel"]-=3
+        elif unit["id"]=="service-b":
+            unit["hp"]-=2
+    assert(Camps.valid(state) and Roster.valid_army_on_board(state["units"],terrain))
+    return state
+
+func _measure_service_arm(state:Dictionary,side:int,policy:Dictionary,indexed:bool,expected:Dictionary)->int:
+    var start:int=Time.get_ticks_usec()
+    var actual:Dictionary=Services._collect_plan(state,side,policy) if indexed else _scan_reference(state,side,policy)
+    var elapsed:int=Time.get_ticks_usec()-start
+    assert(actual==expected)
+    return elapsed
+
+func _benchmark_service_index(policy:Dictionary)->void:
+    var total:=0
+    for spec in [[Vector2i(10,8),48],[Vector2i(24,18),128],[Vector2i(40,30),256]]:
+        var size:Vector2i=spec[0]
+        var count:int=spec[1]
+        var reference_samples:Array[float]=[]
+        var indexed_samples:Array[float]=[]
+        for side in [0,1]:
+            for pattern in range(3):
+                var state:Dictionary=_service_benchmark_state(size,count,side,pattern)
+                var before:Dictionary=state.duplicate(true)
+                var expected:Dictionary=_scan_reference(state,side,policy)
+                assert(Services.authoritative_plan(state,side,policy)==expected)
+                for sample in range(12):
+                    var order:Array=[false,true,true,false] if sample%2==0 else [true,false,false,true]
+                    var reference_total:=0
+                    var indexed_total:=0
+                    for indexed in order:
+                        var elapsed:int=_measure_service_arm(state,side,policy,indexed,expected)
+                        if indexed:
+                            indexed_total+=elapsed
+                        else:
+                            reference_total+=elapsed
+                    reference_samples.append(float(reference_total)/2.0)
+                    indexed_samples.append(float(indexed_total)/2.0)
+                    total+=1
+                assert(state==before)
+        reference_samples.sort()
+        indexed_samples.sort()
+        assert(reference_samples.size()==72 and indexed_samples.size()==72)
+        print("CAMP_SERVICE_AB "+JSON.stringify({
+            "map":"%dx%d" % [size.x,size.y],"units":count,"samples":72,"order":"ABBA/BAAB",
+            "reference_median_us":(reference_samples[35]+reference_samples[36])/2.0,
+            "indexed_median_us":(indexed_samples[35]+indexed_samples[36])/2.0,
+            "reference_p95_us":reference_samples[68],"indexed_p95_us":indexed_samples[68]}))
+    assert(total==216)
+    print("PASS camp service index benchmark: 216 paired samples, three maps, exact bills and detached state")

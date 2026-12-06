@@ -84,6 +84,7 @@ func _initialize() -> void:
     # The cap is per faction, not global; legal positions must not overlap
     # urban sites, relay objectives, impassable terrain or another camp.
     _check_placement_limits(map, profile)
+    _check_local_deployment_slots(map,profile)
     _check_recon_contact_lifecycle(map)
     _check_invalid_recon_sources(map)
     _check_configured_recon_profiles(map)
@@ -537,3 +538,68 @@ func _check_invalid_public_terrain(map:Array)->void:
         assert(known["terrain"].size()==8 and known["terrain"][own_cell.y][own_cell.x]=="plain")
         assert(known["terrain"][0][0]=="water" and known["units"].size()==1)
     print("PASS camp invalid public terrain: 16 malformed fog boards, stale intel rejection, unsupported dimensions and legal zero sight")
+
+# The former deployment quote appended a hypothetical structure and
+# called the complete validator again. Retain that reference in the test
+# and compare every combination of faction limits and occupied cells.
+func _check_local_deployment_slots(map:Array,profile:Dictionary)->void:
+    var cells:Array=[
+        [Vector2i(1,1),Vector2i(2,2),Vector2i(3,2),Vector2i(1,3)],
+        [Vector2i(8,1),Vector2i(7,2),Vector2i(6,2),Vector2i(8,3)]]
+    var rules:Dictionary={"construction":{
+        "defensivo":profile.duplicate(true),
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":5},
+        "medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var checked:=0
+    var accepted:=0
+    for side in [0,1]:
+        for fog in [false,true]:
+            for configured in [false,true]:
+                var state:Dictionary=Session.start([
+                    Roles.make_unit("builder",side,cells[side][3],"engineer"),
+                    Roles.make_unit("opponent",1-side,Vector2i(8 if side==0 else 1,6),"line")
+                ],map,side,fog,true,true,true)
+                if configured:
+                    var setup:Dictionary=Session.configure_camps(state,rules)
+                    assert(setup["valid"])
+                    state=setup["state"]
+                state["economy"]["credits"][side]=1000
+                for own_count in range(4):
+                    for enemy_count in range(4):
+                        var roster:Dictionary=state.duplicate(true)
+                        roster["camps"]=[]
+                        for owner in [side,1-side]:
+                            for index in range(own_count if owner==side else enemy_count):
+                                roster["camps"].append({"kind":"defensivo","owner":owner,
+                                    "pos":cells[owner][index],"hp":profile["hp"],"max_hp":profile["hp"],"vision":0})
+                        assert(Camps.valid(roster))
+                        for location in [cells[side][3],cells[side][0],cells[1-side][0],
+                            Vector2i(2 if side==0 else 7,1)]:
+                            var trial:Dictionary=roster.duplicate(true)
+                            trial["units"][0]["pos"]=location
+                            if fog:
+                                trial=Visibility.update_exploration(trial)
+                            var frozen:Dictionary=trial.duplicate(true)
+                            var projected:Dictionary=trial.duplicate(false)
+                            var proposed:Array=trial["camps"].duplicate(false)
+                            proposed.append({"kind":"defensivo","owner":side,"pos":location,
+                                "hp":profile["hp"],"max_hp":profile["hp"],"vision":0})
+                            projected["camps"]=proposed
+                            var expected:bool=Camps.valid(projected)
+                            var actual:Dictionary=Camps.deployment_quote(trial,"builder","defensivo",profile)
+                            assert(actual["valid"]==expected)
+                            var order:Dictionary=Session.deploy_camp(trial,"builder","defensivo",profile)
+                            assert(order["valid"]==expected and trial==frozen)
+                            if expected:
+                                assert(order["state"]["camps"]==proposed and Camps.valid(order["state"]))
+                                assert(order["state"]["economy"]["credits"][side]==1000-profile["cost"])
+                                assert(order["state"]["units"][0]["acted"])
+                                assert(Codec.decode(Codec.encode(order["state"]))==order["state"])
+                                accepted+=1
+                            else:
+                                assert(actual=={"valid":false} and order["state"]==frozen)
+                            checked+=1
+    assert(checked==512 and accepted>0 and accepted<checked)
+    print("PASS camp local deployment slot: 512 exact projected-valid comparisons, mirrored caps, occupied/reserved cells and save parity")
