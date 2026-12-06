@@ -186,10 +186,13 @@ static func _service_occupants(state:Dictionary,side:int) -> Dictionary:
     for camp in state.get("camps",[]):
         if camp["owner"]==side and camp["kind"] in ["suministros","medico"]:
             wanted[camp["pos"]]=true
-    var occupants:Dictionary={}
     if wanted.is_empty():
-        return occupants
-    for unit in state["units"]:
+        return {}
+    return _index_service_occupants(state["units"],wanted,side)
+
+static func _index_service_occupants(units:Array,wanted:Dictionary,side:int)->Dictionary:
+    var occupants:Dictionary={}
+    for unit in units:
         if unit["faction"]!=side or unit["hp"]<=0 or not wanted.has(unit["pos"]) or Domains.domain(unit)!=Domains.GROUND:
             continue
         occupants[unit["pos"]]=unit
@@ -205,12 +208,36 @@ static func _collect_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictio
     if not credits is Array or credits.size()!=2 or not credits[side] is int or credits[side]<0 or credits[side]>Economy.MAX_CREDITS or not economy.get("modern",false) is bool:
         return result
     var remaining:int=int(credits[side])
+    var modern:bool=bool(economy.get("modern",false))
+    # Small rosters: retain a direct nested scan, with no temporary maps
+    # or per-camp lookup helper. The roster and camps were validated by
+    # the public entry point. Quote itself still checks service eligibility.
+    if state["units"].size()<=48:
+        for camp in state.get("camps",[]):
+            var kind:String=camp["kind"]
+            if camp["owner"]!=side or (kind!="medico" and kind!="suministros"):
+                continue
+            for unit in state["units"]:
+                if unit["pos"]!=camp["pos"] or unit["faction"]!=side:
+                    continue
+                var service:Dictionary=quote_unit(kind,unit,modern,remaining,policy)
+                if not service.get("valid",false):
+                    continue
+                var cost:int=service["cost"]
+                var uid:String=unit["id"]
+                remaining-=cost
+                result["cost"]+=cost
+                result["occupants"][uid]=true
+                service["kind"]=kind
+                result["quotes"][uid]=service
+                break
+        return result
     var occupants:Dictionary=_service_occupants(state,side)
     for camp in state.get("camps",[]):
         if camp["owner"]!=side or not occupants.has(camp["pos"]):
             continue
         var unit:Dictionary=occupants[camp["pos"]]
-        var service:Dictionary=quote_unit(str(camp["kind"]),unit,bool(economy.get("modern",false)),remaining,policy)
+        var service:Dictionary=quote_unit(str(camp["kind"]),unit,modern,remaining,policy)
         if not service.get("valid",false):
             continue
         var cost:int=int(service["cost"])
@@ -231,10 +258,29 @@ static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
     var side:int=int(state.get("faction",-1))
     if side not in [0,1] or int(state.get("winner",-1))!=-1:
         return state
-    # Validate once, preserve camp order and index the detached units,
-    # never the input state. Credits and stock still evolve sequentially.
     var next: Dictionary=state.duplicate(true)
     var modern:bool=bool(next["economy"].get("modern",false))
+    if next["units"].size()<=48:
+        for camp in next["camps"]:
+            var kind:String=camp["kind"]
+            if camp["owner"]!=side or (kind!="medico" and kind!="suministros"):
+                continue
+            for unit in next["units"]:
+                if unit["pos"]!=camp["pos"] or unit["faction"]!=side:
+                    continue
+                var service:Dictionary=quote_unit(kind,unit,modern,next["economy"]["credits"][side],policy)
+                if not service.get("valid",false):
+                    continue
+                next["economy"]["credits"][side]-=int(service["cost"])
+                unit["hp"]=int(unit["hp"])+int(service["hp"])
+                if unit.has("ammo"):
+                    unit["ammo"]=int(unit["ammo"])+int(service["ammo"])
+                if unit.has("fuel"):
+                    unit["fuel"]=int(unit["fuel"])+int(service["fuel"])
+                break
+        return next
+    # Preserve the proven indexed path for larger armies. Only the
+    # detached unit dictionaries are updated, in the original camp order.
     var occupants:Dictionary=_service_occupants(next,side)
     for camp in next["camps"]:
         if camp["owner"]!=side or not occupants.has(camp["pos"]):
