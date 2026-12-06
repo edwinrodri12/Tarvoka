@@ -1,0 +1,100 @@
+name: TARVOKA Guard curved shoulder review QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/ui/InfantryGuardShoulderReview.gd'
+      - 'tests/test_guard_shoulder_review.gd'
+      - 'tests/test_guard_finish_integration.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tools/audit_guard_webgl_provenance.py'
+      - 'tools/test_audit_guard_webgl_provenance.py'
+      - '.github/workflows/guard-shoulder-review-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify strict Guard source receipts before native rendering
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-shoulder-review
+          python -m unittest discover -s tools -p test_audit_guard_webgl_provenance.py -v 2>&1 | tee build/qa/guard-shoulder-review/provenance-unittest.log
+          sha256sum tools/audit_guard_webgl_provenance.py tools/test_audit_guard_webgl_provenance.py > build/qa/guard-shoulder-review/provenance-source.sha256
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          pip install Pillow==11.3.0
+      - name: Verify closed shoulder shell and actual pose contact
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-shoulder-review
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum scripts/ui/BattleTerrain3D.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryGuardLod8Review.gd tests/test_guard_finish_integration.gd scripts/ui/InfantryGuardShoulderReview.gd scripts/ui/InfantryGuardGripReview.gd scripts/ui/UnitModels3D.gd scripts/ui/InfantrySculptFinishV2.gd tests/test_guard_shoulder_review.gd > build/qa/guard-shoulder-review/source.sha256
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-shoulder-review/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-shoulder-review/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_shoulder_review.gd 2>&1 | tee build/qa/guard-shoulder-review/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-shoulder-review/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD CURVED SHOULDER REVIEW' build/qa/guard-shoulder-review/native.log
+          mkdir -p build/qa/guard-finish-integration
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_finish_integration.gd 2>&1 | tee build/qa/guard-finish-integration/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/guard-finish-integration/native.log; then exit 1; fi
+          grep -Fq 'PASS GUARD FINISH INTEGRATION' build/qa/guard-finish-integration/native.log
+          sha256sum -c build/qa/guard-shoulder-review/source.sha256
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from PIL import Image
+          p=Path("build/qa/guard-shoulder-review")
+          r=json.loads((p/"receipt.json").read_text())
+          assert r["schema"]==1 and r["source_commit"]==os.environ["TARVOKA_QA_SOURCE"] and r["failures"]==0
+          assert len(r["rows"])==8 and {x["faction"] for x in r["rows"]}==set(range(8))
+          for row in r["rows"]:
+              assert row["poses"]==36 and set(row["shells"])=={"-1","1"}
+              for shell in row["shells"].values():
+                  assert shell["vertices"]==26 and shell["triangles"]==48
+                  assert abs(shell["min_offset"]+.007)<.0001 and abs(shell["max_offset"]-.031)<.0001
+                  assert shell["front_samples"]==32 and shell["front_min"]>.002
+          finish=p.parent/"guard-finish-integration"
+          z=json.loads((finish/"receipt.json").read_text())
+          assert z["source_commit"]==os.environ["TARVOKA_QA_SOURCE"] and z["failures"]==0 and z["poses"]==40 and z["retained"]==0
+          assert z["original"]=={"instances":784,"unique_geometry":784,"unique_materials":456}
+          assert z["optimized"]=={"instances":784,"unique_geometry":59,"unique_materials":456}
+          assert len(z["rows"])==8 and {v["faction"] for v in z["rows"]}==set(range(8))
+          assert all(v["curved_shoulders"] and v["physical"] and v["transparent_surfaces"]==0 and v["lod"]==8 for v in z["rows"])
+          assert z["rows"][0]["visible_meshes"]==70 and z["rows"][0]["visible_triangles"]==5228
+          with Image.open(finish/"grip.png") as a, Image.open(finish/"finish.png") as b:
+              assert a.size==b.size and a.width>=640 and a.height>=400
+              assert a.convert("RGBA").tobytes()!=b.convert("RGBA").tobytes()
+          assert len(list(p.glob("*.png")))==4
+          for side in (-1,1):
+              images=[]
+              for variant in ("original","curved"):
+                  with Image.open(p/f"side_{side}_{variant}.png") as raw:
+                      assert raw.format=="PNG" and raw.size==(640,400)
+                      im=raw.convert("RGBA")
+                  assert im.getchannel("A").getextrema()==(255,255)
+                  assert any(a!=b for a,b in im.convert("RGB").getextrema())
+                  images.append(im.tobytes())
+              assert images[0]!=images[1]
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-shoulder-review
+          path: |
+            build/qa/guard-shoulder-review/
+            build/qa/guard-finish-integration/
+          if-no-files-found: warn
