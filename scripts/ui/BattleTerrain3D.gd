@@ -11,6 +11,8 @@ const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 const SurfaceSampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
 const InfantryGroundContact = preload("res://scripts/ui/InfantryGroundContact.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
+const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
+const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
@@ -1727,7 +1729,7 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
 
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
-        share_guard_primitives: bool = true, guard_sculpt: bool = false) -> Dictionary:
+        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false) -> Dictionary:
     var visible_count := 0
     var detailed := 0
     var apc_lod := 0
@@ -1747,6 +1749,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var guard_arrays: Dictionary=GuardLod8Review.new_pool()
     var guard_array_selected: int=0
     var guard_sculpt_count: int=0
+    var guard_grip_count: int=0
+    var guard_finish_count: int=0
     var patrol_primitive_instances: int=0
     var patrol_primitive_reused: int=0
     var fighter_visible := 0
@@ -1902,6 +1906,10 @@ static func _make_units(parent: Node3D,state: Dictionary,
                     model=null
                 if model!=null:
                     guard_sculpt_count+=1
+                    if guard_grip and GuardGripReview.apply(model):
+                        guard_grip_count+=1
+                        if guard_finish and GuardShoulderReview.apply(model):
+                            guard_finish_count+=1
                     model.set_meta("tarvoka_guard_visual_faction",guard_faction)
                     if share_guard_primitives:
                         var array_result: Dictionary=GuardLod8Review.share_arrays(model,guard_arrays)
@@ -1969,6 +1977,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "guard_primitive_unique":guard_primitives.size(),
         "guard_primitive_reused":guard_primitive_reused,
         "guard_sculpt_count":guard_sculpt_count,
+        "guard_grip_count":guard_grip_count,
+        "guard_finish_count":guard_finish_count,
         "guard_array_selected":guard_array_selected,
         "guard_array_unique":guard_arrays["entries"],
         "guard_array_reused":guard_arrays["hits"],
@@ -2103,7 +2113,7 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false) -> Node3D:
+static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
     if not Rules.valid_terrain(terrain):
@@ -2196,7 +2206,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     else:
         drone_lod.free()
     counters["drone_center_lod_models"]=drone_count
-    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt)
+    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish)
     # Android-safe, 4 Hz dynamic LOD: only cities already visible to the
     # public viewer are registered. Model roots and selection cells persist.
     var city_lod: Node=CityDistance.new()

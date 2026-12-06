@@ -6,6 +6,9 @@ class_name TarvokaBastionStudioAdapter
 const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const A02PreviewArt = preload("res://scripts/ui/A02FpvArtV1.gd")
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
+const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
+const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
+const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
 const LogisticPackReview = preload("res://scripts/ui/LogisticStudioPackReview.gd")
 const LogisticCanteenReview = preload("res://scripts/ui/LogisticStudioCanteenReview.gd")
@@ -310,6 +313,10 @@ var infantry_review_lod: int = 13
 var _infantry_helmet_focus: bool = false
 var _medic_camera_owned: bool = false
 var _medic_camera_saved: Transform3D = Transform3D.IDENTITY
+var _guard_grip_requested: bool = false
+var _guard_finish_requested: bool = false
+var _guard_inspection_frame: bool = false
+var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
 var _engineer_history_panel: VBoxContainer
@@ -399,6 +406,10 @@ func _ready() -> void:
     if launch_index>=0:
         role_picker.select(launch_index)
     _display_role(launch_role)
+    if OS.has_feature("web") and launch_role=="line":
+        var guard_art: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
+        _studio_apply_guard_entry(str(guard_art))
+        _guard_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="infantry_medic":
         var medical_view: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
         _studio_apply_medical_entry_view(str(medical_view))
@@ -665,6 +676,57 @@ func _a02_web_entry_report()->void:
 
 # Read-only evidence from the actual loaded Godot Web model. No external
 # input, remote callbacks, alternate geometry or scene manipulation.
+# Runtime evidence reads the actual rendered model, not the requested URL.
+func _guard_entry_evidence()->Dictionary:
+    if _role!="line" or not is_instance_valid(model_root):
+        return {}
+    var physical: bool=bool(model_root.get_meta(GuardGripReview.FLAG,false))
+    var visible_meshes: int=0
+    var triangles: int=0
+    var transparent: int=0
+    for item in model_root.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        visible_meshes+=1
+        triangles+=int(part.mesh.get_faces().size()/3)
+        for surface in range(part.mesh.get_surface_count()):
+            var material: StandardMaterial3D=part.get_active_material(surface) as StandardMaterial3D
+            if material!=null and (material.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or material.albedo_color.a<0.999):
+                transparent+=1
+    var contacts: Array[Dictionary]=[]
+    if physical:
+        var parts: Dictionary=GuardGripReview._parts(model_root)
+        if not parts.is_empty():
+            var gun: Node3D=parts["gun"] as Node3D
+            for row in parts["rows"]:
+                var arm: Node3D=row["arm"] as Node3D
+                var palm: MeshInstance3D=row["palm"] as MeshInstance3D
+                var forearm: MeshInstance3D=row["forearm"] as MeshInstance3D
+                var grip: MeshInstance3D=row["grip"] as MeshInstance3D
+                var bounds: AABB=row["bounds"]
+                var center: Vector3=bounds.get_center()
+                var wrist: Vector3=gun.to_global(GuardGripReview._target(row))
+                contacts.append({"side":row["side"],
+                    "palm_error":palm.global_position.distance_to(wrist),
+                    "wrist_error":forearm.to_global(Vector3(center.x,bounds.position.y,center.z)).distance_to(wrist),
+                    "elbow_error":forearm.to_global(Vector3(center.x,bounds.end.y,center.z)).distance_to(arm.to_global(GuardGripReview.ELBOW)),
+                    "inside_grip":grip.mesh.get_aabb().has_point(grip.to_local(wrist)),
+                    "visible":palm.is_visible_in_tree() and forearm.is_visible_in_tree() and grip.is_visible_in_tree()})
+    return {"role":_role,"lod":infantry_review_lod,"edition":_infantry_review_edition(),
+        "physical":physical,"faction":_faction,"damage_stage":InfantryV1.damage_stage(model_root),
+        "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
+        "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
+        "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
+        "framing":_guard_framing_evidence()}
+
+func _guard_web_entry_report()->void:
+    if not OS.has_feature("web"):
+        return
+    await get_tree().process_frame
+    var evidence: Dictionary=_guard_entry_evidence()
+    JavaScriptBridge.eval("window.__tarvokaGuardEntry="+JSON.stringify(evidence),true)
+
 func _engineer_web_entry_report() -> void:
     await get_tree().process_frame
     if _role!="infantry_engineer" or model_root==null:
@@ -1256,7 +1318,7 @@ func _studio_role_from_link_key(value:String) -> String:
             return "fighter"
         "a08", "bomber", "bombardero":
             return "bomber"
-        "guardia", "line", "infanteria", "infantería":
+        "g01", "guardia", "line", "infanteria", "infantería":
             return "line"
         "comando", "fs24", "fs-24", "infantry_commando":
             return "infantry_commando"
@@ -1283,6 +1345,15 @@ func _studio_web_entry_role() -> String:
 
 # The optional view key is a fixed allowlist, never a path or code.
 # It reuses the active native camera and the normal inspection controls.
+func _studio_apply_guard_entry(value: String)->bool:
+    match value.strip_edges().to_lower():
+        "agarre":
+            return _guard_grip_compare(true)
+        "acabado":
+            return _guard_grip_compare(true,true)
+        _:
+            return false
+
 func _studio_apply_medical_entry_view(value: String)->bool:
     if _role!="infantry_medic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return false
@@ -1495,6 +1566,13 @@ func _install_unified_studio_navigation() -> void:
         "Giro 360°",_infantry_review_spin)
     _add_paired(infantry_360_panel,"Comparar V1",func(): _infantry_review_version(false),
         "Ver última",func(): _infantry_review_version(true))
+    _guard_grip_panel=VBoxContainer.new()
+    _guard_grip_panel.name="GuardiaAgarreFisicoLOD8"
+    infantry_360_panel.add_child(_guard_grip_panel)
+    _add_paired(_guard_grip_panel,"Agarre original",func(): _guard_grip_compare(false),
+        "Agarre físico",func(): _guard_grip_compare(true))
+    _button(_guard_grip_panel,"Acabado curvo",func(): _guard_grip_compare(true,true))
+    _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
     _engineer_history_panel.add_theme_constant_override("separation",6)
@@ -2630,6 +2708,8 @@ func _infantry_review_focus(closeup: bool) -> void:
 func _infantry_review_edition() -> String:
     if not infantry_review_v2:
         return "V1"
+    if _role=="line" and is_instance_valid(model_root) and bool(model_root.get_meta(GuardGripReview.FLAG,false)):
+        return "V2 LOD8 · acabado curvo" if model_root.has_meta(GuardShoulderReview.FLAG) else "V2 LOD8 · agarre físico"
     if _role=="infantry_medic" and is_instance_valid(model_root):
         return str(_medic_preview_report().get("revision","unverified"))
     if _role=="infantry_logistic" and is_instance_valid(model_root) and bool(model_root.get_meta(P06Models.LOGISTIC_STUDIO_PREVIEW,false)):
@@ -2952,12 +3032,50 @@ func _a01_done(art:Node3D)->void:
 # Preserve faction, damage, camera heading and comparison revision.
 func _build_infantry_review(role: String,faction: int,lod: int)->Node3D:
     var art: Node3D=P06Models.build_studio_infantry(role,faction,lod)
+    if role=="line" and lod==8 and _guard_grip_requested:
+        if art==null or not GuardLod8Review.seat_damage(art) or not GuardGripReview.apply(art):
+            if art!=null:
+                art.free()
+            return null
+        if _guard_finish_requested and not GuardShoulderReview.apply(art):
+            art.free()
+            return null
     if role=="infantry_logistic" and lod==13 and _logistic_v95_requested:
         if art==null or not LogisticCanteenReview.apply_candidate(art):
             if art!=null:
                 art.free()
             return null
     return art
+
+func _guard_grip_compare(enabled: bool,finish: bool=false)->bool:
+    if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return false
+    var previous: bool=_guard_grip_requested
+    var previous_finish: bool=_guard_finish_requested
+    var previous_frame: bool=_guard_inspection_frame
+    var previous_focus: bool=_infantry_helmet_focus
+    var previous_zoom: float=_zoom
+    var was_tactical: bool=infantry_review_lod==8
+    _guard_grip_requested=enabled
+    _guard_finish_requested=enabled and finish
+    _guard_inspection_frame=true
+    if not was_tactical:
+        # Selecting low-cost geometry for inspection is not the tactical
+        # distance button. Show the full soldier at normal review scale.
+        _infantry_helmet_focus=false
+        _zoom=1.0
+    if not _infantry_review_rebuild(true,8):
+        _guard_grip_requested=previous
+        _guard_finish_requested=previous_finish
+        _guard_inspection_frame=previous_frame
+        _infantry_helmet_focus=previous_focus
+        _zoom=previous_zoom
+        return false
+    _update_camera()
+    _refresh_unified_studio_navigation()
+    if status_label!=null:
+        status_label.text="Guardia · %s · mismo visor 3D"%_infantry_review_edition()
+    return true
 
 func _logistic_compare_v95(enabled: bool)->bool:
     if _role!="infantry_logistic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
@@ -3043,6 +3161,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _medic_web_entry_report.call_deferred()
     elif _role=="infantry_engineer" and OS.has_feature("web"):
         _engineer_web_entry_report.call_deferred()
+    elif _role=="line" and OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
     return true
 
 func _infantry_review_version(latest: bool) -> void:
@@ -3053,6 +3173,8 @@ func _infantry_review_version(latest: bool) -> void:
 func _infantry_review_lod(lod: int) -> void:
     _infantry_helmet_focus=false
     if _infantry_review_rebuild(infantry_review_v2,lod):
+        if _role=="line":
+            _guard_inspection_frame=false
         # Orthographic preview at reduced visual size, not a separate map.
         # LOD8 uses physically rebuilt low-poly geometry; players may still
         # zoom/pan with the normal controls of the shared Godot Studio.
@@ -3273,6 +3395,10 @@ func _fighter_viewport_resized() -> void:
         _fighter_camera_update()
     elif (_role=="infantry_medic" and _medic_camera_owned or _role=="infantry_sniper" and _sniper_camera_owned or _role=="infantry_logistic" and _logistic_camera_owned) and is_instance_valid(model_root):
         _update_camera()
+    elif _role=="line" and _guard_inspection_frame and is_instance_valid(model_root):
+        _update_camera()
+        if OS.has_feature("web"):
+            _guard_web_entry_report.call_deferred()
 
 # Full-body and helmet inspections use the actual visible meshes. During
 # a turntable rotation, the radial envelope conservatively covers EVERY yaw
@@ -3314,6 +3440,44 @@ func _medic_projected_bounds(orbit: bool=false) -> Rect2:
                 maximum=maximum.max(Vector2(point.x,point.y))
             count+=1
     return Rect2(minimum,maximum-minimum) if count>0 else Rect2()
+
+# Keep the shared camera transform and the user's zoom. An all-yaw envelope
+# only expands the existing frame when a narrow viewport would clip geometry.
+func _guard_review_camera_fit()->void:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var bounds: Rect2=_medic_projected_bounds(true)
+    if not bounds.has_area():
+        return
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var half_width: float=maxf(absf(bounds.position.x),absf(bounds.end.x))
+    var half_height: float=maxf(absf(bounds.position.y),absf(bounds.end.y))
+    var height: float=maxf(2.0*half_height/0.84,2.0*half_width/(0.86*aspect))
+    var orthographic_size: float=height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)
+    camera.size=maxf(camera.size,orthographic_size/maxf(0.35,_zoom))
+
+func _guard_framing_evidence()->Dictionary:
+    if not is_instance_valid(preview) or not is_instance_valid(camera) or preview.size.x<=0 or preview.size.y<=0 or camera.size<=0.0:
+        return {}
+    var bounds: Rect2=_medic_projected_bounds()
+    if not bounds.has_area():
+        return {}
+    var aspect: float=float(preview.size.x)/float(preview.size.y)
+    var height: float=camera.size/aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else camera.size
+    var width: float=height*aspect
+    var holder: Array[float]=[]
+    if is_instance_valid(model_holder):
+        var rect: Rect2=get_viewport().get_visible_rect()
+        if rect.has_area():
+            var transform: Transform2D=model_holder.get_global_transform_with_canvas()
+            var first: Vector2=(transform*Vector2.ZERO-rect.position)/rect.size
+            var last: Vector2=(transform*model_holder.size-rect.position)/rect.size
+            holder=[first.x,first.y,last.x,last.y]
+    return {"viewport_width":preview.size.x,"viewport_height":preview.size.y,
+        "width_ratio":bounds.size.x/width,"height_ratio":bounds.size.y/height,
+        "center_x_ratio":bounds.get_center().x/width,"center_y_ratio":bounds.get_center().y/height,
+        "holder_normalized":holder,"zoom":_zoom,"camera_size":camera.size,
+        "inspection":_guard_inspection_frame}
 
 func _medic_framing_evidence() -> Dictionary:
     if not _medic_camera_owned or not is_instance_valid(preview) or not is_instance_valid(camera) or not is_instance_valid(model_root) or preview.size.y<=0 or camera.size<=0.0:
@@ -3693,6 +3857,9 @@ func _refresh_unified_studio_navigation() -> void:
     if studio_overview_label==null:
         return
     var building: bool=category_picker!=null and category_picker.selected==1
+    if OS.has_feature("web"):
+        # Only fixed expressions; clear the scoped drawer on other roles or buildings.
+        JavaScriptBridge.eval("document.documentElement.dataset.tarvokaGuardNav='1'" if not building and _role=="line" else "delete document.documentElement.dataset.tarvokaGuardNav",true)
     var label: String=""
     if building:
         label="EDIFICIO · "+str(_role).replace("_"," ").to_upper()
@@ -3754,6 +3921,8 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_six_panel.visible=not building and InfantryV1.supports(_role)
     if infantry_360_panel!=null:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
+    if _guard_grip_panel!=null:
+        _guard_grip_panel.visible=not building and _role=="line"
     if _logistic_v95_panel!=null:
         _logistic_v95_panel.visible=not building and _role=="infantry_logistic"
     if _engineer_history_panel!=null:
@@ -6204,6 +6373,8 @@ func _show_p06_fleet(count: int) -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="line" and _guard_inspection_frame and infantry_review_lod==8:
+        _guard_review_camera_fit()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter":
@@ -6391,6 +6562,10 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _guard_inspection_frame=false
+    if role!="line":
+        _guard_grip_requested=false
+        _guard_finish_requested=false
     if role!="infantry_logistic":
         _logistic_v95_requested=false
     if _role=="infantry_logistic":

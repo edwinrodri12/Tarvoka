@@ -453,9 +453,12 @@ jobs:
           copy_infantry_dependency BattleTerrain3D.gd InfantryGroundContact.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardLod8Review.gd
           copy_infantry_dependency BattleTerrain3D.gd InfantryGuardGripReview.gd
+          copy_infantry_dependency BattleTerrain3D.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency UnitModels3D.gd InfantryGuardGripReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardGripReview.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLod8Review.gd
+          copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
           # A08 must come from the identical source as its shared factory.
@@ -988,6 +991,28 @@ jobs:
             (cd /tmp/tarvoka-logistic-qa && sha256sum audit_logistic_silhouette.py > audit.sha256)
           fi
           (cd /tmp/tarvoka-logistic-qa && sha256sum *.cjs > source.sha256)
+          # Capture exact Guard provenance BEFORE deleting the source checkout.
+          rm -f /tmp/tarvoka-guard-navigation.py /tmp/tarvoka-guard-raster-audit.py
+          if test -s hq-android-v15/tools/guard_studio_navigation.py; then
+            cp hq-android-v15/tools/guard_studio_navigation.py /tmp/tarvoka-guard-navigation.py
+            cmp hq-android-v15/tools/guard_studio_navigation.py /tmp/tarvoka-guard-navigation.py
+            cp hq-android-v15/tools/review_guard_webgl_evidence.py /tmp/tarvoka-guard-raster-audit.py
+            cmp hq-android-v15/tools/review_guard_webgl_evidence.py /tmp/tarvoka-guard-raster-audit.py
+          elif grep -Fq 'func _guard_framing_evidence()' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            echo 'Missing required Guard navigation helper' >&2
+            exit 1
+          fi
+          rm -f /tmp/tarvoka-guard-provenance.json /tmp/tarvoka-guard-provenance.py
+          if test -s hq-android-v15/tools/audit_guard_webgl_provenance.py; then
+            cp hq-android-v15/tools/audit_guard_webgl_provenance.py /tmp/tarvoka-guard-provenance.py
+            cmp hq-android-v15/tools/audit_guard_webgl_provenance.py /tmp/tarvoka-guard-provenance.py
+            python3 /tmp/tarvoka-guard-provenance.py capture --source hq-android-v15 --target . --commit "$(cat /tmp/tarvoka-studio-source-sha)" --receipt /tmp/tarvoka-guard-provenance.json
+          else
+            if grep -Fq 'func _guard_entry_evidence()' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+              echo 'Missing required Guard provenance verifier' >&2
+              exit 1
+            fi
+          fi
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -3033,6 +3058,9 @@ jobs:
                    '../batalla/', 'MAPA Y BATALLA 3D',
                    'Abrir el entorno y mapa de batalla', 136)
           PY
+          if test -s /tmp/tarvoka-guard-navigation.py; then
+            python3 /tmp/tarvoka-guard-navigation.py build/web/index.html
+          fi
           grep -q 'BATALLA 3D' build/web/index.html
           grep -q 'VOLVER AL ESTUDIO' build/web/batalla/index.html
           # The G09 V32 is now selected natively inside the main Godot
@@ -3293,6 +3321,23 @@ jobs:
               info['logistic_v95_revision'] = 'V95-review'
               info['logistic_v95_entry'] = '?unidad=logistico&arte=v95'
               info['logistic_v95_kit_sha256'] = hashlib.sha256(canteen.read_bytes()).hexdigest()
+          guard_receipt = Path('/tmp/tarvoka-guard-provenance.json')
+          if guard_receipt.is_file():
+              import subprocess
+              guard_proof = json.loads(subprocess.check_output([
+                  'python3', '/tmp/tarvoka-guard-provenance.py', 'verify',
+                  '--target', '.', '--commit', commit, '--receipt', str(guard_receipt)
+              ], text=True))
+              info.update(guard_proof)
+              if "func _guard_framing_evidence()" in adapter_text:
+                  navigation = Path("/tmp/tarvoka-guard-navigation.py")
+                  assert navigation.is_file() and 'id="tarvoka-guard-navigation"' in (root / "index.html").read_text(encoding="utf-8")
+                  info["guard_navigation_sha256"] = hashlib.sha256(navigation.read_bytes()).hexdigest()
+                  raster_audit = Path("/tmp/tarvoka-guard-raster-audit.py")
+                  assert raster_audit.is_file()
+                  info["guard_raster_audit_sha256"] = hashlib.sha256(raster_audit.read_bytes()).hexdigest()
+          else:
+              assert 'func _guard_entry_evidence()' not in adapter_text, 'Missing required Guard provenance receipt'
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -3473,6 +3518,144 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
           node /tmp/engineer-browser.cjs
+      - name: Verify real Guard grip entry in desktop and mobile WebGL
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"guard_grip_sha256"' build/web/studio-version.json; then
+            echo 'Historical Studio snapshot has no Guard grip browser entry'
+            exit 0
+          fi
+          mkdir -p build/qa/guard-browser
+          cp build/web/studio-version.json build/qa/guard-browser/
+          python3 -m http.server 8139 --directory build/web > /tmp/guard-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null
+          cat > /tmp/guard-browser.cjs <<'JS'
+          const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
+          const {PNG}=require(process.cwd()+'/node_modules/pngjs');
+          const fs=require('node:fs');
+          const assert=require('node:assert/strict');
+          const manifest=JSON.parse(fs.readFileSync('build/web/studio-version.json','utf8'));
+          (async()=>{
+            const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',
+              args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            const rows=[];
+            const framed=typeof manifest.guard_navigation_sha256==='string';
+            try {
+              for(const [name,width,height,query,physical] of [
+                ['hero',1280,720,'?unidad=g01',false],
+                ['invalid',1280,720,'?unidad=g01&arte=unknown',false],
+                ['desktop',1280,720,'?unidad=g01&arte=agarre',true],
+                ['mobile',844,390,'?unidad=guardia&arte=agarre',true],
+                ['finish',1280,720,'?unidad=g01&arte=acabado',true],
+                ...(framed?[['mobile-finish',844,390,'?unidad=guardia&arte=acabado',true]]:[])
+              ]){
+                const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:name.startsWith('mobile')});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Program linking failed|Shader compilation failed/i.test(m.text()))errors.push(m.text());});
+                try{
+                  await page.goto('http://127.0.0.1:8139/'+query,{waitUntil:'domcontentloaded',timeout:60000});
+                  const finish=name.endsWith('finish');
+                  await page.waitForFunction(({physical,finish})=>window.__tarvokaGuardEntry?.role==='line'&&window.__tarvokaGuardEntry.physical===physical&&window.__tarvokaGuardEntry.curved_shoulders===finish,{physical,finish},{timeout:180000});
+                  const info=await page.evaluate(()=>window.__tarvokaGuardEntry);
+                  assert.equal(info.role,'line');
+                  assert.equal(info.physical,physical);
+                  assert.equal(info.lod,physical?8:13);
+                  assert.equal(info.damage_stage,0);
+                  assert.ok(info.visible_meshes>20&&info.visible_triangles>1000);
+                  if(physical){
+                    assert.equal(info.curved_shoulders,finish);
+                    assert.equal(info.visible_meshes,finish?70:72);
+                    assert.equal(info.visible_triangles,finish?5228:5180);
+                    assert.equal(info.transparent_surfaces,0);
+                    assert.equal(info.seated_damage,true);
+                    assert.equal(info.contacts.length,2);
+                    assert.deepEqual(info.contacts.map(c=>c.side).sort((a,b)=>a-b),[-1,1]);
+                    for(const c of info.contacts){
+                      assert.equal(c.inside_grip,true);
+                      assert.equal(c.visible,true);
+                      for(const key of ['palm_error','wrist_error','elbow_error'])
+                        assert.ok(Number.isFinite(c[key])&&c[key]>=0&&c[key]<1e-5,key);
+                    }
+                  }else{
+                    assert.equal(info.contacts.length,0);
+                    assert.equal(info.seated_damage,false);
+                  }
+                  let navProof=null;
+                  if(framed){
+                    const drawer=page.locator('#tarvoka-guard-navigation');
+                    const summary=drawer.locator('summary');
+                    await summary.waitFor({state:'visible',timeout:30000});
+                    const original=page.locator('body > nav[aria-label="Navegacion TARVOKA Estudio 3D"]');
+                    const hrefs=await original.locator('a').evaluateAll(a=>a.map(x=>x.getAttribute('href')));
+                    assert.ok(hrefs.length>=3);
+                    for(let i=0;i<await original.count();i++)assert.equal(await original.nth(i).isVisible(),false);
+                    assert.equal(await drawer.evaluate(d=>d.open),false);
+                    const box=await summary.boundingBox();
+                    assert.ok(box&&box.height>=44&&box.x>=0&&box.y>=0);
+                    if(physical){
+                      const f=info.framing;
+                      assert.ok(f&&f.inspection===true&&f.zoom===1,'Guard inspection must start at full review zoom');
+                      assert.ok(f.height_ratio>=0.45&&f.height_ratio<=0.86&&f.width_ratio>0.12&&f.width_ratio<=0.90,'actual model is too small or clipped');
+                      assert.ok(Math.abs(f.center_x_ratio)+f.width_ratio/2<=0.47&&Math.abs(f.center_y_ratio)+f.height_ratio/2<=0.47,'projected bounds outside safe frame');
+                      const [x0,y0,x1,y1]=f.holder_normalized;
+                      assert.ok([x0,y0,x1,y1].every(Number.isFinite)&&x0>=0&&y0>=0&&x1<=1.001&&y1<=1.001&&x1>x0&&y1>y0);
+                      const left=width*(x0+(0.5+f.center_x_ratio-f.width_ratio/2)*(x1-x0));
+                      const right=width*(x0+(0.5+f.center_x_ratio+f.width_ratio/2)*(x1-x0));
+                      const top=height*(y0+(0.5-f.center_y_ratio-f.height_ratio/2)*(y1-y0));
+                      const bottom=height*(y0+(0.5-f.center_y_ratio+f.height_ratio/2)*(y1-y0));
+                      assert.ok(box.x+box.width<=left||box.x>=right||box.y+box.height<=top||box.y>=bottom,'closed navigation covers actual model');
+                      if(name.startsWith('mobile'))await summary.tap();else await summary.click();
+                      assert.equal(await drawer.evaluate(d=>d.open),true);
+                      assert.deepEqual(await drawer.locator('a').evaluateAll(a=>a.map(x=>x.getAttribute('href'))),hrefs);
+                      for(let i=0;i<hrefs.length;i++){const b=await drawer.locator('a').nth(i).boundingBox();assert.ok(b&&b.height>=44);}
+                      await summary.press('Escape');
+                      assert.equal(await drawer.evaluate(d=>d.open),false);
+                    }
+                    navProof={closed:true,links:hrefs,summary:box,old_visible:0};
+                  }
+                  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+                  const canvas=page.locator('canvas').first();
+                  await canvas.waitFor({state:'visible',timeout:30000});
+                  const png=PNG.sync.read(await canvas.screenshot({path:'build/qa/guard-browser/'+name+'.png'}));
+                  assert.ok(png.width>=640&&png.height>=300);
+                  const colors=new Set();
+                  for(let y=0;y<png.height;y+=5)for(let x=0;x<png.width;x+=5){
+                    const i=(y*png.width+x)*4;
+                    colors.add((png.data[i]>>3)*1024+(png.data[i+1]>>3)*32+(png.data[i+2]>>3));
+                  }
+                  assert.ok(colors.size>=32,'blank or trivial canvas');
+                  assert.equal(errors.length,0,errors.join('\n'));
+                  rows.push({name,query,info,errors,nav:navProof,canvas:{width:png.width,height:png.height,colors:colors.size}});
+                }finally{await page.close();}
+              }
+              fs.writeFileSync('build/qa/guard-browser/report.json',JSON.stringify({source_commit:manifest.source_commit,helper_sha256:manifest.guard_grip_sha256,studio_sha256:manifest.guard_studio_sha256,studio_source_sha256:manifest.guard_studio_source_sha256,shoulder_sha256:manifest.guard_shoulder_sha256,navigation_sha256:manifest.guard_navigation_sha256,rows},null,2));
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node /tmp/guard-browser.cjs
+          if grep -Fq '"guard_navigation_sha256"' build/web/studio-version.json; then
+            test -s /tmp/tarvoka-guard-raster-audit.py
+            python3 -m venv /tmp/tarvoka-guard-audit-venv
+            /tmp/tarvoka-guard-audit-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0
+            /tmp/tarvoka-guard-audit-venv/bin/python /tmp/tarvoka-guard-raster-audit.py build/qa/guard-browser --commit "$(cat /tmp/tarvoka-studio-source-sha)" --bundle build/web/index.pck --out build/qa/guard-browser/independent-audit.json
+          fi
+      - name: Archive actual Guard WebGL entry evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-g01-grip-webgl
+          path: build/qa/guard-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify actual medical model on desktop and landscape mobile
         shell: bash
         run: |
