@@ -41,7 +41,8 @@ jobs:
           p=Path('build/qa/guard-equipment-battle')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
-          assert r['poses']==40 and r['faction_checks']==8 and r['retained']==0
+          assert r['poses']==40 and r['faction_checks']==8 and r['retained']==0 and r['map_images']==2
+          assert (p/'map_original.png').read_bytes()!=(p/'map_equipment.png').read_bytes()
           assert r['report']['guard_equipment_count']==8
           assert r['original']['instances']==r['optimized']['instances']
           assert r['optimized']['unique_geometry']<r['original']['unique_geometry']
