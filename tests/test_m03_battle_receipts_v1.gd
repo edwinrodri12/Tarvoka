@@ -35,6 +35,7 @@ func _run()->void:
     root.add_child(board)
     board.ai_enabled=false
     board.autosave_enabled=false
+    board.require_order_confirmation=true
     var prior:Dictionary=Session.start([a,b],water())
     board.state=prior
     var events:Array[Dictionary]=[]
