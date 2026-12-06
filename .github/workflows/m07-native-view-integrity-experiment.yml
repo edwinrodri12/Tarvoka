@@ -1,0 +1,43 @@
+name: M07 isolated native viewpoint integrity
+on:
+  push:
+    branches: [qa/m07-distinct-native-views-tests-20261206]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run exact full offline evidence regression
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_review_m07*.py' -v
+          node tools/check_m07_studio.cjs --self-test
+      - name: Verify exact archived historical and combined native views
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15965162993/zip" > /tmp/historical.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15965610228/zip" > /tmp/native.zip
+          echo "ecc9b5cf0816164f74231d070d91369dd5c3fbe3a766b76d986c62e3b4392ad0  /tmp/historical.zip" | sha256sum -c
+          echo "1d10f8b35baf178db34ccc34d2260ebb1f9690b54c7f8936d9cca7fbeceffeca  /tmp/native.zip" | sha256sum -c
+          unzip -q /tmp/historical.zip -d /tmp/historical
+          unzip -q /tmp/historical/native.zip -d /tmp/historical-native
+          unzip -q /tmp/native.zip -d /tmp/combined-native
+          PYTHONPATH=tools python3 - <<'PY'
+          import itertools,json
+          from pathlib import Path
+          from review_m07_evidence import audit,changed,VIEWS,_smoke_rgb_samples
+          for root in map(Path,('/tmp/historical-native','/tmp/combined-native')):
+              prior=json.loads((root/'native-proof.json').read_text())
+              proof=audit(root,prior['revision'],prior['source_commit'],prior['candidate_head'],root/'M07LandingShipV1.gd',root/'M07StudioControlsV1.gd')
+              assert proof==prior, 'prior native receipt changed'
+              images={p:_smoke_rgb_samples((root/p).read_bytes(),step=2) for p in VIEWS}
+              counts=[changed(images[a],images[b]) for a,b in itertools.combinations(sorted(VIEWS),2)]
+              assert len(counts)==6 and min(counts)>8
+              print('PASS distinct actual native viewpoints',prior['candidate_head'],counts)
+          PY
