@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent mobile evidence audit
 on:
   push:
-    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206']
+    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206']
     paths:
       - 'tools/review_a08_touch.py'
       - 'tools/test_review_a08_touch.py'
@@ -35,6 +35,11 @@ on:
         required: false
         default: false
         type: boolean
+      require_loaded:
+        description: 'Require actual Chromium loader response evidence (new proofs)'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
   actions: read
@@ -64,6 +69,7 @@ jobs:
           SOURCE: ${{ inputs.source || 'deba0ad4f3302b65f2597886aeeb2e8ca66612fc' }}
           EXTENDED: ${{ inputs.extended || false }}
           PUBLIC: ${{ inputs.public || false }}
+          REQUIRE_LOADED: ${{ inputs.require_loaded || false }}
         run: |
           set -euo pipefail
           [[ "$TOUCH_RUN" =~ ^[0-9]+$ && "$PAGES_RUN" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
@@ -112,6 +118,10 @@ jobs:
             test "$(gh run view "$PAGES_RUN" --json event --jq .event)" != pull_request
             gh run view "$PAGES_RUN" --json jobs --jq '.jobs[] | select(.name=="deploy" and .conclusion=="success") | .name' | grep -Fx deploy
             extra+=(--public)
+          fi
+          if [[ "$REQUIRE_LOADED" == true ]]; then
+            test "$PUBLIC" = true
+            extra+=(--require-loaded)
           fi
           /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-touch.zip --source "$SOURCE" --model "$model" --bundle "$bundle" --revision "$revision" "${extra[@]}" --out build/qa/a08-mobile-audit/receipt.json
       - uses: actions/upload-artifact@v4
