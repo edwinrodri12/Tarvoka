@@ -70,11 +70,11 @@ func _check_historical_envelope(faction: int) -> void:
     if cab != null and turret != null:
         check(cab.mesh != null and turret.mesh != null, "historical V11 meshes exist")
         if cab.mesh != null and turret.mesh != null:
-                check(cab.mesh.get_aabb().size.x <= V10.CAB_ENVELOPE.x + 0.001
-                    and cab.mesh.get_aabb().size.z <= V10.CAB_ENVELOPE.z + 0.001,
-                    "cab does not exceed approved wheel clearance")
-                check(turret.mesh.get_aabb().size.x <= V10.TURRET_ENVELOPE.x + 0.001,
-                    "turret retains original width")
+            check(cab.mesh.get_aabb().size.x <= V10.CAB_ENVELOPE.x + 0.001
+                and cab.mesh.get_aabb().size.z <= V10.CAB_ENVELOPE.z + 0.001,
+                "cab does not exceed approved wheel clearance")
+            check(turret.mesh.get_aabb().size.x <= V10.TURRET_ENVELOPE.x + 0.001,
+                "turret retains original width")
     historical.free()
 
 func _run() -> void:
