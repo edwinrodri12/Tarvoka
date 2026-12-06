@@ -3116,9 +3116,9 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
     _guard_detail_requested=enabled and finish and detail
     _guard_trim_requested=enabled and finish and detail and trim
     _guard_inspection_frame=true
-    if not was_tactical:
-        # Selecting low-cost geometry for inspection is not the tactical
-        # distance button. Show the full soldier at normal review scale.
+    if not was_tactical or (not previous_frame and is_equal_approx(previous_zoom,0.38)):
+        # Entering inspection from the explicit tactical preset resets that
+        # preset only. Retain custom zoom and yaw for existing comparisons.
         _infantry_helmet_focus=false
         _zoom=1.0
     if not _infantry_review_rebuild(true,8):

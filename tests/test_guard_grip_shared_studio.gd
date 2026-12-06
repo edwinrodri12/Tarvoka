@@ -52,6 +52,8 @@ func _run()->void:
             check(await _studio_capture(preview,"frame_"+label),"real inspection capture "+label)
         studio.call("_infantry_review_lod",8)
         check(is_equal_approx(studio._zoom,0.38) and not studio._guard_inspection_frame,"explicit tactical distance still available")
+        check(studio.call("_studio_apply_guard_entry","insignia"),"explicit inspection from tactical preset")
+        _check_direct_frame(studio,preview,"tactical_to_insignia")
     root.size=Vector2i(1280,720)
     await process_frame
     await process_frame
