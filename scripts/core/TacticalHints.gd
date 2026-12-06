@@ -14,6 +14,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const CampCombat = preload("res://scripts/core/CampCombat.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const CampServices = preload("res://scripts/core/CampServices.gd")
+const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 
 # Public phase validation only: do not inspect hidden enemy stock to
 # decide whether a player's advisory overlay should be shown.
@@ -270,14 +271,32 @@ static func terrain_name(kind: String) -> String:
         _:
             return "Desconocido"
 
-static func unit_summary(state: Dictionary, unit_id: String) -> String:
-    if unit_id.is_empty() or not (state.get("units") is Array):
+static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> String:
+    if unit_id.is_empty() or not state.get("units") is Array:
         return "Toca una unidad azul para ver su alcance."
-    for unit in state["units"]:
-        if not (unit is Dictionary) or str(unit.get("id", "")) != unit_id:
+    if not state.get("faction") is int or state["faction"] not in [0,1]:
+        return "Unidad no disponible."
+    if viewer==-1:
+        viewer=state["faction"]
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        return "Unidad no disponible."
+    # Selection can outlive the active phase. The presentation viewer,
+    # not the side currently taking orders, owns the private stock view.
+    var selected:Dictionary={}
+    for candidate in state["units"]:
+        if not candidate is Dictionary or candidate.get("id")!=unit_id:
             continue
-        if Visibility.enabled(state) and not Visibility.is_unit_visible(state, int(state.get("faction", -1)), unit_id):
+        if not selected.is_empty():
             return "Unidad no disponible."
+        selected=candidate
+    if selected.is_empty() or not selected.get("faction") is int or selected["faction"] not in [0,1]:
+        return "Unidad no disponible."
+    if selected["faction"]!=viewer:
+        var intel:Dictionary=inspect_enemy(state,unit_id,viewer)
+        return intel["summary"] if intel["valid"] else "Unidad no disponible."
+    if not Roster.valid_fields(selected):
+        return "Unidad no disponible."
+    for unit in [selected]:
         var hints: Dictionary = for_unit(state, unit_id)
         var availability: String = "Actuo" if bool(unit.get("acted", false)) else ("Movio; puede atacar" if bool(unit.get("moved", false)) else "Disponible")
         var text: String = "%s | Vida %d | Ataque %d | Defensa %d | Movimiento %d | %s | %d destinos / %d objetivos" % [
@@ -340,7 +359,7 @@ static func unit_summary(state: Dictionary, unit_id: String) -> String:
         # In fog we never reveal terrain from another unrevealed coordinate.
         var location = unit.get("pos", null)
         if location is Vector2i and Rules.inside(location,state.get("terrain",[])) and state.get("terrain") is Array:
-            var own_faction: int = int(state.get("faction", -1))
+            var own_faction: int = viewer
             var is_friendly: bool = int(unit.get("faction", -1)) == own_faction
             var visible: bool = not Visibility.enabled(state) or Visibility.visible_cells(state, own_faction).has(location)
             if is_friendly or visible:
@@ -367,7 +386,7 @@ static func unit_summary(state: Dictionary, unit_id: String) -> String:
                 damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
                     " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
             text += " | Danio estimado " + ", ".join(damages)
-        var camp_service:String=camp_service_summary(state,unit_id,int(state.get("faction",-1)))
+        var camp_service:String=camp_service_summary(state,unit_id,viewer)
         if not camp_service.is_empty():
             text += "\n" + camp_service
         return text
