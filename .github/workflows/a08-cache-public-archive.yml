@@ -62,9 +62,10 @@ jobs:
           public=browser(root/'public',source,model['model_sha256'],public=True,expected_identity=pre['identity'],**kw)
           a=read_json(unique(root/'pre','report.json'))
           b=read_json(unique(root/'public','report.json'))
-          manifest=read_json(unique(root/'pages','studio-version.json'))
+          manifest=read_json(root/'pages/studio-version.json')
           assert a['manifest']==a['served']==b['manifest']==b['served']==manifest
-          bundle=unique(root/'pages','index.pck')
+          bundle=root/'pages/index.pck'
+          assert bundle.is_file() and 0<bundle.stat().st_size<=256*1024*1024
           assert manifest['bundle_sha256']==sha(bundle)
           result={'source':source,'bundle_sha256':sha(bundle),'bundle_bytes':bundle.stat().st_size,'pre':pre,'public':public}
           Path('build/qa/a08-cache-public/receipt.json').write_text(json.dumps(result,indent=2,allow_nan=False))
