@@ -24,6 +24,7 @@ func _run() -> void:
             unit["ammo"] = 0
             unit["fuel"] = 0
     var original: Dictionary = match_state.duplicate(true)
+    _check_navigation_authority(original)
     var queues: Dictionary = Navigation.queues(match_state,0,true)
     assert(queues["valid"])
     assert(queues["ready"].size() == 2)
@@ -170,3 +171,60 @@ func _run() -> void:
     main.queue_free()
     print("PASS quick unit navigation: wraparound, 40x30, attention, hotseat, pending orders, Android/iso focus and unchanged state")
     quit(0)
+
+
+func _check_navigation_authority(fixture:Dictionary)->void:
+    var phases:int=0
+    var projections:int=0
+    for side in [0,1]:
+        var base:Dictionary=fixture.duplicate(true)
+        base["faction"]=side
+        var valid:Dictionary=Navigation.queues(base,side,false)
+        assert(valid["valid"] and not valid["ready"].is_empty())
+        for field in ["winner","faction"]:
+            for value in [null,false,"0",2,-2]:
+                var state:Dictionary=base.duplicate(true)
+                state[field]=value
+                var frozen:Dictionary=state.duplicate(true)
+                var result:Dictionary=Navigation.queues(state,side,false)
+                assert(not result["valid"] and result["ready"].is_empty() and result["attention"].is_empty())
+                assert(state==frozen)
+                phases+=1
+        for mode in ["ready","attention"]:
+            var original:Dictionary=valid.duplicate(true)
+            assert(not valid[mode].is_empty())
+            for invalid in range(9):
+                var bad:Dictionary=valid.duplicate(true)
+                match invalid:
+                    0: bad["valid"]="true"
+                    1: bad[mode]=null
+                    2:
+                        # Production returns Array[Dictionary]. Construct an
+                        # untyped external projection, rather than violating
+                        # the native array's type contract during setup.
+                        var untyped: Array = []
+                        for entry in bad[mode]:
+                            untyped.append(entry)
+                        untyped[0]=false
+                        bad[mode]=untyped
+                    3: bad[mode][0]["id"]=5
+                    4: bad[mode][0]["id"]=""
+                    5: bad[mode][0]["pos"]="1,2"
+                    6: bad[mode][0]["pos"]=Vector2i(-1,2)
+                    7: bad[mode][0]["priority"]="1"
+                    8: bad[mode].append(bad[mode][0].duplicate(true))
+                var frozen:Dictionary=bad.duplicate(true)
+                assert(Navigation.next_unit(bad,mode).is_empty() and bad==frozen)
+                projections+=1
+            var first:Dictionary=Navigation.next_unit(valid,mode)
+            assert(first["id"]==valid[mode][0]["id"] and first["index"]==1 and valid==original)
+        var malformed:Dictionary=base.duplicate(true)
+        for unit in malformed["units"]:
+            if unit["faction"]==side:
+                unit["faction"]=str(side)
+        var frozen:Dictionary=malformed.duplicate(true)
+        var filtered:Dictionary=Navigation.queues(malformed,side,false)
+        assert(filtered["valid"] and filtered["ready"].is_empty() and filtered["attention"].is_empty())
+        assert(malformed==frozen)
+    assert(phases==20 and projections==36)
+    print("PASS navigation authority: 20 invalid phases, 36 invalid queue projections, 4 legal recoveries, no mutation")
