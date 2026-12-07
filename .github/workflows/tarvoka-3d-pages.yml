@@ -3275,6 +3275,9 @@ jobs:
                       adapter = Path('scripts/ui/BastionStudioAdapter.gd')
                       assert adapter.is_file() and b'func _a08_review_key(' in adapter.read_bytes(), 'Missing optional A08 Studio integration'
                       info['a08_optional_review'] = 'structural-v1'
+                      if b'const COCKPIT_FLAG:String="a08_cockpit_intake_review"' in finish_source.read_bytes():
+                          assert b'func _a08_set_review_mode(' in adapter.read_bytes() and b'revision-cabina' in adapter.read_bytes(), 'Missing optional cockpit Studio integration'
+                          info['a08_cockpit_review'] = 'conformal-v1'
           landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
           if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
               landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()

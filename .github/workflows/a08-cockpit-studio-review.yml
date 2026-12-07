@@ -1,0 +1,75 @@
+name: TARVOKA A08 three-mode native Studio review
+on:
+  push:
+    branches: ['integration/a08-optional-cockpit-studio-20261207']
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08InspectionFinishV110.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_cockpit_intake_review.gd','tests/test_a08_cockpit_studio.gd','.github/workflows/a08-cockpit-studio-review.yml']
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import real project
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-cockpit-studio-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-cockpit-studio-import.log; then exit 1; fi
+      - name: Verify legacy and new modes in the actual shared Studio
+        run: |
+          set -euo pipefail
+          for test in test_a08_shared_studio test_a08_optional_studio_review test_a08_cockpit_intake_review test_a08_cockpit_studio; do
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" 2>&1 | tee "/tmp/$test.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$test.log"; then exit 1; fi
+          done
+          grep -F 'PASS A08 shared Studio' /tmp/test_a08_shared_studio.log
+          grep -F 'PASS A08 OPTIONAL STUDIO:' /tmp/test_a08_optional_studio_review.log
+          grep -F 'PASS A08 COCKPIT REVIEW:' /tmp/test_a08_cockpit_intake_review.log
+          grep -F 'PASS A08 COCKPIT STUDIO:' /tmp/test_a08_cockpit_studio.log
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          root=Path('build/qa/a08-cockpit-studio')
+          expected={f'{mode}_{layout}.png' for mode in ('standard','structural','cockpit') for layout in ('desktop','mobile')}
+          assert {p.name for p in root.glob('*.png')}==expected
+          hashes,images={},{}
+          for name in sorted(expected):
+              p=root/name
+              with Image.open(p) as im:
+                  rgb=im.convert('RGB')
+                  assert any(lo!=hi for lo,hi in rgb.getextrema())
+                  images[name]=rgb
+              hashes[name]=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert len(set(hashes.values()))==6
+          diffs={}
+          for layout in ('desktop','mobile'):
+              for left,right in (('standard','structural'),('structural','cockpit')):
+                  a,b=images[f'{left}_{layout}.png'],images[f'{right}_{layout}.png']
+                  assert a.size==b.size and a.size[0]>100 and a.size[1]>100
+                  diffs[f'{left}_{right}_{layout}']=sum(ImageChops.difference(a,b).convert('L').histogram()[9:])
+          assert min(diffs.values())>=100,'Each mode must visibly differ'
+          print(json.dumps(diffs))
+          (root/'receipt.json').write_text(json.dumps({'hashes':hashes,'differences':diffs},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-cockpit-studio
+          path: |
+            build/qa/a08-cockpit-studio/
+            build/qa/a08-cockpit-review/
+            /tmp/a08-cockpit-studio-import.log
+            /tmp/test_a08_*.log
+          if-no-files-found: warn
+          retention-days: 14
