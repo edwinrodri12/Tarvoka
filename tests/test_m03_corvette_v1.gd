@@ -385,9 +385,21 @@ func variant(faction:int,lod:int)->int:
         var details:Node3D=m.get_node("Buque/AcabadoCubiertaV113")
         var parts:Array[MeshInstance3D]=[]
         meshes(details,parts)
-        check(parts.size()==12,"physical deck fitting inventory")
+        # Seven authored fittings per flank, including the two V1.26 drains.
+        # Verify names as well as count so duplicates cannot mask missing parts.
+        var expected_fittings:Array[String]=[]
+        for side in [-1,1]:
+            for i in range(2):
+                expected_fittings.append("PieProa_%d_%d"%[side,i])
+            for prefix in ["PasamanosProa","FranjaAntideslizante","DrenajePopa","MarcoEscotilla","MarcoEscotillaExtremo"]:
+                expected_fittings.append("%s_%d"%[prefix,side])
+        var actual_fittings:Array[String]=[]
         for part in parts:
+            actual_fittings.append(str(details.get_path_to(part)))
             closed(part,12,0.000000001)
+        actual_fittings.sort()
+        expected_fittings.sort()
+        check(actual_fittings==expected_fittings and parts.size()==14,"exact physical deck fitting inventory")
         for side in [-1,1]:
             var rail:MeshInstance3D=details.get_node("PasamanosProa_%d"%side)
             for i in range(2):
