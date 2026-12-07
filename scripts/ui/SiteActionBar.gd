@@ -51,7 +51,10 @@ func bind_site(data: Dictionary) -> void:
         return
     _site_pos = data.get("pos",Vector2i(-1,-1))
     title_label.text = str(data.get("detail",""))
-    capturer_menu.get_popup().hide()
+    # Main rebinds this widget during ordinary HUD refreshes. Do not close
+    # a usable popup on every frame; close only when its options disappear.
+    if data.get("capturers",[]).is_empty():
+        capturer_menu.get_popup().hide()
     capturer_menu.get_popup().clear()
     _ids.clear()
     for unit in data.get("capturers",[]):

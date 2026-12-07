@@ -44,7 +44,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         detail += " %s." % (str(marker.get("caption","Base propia")) if active else "Instalación propia")
     else:
         detail += " Instalación militar."
-    if bool(marker.get("capture_pending",false)):
+    if active and bool(marker.get("capture_pending",false)):
         detail += " Captura pendiente: se resuelve al terminar turno."
     if ReviewVisibility.finished(state):
         detail += " Partida terminada · Solo revisión."
@@ -93,7 +93,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         "owner_emblem":Identity.index_for(Identity.key_for(state,owner)) if owner in [0,1] else -1,
         "detail":detail,"income":int(marker.get("income",0)),
         "status":str(marker.get("status","unknown")),
-        "capture_pending":bool(marker.get("capture_pending",false)),
+        "capture_pending":active and bool(marker.get("capture_pending",false)),
         "production":active and site_kind != "city" and owner == viewer,
         "capturers":cap_units,"capturer_count":total
     }

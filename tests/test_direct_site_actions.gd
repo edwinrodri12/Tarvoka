@@ -193,9 +193,23 @@ func _check_review_actions(widget:Control)->void:
                         assert(remote.is_empty())
                 assert(state==before)
                 checks+=1
+            # A physically occupying friendly unit must not advertise a
+            # future capture if the order phase is already invalid/closed.
+            var occupying:Dictionary=base.duplicate(true)
+            occupying["units"][0]["pos"]=rival
+            occupying=Visibility.update_exploration(occupying)
+            assert(SiteData.describe(occupying,rival,side)["capture_pending"])
+            for invalid_winner in [0,1,2,"-1"]:
+                var ended:Dictionary=occupying.duplicate(true)
+                ended["winner"]=invalid_winner
+                var frozen:Dictionary=ended.duplicate(true)
+                var captured:Dictionary=SiteData.describe(ended,rival,side)
+                assert(captured["valid"] and not captured["capture_pending"])
+                assert(not str(captured["detail"]).contains("Captura pendiente"))
+                assert(ended==frozen)
     assert(checks==20 and blocked==32)
     widget.bind_site({})
     var count:int=purchases.size()
     widget.production_button.pressed.emit()
     assert(purchases.size()==count)
-    print("PASS read-only site review: 20 projections, 32 blocked stale actions, no battle mutation")
+    print("PASS read-only site review: 20 projections, 32 blocked stale actions, 16 closed captures, no battle mutation")
