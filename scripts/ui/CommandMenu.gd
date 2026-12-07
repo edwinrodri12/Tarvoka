@@ -167,8 +167,12 @@ func _ready() -> void:
     production_confirm_dialog.title = "Confirmar producción"
     production_confirm_dialog.ok_button_text = "PRODUCIR UNIDAD"
     production_confirm_dialog.cancel_button_text = "CANCELAR"
+    # Godot AcceptDialog normally hides before emitting confirmed. Keep
+    # it visible until our single-use handler consumes the live quote.
+    production_confirm_dialog.dialog_hide_on_ok=false
     production_confirm_dialog.confirmed.connect(_confirm_production)
     production_confirm_dialog.canceled.connect(_discard_production_quote)
+    production_confirm_dialog.visibility_changed.connect(_on_production_dialog_visibility_changed)
     add_child(production_confirm_dialog)
     visibility_changed.connect(_on_command_visibility_changed)
     get_viewport().size_changed.connect(_reflow)
@@ -1068,11 +1072,15 @@ func _on_command_visibility_changed()->void:
     if not is_visible_in_tree():
         _discard_production_quote()
 
+func _on_production_dialog_visibility_changed()->void:
+    if not production_confirm_dialog.visible:
+        _discard_production_quote()
+
 func _discard_production_quote()->void:
     pending_production_role=""
     # Assign a new dictionary: the stored state reference belongs to board.
     _production_quote={}
-    if is_instance_valid(production_confirm_dialog):
+    if is_instance_valid(production_confirm_dialog) and production_confirm_dialog.visible:
         production_confirm_dialog.hide()
 
 func _request_production(role: String) -> void:
@@ -1099,9 +1107,10 @@ func _request_production(role: String) -> void:
 func _confirm_production() -> void:
     var role:String=pending_production_role
     var quote:Dictionary=_production_quote
+    var was_visible:bool=is_instance_valid(production_confirm_dialog) and production_confirm_dialog.visible
     # Consume the confirmation before emitting the synchronous purchase.
     _discard_production_quote()
-    if not is_instance_valid(board) or not is_visible_in_tree() or role.is_empty() or quote.is_empty():
+    if not was_visible or not is_instance_valid(board) or not is_visible_in_tree() or role.is_empty() or quote.is_empty():
         return
     var source:WeakRef=quote["board"]
     var viewer:int=0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))
