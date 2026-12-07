@@ -1,0 +1,80 @@
+name: TARVOKA M03 V1.33 recessed muzzle native review
+on:
+  push:
+    branches: [art/m03-v133-recessed-muzzle-review-20261207]
+    paths: ['.github/workflows/m03-v133-recessed-muzzle-review.yml']
+permissions:
+  contents: read
+jobs:
+  corvette:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version
+      - name: Import and render M03 prototype
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-v1
+          git rev-parse HEAD > build/qa/m03-v1/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd tests/test_m03_corvette_v1.gd > build/qa/m03-v1/source-sha256.txt
+          if test ! -f scripts/ui/CombinedArtStudioWeb.gd && test -f scripts/ui/BastionStudioAdapter.gd; then
+            mv scripts/ui/BastionStudioAdapter.gd /tmp/
+          fi
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-v1/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-v1/import.log; then exit 1; fi
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_corvette_v1.gd 2>&1 | tee build/qa/m03-v1/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m03-v1/native.log; then exit 1; fi
+          grep -F 'PASS M03 V1.33: 27 variants, 135 states, 24 actual native renders' build/qa/m03-v1/native.log
+          test "$(find build/qa/m03-v1 -name '*.png' | wc -l)" -eq 24
+      - name: Independent evidence audit and host-owned controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_evidence.py' -v
+          python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.33 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd
+          python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.33 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd --verify
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_studio_controls_v1.gd 2>&1 | tee build/qa/m03-v1/controls.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-v1/controls.log; then exit 1; fi
+          grep -F 'PASS M03 native controls: actual buttons, selectors, rebuild, delayed effects, sinking and detach' build/qa/m03-v1/controls.log
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_studio_frame_v1.gd 2>&1 | tee build/qa/m03-v1/frame.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-v1/frame.log; then exit 1; fi
+          grep -F 'PASS M03 shared-camera helper: three viewport shapes, two aspect modes, four angles, stable D4 and zoom' build/qa/m03-v1/frame.log
+          grep -F 'PASS M03 default host yaw: longitudinal profile, bow, four actual inspection rasters' build/qa/m03-v1/frame.log
+          grep -F 'PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters' build/qa/m03-v1/frame.log
+          test "$(find build/qa/m03-inspection-angle -name '*.png' | wc -l)" -eq 4
+          grep -F 'PASS M03 visible-side impact: both flanks, two viewport sizes, eight real effect rasters and exact restoration' build/qa/m03-v1/frame.log
+          test "$(find build/qa/m03-impact-preview -name '*.png' | wc -l)" -eq 8
+          sha256sum scripts/ui/M03StudioFrameV1.gd tests/test_m03_studio_frame_v1.gd > build/qa/m03-v1/frame-sha256.txt
+          sha256sum scripts/ui/M03StudioControlsV1.gd tests/test_m03_studio_controls_v1.gd tools/review_m03_evidence.py tools/test_review_m03_evidence.py scripts/ui/VisualStyle.gd tools/review_m01_evidence.py > build/qa/m03-v1/controls-audit-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-v133-native-review
+          path: build/qa/m03-v1/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-v133-inspection-angle
+          path: build/qa/m03-inspection-angle/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m03-v133-visible-side-impact
+          path: build/qa/m03-impact-preview/
+          if-no-files-found: warn
+          retention-days: 14
