@@ -12,9 +12,15 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 static func candidate(state: Dictionary, site_pos: Vector2i, role: String, viewer: int = 0) -> Dictionary:
     if viewer not in [0,1] or not Roles.valid(role):
         return {}
-    var economy: Dictionary = state.get("economy",{})
+    if not state.get("economy") is Dictionary:
+        return {}
+    var economy: Dictionary = state["economy"]
+    if not economy.get("sites") is Array or not economy.get("credits") is Array or economy["credits"].size() != 2:
+        return {}
+    if economy.has("modern") and not economy["modern"] is bool:
+        return {}
     var site: Dictionary = Economy.site_at(economy,site_pos)
-    if site.is_empty() or int(site.get("owner",-1)) != viewer:
+    if site.is_empty() or not site.get("owner") is int or site["owner"] != viewer or not site.get("kind") is String:
         return {}
     var modern: bool = bool(economy.get("modern",false))
     if Economy.producer_for(role,modern) != str(site.get("kind","")):
@@ -23,16 +29,25 @@ static func candidate(state: Dictionary, site_pos: Vector2i, role: String, viewe
     if unit.is_empty():
         return {}
     var price: int = Economy.cost(role)
-    var funds: Array = economy.get("credits",[])
-    var credits: int = int(funds[viewer]) if funds.size() == 2 else 0
-    var allowed: bool = Economy.can_purchase(state,site_pos,role) and int(state.get("faction",-1)) == viewer
+    var funds: Array = economy["credits"]
+    if not funds[viewer] is int or funds[viewer] < 0 or funds[viewer] > Economy.MAX_CREDITS:
+        return {}
+    var credits: int = funds[viewer]
+    var winner: Variant = state.get("winner")
+    var faction: Variant = state.get("faction")
+    var phase_valid: bool = winner is int and winner in [-1,0,1] and faction is int and faction in [0,1]
+    var allowed: bool = phase_valid and faction == viewer and Economy.can_purchase(state,site_pos,role)
     var explanation := "Disponible para producir" if allowed else "Producción no disponible"
     if not allowed:
-        if int(state.get("winner",-1)) != -1:
+        if not phase_valid:
+            explanation = "Estado de turno no válido"
+        elif winner != -1:
             explanation = "La batalla terminó"
-        elif int(state.get("faction",-1)) != viewer:
+        elif faction != viewer:
             explanation = "No es tu turno"
-        elif int(site.get("produced_turn",-1)) == int(economy.get("turn",-2)):
+        elif not site.get("produced_turn") is int or not economy.get("turn") is int or economy["turn"] < 0 or site["produced_turn"] < -1 or site["produced_turn"] > economy["turn"]:
+            explanation = "Estado de producción no válido"
+        elif site["produced_turn"] == economy["turn"]:
             explanation = "La instalación ya produjo este turno"
         elif credits < price:
             explanation = "Faltan %d créditos" % (price - credits)
