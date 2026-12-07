@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Compare = preload("res://scripts/ui/DestinationComparison.gd")
+const ComparisonPanel = preload("res://scripts/ui/DestinationComparisonPanel.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
@@ -33,6 +34,7 @@ func _run() -> void:
     var rows: Array = [first,second,third]
     var comparison: Dictionary = Compare.compare(battle,"A",rows,0,false)
     assert(comparison["valid"] and comparison["count"] == 3)
+    _check_panel_authority(comparison)
     assert(comparison["rows"].size() == 3)
     assert(comparison["rows"][0]["slot"] == 1)
     assert(comparison["rows"][0]["pos"] == first)
@@ -96,6 +98,7 @@ func _run() -> void:
     main._process(0.0)
     assert(main.compact_compare_button != null and main.sidebar_compare_button != null)
     assert(not main.compact_compare_button.disabled)
+    assert(main.compact_compare_button.is_visible_in_tree())
     assert(not main.compact_compare_panel.visible)
     assert(main.board.state == original)
     main.compact_compare_button.emit_signal("pressed")
@@ -110,6 +113,12 @@ func _run() -> void:
     main._process(0.0)
     assert(main.board.comparison_cells().size() == 3)
     assert(main.compact_compare_panel.line_rows[2].visible)
+    assert(main.compact_compare_panel.is_visible_in_tree())
+    assert(main.compact_compare_panel.choose_buttons[1].is_visible_in_tree())
+    assert(main.compact_compare_panel.get_parent()==main.immersive_battle_hud)
+    assert(main.compact_compare_panel.rows_scroll!=null)
+    main.sidebar_compare_panel.choose_buttons[1].pressed.emit()
+    assert(main.board.compare_mode and main.board.pending_order.is_empty())
     assert(main.compact_compare_panel.line_labels[0].text.contains("Cob +1"))
     assert(main.compact_compare_panel.line_labels[1].text.contains("Cob +2"))
     assert(main.compact_compare_panel.line_labels[0].text.contains("Tiro"))
@@ -250,3 +259,63 @@ func _check_comparison_context(main:Control,fixture:Dictionary,cell:Vector2i)->v
     assert(expected["valid"] and board.confirm_pending_order())
     assert(board.state==expected["state"] and denied==5)
     print("PASS comparison context identity: five stale selections denied, three controls locked and exact two-stage recovery")
+
+
+func _check_panel_authority(valid:Dictionary)->void:
+    var host:=Control.new()
+    root.add_child(host)
+    var panel=ComparisonPanel.new()
+    panel.compact=true
+    host.add_child(panel)
+    var requests:Array=[]
+    panel.destination_chosen.connect(func(cell:Vector2i): requests.append(cell))
+    var frozen:Dictionary=valid.duplicate(true)
+    var denied:int=0
+    var recovered:int=0
+    for mode in range(10):
+        var bad:Dictionary=valid.duplicate(true)
+        match mode:
+            0: bad["valid"]="true"
+            1: bad["count"]=2
+            2: bad["rows"]=null
+            3: bad["rows"][1]=false
+            4: bad["rows"][1]["pos"]=bad["rows"][0]["pos"]
+            5: bad["rows"][1]["pos"]=Vector2i(-1,0)
+            6: bad["rows"][1]["slot"]=1
+            7: bad["rows"][1]["cost"]="2"
+            8: bad["rows"][1]["threats"]=-1
+            9: bad["rows"].append(bad["rows"][0])
+        var snapshot:Dictionary=bad.duplicate(true)
+        panel.bind_comparison(bad,true)
+        assert(panel._cells.is_empty())
+        for button in panel.choose_buttons:
+            assert(button.disabled)
+            button.disabled=false
+            button.pressed.emit()
+            denied+=1
+        assert(requests.size()==recovered and bad==snapshot)
+        panel.bind_comparison(valid,true)
+        panel.choose_buttons[0].pressed.emit()
+        recovered+=1
+        assert(requests.size()==recovered and requests.back()==valid["rows"][0]["pos"])
+    for hidden in [host,panel,panel.line_rows[0],panel.choose_buttons[0]]:
+        hidden.hide()
+        panel.choose_buttons[0].pressed.emit()
+        assert(requests.size()==recovered)
+        hidden.show()
+        denied+=1
+    panel.choose_buttons[0].disabled=true
+    panel.choose_buttons[0].pressed.emit()
+    assert(requests.size()==recovered)
+    denied+=1
+    panel.bind_comparison(valid,false)
+    panel.choose_buttons[0].pressed.emit()
+    assert(requests.size()==recovered)
+    denied+=1
+    panel.bind_comparison(valid,true)
+    panel.choose_buttons[2].pressed.emit()
+    assert(requests.back()==valid["rows"][2]["pos"])
+    recovered+=1
+    assert(requests.size()==recovered and valid==frozen and denied==36 and recovered==11)
+    host.queue_free()
+    print("PASS destination panel authority: 36 invalid callbacks blocked, 11 valid recoveries, exact immutable rows")
