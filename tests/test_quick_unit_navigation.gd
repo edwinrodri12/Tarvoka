@@ -198,7 +198,15 @@ func _check_navigation_authority(fixture:Dictionary)->void:
                 match invalid:
                     0: bad["valid"]="true"
                     1: bad[mode]=null
-                    2: bad[mode][0]=false
+                    2:
+                        # Production returns Array[Dictionary]. Construct an
+                        # untyped external projection, rather than violating
+                        # the native array's type contract during setup.
+                        var untyped: Array = []
+                        for entry in bad[mode]:
+                            untyped.append(entry)
+                        untyped[0]=false
+                        bad[mode]=untyped
                     3: bad[mode][0]["id"]=5
                     4: bad[mode][0]["id"]=""
                     5: bad[mode][0]["pos"]="1,2"
