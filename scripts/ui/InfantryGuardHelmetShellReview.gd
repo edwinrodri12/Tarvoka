@@ -88,26 +88,26 @@ static func build(bounds: AABB)->ArrayMesh:
         return null
     return mesh
 
-static func apply(model: Node3D)->bool:
+static func prepare(model: Node3D)->Dictionary:
     if not is_instance_valid(model) or model.is_queued_for_deletion() or model.has_meta(FLAG) or not bool(model.get_meta(Face.FLAG,false)) or not bool(model.get_meta(Trim.FLAG,false)) or str(model.get_meta("tarvoka_infantry_role",""))!="line" or int(model.get_meta("tarvoka_infantry_lod",0))!=8:
-        return false
+        return {}
     var head: Node3D=model.find_child("CabezaRig",true,false) as Node3D
     if head==null:
-        return false
+        return {}
     var helmet: MeshInstance3D=head.get_node_or_null(NodePath(Boot.HELMET)) as MeshInstance3D
     var band: MeshInstance3D=head.get_node_or_null(NodePath(BAND)) as MeshInstance3D
     var legacy: MeshInstance3D=head.get_node_or_null(NodePath(LEGACY)) as MeshInstance3D
     if not Face._valid(helmet,head) or not Face._valid(band,head) or legacy==null or legacy.visible or legacy.material_override!=band.material_override:
-        return false
+        return {}
     if not helmet.mesh is ArrayMesh or helmet.mesh.get_faces().size()!=300 or not band.mesh is ArrayMesh or band.mesh.get_faces().size()!=528 or band.transform!=Transform3D.IDENTITY:
-        return false
+        return {}
     var bounds: AABB=helmet.mesh.get_aabb()
     var radius_z: float=0.30*sin(TAU*2.0/10.0)
     if not Face._same_bounds(bounds,AABB(Vector3(-0.29,0.16,-radius_z),Vector3(0.58,0.475,radius_z*2.0))):
-        return false
+        return {}
     var next: ArrayMesh=build(bounds)
     if next==null:
-        return false
+        return {}
     # The conformal band builder samples the real candidate triangle surface.
     # This detached probe is freed before any change to the actor.
     var probe:=MeshInstance3D.new()
@@ -116,13 +116,21 @@ static func apply(model: Node3D)->bool:
     var refit: ArrayMesh=Trim._shell(probe)
     probe.free()
     if refit==null or refit.get_faces().size()!=528:
-        return false
+        return {}
     var old_band: AABB=band.mesh.get_aabb()
     var new_band: AABB=refit.get_aabb()
     if not is_equal_approx(old_band.position.x,new_band.position.x) or not is_equal_approx(old_band.position.y,new_band.position.y) or not is_equal_approx(old_band.size.x,new_band.size.x) or not is_equal_approx(old_band.size.y,new_band.size.y):
+        return {}
+    return {"helmet":helmet,"band":band,"helmet_mesh":next,"band_mesh":refit}
+
+static func apply(model: Node3D)->bool:
+    var edit: Dictionary=prepare(model)
+    if edit.is_empty():
         return false
     # Commit both surfaces atomically; never leave an old badge on new geometry.
-    helmet.mesh=next
-    band.mesh=refit
+    var helmet: MeshInstance3D=edit["helmet"]
+    var band: MeshInstance3D=edit["band"]
+    helmet.mesh=edit["helmet_mesh"]
+    band.mesh=edit["band_mesh"]
     model.set_meta(FLAG,true)
     return true

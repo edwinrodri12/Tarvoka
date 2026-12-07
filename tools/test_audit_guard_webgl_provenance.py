@@ -175,6 +175,27 @@ class GuardReceiptTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 audit.verify(self.target, {**receipt, key: "0" * 64}, COMMIT)
 
+    def test_shell_comparison_provenance(self):
+        self.fixture("mask")
+        adapter=(self.source/audit.ADAPTER).read_bytes()+b"const GuardHeadComparison = preload('head.gd')\nconst GuardShellComparison = preload('shell.gd')\n"
+        helpers=((audit.HEAD,"guard_head_comparison_sha256"),(audit.CURVED,"guard_curved_visor_sha256"),(audit.EAR,"guard_ear_surface_sha256"),
+                 (audit.SHELL_COMPARISON,"guard_shell_comparison_sha256"),(audit.SHELL,"guard_helmet_shell_sha256"),(audit.COLLAR,"guard_neck_collar_sha256"))
+        for root in (self.source,self.target):
+            self.write(root,audit.ADAPTER,adapter)
+            for path,key in helpers: self.write(root,path,key.encode())
+        receipt=audit.capture(self.source,self.target,COMMIT)
+        self.write(self.target,audit.ADAPTER,adapter.replace(audit.ANCHOR,audit.ANCHOR+audit.G09,1))
+        for path,key in helpers:
+            with self.subTest(path=path):
+                self.assertEqual(audit.verify(self.target,receipt,COMMIT)[key],audit.digest(key.encode()))
+                broken=copy.copy(receipt); del broken[key]
+                with self.assertRaises(ValueError): audit.verify(self.target,broken,COMMIT)
+                self.write(self.target,path,b"tampered")
+                with self.assertRaises(ValueError): audit.verify(self.target,receipt,COMMIT)
+                (self.target/path).unlink()
+                with self.assertRaises(ValueError): audit.verify(self.target,receipt,COMMIT)
+                self.write(self.target,path,key.encode())
+
     def test_head_comparison_provenance(self):
         self.fixture("mask")
         adapter = (self.source / audit.ADAPTER).read_bytes() + b"const GuardHeadComparison = preload('head.gd')\n"

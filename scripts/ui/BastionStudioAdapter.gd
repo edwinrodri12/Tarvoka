@@ -16,6 +16,7 @@ const GuardFaceFinish = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const GuardJawReview = preload("res://scripts/ui/InfantryGuardJawReview.gd")
 const GuardMaskReview = preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
 const GuardHeadComparison = preload("res://scripts/ui/InfantryGuardHeadComparison.gd")
+const GuardShellComparison = preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const GuardLowerBodyReview = preload("res://scripts/ui/InfantryGuardLowerBodyReview.gd")
 const GuardLod8Review = preload("res://scripts/ui/InfantryGuardLod8Review.gd")
 const MedicFaceReview = preload("res://scripts/ui/MedicStudioSculptReview.gd")
@@ -1829,6 +1830,7 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
     _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
     _button(_guard_grip_panel,"Casco curvo · comparar",_guard_head_comparison_button)
+    _button(_guard_grip_panel,"Carcasa y cuello · comparar",_guard_shell_comparison_button)
     _button(_guard_grip_panel,"Biselado inferior · comparar",_guard_lower_body_button)
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
@@ -3444,6 +3446,19 @@ func _guard_swap_lower_face()->bool:
 # Re-selecting an already installed facial edition is a no-op, not a
 # model rebuild. Validate the actual live mesh envelope first.
 # Only an actual native button callback advances this read-only Web QA receipt.
+func _guard_shell_comparison_button()->void:
+    if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    var enabled: bool=not GuardShellComparison.active(model_root)
+    if not GuardShellComparison.select(model_root,enabled):
+        if status_label!=null:
+            status_label.text="Guardia · carcasa y cuello no disponibles para esta selección"
+        return
+    if status_label!=null:
+        status_label.text="Guardia · carcasa y cuello de prueba" if enabled else "Guardia · carcasa y cuello originales"
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+
 func _guard_head_comparison_button()->void:
     if _role!="line" or infantry_review_lod!=8 or not infantry_review_v2 or not _guard_inspection_frame or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return

@@ -66,21 +66,28 @@ static func build(bounds: AABB)->ArrayMesh:
         return null
     return mesh
 
-static func apply(model: Node3D)->bool:
+static func prepare(model: Node3D)->Dictionary:
     if not is_instance_valid(model) or model.is_queued_for_deletion() or model.has_meta(FLAG) or not bool(model.get_meta(Face.FLAG,false)) or str(model.get_meta("tarvoka_infantry_role",""))!="line" or int(model.get_meta("tarvoka_infantry_lod",0))!=8:
-        return false
+        return {}
     var head: Node3D=model.find_child("CabezaRig",true,false) as Node3D
     if not is_instance_valid(head):
-        return false
+        return {}
     var neck: MeshInstance3D=head.get_node_or_null(NodePath(NECK)) as MeshInstance3D
     if not Face._valid(neck,head) or not neck.mesh is CylinderMesh:
-        return false
+        return {}
     var original: CylinderMesh=neck.mesh as CylinderMesh
     if not is_equal_approx(original.top_radius,0.145) or not is_equal_approx(original.bottom_radius,0.145) or not is_equal_approx(original.height,0.17):
-        return false
+        return {}
     var mesh: ArrayMesh=build(original.get_aabb())
     if mesh==null:
+        return {}
+    return {"neck":neck,"mesh":mesh}
+
+static func apply(model: Node3D)->bool:
+    var edit: Dictionary=prepare(model)
+    if edit.is_empty():
         return false
-    neck.mesh=mesh
+    var neck: MeshInstance3D=edit["neck"]
+    neck.mesh=edit["mesh"]
     model.set_meta(FLAG,true)
     return true

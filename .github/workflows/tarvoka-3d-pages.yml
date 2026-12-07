@@ -489,6 +489,18 @@ jobs:
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardJawReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLowerMaskReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardShellComparison.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetShellReview.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardNeckCollarReview.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHeadComparison.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardShellComparison.gd InfantryGuardHelmetTrim.gd
+          copy_infantry_dependency InfantryGuardNeckCollarReview.gd InfantryGuardHelmetShellReview.gd
+          copy_infantry_dependency InfantryGuardNeckCollarReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardFaceFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardBootFinish.gd
+          copy_infantry_dependency InfantryGuardHelmetShellReview.gd InfantryGuardHelmetTrim.gd
           copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardCurvedVisorReview.gd
           copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardEarSurfaceReview.gd
           copy_infantry_dependency InfantryGuardHeadComparison.gd InfantryGuardFaceFinish.gd

@@ -1,6 +1,7 @@
 extends "res://tests/test_guard_ear_surface_review.gd"
 const Shell=preload("res://scripts/ui/InfantryGuardHelmetShellReview.gd")
 const Collar=preload("res://scripts/ui/InfantryGuardNeckCollarReview.gd")
+const ShellComparison=preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const SHELL_OUT: String="res://build/qa/guard-helmet-shell-review"
 
 func _shell_topology(mesh: ArrayMesh,triangle_count: int=320,vertex_count: int=162,edge_count: int=480)->Dictionary:
@@ -100,6 +101,16 @@ func _capture_shell(view: SubViewport,label: String)->PackedByteArray:
     check(im.save_png(SHELL_OUT+"/"+label+".png")==OK,"archive shell "+label)
     return im.get_data()
 
+func _press_shell(studio: Control)->void:
+    var found: Array[Button]=[]
+    for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+        var button: Button=node as Button
+        if button.text=="Carcasa y cuello · comparar":
+            found.append(button)
+    check(found.size()==1,"single actual shell comparison button")
+    if found.size()==1:
+        found[0].pressed.emit()
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHELL_OUT))==OK,"output")
     check(Shell.build(AABB())==null and Collar.build(AABB())==null,"reject empty envelopes")
@@ -194,9 +205,47 @@ func _run()->void:
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"actual mask variant")
     studio.call("_infantry_review_focus",true)
     var actor: Node3D=studio.model_root
-    check(studio._guard_face_focus and Curved.apply(actor) and Ear.apply(actor),"actual curved head baseline")
+    check(studio._guard_face_focus and HeadComparison.select(actor,true),"actual curved head baseline")
     var view: SubViewport=studio.preview
     studio.call("_infantry_review_look",225.0,"oblique")
+    check(LowerBody.select(actor,true),"actual simultaneous lower-body control")
+    var base_state: Dictionary=_state(actor)
+    var base_pixels: PackedByteArray=await _capture_shell(view,"comparison_original")
+    var base_rect: Rect2i=_head_rect(actor,studio.camera,view.size)
+    var base_camera: Transform3D=studio.camera.global_transform
+    var base_zoom: float=studio.camera.size
+    var live_neck: MeshInstance3D=actor.find_child(Collar.NECK,true,false) as MeshInstance3D
+    var saved_neck: Mesh=live_neck.mesh
+    live_neck.mesh=BoxMesh.new()
+    var incomplete: Dictionary=_state(actor)
+    check(not ShellComparison.select(actor,true) and _state(actor)==incomplete and not actor.has_meta(ShellComparison.BANK) and not actor.has_meta(Shell.FLAG) and not actor.has_meta(Collar.FLAG),"late invalid collar preserves every resource")
+    live_neck.mesh=saved_neck
+    _press_shell(studio)
+    check(ShellComparison.active(actor) and HeadComparison.active(actor) and actor.has_meta(LowerBody.FLAG),"all three independent comparisons active")
+    var full_state: Dictionary=_state(actor)
+    var candidate_pixels: PackedByteArray=await _capture_shell(view,"comparison_candidate")
+    var comparison_proof: Dictionary=_pixel_proof(base_pixels,candidate_pixels,view.size,base_rect)
+    check(_pixel_gate(comparison_proof),"localized actual full shell and collar change")
+    check(ShellComparison.select(actor,true) and _state(actor)==full_state,"active shell no-op")
+    check(HeadComparison.select(actor,false) and ShellComparison.active(actor) and actor.has_meta(LowerBody.FLAG),"head control independent")
+    check(HeadComparison.select(actor,true) and _state(actor)==full_state,"head warm resources restored")
+    check(LowerBody.select(actor,false) and ShellComparison.active(actor) and HeadComparison.active(actor),"lower-body control independent")
+    check(LowerBody.select(actor,true) and _state(actor)==full_state,"body warm resources restored")
+    for variant in [0,1,2]:
+        check(studio.call("_guard_grip_compare",true,true,true,true,true,true,variant),"actual live facial swap with full shell")
+        check(studio.model_root==actor and ShellComparison.active(actor) and HeadComparison.active(actor) and actor.has_meta(LowerBody.FLAG),"all three controls survive face change")
+    check(_state(actor)==full_state,"exact resource state after face changes")
+    _press_shell(studio)
+    var restored: PackedByteArray=await _capture_shell(view,"comparison_restored")
+    check(not ShellComparison.active(actor) and _state(actor)==base_state and restored==base_pixels,"restore all three original shell resources and raster")
+    _press_shell(studio)
+    var warm: PackedByteArray=await _capture_shell(view,"comparison_warm")
+    check(ShellComparison.active(actor) and _state(actor)==full_state and warm==candidate_pixels,"warm shell exact resources and raster")
+    _press_shell(studio)
+    var final_frame: PackedByteArray=await _capture_shell(view,"comparison_final")
+    var comparison_ok: bool=not ShellComparison.active(actor) and _state(actor)==base_state and final_frame==base_pixels and studio.model_root==actor and studio.preview==view and studio._guard_face_focus and studio.camera.global_transform==base_camera and studio.camera.size==base_zoom
+    check(comparison_ok,"exact final full comparison actor, viewport, camera and pixels")
+    check(LowerBody.select(actor,false),"restore body before isolated shell evidence")
     var before_front: PackedByteArray=await _capture_shell(view,"front_previous")
     var size: Vector2i=view.size
     var front_rect: Rect2i=_head_rect(actor,studio.camera,size)
@@ -226,7 +275,7 @@ func _run()->void:
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"collar_pixel_proof":collar_proof,"scope":"isolated helmet shell, refitted faction band and neck collar; no default or public route"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"collar_pixel_proof":collar_proof,"comparison_proof":comparison_proof,"comparison_restored":comparison_ok,"scope":"optional reversible helmet shell, refitted faction band and neck collar; no default or public route"},"  "))
         file.close()
     if failures>0:
         quit(1)
