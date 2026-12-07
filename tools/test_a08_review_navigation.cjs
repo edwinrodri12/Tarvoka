@@ -18,6 +18,13 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
           assert(bounds.height<=45&&bounds.width<=220,'Collapsed menu footprint');
           assert.equal(await menu.evaluate(el=>el.open),false);
           await menu.locator('summary').click();
+          // This is the exact selector used by the real WebGL gate. The
+          // optional standard link intentionally shares the canonical URL on A08.
+          const catalog=menu.locator('nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href="?unidad=a08"]');
+          assert.equal(await catalog.count(),1);
+          assert.equal(await catalog.isVisible(),true);
+          const matching=menu.locator('a[href="?unidad=a08"]');
+          assert.equal(await matching.count(),count&&alias==='a08'?2:1,'catalog/finish duplicate regression');
           if(!count||alias==='g05'){
             assert.equal(await section.isVisible(),false,'No unrelated mode navigation');
           }else{
