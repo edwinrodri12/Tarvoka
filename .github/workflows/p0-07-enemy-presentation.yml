@@ -48,6 +48,7 @@ jobs:
             fi
             case "$test" in
               test_touch_board)
+                grep -Fxq 'PASS board pending turn boundary: four direct denials, exact tickets and two legal hotseat transitions' "$log" || failed=1
                 grep -Fxq 'PASS touch board: touch/mouse dedup setting, selection, movement, consumed action, deselect, turn ownership' "$log" || failed=1
                 ;;
               test_display_preferences)

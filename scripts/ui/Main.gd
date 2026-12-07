@@ -1878,7 +1878,7 @@ func _process(_delta: float) -> void:
     var command_locked:bool=board.campaign_locked or board._ai_running
     compact_confirm.disabled = int(board.state.get("winner",-1)) == -1 and (board.pending_order.is_empty() or command_locked)
     compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar")
-    compact_cancel.disabled = board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
+    compact_cancel.disabled = board.pending_order.is_empty() and board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
     compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction",0)) != 0)
     # ImmersiveBattleHud owns its own disabled state and tooltip. Do not
     # overwrite its fresh projection with a legacy sidebar calculation.
@@ -1937,7 +1937,7 @@ func _process(_delta: float) -> void:
     battlefield_status.visible = winner == -1
     order_preview_label.visible = winner == -1 and not board.pending_order.is_empty()
     end_button.disabled = compact_end_turn.disabled
-    cancel_button.disabled = board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
+    cancel_button.disabled = compact_cancel.disabled
     confirm_button.disabled = compact_confirm.disabled
     confirm_button.text = "Ver resultados" if winner != -1 else ("Confirmar ataque" if str(board.pending_order.get("kind","")) == "attack" else ("Confirmar movimiento" if str(board.pending_order.get("kind","")) == "move" else "Confirmar orden"))
     result_banner.visible = winner != -1
@@ -2691,14 +2691,17 @@ func _open_site_production(site_pos: Vector2i) -> void:
     _reveal_screen(command_menu)
 
 func _focus_command_unit(unit_id: String) -> void:
+    if board==null or not board.pending_order.is_empty() or int(board.state.get("winner",-1))!=-1:
+        return
     for unit in board.state.get("units",[]):
         var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",-1))
-        if not unit is Dictionary or str(unit.get("id","")) != unit_id or int(unit.get("faction",-1)) != viewer:
+        if not unit is Dictionary or str(unit.get("id","")) != unit_id or int(unit.get("faction",-1)) != viewer or int(unit.get("hp",0))<=0 or not unit.get("pos") is Vector2i:
             continue
+        if not board.focus_view_cell(unit["pos"]):
+            return
         board.cancel_selection()
         board.selected_id = unit_id
         board.inspected_cell = unit["pos"]
-        board.focus_view_cell(unit["pos"])
         board.queue_redraw()
         command_menu.hide()
         return
