@@ -33,6 +33,10 @@ static func status_tint(marker: Dictionary) -> Color:
             return Color("#B8C3CF")
 
 static func status_symbol(marker: Dictionary) -> String:
+    if str(marker.get("action_phase","active"))!="active":
+        return ""
+    if str(marker.get("kind",""))=="city":
+        return "!" if bool(marker.get("capture_pending",false)) else "$"
     match str(marker.get("status","unknown")):
         "capture":
             return "!"
@@ -50,6 +54,9 @@ static func status_symbol(marker: Dictionary) -> String:
             return ""
 
 static func selected_caption(marker: Dictionary) -> String:
+    var phase: String = str(marker.get("action_phase","active"))
+    if phase!="active":
+        return "Solo revisión" if phase=="review" else "Acciones no disponibles"
     if str(marker.get("kind","")) == "city":
         if bool(marker.get("capture_pending",false)):
             return "Captura al terminar turno"
@@ -129,8 +136,6 @@ static func draw_classic(canvas: CanvasItem, marker: Dictionary, top_left: Vecto
     canvas.draw_rect(flag,Color("#091521"))
     canvas.draw_rect(flag.grow(-maxf(0.7,tile*0.015)),tint)
     var symbol: String = status_symbol(marker)
-    if str(marker.get("kind","")) == "city":
-        symbol = "!" if bool(marker.get("capture_pending",false)) else "$"
     if not symbol.is_empty() and tile >= 30.0:
         var box_size: float = clampf(tile*0.24,10.0,22.0)
         var pos := top_left + Vector2(tile-box_size-tile*0.06,tile*0.06)
@@ -159,8 +164,6 @@ static func draw_iso(canvas: CanvasItem, marker: Dictionary, center: Vector2, hw
     if battery_saver or hw < 18.0:
         return
     var symbol: String = status_symbol(marker)
-    if str(marker.get("kind","")) == "city":
-        symbol = "!" if bool(marker.get("capture_pending",false)) else "$"
     if not symbol.is_empty():
         var badge: Vector2 = center+Vector2(hw*0.43,-hw*0.26)
         var radius: float = clampf(hw*0.13,4.0,10.0)
