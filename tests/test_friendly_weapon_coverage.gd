@@ -12,6 +12,8 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const BattleActions = preload("res://scripts/core/BattleActions.gd")
+const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const TerrainTactics = preload("res://scripts/core/TerrainTactics.gd")
 
 func _initialize() -> void:
     # Artillery attacks from 2 to 4 cells, not adjacent cells. Movement and
@@ -94,6 +96,7 @@ func _initialize() -> void:
     _check_layered_attack_options()
     _check_lazy_combat_observation()
     _check_weapon_footprint_order_and_benchmark()
+    _check_summary_coverage_witness()
     print("PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog")
     quit(0)
 
@@ -774,3 +777,256 @@ func _check_weapon_footprint_order_and_benchmark()->void:
             assert(map==frozen_map and sight==frozen_sight)
     assert(checked==768 and measured==108)
     print("PASS HUD clipped weapon footprint: 768 exact ordered coverage maps, 108 paired samples, domain and fog parity")
+
+# Frozen full-coverage unit_summary from 8a991068; only the function name
+# and qualifications of calls to existing Hints helpers have changed.
+func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) -> String:
+    if unit_id.is_empty() or not state.get("units") is Array:
+        return "Toca una unidad azul para ver su alcance."
+    if not state.get("faction") is int or state["faction"] not in [0,1]:
+        return "Unidad no disponible."
+    if viewer==-1:
+        viewer=state["faction"]
+    if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
+        return "Unidad no disponible."
+    # Selection can outlive the active phase. The presentation viewer,
+    # not the side currently taking orders, owns the private stock view.
+    var selected:Dictionary={}
+    for candidate in state["units"]:
+        if not candidate is Dictionary or candidate.get("id")!=unit_id:
+            continue
+        if not selected.is_empty():
+            return "Unidad no disponible."
+        selected=candidate
+    if selected.is_empty() or not selected.get("faction") is int or selected["faction"] not in [0,1]:
+        return "Unidad no disponible."
+    if selected["faction"]!=viewer:
+        var intel:Dictionary=Hints.inspect_enemy(state,unit_id,viewer)
+        return intel["summary"] if intel["valid"] else "Unidad no disponible."
+    if not Roster.valid_fields(selected):
+        return "Unidad no disponible."
+    for unit in [selected]:
+        var hints: Dictionary = Hints.for_unit(state, unit_id)
+        var availability: String = "Actuo" if bool(unit.get("acted", false)) else ("Movio; puede atacar" if bool(unit.get("moved", false)) else "Disponible")
+        var text: String = "%s | Vida %d | Ataque %d | Defensa %d | Movimiento %d | %s | %d destinos / %d objetivos" % [
+            unit_id, int(unit.get("hp", 0)), int(unit.get("attack", 0)),
+            int(unit.get("defense", 0)), int(unit.get("move_points", 0)),
+            availability, hints["moves"].size(), hints["attacks"].size()
+        ]
+        text += " | Alcance ataque %d-%d" % [int(unit.get("attack_min_range", 1)), int(unit.get("attack_range", 1))]
+        text += " | Clima: %s" % Weather.label(Weather.from_state(state))
+        var weapon_area: Dictionary = Hints.friendly_weapon_coverage(state,unit_id)
+        if not weapon_area.is_empty():
+            text += "\nAzul: movimiento legal | Naranja: cobertura del arma tras mover o desde esta casilla | Rojo: objetivo atacable ahora."
+        elif int(unit.get("attack",0)) <= 0 or Domains.targets(unit).is_empty():
+            text += "\nSin armamento ofensivo."
+        elif not Logistics.can_fire(unit):
+            text += "\nArma sin municion: no puede disparar."
+        elif bool(unit.get("acted",false)):
+            text += "\nYa actuo: no puede volver a disparar este turno."
+        if unit.has("ammo"):
+            var role_key: String = str(unit.get("role", ""))
+            text += " | Municion %d/%d" % [int(unit["ammo"]), Logistics.ammo_capacity(role_key)]
+            if Logistics.fuel_capacity(role_key) > 0:
+                text += " | Combustible %d/%d" % [int(unit["fuel"]), Logistics.fuel_capacity(role_key)]
+            else:
+                text += " | A pie: no necesita combustible"
+            if role_key == "logistics":
+                text += " | Carga del camion: municion %d/%d, combustible %d/%d" % [
+                    int(unit.get("supply_ammo", Logistics.TRUCK_AMMO_CAP)), Logistics.TRUCK_AMMO_CAP,
+                    int(unit.get("supply_fuel", Logistics.TRUCK_FUEL_CAP)), Logistics.TRUCK_FUEL_CAP
+                ]
+            var warning: String = Logistics.alert(unit)
+            if not warning.is_empty():
+                text += "\nATENCION: " + warning
+            var supply_order: Dictionary = Logistics.quote(state, unit_id)
+            if not supply_order.get("valid", false) and (Logistics.ammo_capacity(role_key) > 0 or Logistics.fuel_capacity(role_key) > 0):
+                if Logistics.field_air_service_allowed(state, unit):
+                    text += "\nRecarga: base aerea o camion logistico cercano sobre terreno plano/carretera."
+                elif Domains.domain(unit) == Domains.GROUND:
+                    text += "\nRecarga: instalacion aliada compatible o camion logistico adyacente."
+                else:
+                    text += "\nRecarga: instalacion aerea o naval compatible."
+            if supply_order.get("valid", false):
+                var additions: String = "+%d municion" % int(supply_order["ammo"])
+                if Logistics.fuel_capacity(role_key) > 0:
+                    additions += ", +%d combustible" % int(supply_order["fuel"])
+                text += "\nRecarga desde %s: %s (%s)" % [
+                    "camion" if str(supply_order["source_kind"]) == "truck" else "base",
+                    additions,
+                    "sin costo" if int(supply_order["cost"]) == 0 else "-%d creditos" % int(supply_order["cost"])
+                ]
+                if int(supply_order["cargo_ammo"]) + int(supply_order["cargo_fuel"]) > 0:
+                    text += " | Carga camion: +%d municion, +%d combustible" % [
+                        int(supply_order["cargo_ammo"]), int(supply_order["cargo_fuel"])
+                    ]
+        if unit.has("domain") or unit.has("target_domains"):
+            text += " | Dominio: %s | Objetivos: %s" % [Domains.domain(unit), ", ".join(Domains.targets(unit))]
+        if Visibility.enabled(state):
+            text += " | Vision %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
+        # The selected own unit is necessarily in the player's sight.
+        # In fog we never reveal terrain from another unrevealed coordinate.
+        var location = unit.get("pos", null)
+        if location is Vector2i and Rules.inside(location,state.get("terrain",[])) and state.get("terrain") is Array:
+            var own_faction: int = viewer
+            var is_friendly: bool = int(unit.get("faction", -1)) == own_faction
+            var visible: bool = not Visibility.enabled(state) or Visibility.visible_cells(state, own_faction).has(location)
+            if is_friendly or visible:
+                var terrain: Array = state["terrain"]
+                if Rules.valid_terrain(terrain):
+                    var kind: String = str(terrain[location.y][location.x])
+                    var entry_half: int = Rules.entry_cost_half(kind, Domains.domain(unit),
+                        Logistics.road_fast(unit),Weather.from_state(state),Weather.traction(unit))
+                    if entry_half >= 0:
+                        var role: String = Roles.label(str(unit.get("role", ""))) if unit.has("role") else ("Explorador" if int(unit.get("vision", Visibility.DEFAULT_VISION)) >= 5 else "Soldado")
+                        var cost_label: String = str(entry_half / 2) if entry_half % 2 == 0 else "%.1f" % (float(entry_half) / 2.0)
+                        text += "\nRol: %s | Terreno: %s (entrar cuesta %s) | Cobertura unidad: %d" % [
+                            role, Hints.terrain_name(kind), cost_label, int(unit.get("cover", 0))
+                        ]
+                        if kind == "road" and Logistics.road_fast(unit) and Weather.penalty(Weather.from_state(state),kind,Weather.traction(unit)) == 0:
+                            text += " | Vehiculo motorizado: 2 casillas por punto en carretera despejada"
+                        text += "\n" + TerrainTactics.defensive_description(unit,terrain,state.get("economy",{}))
+        if Roles.valid(str(unit.get("role", ""))):
+            text += "\n" + Roles.counter_description(str(unit["role"]))
+        if not hints["attacks"].is_empty():
+            var damages: PackedStringArray = []
+            for target in hints["attacks"].values():
+                var retaliates: int = int(target.get("counter_damage",0))
+                damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
+                    " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
+            text += " | Danio estimado " + ", ".join(damages)
+        var camp_service:String=Hints.camp_service_summary(state,unit_id,viewer)
+        if not camp_service.is_empty():
+            text += "\n" + camp_service
+        return text
+    return "Unidad no disponible."
+
+
+func _summary_fixture(dimensions:Vector2i,role:String,side:int,fogged:bool,count:int)->Dictionary:
+    var naval:bool=role=="missile_boat"
+    var map:Array=[]
+    for y in range(dimensions.y):
+        var row:Array=[]
+        row.resize(dimensions.x)
+        row.fill("water" if naval else "plain")
+        map.append(row)
+    var origin:=Vector2i(2 if side==0 else dimensions.x-3,2)
+    var army:Array=[Roles.make_unit("own",side,origin,role)]
+    var other:Vector2i=Vector2i(dimensions.x-1 if side==0 else 0,dimensions.y-1)
+    army.append(Roles.make_unit("enemy",1-side,other,"patrol" if naval else "line"))
+    for y in range(dimensions.y):
+        for x in range(dimensions.x):
+            var cell:=Vector2i(x,y)
+            if cell==other or absi(x-origin.x)+absi(y-origin.y)<=2:
+                continue
+            if army.size()>=count:
+                break
+            army.append(Roles.make_unit("filler-%d"%army.size(),1-side,cell,"patrol" if naval else "line"))
+        if army.size()>=count:
+            break
+    assert(army.size()==count)
+    var result:Dictionary=Session.start(army,map,side,fogged,false,false,true)
+    assert(result["units"].size()==count)
+    return result
+
+func _check_summary_coverage_witness()->void:
+    var checked:=0
+    var samples:=0
+    for dimensions in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+        for side in [0,1]:
+            for fogged in [false,true]:
+                for role in ["tank","spg","missile_boat","fighter","uav_recon","logistics"]:
+                    var base:Dictionary=_summary_fixture(dimensions,role,side,fogged,8)
+                    for variant in ["normal","moved","acted","empty_ammo","terminal","inactive"]:
+                        var state:Dictionary=base.duplicate(true)
+                        var unit:Dictionary=state["units"][0]
+                        if variant=="moved":
+                            unit["moved"]=true
+                        elif variant=="acted":
+                            unit["acted"]=true
+                        elif variant=="empty_ammo":
+                            unit["ammo"]=0
+                        elif variant=="terminal":
+                            state["winner"]=side
+                        elif variant=="inactive":
+                            state["faction"]=1-side
+                        var baseline:Dictionary=state.duplicate(true)
+                        var full:Dictionary=Hints.friendly_weapon_coverage(state,"own")
+                        var witness:Dictionary=Hints._friendly_weapon_coverage(state,"own",true)
+                        assert(full.is_empty()==witness.is_empty())
+                        if not full.is_empty():
+                            assert(witness.size()==1 and witness.keys()[0]==full.keys()[0] and witness.values()[0]==true)
+                        for viewer in [side,1-side]:
+                            assert(Hints.unit_summary(state,"own",viewer)==_summary_full_reference(state,"own",viewer))
+                        assert(state==baseline)
+                        checked+=1
+        # Both plain and fogged dense states; actual summary comparisons,
+        # not just the internal first-cell helper.
+        var count:int=48 if dimensions.x==10 else (128 if dimensions.x==24 else 256)
+        for fogged in [false,true]:
+            var state:Dictionary=_summary_fixture(dimensions,"fighter",0,fogged,count)
+            var baseline:Dictionary=state.duplicate(true)
+            var expected:String=_summary_full_reference(state,"own",0)
+            assert(expected.contains("Naranja: cobertura"))
+            var old_times:Array[float]=[]
+            var new_times:Array[float]=[]
+            for sample in range(8):
+                var old_total:=0
+                var new_total:=0
+                var order:Array=[false,true,true,false] if sample%2==0 else [true,false,false,true]
+                for optimized in order:
+                    var start:int=Time.get_ticks_usec()
+                    var actual:String=Hints.unit_summary(state,"own",0) if optimized else _summary_full_reference(state,"own",0)
+                    var elapsed:int=Time.get_ticks_usec()-start
+                    assert(actual==expected)
+                    if optimized:
+                        new_total+=elapsed
+                    else:
+                        old_total+=elapsed
+                old_times.append(float(old_total)/2.0)
+                new_times.append(float(new_total)/2.0)
+                samples+=1
+            old_times.sort()
+            new_times.sort()
+            assert(state==baseline)
+            print("HUD_SUMMARY_AB "+JSON.stringify({"map":"%dx%d"%[dimensions.x,dimensions.y],"units":count,
+                "fog":fogged,"samples":8,"order":"ABBA/BAAB",
+                "reference_median_us":(old_times[3]+old_times[4])/2.0,
+                "witness_median_us":(new_times[3]+new_times[4])/2.0,
+                "reference_p95_us":old_times[7],"witness_p95_us":new_times[7]}))
+    assert(checked==432 and samples==48)
+    # A ground-targeting helicopter above open water has no origin
+    # witness; moving toward a visible shore can create coverage.
+    var fallback_cases:=0
+    for side in [0,1]:
+        var origin:=Vector2i(2 if side==0 else 7,3)
+        var shore:int=6 if side==0 else 3
+        var map:Array=[]
+        for y in range(8):
+            var row:Array=[]
+            for x in range(10):
+                row.append("plain" if x==shore else "water")
+            map.append(row)
+        for fogged in [false,true]:
+            var base:Dictionary=Session.start([Roles.make_unit("own",side,origin,"attack_heli"),
+                Roles.make_unit("enemy",1-side,Vector2i(shore,7),"line")],
+                map,side,fogged,false,false,true)
+            assert(base["units"].size()==2)
+            for moved in [false,true]:
+                var state:Dictionary=base.duplicate(true)
+                state["units"][0]["moved"]=moved
+                var baseline:Dictionary=state.duplicate(true)
+                var origins:Array[Vector2i]=[origin]
+                var sight:Dictionary=Visibility.visible_cells(state,side) if fogged else {}
+                assert(Hints._weapon_footprint(map,origins,1,2,[Domains.GROUND],fogged,sight).is_empty())
+                var full:Dictionary=Hints.friendly_weapon_coverage(state,"own")
+                var witness:Dictionary=Hints._friendly_weapon_coverage(state,"own",true)
+                assert(full.is_empty()==moved and witness.is_empty()==moved)
+                if not moved:
+                    assert(witness.size()==1 and witness.keys()[0]==full.keys()[0])
+                assert(Hints.unit_summary(state,"own",side)==_summary_full_reference(state,"own",side))
+                assert(state==baseline)
+                fallback_cases+=1
+    assert(fallback_cases==8)
+    print("PASS HUD summary coverage witness: 432 exact coverage decisions, 864 identical viewer texts, 48 paired samples")
+    print("PASS HUD summary movement fallback: eight mirrored shore cases without origin witness")
