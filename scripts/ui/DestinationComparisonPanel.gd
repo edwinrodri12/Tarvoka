@@ -12,6 +12,7 @@ var line_labels: Array[Label] = []
 var choose_buttons: Array[Button] = []
 var line_rows: Array[HBoxContainer] = []
 var _cells: Array[Vector2i] = []
+var rows_scroll: ScrollContainer
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_PASS
@@ -30,14 +31,26 @@ func _ready() -> void:
     stack.mouse_filter = Control.MOUSE_FILTER_PASS
     add_child(stack)
     title_label = _label(stack,15 if not compact else 13,Color("#F4D994"))
+    var row_parent: VBoxContainer = stack
+    if compact:
+        rows_scroll = ScrollContainer.new()
+        rows_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+        rows_scroll.custom_minimum_size.y = 48
+        rows_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+        stack.add_child(rows_scroll)
+        row_parent = VBoxContainer.new()
+        row_parent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        row_parent.add_theme_constant_override("separation",3)
+        rows_scroll.add_child(row_parent)
     for i in range(3):
         var line := HBoxContainer.new()
         line.add_theme_constant_override("separation",7)
-        stack.add_child(line)
+        row_parent.add_child(line)
         line_rows.append(line)
         var label: Label = _label(line,13 if not compact else 12,Color("#DAE7EF"))
         label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         label.clip_text = true
+        label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
         line_labels.append(label)
         var button := Button.new()
         button.text = "Preparar"
@@ -49,6 +62,9 @@ func _ready() -> void:
         choose_buttons.append(button)
         line.hide()
     note_label = _label(stack,11,Color("#B5C6D1"))
+    note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    note_label.visible = not compact
+    title_label.clip_text = true
     hide()
 
 func _label(parent: Container, font_size: int, color: Color) -> Label:
@@ -96,6 +112,7 @@ func bind_comparison(data: Dictionary, active: bool) -> void:
         line_rows[i].hide()
         choose_buttons[i].disabled = true
         line_labels[i].text = ""
+        line_labels[i].tooltip_text = ""
     if not active:
         hide()
         return
@@ -112,9 +129,11 @@ func bind_comparison(data: Dictionary, active: bool) -> void:
             i+1,pos.x+1,pos.y+1,int(row["cost"]),
             int(row["threats"]),int(row["threat_delta"]),
             int(row["cover"]),int(row["cover_delta"]),int(row["visible_targets"])]
+        line_labels[i].tooltip_text = line_labels[i].text
         choose_buttons[i].disabled = false
         line_rows[i].show()
     note_label.text = ("Elige 1–3 casillas azules. Pulsa Preparar y luego Confirmar. "
         + ("La niebla oculta posibles peligros." if bool(data.get("fog",false))
             else "Riesgo teórico; ninguna casilla garantiza seguridad."))
+    tooltip_text = note_label.text
     show()
