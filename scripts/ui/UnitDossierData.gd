@@ -33,11 +33,7 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
         var site: Dictionary = Economy.site_at(state.get("economy",{}),cell)
         if site.is_empty():
             return {}
-        var overlay: Dictionary = {}
-        for marker in SiteOverlay.snapshots(state,viewer):
-            if marker is Dictionary and marker.get("pos") == cell:
-                overlay = marker
-                break
+        var overlay: Dictionary = SiteOverlay.snapshot_at(state,cell,viewer)
         var sight: Dictionary = Visibility.visible_cells(state,viewer) if Visibility.enabled(state) else {}
         var known_owner: bool = not Visibility.enabled(state) or sight.has(cell) or int(site.get("owner",-1)) == viewer
         var owner: int = int(site.get("owner",-1))
