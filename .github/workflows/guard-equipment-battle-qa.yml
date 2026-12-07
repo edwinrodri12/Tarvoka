@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
@@ -38,11 +38,32 @@ jobs:
           python3 - <<'PY'
           import json, os
           from pathlib import Path
+          from PIL import Image, ImageChops
           p=Path('build/qa/guard-equipment-battle')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert r['poses']==40 and r['faction_checks']==8 and r['retained']==0 and r['map_images']==2
-          assert (p/'map_original.png').read_bytes()!=(p/'map_equipment.png').read_bytes()
+          proof=r['map_pixel_proof']
+          with Image.open(p/'map_original.png') as before, Image.open(p/'map_equipment.png') as after:
+              assert before.format==after.format=='PNG'
+              a,b=before.convert('RGBA'),after.convert('RGBA')
+              assert a.size==b.size==(640,400)==(proof['width'],proof['height'])
+              channels=ImageChops.difference(a,b).split()
+              mask=channels[0]
+              for channel in channels[1:]:
+                  mask=ImageChops.lighter(mask,channel)
+              bbox=mask.getbbox()
+              count=sum(mask.histogram()[1:])
+              assert bbox is not None and list(bbox)==proof['changed_bbox'] and count==proof['changed_pixels'] and count>=64
+              x0,y0,x1,y1=proof['actor_bbox']
+              assert 0<=x0<x1<=a.width and 0<=y0<y1<=a.height
+              inside=sum(mask.crop((x0,y0,x1,y1)).histogram()[1:])
+              assert count-inside==proof['outside_actor']==0
+          assert r['report']['guard_primitive_instances']+r['report']['guard_array_selected']==r['optimized']['instances']
+          assert r['report']['guard_primitive_unique']+r['report']['guard_array_unique']==r['optimized']['unique_geometry']
+          assert r['report']['guard_primitive_reused']+r['report']['guard_array_reused']==r['optimized']['instances']-r['optimized']['unique_geometry']
+          assert r['report']['guard_equipment_count']==r['report']['guard_finish_count']==r['report']['guard_grip_count']==8
+          assert r['report']['guard_face_count']==0 and r['report']['hidden_enemies']==1
           assert r['report']['guard_equipment_count']==8
           assert r['original']['instances']==r['optimized']['instances']
           assert r['optimized']['unique_geometry']<r['original']['unique_geometry']

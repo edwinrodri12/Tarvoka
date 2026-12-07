@@ -1,6 +1,7 @@
 extends "res://tests/test_guard_finish_integration.gd"
 const Equipment=preload("res://scripts/ui/InfantryGuardEquipmentReview.gd")
 const EQUIPMENT_OUT="res://build/qa/guard-equipment-battle"
+var _map_pixel_proof: Dictionary={}
 
 func _identity(actor: Node3D)->Dictionary:
     var result: Dictionary={}
@@ -86,6 +87,68 @@ func _equipment_map_capture(view: SubViewport,label: String)->PackedByteArray:
     check(image.get_size()==Vector2i(640,400) and image.save_png(EQUIPMENT_OUT+"/"+label+".png")==OK,"archive actual map "+label)
     return image.get_data()
 
+func _project_actor(actor: Node3D,cam: Camera3D,size: Vector2i)->Rect2i:
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    for item in actor.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=item as MeshInstance3D
+        if part.mesh==null or not part.is_visible_in_tree():
+            continue
+        for corner in range(8):
+            var world: Vector3=part.to_global(part.mesh.get_aabb().get_endpoint(corner))
+            if cam.is_position_behind(world):
+                return Rect2i()
+            var point: Vector2=cam.unproject_position(world)
+            if not point.is_finite():
+                return Rect2i()
+            lo=lo.min(point)
+            hi=hi.max(point)
+    if not lo.is_finite() or not hi.is_finite():
+        return Rect2i()
+    # Small padding covers raster edge sampling, not an arbitrary screen region.
+    var a:=Vector2i(int(floor(lo.x))-4,int(floor(lo.y))-4)
+    var b:=Vector2i(int(ceil(hi.x))+5,int(ceil(hi.y))+5)
+    return Rect2i(a,b-a).intersection(Rect2i(Vector2i.ZERO,size))
+
+func _map_raster(before: PackedByteArray,after: PackedByteArray,size: Vector2i,allowed: Rect2i)->Dictionary:
+    if size.x<=0 or size.y<=0 or before.size()!=size.x*size.y*4 or after.size()!=before.size() or not allowed.has_area():
+        return {}
+    var count: int=0
+    var outside: int=0
+    var lo:=size
+    var hi:=Vector2i(-1,-1)
+    for y in range(size.y):
+        for x in range(size.x):
+            var i: int=(y*size.x+x)*4
+            if before[i]==after[i] and before[i+1]==after[i+1] and before[i+2]==after[i+2] and before[i+3]==after[i+3]:
+                continue
+            var point:=Vector2i(x,y)
+            count+=1
+            if not allowed.has_point(point):
+                outside+=1
+            lo=lo.min(point)
+            hi=hi.max(point)
+    return {"changed_pixels":count,"outside_actor":outside,"changed_bbox":[lo.x,lo.y,hi.x+1,hi.y+1],
+        "actor_bbox":[allowed.position.x,allowed.position.y,allowed.end.x,allowed.end.y],"width":size.x,"height":size.y}
+
+func _map_gate(proof: Dictionary)->bool:
+    return not proof.is_empty() and proof.get("changed_pixels",0)>=64 and proof.get("outside_actor",-1)==0
+
+func _map_gate_negative_controls()->void:
+    var size:=Vector2i(16,16)
+    var allowed:=Rect2i(4,4,8,8)
+    var blank:=PackedByteArray()
+    blank.resize(16*16*4)
+    var positive: PackedByteArray=blank.duplicate()
+    for y in range(4,12):
+        for x in range(4,12):
+            positive[(y*16+x)*4]=255
+    check(_map_gate(_map_raster(blank,positive,size,allowed)),"localized map positive control")
+    check(not _map_gate(_map_raster(blank,blank,size,allowed)),"identical map rejected")
+    check(not _map_gate(_map_raster(blank,positive,Vector2i(15,16),allowed)),"invalid raster size rejected")
+    positive[0]=255
+    check(not _map_gate(_map_raster(blank,positive,size,allowed)),"outside actor change rejected")
+
 func _full_equipment_map()->int:
     var state: Dictionary=Context.make_state(0,Biomes.TEMPERATE)
     state["units"]=[Roles.make_unit("guard_art",0,Vector2i(3,3),"line")]
@@ -138,11 +201,15 @@ func _full_equipment_map()->int:
     check(not a.has_meta(Equipment.FLAG) and not a.has_meta("tarvoka_infantry_sculpt_finish_v2"),"ordinary public build remains unchanged")
     check(b.has_meta(Equipment.FLAG) and b.has_meta("tarvoka_infantry_ground_contact") and _geometry(b)==Vector2i(68,5700),"actual full map equipped model")
     equipped.hide()
+    var original_rect: Rect2i=_project_actor(a,cam,view.size)
     var first: PackedByteArray=await _equipment_map_capture(view,"map_original")
     original.hide()
     equipped.show()
+    var equipped_rect: Rect2i=_project_actor(b,cam,view.size)
     var second: PackedByteArray=await _equipment_map_capture(view,"map_equipment")
-    check(not first.is_empty() and not second.is_empty() and first!=second,"actual game map art changed")
+    check(original_rect.has_area() and equipped_rect.has_area(),"actual projected actor envelopes")
+    _map_pixel_proof=_map_raster(first,second,view.size,original_rect.merge(equipped_rect))
+    check(_map_gate(_map_pixel_proof),"actual localized map art change "+str(_map_pixel_proof))
     check(state==saved,"public build read-only")
     view.free()
     return 2
@@ -150,6 +217,7 @@ func _full_equipment_map()->int:
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(EQUIPMENT_OUT))==OK,"output")
     _rollback_probe()
+    _map_gate_negative_controls()
     var fixture: Dictionary=_fixture()
     var saved: Dictionary=fixture.duplicate(true)
     var state: Dictionary=fixture["state"]
@@ -203,7 +271,7 @@ func _run()->void:
     check(map_images==2,"two real full map images")
     old.erase("weak_refs")
     new.erase("weak_refs")
-    var receipt: Dictionary={"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"original":old,"optimized":new,"original_factory_us":original_us,"optimized_factory_us":optimized_us,"poses":poses,"retained":retained,"faction_checks":faction_checks,"map_images":map_images,"report":optimized,"failures":failures,"scope":"actual battle factory optional art, exact geometry identities; not physical Android FPS"}
+    var receipt: Dictionary={"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"original":old,"optimized":new,"original_factory_us":original_us,"optimized_factory_us":optimized_us,"poses":poses,"retained":retained,"faction_checks":faction_checks,"map_images":map_images,"map_pixel_proof":_map_pixel_proof,"report":optimized,"failures":failures,"scope":"actual battle factory optional art, exact geometry identities; not physical Android FPS"}
     var file: FileAccess=FileAccess.open(EQUIPMENT_OUT+"/receipt.json",FileAccess.WRITE)
     if file!=null:
         file.store_string(JSON.stringify(receipt,"  "))
