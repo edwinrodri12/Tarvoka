@@ -385,6 +385,7 @@ jobs:
       a08_finish_source_sha256: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
       a08_exhaust_source_sha256: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
       a08_exhaust_review: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
+      a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}
       a07_source_sha256: ${{ steps.studio_identity.outputs.a07_source_sha256 }}
       medic_revision: ${{ steps.studio_identity.outputs.medic_revision }}
       medic_sculpt_sha: ${{ steps.studio_identity.outputs.medic_sculpt_sha }}
@@ -927,6 +928,11 @@ jobs:
             test -s scripts/ui/A08ExhaustInspectionReview.gd
             cmp -s hq-android-v15/scripts/ui/A08ExhaustInspectionReview.gd scripts/ui/A08ExhaustInspectionReview.gd
             printf '%s\n' 'conformal-v1' >/tmp/tarvoka-a08-required-exhaust-review
+          fi
+          if grep -Fq 'func _a08_engine_bounds()' hq-android-v15/scripts/ui/BastionStudioAdapter.gd; then
+            grep -Fq 'func _a08_engine_bounds()' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq 'result["focus"]="engines"' scripts/ui/BastionStudioAdapter.gd
+            printf '%s\n' 'rear-pair-v1' >/tmp/tarvoka-a08-required-engine-macro
           fi
           if [[ "$GITHUB_REF" == "refs/heads/feat/weather-biomes-v21-20261202" || "$GITHUB_REF" == "refs/heads/integration/m07-v13-studio-20261202" || "$GITHUB_REF" == "refs/heads/fix/approved-buildings-retire-power-20261202" ]]; then
             test "$(cat /tmp/tarvoka-studio-source-sha)" = "$GITHUB_SHA"
@@ -3327,11 +3333,15 @@ jobs:
           required_exhaust = Path('/tmp/tarvoka-a08-required-exhaust-review')
           if required_exhaust.is_file():
               assert info.get('a08_exhaust_review') == required_exhaust.read_text().strip(), 'Required A08 exhaust capability lost during export'
-          macro_adapter = Path('scripts/ui/BastionStudioAdapter.gd').read_bytes()
+          macro_adapter_path = Path('scripts/ui/BastionStudioAdapter.gd')
+          macro_adapter = macro_adapter_path.read_bytes() if macro_adapter_path.is_file() else b''
           if b'func _a08_engine_bounds()' in macro_adapter:
               assert info.get('a08_exhaust_review') == 'conformal-v1', 'Missing exhaust predecessor for macro camera'
               assert b'var a08_view:Variant=' in macro_adapter and b'_a08_look("engines")' in macro_adapter and b'result["focus"]="engines"' in macro_adapter, 'Incomplete A08 macro camera'
               info['a08_engine_macro'] = 'rear-pair-v1'
+          required_macro = Path('/tmp/tarvoka-a08-required-engine-macro')
+          if required_macro.is_file():
+              assert info.get('a08_engine_macro') == required_macro.read_text().strip(), 'Required A08 engine macro lost during export'
           landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
           if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
               landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()
@@ -3488,6 +3498,7 @@ jobs:
               output.write('a08_finish_source_sha256=' + info.get('a08_finish_source_sha256', '') + '\n')
               output.write('a08_exhaust_source_sha256=' + info.get('a08_exhaust_source_sha256', '') + '\n')
               output.write('a08_exhaust_review=' + info.get('a08_exhaust_review', '') + '\n')
+              output.write('a08_engine_macro=' + info.get('a08_engine_macro', '') + '\n')
               output.write('a07_source_sha256=' + info.get('a07_source_sha256', '') + '\n')
               output.write('medic_revision=' + info['medic_preview_revision'] + '\n')
               output.write('medic_sculpt_sha=' + info['medic_preview_sculpt_sha256'] + '\n')
@@ -4397,6 +4408,7 @@ jobs:
           EXPECTED_A08_FINISH: ${{ steps.studio_identity.outputs.a08_finish_source_sha256 }}
           EXPECTED_A08_EXHAUST: ${{ steps.studio_identity.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ steps.studio_identity.outputs.a08_exhaust_review }}
+          EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}
         run: |
           set -euo pipefail
           if [ ! -s scripts/ui/A08BomberV1.gd ]; then exit 0; fi
@@ -4506,6 +4518,7 @@ jobs:
           EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
+          EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
           EXPECTED_MEDIC: ${{ needs.build.outputs.medic_revision }}
           EXPECTED_MEDIC_SCULPT: ${{ needs.build.outputs.medic_sculpt_sha }}
           EXPECTED_MEDIC_KIT: ${{ needs.build.outputs.medic_kit_sha }}
@@ -4540,6 +4553,9 @@ jobs:
           a08_finish = os.environ['EXPECTED_A08_FINISH']
           a08_exhaust = os.environ['EXPECTED_A08_EXHAUST']
           a08_exhaust_review = os.environ['EXPECTED_A08_EXHAUST_REVIEW']
+          a08_engine_macro = os.environ['EXPECTED_A08_ENGINE_MACRO']
+          assert a08_engine_macro in ('', 'rear-pair-v1')
+          assert not a08_engine_macro or a08_exhaust_review == 'conformal-v1'
           assert a08_exhaust_review in ('', 'conformal-v1')
           assert not a08_exhaust or re.fullmatch('[a-f0-9]{64}', a08_exhaust)
           if a08_finish:
@@ -4630,6 +4646,7 @@ jobs:
                       assert manifest.get('a08_finish_source_sha256', '') == a08_finish, 'Public A08 finish differs from tested source'
                       assert manifest.get('a08_exhaust_source_sha256', '') == a08_exhaust, 'Public A08 exhaust dependency differs from tested source'
                       assert manifest.get('a08_exhaust_review', '') == a08_exhaust_review, 'Public A08 exhaust capability differs from tested source'
+                      assert manifest.get('a08_engine_macro', '') == a08_engine_macro, 'Public A08 macro capability differs from tested source'
                       assert 'href="?unidad=a08"' in page and a08 in page
                   with fetch('index.pck', attempt) as response:
                       actual = hashlib.sha256()
@@ -4904,6 +4921,7 @@ jobs:
           EXPECTED_A08_FINISH: ${{ needs.build.outputs.a08_finish_source_sha256 }}
           EXPECTED_A08_EXHAUST: ${{ needs.build.outputs.a08_exhaust_source_sha256 }}
           EXPECTED_A08_EXHAUST_REVIEW: ${{ needs.build.outputs.a08_exhaust_review }}
+          EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}
         run: |
           set -euo pipefail
           npm install --no-save playwright-core pngjs
