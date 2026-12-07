@@ -277,7 +277,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_rules.gd
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_rules.gd 2>&1 | tee /tmp/tarvoka-headless-rules.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-rules.log; then exit 1; fi
+          grep -Fxq 'PASS: movement rules and terrain integrity' /tmp/tarvoka-headless-rules.log
+          grep -Fxq 'PASS consolidated road corridors: 36 exact route maps, 108 repeated queries, 36 enemy seals and 36 malformed denials' /tmp/tarvoka-headless-rules.log
+          grep -Fxq 'PASS movement occupancy order: 432 permutations, 36 duplicate lists, 216 budget maps, 36 climate isolations' /tmp/tarvoka-headless-rules.log
+          grep -Fxq 'PASS movement budget frontier: 900 ordered route maps, domains, climates, half points and exhausted budgets' /tmp/tarvoka-headless-rules.log
+          grep -Fxq 'PASS movement scaled costs: 900 exact ordered routes, integer costs, result isolation and 108 paired samples' /tmp/tarvoka-headless-rules.log
 
       - name: Validate city capture messages and fog-safe building inspection
         shell: bash

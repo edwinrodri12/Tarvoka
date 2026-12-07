@@ -187,6 +187,7 @@ jobs:
           grep -Fxq 'PASS HUD movement-only coverage: 272 exact projections, separate combat hints, layered domains and fog parity' /tmp/tarvoka-friendly_weapon_coverage.log
           grep -Fxq 'PASS camp local deployment slot: 512 exact projected-valid comparisons, mirrored caps, occupied/reserved cells and save parity' /tmp/tarvoka-camp_tactics_core.log
           grep -Fxq 'PASS movement budget frontier: 900 ordered route maps, domains, climates, half points and exhausted budgets' /tmp/tarvoka-rules.log
+          grep -Fxq 'PASS movement scaled costs: 900 exact ordered routes, integer costs, result isolation and 108 paired samples' /tmp/tarvoka-rules.log
           grep -Fxq 'PASS HUD indexed layer occupancy: 336 exact ordered projections, 216 paired samples, dense rosters and fog parity' /tmp/tarvoka-friendly_weapon_coverage.log
           grep -Fxq 'PASS camp adaptive service selection: 144 exact strategies and bills, sparse layouts and crossover boundaries' /tmp/tarvoka-camp_services.log
           grep -Fxq 'PASS camp AI shared surface paths: 128 exact decisions, 256 ordered routes, layered occupancy and reservation parity' /tmp/tarvoka-camp_ai.log
@@ -222,7 +223,7 @@ jobs:
           grep -Fxq 'PASS HUD summary coverage witness: 432 exact coverage decisions, 864 identical viewer texts, 48 paired samples' /tmp/tarvoka-friendly_weapon_coverage.log
           grep -Fxq 'PASS HUD summary movement fallback: eight mirrored shore cases without origin witness' /tmp/tarvoka-friendly_weapon_coverage.log
           grep -Fxq 'PASS HUD shared summary sight: 1000 exact viewer texts including malformed and shore fallback, 48 paired samples' /tmp/tarvoka-friendly_weapon_coverage.log
-          echo 'PASS camp integrated evidence: 62 mandatory scenario receipts'
+          echo 'PASS camp integrated evidence: 63 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
