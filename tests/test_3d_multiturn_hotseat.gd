@@ -126,7 +126,7 @@ func _check_external_pending_return(main:Control,view:Control,uid:String,origin:
         if replace_local:
             assert(next_key==sync_key)
         view.sync_live_battle(next_key)
-        assert(view._live_external_pending)
+        assert(view._live_external_pending and view._order_quote.is_empty())
         assert(not view.building_info_panel.visible and not view.unit_detail_panel.visible)
         view._open_3d_unit_detail(uid)
         assert(not view.unit_detail_panel.visible)
@@ -169,6 +169,26 @@ func _check_external_pending_return(main:Control,view:Control,uid:String,origin:
         assert(not view._live_external_pending and production_signals.is_empty())
         assert(not hud.end_turn_button.disabled)
         assert(board.selected_id==uid and board.state==baseline)
+    # An external owner may discard its own ticket without a view change.
+    # Refresh the visible controls automatically; do not strand a stale
+    # local quote or require an extra tap to regain control.
+    assert(view.tap_battle_cell(target))
+    var old:Dictionary=view._order_quote.duplicate(true)
+    var same_key:int=hash([board.state,board.selected_id,board.pending_order])
+    view.sync_live_battle(same_key)
+    var external:Dictionary=Orders.request_preview(board,Orders.legal_intent(board.state,uid,target))
+    assert(Orders.owns_preview(board,external) and not Orders.owns_preview(board,old))
+    assert(hash([board.state,board.selected_id,board.pending_order])==same_key)
+    view.sync_live_battle(same_key)
+    assert(view._live_external_pending and view._order_quote.is_empty())
+    var unchanged_scene:int=view._scene.get_instance_id()
+    var unchanged_camera:Vector3=view._look_at
+    Orders.cancel_preview(board,external)
+    view.sync_live_battle(hash([board.state,board.selected_id,board.pending_order]))
+    assert(not view._live_external_pending and not hud.order_cancel.disabled)
+    assert(not hud.order_panel.visible and not hud.end_turn_button.disabled)
+    assert(board.pending_order.is_empty() and board.state==baseline and board.selected_id==uid)
+    assert(view._scene.get_instance_id()==unchanged_scene and view._look_at.is_equal_approx(unchanged_camera))
     view.end_turn_requested.disconnect(listener)
     view.site_production_requested.disconnect(production_listener)
 
@@ -254,7 +274,7 @@ func _run() -> void:
     assert(not view.visible)
     main.queue_free()
     await process_frame
-    print("PASS 3D external order sync: four ownership transitions, equal-hash replacement, modal and production isolation")
+    print("PASS 3D external order sync: four return cases, two live releases, equal-hash replacement and modal isolation")
     print("PASS 3D external order return: four exact tickets, read-only 3D controls and 2D cancellation across both sides")
     print("PASS TARVOKA 3D multi-turn hotseat: both sides, own fog, camera gestures, safe movement, attack, round trip")
     quit(0)
