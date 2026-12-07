@@ -81,12 +81,15 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
     # The authoritative tactical hints validate terrain, road discounts,
     # occupancy, fog, remaining movement and turn ownership.
     if active and int(state.get("faction",-1)) == viewer:
+        var ready_ids: Array[String] = []
         for unit in cap_units:
-            # A spent capturer cannot have legal moves. Avoid the full
-            # sight/occupancy/attack projection for this read-only row.
+            # Spent and occupying capturers need no movement projection.
             if not bool(unit["at_site"]) and bool(unit["ready"]):
-                var legal: Dictionary = Hints.for_unit(state,str(unit["id"]))
-                unit["reachable_now"] = legal.get("moves",{}).has(cell)
+                ready_ids.append(str(unit["id"]))
+        var movement: Dictionary = Hints.movement_for_units(state,ready_ids)
+        for unit in cap_units:
+            if not bool(unit["at_site"]) and bool(unit["ready"]):
+                unit["reachable_now"] = movement.get(str(unit["id"]),{}).has(cell)
     return {
         "valid":true,"pos":cell,"kind":site_kind,"action_phase":phase,
         "title":str(names.get(site_kind,"Instalación")),
