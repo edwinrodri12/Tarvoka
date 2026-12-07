@@ -1532,6 +1532,10 @@ func _build_battle_hud() -> void:
         button.add_theme_font_size_override("font_size",12)
     compact_tactical_shortcuts.hide()
     immersive_battle_hud.resized.connect(_layout_compact_comparison)
+    # The native containers may settle their actual size after a font,
+    # order or orientation update; recompute against those real bounds.
+    for chrome in [immersive_battle_hud.top_bar,immersive_battle_hud.radar_panel,immersive_battle_hud.camera_buttons,immersive_battle_hud.order_panel,immersive_battle_hud.unit_panel]:
+        chrome.resized.connect(_layout_compact_tactical_shortcuts,CONNECT_DEFERRED)
     battle_hud_commands.hide()
     compact_center.hide()
     compact_iso.hide()
@@ -1693,11 +1697,13 @@ func _layout_compact_tactical_shortcuts() -> void:
         right = dims.x-9.0
         top = maxf(top,hud.camera_buttons.position.y+hud.camera_buttons.size.y+6.0)
     var bottom: float = minf(hud.unit_panel.position.y,hud.end_turn_button.position.y)-6.0
+    if hud.supply_button.visible:
+        bottom = minf(bottom,hud.supply_button.position.y-6.0)
     if right-left < minimum.x or top+minimum.y > bottom:
         compact_tactical_shortcuts.hide()
         return
     compact_tactical_shortcuts.position = Vector2(left,top)
-    compact_tactical_shortcuts.size = Vector2(minf(390.0,right-left),minimum.y)
+    compact_tactical_shortcuts.size = Vector2(maxf(minimum.x,minf(390.0,right-left)),minimum.y)
     compact_tactical_shortcuts.show()
 
 func _toggle_battle_hud() -> void:
