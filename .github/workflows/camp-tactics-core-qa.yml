@@ -218,7 +218,8 @@ jobs:
           grep -Fxq 'PASS 3D preview ticket identity: 24 replacements, 24 exact commits, equal-order replay and forged ticket denial' /tmp/tarvoka-camp_order_classic.log
           grep -Fxq 'PASS 3D structural preview ticket: repeated build and attack quotes deny retired tickets and commit once' /tmp/tarvoka-camp_order_classic.log
           grep -Fxq 'PASS HUD lazy combat observation: 288 exact ordered projections, 144 paired samples, no-target and layered parity' /tmp/tarvoka-friendly_weapon_coverage.log
-          echo 'PASS camp integrated evidence: 58 mandatory scenario receipts'
+          grep -Fxq 'PASS HUD clipped weapon footprint: 768 exact ordered coverage maps, 108 paired samples, domain and fog parity' /tmp/tarvoka-friendly_weapon_coverage.log
+          echo 'PASS camp integrated evidence: 59 mandatory scenario receipts'
           test -s artifacts/tarvoka_camps_classic_radar.png
           test -s artifacts/tarvoka_camps_iso_radar.png
       - name: Archive native checks
