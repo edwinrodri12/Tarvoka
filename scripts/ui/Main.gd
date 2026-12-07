@@ -1672,7 +1672,7 @@ func _battle_summary_key()->int:
         board.campaign_locked,board.require_order_confirmation,
         board.selected_id,board.inspected_enemy_id,board.selected_factory_pos,
         board.inspected_cell,board.pending_order,board.threat_preview_enabled,
-        board.compare_mode,board.compare_candidates])
+        board.compare_mode,board.compare_candidates,board.comparison_state_replaced()])
 
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
@@ -2105,13 +2105,9 @@ func _prepare_compared_destination(cell: Vector2i) -> void:
     _process(0.0)
 
 func _update_comparison_buttons() -> void:
-    var active: bool = board.compare_mode
-    var legal: bool = active or (
-        not board.selected_id.is_empty() and board.pending_order.is_empty()
-        and int(board.state.get("winner",-1)) == -1
-        and (not board.ai_enabled or int(board.state.get("faction",-1)) == 0)
-        and not board.legal_action_hints().get("moves",{}).is_empty())
-    var count: int = board.comparison_cells().size()
+    var count:int=board.comparison_cells().size()
+    var active:bool=board.compare_mode
+    var legal:bool=active or board.can_compare_destinations()
     for button in [sidebar_compare_button,compact_compare_button,expanded_compare_button]:
         if button == null:
             continue

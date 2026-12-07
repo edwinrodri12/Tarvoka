@@ -159,11 +159,13 @@ jobs:
                 ;;
               test_landscape_command_results)
                 grep -Fxq 'PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle' "/tmp/${test}.log"
+                grep -Fxq 'PASS command exit identity: nine stale confirmations denied, native OK and replay isolation' "/tmp/${test}.log"
                 ;;
               test_army_production_landscape)
                 grep -Fxq 'PASS production availability headline: six blocked states and legal recovery match the catalog' "/tmp/${test}.log"
                 grep -Fxq 'PASS live command center: stable rows, equal-state replacement, AI/funds refresh and no passive factory selection' "/tmp/${test}.log"
                 grep -Fxq 'PASS command center cache recovery: explicit temporary mutation cannot hide a restored Main key' "/tmp/${test}.log"
+                grep -Fxq 'PASS command live scroll: legal 35-unit roster, repeated refresh restores offset and reopening retires stale restore' "/tmp/${test}.log"
                 grep -Fxq 'PASS army and production: 2-column 35+ roster, real unit stats, legal purchase gating, actual costs and no combat mutations' "/tmp/${test}.log"
                 ;;
               test_building_info_menu)
@@ -216,6 +218,7 @@ jobs:
                 grep -Fxq 'PASS premove risk: genuine legal delta, fog-safe visible intel, mountain/city cover, compact/desktop cards and zero pre-confirm actions' "/tmp/${test}.log"
                 ;;
               test_destination_comparison)
+                grep -Fxq 'PASS comparison context identity: five stale selections denied, three controls locked and exact two-stage recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS destination comparison: 3 legal positions, supply-safe visible fire, fog/hotseat, real two-stage choice, classic+iso, no mutations' "/tmp/${test}.log"
                 ;;
               test_weather_battles)
@@ -229,7 +232,9 @@ jobs:
                 grep -Fxq 'PASS command production identity: ten denied stale confirmations, exact legal purchase and replay isolation' "/tmp/${test}.log"
                 grep -Fxq 'PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS legacy stale order cancellation: three cancel controls recover without an actor or site' "/tmp/${test}.log"
-                grep -Fxq 'PASS production dialog dismissals: hidden window and native Cancel retire the quote without mutation' "/tmp/${test}.log"
+                grep -Fxq 'PASS production dialog dismissals: hidden window, tab roundtrip, refresh and native Cancel retire quote' "/tmp/${test}.log"
+                grep -Fxq 'PASS command catalog callbacks: seven stale or hidden dispatches denied, current purchase and picker recover' "/tmp/${test}.log"
+                grep -Fxq 'PASS command dossier callbacks: retired detail and filter, hidden tab denial and current map recovery' "/tmp/${test}.log"
                 grep -Fxq 'PASS motorized roads and command menu: vehicle bonus, infantry separation, fuel, AI preview, battle navigation, production and compact mobile resupply' "/tmp/${test}.log"
                 ;;
               test_confirm_orders)
