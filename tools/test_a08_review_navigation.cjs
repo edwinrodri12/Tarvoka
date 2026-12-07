@@ -9,7 +9,7 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
   try{
     for(const viewport of [{width:1280,height:720},{width:844,height:390}]){
       const page=await browser.newPage({viewport,hasTouch:viewport.width===844});
-      for(const [file,count] of [['legacy',0],['structural',2],['cockpit',3],['exhaust',4]]){
+      for(const [file,count] of [['legacy',0],['structural',2],['cockpit',3],['exhaust',4],['macro',4]]){
         for(const alias of ['a08','bomber','bombardero','g05']){
           await page.goto(base+file+'.html?unidad='+alias+'&arte=revision-motores');
           const menu=page.locator('#tarvoka-a02-compact-nav');
@@ -18,6 +18,13 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
           assert(bounds.height<=45&&bounds.width<=220,'Collapsed menu footprint');
           assert.equal(await menu.evaluate(el=>el.open),false);
           await menu.locator('summary').click();
+          // This is the exact selector used by the real WebGL gate. The
+          // optional standard link intentionally shares the canonical URL on A08.
+          const catalog=menu.locator('nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href="?unidad=a08"]');
+          assert.equal(await catalog.count(),1);
+          assert.equal(await catalog.isVisible(),true);
+          const matching=menu.locator('a[href="?unidad=a08"]');
+          assert.equal(await matching.count(),count&&alias==='a08'?2:1,'catalog/finish duplicate regression');
           if(!count||alias==='g05'){
             assert.equal(await section.isVisible(),false,'No unrelated mode navigation');
           }else{
@@ -32,11 +39,22 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
               assert.equal(target.searchParams.get('unidad'),alias);
               assert.equal(target.searchParams.get('arte')||'',modes[i]);
             }
+            const macro=section.locator('a[data-a08-view="motores"]');
+            assert.equal(await macro.count(),file==='macro'?1:0);
+            if(file==='macro'){
+              await Promise.all([page.waitForURL(u=>u.searchParams.get('vista')==='motores'),macro.click()]);
+              assert.equal(new URL(page.url()).searchParams.get('arte'),'revision-motores');
+              assert.equal(new URL(page.url()).searchParams.get('unidad'),alias);
+              await menu.locator('summary').click();
+              assert.equal(await section.locator('[aria-current="page"]').count(),1);
+              assert.equal(await section.locator('[aria-current="page"]').getAttribute('data-a08-view'),'motores');
+            }
             // Actual navigation through all available modes, preserving alias.
             for(let i=0;i<count;i++){
               await Promise.all([page.waitForURL(u=>u.searchParams.get('unidad')===alias&&(u.searchParams.get('arte')||'')===modes[i]),links.nth(i).click()]);
               await menu.locator('summary').click();
               assert.equal(await section.locator('[aria-current="page"]').getAttribute('data-a08-mode'),modes[i]);
+              assert.equal(new URL(page.url()).searchParams.has('vista'),false);
             }
           }
           checked++;
@@ -44,7 +62,7 @@ const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
       }
       await page.close();
     }
-    assert.equal(checked,32);
-    console.log('PASS A08 compact review navigation: 32 browser cases, four capability levels, two layouts, alias-preserving links');
+    assert.equal(checked,40);
+    console.log('PASS A08 compact review navigation: 40 browser cases, five capability levels, two layouts, alias-preserving links');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
