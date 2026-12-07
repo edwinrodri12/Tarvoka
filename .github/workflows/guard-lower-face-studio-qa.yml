@@ -43,6 +43,21 @@ jobs:
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert len(r['rows'])==4 and r['factions']==8 and r['connected_control_checks']==8
+          assert len(r['viewports'])==2
+          viewports={}
+          for item, expected in zip(r['viewports'],[(1280,720),(844,390)]):
+              assert tuple(item['requested'])==tuple(item['window'])==expected
+              assert item['capture_scope']=='native_3d_subviewport'
+              lw,lh=item['logical']
+              rw,rh=item['render']
+              assert 0<rw<=lw and 0<rh<=lh
+              assert abs(lw/lh-expected[0]/expected[1])<0.02
+              viewports[expected]=(rw,rh)
+              for variant in range(3):
+                  with Image.open(p/f'{expected[0]}x{expected[1]}_{variant}.png') as frame:
+                      assert frame.size==(rw,rh)
+              print('Native viewport provenance',item)
+          assert len(viewports)==2 and viewports[(1280,720)]!=viewports[(844,390)]
           assert r['cache']['swaps']==24 and r['cache']['cold_builds']==2 and r['cache']['hits']==25 and r['cache']['retained']==0 and r['cache']['same_selection_checks']==12
           for row in r['rows']:
               w,h=row['size']
@@ -50,7 +65,7 @@ jobs:
               proof=row['proof']
               with Image.open(p/f'{w}x{h}_{v-1}.png') as before, Image.open(p/f'{w}x{h}_{v}.png') as after:
                   a,b=before.convert('RGBA'),after.convert('RGBA')
-                  assert a.size==b.size==(proof['width'],proof['height'])
+                  assert a.size==b.size==(proof['width'],proof['height'])==viewports[(w,h)]
                   channels=ImageChops.difference(a,b).split()
                   mask=channels[0]
                   for channel in channels[1:]:

@@ -148,6 +148,7 @@ func _run()->void:
     studio.call("_display_role","line")
     var view: SubViewport=studio.preview
     var rows: Array[Dictionary]=[]
+    var viewport_receipts: Array[Dictionary]=[]
     for size in [Vector2i(1280,720),Vector2i(844,390)]:
         root.size=size
         await process_frame
@@ -155,6 +156,14 @@ func _run()->void:
         check(studio.call("_studio_apply_guard_entry","proteccion"),"certified entry")
         studio.call("_infantry_review_look",180.0,"frontal")
         var previous: PackedByteArray=await _capture_review(view,"%dx%d_0"%[size.x,size.y])
+        var actual: Vector2i=root.size
+        var logical: Vector2i=Vector2i(root.get_visible_rect().size)
+        var render_size: Vector2i=view.size
+        check(actual==size,"actual native window matches requested dimensions: "+str(actual))
+        check(logical.x>0 and logical.y>0 and absf(float(logical.x)/maxf(1.0,float(logical.y))-float(actual.x)/maxf(1.0,float(actual.y)))<0.02,"logical viewport preserves physical aspect")
+        check(render_size.x>0 and render_size.y>0 and render_size.x<=logical.x and render_size.y<=logical.y,"render viewport is inside logical canvas")
+        check(previous.size()==render_size.x*render_size.y*4,"real RGBA render dimensions")
+        viewport_receipts.append({"requested":[size.x,size.y],"window":[actual.x,actual.y],"logical":[logical.x,logical.y],"render":[render_size.x,render_size.y],"capture_scope":"native_3d_subviewport"})
         var region: Rect2i=_head_rect(studio.model_root,studio.camera,view.size)
         var yaw: float=studio._yaw
         var zoom: float=studio._zoom
@@ -173,6 +182,7 @@ func _run()->void:
                     check(body[key]==current[key],"unrelated exact live resource "+str(key))
             _assert_variant(studio,variant,0)
             var next: PackedByteArray=await _capture_review(view,"%dx%d_%d"%[size.x,size.y,variant])
+            check(root.size==actual and Vector2i(root.get_visible_rect().size)==logical and view.size==render_size,"window, logical canvas and render dimensions remain stable")
             var proof: Dictionary=_pixel_proof(previous,next,view.size,region)
             check(_pixel_gate(proof),"localized actual changes "+str(proof))
             rows.append({"size":[size.x,size.y],"variant":variant,"proof":proof})
@@ -215,7 +225,7 @@ func _run()->void:
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"factions":8,"connected_control_checks":8,"cache":cache,"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"viewports":viewport_receipts,"factions":8,"connected_control_checks":8,"cache":cache,"failures":failures},"  "))
         file.close()
     if failures>0:
         quit(1)
