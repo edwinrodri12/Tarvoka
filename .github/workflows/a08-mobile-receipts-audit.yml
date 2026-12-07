@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent mobile evidence audit
 on:
   push:
-    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206']
+    branches: ['qa/a08-independent-mobile-receipts-20261206', 'qa/a08-mobile-damage-v2-20261206', 'qa/a08-public-touch-proof-20261206', 'qa/a08-browser-loaded-pck-20261206', 'qa/a08-structural-touch-20261207']
     paths:
       - 'tools/review_a08_touch.py'
       - 'tools/test_review_a08_touch.py'
@@ -40,6 +40,11 @@ on:
         required: false
         default: false
         type: boolean
+      review:
+        description: 'Optional structural review (empty = standard)'
+        required: false
+        default: ''
+        type: string
 permissions:
   contents: read
   actions: read
@@ -70,6 +75,7 @@ jobs:
           EXTENDED: ${{ inputs.extended || false }}
           PUBLIC: ${{ inputs.public || false }}
           REQUIRE_LOADED: ${{ inputs.require_loaded || false }}
+          REVIEW: ${{ inputs.review || '' }}
         run: |
           set -euo pipefail
           [[ "$TOUCH_RUN" =~ ^[0-9]+$ && "$PAGES_RUN" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
@@ -122,6 +128,13 @@ jobs:
           if [[ "$REQUIRE_LOADED" == true ]]; then
             test "$PUBLIC" = true
             extra+=(--require-loaded)
+          fi
+          if [[ -n "$REVIEW" ]]; then
+            test "$REVIEW" = structural
+            test "$EXTENDED" = true
+            grep -F 'const STRUCTURE_FLAG:String="a08_structural_panel_review"' /tmp/a08-finish.gd
+            test "$(jq -r .a08_optional_review /tmp/a08-manifest.json)" = structural-v1
+            extra+=(--review structural)
           fi
           /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-touch.zip --source "$SOURCE" --model "$model" --bundle "$bundle" --revision "$revision" "${extra[@]}" --out build/qa/a08-mobile-audit/receipt.json
       - uses: actions/upload-artifact@v4
