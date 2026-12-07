@@ -1,0 +1,68 @@
+name: TARVOKA A08 optional conformal exhaust inspection
+on:
+  push:
+    branches: ['main','integration/a08-exhaust-native-opt-in-20261207']
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08InspectionFinishV110.gd','scripts/ui/A08ExhaustInspectionReview.gd','tests/test_a08_exhaust_inspection_review.gd','.github/workflows/a08-exhaust-review.yml']
+  pull_request:
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08InspectionFinishV110.gd','scripts/ui/A08ExhaustInspectionReview.gd','tests/test_a08_exhaust_inspection_review.gd','.github/workflows/a08-exhaust-review.yml']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import project
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-exhaust-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-exhaust-import.log; then exit 1; fi
+      - name: Verify closed exhaust geometry and real native frames
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_exhaust_inspection_review.gd 2>&1 | tee /tmp/a08-exhaust.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-exhaust.log; then exit 1; fi
+          grep -F 'PASS A08 EXHAUST REVIEW: 27 variants, 675 action pairs, four closed meshes, 248 inspection triangles, six frames' /tmp/a08-exhaust.log
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          folder=Path('build/qa/a08-exhaust-review')
+          expected={f'rear_{i}_{mode}.png' for i in range(3) for mode in ('old','new')}
+          assert {p.name for p in folder.glob('*.png')}==expected
+          hashes,diffs={},{}
+          for i in range(3):
+              images=[]
+              for mode in ('old','new'):
+                  p=folder/f'rear_{i}_{mode}.png'
+                  with Image.open(p) as im:
+                      assert im.format=='PNG' and im.size==(900,650)
+                      rgb=im.convert('RGB')
+                      assert len(rgb.resize((160,90)).quantize(colors=64).getcolors())>=16
+                      images.append(rgb)
+                  hashes[p.name]=hashlib.sha256(p.read_bytes()).hexdigest()
+              dr,dg,db=ImageChops.difference(*images).split()
+              hist=ImageChops.lighter(ImageChops.lighter(dr,dg),db).histogram()
+              diffs[str(i)]=sum(hist[19:])
+          print(json.dumps(diffs))
+          (folder/'receipt.json').write_text(json.dumps({'hashes':hashes,'changed_rgb_gt18':diffs},indent=2))
+          assert min(diffs.values())>=30 and len(set(hashes.values()))==6,'New exhaust must be visible in each rear angle'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-exhaust-review
+          path: |
+            build/qa/a08-exhaust-review/
+            /tmp/a08-exhaust*.log
+          retention-days: 14
