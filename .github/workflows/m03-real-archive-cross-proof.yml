@@ -1,0 +1,62 @@
+name: TARVOKA M03 archived real cross-proof
+on:
+  push:
+    branches: [qa/m03-real-archive-cross-proof-20261206]
+    paths:
+      - '.github/workflows/m03-real-archive-cross-proof.yml'
+      - 'tools/review_m03_cross_proof.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replay pinned real V1.23 public and V1.26 predeploy receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/m03-proof
+          cd /tmp/m03-proof
+          download() {
+            gh api --method GET "repos/$REPO/actions/artifacts/$1/zip" > "$1.zip"
+            printf '%s  %s.zip\n' "$2" "$1" | sha256sum -c -
+          }
+          download 16018011993 72f78ee22a96b91a900e2bc4cfbb50b51ab37f1ecf110e55ff622d86735ae143
+          download 16021518512 e65c9bba28dc7064cbb3871fb14f88aeba09d6d7bf02e52c718fc9052752cf10
+          download 16022572346 5bca85f79078ba8b5db8ec78cc58cf19bfb12526f84be6f7a7852a5a2fe32cb8
+          download 16021597633 f026b15cc3531ef0c95d78b37892e1fdbfd5413f9b6b2941974d2f7d8d69028e
+          download 16020379890 5c4794c8fe9ded27d47c85c0d8305897d61991484c666b8cb407d1f1ae2915c0
+          download 16021922515 3ee3232e77d7b82595f7425443778fff934632896d59e959b2919ebc74f58a98
+          cd "$GITHUB_WORKSPACE"
+          python3 -B tools/review_m03_cross_proof.py /tmp/m03-proof/16018011993.zip /tmp/m03-proof/16021518512.zip --candidate 58efe42aa48efbb61318724477428ea470311f73 --public /tmp/m03-proof/16022572346.zip --bundle /tmp/m03-proof/16021597633.zip | tee /tmp/m03-proof/v123-public.json
+          PYTHONPATH=tools python3 -B - <<'PY' | tee /tmp/m03-proof/v126-predeploy.json
+          import json
+          from review_m03_cross_proof import audit, read_zip
+          proof=audit(read_zip('/tmp/m03-proof/16020379890.zip'),read_zip('/tmp/m03-proof/16021922515.zip'),'0037e8a2e65915b1a2afa1d8e5096b2b70714a07')
+          assert proof['mode']=='predeploy-cross-proof' and proof['revision']=='1.26'
+          print(json.dumps(proof,sort_keys=True))
+          PY
+          python3 -B - <<'PY'
+          import json
+          with open('/tmp/m03-proof/v123-public.json') as f:
+              proof=json.load(f)
+          assert proof['mode']=='public-cross-proof' and proof['revision']=='1.23'
+          assert proof['public']=={'cases':4,'manual_selectors':2,'rgb_receipts':4}
+          assert proof['verified_bundle_sha256']=='f577d6ab34daaae081db48bcb1fb77985ed033510d9375a82fc5741dcab9c3c2'
+          print('PASS M03 archived real V1.23 public and V1.26 predeploy cross-proof')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-real-archived-cross-proof
+          path: /tmp/m03-proof/*.json
+          if-no-files-found: warn
+          retention-days: 14
