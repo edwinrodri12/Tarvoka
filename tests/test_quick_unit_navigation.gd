@@ -299,7 +299,7 @@ func _check_live_shortcuts(main: Control, fixture: Dictionary) -> void:
         assert(board.pending_order.is_empty())
         if mode=="compare":
             assert(board.compare_mode)
-            assert(board.toggle_destination_comparison())
+            assert(not board.toggle_destination_comparison() and not board.compare_mode)
         board.campaign_locked=false
         board._ai_running=false
         main._process(0.0)
