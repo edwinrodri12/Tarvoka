@@ -88,6 +88,52 @@ static func build(bounds: AABB)->ArrayMesh:
         return null
     return mesh
 
+# Memoize only exact float Vector2 keys; never quantize coordinates or change
+# triangle order, ray origin, intersection API, or min-reduction. The detached
+# mesh is immutable throughout this one invocation. No shared/global cache.
+static func _cached_surface_z(xy: Vector2,state: Dictionary)->float:
+    state["requests"]=int(state["requests"])+1
+    var heights: Dictionary=state["heights"]
+    if heights.has(xy):
+        return float(heights[xy])
+    var faces: PackedVector3Array=state["faces"]
+    var origin:=Vector3(xy.x,xy.y,-2.0)
+    var nearest: float=INF
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.ray_intersects_triangle(origin,Vector3.BACK,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            nearest=minf(nearest,(hit as Vector3).z)
+    heights[xy]=nearest
+    state["triangle_tests"]=int(state["triangle_tests"])+int(faces.size()/3)
+    return nearest
+
+static func refit_band(helmet: MeshInstance3D)->Dictionary:
+    if not is_instance_valid(helmet) or helmet.is_queued_for_deletion() or helmet.mesh==null:
+        return {}
+    var faces: PackedVector3Array=helmet.mesh.get_faces()
+    if faces.is_empty() or faces.size()%3!=0:
+        return {}
+    var transformed:=PackedVector3Array()
+    transformed.resize(faces.size())
+    for i in range(faces.size()):
+        transformed[i]=helmet.transform*faces[i]
+        if not transformed[i].is_finite():
+            return {}
+    var state: Dictionary={"faces":transformed,"heights":{},"requests":0,"triangle_tests":0}
+    var sampler: Callable=func(xy: Vector2)->float: return _cached_surface_z(xy,state)
+    var mesh: ArrayMesh=Trim._shell(helmet,sampler)
+    if mesh==null or mesh.get_faces().size()!=528:
+        return {}
+    var unique: int=(state["heights"] as Dictionary).size()
+    var requests: int=int(state["requests"])
+    var triangles: int=int(faces.size()/3)
+    var tests: int=int(state["triangle_tests"])
+    if requests!=1965 or unique<=0 or unique>=requests or tests!=unique*triangles:
+        return {}
+    return {"mesh":mesh,"requests":requests,"unique":unique,"triangle_tests":tests,
+        "source_triangles":triangles,"reference_triangle_tests":requests*triangles,
+        "transformed_vertices":transformed.size()}
+
 static func prepare(model: Node3D)->Dictionary:
     if not is_instance_valid(model) or model.is_queued_for_deletion() or model.has_meta(FLAG) or not bool(model.get_meta(Face.FLAG,false)) or not bool(model.get_meta(Trim.FLAG,false)) or str(model.get_meta("tarvoka_infantry_role",""))!="line" or int(model.get_meta("tarvoka_infantry_lod",0))!=8:
         return {}
@@ -113,8 +159,11 @@ static func prepare(model: Node3D)->Dictionary:
     var probe:=MeshInstance3D.new()
     probe.mesh=next
     probe.transform=helmet.transform
-    var refit: ArrayMesh=Trim._shell(probe)
+    var fit: Dictionary=refit_band(probe)
     probe.free()
+    if fit.is_empty():
+        return {}
+    var refit: ArrayMesh=fit["mesh"] as ArrayMesh
     if refit==null or refit.get_faces().size()!=528:
         return {}
     var old_band: AABB=band.mesh.get_aabb()

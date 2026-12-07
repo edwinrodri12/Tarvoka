@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/ui/InfantryGuardHelmetShellReview.gd'
+      - 'scripts/ui/InfantryGuardHelmetTrim.gd'
       - 'scripts/ui/InfantryGuardNeckCollarReview.gd'
       - 'scripts/ui/InfantryGuardShellComparison.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
@@ -55,6 +56,14 @@ jobs:
               assert (n['triangles'],n['vertices'],n['edges'])==(264,134,396) and n['minimum_face_dot']>=.8
               assert type(x['collar_previous_triangles']) is int and x['collar_previous_triangles']>0
               assert x['collar_delta']==264-x['collar_previous_triangles']
+              for key,triangles in (('refit_original',100),('refit_rounded',320)):
+                  fit=x[key]
+                  assert fit['exact_arrays'] is True and fit['requests']==1965
+                  assert fit['source_triangles']==triangles and fit['transformed_vertices']==3*triangles
+                  assert 0<fit['unique']<1965 and fit['triangle_tests']==fit['unique']*triangles
+                  assert fit['reference_triangle_tests']==1965*triangles and fit['triangle_tests']<fit['reference_triangle_tests']
+                  assert type(fit['reference_us']) is int and fit['reference_us']>=0
+                  assert type(fit['cached_us']) is int and fit['cached_us']>=0
           for angle in ('front','side'):
               row=r['pixel_proof'][angle]
               with Image.open(p/(angle+'_previous.png')) as before, Image.open(p/(angle+'_candidate.png')) as after:

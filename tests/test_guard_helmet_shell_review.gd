@@ -111,6 +111,28 @@ func _press_shell(studio: Control)->void:
     if found.size()==1:
         found[0].pressed.emit()
 
+func _refit_parity(helmet: MeshInstance3D,source: Mesh)->Dictionary:
+    var probe:=MeshInstance3D.new()
+    probe.mesh=source
+    probe.transform=helmet.transform
+    var start: int=Time.get_ticks_usec()
+    var reference: ArrayMesh=Trim._shell(probe)
+    var reference_us: int=Time.get_ticks_usec()-start
+    start=Time.get_ticks_usec()
+    var fit: Dictionary=Shell.refit_band(probe)
+    var cached_us: int=Time.get_ticks_usec()-start
+    probe.free()
+    if reference==null or fit.is_empty():
+        return {}
+    var actual: ArrayMesh=fit["mesh"] as ArrayMesh
+    if actual==null or reference.get_faces()!=actual.get_faces() or reference.surface_get_arrays(0)!=actual.surface_get_arrays(0) or reference.get_aabb()!=actual.get_aabb():
+        return {}
+    fit.erase("mesh")
+    fit["reference_us"]=reference_us
+    fit["cached_us"]=cached_us
+    fit["exact_arrays"]=true
+    return fit
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHELL_OUT))==OK,"output")
     check(Shell.build(AABB())==null and Collar.build(AABB())==null,"reject empty envelopes")
@@ -132,6 +154,13 @@ func _run()->void:
         band.mesh=saved
         var old: Dictionary=_state(actor)
         var previous_triangles: int=_visible_triangles(actor)
+        var previous_parity: Dictionary=_refit_parity(helmet,helmet.mesh)
+        var rounded_mesh: ArrayMesh=Shell.build(helmet.mesh.get_aabb())
+        var rounded_parity: Dictionary=_refit_parity(helmet,rounded_mesh)
+        check(not previous_parity.is_empty() and not rounded_parity.is_empty(),"exact original and rounded band arrays including normals")
+        check(_state(actor)==old,"detached parity never mutates actor")
+        for perf in [previous_parity,rounded_parity]:
+            check(perf.get("requests",0)==1965 and perf.get("unique",1965)<1965 and perf.get("triangle_tests",0)<perf.get("reference_triangle_tests",0),"exact memo reduces actual ray calls")
         if not Shell.apply(actor):
             check(false,"actual shell and refit")
             actor.free()
@@ -189,7 +218,7 @@ func _run()->void:
             check(Family.set_damage(actor,stage),"damage stage")
             for part in [helmet,band,neck]:
                 check(part.mesh.get_instance_id()==collar_state[str(actor.get_path_to(part))]["mesh"],"retain actual candidate geometry")
-        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":220,"topology":topology,"seating":seating,"collar":collar_topology,"collar_previous_triangles":prior_neck_triangles,"collar_delta":264-prior_neck_triangles})
+        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":220,"topology":topology,"seating":seating,"collar":collar_topology,"collar_previous_triangles":prior_neck_triangles,"collar_delta":264-prior_neck_triangles,"refit_original":previous_parity,"refit_rounded":rounded_parity})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
