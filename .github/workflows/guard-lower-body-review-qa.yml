@@ -43,8 +43,12 @@ jobs:
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
           assert all(x['poses']==36 and x['damage_stages']==5 and x['changed_parts']==5 and x['unique_meshes']==3 and x['triangle_delta']==160 for x in r['rows'])
+          assert r['live_comparison']=={'same_actor':True,'restored_front':True,'restored_side':True}
           for angle in ('front','side'):
               row=r['pixel_proof'][angle]
+              with Image.open(p/(angle+'_previous.png')) as previous, Image.open(p/(angle+'_restored.png')) as restored:
+                  assert previous.size==restored.size
+                  assert previous.convert('RGBA').tobytes()==restored.convert('RGBA').tobytes()
               with Image.open(p/(angle+'_previous.png')) as before, Image.open(p/(angle+'_candidate.png')) as after:
                   a,b=before.convert('RGBA'),after.convert('RGBA')
                   assert a.size==b.size==(row['width'],row['height'])

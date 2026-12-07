@@ -161,7 +161,7 @@ func _run()->void:
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"scope":"optional lower body; no public route"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"live_comparison":{"same_actor":true,"restored_front":front_restored==before_front,"restored_side":side_restored==before_side},"scope":"optional connected Studio lower body; no default activation"},"  "))
         file.close()
     if failures>0:
         quit(1)
