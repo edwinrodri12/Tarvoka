@@ -129,6 +129,7 @@ func _run() -> void:
     assert(hud.unit_panel.visible)
     assert(hud.unit_stats.text.contains("PV "))
     assert(main.board.state == baseline)
+    _check_shared_hud_pending_safety(main,view,chosen,landing)
     var before_preview_camera: Vector3 = view._look_at
     assert(view.tap_battle_cell(landing)) # Preview only.
     # V17 must not recenter between the first and second tap of an action.
@@ -666,3 +667,112 @@ func _check_equal_replacement_3d_map(main:Control,view:Control)->void:
     board.tactical_action_committed.disconnect(listener)
     assert(checked==8)
     print("PASS 3D equal replacement UI: eight rejected taps or buttons, external ticket preserved, no state or scene mutation")
+
+
+# Exercise the actual 2D/3D shared HUD projection without executing or
+# replacing any order through the real authority. Restore exact references.
+func _check_shared_hud_pending_safety(main:Control,view:Control,chosen:Dictionary,landing:Vector2i)->void:
+    var board:Control=main.board
+    var huds:Array=[main.immersive_battle_hud,view.immersive_hud]
+    var state_ref:Dictionary=board.state
+    var pending_ref:Dictionary=board.pending_order
+    var baseline:Dictionary=state_ref.duplicate(true)
+    var old_selected:String=board.selected_id
+    var old_ai:bool=board.ai_enabled
+    var old_locked:bool=board.campaign_locked
+    var old_running:bool=board._ai_running
+    var old_compare:bool=board.compare_mode
+    var uid:String=str(chosen["id"])
+    var scene_id:int=view._scene.get_instance_id()
+    var camera:Vector3=view._look_at
+    assert(pending_ref.is_empty() and old_selected==uid and not old_ai and not old_locked and not old_running and not old_compare)
+    var checked:=0
+    var valid_order:Dictionary={"kind":"move","unit_id":uid,"target_id":"","cell":landing}
+    board.pending_order=valid_order
+    for hud in huds:
+        hud.refresh_from_board()
+        assert(hud.unit_panel.visible and hud.order_panel.visible)
+        assert(hud.order_detail.text.contains("Coste ") and hud.end_turn_button.disabled)
+        assert(board.state==baseline and is_same(board.pending_order,valid_order))
+        checked+=1
+    for kind in ["move","attack","deploy_camp","attack_camp"]:
+        for bad_cell in [null,"bad",7,Vector2(2,2),{},Vector2i(-1,0),Vector2i(999,999)]:
+            board.pending_order={"kind":kind,"unit_id":uid,"target_id":"foreign","cell":bad_cell}
+            for hud in huds:
+                _assert_denied_hud_quote(hud,board)
+                assert(hud.unit_panel.visible and board.state==baseline)
+                checked+=1
+    for lock in ["campaign","ai","compare"]:
+        board.campaign_locked=lock=="campaign"
+        board._ai_running=lock=="ai"
+        board.compare_mode=lock=="compare"
+        board.pending_order=valid_order
+        for hud in huds:
+            _assert_denied_hud_quote(hud,board)
+            assert(board.state==baseline)
+            checked+=1
+        board.pending_order={}
+        for hud in huds:
+            hud.refresh_from_board()
+            assert(not hud.order_panel.visible)
+            if lock!="compare":
+                assert(hud.end_turn_button.disabled and not hud.supply_button.visible)
+                assert(hud.end_turn_button.tooltip_text.contains("campaña" if lock=="campaign" else "rival"))
+            checked+=1
+    board.campaign_locked=false
+    board._ai_running=false
+    board.compare_mode=false
+    board.pending_order={"kind":"move","unit_id":"retired","target_id":"","cell":landing}
+    for hud in huds:
+        _assert_denied_hud_quote(hud,board)
+        checked+=1
+    board.state=baseline.duplicate(true)
+    for unit in board.state["units"]:
+        if str(unit.get("id",""))==uid:
+            unit["hp"]=0
+    board.pending_order=valid_order
+    for hud in huds:
+        _assert_denied_hud_quote(hud,board)
+        assert(not hud.unit_panel.visible and hud.idle_label.visible and not hud.supply_button.visible)
+        checked+=1
+    board.state=baseline.duplicate(true)
+    board.state["faction"]=1
+    board.ai_enabled=true
+    var rival:Dictionary={}
+    for unit in board.state["units"]:
+        if int(unit.get("faction",-1))==1 and int(unit.get("hp",0))>0:
+            rival=unit
+            break
+    assert(not rival.is_empty())
+    board.selected_id=str(rival["id"])
+    board.pending_order={"kind":"attack","unit_id":board.selected_id,"target_id":uid,"cell":chosen["pos"]}
+    for hud in huds:
+        _assert_denied_hud_quote(hud,board)
+        assert(not hud.unit_panel.visible and hud.idle_label.visible and not hud.supply_button.visible)
+        assert(hud.turn_label.text=="TURNO DEL RIVAL")
+        checked+=1
+    board.state=state_ref
+    board.pending_order=pending_ref
+    board.selected_id=old_selected
+    board.ai_enabled=old_ai
+    board.campaign_locked=old_locked
+    board._ai_running=old_running
+    board.compare_mode=old_compare
+    for hud in huds:
+        hud.refresh_from_board()
+        assert(hud.unit_panel.visible and not hud.order_panel.visible and not hud.end_turn_button.disabled)
+    assert(board.state==baseline and is_same(board.state,state_ref) and is_same(board.pending_order,pending_ref))
+    assert(view._scene.get_instance_id()==scene_id and view._look_at.is_equal_approx(camera))
+    assert(checked==76)
+    print("PASS shared HUD pending safety: 76 projections, malformed cells, stale actors, locks and rival privacy")
+
+func _assert_denied_hud_quote(hud:Control,board:Control)->void:
+    var state:Dictionary=board.state.duplicate(true)
+    var pending:Dictionary=board.pending_order
+    var pending_before:Dictionary=pending.duplicate(true)
+    hud.refresh_from_board()
+    assert(hud.order_panel.visible and hud.order_title.text=="ORDEN NO DISPONIBLE")
+    assert(hud.order_detail.text=="Orden ya no disponible" and hud.order_detail.tooltip_text.is_empty())
+    assert(hud.camp_confirm_button.disabled and hud.attack_target_button.disabled and not hud.attack_target_button.visible)
+    assert(hud.order_cancel.visible and not hud.order_cancel.disabled and hud.end_turn_button.disabled)
+    assert(board.state==state and is_same(board.pending_order,pending) and pending==pending_before)
