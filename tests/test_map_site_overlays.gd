@@ -135,6 +135,7 @@ func _run() -> void:
     _check_factory_inspection_text()
     _check_capture_index()
     _check_marker_presentation_phase()
+    _check_typed_site_authority()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
 
@@ -451,3 +452,89 @@ func _check_marker_presentation_phase() -> void:
                     assert(bad==frozen)
     assert(invalid_rosters==64)
     print("PASS site marker presentation phase: 48 public markers, 6 contradictory glyphs denied, 64 malformed-roster markers, ownership preserved")
+
+# A malformed owner cannot masquerade as allied and bypass unexplored
+# fog. Keep known map locations but never disclose a fabricated owner.
+func _check_typed_site_authority() -> void:
+    var owner_cases: int=0
+    var capture_cases: int=0
+    var production_cases: int=0
+    var geometry_cases: int=0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var rival := Vector2i(9 if side==0 else 0,3)
+        var city := Vector2i(3,4)
+        var state: Dictionary=Session.start([
+            Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+            Roles.make_unit("X",1-side,rival+Vector2i(-1 if side==0 else 1,0),"line")
+        ],Scenarios.terrain(0),side,true,false,true)
+        assert(not Visibility.visible_cells(state,side).has(rival))
+        assert(not Visibility.explored_cells(state,side).has(rival))
+        for invalid in [str(side),float(side),bool(side),null,2,-3]:
+            var bad: Dictionary=state.duplicate(true)
+            Economy.site_at(bad["economy"],rival)["owner"]=invalid
+            var frozen: Dictionary=bad.duplicate(true)
+            assert(SiteData.snapshot_at(bad,rival,side).is_empty())
+            assert(_at(SiteData.snapshots(bad,side),rival).is_empty())
+            assert(SiteData.owned_factory_status(bad,rival,side)=="unknown")
+            assert(bad==frozen)
+            bad["explored"][str(side)].append(rival)
+            frozen=bad.duplicate(true)
+            var remembered: Dictionary=SiteData.snapshot_at(bad,rival,side)
+            assert(remembered["owner"]==-2 and not remembered["owner_known"])
+            assert(not remembered["capture_pending"] and remembered["status"]=="unknown")
+            assert(remembered==_at(SiteData.snapshots(bad,side),rival))
+            assert(bad==frozen)
+            bad["fog_enabled"]=false
+            bad["units"][0]["pos"]=rival
+            frozen=bad.duplicate(true)
+            var occupied: Dictionary=SiteData.snapshot_at(bad,rival,side)
+            assert(occupied["owner"]==-2 and not occupied["owner_known"])
+            assert(not occupied["capture_pending"] and occupied["status"]=="unknown")
+            assert(occupied==_at(SiteData.snapshots(bad,side),rival))
+            assert(bad==frozen)
+            owner_cases+=3
+        var capture: Dictionary=state.duplicate(true)
+        capture["fog_enabled"]=false
+        capture["units"][0]["pos"]=city
+        assert(SiteData.snapshot_at(capture,city,side)["capture_pending"])
+        for invalid in [["faction",str(side)],["faction",bool(side)],["faction",float(side)],["hp","10"],["hp",true],["hp",0],["hp",10001],["role",null]]:
+            var bad: Dictionary=capture.duplicate(true)
+            bad["units"][0][invalid[0]]=invalid[1]
+            var frozen: Dictionary=bad.duplicate(true)
+            var marker: Dictionary=SiteData.snapshot_at(bad,city,side)
+            assert(not marker["capture_pending"] and marker["status"]=="city")
+            assert(marker==_at(SiteData.snapshots(bad,side),city))
+            assert(bad==frozen)
+            capture_cases+=1
+        var base: Dictionary=state.duplicate(true)
+        base["fog_enabled"]=false
+        assert(SiteData.owned_factory_status(base,own,side)=="ready")
+        for invalid in [["credits",null],["credits",{}],["credits",["1","1"]],["credits",[-1,-1]],["turn","0"],["turn",true]]:
+            var bad: Dictionary=base.duplicate(true)
+            bad["economy"][invalid[0]]=invalid[1]
+            var frozen: Dictionary=bad.duplicate(true)
+            assert(SiteData.owned_factory_status(bad,own,side)=="blocked")
+            var marker: Dictionary=SiteData.snapshot_at(bad,own,side)
+            assert(marker["status"]=="blocked" and marker==_at(SiteData.snapshots(bad,side),own))
+            assert(bad==frozen)
+            production_cases+=1
+        for invalid in [null,"0",false,100001]:
+            var bad: Dictionary=base.duplicate(true)
+            Economy.site_at(bad["economy"],own)["produced_turn"]=invalid
+            var frozen: Dictionary=bad.duplicate(true)
+            assert(SiteData.owned_factory_status(bad,own,side)=="blocked")
+            assert(SiteData.snapshot_at(bad,own,side)["status"]=="blocked")
+            assert(bad==frozen)
+            production_cases+=1
+        for cell in [Vector2i(-1,3),Vector2i(10,3),Vector2i(0,8)]:
+            var bad: Dictionary=base.duplicate(true)
+            bad["economy"]["sites"].append({"pos":cell,"kind":"factory","owner":side,"produced_turn":-1})
+            var frozen: Dictionary=bad.duplicate(true)
+            assert(SiteData.snapshot_at(bad,cell,side).is_empty())
+            assert(_at(SiteData.snapshots(bad,side),cell).is_empty())
+            assert(SiteData.owned_factory_status(bad,cell,side)=="unknown")
+            assert(bad==frozen)
+            geometry_cases+=1
+    assert(owner_cases==36 and capture_cases==16 and production_cases==20 and geometry_cases==6)
+    print("PASS typed site authority: 36 owner privacy projections, 16 invalid capturers, 20 invalid production states, 6 out-of-bounds markers")
