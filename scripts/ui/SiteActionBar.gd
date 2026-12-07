@@ -102,7 +102,11 @@ func bind_site(data: Dictionary) -> void:
     capturer_menu.text = "Ubicar tropa (%d)" % total
     capturer_menu.disabled = _ids.is_empty()
     capturer_menu.visible = _active_projection and not _ids.is_empty()
-    _production_allowed = _active_projection and data.get("production") == true and data.get("friendly") == true and data.get("owner_known") == true and str(data.get("kind","")) != "city"
+    var production: Variant = data.get("production")
+    var friendly: Variant = data.get("friendly")
+    var known: Variant = data.get("owner_known")
+    var kind: String = str(data.get("kind",""))
+    _production_allowed = _active_projection and production is bool and production and friendly is bool and friendly and known is bool and known and kind in ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
     production_button.visible = _production_allowed
     production_button.disabled = not production_button.visible
     var status: String = str(data.get("status",""))
