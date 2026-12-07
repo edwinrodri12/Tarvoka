@@ -282,7 +282,7 @@ func variant(faction:int,lod:int)->int:
         var cabin:StandardMaterial3D=(m.get_node("Buque/Superestructura") as MeshInstance3D).material_override
         var roof:StandardMaterial3D=(m.get_node("Buque/Techo") as MeshInstance3D).material_override
         check(cabin.albedo_texture!=(bridge.material_override as StandardMaterial3D).albedo_texture and cabin.albedo_texture!=roof.albedo_texture,"dedicated cabin face atlas, bridge and roof finishes")
-        check(cabin.albedo_texture.get_width()==384 and cabin.albedo_texture.get_height()==128 and cabin.albedo_texture.get_image().has_mipmaps() and cabin.normal_scale==0.38 and not cabin.uv1_triplanar,"authored UV cabin finish")
+        check(cabin.albedo_texture.get_width()==384 and cabin.albedo_texture.get_height()==128 and cabin.albedo_texture.get_image().has_mipmaps() and is_equal_approx(cabin.normal_scale,0.38) and not cabin.uv1_triplanar,"authored UV cabin finish")
         check(cabin.roughness>=0.93 and cabin.metallic<=0.11 and cabin.roughness_texture.get_image().has_mipmaps() and cabin.normal_texture.get_image().has_mipmaps(),"matte coating with shared PBR maps")
         var shell:MeshInstance3D=m.get_node("Buque/Superestructura")
         var shell_arrays:Array=shell.mesh.surface_get_arrays(0)
