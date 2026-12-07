@@ -281,8 +281,27 @@ func variant(faction:int,lod:int)->int:
     if lod>=13:
         var cabin:StandardMaterial3D=(m.get_node("Buque/Superestructura") as MeshInstance3D).material_override
         var roof:StandardMaterial3D=(m.get_node("Buque/Techo") as MeshInstance3D).material_override
-        check(cabin.albedo_texture==(bridge.material_override as StandardMaterial3D).albedo_texture and cabin.albedo_texture!=roof.albedo_texture,"shared painted cabin and separate roof finish")
-        check(cabin.albedo_texture.get_width()==128 and cabin.albedo_texture.get_image().has_mipmaps() and cabin.normal_scale<0.25,"restrained cabin grain")
+        check(cabin.albedo_texture!=(bridge.material_override as StandardMaterial3D).albedo_texture and cabin.albedo_texture!=roof.albedo_texture,"dedicated cabin face atlas, bridge and roof finishes")
+        check(cabin.albedo_texture.get_width()==384 and cabin.albedo_texture.get_height()==128 and cabin.albedo_texture.get_image().has_mipmaps() and cabin.normal_scale==0.38 and not cabin.uv1_triplanar,"authored UV cabin finish")
+        check(cabin.roughness>=0.93 and cabin.metallic<=0.11 and cabin.roughness_texture.get_image().has_mipmaps() and cabin.normal_texture.get_image().has_mipmaps(),"matte coating with shared PBR maps")
+        var shell:MeshInstance3D=m.get_node("Buque/Superestructura")
+        var shell_arrays:Array=shell.mesh.surface_get_arrays(0)
+        var positions:PackedVector3Array=shell_arrays[Mesh.ARRAY_VERTEX]
+        var uvs:PackedVector2Array=shell_arrays[Mesh.ARRAY_TEX_UV]
+        var tangents:PackedFloat32Array=shell_arrays[Mesh.ARRAY_TANGENT]
+        check(positions.size()==uvs.size() and tangents.size()==positions.size()*4,"actual shell UV and tangent inventory")
+        var zones:Dictionary={}
+        for i in range(0,uvs.size(),3):
+            var zone:int=int(uvs[i].x*3.0)
+            zones[zone]=true
+            for j in range(3):
+                var uv:Vector2=uvs[i+j]
+                check(int(uv.x*3.0)==zone and uv.x>0.0 and uv.x<1.0 and uv.y>0.0 and uv.y<1.0,"padded atlas zone and no face seam crossing")
+            check(absf((uvs[i+1]-uvs[i]).cross(uvs[i+2]-uvs[i]))>0.00000001,"nondegenerate shell UV triangle")
+        check(zones.size()==3,"three actual shell face zones")
+        var cabin_image:Image=cabin.albedo_texture.get_image()
+        var cabin_rough:Image=cabin.roughness_texture.get_image()
+        check(cabin_image.get_pixel(34,64).v<cabin_image.get_pixel(49,64).v-0.08 and cabin_rough.get_pixel(34,64).v>cabin_rough.get_pixel(49,64).v+0.06,"physical weld UV albedo and roughness contrast")
         var vent:StandardMaterial3D=(m.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
         var door:StandardMaterial3D=(m.get_node("Buque/AcabadoSuperestructuraV110/PuertaServicioPopa_-1") as MeshInstance3D).material_override
         for material in [vent,door]:
@@ -593,6 +612,9 @@ func _run()->void:
     var deck_a:=((first.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
     var deck_b:=((second.get_node("Buque/CubiertaPopa") as MeshInstance3D).material_override as StandardMaterial3D)
     check(deck_a!=deck_b and deck_a.albedo_texture==deck_b.albedo_texture,"texture resource reuse without shared material state")
+    var cabin_a:StandardMaterial3D=(first.get_node("Buque/Superestructura") as MeshInstance3D).material_override
+    var cabin_b:StandardMaterial3D=(second.get_node("Buque/Superestructura") as MeshInstance3D).material_override
+    check(cabin_a!=cabin_b and cabin_a.albedo_texture==cabin_b.albedo_texture and cabin_a.normal_texture==cabin_b.normal_texture and cabin_a.roughness_texture==cabin_b.roughness_texture,"dedicated cabin maps reused across factions")
     var service_a:StandardMaterial3D=(first.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
     var service_b:StandardMaterial3D=(second.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
     check(service_a!=service_b and service_a.albedo_texture==service_b.albedo_texture and service_a.normal_texture==service_b.normal_texture,"service atlas shared across factions, instance materials isolated")
@@ -667,7 +689,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.27","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.28","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -726,5 +748,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.27: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.28: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
