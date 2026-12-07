@@ -60,20 +60,33 @@ static func _mapped(source:Mesh,mirror:bool)->ArrayMesh:
         var v:float=clampf((p.z-bounds.position.z)/bounds.size.z,0.0,1.0)
         # The same orientation on both wings, independent of faction paint.
         uv[i]=Vector2(1.0-u if mirror else u,v)
-    # The original structural plates were built with flat SurfaceTool
-    # normals. Regenerate from the identical ordered triangles rather than
-    # passing already packed/decoded normal and tangent arrays through a
-    # second quantization step. No geometry or winding may change.
-    if vertices.size()!=84 or source.get_faces()!=vertices:return null
-    var st:=SurfaceTool.new()
-    st.begin(Mesh.PRIMITIVE_TRIANGLES)
-    st.set_smooth_group(-1)
-    for i in range(vertices.size()):
-        st.set_uv(uv[i])
-        st.add_vertex(vertices[i])
-    st.generate_normals()
-    var mesh:=st.commit()
-    if mesh==null or mesh.get_faces()!=source.get_faces() or mesh.get_aabb()!=bounds:return null
+    # Godot 4.3 serializes vertex/normal/tangent and UV data in separate
+    # buffers. Preserve the original packed vertex bytes (including indices
+    # and quantized normals); populate only the previously absent UV buffer.
+    # Fail closed on an unfamiliar format rather than repacking geometry.
+    var stored:Variant=source.get("_surfaces")
+    if not stored is Array or stored.size()!=1 or not stored[0] is Dictionary:return null
+    var surface:Dictionary=stored[0].duplicate(true)
+    var format:int=int(surface.get("format",0))
+    var count:int=int(surface.get("vertex_count",0))
+    if count!=vertices.size() or count<3 or (format & Mesh.ARRAY_FORMAT_TEX_UV)!=0:return null
+    if (format & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)!=0:return null
+    var old_attributes:PackedByteArray=surface.get("attribute_data",PackedByteArray())
+    if not old_attributes.is_empty():return null
+    var updated:int=format | Mesh.ARRAY_FORMAT_TEX_UV
+    if RenderingServer.mesh_surface_get_format_attribute_stride(updated,count)!=8:return null
+    if RenderingServer.mesh_surface_get_format_offset(updated,count,Mesh.ARRAY_TEX_UV)!=0:return null
+    var uv_bytes:PackedByteArray=uv.to_byte_array()
+    if uv_bytes.size()!=count*8:return null
+    surface["format"]=updated
+    surface["attribute_data"]=uv_bytes
+    var mesh:=ArrayMesh.new()
+    mesh.set("_surfaces",[surface])
+    if mesh.get_surface_count()!=1 or mesh.get_faces()!=source.get_faces() or mesh.get_aabb()!=bounds:return null
+    var revised:Array=mesh.surface_get_arrays(0)
+    for slot in range(Mesh.ARRAY_MAX):
+        if slot!=Mesh.ARRAY_TEX_UV and revised[slot]!=arrays[slot]:return null
+    if revised[Mesh.ARRAY_TEX_UV]!=uv:return null
     if _meshes.size()<MAX_MESH_CACHE:_meshes[key]=mesh
     return mesh
 
