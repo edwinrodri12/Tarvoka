@@ -45,6 +45,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m03-v132-satin-hardware-comparison
+          name: m03-v133-recessed-muzzle-comparison
           path: build/qa/m03-bastion/
           retention-days: 14

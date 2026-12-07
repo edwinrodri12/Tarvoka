@@ -46,6 +46,11 @@ jobs:
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
           assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
+          assert len(r['collar_envelopes'])==3
+          for envelope in r['collar_envelopes']:
+              n=envelope['topology']
+              assert (n['triangles'],n['vertices'],n['edges'])==(264,134,396) and n['minimum_face_dot']>=.84
+              assert len(envelope['bounds'])==3 and all(v>0 for v in envelope['bounds'])
           for x in r['rows']:
               assert x['poses']==36 and x['damage_stages']==5 and x['changed_parts']==2 and x['triangle_delta']==220
               t,s=x['topology'],x['seating']
@@ -53,7 +58,8 @@ jobs:
               assert (s['triangles'],s['vertices'],s['edges'],s['front_samples'],s['rear_samples'])==(176,90,264,960,960)
               assert .003<s['front_min']<=s['front_max']<.022 and .003<s['rear_min']<=s['rear_max']<.022
               n=x['collar']
-              assert (n['triangles'],n['vertices'],n['edges'])==(264,134,396) and n['minimum_face_dot']>=.8
+              assert (n['triangles'],n['vertices'],n['edges'])==(264,134,396) and n['minimum_face_dot']>=.84
+              assert len(x['collar_bounds'])==3 and all(v>0 for v in x['collar_bounds'])
               assert type(x['collar_previous_triangles']) is int and x['collar_previous_triangles']>0
               assert x['collar_delta']==264-x['collar_previous_triangles']
               for key,triangles in (('refit_original',100),('refit_rounded',320)):

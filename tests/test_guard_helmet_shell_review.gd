@@ -4,7 +4,7 @@ const Collar=preload("res://scripts/ui/InfantryGuardNeckCollarReview.gd")
 const ShellComparison=preload("res://scripts/ui/InfantryGuardShellComparison.gd")
 const SHELL_OUT: String="res://build/qa/guard-helmet-shell-review"
 
-func _shell_topology(mesh: ArrayMesh,triangle_count: int=320,vertex_count: int=162,edge_count: int=480)->Dictionary:
+func _shell_topology(mesh: ArrayMesh,triangle_count: int=320,vertex_count: int=162,edge_count: int=480,min_alignment: float=0.80)->Dictionary:
     var faces: PackedVector3Array=mesh.get_faces()
     var ns: PackedVector3Array=mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
     if faces.size()!=3*triangle_count or ns.size()!=faces.size():
@@ -20,7 +20,8 @@ func _shell_topology(mesh: ArrayMesh,triangle_count: int=320,vertex_count: int=1
         n=n.normalized()
         for j in range(3):
             var v: Vector3=ns[i+j]
-            if not v.is_finite() or absf(v.length()-1.0)>1e-4 or v.dot(n)<0.80:
+            if not v.is_finite() or absf(v.length()-1.0)>1e-4:
+                print("GUARD TOPOLOGY invalid normal ",i+j," length=",v.length())
                 return {}
             min_dot=minf(min_dot,v.dot(n))
             var a: String=str(faces[i+j])
@@ -29,10 +30,12 @@ func _shell_topology(mesh: ArrayMesh,triangle_count: int=320,vertex_count: int=1
             vertices[a]=true
             edges[edge]=int(edges.get(edge,0))+1
             directions[edge]=int(directions.get(edge,0))+(1 if a<b else -1)
-    if vertices.size()!=vertex_count or edges.size()!=edge_count:
+    if vertices.size()!=vertex_count or edges.size()!=edge_count or min_dot<min_alignment:
+        print("GUARD TOPOLOGY inventory/alignment: vertices=",vertices.size()," edges=",edges.size()," min_dot=",min_dot," required=",min_alignment)
         return {}
     for key in edges:
         if edges[key]!=2 or directions[key]!=0:
+            print("GUARD TOPOLOGY unmatched edge ",key)
             return {}
     return {"triangles":triangle_count,"vertices":vertex_count,"edges":edge_count,"minimum_face_dot":min_dot}
 
@@ -138,6 +141,25 @@ func _refit_parity(helmet: MeshInstance3D,source: Mesh)->Dictionary:
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHELL_OUT))==OK,"output")
     check(Shell.build(AABB())==null and Collar.build(AABB())==null,"reject empty envelopes")
+    # Reproduce both envelopes: primitive reported bounds, and explicitly
+    # elliptical sampled bounds of the ten-sided physical source. Neither
+    # case may depend on an idealized circular approximation.
+    var cylinder:=CylinderMesh.new()
+    cylinder.top_radius=0.145
+    cylinder.bottom_radius=0.145
+    cylinder.height=0.17
+    cylinder.radial_segments=10
+    var radius_z: float=0.145*sin(TAU*2.0/10.0)
+    var synthetic: Array[Dictionary]=[]
+    for bounds in [cylinder.get_aabb(),AABB(Vector3(-0.145,-0.085,-radius_z),Vector3(0.29,0.17,2.0*radius_z)),AABB(Vector3(-0.145,-0.085,-0.145),Vector3(0.29,0.17,0.29))]:
+        var candidate: ArrayMesh=Collar.build(bounds)
+        check(candidate!=null,"actual and elliptical collar envelopes")
+        if candidate==null:
+            continue
+        var topology: Dictionary=_shell_topology(candidate,264,134,396,0.84)
+        check(not topology.is_empty() and Face._same_bounds(bounds,candidate.get_aabb()),"bounded angular bisectors on all collar envelopes")
+        synthetic.append({"bounds":[bounds.size.x,bounds.size.y,bounds.size.z],"topology":topology})
+    check(synthetic.size()==3,"all synthetic collar envelopes")
     var rows: Array[Dictionary]=[]
     for faction in range(8):
         var actor: Node3D=Models.build("line",faction,true,8)
@@ -204,7 +226,7 @@ func _run()->void:
             if next[key]!=collar_state[key]:
                 collar_changes+=1
                 check(key==neck_path,"collar modifies only actual neck")
-        var collar_topology: Dictionary=_shell_topology(neck.mesh,264,134,396)
+        var collar_topology: Dictionary=_shell_topology(neck.mesh,264,134,396,0.84)
         check(collar_changes==1 and next.size()==collar_state.size() and neck.material_override==neck_material and neck.transform==neck_transform and Face._same_bounds(neck_original.get_aabb(),neck.mesh.get_aabb()),"same neck rig/material/envelope")
         check(not collar_topology.is_empty() and _visible_triangles(actor)==prior_neck_visible+264-prior_neck_triangles,"closed collar with bounded geometry")
         check(not Collar.apply(actor) and _state(actor)==collar_state,"no duplicate collar")
@@ -220,7 +242,7 @@ func _run()->void:
             check(Family.set_damage(actor,stage),"damage stage")
             for part in [helmet,band,neck]:
                 check(part.mesh.get_instance_id()==collar_state[str(actor.get_path_to(part))]["mesh"],"retain actual candidate geometry")
-        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":220,"topology":topology,"seating":seating,"collar":collar_topology,"collar_previous_triangles":prior_neck_triangles,"collar_delta":264-prior_neck_triangles,"refit_original":previous_parity,"refit_rounded":rounded_parity})
+        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":220,"topology":topology,"seating":seating,"collar":collar_topology,"collar_bounds":[neck_original.get_aabb().size.x,neck_original.get_aabb().size.y,neck_original.get_aabb().size.z],"collar_previous_triangles":prior_neck_triangles,"collar_delta":264-prior_neck_triangles,"refit_original":previous_parity,"refit_rounded":rounded_parity})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
@@ -328,7 +350,7 @@ func _run()->void:
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"collar_pixel_proof":collar_proof,"comparison_proof":comparison_proof,"comparison_restored":comparison_ok,"scope":"optional reversible helmet shell, refitted faction band and neck collar; no default or public route"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"collar_envelopes":synthetic,"failures":failures,"pixel_proof":proof,"collar_pixel_proof":collar_proof,"comparison_proof":comparison_proof,"comparison_restored":comparison_ok,"scope":"optional reversible helmet shell, refitted faction band and neck collar; no default or public route"},"  "))
         file.close()
     if failures>0:
         quit(1)
