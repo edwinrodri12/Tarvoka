@@ -675,6 +675,8 @@ func sync_live_battle(sync_key: int) -> void:
     if not visible or not is_instance_valid(_live_board):
         return
     var ownership_changed:bool=_has_external_pending_order()!=_live_external_pending
+    if ownership_changed and not _order_quote.is_empty() and not Orders.owns_preview(_live_board,_order_quote):
+        _drop_3d_quote() # Retire only the local obsolete reference.
     if _live_sync_key == sync_key:
         if ownership_changed:
             _update_order_ui()
