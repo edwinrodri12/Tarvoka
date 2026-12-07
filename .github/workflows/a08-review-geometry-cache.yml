@@ -1,8 +1,10 @@
 name: TARVOKA A08 bounded inspection geometry reuse
 on:
   push:
-    branches: ['perf/a08-inspection-geometry-cache-20261207']
-    paths: ['scripts/ui/A08InspectionFinishV110.gd','tests/test_a08_review_geometry_cache.gd','.github/workflows/a08-review-geometry-cache.yml']
+    branches: ['main','perf/a08-inspection-geometry-cache-20261207','integration/a08-geometry-cache-permanent-20261207']
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08InspectionFinishV110.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_review_geometry_cache.gd','tests/test_a08_structural_panel_review.gd','tests/test_a08_cockpit_intake_review.gd','tests/test_a08_cockpit_studio.gd','tests/test_a08_optional_studio_review.gd','.github/workflows/a08-review-geometry-cache.yml']
+  pull_request:
+    paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08InspectionFinishV110.gd','scripts/ui/BastionStudioAdapter.gd','tests/test_a08_review_geometry_cache.gd','tests/test_a08_structural_panel_review.gd','tests/test_a08_cockpit_intake_review.gd','tests/test_a08_cockpit_studio.gd','tests/test_a08_optional_studio_review.gd','.github/workflows/a08-review-geometry-cache.yml']
 permissions:
   contents: read
 jobs:
