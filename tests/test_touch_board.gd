@@ -423,8 +423,8 @@ func _check_direct_pending_turn_boundary()->void:
         assert(is_same(board.pending_order,pending_ref) and board.pending_order==pending_snapshot)
         assert(Orders.owns_preview(board,quote) and phases.size()==phase_count and board.selected_id==selected and board.view_pan==pan)
         denied+=1
-        assert(Orders.cancel_preview(board,quote))
-        assert(board.pending_order.is_empty())
+        Orders.cancel_preview(board,quote)
+        assert(board.pending_order.is_empty() and not Orders.owns_preview(board,quote))
         board.pending_order={"kind":"unknown","cell":"malformed"}
         pending_ref=board.pending_order
         pending_snapshot=pending_ref.duplicate(true)
