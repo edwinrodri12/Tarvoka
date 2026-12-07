@@ -247,6 +247,35 @@ class TouchTests(unittest.TestCase):
         self.write(files,r)
         with self.assertRaisesRegex(ValueError,'public origin'):verify()
 
+    def test_explicit_exhaust_review(self):
+        files,r=extended_fixture()
+        modern='1.10.3';finish='e'*64
+        r.update(revision=modern,finish=finish,review='exhaust')
+        r['manifest'].update(a08='V'+modern+' EN REVISION',a08_finish_source_sha256=finish,
+                             a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1',a08_exhaust_source_sha256='f'*64)
+        for row in [r['receipt'],*r['lodReceipts'].values()]:
+            lod=row['lod'];active=lod==13
+            row.update(revision=modern,review='exhaust',review_active=active,review_extra_triangles=1164 if active else 0)
+            if row['stage']==0:
+                row['visible_meshes'],row['triangles']={6:(37,1412),8:(46,2016),13:(110,4820)}[lod]
+        base='https://edwinrodri12.github.io/Tarvoka/'
+        r['publicProof']=dict(page=base+'?unidad=bombardero&rev='+SOURCE+'&arte=revision-motores',
+                              pck_url=base+'index.pck?rev='+SOURCE,before=BUNDLE,after=BUNDLE)
+        def verify():
+            return audit(self.path,SOURCE,MODEL,BUNDLE,modern,True,finish,True,False,'exhaust','f'*64)
+        self.write(files,r)
+        self.assertEqual(verify()['review'],'exhaust')
+        for row,key,bad,reason in ((r['receipt'],'triangles',4132,'topology'),
+              (r['receipt'],'review_extra_triangles',476,'review state'),
+              (r['lodReceipts']['lod8'],'review_active',True,'review state'),
+              (r['manifest'],'a08_exhaust_review','other','capability')):
+            saved=row[key];row[key]=bad;self.write(files,r)
+            with self.subTest(key=key),self.assertRaisesRegex(ValueError,reason):verify()
+            row[key]=saved
+        r['publicProof']['page']=r['publicProof']['page'].replace('revision-motores','revision-estructural')
+        self.write(files,r)
+        with self.assertRaisesRegex(ValueError,'public origin'):verify()
+
     def test_duplicate(self):
         with self.assertWarns(UserWarning): self.write(*fixture(),duplicate=True)
         with self.assertRaisesRegex(ValueError,'ZIP inventory'): self.run_audit()
