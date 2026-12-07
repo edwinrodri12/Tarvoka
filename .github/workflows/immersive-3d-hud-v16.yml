@@ -29,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Install Godot 4.3
         shell: bash
@@ -37,6 +38,7 @@ jobs:
           unzip -oq /tmp/godot.zip -d /tmp/
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
           command -v xvfb-run
+          git rev-parse HEAD | tee /tmp/hud-commit.log
       - name: Godot import assets and parse scripts
         shell: bash
         run: |
@@ -74,6 +76,8 @@ jobs:
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Invalid call\.' /tmp/hud-multiturn.log; then
             exit 1
           fi
+          grep -Fxq 'PASS 3D external order return: four exact tickets, read-only 3D controls and 2D cancellation across both sides' /tmp/hud-multiturn.log
+          grep -Fxq 'PASS 3D external order sync: four returns, two external and two local releases, equal-hash replacement and modal isolation' /tmp/hud-multiturn.log
           grep -Fxq 'PASS TARVOKA 3D multi-turn hotseat: both sides, own fog, camera gestures, safe movement, attack, round trip' /tmp/hud-multiturn.log
       - uses: actions/upload-artifact@v4
         if: always()
