@@ -219,16 +219,17 @@ jobs:
           assert expected_size>0
           # Exercise the same streaming gate with exact, truncated,
           # overlong and same-size wrong-byte fixtures before network IO.
-          sample=b'TARVOKA'
-          sample_sha=hashlib.sha256(sample).hexdigest()
-          assert verify_stream(BytesIO(sample),len(sample),sample_sha)==len(sample)
-          for wrong in (sample[:-1],sample+b'x',b'X'+sample[1:]):
-              try:
-                  verify_stream(BytesIO(wrong),len(sample),sample_sha)
-              except RuntimeError:
-                  continue
-              raise AssertionError('Invalid PCK fixture accepted')
-          print('PASS CITY STREAM FILTER: exact, truncated, overlong, wrong digest')
+          samples=(b'TARVOKA',b'TARVOKA'*400000+b'end')
+          for sample in samples:
+              sample_sha=hashlib.sha256(sample).hexdigest()
+              assert verify_stream(BytesIO(sample),len(sample),sample_sha)==len(sample)
+              for wrong in (sample[:-1],sample+b'x',sample[:-1]+b'x'):
+                  try:
+                      verify_stream(BytesIO(wrong),len(sample),sample_sha)
+                  except RuntimeError:
+                      continue
+                  raise AssertionError('Invalid PCK fixture accepted')
+          print('PASS CITY STREAM FILTER: 8 exact, truncated, overlong and wrong digest fixtures across chunk boundaries')
           if read_identity('before')!=(source,bundle):
               raise RuntimeError('Public root changed before PR byte audit')
           with request('index.pck','bundle') as response:
