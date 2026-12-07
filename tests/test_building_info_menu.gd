@@ -13,6 +13,7 @@ func _initialize() -> void:
 
 func _run() -> void:
     _check_card_action_phase()
+    _check_visual_resource_reuse()
     var city := Vector2i(3,4)
     var factory := Vector2i(0,3)
     var enemy_factory := Vector2i(9,3)
@@ -174,3 +175,55 @@ func _check_card_action_phase() -> void:
     assert(checks == 60 and blocked == 56 and requests.size() == 4)
     host.queue_free()
     print("PASS building card action phase: 60 projections, 56 closed actions, 12 hidden or invalid signals blocked")
+
+# Repeated public projections must preserve actual resource identity, not just
+# identical text. Different crests and concealed owners must invalidate it.
+func _check_visual_resource_reuse() -> void:
+    var card: Control = SiteCard.new()
+    root.add_child(card)
+    var state: Dictionary = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,3),"line"),
+        Roles.make_unit("X",1,Vector2i(8,3),"line")
+    ],Scenarios.terrain(0),0,false,false,true)
+    var public_info: Dictionary = SiteData.describe(state,Vector2i(0,3),0)
+    assert(public_info["valid"] and public_info["owner_known"] and public_info["friendly"])
+    var frozen: Dictionary = public_info.duplicate(true)
+    card.bind_site(public_info,true)
+    var border: StyleBox = card.get_theme_stylebox("panel")
+    var crest: Texture2D = card.emblem.texture
+    assert(border != null and crest != null)
+    var iterations: int = 0
+    for index in range(8):
+        var projection: Dictionary = public_info.duplicate(true)
+        projection["owner_emblem"] = index
+        card.bind_site(projection,true)
+        var current: Texture2D = card.emblem.texture
+        assert(current != null and card.emblem.visible)
+        if index > 0:
+            assert(current != crest)
+        for frame in range(16):
+            card.bind_site(projection.duplicate(true),frame%2==0)
+            assert(card.get_theme_stylebox("panel") == border)
+            assert(card.emblem.texture == current)
+            assert(card.production_button.disabled == (frame%2!=0))
+            iterations += 1
+        crest = current
+    var rival: Dictionary = SiteData.describe(state,Vector2i(9,3),0)
+    card.bind_site(rival,false)
+    var rival_border: StyleBox = card.get_theme_stylebox("panel")
+    assert(rival_border != border and card.emblem.visible and not card.production_button.visible)
+    var hidden: Dictionary = rival.duplicate(true)
+    hidden["owner_known"] = false
+    hidden["owner"] = -2
+    hidden["owner_emblem"] = 7 # Deliberately stale presentation input.
+    card.bind_site(hidden,false)
+    var hidden_border: StyleBox = card.get_theme_stylebox("panel")
+    assert(hidden_border != rival_border and not card.emblem.visible and card.emblem.texture == null)
+    card.bind_site(hidden.duplicate(true),false)
+    assert(card.get_theme_stylebox("panel") == hidden_border and card.emblem.texture == null)
+    card.bind_site(public_info,true)
+    assert(card.emblem.visible and card.emblem.texture != null and card.production_button.visible)
+    assert(card.get_theme_stylebox("panel") != hidden_border)
+    assert(public_info == frozen and iterations == 128)
+    card.queue_free()
+    print("PASS building card resources: 128 stable refreshes, 8 crest identities, ownership invalidation and hidden crest cleared")
