@@ -36,6 +36,7 @@ jobs:
           timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_postgame_fog_review.gd 2>&1 | tee /tmp/postgame/test.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/postgame/test.log; then exit 1; fi
           grep -F 'PASS postgame fog review' /tmp/postgame/test.log
+          grep -Fxq 'PASS UI shared sight: 72 exact minimap projections, 36 site projections, 48 paired samples, active and terminal privacy' /tmp/postgame/test.log
       - name: Import assets for native presentation
         run: |
           set -euo pipefail

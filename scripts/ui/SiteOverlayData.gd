@@ -21,8 +21,9 @@ static func snapshots(state: Dictionary, viewer: int = 0) -> Array:
         return result
     var economy: Dictionary = state["economy"]
     var fog: bool = ReviewVisibility.fog_active(state)
-    var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
-    var explored: Dictionary = Visibility.explored_cells(state,viewer) if fog else {}
+    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
+    var visible: Dictionary = sight.get("visible",{})
+    var explored: Dictionary = sight.get("explored",{})
     var modern: bool = bool(economy.get("modern",false))
     var grid_size: Vector2i = Rules.map_size(state.get("terrain",[]))
     var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME

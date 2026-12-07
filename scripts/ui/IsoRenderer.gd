@@ -72,8 +72,9 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
     var font: Font = ThemeDB.fallback_font
     var fog: bool = ReviewVisibility.fog_active(state)
     viewer = clampi(viewer,0,1)
-    var visible: Dictionary = Visibility.visible_cells(state, viewer) if fog else {}
-    var explored: Dictionary = Visibility.explored_cells(state, viewer) if fog else {}
+    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
+    var visible: Dictionary = sight.get("visible",{})
+    var explored: Dictionary = sight.get("explored",{})
     var detail: int = VisualBudget.detail_level(hw,battery_saver)
     var visual_biome: String = Winter.from_state(state)
     var bounds: Rect2i = VisualBudget.visible_grid_bounds(canvas.size,zoom,pan,dims)
