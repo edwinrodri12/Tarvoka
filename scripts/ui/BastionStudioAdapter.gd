@@ -330,6 +330,8 @@ var _guard_trim_requested: bool = false
 var _guard_armor_requested: bool = false
 var _guard_face_requested: bool = false
 var _guard_lower_face_review: int = 0
+var _guard_control_clock: float = 0.0
+var _guard_control_last: String = ""
 var _guard_inspection_frame: bool = false
 var _guard_grip_panel: VBoxContainer
 var _logistic_v95_requested: bool = false
@@ -818,6 +820,58 @@ func _guard_lower_face_evidence()->Dictionary:
         var material: StandardMaterial3D=part.material_override as StandardMaterial3D
         parts.append({"name":label,"triangles":int(part.mesh.get_faces().size()/3),"visible":part.is_visible_in_tree(),"opaque":material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and material.albedo_color.a>=0.999})
     return {"variant":"mask" if model_root.has_meta(GuardMaskReview.FLAG) else "jaw","parts":parts}
+
+# Read-only browser pointer evidence, using real clipped native controls.
+# Report only changes, at a bounded rate; never expose callable game actions.
+func _guard_control_full_rect(control: Control)->Array[float]:
+    if not is_instance_valid(control) or not control.is_visible_in_tree():
+        return []
+    var area: Rect2=get_viewport().get_visible_rect()
+    if area.size.x<=0.0 or area.size.y<=0.0:
+        return []
+    var xform: Transform2D=control.get_global_transform_with_canvas()
+    var box: Rect2=Rect2(xform*Vector2.ZERO,xform*control.size-xform*Vector2.ZERO).abs()
+    var a: Vector2=(box.position-area.position)/area.size
+    var b: Vector2=(box.end-area.position)/area.size
+    return [a.x,a.y,b.x,b.y]
+
+func _guard_web_controls_snapshot()->Dictionary:
+    if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
+        return {}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[]}
+    var ancestor: Node=_guard_grip_panel.get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            result["scroll"]=_guard_control_full_rect(ancestor as Control)
+            break
+        ancestor=ancestor.get_parent()
+    for item in _guard_grip_panel.find_children("*","Button",true,false):
+        var button: Button=item as Button
+        var key: String=""
+        match button.text:
+            "Protección facial · revisión": key="protection"
+            "Mandíbula · prueba": key="jaw"
+            "Máscara · prueba": key="mask"
+        if not key.is_empty():
+            result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+    return result
+
+func _guard_web_control_tick(delta: float)->void:
+    if not OS.has_feature("web"):
+        return
+    if _role!="line" and _guard_control_last.is_empty():
+        return
+    _guard_control_clock+=maxf(0.0,delta)
+    if _guard_control_clock<0.20:
+        return
+    _guard_control_clock=0.0
+    var snapshot: Dictionary=_guard_web_controls_snapshot()
+    var encoded: String=JSON.stringify(snapshot)
+    if encoded!=_guard_control_last:
+        JavaScriptBridge.eval("window.__tarvokaGuardControls="+encoded,true)
+        _guard_control_last=encoded
+    if snapshot.is_empty():
+        _guard_control_last=""
 
 func _guard_web_entry_report()->void:
     if not OS.has_feature("web"):
@@ -7822,6 +7876,7 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    _guard_web_control_tick(delta)
     if _role=="fighter" and is_instance_valid(model_root) and P06Models.fighter_damage_stage(model_root)>=2:
         _effect_time+=maxf(0.0,delta)
         P06Models.animate_fighter_damage(model_root,_effect_time)
