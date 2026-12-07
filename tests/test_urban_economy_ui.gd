@@ -76,6 +76,29 @@ func _run() -> void:
     var baseline: Dictionary = board.state.duplicate(true)
     view._process(0.0)
     assert(not buy.disabled)
+    # The economy is genuinely eligible before each lock. A disabled
+    # button is not authority: force both the real signal and direct API.
+    var locked_ref:Dictionary=board.state
+    var blocked:=0
+    for lock in ["campaign","ai"]:
+        board.campaign_locked=lock=="campaign"
+        board._ai_running=lock=="ai"
+        view._process(0.0)
+        assert(buy.disabled and not board.can_purchase_selected("line"))
+        assert(view.end_button.disabled and view.compact_end_turn.disabled and view.expanded_end_turn.disabled)
+        assert(view.immersive_battle_hud.end_turn_button.disabled)
+        assert(view.immersive_battle_hud.end_turn_button.tooltip_text.contains("campaña" if lock=="campaign" else "rival"))
+        buy.pressed.emit()
+        assert(not board.buy_selected("line"))
+        assert(board.state==baseline and is_same(board.state,locked_ref))
+        assert(board.selected_factory_pos==Vector2i(0,3))
+        blocked+=1
+    board.campaign_locked=false
+    board._ai_running=false
+    view._process(0.0)
+    assert(blocked==2 and not buy.disabled and board.can_purchase_selected("line"))
+    assert(not view.end_button.disabled and not view.immersive_battle_hud.end_turn_button.disabled)
+    print("PASS economy UI command locks: two forced purchase denials, four turn controls and recovery")
     buy.pressed.emit()
     assert(board.state["economy"]["credits"][0] == 100)
     assert(board.state["units"].size() == 11)
