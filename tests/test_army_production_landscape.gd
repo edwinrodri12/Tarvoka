@@ -4,11 +4,13 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const CompareData = preload("res://scripts/ui/UnitComparisonData.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    _check_comparison_authority()
     var scene: PackedScene = load("res://scenes/Main.tscn")
     assert(scene != null)
     var main: Control = scene.instantiate()
@@ -310,3 +312,71 @@ func _check_live_scroll(main:Control,menu:Control)->void:
     assert(menu._pending_scroll_restore.is_empty() and menu.army_list_scroll.scroll_vertical==0)
     menu.hide()
     print("PASS command live scroll: legal 35-unit roster, repeated refresh restores offset and reopening retires stale restore")
+
+
+# The catalog may inspect a non-playable snapshot but cannot manufacture
+# a legal quote or disclose funds on the basis of a coerced owner value.
+func _check_comparison_authority() -> void:
+    var phases: int = 0
+    var rejected: int = 0
+    var recovered: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var rival := Vector2i(9 if side==0 else 0,3)
+        for fog in [false,true]:
+            var base: Dictionary = Session.start([
+                Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+                Roles.make_unit("X",1-side,rival+Vector2i(-1 if side==0 else 1,0),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            var reference: Dictionary=base.duplicate(true)
+            var legal: Dictionary=CompareData.candidate(base,own,"line",side)
+            assert(not legal.is_empty() and legal["available"] and Economy.can_purchase(base,own,"line"))
+            assert(CompareData.candidate(base,rival,"line",side).is_empty())
+            for mode in range(11):
+                var state: Dictionary=base.duplicate(true)
+                var reason: String="Estado de turno no válido"
+                match mode:
+                    0: state["winner"]="-1"
+                    1: state["winner"]=false
+                    2: state["winner"]=2
+                    3: state.erase("winner")
+                    4: state["faction"]=str(side)
+                    5: state["faction"]=false
+                    6: state["faction"]=-1
+                    7: state.erase("faction")
+                    8:
+                        state["winner"]=side
+                        reason="La batalla terminó"
+                    9:
+                        state["faction"]=1-side
+                        reason="No es tu turno"
+                    10:
+                        Economy.site_at(state["economy"],own)["produced_turn"]="0"
+                        reason="Estado de producción no válido"
+                var frozen: Dictionary=state.duplicate(true)
+                var quote: Dictionary=CompareData.candidate(state,own,"line",side)
+                assert(not quote.is_empty() and not quote["available"] and quote["reason"]==reason)
+                assert(not Economy.can_purchase(state,own,"line"))
+                assert(quote["funds"]==legal["funds"] and quote["price"]==legal["price"])
+                assert(state==frozen)
+                phases+=1
+            for mode in range(8):
+                var state: Dictionary=base.duplicate(true)
+                match mode:
+                    0: state["economy"]=null
+                    1: state["economy"]["sites"]=false
+                    2: state["economy"]["credits"]=null
+                    3: state["economy"]["credits"]=[0]
+                    4: state["economy"]["credits"][side]="500"
+                    5: Economy.site_at(state["economy"],own)["owner"]=str(side)
+                    6: Economy.site_at(state["economy"],own)["kind"]=false
+                    7: state["economy"]["modern"]="false"
+                var frozen: Dictionary=state.duplicate(true)
+                assert(CompareData.candidate(state,own,"line",side).is_empty())
+                assert(CompareData.compare(state,own,"line","scout",side).is_empty())
+                assert(state==frozen)
+                rejected+=1
+            assert(CompareData.candidate(base,own,"line",side)==legal and base==reference)
+            recovered+=1
+    assert(phases==44 and rejected==32 and recovered==4)
+    print("PASS production comparison authority: 44 denied phase quotes, 32 malformed projections rejected, 4 legal recoveries, no mutation")
