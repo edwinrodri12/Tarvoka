@@ -153,6 +153,12 @@ func _selector_changed(_index:int)->void:
 func attach_model(model:Node3D)->bool:
     if not is_instance_valid(model) or not model.has_meta("m03_art_revision") or not model.has_node("Buque/TorreProa/DestelloProa"):
         return false
+    # The host owns model lifetime and may keep the previous model alive
+    # during a replacement. Transfer the preview state, not the old mesh's
+    # transient effects. Do not call stop(), which would reset the state
+    # that the new faction/LOD must inherit.
+    if is_instance_valid(_model) and _model!=model:
+        _release_preview_effects(_model)
     _model=model
     if faction_picker!=null:
         faction_picker.select(int(model.get_meta("m03_faction",-1))+1)
@@ -166,6 +172,17 @@ func attach_model(model:Node3D)->bool:
         _orient_impact()
         Art.pose_impact(_model,_impact,_impact_phase)
     return true
+
+func _release_preview_effects(previous:Node3D)->void:
+    # Preserve damage and the frozen pose of a sinking ship. Only the
+    # outgoing live model loses transient animation and impact visuals.
+    if int(previous.get_meta("m03_damage",-1)) in [0,1,2,3]:
+        if not _impact.is_empty():
+            Art.pose_impact(previous,_impact,1.0)
+        Frame.set_preview_impact_side(previous,1)
+        Art.pose(previous,"idle",0.0)
+        if int(previous.get_meta("m03_damage")) in [2,3]:
+            Art.animate_damage(previous,_ambient)
 
 func detach_model()->void:
     stop()
