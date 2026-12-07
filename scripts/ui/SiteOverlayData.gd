@@ -26,10 +26,12 @@ static func snapshot_at(state: Dictionary, cell: Vector2i, viewer: int = 0) -> D
 
 static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null) -> Array:
     var result: Array = []
-    if viewer not in [0,1] or not state.has("economy"):
+    if viewer not in [0,1] or not state.get("economy") is Dictionary:
         return result
     var economy: Dictionary = state["economy"]
     var candidates: Variant = economy.get("sites",[])
+    if not candidates is Array:
+        return result
     if only_cell is Vector2i:
         var matching: Array = []
         for site in candidates:
@@ -45,6 +47,11 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
     var modern: bool = bool(economy.get("modern",false))
     var grid_size: Vector2i = Rules.map_size(state.get("terrain",[]))
     var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
+    var active: bool = _active_phase(state)
+    # Only the all-site projection benefits from indexing the army. Delay
+    # construction until the first publicly visible non-owned facility.
+    var capture_cells: Dictionary = {}
+    var capture_index_built: bool = false
     for site in candidates:
         if not site is Dictionary or not site.get("pos") is Vector2i:
             continue
@@ -64,7 +71,7 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
             "visual_infantry_barracks":kind=="factory",
             "visual_level":clampi(int(site.get("visual_level",1)),1,3)
         }
-        if ReviewVisibility.finished(state):
+        if not active:
             item["status"] = "city" if kind == "city" else "wait"
             result.append(item)
             if only_cell is Vector2i:
@@ -74,12 +81,18 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
         # happens on end_turn, not gradually and not on the first tap.
         if real_owner != viewer:
             # Infantry captures both cities AND military production sites.
-            for unit in state.get("units",[]):
-                if unit is Dictionary and int(unit.get("hp",0)) > 0 and int(unit.get("faction",-1)) == viewer and unit.get("pos") == cell and Economy.can_capture(unit):
-                    item["capture_pending"] = true
-                    item["caption"] = "Captura al finalizar turno"
-                    item["status"] = "capture"
-                    break
+            var pending: bool = false
+            if only_cell is Vector2i:
+                pending = _has_capturer_at(state,viewer,cell)
+            else:
+                if not capture_index_built:
+                    capture_cells = _capturer_cells(state,viewer,candidates)
+                    capture_index_built = true
+                pending = capture_cells.has(cell)
+            if pending:
+                item["capture_pending"] = true
+                item["caption"] = "Captura al finalizar turno"
+                item["status"] = "capture"
         elif kind != "city" and real_owner == viewer:
             item["status"] = _own_factory_status(state,site,viewer,modern)
             match str(item["status"]):
@@ -100,16 +113,52 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
             return result
     return result
 
+# Public phase guard: malformed values cannot advertise future actions.
+static func _active_phase(state: Dictionary) -> bool:
+    var winner: Variant = state.get("winner",-1)
+    var faction: Variant = state.get("faction",-1)
+    return winner is int and winner == -1 and faction is int and faction in [0,1]
+
+static func _friendly_capturer(unit: Variant,viewer: int) -> bool:
+    return unit is Dictionary and unit.get("pos") is Vector2i and int(unit.get("faction",-1)) == viewer and Economy.can_capture(unit)
+
+static func _has_capturer_at(state: Dictionary,viewer: int,cell: Vector2i) -> bool:
+    var units: Variant = state.get("units",[])
+    if not units is Array:
+        return false
+    for unit in units:
+        if unit is Dictionary and unit.get("pos") == cell and _friendly_capturer(unit,viewer):
+            return true
+    return false
+
+static func _capturer_cells(state: Dictionary,viewer: int,sites: Array) -> Dictionary:
+    var result: Dictionary = {}
+    var units: Variant = state.get("units",[])
+    if not units is Array:
+        return result
+    # Only test capture capability for occupants of actual non-owned sites;
+    # an army far from every facility incurs no role/domain queries.
+    var targets: Dictionary = {}
+    for site in sites:
+        if site is Dictionary and site.get("pos") is Vector2i and int(site.get("owner",-1)) != viewer:
+            targets[site["pos"]] = true
+    for unit in units:
+        if unit is Dictionary and targets.has(unit.get("pos")) and _friendly_capturer(unit,viewer):
+            result[unit["pos"]] = true
+    return result
+
 # Read-only status for the actual owned facility, not a caller-provided site.
 # This avoids recomputing map visibility in already authorized inspection.
 static func owned_factory_status(state: Dictionary, cell: Vector2i, viewer: int) -> String:
     if viewer not in [0,1] or not state.get("economy") is Dictionary:
         return "unknown"
     var economy: Dictionary = state["economy"]
+    if not economy.get("sites",[]) is Array:
+        return "unknown"
     var site: Dictionary = Economy.site_at(economy,cell)
     if site.is_empty() or int(site.get("owner",-1)) != viewer or str(site.get("kind","")) == "city":
         return "unknown"
-    if ReviewVisibility.finished(state):
+    if not _active_phase(state):
         return "wait"
     return _own_factory_status(state,site,viewer,bool(economy.get("modern",false)))
 
