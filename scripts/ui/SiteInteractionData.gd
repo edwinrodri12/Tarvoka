@@ -36,11 +36,15 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         -1:
             owner_label = "neutral"
     var winner: Variant = state.get("winner",-1)
-    var active: bool = winner is int and winner == -1
+    var faction: Variant = state.get("faction",-1)
+    var active: bool = winner is int and winner == -1 and faction is int and faction in [0,1] and state.get("units") is Array
     var phase: String = "active" if active else ("review" if ReviewVisibility.finished(state) else "unavailable")
     var detail: String = "Propietario %s." % owner_label
     if site_kind == "city":
-        detail += " +%d créditos para su propietario al iniciar turno." % int(marker.get("income",0))
+        if active:
+            detail += " +%d créditos para su propietario al iniciar turno." % int(marker.get("income",0))
+        else:
+            detail += " Valor de ingresos: +%d créditos/turno." % int(marker.get("income",0))
     elif owner == viewer:
         detail += " %s." % (str(marker.get("caption","Base propia")) if active else "Instalación propia")
     else:
@@ -98,7 +102,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         "owner_name":Identity.name_for(state,owner) if owner in [0,1] else "",
         "owner_emblem":Identity.index_for(Identity.key_for(state,owner)) if owner in [0,1] else -1,
         "detail":detail,"income":int(marker.get("income",0)),
-        "status":str(marker.get("status","unknown")),
+        "status":str(marker.get("status","unknown")) if active else ("city" if site_kind=="city" else "wait"),
         "capture_pending":active and bool(marker.get("capture_pending",false)),
         "production":active and site_kind != "city" and owner == viewer,
         "capturers":cap_units,"capturer_count":total
