@@ -364,5 +364,22 @@ func _check_capture_index() -> void:
                         assert(SiteData.snapshot_at(invalid_state,marker["pos"],side)==marker)
                     assert(invalid_state==original)
                     malformed+=1
-    assert(checked>0 and witnessed>0 and closed==40 and malformed==32)
-    print("PASS site capture index: %d exact public markers, %d capture witnesses, 40 closed phases, 32 invalid factions, no mutation"%[checked,witnessed])
+    var malformed_containers: int = 0
+    for invalid in [null,[],false,"sites",7]:
+        var bad: Dictionary = {"economy":invalid}
+        var original: Dictionary = bad.duplicate(true)
+        assert(SiteData.snapshots(bad).is_empty())
+        assert(SiteData.snapshot_at(bad,Vector2i.ZERO).is_empty())
+        assert(SiteData.owned_factory_status(bad,Vector2i.ZERO,0)=="unknown")
+        assert(bad==original)
+        bad={"economy":{"sites":invalid}}
+        if invalid is Array:
+            continue
+        original=bad.duplicate(true)
+        assert(SiteData.snapshots(bad).is_empty())
+        assert(SiteData.snapshot_at(bad,Vector2i.ZERO).is_empty())
+        assert(SiteData.owned_factory_status(bad,Vector2i.ZERO,0)=="unknown")
+        assert(bad==original)
+        malformed_containers+=1
+    assert(checked>0 and witnessed>0 and closed==40 and malformed==32 and malformed_containers==4)
+    print("PASS site capture index: %d exact public markers, %d capture witnesses, 40 closed phases, 32 invalid factions, 9 malformed containers, no mutation"%[checked,witnessed])
