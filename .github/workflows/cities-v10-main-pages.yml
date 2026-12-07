@@ -68,7 +68,8 @@ jobs:
           import json,os,re,urllib.request,urllib.parse
           from pathlib import Path
           # Successful workflow creation order is not publication order.
-          # Require successful deployment AND its exact public receipt.
+          # Prefer an exact completed receipt; a live exact-head deploy with
+          # successful identity verification can be audited from actual bytes.
           class SafeRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,req,fp,code,msg,headers,newurl):
                   redirected=super().redirect_request(req,fp,code,msg,headers,newurl)
@@ -127,28 +128,45 @@ jobs:
           assert re.fullmatch('[a-f0-9]{40}',source) and re.fullmatch('[a-f0-9]{64}',bundle)
           print('CITY LIVE ROOT:',source,bundle)
           Path('/tmp/city-live-root.json').write_bytes(raw)
-          runs=api_json('/actions/workflows/tarvoka-3d-pages.yml/runs?branch=main&status=completed&per_page=30')['workflow_runs']
+          runs=api_json('/actions/workflows/tarvoka-3d-pages.yml/runs?branch=main&per_page=30')['workflow_runs']
           # workflow_run may check out main later; head_sha is only a hint.
           trigger=os.environ.get('TRIGGER_RUN','')
           runs.sort(key=lambda r:(r.get('head_sha')!=source,str(r['id'])!=trigger))
           chosen=None
+          provenance=None
           for run in runs:
               if run.get('head_branch')!='main' or run.get('event') not in ('push','workflow_run','workflow_dispatch'):
                   continue
+              if run.get('status') not in ('completed','in_progress'):
+                  continue
               run_id=run['id']
               jobs=api_json(f'/actions/runs/{run_id}/jobs?filter=latest&per_page=100')['jobs']
+              if not any(job.get('name')=='build' and job.get('conclusion')=='success' for job in jobs):
+                  continue
               for job in jobs:
                   if job.get('name')!='deploy':
                       continue
                   steps={step['name']:step.get('conclusion') for step in job.get('steps',[])}
                   if steps.get('Publish native 3D studio')!='success' or steps.get('Verify public Studio revision and actual served Godot bundle')!='success':
                       continue
-                  try:
-                      log=api_get(f'/actions/jobs/{job["id"]}/logs').decode('utf-8',errors='replace')
-                  except (OSError,RuntimeError) as error:
-                      print('CITY RECEIPT unavailable for run',run_id,type(error).__name__)
-                      continue
-                  if not matches(log,source,bundle):
+                  # Logs are not necessarily downloadable until the deploy
+                  # job completes (its other model-specific checks can take
+                  # much longer than publishing and root verification).
+                  if job.get('status')=='completed':
+                      try:
+                          log=api_get(f'/actions/jobs/{job["id"]}/logs').decode('utf-8',errors='replace')
+                      except (OSError,RuntimeError) as error:
+                          print('CITY RECEIPT unavailable for run',run_id,type(error).__name__)
+                          continue
+                      if not matches(log,source,bundle):
+                          continue
+                      mode='completed-receipt'
+                  elif job.get('status')=='in_progress' and run.get('head_sha')==source:
+                      # Not proof by SHA alone: both authoritative deploy
+                      # steps above passed. Require exact artifact manifest,
+                      # restored PCK and actual served PCK before proceeding.
+                      mode='verified-live-deploy'
+                  else:
                       continue
                   artifacts=api_json(f'/actions/runs/{run_id}/artifacts?name=github-pages&per_page=100')['artifacts']
                   valid=[artifact for artifact in artifacts if artifact.get('name')=='github-pages' and not artifact.get('expired')]
@@ -156,14 +174,15 @@ jobs:
                       print('CITY ROOT artifact missing or ambiguous for run',run_id)
                       continue
                   chosen=run_id
+                  provenance=mode
                   break
               if chosen is not None:
                   break
           if chosen is None:
-              raise RuntimeError('No recent native deploy receipt and retained artifact match current public root; refuse rollback')
+              raise RuntimeError('No verified native deployment and retained artifact candidate match current public root; refuse rollback')
           with open(os.environ['GITHUB_OUTPUT'],'a') as out:
               out.write('native_run_id='+str(chosen)+'\n')
-          print('PASS CITY ROOT PROVENANCE:',chosen,source,bundle)
+          print('CITY ROOT CANDIDATE:',chosen,source,bundle,provenance)
           PY
       - name: Restore the exact public root artifact in the isolated runner
         uses: actions/download-artifact@v4
@@ -200,8 +219,7 @@ jobs:
           assert hashlib.sha256((root/'index.pck').read_bytes()).hexdigest()==live['bundle_sha256']
           print('PASS CITY RESTORED ROOT EXACT:',live['source_commit'],live['bundle_sha256'])
           PY
-      - name: Verify actual public root bytes in isolated PR validation
-        if: github.event_name == 'pull_request'
+      - name: Verify actual public root bytes before city export
         shell: bash
         run: |
           set -euo pipefail
@@ -254,12 +272,13 @@ jobs:
                   raise AssertionError('Invalid PCK fixture accepted')
           print('PASS CITY STREAM FILTER: 8 exact, truncated, overlong and wrong digest fixtures across chunk boundaries')
           if read_identity('before')!=(source,bundle):
-              raise RuntimeError('Public root changed before PR byte audit')
+              raise RuntimeError('Public root changed before byte audit')
           with request('index.pck','bundle') as response:
               count=verify_stream(response,expected_size,bundle)
           if read_identity('after')!=(source,bundle):
-              raise RuntimeError('Public root changed during PR byte audit')
+              raise RuntimeError('Public root changed during byte audit')
           print('PASS CITY PUBLIC ROOT BYTES:',source,bundle,count)
+          print('PASS CITY ROOT PROVENANCE: exact restored manifest and actual public PCK')
           PY
       - name: Download official Godot 4.3 and matching Web export templates
         shell: bash
