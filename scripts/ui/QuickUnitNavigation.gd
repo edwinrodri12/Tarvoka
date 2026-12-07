@@ -24,7 +24,7 @@ static func queues(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> D
     var empty := {"ready":[],"attention":[],"valid":false}
     if viewer not in [0,1] or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]) or not state.get("units") is Array:
         return empty
-    if int(state.get("winner",-1)) != -1 or int(state.get("faction",-1)) != viewer:
+    if not state.get("winner") is int or state["winner"] != -1 or not state.get("faction") is int or state["faction"] != viewer:
         return empty
     if vs_ai and viewer != 0:
         return empty
@@ -32,7 +32,7 @@ static func queues(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> D
     var needs_attention: Array[Dictionary] = []
     var may_order: bool = Opening.can_order(state)
     for unit in state["units"]:
-        if not unit is Dictionary or int(unit.get("faction",-1)) != viewer or int(unit.get("hp",0)) <= 0:
+        if not unit is Dictionary or not unit.get("faction") is int or unit["faction"] != viewer or not unit.get("hp") is int or unit["hp"] <= 0 or not unit.get("id") is String:
             continue
         var pos = unit.get("pos",null)
         if not pos is Vector2i or not Rules.inside(pos,state["terrain"]):
@@ -52,11 +52,19 @@ static func queues(state: Dictionary, viewer: int = 0, vs_ai: bool = false) -> D
     return {"ready":available,"attention":needs_attention,"valid":true}
 
 static func next_unit(queues_data: Dictionary, mode: String, current_id: String = "") -> Dictionary:
-    if not bool(queues_data.get("valid",false)) or mode not in ["ready","attention"]:
+    if not queues_data.get("valid") is bool or not queues_data["valid"] or mode not in ["ready","attention"] or not queues_data.get(mode) is Array:
         return {}
     var candidates: Array = queues_data.get(mode,[])
     if candidates.is_empty():
         return {}
+    var seen: Dictionary = {}
+    for candidate in candidates:
+        if not candidate is Dictionary or not candidate.get("id") is String or candidate["id"].is_empty() or not candidate.get("pos") is Vector2i or not candidate.get("priority") is int:
+            return {}
+        var pos: Vector2i = candidate["pos"]
+        if pos.x < 0 or pos.y < 0 or seen.has(candidate["id"]):
+            return {}
+        seen[candidate["id"]] = true
     var index := -1
     for i in range(candidates.size()):
         if str(candidates[i].get("id","")) == current_id:
