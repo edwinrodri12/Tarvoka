@@ -1,0 +1,84 @@
+name: TARVOKA A08 exhaust accumulated Bastion comparison
+on:
+  push:
+    branches: ['qa/a08-exhaust-bastion-accumulated-20261207']
+    paths: ['tests/test_a08_exhaust_bastion_review.gd','.github/workflows/a08-exhaust-bastion-review.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import actual project
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/a08-exhaust-bastion-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/a08-exhaust-bastion-import.log; then exit 1; fi
+      - name: Compare actual catalog and all four A08 inspection states
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_exhaust_bastion_review.gd 2>&1 | tee /tmp/a08-exhaust-bastion.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' /tmp/a08-exhaust-bastion.log; then exit 1; fi
+          grep -F 'PASS A08 EXHAUST BASTION: 51 native frames, 17 model inventories, exact tactical signatures' /tmp/a08-exhaust-bastion.log
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from itertools import combinations
+          from PIL import Image,ImageChops
+          root=Path('build/qa/a08-exhaust-bastion')
+          tags=['bastion','standard13','structural13','cockpit13','exhaust13']+[f'lod{l}_{m}' for l in (6,8) for m in ('standard','control_a','structural','cockpit','exhaust','control_b')]
+          expected={f'{t}_{i}.png' for t in tags for i in range(3)}
+          assert {p.name for p in root.glob('*.png')}==expected
+          images,hashes={},{}
+          for name in sorted(expected):
+              p=root/name
+              with Image.open(p) as im:
+                  assert im.format=='PNG'
+                  rgb=im.convert('RGB')
+                  assert len(rgb.resize((160,90)).quantize(colors=64).getcolors())>=16
+                  images[name]=rgb
+              hashes[name]=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert len({im.size for im in images.values()})==1
+          metrics=json.loads((root/'metrics.json').read_text())
+          assert set(metrics)==set(tags)
+          def delta(a,b):
+              return sum(ImageChops.difference(images[a],images[b]).convert('L').histogram()[9:])
+          results={}
+          for lod in (6,8):
+              controls=('standard','control_a','control_b')
+              modes=('structural','cockpit','exhaust')
+              assert len({metrics[f'lod{lod}_{m}']['tactical_state_sha256'] for m in controls+modes})==1
+              for i in range(3):
+                  baseline=[delta(f'lod{lod}_{a}_{i}.png',f'lod{lod}_{b}_{i}.png') for a,b in combinations(controls,2)]
+                  tested={m:[delta(f'lod{lod}_{a}_{i}.png',f'lod{lod}_{m}_{i}.png') for a in controls] for m in modes}
+                  ceiling=min(60,images[f'lod{lod}_standard_{i}.png'].width*images[f'lod{lod}_standard_{i}.png'].height//10000)
+                  bound=min(ceiling,max(3,2*max(baseline)+3))
+                  results[f'{lod}_{i}']={'baseline':baseline,'tested':tested,'ceiling':ceiling,'bound':bound}
+          review={}
+          for a,b in [('standard13','structural13'),('structural13','cockpit13'),('cockpit13','exhaust13')]:
+              review[a+' -> '+b]=[delta(f'{a}_{i}.png',f'{b}_{i}.png') for i in range(3)]
+          receipt={'hashes':hashes,'metrics':metrics,'tactical':results,'inspection':review}
+          (root/'receipt.json').write_text(json.dumps(receipt,indent=2))
+          print(json.dumps({'tactical':results,'inspection':review,'metrics':metrics}))
+          assert all(max(v['baseline'])<=v['ceiling'] and all(max(d)<=v['bound'] for d in v['tested'].values()) for v in results.values())
+          assert all(max(d)>=30 for d in review.values()),'Each optional stage must be visible in at least one actual catalog angle'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-exhaust-bastion-review
+          path: |
+            build/qa/a08-exhaust-bastion/
+            /tmp/a08-exhaust-bastion*.log
+          retention-days: 14
