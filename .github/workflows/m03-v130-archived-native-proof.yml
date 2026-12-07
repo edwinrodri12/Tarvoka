@@ -41,6 +41,7 @@ jobs:
           import json
           from pathlib import Path
           from review_m03_cross_proof import audit, read_zip, verify_native, receipt, sha, opaque_rgb_sha, ART
+          from review_m01_evidence import _smoke_rgb_samples
           root=Path('/tmp/m03-v130-proof')
           def archive(i):
               return read_zip(root/f'{i}.zip')
@@ -53,7 +54,12 @@ jobs:
               assert proof['revision']==revision
               assert native['clean.png']==native['repaired.png']
               for frame in proof['png_sha256']:
-                  assert len(opaque_rgb_sha(native[frame]))==64
+                  if frame=='sunk.png':
+                      # A fully submerged unit must leave only the opaque
+                      # native background; uniform is correct here only.
+                      assert set(_smoke_rgb_samples(native[frame],step=1))=={(38,58,72)}
+                  else:
+                      assert len(opaque_rgb_sha(native[frame]))==64
               reports[revision]={'checkout':proof['checkout'],'identities':identities,'budgets':proof['budgets'],'frames':24,'states':135}
           assert reports['1.29']['budgets']==reports['1.30']['budgets']
           assert reports['1.29']['identities'][ART]!=reports['1.30']['identities'][ART]
