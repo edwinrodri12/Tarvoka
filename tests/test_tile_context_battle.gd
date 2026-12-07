@@ -14,6 +14,8 @@ const SiteOverlay = preload("res://scripts/ui/SiteOverlayData.gd")
 const SiteOverlays = SiteOverlay
 const Inspect = preload("res://scripts/ui/InspectionData.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
+const FullDetails = preload("res://scripts/ui/UnitDetailData.gd")
+const Camps = preload("res://scripts/core/CampTactics.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -139,6 +141,7 @@ func _run() -> void:
 
     main.queue_free()
     _check_local_cards()
+    _check_camp_capability_cards()
     print("PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards")
     quit(0)
 
@@ -394,3 +397,48 @@ func _check_local_cards()->void:
         print("LOCAL_CARDS_AB "+JSON.stringify({"map":str(dims),"units":count,"pairs":before.size(),"reference_median_us":_median(before),"local_median_us":_median(after)}))
     assert(comparisons==1296 and pairs==48)
     print("PASS local inspection cards: 1296 exact projections, 48 paired samples and immutable states")
+
+# The capability card must not call a deployment order or assert that
+# construction is ready merely because its scenario profile is present.
+func _check_camp_capability_cards()->void:
+    var terrain:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        row.resize(10)
+        row.fill("plain")
+        terrain.append(row)
+    var rules:Dictionary={"construction":{"defensivo":{"cost":80,"hp":7},
+        "reconocimiento":{"cost":70,"hp":5,"vision":2},
+        "suministros":{"cost":90,"hp":6},"medico":{"cost":60,"hp":5}},
+        "medical":{"medical_hp":2,"medical_cost":40}}
+    var checks:int=0
+    for side in [0,1]:
+        var start:Dictionary=Session.start([
+            Roles.make_unit("ENG",side,Vector2i(4,2),"engineer"),
+            Roles.make_unit("LINE",side,Vector2i(4,3),"line"),
+            Roles.make_unit("FOE",1-side,Vector2i(8,6),"engineer")
+        ],terrain,side,true,false,true,true)
+        var configured:Dictionary=Session.configure_camps(start,rules)
+        assert(configured["valid"])
+        for mode in range(7):
+            var state:Dictionary=(start if mode==0 else configured["state"]).duplicate(true)
+            match mode:
+                2: state["economy"]["credits"][side]=0
+                3: state["units"][0]["acted"]=true
+                4: state["winner"]=side
+                5: state[Camps.RULES_FIELD]["construction"]["defensivo"]["cost"]=0
+                6: state.erase("economy")
+            var frozen:Dictionary=state.duplicate(true)
+            var features:PackedStringArray=FullDetails.inspect(state,"ENG",side)["features"]
+            var expected:String="Campamento defensivo: construcción según turno y recursos" if mode in [1,2,3,4] else "Campamento defensivo: requiere reglas de escenario y economía"
+            assert(features.has(expected) and features.has("Puede capturar instalaciones"))
+            assert(not str(features).contains("pendiente"))
+            assert(not str(FullDetails.inspect(state,"LINE",side)["features"]).contains("Campamento"))
+            assert(FullDetails.inspect(state,"FOE",side).is_empty())
+            assert(FullDetails.inspect(state,"ENG",1-side).is_empty())
+            var quote:Dictionary=Camps.deployment_quote(state,"ENG","defensivo")
+            assert(bool(quote["valid"])==(mode==1))
+            assert(state==frozen)
+            checks+=1
+    assert(checks==14)
+    print("PASS camp capability cards: 14 scenario and order states, both factions, no spending or enemy data")
