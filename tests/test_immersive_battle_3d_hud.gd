@@ -695,6 +695,39 @@ func _check_shared_hud_pending_safety(main:Control,view:Control,chosen:Dictionar
         assert(hud.order_detail.text.contains("Coste ") and hud.end_turn_button.disabled)
         assert(board.state==baseline and is_same(board.pending_order,valid_order))
         checked+=1
+    # All these cells are typed and within the map; the quote itself has
+    # expired or is unknown. No affirmative instruction or hidden target
+    # may survive a rejected quote. Every nonempty order remains cancellable.
+    var expired_checked:=0
+    var origin:Vector2i=chosen["pos"]
+    for expired in [
+        {"kind":"move","unit_id":uid,"target_id":"","cell":origin},
+        {"kind":"attack","unit_id":uid,"target_id":"__missing_enemy__","cell":landing},
+        {"kind":"deploy_camp","unit_id":uid,"target_id":"__missing_camp__","cell":origin},
+        {"kind":"attack_camp","unit_id":uid,"target_id":"__missing_camp__","cell":landing},
+        {"kind":"unrecognized","unit_id":uid,"cell":landing},
+        {"unit_id":uid,"cell":landing},
+        {"kind":17,"unit_id":uid,"cell":landing},
+        {"kind":"attack","unit_id":uid,"target_id":"","cell":landing}
+    ]:
+        board.pending_order=expired
+        for hud in huds:
+            _assert_denied_hud_quote(hud,board)
+            assert(hud.unit_panel.visible and board.state==baseline)
+            expired_checked+=1
+    board.state=baseline.duplicate(true)
+    for unit in board.state["units"]:
+        if str(unit.get("id",""))==uid:
+            unit["acted"]=true
+    for exhausted in [valid_order,{"kind":"attack","unit_id":uid,"target_id":"__missing_enemy__","cell":landing}]:
+        board.pending_order=exhausted
+        for hud in huds:
+            _assert_denied_hud_quote(hud,board)
+            assert(hud.unit_panel.visible)
+            expired_checked+=1
+    board.state=state_ref
+    assert(board.state==baseline and expired_checked==20)
+    print("PASS shared HUD expired orders: 20 denied projections, cancellation retained and no affirmative stale instruction")
     for kind in ["move","attack","deploy_camp","attack_camp"]:
         for bad_cell in [null,"bad",7,Vector2(2,2),{},Vector2i(-1,0),Vector2i(999,999)]:
             board.pending_order={"kind":kind,"unit_id":uid,"target_id":"foreign","cell":bad_cell}
