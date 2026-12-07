@@ -28,13 +28,14 @@ function checkPixelPair(hashes){
 }
 
 // Versioned inspection identity: never infer a new revision from a previous one.
-// V1.26–1.28 exact compact counts from native and comparison evidence.
+// V1.26–1.29 exact compact counts from native and comparison evidence.
 // V1.28 only changes inspection materials and UVs, not triangle inventory.
 const COMPACT_INVENTORY=Object.freeze({
   '1.23':Object.freeze({replaced:76,created:12,meshes:[229,254],triangles:[5852,6218]}),
   '1.26':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]}),
   '1.27':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]}),
-  '1.28':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]})
+  '1.28':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]}),
+  '1.29':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]})
 });
 function checkCompactInventory(info,stage){
   const expected=COMPACT_INVENTORY[info.revision];
@@ -82,7 +83,7 @@ function selfTest(){
   assert.throws(()=>checkFrame({...good,envelope_max_y:1.001}),/animation envelope clipped/);
   assert.throws(()=>checkFrame({...good,behind_camera:1}),/animation envelope clipped/);
   assert.throws(()=>checkFrame({...good,projected_vertices:100}),/animation envelope clipped/);
-  for(const revision of ['1.23','1.26','1.27','1.28']){
+  for(const revision of ['1.23','1.26','1.27','1.28','1.29']){
     const spec=COMPACT_INVENTORY[revision];
     for(const stage of [0,3]){
       const i=stage===0?0:1;
@@ -226,7 +227,7 @@ async function main(){
           throw Error('Incorrect real M03 model/controls: '+JSON.stringify(info));
         // Exact physical/FX inventory of the native inspection candidate.
         // Previous published V1.4 is still supported by its historic proof.
-        const inventory={'V1.14':[11,2],'V1.15':[15,2],'V1.16':[15,3],'V1.17':[18,3],'V1.18':[18,3],'V1.19':[18,3],'V1.20':[18,3],'V1.21':[18,3],'V1.22':[18,3],'V1.23':[18,3],'V1.26':[18,3],'V1.27':[18,3],'V1.28':[18,3]}[manifest.m03];
+        const inventory={'V1.14':[11,2],'V1.15':[15,2],'V1.16':[15,3],'V1.17':[18,3],'V1.18':[18,3],'V1.19':[18,3],'V1.20':[18,3],'V1.21':[18,3],'V1.22':[18,3],'V1.23':[18,3],'V1.26':[18,3],'V1.27':[18,3],'V1.28':[18,3],'V1.29':[18,3]}[manifest.m03];
         if(manifest.m03!=='V1.4'&&!inventory)throw Error('M03 missing exact material inventory: '+manifest.m03);
         if(inventory &&
           (info.expected_fx_alpha!==inventory[0]||info.visible_fx_alpha!==(stage===3?11:0)||

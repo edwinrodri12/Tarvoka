@@ -284,6 +284,30 @@ func variant(faction:int,lod:int)->int:
         check(cabin.albedo_texture!=(bridge.material_override as StandardMaterial3D).albedo_texture and cabin.albedo_texture!=roof.albedo_texture,"dedicated cabin face atlas, bridge and roof finishes")
         check(cabin.albedo_texture.get_width()==384 and cabin.albedo_texture.get_height()==128 and cabin.albedo_texture.get_image().has_mipmaps() and is_equal_approx(cabin.normal_scale,0.38) and not cabin.uv1_triplanar,"authored UV cabin finish")
         check(cabin.roughness>=0.93 and cabin.metallic<=0.11 and cabin.roughness_texture.get_image().has_mipmaps() and cabin.normal_texture.get_image().has_mipmaps(),"matte coating with shared PBR maps")
+        var bridge_finish:StandardMaterial3D=bridge.material_override
+        var mast_part:MeshInstance3D=m.get_node("Buque/SoporteMastil")
+        var mast_finish:StandardMaterial3D=mast_part.material_override
+        check(bridge_finish!=mast_finish and bridge_finish.albedo_texture==mast_finish.albedo_texture and bridge_finish.normal_texture==mast_finish.normal_texture and bridge_finish.roughness_texture==mast_finish.roughness_texture,"bridge and mast share dedicated equipment atlas without sharing mutable material")
+        check(mast_finish.albedo_color.is_equal_approx(Art.STEEL.darkened(0.06)),"neutral marine mast coating")
+        for part in [bridge,mast_part]:
+            var mat:StandardMaterial3D=part.material_override
+            check(mat.albedo_texture!=cabin.albedo_texture and mat.normal_texture!=cabin.normal_texture and mat.albedo_texture.get_width()==384 and mat.albedo_texture.get_height()==128 and mat.albedo_texture.get_image().has_mipmaps(),"equipment atlas distinct from cabin")
+            check(not mat.uv1_triplanar and mat.normal_enabled and is_equal_approx(mat.normal_scale,0.30) and mat.roughness>=0.93 and mat.metallic<=0.11,"matte UV equipment coating")
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            var pos:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var tangent:PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT]
+            check(uv.size()==pos.size() and tangent.size()==pos.size()*4,"equipment authored UV and tangents")
+            var equipment_zones:Dictionary={}
+            for i in range(0,uv.size(),3):
+                var zone:int=int(uv[i].x*3.0)
+                equipment_zones[zone]=true
+                for j in range(3):
+                    check(int(uv[i+j].x*3.0)==zone and uv[i+j].x>0.0 and uv[i+j].x<1.0 and uv[i+j].y>0.0 and uv[i+j].y<1.0,"equipment padded atlas seam")
+                check(absf((uv[i+1]-uv[i]).cross(uv[i+2]-uv[i]))>0.00000001,"equipment nondegenerate UV triangle")
+            check(equipment_zones.size()==3,"three equipment face zones")
+        var equipment_image:Image=bridge_finish.albedo_texture.get_image()
+        check(equipment_image.get_pixel(64,64).v<equipment_image.get_pixel(49,64).v-0.08,"larger equipment welded sheets")
         var shell:MeshInstance3D=m.get_node("Buque/Superestructura")
         var shell_arrays:Array=shell.mesh.surface_get_arrays(0)
         var positions:PackedVector3Array=shell_arrays[Mesh.ARRAY_VERTEX]
@@ -336,6 +360,7 @@ func variant(faction:int,lod:int)->int:
         check(glazing==(m.get_node("Buque/CristalLateral_1") as MeshInstance3D).material_override,"shared glass per vessel")
     else:
         check(glazing.albedo_texture==null and glazing.albedo_color==Art.GLASS,"tactical glass unchanged")
+        check((bridge.material_override as StandardMaterial3D).albedo_texture==null and (m.get_node("Buque/SoporteMastil") as MeshInstance3D).material_override.albedo_texture==null,"tactical bridge and mast materials unchanged")
         if lod==8:
             var vent:StandardMaterial3D=(m.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
             check(vent.albedo_texture==null and not vent.normal_enabled,"tactical vents unchanged")
@@ -615,6 +640,9 @@ func _run()->void:
     var cabin_a:StandardMaterial3D=(first.get_node("Buque/Superestructura") as MeshInstance3D).material_override
     var cabin_b:StandardMaterial3D=(second.get_node("Buque/Superestructura") as MeshInstance3D).material_override
     check(cabin_a!=cabin_b and cabin_a.albedo_texture==cabin_b.albedo_texture and cabin_a.normal_texture==cabin_b.normal_texture and cabin_a.roughness_texture==cabin_b.roughness_texture,"dedicated cabin maps reused across factions")
+    var equipment_a:StandardMaterial3D=(first.get_node("Buque/Puente") as MeshInstance3D).material_override
+    var equipment_b:StandardMaterial3D=(second.get_node("Buque/Puente") as MeshInstance3D).material_override
+    check(equipment_a!=equipment_b and equipment_a.albedo_texture==equipment_b.albedo_texture and equipment_a.normal_texture==equipment_b.normal_texture,"equipment textures shared across factions")
     var service_a:StandardMaterial3D=(first.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
     var service_b:StandardMaterial3D=(second.get_node("Buque/Respiradero_-1_0") as MeshInstance3D).material_override
     check(service_a!=service_b and service_a.albedo_texture==service_b.albedo_texture and service_a.normal_texture==service_b.normal_texture,"service atlas shared across factions, instance materials isolated")
@@ -689,7 +717,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.28","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.29","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -748,5 +776,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.28: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.29: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
