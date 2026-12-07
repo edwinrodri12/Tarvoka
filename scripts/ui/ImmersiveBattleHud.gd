@@ -22,6 +22,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
@@ -342,6 +343,10 @@ func refresh_from_board() -> void:
     var state: Dictionary = board.state
     var side: int = int(state.get("faction",0))
     var viewer: int = 0 if bool(board.ai_enabled) else side
+    var winner: int = int(state.get("winner",-1))
+    var campaign_locked: bool = bool(board.get("campaign_locked"))
+    var ai_running: bool = bool(board.get("_ai_running"))
+    var control_locked: bool = campaign_locked or ai_running
     last_viewer = viewer
     faction_crest.texture = Factions.emblem_texture(
         Identity.index_for(Identity.key_for(state,viewer)))
@@ -359,7 +364,7 @@ func refresh_from_board() -> void:
 
     var selected: Dictionary = {}
     for candidate in state.get("units",[]):
-        if candidate is Dictionary and str(candidate.get("id","")) == str(board.selected_id) and int(candidate.get("faction",-1)) == viewer:
+        if candidate is Dictionary and not str(board.selected_id).is_empty() and str(candidate.get("id","")) == str(board.selected_id) and int(candidate.get("faction",-1)) == viewer and int(candidate.get("hp",0)) > 0:
             selected = candidate
             break
     var has_unit: bool = not selected.is_empty()
@@ -414,13 +419,25 @@ func refresh_from_board() -> void:
     order_panel.visible = kind in ["move","attack","deploy_camp","attack_camp"]
     order_detail.tooltip_text=""
     if order_panel.visible:
-        var cell: Vector2i = order.get("cell",Vector2i(-1,-1))
-        order_title.text = (
-            "TOCA OTRA VEZ PARA ATACAR" if kind == "attack"
-            else "TOCA OTRA VEZ PARA MOVER")
-        order_detail.text = "Casilla (%d,%d)" % [cell.x+1,cell.y+1]
+        var cell_value: Variant = order.get("cell")
         var unit_id: String = str(order.get("unit_id",""))
-        if not unit_id.is_empty() and cell.x >= 0:
+        # Pending data can outlive its actor, a handoff or a modal lock.
+        # Keep cancellation available, but never project another actor's
+        # forecast or coerce an untyped cell into a Vector2i.
+        var own_context: bool = winner == -1 and side == viewer and not control_locked and not bool(board.get("compare_mode")) and has_unit and unit_id == str(selected.get("id","")) and cell_value is Vector2i and state.get("terrain") is Array
+        if own_context:
+            own_context = Rules.inside(cell_value,state["terrain"])
+        if not own_context:
+            order_title.text = "ORDEN NO DISPONIBLE"
+            order_detail.text = "Orden ya no disponible"
+            attack_target_button.hide()
+            attack_target_button.disabled = true
+        else:
+            var cell: Vector2i = cell_value
+            order_title.text = (
+                "TOCA OTRA VEZ PARA ATACAR" if kind == "attack"
+                else "TOCA OTRA VEZ PARA MOVER")
+            order_detail.text = "Casilla (%d,%d)" % [cell.x+1,cell.y+1]
             # Pull forecast only for a legal, currently visible target, via
             # the same engine that validates the eventual action.
             if is_camp_order:
@@ -428,8 +445,7 @@ func refresh_from_board() -> void:
                 # the same tile. Keep cancel available if the order expires.
                 order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
                 var camp: Dictionary={}
-                if unit_id==str(board.selected_id) and side==viewer and not bool(board.get("campaign_locked")) and not bool(board.get("_ai_running")):
-                    camp=TacticalHints.camp_intent(state,unit_id,cell)
+                camp=TacticalHints.camp_intent(state,unit_id,cell)
                 if not camp.is_empty() and camp.get("kind")==kind and camp.get("target_id")==order.get("target_id"):
                     var detail: Dictionary=camp["details"]
                     order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
@@ -460,19 +476,22 @@ func refresh_from_board() -> void:
                     var hints:Dictionary=TacticalHints.for_unit(state,unit_id)
                     if hints.get("moves",{}).has(cell):
                         order_detail.text += " · Coste %d" % int(hints["moves"][cell])
-    var winner: int = int(state.get("winner",-1))
     end_turn_button.disabled = (
-        winner != -1 or not order.is_empty() or
+        winner != -1 or control_locked or not order.is_empty() or
         (bool(board.ai_enabled) and side != 0))
     if winner != -1:
         end_turn_button.tooltip_text = "La batalla ha finalizado"
+    elif campaign_locked:
+        end_turn_button.tooltip_text = "Completa el paso de campaña antes de terminar el turno"
+    elif ai_running:
+        end_turn_button.tooltip_text = "Espera a que termine el turno rival"
     elif not order.is_empty():
         end_turn_button.tooltip_text = "Confirma o cancela la orden pendiente"
     elif bool(board.ai_enabled) and side != 0:
         end_turn_button.tooltip_text = "Espera a que termine el turno rival"
     else:
         end_turn_button.tooltip_text = "Finalizar tu turno"
-    supply_button.visible = has_unit and bool(board.can_resupply_selected())
+    supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
 
 func reflow_for_size(viewport: Vector2) -> void:
