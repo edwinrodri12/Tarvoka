@@ -2,7 +2,7 @@ name: Publish TARVOKA native 3D art studio
 
 on:
   push:
-    branches: [main, fix/approved-buildings-retire-power-20261202, feat/weather-biomes-v21-20261202, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125]
+    branches: [main, fix/approved-buildings-retire-power-20261202, feat/weather-biomes-v21-20261202, feat/campamentos-visor-integrado-20261123, art/camp-supply-v4-20261124, art/camp-recon-v3-20261124, art/camp-defense-v3-20261125, art/camp-medical-v3-20261125, art/destroyer-hull-v1-20261125, qa/a08-exhaust-four-mode-studio-20261207]
     paths:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
@@ -3294,6 +3294,11 @@ jobs:
                   exhaust_source = Path('scripts/ui/A08ExhaustInspectionReview.gd')
                   assert exhaust_source.is_file() and exhaust_source.stat().st_size > 0, 'Missing A08 exhaust dependency'
                   info['a08_exhaust_source_sha256'] = hashlib.sha256(exhaust_source.read_bytes()).hexdigest()
+                  adapter = Path('scripts/ui/BastionStudioAdapter.gd')
+                  if adapter.is_file() and b'revision-motores' in adapter.read_bytes():
+                      assert b'const FLAG:String="a08_exhaust_conformal_review"' in exhaust_source.read_bytes() and b'_a08_exhaust_requested' in adapter.read_bytes(), 'Incomplete exhaust Studio integration'
+                      assert info.get('a08_cockpit_review') == 'conformal-v1', 'Missing predecessor cockpit review'
+                      info['a08_exhaust_review'] = 'conformal-v1'
           landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
           if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
               landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()
