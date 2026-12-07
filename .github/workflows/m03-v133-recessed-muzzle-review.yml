@@ -3,6 +3,9 @@ on:
   push:
     branches: [art/m03-v133-recessed-muzzle-review-20261207]
     paths: ['.github/workflows/m03-v133-recessed-muzzle-review.yml']
+concurrency:
+  group: m03-v133-recessed-muzzle-review
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -13,6 +16,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify strict V1.33 evidence budget before native render
+        run: python3 -B -m unittest discover -s tools -p 'test_review_m03_evidence.py' -v
       - name: Godot 4.3
         run: |
           set -euo pipefail
@@ -39,7 +44,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B -m unittest discover -s tools -p 'test_review_m03_evidence.py' -v
           python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.33 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd
           python3 -B tools/review_m03_evidence.py build/qa/m03-v1 --revision 1.33 --checkout "$(git rev-parse HEAD)" --art scripts/ui/M03CorvetteV1.gd --test tests/test_m03_corvette_v1.gd --verify
           timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_studio_controls_v1.gd 2>&1 | tee build/qa/m03-v1/controls.log
