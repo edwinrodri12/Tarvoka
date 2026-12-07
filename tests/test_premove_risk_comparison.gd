@@ -123,6 +123,12 @@ func _run() -> void:
     assert(not main.compact_info_panel.visible)
     assert(main._last_move_risk_snapshot["threat_delta"] == 1)
     assert(main._last_move_risk_snapshot["cover_delta"] == 1)
+    var live: Control=main.immersive_battle_hud
+    assert(live.order_forecast.is_visible_in_tree())
+    assert(live.order_forecast.text.contains("Riesgo 0→1 · Cob. 0→1"))
+    assert(live.order_forecast.text.contains("Teórico"))
+    assert(live.order_forecast.tooltip_text.contains(result["caveat"]))
+    assert(live.order_forecast.mouse_filter==Control.MOUSE_FILTER_IGNORE)
     assert(main.compact_move_risk_card.metrics_label.text.contains("0 → 1"))
     assert(main.compact_move_risk_card.heading_label.text.contains("MAYOR EXPOSICIÓN"))
     assert(not main.compact_move_risk_card.mouse_filter == Control.MOUSE_FILTER_STOP)
@@ -140,6 +146,7 @@ func _run() -> void:
         assert(not main.immersive_battle_hud.pending_order_available)
         assert(not main.compact_move_risk_card.visible and not main.sidebar_move_risk_card.visible)
         assert(not main._last_move_risk_snapshot["valid"])
+        assert(not live.order_forecast.visible and live.order_forecast.text.is_empty() and live.order_forecast.tooltip_text.is_empty())
         assert(main.confirm_button.disabled and main.compact_confirm.disabled and main.expanded_confirm.disabled)
         if mode=="compare":
             main.board.compare_mode=true
@@ -152,6 +159,8 @@ func _run() -> void:
     main.board.compare_mode=false
     main._process(0.0)
     assert(denied==4 and main.immersive_battle_hud.pending_order_available and main.compact_move_risk_card.visible)
+    assert(live.order_forecast.is_visible_in_tree() and live.order_forecast.text.contains("Riesgo 0→1"))
+    print("PASS immersive movement forecast: visible exact risk and cover, four invalid contexts cleared, legal recovery")
     print("PASS classic move forecast boundary: four denied contexts, exact pending reference and restored risk")
     var pending: Dictionary = main.board.pending_order.duplicate(true)
     main.board.queue_redraw()
