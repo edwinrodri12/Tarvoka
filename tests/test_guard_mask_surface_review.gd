@@ -1,0 +1,148 @@
+extends "res://tests/test_guard_ear_surface_review.gd"
+const SurfaceReview=preload("res://scripts/ui/InfantryGuardMaskSurfaceReview.gd")
+const SURFACE_OUT: String="res://build/qa/guard-mask-surface-review"
+
+func _mask_normal_proof(old: ArrayMesh,next: ArrayMesh)->Dictionary:
+    if old.get_faces()!=next.get_faces() or old.get_aabb()!=next.get_aabb():
+        return {}
+    var a: Array=old.surface_get_arrays(0)
+    var b: Array=next.surface_get_arrays(0)
+    for channel in range(Mesh.ARRAY_MAX):
+        if channel!=Mesh.ARRAY_NORMAL and a[channel]!=b[channel]:
+            return {}
+    var faces: PackedVector3Array=next.get_faces()
+    var before: PackedVector3Array=a[Mesh.ARRAY_NORMAL]
+    var after: PackedVector3Array=b[Mesh.ARRAY_NORMAL]
+    var changed: int=0
+    var minimum: float=1.0
+    for i in range(faces.size()):
+        var offset: int=int(i/3)*3
+        var n: Vector3=(faces[offset+2]-faces[offset]).cross(faces[offset+1]-faces[offset]).normalized()
+        if not after[i].is_finite() or absf(after[i].length()-1.0)>1e-4 or after[i].dot(n)<SurfaceReview.MIN_FACE_DOT-1e-5:
+            return {}
+        if not after[i].is_equal_approx(before[i]):
+            changed+=1
+        minimum=minf(minimum,after[i].dot(n))
+    if changed==0:
+        return {}
+    return {"triangles":int(faces.size()/3),"changed_normals":changed,"minimum_face_dot":minimum,"same_geometry":true}
+
+func _surface_capture(view: SubViewport,label: String)->PackedByteArray:
+    for i in range(2):
+        await process_frame
+        await RenderingServer.frame_post_draw
+    var im: Image=view.get_texture().get_image()
+    if im==null or im.is_empty():
+        check(false,"missing real mask frame")
+        return PackedByteArray()
+    im.convert(Image.FORMAT_RGBA8)
+    check(im.save_png(SURFACE_OUT+"/"+label+".png")==OK,"capture "+label)
+    return im.get_data()
+
+func _run()->void:
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SURFACE_OUT))==OK,"output")
+    check(SurfaceReview.finish(null,true)==null,"reject invalid source")
+    var rows: Array[Dictionary]=[]
+    for faction in range(8):
+        var actor: Node3D=Models.build("line",faction,true,8)
+        root.add_child(actor)
+        check(not SurfaceReview.select(actor,true),"exclude uncertified baseline")
+        if not Grip.apply(actor) or not Shoulder.apply(actor) or not Equipment.apply(actor) or not Face.apply(actor) or not Jaw.apply(actor) or not Mask.apply(actor):
+            check(false,"certified mask prerequisites")
+            actor.free()
+            continue
+        var original: Dictionary=_state(actor)
+        var original_meshes: Array[ArrayMesh]=[]
+        for label in SurfaceReview.LABELS:
+            var p: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+            original_meshes.append(p.mesh as ArrayMesh)
+        var last: MeshInstance3D=actor.find_child(SurfaceReview.LABELS[2],true,false) as MeshInstance3D
+        last.hide()
+        var malformed: Dictionary=_state(actor)
+        check(not SurfaceReview.select(actor,true) and _state(actor)==malformed and not actor.has_meta(SurfaceReview.FLAG+"_bank"),"atomic invalid last cheek")
+        last.show()
+        var count: int=_visible_triangles(actor)
+        if not SurfaceReview.select(actor,true):
+            check(false,"apply actual mask shading")
+            actor.free()
+            continue
+        var candidate: Dictionary=_state(actor)
+        var normal_proof: Array[Dictionary]=[]
+        var changes: int=0
+        for key in original:
+            if original[key]!=candidate[key]:
+                changes+=1
+                var p: MeshInstance3D=actor.get_node(NodePath(key)) as MeshInstance3D
+                var index: int=SurfaceReview.LABELS.find(str(p.name))
+                check(index>=0,"only mask plates")
+                if index>=0:
+                    var proof: Dictionary=_mask_normal_proof(original_meshes[index],p.mesh as ArrayMesh)
+                    check(not proof.is_empty(),"only normal channels changed")
+                    normal_proof.append(proof)
+                for field in ["material","transform","visible","parent","bounds"]:
+                    check(original[key][field]==candidate[key][field],"preserve "+field)
+        check(changes==3 and normal_proof.size()==3 and _visible_triangles(actor)==count and original.size()==candidate.size(),"zero triangle or node cost")
+        check(SurfaceReview.select(actor,false) and _state(actor)==original,"exact cold restore")
+        check(SurfaceReview.select(actor,true) and _state(actor)==candidate,"exact warm reuse")
+        var poses: int=0
+        for kind in ["idle","move","aim","attack","capture","damage"]:
+            for phase in [0.0,0.375,1.0]:
+                for heading in [Vector2i(0,-1),Vector2i(1,0)]:
+                    check(Models.pose_model("line",actor,kind,phase,heading),"real pose")
+                    var e: Dictionary=_error(actor)
+                    check(e.get("wrist",1.0)<1e-5 and e.get("elbow",1.0)<1e-5,"grip unchanged")
+                    poses+=1
+        for stage in range(5):
+            check(Family.set_damage(actor,stage),"damage stage")
+            for label in SurfaceReview.LABELS:
+                var p: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+                check(p.mesh.get_instance_id()==candidate[str(actor.get_path_to(p))]["mesh"],"retain mesh during damage")
+        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changes,"triangle_delta":0,"normal_proof":normal_proof})
+        actor.free()
+    root.size=Vector2i(1280,720)
+    var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
+    if scene==null:
+        quit(1)
+        return
+    var studio: Control=scene.instantiate() as Control
+    root.add_child(studio)
+    await process_frame
+    studio.call("_studio_jump_category",0)
+    studio.call("_studio_select_tab",1)
+    studio.call("_display_role","line")
+    check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"actual mask baseline")
+    studio.call("_infantry_review_focus",true)
+    var actor: Node3D=studio.model_root
+    var view: SubViewport=studio.preview
+    check(HeadComparison.select(actor,true),"actual curved helmet")
+    studio.call("_infantry_review_look",225.0,"oblique")
+    var original: Dictionary=_state(actor)
+    var front: PackedByteArray=await _surface_capture(view,"comparison_original")
+    var region: Rect2i=_head_rect(actor,studio.camera,view.size)
+    var camera: Transform3D=studio.camera.global_transform
+    var zoom: float=studio.camera.size
+    check(SurfaceReview.select(actor,true),"real mask surface finish")
+    var candidate: Dictionary=_state(actor)
+    var changed: PackedByteArray=await _surface_capture(view,"comparison_candidate")
+    var proof: Dictionary=_pixel_proof(front,changed,view.size,region)
+    check(_pixel_gate(proof),"localized visible normal change")
+    check(SurfaceReview.select(actor,false) and _state(actor)==original,"restore original resources")
+    var restored: PackedByteArray=await _surface_capture(view,"comparison_restored")
+    check(SurfaceReview.select(actor,true) and _state(actor)==candidate,"reuse candidate resources")
+    var warm: PackedByteArray=await _surface_capture(view,"comparison_warm")
+    check(SurfaceReview.select(actor,false) and _state(actor)==original,"final original resources")
+    var final_frame: PackedByteArray=await _surface_capture(view,"comparison_final")
+    var exact: bool=front==restored and front==final_frame and changed==warm and studio.model_root==actor and studio.preview==view and studio.camera.global_transform==camera and studio.camera.size==zoom
+    check(exact,"exact actual return and warm raster")
+    studio.free()
+    var file: FileAccess=FileAccess.open(SURFACE_OUT+"/receipt.json",FileAccess.WRITE)
+    if file==null:
+        check(false,"receipt")
+    else:
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"comparison_proof":proof,"comparison_restored":exact,"scope":"isolated optional normal-only mask candidate; no public route"},"  "))
+        file.close()
+    if failures>0:
+        quit(1)
+    else:
+        print("PASS GUARD MASK SURFACE REVIEW")
+        quit(0)
