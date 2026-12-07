@@ -75,7 +75,7 @@ var sidebar_next_unit: Button
 var sidebar_attention_unit: Button
 var compact_next_unit: Button
 var compact_attention_unit: Button
-var compact_tactical_shortcuts: HBoxContainer
+var compact_tactical_shortcuts: GridContainer
 var sidebar_navigation_row: HBoxContainer
 var sidebar_threat_button: Button
 var compact_threat_button: Button
@@ -1519,10 +1519,12 @@ func _build_battle_hud() -> void:
     compact_compare_panel.hide()
     # Reuse the existing controls, signals and authority. The legacy
     # shortcut container is hidden by design, so it cannot host these.
-    compact_tactical_shortcuts = HBoxContainer.new()
+    compact_tactical_shortcuts = GridContainer.new()
+    compact_tactical_shortcuts.columns = 4
     compact_tactical_shortcuts.name = "AtajosTacticosEnMapa"
     compact_tactical_shortcuts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    compact_tactical_shortcuts.add_theme_constant_override("separation",4)
+    compact_tactical_shortcuts.add_theme_constant_override("h_separation",4)
+    compact_tactical_shortcuts.add_theme_constant_override("v_separation",4)
     compact_tactical_shortcuts.z_index = 5
     immersive_battle_hud.add_child(compact_tactical_shortcuts)
     for button in [compact_next_unit,compact_attention_unit,compact_threat_button,compact_alerts_button]:
@@ -1664,9 +1666,57 @@ func _layout_compact_comparison() -> void:
         compact_compare_panel.size = Vector2(maxf(150.0,dims.x-18.0),maxf(100.0,dims.y-320.0))
     _layout_compact_tactical_shortcuts()
 
-# Allocate the actual row beside the minimap, not over the camera or
-# comparison. During a prepared order use the space below its notice.
-# On tiny windows, prefer the order/cancel controls over the optional row.
+# Measure each natural button and try a four-column row first, then a
+# two-column fallback. Use the actual occupied rectangles; the bottom
+# unit card does not reserve the entire width of the battlefield.
+func _tactical_shortcut_minimum(columns: int) -> Vector2:
+    var widths: Array[float] = []
+    var heights: Array[float] = []
+    for child in compact_tactical_shortcuts.get_children():
+        var button: Control = child as Control
+        var index: int = button.get_index()
+        var column: int = index % columns
+        var row: int = index / columns
+        if widths.size() <= column:
+            widths.append(0.0)
+        if heights.size() <= row:
+            heights.append(0.0)
+        var minimum: Vector2 = button.get_combined_minimum_size()
+        widths[column] = maxf(widths[column],maxf(44.0,minimum.x))
+        heights[row] = maxf(heights[row],maxf(44.0,minimum.y))
+    var result := Vector2(4.0*(widths.size()-1),4.0*(heights.size()-1))
+    for width in widths:
+        result.x += width
+    for height in heights:
+        result.y += height
+    return result
+
+func _find_tactical_shortcut_slot(dims: Vector2, minimum: Vector2, obstacles: Array[Rect2]) -> Rect2:
+    var bounds := Rect2(Vector2(9,9),dims-Vector2(18,18))
+    var xs: Array[float] = [bounds.position.x,bounds.end.x-minimum.x]
+    var ys: Array[float] = [bounds.position.y,65.0]
+    for obstacle in obstacles:
+        xs.append(obstacle.end.x)
+        xs.append(obstacle.position.x-minimum.x)
+        ys.append(obstacle.end.y)
+    xs.sort()
+    ys.sort()
+    # Earliest free horizontal band first. All possible free rectangles
+    # have a top or left edge on a boundary or a blocking control.
+    for y in ys:
+        for x in xs:
+            var candidate := Rect2(Vector2(x,y),minimum)
+            if not bounds.encloses(candidate):
+                continue
+            var blocked := false
+            for obstacle in obstacles:
+                if candidate.intersects(obstacle):
+                    blocked = true
+                    break
+            if not blocked:
+                return candidate
+    return Rect2()
+
 func _layout_compact_tactical_shortcuts() -> void:
     if not is_instance_valid(compact_tactical_shortcuts) or not is_instance_valid(immersive_battle_hud) or board == null:
         return
@@ -1674,36 +1724,23 @@ func _layout_compact_tactical_shortcuts() -> void:
         compact_tactical_shortcuts.hide()
         return
     var hud: Control = immersive_battle_hud
-    var dims: Vector2 = hud.size
-    var minimum: Vector2 = compact_tactical_shortcuts.get_combined_minimum_size()
-    # A hidden ancestor may have deferred its initial container sort.
-    # Reserve at least 4 touch targets and their separators regardless.
-    minimum.x = maxf(minimum.x,188.0)
-    minimum.y = maxf(minimum.y,44.0)
-    var left: float = maxf(hud.radar_panel.position.x+hud.radar_panel.size.x,hud.camera_buttons.position.x+hud.camera_buttons.size.x)+9.0
-    var top: float = maxf(65.0,hud.top_bar.position.y+hud.top_bar.size.y+5.0)
-    var right: float = dims.x-9.0
-    var order_visible: bool = not board.pending_order.is_empty()
-    if order_visible:
-        top = maxf(top,hud.order_panel.position.y+hud.order_panel.size.y+6.0)
-    elif compact_compare_button.visible:
-        right = compact_compare_button.position.x-6.0
-        if right-left < minimum.x:
-            right = dims.x-9.0
-            top = maxf(top,compact_compare_button.position.y+compact_compare_button.size.y+6.0)
-    if right-left < minimum.x:
-        left = 9.0
-        right = dims.x-9.0
-        top = maxf(top,hud.camera_buttons.position.y+hud.camera_buttons.size.y+6.0)
-    var bottom: float = minf(hud.unit_panel.position.y,hud.end_turn_button.position.y)-6.0
-    if hud.supply_button.visible:
-        bottom = minf(bottom,hud.supply_button.position.y-6.0)
-    if right-left < minimum.x or top+minimum.y > bottom:
-        compact_tactical_shortcuts.hide()
-        return
-    compact_tactical_shortcuts.position = Vector2(left,top)
-    compact_tactical_shortcuts.size = Vector2(maxf(minimum.x,minf(390.0,right-left)),minimum.y)
-    compact_tactical_shortcuts.show()
+    var obstacles: Array[Rect2] = []
+    for chrome in [hud.top_bar,hud.radar_panel,hud.camera_buttons,hud.unit_panel,hud.idle_label,hud.end_turn_button,hud.supply_button,hud.order_panel,compact_compare_button]:
+        if is_instance_valid(chrome) and chrome.visible:
+            obstacles.append(Rect2(chrome.position,chrome.size).grow(5.0))
+    for columns in [4,2]:
+        var minimum: Vector2 = _tactical_shortcut_minimum(columns)
+        var slot: Rect2 = _find_tactical_shortcut_slot(hud.size,minimum,obstacles)
+        if slot.has_area():
+            if compact_tactical_shortcuts.columns != columns:
+                compact_tactical_shortcuts.columns = columns
+            compact_tactical_shortcuts.position = slot.position
+            compact_tactical_shortcuts.size = slot.size
+            compact_tactical_shortcuts.show()
+            return
+    # On exceptionally small windows preserve cancellation and other
+    # essential orders rather than overlaying them with optional controls.
+    compact_tactical_shortcuts.hide()
 
 func _toggle_battle_hud() -> void:
     var current_cell: Vector2i = board.screen_cell(board.size * 0.5)
