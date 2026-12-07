@@ -581,9 +581,15 @@ func _update_comparison_preview() -> void:
     if comparison_preview == null or board == null:
         return
     var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",0))
-    comparison_preview.show_comparison(CompareData.compare(
-        board.state,board.selected_factory_pos,selected_catalog_role,comparison_catalog_role,viewer),
-        Identity.color_for(board.state,viewer))
+    var comparison:Dictionary=CompareData.compare(board.state,board.selected_factory_pos,selected_catalog_role,comparison_catalog_role,viewer)
+    if not comparison.is_empty():
+        # Keep the comparison's availability message aligned with the
+        # authoritative catalog buttons during a campaign/AI/order lock.
+        for key in ["left","right"]:
+            var record:Dictionary=comparison.get(key,{})
+            if not record.is_empty():
+                _apply_production_gate(record,str(record.get("role","")))
+    comparison_preview.show_comparison(comparison,Identity.color_for(board.state,viewer))
     if production_selection_label != null:
         var a_name: String = Roles.label(selected_catalog_role) if not selected_catalog_role.is_empty() else "Sin selección"
         var b_name: String = Roles.label(comparison_catalog_role) if not comparison_catalog_role.is_empty() else "Sin comparación"
@@ -1043,6 +1049,10 @@ func _may_locate_unit() -> bool:
 # economy quote. Keep all statistics visible for read-only comparison.
 func _production_candidate(role:String,viewer:int)->Dictionary:
     var record:Dictionary=CompareData.candidate(board.state,board.selected_factory_pos,role,viewer)
+    _apply_production_gate(record,role)
+    return record
+
+func _apply_production_gate(record:Dictionary,role:String)->void:
     if not record.is_empty() and bool(record.get("available",false)) and not board.can_purchase_selected(role):
         record["available"]=false
         if not board.pending_order.is_empty():
@@ -1053,7 +1063,6 @@ func _production_candidate(role:String,viewer:int)->Dictionary:
             record["reason"]="Espera a que termine el turno rival"
         else:
             record["reason"]="Producción no disponible"
-    return record
 
 func _on_command_visibility_changed()->void:
     if not is_visible_in_tree():
@@ -1070,10 +1079,10 @@ func _request_production(role: String) -> void:
     if not is_instance_valid(board) or not is_visible_in_tree():
         return
     var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",-1))
+    _discard_production_quote()
     var record: Dictionary = _production_candidate(role,viewer)
     if record.is_empty() or not bool(record.get("available",false)):
         return
-    _discard_production_quote()
     pending_production_role = role
     _production_quote={"board":weakref(board),"state":board.state,
         "snapshot":board.state.duplicate(true),"site":board.selected_factory_pos,
