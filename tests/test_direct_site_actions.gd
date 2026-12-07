@@ -93,6 +93,7 @@ func _run() -> void:
     _check_spent_capture_routes()
     _check_movement_batch()
     _check_tree_visibility(own)
+    _check_projection_authority(widget,own)
     widget.bind_site({})
     assert(not widget.visible)
     widget.queue_free()
@@ -432,3 +433,87 @@ func _check_movement_batch() -> void:
                 denied += 1
     assert(compared==288 and denied==60 and privacy==6 and combat_witnesses>0)
     print("PASS capture movement batch: 288 exact ordered movement projections, 60 denied states, 6 fog privacy pairs, combat forecasts omitted")
+
+
+# A stale read-only view may still carry active flags and rows. The
+# receiving native control must retire both, not rely on caller cleanup.
+func _check_projection_authority(widget: Control,own: Dictionary) -> void:
+    var picks: Array = []
+    var purchases: Array = []
+    widget.capturer_requested.connect(func(uid: String,pos: Vector2i): picks.append([uid,pos]))
+    widget.production_requested.connect(func(pos: Vector2i): purchases.append(pos))
+    var popup: PopupMenu=widget.capturer_menu.get_popup()
+    var frozen: Dictionary=own.duplicate(true)
+    var blocked: int=0
+    var recovered: int=0
+    for mode in range(7):
+        widget.bind_site(own)
+        assert(widget.production_button.visible and widget.capturer_menu.visible)
+        popup.popup()
+        assert(popup.visible)
+        var stale: Dictionary=own.duplicate(true)
+        match mode:
+            0: stale["action_phase"]="review"
+            1: stale["action_phase"]="unavailable"
+            2: stale.erase("action_phase")
+            3: stale["action_phase"]=true
+            4: stale["pos"]=null
+            5: stale["pos"]=Vector2i(-1,3)
+            6: stale.erase("pos")
+        widget.bind_site(stale)
+        assert(not popup.visible and popup.item_count==0)
+        assert(not widget.capturer_menu.visible and not widget.production_button.visible)
+        assert(widget.capturer_menu.disabled and widget.production_button.disabled)
+        var before: int=picks.size()+purchases.size()
+        popup.id_pressed.emit(0)
+        widget.production_button.pressed.emit()
+        assert(picks.size()+purchases.size()==before)
+        blocked+=2
+        # Even forcibly revived controls must not gain dispatch authority.
+        widget.show()
+        widget.capturer_menu.show()
+        widget.capturer_menu.disabled=false
+        widget.production_button.show()
+        widget.production_button.disabled=false
+        popup.id_pressed.emit(0)
+        widget.production_button.pressed.emit()
+        assert(picks.size()+purchases.size()==before)
+        blocked+=2
+        widget.bind_site(own)
+        popup.id_pressed.emit(0)
+        widget.production_button.pressed.emit()
+        assert(picks.size()+purchases.size()==before+2)
+        assert(picks.back()==[str(own["capturers"][0]["id"]),own["pos"]])
+        assert(purchases.back()==own["pos"])
+        recovered+=2
+    for mode in range(6):
+        var stale: Dictionary=own.duplicate(true)
+        match mode:
+            0: stale["friendly"]=false
+            1: stale["owner_known"]=false
+            2: stale["kind"]="city"
+            3: stale["kind"]="unknown"
+            4: stale["production"]="true"
+            5: stale.erase("friendly")
+        widget.bind_site(stale)
+        assert(not widget.production_button.visible and widget.production_button.disabled)
+        var before: int=purchases.size()
+        widget.production_button.pressed.emit()
+        widget.production_button.show()
+        widget.production_button.disabled=false
+        widget.production_button.pressed.emit()
+        assert(purchases.size()==before)
+        blocked+=2
+    var malformed: Dictionary=own.duplicate(true)
+    malformed["capturers"]=true
+    widget.bind_site(malformed)
+    assert(popup.item_count==0 and not widget.capturer_menu.visible)
+    var duplicate: Dictionary=own.duplicate(true)
+    duplicate["capturers"]=[own["capturers"][0],own["capturers"][0],{"id":""}]
+    duplicate["capturer_count"]=0
+    widget.bind_site(duplicate)
+    assert(popup.item_count==1 and widget.capturer_menu.visible)
+    assert(widget.capturer_menu.text=="Ubicar tropa (1)")
+    widget.bind_site(own)
+    assert(own==frozen and blocked==40 and recovered==14)
+    print("PASS site projection authority: 40 contradictory or invalid callbacks blocked, 14 legal recoveries, malformed rows retired")
