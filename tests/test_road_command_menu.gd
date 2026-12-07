@@ -252,15 +252,22 @@ func _check_command_navigation(scene:Control,menu:Control)->void:
     var pending_ref:Dictionary=board.pending_order
     var before:Dictionary=board.state.duplicate(true)
     var pan:Vector2=board.view_pan
+    var iso_pan:Vector2=board.iso_pan
     var inspected:Vector2i=board.inspected_cell
     scene._open_command_menu()
     assert(menu.visible and menu.production_site_picker.disabled)
+    var row:Control=menu.army_row_nodes["B"]
+    var locate:Button=null
+    for button in row.find_children("*","Button",true,false):
+        if button.text=="Mapa":
+            locate=button
+    assert(locate!=null and locate.disabled)
     assert(board.selected_factory_pos==Vector2i(-1,-1))
     menu.inspect_unit_requested.emit("B")
     menu._change_production_site(0)
     assert(menu.visible and board.selected_id=="A" and board.selected_factory_pos==Vector2i(-1,-1))
     assert(Orders.owns_preview(board,quote) and is_same(board.pending_order,pending_ref))
-    assert(board.state==before and board.view_pan==pan and board.inspected_cell==inspected)
+    assert(board.state==before and board.view_pan==pan and board.iso_pan==iso_pan and board.inspected_cell==inspected)
     menu.close_requested.emit()
     Orders.cancel_preview(board,quote)
     assert(board.pending_order.is_empty())
@@ -274,11 +281,18 @@ func _check_command_navigation(scene:Control,menu:Control)->void:
     menu.inspect_unit_requested.emit("B")
     menu.inspect_unit_requested.emit("X")
     menu.inspect_unit_requested.emit("__unknown__")
+    # A terminal review may show dossiers, but it must not restore an
+    # actionable map selection from an old button callback.
+    board.state["winner"]=0
+    var terminal:Dictionary=board.state.duplicate(true)
+    menu.inspect_unit_requested.emit("A")
+    assert(menu.visible and board.state==terminal and board.selected_id=="A")
+    board.state["winner"]=-1
     assert(menu.visible and board.selected_id=="A" and board.selected_factory_pos==factory)
-    assert(board.state==altered and board.view_pan==pan and board.inspected_cell==inspected)
+    assert(board.state==altered and board.view_pan==pan and board.iso_pan==iso_pan and board.inspected_cell==inspected)
     menu.inspect_unit_requested.emit("A")
     assert(not menu.visible and board.selected_id=="A" and board.state==altered)
     board.state=original
     board.cancel_selection()
     board.selected_factory_pos=original_factory
-    print("PASS command map navigation: exact pending ticket, three invalid targets and valid own-unit recovery")
+    print("PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery")
