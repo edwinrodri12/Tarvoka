@@ -146,12 +146,16 @@ func _ready() -> void:
 func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     if not bool(data.get("valid",false)):
         site_pos = Vector2i(-1,-1)
+        production_button.hide()
+        production_button.disabled = true
         hide()
         return
     var next_pos: Vector2i = data.get("pos",Vector2i(-1,-1))
     if next_pos != site_pos or not visible:
         _info_scroll.scroll_vertical = 0
     site_pos = next_pos
+    var phase: String = str(data.get("action_phase","unavailable"))
+    var active: bool = phase == "active"
     var kind: String = str(data.get("kind",""))
     var owner: int = int(data.get("owner",-2))
     var known: bool = bool(data.get("owner_known",false))
@@ -192,11 +196,14 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         "La infantería puede conquistar esta instalación al finalizar el turno."
         if not friendly else
         "Controlada por tu facción. Mantén su posición para conservarla.")
-    production_button.visible = kind!="city" and friendly
-    production_button.disabled = not can_open_catalog
+    if not active:
+        status_label.text = "ESTADO: Partida terminada · Solo revisión" if phase == "review" else "ESTADO: Acciones no disponibles"
+        capture_label.text = "Consulta la propiedad final de la instalación." if phase == "review" else "No se pueden ejecutar acciones en este estado."
+    production_button.visible = active and kind!="city" and friendly and bool(data.get("production",false))
+    production_button.disabled = not production_button.visible or not can_open_catalog
     show()
 
 func _request_production() -> void:
-    if site_pos == Vector2i(-1,-1) or not production_button.visible or production_button.disabled:
+    if not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not production_button.visible or production_button.disabled:
         return
     production_requested.emit(site_pos)

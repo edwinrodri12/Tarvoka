@@ -2,11 +2,17 @@ extends SceneTree
 
 const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
 const SiteCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Scenarios = preload("res://scripts/core/Scenarios.gd")
+const Review = preload("res://scripts/ui/BattleReviewVisibility.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
+    _check_card_action_phase()
     var city := Vector2i(3,4)
     var factory := Vector2i(0,3)
     var enemy_factory := Vector2i(9,3)
@@ -98,3 +104,73 @@ func _run() -> void:
     await process_frame
     print("PASS BUILDING INFO MENU: city income, allied shop, Android HUD, enemy, close, turn and no automatic purchases")
     quit(0)
+
+# The same native card is used by both Main and Battle3DMapView.
+# Exercise actual button signals and public projections; a caller's stale
+# allow-catalog flag must never override the closed battle phase.
+func _check_card_action_phase() -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var card: Control = SiteCard.new()
+    host.add_child(card)
+    var requests: Array = []
+    card.production_requested.connect(func(pos: Vector2i): requests.append(pos))
+    var checks: int = 0
+    var blocked: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side == 0 else 9,3)
+        var rival := Vector2i(9 if side == 0 else 0,3)
+        var city := Vector2i(3,4)
+        for fog in [false,true]:
+            var state: Dictionary = Session.start([
+                Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+                Roles.make_unit("B",side,city,"line"),
+                Roles.make_unit("C",side,rival,"line"),
+                Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+            ],Scenarios.terrain(0),side,fog,false,true)
+            state = Visibility.update_exploration(state)
+            for winner in [-1,0,1,2,"-1"]:
+                var snapshot: Dictionary = state.duplicate(true)
+                snapshot["winner"] = winner
+                var frozen: Dictionary = snapshot.duplicate(true)
+                var active: bool = winner is int and winner == -1
+                var review: bool = Review.finished(snapshot)
+                for cell in [own,rival,city]:
+                    var projection: Dictionary = SiteData.describe(snapshot,cell,side)
+                    assert(projection["valid"])
+                    assert(projection["action_phase"] == ("active" if active else ("review" if review else "unavailable")))
+                    card.bind_site(projection,true)
+                    assert(card.visible and card.site_pos == cell)
+                    var allowed: bool = active and cell == own
+                    assert(card.production_button.visible == allowed)
+                    assert(card.production_button.disabled != allowed)
+                    if not active:
+                        assert(card.status_label.text.contains("Solo revisión") == review)
+                        assert(not card.status_label.text.contains("Esperando turno"))
+                        assert(not card.capture_label.text.contains("finalizar el turno"))
+                    if cell == city:
+                        assert(card.income_label.visible)
+                    var previous: int = requests.size()
+                    card.production_button.pressed.emit()
+                    assert(requests.size()-previous == (1 if allowed else 0))
+                    if not allowed:
+                        blocked += 1
+                    checks += 1
+                assert(snapshot == frozen)
+            card.bind_site(SiteData.describe(state,own,side),true)
+            var previous: int = requests.size()
+            card.hide()
+            card.production_button.pressed.emit()
+            assert(requests.size() == previous)
+            card.show()
+            host.hide()
+            card.production_button.pressed.emit()
+            assert(requests.size() == previous)
+            host.show()
+            card.bind_site({},true)
+            card.production_button.pressed.emit()
+            assert(requests.size() == previous and card.production_button.disabled)
+            assert(not card.production_button.visible)
+    assert(checks == 60 and blocked == 56 and requests.size() == 4)
+    host.queue_free()
+    print("PASS building card action phase: 60 projections, 56 closed actions, 12 hidden or invalid signals blocked")
