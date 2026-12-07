@@ -36,7 +36,7 @@ func _press_review(studio: Control,label: String)->bool:
         return false
     var previous: Node3D=studio.model_root
     button.pressed.emit()
-    return is_instance_valid(studio.model_root) and studio.model_root!=previous
+    return is_instance_valid(studio.model_root) and studio.model_root==previous
 
 func _assert_variant(studio: Control,variant: int,stage: int)->void:
     var art: Node3D=studio.model_root
@@ -80,14 +80,23 @@ func _run()->void:
         var region: Rect2i=_head_rect(studio.model_root,studio.camera,view.size)
         var yaw: float=studio._yaw
         var zoom: float=studio._zoom
+        var camera_transform: Transform3D=studio.camera.transform
+        var camera_size: float=studio.camera.size
+        var live: Node3D=studio.model_root
+        var body: Dictionary=_state(live)
         for variant in [1,2]:
             var label: String="Mandíbula · prueba" if variant==1 else "Máscara · prueba"
             check(_press_review(studio,label),"connected experimental selection")
-            check(studio.preview==view and studio._yaw==yaw and studio._zoom==zoom,"same camera and viewport")
+            check(studio.preview==view and studio.model_root==live and studio._yaw==yaw and studio._zoom==zoom and studio.camera.transform==camera_transform and studio.camera.size==camera_size,"same live rig, camera and viewport")
+            var current: Dictionary=_state(live)
+            for key in body:
+                var part: MeshInstance3D=live.get_node(NodePath(key)) as MeshInstance3D
+                if str(part.name) not in [Jaw.CHEEK%-1,Jaw.CHEEK%1,Jaw.CHIN]:
+                    check(body[key]==current[key],"unrelated exact live resource "+str(key))
             _assert_variant(studio,variant,0)
             var next: PackedByteArray=await _capture_review(view,"%dx%d_%d"%[size.x,size.y,variant])
             var proof: Dictionary=_pixel_proof(previous,next,view.size,region)
-            check(_pixel_gate(proof),"localized actual changes")
+            check(_pixel_gate(proof),"localized actual changes "+str(proof))
             rows.append({"size":[size.x,size.y],"variant":variant,"proof":proof})
             previous=next
         check(_press_review(studio,"Protección facial · revisión"),"connected return to certified")

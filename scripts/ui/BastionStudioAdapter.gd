@@ -3195,6 +3195,47 @@ func _build_infantry_review(role: String,faction: int,lod: int)->Node3D:
             return null
     return art
 
+# A lower-face comparison must not rebuild unrelated coplanar body
+# surfaces or refit the camera: it is a three-resource transaction.
+# Build a validated donor off-tree, then transfer only the actual jaw
+# geometry/materials. Retain the live rig, current pose, damage and viewport.
+func _guard_swap_lower_face()->bool:
+    if not is_instance_valid(model_root) or not model_root.has_meta(GuardFaceFinish.FLAG):
+        return false
+    var donor: Node3D=_build_infantry_review("line",_faction,8)
+    if donor==null:
+        return false
+    var edits: Array[Dictionary]=[]
+    for label in [GuardJawReview.CHEEK%-1,GuardJawReview.CHEEK%1,GuardJawReview.CHIN]:
+        var live: MeshInstance3D=model_root.find_child(label,true,false) as MeshInstance3D
+        var next: MeshInstance3D=donor.find_child(label,true,false) as MeshInstance3D
+        if live==null or next==null or live.mesh==null or next.mesh==null or next.material_override==null or not GuardFaceFinish._same_bounds(live.mesh.get_aabb(),next.mesh.get_aabb()) or live.transform!=next.transform:
+            donor.free()
+            return false
+        edits.append({"part":live,"mesh":next.mesh,"material":next.material_override})
+    for edit in edits:
+        var part: MeshInstance3D=edit["part"] as MeshInstance3D
+        part.mesh=edit["mesh"]
+        # Keep identical material references on an existing live mesh when
+        # their visual values do not need to change. Only cheeks change
+        # material entering/leaving the lower mask.
+        if str(part.name)!=GuardJawReview.CHIN:
+            var chin: MeshInstance3D=model_root.find_child(GuardJawReview.CHIN,true,false) as MeshInstance3D
+            if _guard_lower_face_review==2:
+                part.material_override=chin.material_override
+            elif model_root.has_meta(GuardMaskReview.FLAG):
+                part.material_override=edit["material"]
+    for flag in [GuardJawReview.FLAG,GuardMaskReview.FLAG]:
+        if donor.has_meta(flag):
+            model_root.set_meta(flag,true)
+        elif model_root.has_meta(flag):
+            model_root.remove_meta(flag)
+    donor.free()
+    _update_details()
+    if OS.has_feature("web"):
+        _guard_web_entry_report.call_deferred()
+    return true
+
 func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,trim: bool=false,armor: bool=false,face: bool=false,lower_face: int=0)->bool:
     if lower_face not in [0,1,2] or (lower_face!=0 and not (enabled and finish and detail and trim and armor and face)):
         return false
@@ -3224,7 +3265,9 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
         # preset only. Retain custom zoom and yaw for existing comparisons.
         _infantry_helmet_focus=false
         _zoom=1.0
-    if not _infantry_review_rebuild(true,8):
+    var live_swap: bool=was_tactical and infantry_review_v2 and previous_frame and previous_face and _guard_face_requested and previous_lower_face!=_guard_lower_face_review and model_root.has_meta(GuardFaceFinish.FLAG)
+    var installed: bool=_guard_swap_lower_face() if live_swap else _infantry_review_rebuild(true,8)
+    if not installed:
         _guard_grip_requested=previous
         _guard_finish_requested=previous_finish
         _guard_detail_requested=previous_detail
@@ -3236,7 +3279,8 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
         _infantry_helmet_focus=previous_focus
         _zoom=previous_zoom
         return false
-    _update_camera()
+    if not live_swap:
+        _update_camera()
     _refresh_unified_studio_navigation()
     if status_label!=null:
         status_label.text="Guardia · %s · mismo visor 3D"%_infantry_review_edition()
