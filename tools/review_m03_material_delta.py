@@ -104,7 +104,9 @@ def compare(a,b,same_art=False):
 NATIVE_SIZE=(900,650)
 FACTION_FRAMES=['clean.png',*[f'faction_{i}.png' for i in range(1,8)]]
 
-def native_faction_inputs(path,expected,comparison):
+EFFECT_FRAMES=('damage_1.png','damage_2.png','damage_3.png','move.png','attack.png','bullet.png','explosion.png','sink_half.png','sunk.png')
+
+def native_faction_inputs(path,expected,comparison,frame_names=FACTION_FRAMES):
     """Read the exact native receipt of the same authored comparison art."""
     need(digest(expected) and sha(path.read_bytes())==expected,'native ZIP hash')
     archive=read_zip(path)
@@ -120,7 +122,7 @@ def native_faction_inputs(path,expected,comparison):
         need(digest(value) and sha(raw)==value and raw[:8]==b'\x89PNG\r\n\x1a\n','native PNG hash '+name)
         need((int.from_bytes(raw[16:20],'big'),int.from_bytes(raw[20:24],'big'))==NATIVE_SIZE,'native PNG dimensions')
     need(archive['clean.png']==archive['repaired.png'],'native repair differs')
-    return proof,{name:action_rgb(archive[name]) for name in FACTION_FRAMES}
+    return proof,{name:action_rgb(archive[name]) for name in frame_names}
 
 def faction_region_stats(before_base,after_base,before_variant,after_variant):
     """Strict cosmetic-only policy: preserve faction contrast support.
@@ -154,14 +156,40 @@ def faction_region_stats(before_base,after_base,before_variant,after_variant):
     need(result['contrast_delta_over_3']<=result['contrast_delta_limit'],'faction signed contrast changed')
     return result
 
-def verify_native_factions(before_path,before_sha,after_path,after_sha,a,b):
-    old,old_rgb=native_faction_inputs(before_path,before_sha,a)
-    new,new_rgb=native_faction_inputs(after_path,after_sha,b)
+def effect_region_stats(before_base,after_base,before_effect,after_effect):
+    """Compare native same-pose effect support, not effect color or quality.
+
+    Each mask uses its own revision's clean reference and a >3 RGB delta.
+    Integer arithmetic enforces a fixed 99% intersection/union lower bound.
+    """
+    length=len(before_base)
+    need(length>0 and length%3==0 and all(len(x)==length for x in (after_base,before_effect,after_effect)),'effect RGB buffer size')
+    old_count=new_count=intersection=union=0
+    for i in range(0,length,3):
+        old=any(abs(before_effect[i+k]-before_base[i+k])>3 for k in range(3))
+        new=any(abs(after_effect[i+k]-after_base[i+k])>3 for k in range(3))
+        old_count+=int(old)
+        new_count+=int(new)
+        intersection+=int(old and new)
+        union+=int(old or new)
+    need(old_count>0 and new_count>0,'missing visible effect')
+    need(100*intersection>=99*union,'effect footprint changed')
+    return {'before_pixels':old_count,'after_pixels':new_count,'intersection':intersection,'union':union,'xor':union-intersection,'iou':intersection/union}
+
+def verify_native_factions(before_path,before_sha,after_path,after_sha,a,b,check_effects=False):
+    frames=tuple(FACTION_FRAMES)+(EFFECT_FRAMES if check_effects else ())
+    old,old_rgb=native_faction_inputs(before_path,before_sha,a,frames)
+    new,new_rgb=native_faction_inputs(after_path,after_sha,b,frames)
     need(old['budgets']==new['budgets'],'native material-only geometry budget changed')
     need(old['unique_resources']==new['unique_resources'],'native material-only resource inventory changed')
-    return {'before_checkout':old['checkout'],'after_checkout':new['checkout'],'before_sha256':before_sha,'after_sha256':after_sha,'frames':8,'faction_regions':[
+    result={'before_checkout':old['checkout'],'after_checkout':new['checkout'],'before_sha256':before_sha,'after_sha256':after_sha,'frames':8,'faction_regions':[
         {'faction':i,**faction_region_stats(old_rgb['clean.png'],new_rgb['clean.png'],old_rgb[f'faction_{i}.png'],new_rgb[f'faction_{i}.png'])}
         for i in range(1,8)]}
+    if check_effects:
+        need(old['instances']==new['instances'],'native material-only instance count changed')
+        need(old_rgb['sunk.png']==new_rgb['sunk.png'],'fully sunk raster changed')
+        result['effect_footprints']={name:effect_region_stats(old_rgb['clean.png'],new_rgb['clean.png'],old_rgb[name],new_rgb[name]) for name in EFFECT_FRAMES}
+    return result
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -176,15 +204,18 @@ def main():
     p.add_argument('--native-after',type=Path)
     p.add_argument('--native-before-sha')
     p.add_argument('--native-after-sha')
+    p.add_argument('--native-effect-parity',action='store_true',help='also require preserved native damage/action/sinking footprints for material-only edits')
     args=p.parse_args()
     native_args=(args.native_before,args.native_after,args.native_before_sha,args.native_after_sha)
     if any(native_args) and not all(native_args):
         p.error('all four native archive and SHA options are required together')
+    if args.native_effect_parity and not all(native_args):
+        p.error('--native-effect-parity requires all four native archive options')
     a=open_proof(args.before,args.before_sha,args.before_revision)
     b=open_proof(args.after,args.after_sha,args.after_revision)
     result=compare(a,b,args.same_art)
     if all(native_args):
-        result['native_faction_parity']=verify_native_factions(args.native_before,args.native_before_sha,args.native_after,args.native_after_sha,a,b)
+        result['native_faction_parity']=verify_native_factions(args.native_before,args.native_before_sha,args.native_after,args.native_after_sha,a,b,args.native_effect_parity)
     print(json.dumps(result,sort_keys=True))
 if __name__=='__main__':
     main()
