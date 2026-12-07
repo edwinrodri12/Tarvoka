@@ -31,6 +31,16 @@ func _body_rect(model: Node3D,camera: Camera3D,size: Vector2i)->Rect2i:
     var b:=Vector2i(int(ceil(hi.x))+17,int(ceil(hi.y))+17)
     return Rect2i(a,b-a).intersection(Rect2i(Vector2i.ZERO,size))
 
+func _press_lower_body(studio: Control)->void:
+    var buttons: Array[Button]=[]
+    for node in studio._guard_grip_panel.find_children("*","Button",true,false):
+        var button: Button=node as Button
+        if button.text=="Biselado inferior · comparar":
+            buttons.append(button)
+    check(buttons.size()==1,"single real lower-body control")
+    if buttons.size()==1:
+        buttons[0].pressed.emit()
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(BODY_OUT))==OK,"output")
     var rows: Array[Dictionary]=[]
@@ -111,19 +121,48 @@ func _run()->void:
     studio.call("_infantry_review_look",front+90.0,"lateral")
     var before_side: PackedByteArray=await _capture_body(view,"side_previous")
     var side_rect: Rect2i=_body_rect(studio.model_root,studio.camera,size)
-    check(LowerBody.apply(studio.model_root),"actual isolated Studio candidate")
+    var actor: Node3D=studio.model_root
+    var baseline: Dictionary=_state(actor)
+    var transform: Transform3D=studio.camera.global_transform
+    var camera_size: float=studio.camera.size
+    _press_lower_body(studio)
+    check(actor.has_meta(LowerBody.FLAG) and actor.has_meta(LowerBody.BANK) and studio.model_root==actor and studio.preview==view,"actual connected live lower-body control")
+    var active: Dictionary=_state(actor)
+    check(LowerBody.select(actor,true) and _state(actor)==active,"active selection no-op")
+    var part: MeshInstance3D=actor.find_child("Rodillera_1",true,false) as MeshInstance3D
+    var good: Mesh=part.mesh
+    part.mesh=BoxMesh.new()
+    var malformed: Dictionary=_state(actor)
+    check(not LowerBody.select(actor,false) and _state(actor)==malformed and actor.has_meta(LowerBody.FLAG),"late malformed live resource rejected atomically")
+    part.mesh=good
+    check(studio.camera.global_transform==transform and studio.camera.size==camera_size,"toggle preserves actual camera")
     studio.call("_infantry_review_look",front,"frontal")
     var after_front: PackedByteArray=await _capture_body(view,"front_candidate")
     studio.call("_infantry_review_look",front+90.0,"lateral")
     var after_side: PackedByteArray=await _capture_body(view,"side_candidate")
     var proof: Dictionary={"front":_pixel_proof(before_front,after_front,size,front_rect),"side":_pixel_proof(before_side,after_side,size,side_rect)}
     check(studio.preview==view and _pixel_gate(proof["front"]) and _pixel_gate(proof["side"]),"localized real lower-body render")
+    for variant in [1,2,0]:
+        check(studio.call("_guard_grip_compare",true,true,true,true,true,true,variant),"face swap while lower-body active")
+        check(studio.model_root==actor and actor.has_meta(LowerBody.FLAG),"live body survives face swap")
+    check(_state(actor)==active,"exact active body and face restored")
+    _press_lower_body(studio)
+    check(not actor.has_meta(LowerBody.FLAG) and studio.model_root==actor and _state(actor)==baseline,"exact original resources restored")
+    var side_restored: PackedByteArray=await _capture_body(view,"side_restored")
+    studio.call("_infantry_review_look",front,"frontal")
+    var front_restored: PackedByteArray=await _capture_body(view,"front_restored")
+    check(side_restored==before_side and front_restored==before_front,"exact native original raster restored")
+    _press_lower_body(studio)
+    check(actor.has_meta(LowerBody.FLAG) and _state(actor)==active,"warm selection reuses exact five resources")
+    _press_lower_body(studio)
+    var same_actor: bool=studio.model_root==actor and studio.preview==view
+    check(same_actor and _state(actor)==baseline,"warm restore exact")
     studio.free()
     var file: FileAccess=FileAccess.open(BODY_OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"scope":"optional lower body; no public route"},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"pixel_proof":proof,"live_comparison":{"same_actor":same_actor,"restored_front":front_restored==before_front,"restored_side":side_restored==before_side},"scope":"optional connected Studio lower body; no default activation"},"  "))
         file.close()
     if failures>0:
         quit(1)
