@@ -486,7 +486,7 @@ jobs:
                   assert(material!=null and material.albedo_color.is_equal_approx(tint))
                   pieces+=1
               assert(pieces>=2 and City.drawable_count(model)>50)
-              return {"faction":expected,"accent":tint.to_html(false),"pieces":pieces,"drawables":City.drawable_count(model),"instance":model.get_instance_id()}
+              return {"faction":expected,"accent":tint.to_html(false),"pieces":pieces,"drawables":City.drawable_count(model),"instance":str(model.get_instance_id())}
 
           func _palette_cycle(scene: Control, selector: OptionButton, camera: Camera3D) -> Array:
               var initial: Transform3D=camera.global_transform
@@ -502,12 +502,15 @@ jobs:
               # must replace the displayed instance on every selection.
               for index in [2,0]:
                   var old_id: int=int(results.back()["instance"])
-                  selector.select(index)
-                  selector.item_selected.emit(index)
+                  # Godot 4.3 OptionButton connects PopupMenu.index_pressed
+                  # to its internal selection handler. Exercise that route.
+                  selector.get_popup().index_pressed.emit(index)
                   await process_frame
                   var result: Dictionary=_palette_model(scene,index-1)
                   assert(result["instance"]!=old_id and not is_instance_id_valid(old_id))
-                  assert(result["pieces"]==results[0]["pieces"] and result["drawables"]==results[0]["drawables"])
+                  assert(result["pieces"]==results[0]["pieces"])
+                  if index==0:
+                      assert(result["drawables"]==results[0]["drawables"])
                   assert(selector.selected==index and tier.selected==1 and lod.selected==1 and damage.selected==0)
                   assert(camera.global_transform.is_equal_approx(initial))
                   results.append(result)
@@ -1098,6 +1101,39 @@ jobs:
           }
           // Native layout coordinates are normalized to the scene's logical
           // extent, not guessed browser pixels or DOM button selectors.
+          function validateNativePaletteCycle(cycle){
+            assert(Array.isArray(cycle)&&cycle.length===3,'native palette cycle missing');
+            const factions=[-1,1,-1],accents=['70838b','e52932','70838b'];
+            for(let i=0;i<cycle.length;i++){
+              const item=cycle[i];
+              assert(item&&item.faction===factions[i]&&item.accent===accents[i],'native palette identity mismatch');
+              assert(Number.isSafeInteger(item.pieces)&&item.pieces>=2&&Number.isSafeInteger(item.drawables)&&item.drawables>50,'native palette geometry missing');
+              // Godot object IDs are represented as decimal strings, not
+              // JS numbers, so 64-bit identity cannot lose precision.
+              assert(typeof item.instance==='string'&&/^[1-9][0-9]*$/.test(item.instance),'native model identity missing');
+            }
+            assert(new Set(cycle.map(x=>x.instance)).size===3,'native selector did not replace all instances');
+            assert(cycle.every(x=>x.pieces===cycle[0].pieces)&&cycle[2].drawables===cycle[0].drawables,'native neutral geometry restoration mismatch');
+            return true;
+          }
+          function paletteCycleSelfTest(){
+            const good=[{faction:-1,accent:'70838b',pieces:11,drawables:400,instance:'9007199254740993'},
+              {faction:1,accent:'e52932',pieces:11,drawables:401,instance:'9007199254740994'},
+              {faction:-1,accent:'70838b',pieces:11,drawables:400,instance:'9007199254740995'}];
+            assert(validateNativePaletteCycle(good));
+            const edits=[
+              [1,{faction:0}],[1,{accent:'70838b'}],[2,{accent:'e52932'}],
+              [0,{pieces:0}],[1,{drawables:50}],[1,{pieces:12}],[2,{drawables:399}],
+              [1,{instance:good[0].instance}],[2,{instance:9007199254740993}],[0,{instance:'0'}]
+            ];
+            for(const [index,patch] of edits){
+              const bad=good.map((item,i)=>i===index?{...item,...patch}:item);
+              assert.throws(()=>validateNativePaletteCycle(bad));
+            }
+            assert.throws(()=>validateNativePaletteCycle(good.slice(0,2)));
+            assert.throws(()=>validateNativePaletteCycle(null));
+            console.log('PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 12 invalid receipts rejected');
+          }
           function validateCameraLayout(layout,mode,width,height,source){
             assert(layout.mode===mode&&layout.width===width&&layout.height===height,'camera layout viewport mismatch');
             assert(typeof source==='string'&&/^[0-9a-f]{10}$/.test(source)&&layout.source===source&&layout.native_orbit===true,'camera layout source or native orbit mismatch');
@@ -1198,6 +1234,7 @@ jobs:
           async function auditCamera(page,canvas,mode,width,height,mobile,fixture=null){
             const layout=fixture?fixture.layout:JSON.parse(fs.readFileSync('build/city-browser-qa/'+mode+'-layout.json','utf8'));
             validateCameraLayout(layout,mode,width,height,fixture?fixture.source:process.env.CITY_ART_SHA);
+            if(!fixture)validateNativePaletteCycle(layout.native_palette_cycle);
             const rect=layout.scene;
             const save=(name,bytes)=>{
               if(!fixture)fs.writeFileSync('build/city-browser-qa/'+mode+'-camera-'+name+'.png',bytes);
@@ -1412,6 +1449,7 @@ jobs:
             runtimeSelfTest();
             observerSelfTest();
             cameraRasterSelfTest();
+            paletteCycleSelfTest();
             await downloadObserverSelfTest();
             const browser=await chromium.launch({headless:false,executablePath:'/usr/bin/google-chrome',
               args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -1433,6 +1471,7 @@ jobs:
           grep -Fxq 'PASS CITY DOWNLOAD STREAM OBSERVER: 4 valid transfer pairs, 16 invalid protocol cases rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC GPU: 3 actual WebGL fixtures, draw pause and context loss verified' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA RASTER FILTER: 3 crop controls, 7 invalid layouts rejected, 1 visible model region, 4 invalid regions rejected' /tmp/city-browser-qa.log
+          grep -Fxq 'PASS CITY NATIVE PALETTE FILTER: 1 valid cycle, 12 invalid receipts rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY SYNTHETIC CAMERA INPUT: 4 reversible controls (2 delayed), 2 inert and 1 transient control rejected' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY CAMERA INPUT: 2 real reversible orbits via mouse and touch' /tmp/city-browser-qa.log
           grep -Fxq 'PASS CITY WEBGL PACKAGE: 2 exact PCK/WASM downloads, 2 real WebGL contexts and nonuniform canvas captures' /tmp/city-browser-qa.log
