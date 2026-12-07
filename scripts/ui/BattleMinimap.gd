@@ -84,8 +84,9 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
     if dims.x <= 0 or dims.y <= 0:
         return result
     var fog: bool = ReviewVisibility.fog_active(state)
-    var visible: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
-    var explored: Dictionary = Visibility.explored_cells(state,viewer) if fog else {}
+    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
+    var visible: Dictionary = sight.get("visible",{})
+    var explored: Dictionary = sight.get("explored",{})
     for y in range(dims.y):
         for x in range(dims.x):
             var cell := Vector2i(x,y)

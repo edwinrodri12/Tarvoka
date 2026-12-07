@@ -456,8 +456,9 @@ func _draw() -> void:
     var font := ThemeDB.fallback_font
     var fog: bool = ReviewVisibility.fog_active(state)
     var viewer: int = presentation_viewer()
-    var visible: Dictionary = Visibility.visible_cells(state, viewer) if fog else {}
-    var explored: Dictionary = Visibility.explored_cells(state, viewer) if fog else {}
+    var sight: Dictionary = Visibility.sight_snapshot(state,viewer) if fog else {}
+    var visible: Dictionary = sight.get("visible",{})
+    var explored: Dictionary = sight.get("explored",{})
     var dimensions: Vector2i = map_dimensions()
     var visual_biome: String = Winter.from_state(state)
     for y in range(dimensions.y):
