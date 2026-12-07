@@ -145,6 +145,37 @@ static func _annular(outer:Vector2,inner:Vector2,height:float,sides:int)->ArrayM
     _geometry[key]=mesh
     return mesh
 
+# Same radius, length and smooth radial side normals as the original
+# octagonal cylinder. Triangulate each cap from its existing rim instead
+# of a redundant centre, reducing 32 triangles to 28.
+static func _compact_muzzle_collar()->ArrayMesh:
+    const KEY: String="m03_compact_muzzle_collar_v133"
+    if _geometry.has(KEY):
+        return _geometry[KEY] as ArrayMesh
+    var low:=PackedVector3Array()
+    var high:=PackedVector3Array()
+    for i in range(8):
+        var angle:float=TAU*float(i)/8.0
+        var p:=Vector3(cos(angle)*0.045,-0.024,sin(angle)*0.045)
+        low.append(p)
+        high.append(p+Vector3.UP*0.048)
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(8):
+        var j:int=(i+1)%8
+        # Clockwise winding, explicit continuous radial normals.
+        for p in [low[i],low[j],high[j],low[i],high[j],high[i]]:
+            t.set_normal(Vector3(p.x,0.0,p.z).normalized())
+            _vertex(t,p,false)
+    for i in range(1,7):
+        t.set_normal(Vector3.DOWN)
+        _face(t,low[0],low[i],low[i+1],Vector3.DOWN,false)
+        t.set_normal(Vector3.UP)
+        _face(t,high[0],high[i],high[i+1],Vector3.UP,false)
+    var mesh:ArrayMesh=t.commit()
+    _geometry[KEY]=mesh
+    return mesh
+
 # Closed octagonal cup. 48 wall/rim triangles and six triangles on
 # each cap (60 total); no added node and no redundant cap centres.
 static func _recessed_muzzle()->ArrayMesh:
@@ -1697,7 +1728,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             _round(fittings,"BocaEscape_%d"%side,Vector3(s*0.16,1.046,0.33),0.049,0.006,8,rubber)
         # All turret additions are children of the original moving pivot.
         var turret_finish:=_node(turret,"AcabadoTorreV16")
-        _round(turret_finish,"Collar",Vector3(0,0.15,-0.301),0.045,0.048,8,edge_metal).rotation.x=PI*0.5
+        _put(turret_finish,"Collar",_compact_muzzle_collar(),edge_metal,Vector3(0,0.15,-0.301)).rotation.x=PI*0.5
         # Actual closed annular rim, with the old front envelope preserved.
         # Integrated opaque dark floor, without an extra mesh or draw call.
         # Cosmetic geometry only; the existing turret and FX pivots are unchanged.
