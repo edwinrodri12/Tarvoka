@@ -22,6 +22,6 @@ for label,field,value in [
     if field: caps[field]=value
     env=dict(info=dict(caps),html=html)
     exec(block,env)
-    page='<!doctype html><html><head><meta charset="utf-8"></head><body><nav aria-label="Navegacion TARVOKA Estudio 3D"><a href="?unidad=a08">A08</a></nav><div id="tarvoka-engineer-build">Estudio</div>'+env['a08_menu']+env['a02_menu']+'</body></html>'
+    page='<!doctype html><html><head><meta charset="utf-8"></head><body><nav aria-label="Navegacion TARVOKA Estudio 3D"><a href="batalla/">Batalla 3D</a></nav><div id="tarvoka-engineer-build">Estudio · <a href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08</a></div>'+env['a08_menu']+env['a02_menu']+'</body></html>'
     (out/(label+'.html')).write_text(page,encoding='utf-8')
 print('PASS A08 navigation fixture generation: actual embedded source, five capability levels')

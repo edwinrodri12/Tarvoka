@@ -57,8 +57,8 @@ const fs=require('node:fs');
       const menu=page.locator('#tarvoka-a02-compact-nav');
       await menu.locator('summary').click();
       // Catalog navigation and the optional standard-finish link may share an href.
-      // Check the original shared catalog specifically, not all descendant anchors.
-      const catalogA08=menu.locator('nav[aria-label="Navegacion TARVOKA Estudio 3D"] a[href="?unidad=a08"]');
+      // The real Pages catalog entry is in the build badge, not map navigation.
+      const catalogA08=menu.locator('#tarvoka-engineer-build a[href="?unidad=a08"]');
       if(await catalogA08.count()!==1||!(await catalogA08.isVisible()))throw Error('Missing or duplicate shared A08 catalog link');
       const reviewMenu=menu.locator('#tarvoka-a08-review-menu');
       if(await reviewMenu.count()){
