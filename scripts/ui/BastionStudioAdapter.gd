@@ -867,19 +867,28 @@ func _guard_web_controls_snapshot()->Dictionary:
                     "value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
             break
         ancestor=ancestor.get_parent()
-    for item in _guard_grip_panel.find_children("*","Button",true,false):
+    # Report the real camera controls in the same scroll container; no JS action API.
+    var candidates: Array[Node]=infantry_360_panel.find_children("*","Button",true,false)
+    for item in candidates:
         var button: Button=item as Button
         var key: String=""
         match button.text:
             "Protección facial · revisión": key="protection"
             "Mandíbula · prueba": key="jaw"
             "Máscara · prueba": key="mask"
+            "Acercar casco": key="face_closeup"
+            "Cuerpo completo": key="body"
         if not key.is_empty():
             var font: Font=button.get_theme_font("font")
             var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
             var padding: float=button.get_theme_stylebox("normal").get_minimum_size().x
             result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),
                 "label_fits":button.size.x>=text_width+padding}
+    if is_instance_valid(model_root) and is_instance_valid(camera) and is_instance_valid(preview):
+        result["face_camera"]={"available":_guard_face_focus_available(),"active":_guard_face_focus,
+            "actor":str(model_root.get_instance_id()),"viewport":str(preview.get_instance_id()),
+            "lod":infantry_review_lod,"yaw":_yaw,"zoom":_zoom,"size":camera.size,
+            "transform":str(camera.global_transform)}
     return result
 
 func _guard_web_control_tick(delta: float)->void:
@@ -3677,7 +3686,8 @@ func _rotate(degrees: float) -> void:
         _a08_stop_spin()
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
+    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"] or (_role=="line" and _guard_face_focus):
+        # A manual drag must own the visible face angle immediately.
         _medic_cancel_spin()
     super._rotate(degrees)
     if _role in ["fighter","infantry_medic","infantry_sniper","infantry_logistic","bomber"]:

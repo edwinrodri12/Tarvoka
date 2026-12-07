@@ -177,6 +177,49 @@ func _focus_probe(studio: Control,size: Vector2i)->void:
     var after: PackedByteArray=await _capture_review(view,"%dx%d_focus_body_after"%[size.x,size.y])
     check(before==after,"exact rendered body restoration")
 
+func _focus_lifecycle_probe(studio: Control)->Dictionary:
+    var actor: Node3D=studio.model_root
+    var view: SubViewport=studio.preview
+    var body_yaw: float=studio._yaw
+    var body_zoom: float=studio._zoom
+    var before: Dictionary=_state(actor)
+    var original_window: Vector2i=root.size
+    var original_render: Vector2i=view.size
+    var original_transform: Transform3D=studio.camera.global_transform
+    _focus_control(studio,"Acercar casco")
+    studio.call("_infantry_review_spin")
+    var had_spin: bool=studio.infantry_360_tween!=null and studio.infantry_360_tween.is_running()
+    check(had_spin,"actual head turntable starts")
+    var dragged_yaw: float=fposmod(studio._yaw+17.0,360.0)
+    studio.call("_rotate",17.0)
+    await process_frame
+    await process_frame
+    var drag_owns_angle: bool=studio.infantry_360_tween==null and is_equal_approx(studio._yaw,dragged_yaw)
+    check(drag_owns_angle,"manual close-up drag cancels stale turntable")
+    root.size=Vector2i(1280,720) if original_window!=Vector2i(1280,720) else Vector2i(844,390)
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var resized: Vector2i=view.size
+    var framing: Dictionary=studio.call("_guard_framing_evidence")
+    var resize_preserved: bool=resized!=original_render and studio._guard_face_focus and studio.model_root==actor and studio.preview==view and _state(actor)==before and framing.get("face_focus",false) and absf(framing.get("center_y_ratio",1.0))+framing.get("height_ratio",1.0)*0.5<=0.49
+    check(resize_preserved,"active close-up refits after actual viewport resize")
+    _focus_control(studio,"Cuerpo completo")
+    var restored: bool=not studio._guard_face_focus and studio.model_root==actor and studio.camera.global_transform==original_transform and is_equal_approx(studio._yaw,body_yaw) and is_equal_approx(studio._zoom,body_zoom)
+    check(restored,"resized body restores transform and original zoom/yaw")
+    var refit_size: float=studio.camera.size
+    studio.call("_update_camera")
+    check(is_equal_approx(refit_size,studio.camera.size),"restored body already fit to new viewport")
+    root.size=original_window
+    await process_frame
+    await process_frame
+    _focus_control(studio,"Acercar casco")
+    studio.call("_infantry_review_spin")
+    studio.call("_studio_review_reset_camera")
+    var reset_ok: bool=not studio._guard_face_focus and studio.infantry_360_tween==null and studio.model_root==actor and studio.preview==view and _state(actor)==before
+    check(reset_ok,"reset releases focus and turntable without geometry changes")
+    return {"spin_started":had_spin,"manual_drag":drag_owns_angle,"resize_preserved":resize_preserved,"body_restored":restored,"reset_released":reset_ok,"original_render":[original_render.x,original_render.y],"resized_render":[resized.x,resized.y]}
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LOWER_FACE_STUDIO_OUT))==OK,"output")
     root.size=Vector2i(1280,720)
@@ -240,6 +283,7 @@ func _run()->void:
         check(_press_review(studio,"Protección facial · revisión"),"connected return to certified")
         _assert_variant(studio,0,0)
         await _focus_probe(studio,size)
+    var focus_lifecycle: Dictionary=await _focus_lifecycle_probe(studio)
     for faction in range(8):
         studio.call("_on_faction",faction)
         check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"mask selected")
@@ -278,7 +322,7 @@ func _run()->void:
     if file==null:
         check(false,"receipt")
     else:
-        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"viewports":viewport_receipts,"factions":8,"connected_control_checks":8,"cache":cache,"failures":failures},"  "))
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"viewports":viewport_receipts,"factions":8,"connected_control_checks":8,"focus_lifecycle":focus_lifecycle,"cache":cache,"failures":failures},"  "))
         file.close()
     if failures>0:
         quit(1)
