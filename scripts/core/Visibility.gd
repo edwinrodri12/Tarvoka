@@ -278,21 +278,30 @@ static func _projectable_collections(state:Dictionary)->bool:
 static func observed_state(state: Dictionary, faction: int) -> Dictionary:
     if faction not in [0, 1] or not state.get("units") is Array or not _projectable_collections(state):
         return {}
-    var observed: Dictionary = state.duplicate(true)
+    var observed:Dictionary={}
+    if not enabled(state):
+        observed=state.duplicate(true)
+        if observed.has("camps"):
+            observed["camps"]=Camps.public_entries(observed)
+        return observed
+    # Fog projection never returns either history or unseen enemies.
+    # Replace the roster before deep copying and keep top-level order;
+    # every retained collection is still exclusively owned by the result.
+    observed=state.duplicate(false)
+    observed["units"]=[]
+    observed.erase("explored")
+    observed.erase("contacts")
+    observed=observed.duplicate(true)
     if observed.has("camps"):
         observed["camps"]=Camps.public_entries(observed)
-    if not enabled(state):
-        return observed
-    var visible := visible_cells(state, faction)
-    var units: Array = []
-    # The projection already owns a deep copy of the entire unit array.
-    # Retain only allowed entries from that copy, not live source units.
-    for unit in observed["units"]:
+    var visible:=visible_cells(state,faction)
+    var units:Array=[]
+    for unit in state["units"]:
         if not _valid_sight_record(unit):
             continue
         if unit["faction"]==faction or (unit["hp"]>0 and visible.has(unit["pos"])):
-            units.append(unit)
-    observed["units"] = units
+            units.append(unit.duplicate(true))
+    observed["units"]=units
     if observed.has("camps"):
         var known_camps: Array=[]
         for camp in observed["camps"]:
