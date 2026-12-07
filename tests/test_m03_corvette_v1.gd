@@ -520,7 +520,21 @@ func variant(faction:int,lod:int)->int:
         check(exhaust.position.y+exhaust.get_aabb().position.y<=structure.position.y+structure.get_aabb().end.y,"exhaust contacts superstructure")
         var stack_mat:StandardMaterial3D=exhaust.material_override
         var stack_arrays:Array=exhaust.mesh.surface_get_arrays(0)
-        check(stack_arrays[Mesh.ARRAY_VERTEX]==source_arrays[Mesh.ARRAY_VERTEX] and stack_arrays[Mesh.ARRAY_NORMAL]==source_arrays[Mesh.ARRAY_NORMAL] and stack_arrays[Mesh.ARRAY_INDEX]==source_arrays[Mesh.ARRAY_INDEX],"exact original closed exhaust geometry and normals")
+        check(stack_arrays[Mesh.ARRAY_VERTEX]==source_arrays[Mesh.ARRAY_VERTEX],"exact original exhaust vertex positions")
+        check(stack_arrays[Mesh.ARRAY_INDEX]==source_arrays[Mesh.ARRAY_INDEX],"exact original exhaust triangle indices")
+        # ArrayMesh stores normals in octahedral packed form. Re-encoding
+        # the already decoded CylinderMesh normals may shift quantization
+        # by a few units. Measure every vector and gate the angular error,
+        # never tolerate altered positions, topology or flipped normals.
+        var old_normals:PackedVector3Array=source_arrays[Mesh.ARRAY_NORMAL]
+        var new_normals:PackedVector3Array=stack_arrays[Mesh.ARRAY_NORMAL]
+        check(old_normals.size()==new_normals.size(),"exact exhaust normal inventory")
+        var max_normal_delta:float=0.0
+        for i in range(mini(old_normals.size(),new_normals.size())):
+            max_normal_delta=maxf(max_normal_delta,old_normals[i].distance_to(new_normals[i]))
+        check(max_normal_delta<=(0.0002 if lod>=13 else 0.0),"exhaust normal encoding error <= 0.0002")
+        if lod>=13 and faction==-1 and side==1:
+            print("M03 EXHAUST NORMAL MAX DELTA ",max_normal_delta)
         check(exhaust.mesh.get_faces()==source_stack.get_faces(),"identical exhaust physical triangles")
         if lod>=13:
             check(exhaust.mesh is ArrayMesh and stack_mat.albedo_texture!=null and stack_mat.roughness_texture!=null and not stack_mat.uv1_triplanar and not stack_mat.normal_enabled,"inspection-only exhaust UV material")
