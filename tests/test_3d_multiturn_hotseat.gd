@@ -7,6 +7,7 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -139,12 +140,16 @@ func _check_external_pending_return(main:Control,view:Control,uid:String,origin:
         # Even direct signals or methods cannot bypass the presentation lock.
         hud.end_turn_button.pressed.emit()
         assert(turn_signals.is_empty())
-        # Direct signal cannot force the view to close for production;
-        # exercise actual sites when the scenario has economy enabled.
-        for site in board.state.get("economy",{}).get("sites",[]):
-            if site.get("pos") is Vector2i:
+        # Prove a real friendly factory would otherwise authorize the
+        # production navigation. Invalid/hidden sites cannot satisfy this.
+        var factories_checked:=0
+        for site in board.state["economy"]["sites"]:
+            if site.get("kind")=="factory" and int(site.get("owner",-1))==view._viewing_side:
+                assert(bool(SiteInteraction.describe(board.state,site["pos"],view._viewing_side).get("production",false)))
                 view._request_3d_site_production(site["pos"])
                 assert(view.visible and production_signals.is_empty())
+                factories_checked+=1
+        assert(factories_checked==1)
         assert(not view._select_3d_unit(uid))
         assert(not view._preview_3d_intent(Orders.legal_intent(board.state,uid,target)))
         assert(not view.tap_battle_cell(target))
