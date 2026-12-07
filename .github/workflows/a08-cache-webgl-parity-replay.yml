@@ -1,0 +1,91 @@
+name: TARVOKA A08 independent pre-cache and cached WebGL archive comparison
+on:
+  push:
+    branches: ['qa/a08-cache-webgl-parity-20261207']
+    paths: ['.github/workflows/a08-cache-webgl-parity-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Audit both certified native WebGL replays independently
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          mkdir -p build/qa/a08-cache-webgl-parity /tmp/a08-before /tmp/a08-after
+          download() {
+            local run="$1" id="$2" expected="$3" source="$4" dest="$5" meta
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+            test "$(gh run view "$run" --json headSha --jq .headSha)" = "$source"
+            meta=$(gh api "repos/$GH_REPO/actions/artifacts/$id")
+            test "$(jq -r .workflow_run.id <<< "$meta")" = "$run"
+            test "$(jq -r .digest <<< "$meta")" = "sha256:$expected"
+            test "$(jq -r .expired <<< "$meta")" = false
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" >"$dest/replay.zip"
+            echo "$expected  $dest/replay.zip" | sha256sum -c -
+            git show "$source:scripts/ui/A08BomberV1.gd" >"$dest/model.gd"
+            git show "$source:scripts/ui/A08InspectionFinishV110.gd" >"$dest/finish.gd"
+          }
+          export BEFORE=f4670929c9404f6b54daf4034c481eff73682530
+          export AFTER=1eea4082a7f2179e18cdd2b77e5f47760f09733d
+          download 47723486156 16019229480 cf41dbde5b6456a1369be595f986d21cee0b5749f154bbffa3e335b1e1bfe095 "$BEFORE" /tmp/a08-before
+          download 47734170303 16024383081 a6d8fcef4ae05db40460a9b04c3a37b39382ca05410e7b17ccd626178310bda8 "$AFTER" /tmp/a08-after
+          cmp /tmp/a08-before/model.gd /tmp/a08-after/model.gd
+          test "$(git rev-parse "$BEFORE:scripts/ui/BastionStudioAdapter.gd")" = "$(git rev-parse "$AFTER:scripts/ui/BastionStudioAdapter.gd")"
+          PYTHONPATH=tools /usr/bin/python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from zipfile import ZipFile
+          from PIL import Image, ImageChops
+          from review_a08_evidence import browser,model_identity
+          names={f'a08-{prefix}{alias}.png' for prefix in ('','review-','cockpit-') for alias in ('a08','bombardero')}
+          expected=names|{'report.json','optional-review.json','cockpit-review.json','studio-version.json'}
+          def audit(root,source):
+              root=Path(root)
+              with ZipFile(root/'replay.zip') as z:
+                  entries=z.infolist()
+                  assert len(entries)==len({i.filename for i in entries})
+                  assert sum(i.file_size for i in entries)<=250_000_000
+                  assert z.testzip() is None
+                  for n in expected:
+                      matches=[i for i in entries if Path(i.filename).name==n]
+                      assert len(matches)==1,(n,[i.filename for i in entries])
+                      assert matches[0].file_size<=12_000_000
+                      (root/n).write_bytes(z.read(matches[0]))
+              m=model_identity(root/'model.gd',root/'finish.gd')
+              return browser(root,source,m['model_sha256'],expected_finish=m['finish_sha256'],
+                             expected_optional=m['optional_review'],expected_cockpit=m['cockpit_review'])
+          before,after=Path('/tmp/a08-before'),Path('/tmp/a08-after')
+          a,b=audit(before,os.environ['BEFORE']),audit(after,os.environ['AFTER'])
+          result={'before':a,'after':b,'pixel_comparison':{}}
+          for n in sorted(names):
+              with Image.open(before/n) as x,Image.open(after/n) as y:
+                  assert x.size==y.size
+                  dr,dg,db=ImageChops.difference(x.convert('RGB'),y.convert('RGB')).split()
+                  hist=ImageChops.lighter(ImageChops.lighter(dr,dg),db).histogram()
+                  result['pixel_comparison'][n]={'dimensions':list(x.size),'changed_rgb':sum(hist[1:]),
+                                                'changed_rgb_gt18':sum(hist[19:])}
+          # Full-screen differences are diagnostic, not a visual parity claim:
+          # the source watermark or unrelated shared UI can differ.
+          Path('build/qa/a08-cache-webgl-parity/receipt.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result))
+          print('PASS A08 INDEPENDENT PRE-CACHE/CACHED WEBGL: two exact manifests and twelve decoded frames')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-cache-webgl-parity
+          path: build/qa/a08-cache-webgl-parity/
+          if-no-files-found: warn
+          retention-days: 14
