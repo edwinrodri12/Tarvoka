@@ -153,11 +153,13 @@ func variant(faction:int,lod:int)->int:
         var collar_vertices:PackedVector3Array=collar_arrays[Mesh.ARRAY_VERTEX]
         var collar_normals:PackedVector3Array=collar_arrays[Mesh.ARRAY_NORMAL]
         check(collar_vertices.size()==84 and collar_normals.size()==84,"compact collar explicit normals")
-        for i in range(collar_vertices.size()):
-            var p:Vector3=collar_vertices[i]
-            var n:Vector3=collar_normals[i]
-            var radial:Vector3=Vector3(p.x,0,p.z).normalized()
-            check(n.is_equal_approx(radial) or n.is_equal_approx(Vector3.UP) or n.is_equal_approx(Vector3.DOWN),"collar radial or cap normal")
+        for i in range(0,collar_vertices.size(),3):
+            var cap:bool=is_equal_approx(collar_vertices[i].y,collar_vertices[i+1].y) and is_equal_approx(collar_vertices[i].y,collar_vertices[i+2].y)
+            for j in range(i,i+3):
+                var p:Vector3=collar_vertices[j]
+                var n:Vector3=collar_normals[j]
+                var expected_normal:Vector3=(Vector3.UP if p.y>0.0 else Vector3.DOWN) if cap else Vector3(p.x,0,p.z).normalized()
+                check(n.dot(expected_normal)>0.9999 and absf(n.length()-1.0)<0.001,"collar radial or cap normal")
         check((muzzle_collar.material_override as StandardMaterial3D).uv1_triplanar,"preserve collar grain projection")
 
         for point in muzzle_collar.mesh.get_faces():
