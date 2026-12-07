@@ -99,7 +99,7 @@ func _run()->void:
     var hulls:Dictionary={}
     for i in range(10):
         var model:Node3D=read_model(scene,"C%d"%i)
-        check(model!=null and model.get_meta("m03_art_revision","")=="1.31","actual authored model")
+        check(model!=null and model.get_meta("m03_art_revision","")=="1.32","actual authored model")
         if model==null or not model.has_meta("m03_art_revision"):
             continue
         check(int(model.get_meta("m03_lod"))==(8 if i<8 else 6),"bounded LOD")

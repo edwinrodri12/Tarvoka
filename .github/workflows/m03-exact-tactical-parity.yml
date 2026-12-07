@@ -7,7 +7,7 @@ on:
       - 'tests/test_m03_exact_tactical_parity.gd'
       - '.github/workflows/m03-exact-tactical-parity.yml'
   push:
-    branches: [main, qa/m03-v126-tactical-exact-parity-20261206, integration/m03-v130-cache-staged-20261207, art/m03-v131-exhaust-finish-20261207]
+    branches: [main, qa/m03-v126-tactical-exact-parity-20261206, integration/m03-v130-cache-staged-20261207, art/m03-v131-exhaust-finish-20261207, art/m03-v132-satin-hardware-20261207]
     paths:
       - 'scripts/ui/M03CorvetteV1.gd'
       - 'scripts/ui/VisualStyle.gd'

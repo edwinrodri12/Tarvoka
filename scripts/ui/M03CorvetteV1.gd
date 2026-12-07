@@ -1367,7 +1367,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.31")
+    root.set_meta("m03_art_revision","1.32")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1594,12 +1594,17 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         # V1.6 commercial finish pass: layered maritime hardware, not
         # decorative floating blocks. All close meshes are closed solids.
         var fittings:=_node(ship,"AcabadoNavalV16")
-        var edge_metal:=_mat(Color("#a0adb0"),0.48,0.76)
+        var edge_metal:=_mat(Color("#839195"),0.90,0.76)
         var rubber:=_mat(Color("#262e34"),0.92,0.02)
         var enamel:=_mat(Color("#d0d9d6"),0.66,0.15)
         var nav_red:=_mat(Color("#a43c39"),0.38,0.10)
         var nav_green:=_mat(Color("#38906d"),0.38,0.10)
         _inspection_steel(edge_metal)
+        # V1.32: marine satin steel, not chrome-like hardware. Keep the
+        # shared grain maps and exact geometry; only tame reflected light
+        # on the close-inspection fittings. Tactical LODs never enter here.
+        edge_metal.metallic_specular=0.30
+        edge_metal.normal_scale=0.24
         _inspection_steel(rubber)
         _inspection_steel(enamel)
         # Raised bridge brow and side mullions read as real glazing frames.
