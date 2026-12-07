@@ -27,6 +27,7 @@ static var _superstructure_maps:Dictionary={}
 static var _glass_finish:ImageTexture
 static var _service_maps:Dictionary={}
 static var _shell_maps:Dictionary={}
+static var _exhaust_maps:Array[ImageTexture]=[]
 static var _smoke_texture:ImageTexture
 static var _flame_texture:ImageTexture
 static var _flash_texture:ImageTexture
@@ -778,6 +779,72 @@ static func _cabin_shell_finish(mat:StandardMaterial3D,equipment:bool=false)->vo
     mat.metallic=0.10
     mat.metallic_specular=0.30
 
+# V1.31: closed tapered exhaust body keeps every original vertex,
+# index and normal. Remap the cylindrical side into a dedicated padded
+# atlas region; caps use a separate opaque dark patch.
+static func _exhaust_uv_shell(raw:Mesh)->ArrayMesh:
+    var key:String="exhaust_uv_shell_v131"
+    if _geometry.has(key):
+        return _geometry[key] as ArrayMesh
+    var arrays:Array=raw.surface_get_arrays(0)
+    var positions:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    var source_uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+    var uv:=PackedVector2Array()
+    for i in range(positions.size()):
+        var p:Vector3=positions[i]
+        if absf(normals[i].y)>0.99:
+            var x:float=clampf(p.x/0.174+0.5,0.0,1.0)
+            var z:float=clampf(p.z/0.174+0.5,0.0,1.0)
+            uv.append(Vector2((4.5+183.0*x)/192.0,(101.5+22.0*z)/128.0))
+        else:
+            var u:float=clampf(source_uv[i].x,0.0,1.0)
+            var height:float=clampf(0.5-p.y/0.24,0.0,1.0)
+            uv.append(Vector2((4.5+183.0*u)/192.0,(4.5+87.0*height)/128.0))
+    arrays[Mesh.ARRAY_TEX_UV]=uv
+    var mesh:=ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    _geometry[key]=mesh
+    return mesh
+
+static func _exhaust_finish()->StandardMaterial3D:
+    if _exhaust_maps.is_empty():
+        var albedo:=Image.create(192,128,false,Image.FORMAT_RGB8)
+        var rough:=Image.create(192,128,false,Image.FORMAT_RGB8)
+        for y in range(128):
+            for x in range(192):
+                var tone:=Color("#222a2e")
+                var roughness:float=0.96
+                if y<96:
+                    var u:float=clampf((float(x)-4.0)/183.0,0.0,1.0)
+                    var v:float=clampf((float(y)-4.0)/87.0,0.0,1.0)
+                    # Soot is concentrated at the outlet, not uniformly
+                    # painted over the entire stack. Periodic longitudinal
+                    # streaks and a welded lower band read at inspection zoom.
+                    var soot:float=(1.0-smoothstep(0.06,0.54,v))*(0.82+0.10*cos(u*TAU*7.0)+0.06*sin(u*TAU*13.0))
+                    var heat:float=(1.0-smoothstep(0.12,0.29,absf(v-0.35)))*0.28
+                    var weld:float=1.0-smoothstep(0.012,0.032,absf(v-0.75))
+                    var long_seam:float=1.0-smoothstep(0.006,0.018,minf(minf(u,1.0-u),absf(u-0.5)))
+                    var streak:float=0.5+0.5*cos(u*TAU*9.0+0.7*sin(v*TAU))
+                    tone=Color("#59666b").lerp(Color("#67594b"),heat)
+                    tone=tone.lerp(Color("#20272c"),clampf(soot,0.0,0.96))
+                    tone=tone.darkened(0.17*maxf(weld,long_seam)+0.045*streak)
+                    var edge:float=1.0-smoothstep(0.008,0.022,absf(v-0.778))
+                    tone=tone.lightened(edge*0.13)
+                    roughness=clampf(0.78+0.16*soot+0.04*weld+0.025*streak,0.0,1.0)
+                albedo.set_pixel(x,y,tone)
+                rough.set_pixel(x,y,Color(roughness,roughness,roughness))
+        for image in [albedo,rough]:
+            image.generate_mipmaps()
+            _exhaust_maps.append(ImageTexture.create_from_image(image))
+    var mat:=_mat(Color.WHITE,0.94,0.18)
+    mat.albedo_texture=_exhaust_maps[0]
+    mat.roughness_texture=_exhaust_maps[1]
+    mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+    mat.metallic_specular=0.32
+    mat.texture_repeat=false
+    return mat
+
 static func _inspection_steel(mat:StandardMaterial3D)->void:
     mat.normal_enabled=true
     mat.normal_texture=_finish_normal(false)
@@ -1300,7 +1367,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.30")
+    root.set_meta("m03_art_revision","1.31")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1405,13 +1472,16 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _block(ship,"Techo",Vector3(0,1.095,-0.41),Vector3(0.78,0.075,0.60),steel)
     for i in [-1,0,1]:
         _box(ship,"Ventana_%d"%i,Vector3(float(i)*0.16,0.95,-0.689),Vector3(0.135,0.105,0.018),glass)
+    var exhaust_finish:StandardMaterial3D=_exhaust_finish() if lod>=13 else dark
     for side in [-1,1]:
         var s:float=float(side)
         _box(ship,"PanelFaccion_%d"%side,Vector3(s*0.654,0.27,0.05),Vector3(0.020,0.10,0.87),painted).rotation.y=s*0.037
         _box(ship,"CristalLateral_%d"%side,Vector3(s*0.356,0.95,-0.42),Vector3(0.019,0.105,0.26),glass)
         _box(ship,"Pasillo_%d"%side,Vector3(s*0.50,0.457,0.00),Vector3(0.09,0.025,1.18),deck)
         _block(ship,"CajonServicio_%d"%side,Vector3(s*0.31,0.57,0.66),Vector3(0.23,0.24,0.31),dark,lod>=13)
-        _round(ship,"Escape_%d"%side,Vector3(s*0.16,0.93,0.33),0.087,0.24,8,dark,0.85)
+        var stack:=_round(ship,"Escape_%d"%side,Vector3(s*0.16,0.93,0.33),0.087,0.24,8,exhaust_finish,0.85)
+        if lod>=13:
+            stack.mesh=_exhaust_uv_shell(stack.mesh)
     var turret:=_node(ship,"TorreProa",Vector3(0,0.472,-1.02))
     _round(turret,"Base",Vector3(0,0.035,0),0.185,0.07,10,dark)
     if lod>=13:
