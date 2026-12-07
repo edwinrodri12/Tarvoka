@@ -59,6 +59,17 @@ async function select(page,canvas,client,mobile,key){
   }
   throw Error('actual control never became reachable: '+key);
 }
+async function selectWithReceipt(page,canvas,client,mobile,key){
+  const before=(await snapshot(page))?.last_face_selection?.serial||0;
+  const scrolls=await select(page,canvas,client,mobile,key);
+  const variant={protection:0,jaw:1,mask:2}[key];
+  await page.waitForFunction(({before})=>(window.__tarvokaGuardControls?.last_face_selection?.serial||0)>before,{before},{timeout:15000});
+  const receipt=(await snapshot(page)).last_face_selection;
+  assert.equal(receipt.serial,before+1,'one actual native callback per pointer input');
+  assert.equal(receipt.variant,variant,'native callback selected a different button');
+  assert.equal(receipt.accepted,true,'native selection rejected');
+  return {scrolls,receipt};
+}
 async function evidence(page,key,triangles){
   await page.waitForFunction(({key,triangles})=>{
     const r=window.__tarvokaGuardEntry;
@@ -87,10 +98,11 @@ async function evidence(page,key,triangles){
         const client=await page.context().newCDPSession(page);
         const c=await snapshot(page);
         if(c.tab!==1){await press(page,canvas,mobile,c.camera);await page.waitForFunction(()=>window.__tarvokaGuardControls?.tab===1);}
-        const frames=[];
+        const frames=[],repeats=[];
         let previous=null;
         for(const [key,triangles] of [['protection',5508],['jaw',4928],['mask',4848],['protection',5508]]){
-          const scrolls=frames.length?await select(page,canvas,client,mobile,key):0;
+          const activation=frames.length?await selectWithReceipt(page,canvas,client,mobile,key):null;
+          const scrolls=activation?.scrolls||0;
           const e=await evidence(page,key,triangles);
           await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
           const file=width+'x'+height+'_'+frames.length+'_'+key+'.png';
@@ -102,11 +114,22 @@ async function evidence(page,key,triangles){
           if(previous)assert.ok(changed>=16,'no visible geometry delta '+key);
           frames.push({key,triangles,scrolls,changed,sha256:sha(raw),width:png.width,height:png.height,file});
           previous=png;
+          for(let repeat=0;repeat<2;repeat++){
+            const {receipt,scrolls:repeatScrolls}=await selectWithReceipt(page,canvas,client,mobile,key);
+            assert.equal(receipt.same_variant,true,'active variant not preserved');
+            assert.equal(receipt.same_actor,true,'active selection rebuilt actor');
+            assert.equal(receipt.build_delta,0,'active selection built donor');
+            assert.equal(receipt.hit_delta,0,'active selection accessed cache');
+            const after=await evidence(page,key,triangles);
+            assert.deepEqual(after,e,'active selection changed reported native evidence');
+            repeats.push({key,repeat,scrolls:repeatScrolls,receipt});
+          }
         }
+        assert.equal(repeats.length,8);
         const input=await page.evaluate(()=>window.__guardPointerLog);
-        assert.ok(input.filter(x=>x.kind===(mobile?'touchstart':'pointerdown')).length>=3,'missing real trusted pointer input');
+        assert.ok(input.filter(x=>x.kind===(mobile?'touchstart':'pointerdown')).length>=11,'missing real trusted pointer input');
         assert.equal(errors.length,0,errors.join('\n'));
-        rows.push({width,height,mobile,frames,input,errors});
+        rows.push({width,height,mobile,frames,repeats,input,errors});
       }finally{await page.close();}
     }
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,rows},null,2));
