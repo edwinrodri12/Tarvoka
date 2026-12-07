@@ -4,13 +4,14 @@ class_name TarvokaInfantryGuardLowerBodyReview
 # Optional G01 tactical finish. No added nodes, texture allocation, rig change
 # or changes to the certified face, faction palette and physical hand contact.
 const Armor=preload("res://scripts/ui/InfantryGuardArmorFinish.gd")
-const Equipment=preload("res://scripts/ui/InfantryGuardEquipmentReview.gd")
+const Pack=preload("res://scripts/ui/InfantryGuardPackFinish.gd")
+const Face=preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const FLAG: String="tarvoka_guard_lower_body_review"
 const PIECES: Dictionary={"FaccionCinturon":0.006,"BolsilloPierna_-1":0.014,
     "BolsilloPierna_1":0.014,"Rodillera_-1":0.012,"Rodillera_1":0.012}
 
 static func apply(model: Node3D)->bool:
-    if not is_instance_valid(model) or model.is_queued_for_deletion() or model.has_meta(FLAG) or not bool(model.get_meta(Equipment.FLAG,false)) or str(model.get_meta("tarvoka_infantry_role",""))!="line" or int(model.get_meta("tarvoka_infantry_lod",0))!=8:
+    if not is_instance_valid(model) or model.is_queued_for_deletion() or model.has_meta(FLAG) or not bool(model.get_meta(Armor.FLAG,false)) or not bool(model.get_meta(Pack.FLAG,false)) or not bool(model.get_meta(Face.FLAG,false)) or str(model.get_meta("tarvoka_infantry_role",""))!="line" or int(model.get_meta("tarvoka_infantry_lod",0))!=8:
         return false
     var edits: Array[Dictionary]=[]
     var shared: Dictionary={}

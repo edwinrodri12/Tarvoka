@@ -49,6 +49,10 @@ func _run()->void:
         check(not LowerBody.apply(actor) and _state(actor)==bad and not actor.has_meta(LowerBody.FLAG),"late malformed part rejected atomically")
         last.mesh=saved
         var old: Dictionary=_state(actor)
+        var old_triangles: int=0
+        for label in LowerBody.PIECES:
+            var p: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
+            old_triangles+=int(p.mesh.get_faces().size()/3)
         if not LowerBody.apply(actor):
             check(false,"apply five lower-body pieces")
             actor.free()
@@ -56,6 +60,7 @@ func _run()->void:
         var next: Dictionary=_state(actor)
         check(old.size()==next.size() and not LowerBody.apply(actor) and _state(actor)==next,"no duplicate nodes or reapplication")
         var changed: int=0
+        var candidate_triangles: int=0
         var unique: Dictionary={}
         for key in old:
             if old[key]==next[key]:
@@ -67,7 +72,8 @@ func _run()->void:
                 check(old[key][field]==next[key][field],"unchanged "+field)
             check(Face._same_bounds(old[key]["bounds"],next[key]["bounds"]),"exact envelope")
             unique[p.mesh.get_instance_id()]=true
-        check(changed==5 and unique.size()==3,"five replacements, three shared mesh resources")
+            candidate_triangles+=int(p.mesh.get_faces().size()/3)
+        check(changed==5 and unique.size()==3 and old_triangles==60 and candidate_triangles==220,"five replacements, three shared mesh resources, exact measured triangle delta")
         var poses: int=0
         for kind in ["idle","move","aim","attack","capture","damage"]:
             for phase in [0.0,0.375,1.0]:
@@ -81,7 +87,7 @@ func _run()->void:
             for label in LowerBody.PIECES:
                 var p: MeshInstance3D=actor.find_child(label,true,false) as MeshInstance3D
                 check(unique.has(p.mesh.get_instance_id()),"retained geometry through damage")
-        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changed,"unique_meshes":unique.size(),"triangle_delta":160})
+        rows.append({"faction":faction,"poses":poses,"damage_stages":5,"changed_parts":changed,"unique_meshes":unique.size(),"triangle_delta":candidate_triangles-old_triangles})
         actor.free()
     root.size=Vector2i(1280,720)
     var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
