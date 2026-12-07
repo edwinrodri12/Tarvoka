@@ -441,6 +441,72 @@ jobs:
           mkdir -p build/site/ciudades
           cp -a build/city-preview/. build/site/ciudades/
           # Clear import-only generated previews; no screenshot/benchmark run.
+      - name: Extract actual city camera control layout from the pinned native scene
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/city-browser-qa
+          # Temporary, test-only script after export. Never change the art
+          # source, Web package, or published files to add QA hooks.
+          cat >/tmp/city-camera-layout.gd <<'GD'
+          extends SceneTree
+
+          func _initialize() -> void:
+              call_deferred("_run")
+
+          func _normalized(control: Control, extent: Vector2) -> Array:
+              assert(control!=null and control.is_visible_in_tree())
+              var rect: Rect2=control.get_global_rect()
+              assert(rect.size.x>0 and rect.size.y>0)
+              var result: Array=[rect.position.x/extent.x,rect.position.y/extent.y,rect.size.x/extent.x,rect.size.y/extent.y]
+              assert(result[0]>=0 and result[1]>=0 and result[0]+result[2]<=1.001 and result[1]+result[3]<=1.001)
+              return result
+
+          func _run() -> void:
+              var args: PackedStringArray=OS.get_cmdline_user_args()
+              assert(args.size()==4 and DisplayServer.get_name()!="headless")
+              var width: int=int(args[0])
+              var height: int=int(args[1])
+              root.size=Vector2i(width,height)
+              var scene: Control=load("res://scenes/CivilianCityDesignStudioV43.tscn").instantiate()
+              root.add_child(scene)
+              await process_frame
+              await process_frame
+              await RenderingServer.frame_post_draw
+              await RenderingServer.frame_post_draw
+              assert(root.size==Vector2i(width,height))
+              var extent: Vector2=scene.size
+              assert(extent.x>0 and extent.y>0 and absf(extent.x/extent.y-float(width)/float(height))<0.01)
+              var quick: HFlowContainer=scene.find_child("CiudadesV43_SeisCamarasEsenciales",true,false) as HFlowContainer
+              var frame: SubViewportContainer=scene.find_child("LienzoArquitectura3DReal",true,false) as SubViewportContainer
+              var faction: OptionButton=scene.find_child("ColorDeFaccion",true,false) as OptionButton
+              assert(quick!=null and quick.get_child_count()==6 and frame!=null and faction!=null)
+              assert(faction.item_count==9 and faction.selected==0 and faction.get_item_text(0)=="NEUTRAL")
+              var left: Button=quick.get_child(0) as Button
+              var right: Button=quick.get_child(1) as Button
+              assert(left!=null and right!=null and left.text=="↶ 45°" and right.text=="45° ↷")
+              assert(not left.disabled and not right.disabled)
+              var data: Dictionary={"mode":args[2],"width":width,"height":height,"logical":[extent.x,extent.y],"left":_normalized(left,extent),"right":_normalized(right,extent),"scene":_normalized(frame,extent),"faction":_normalized(faction,extent)}
+              var output: FileAccess=FileAccess.open(args[3],FileAccess.WRITE)
+              assert(output!=null)
+              output.store_string(JSON.stringify(data)+"\n")
+              output.close()
+              print("CITY_CAMERA_LAYOUT "+JSON.stringify(data))
+              print("PASS CITY CAMERA LAYOUT: "+args[2])
+              scene.queue_free()
+              await process_frame
+              quit(0)
+          GD
+          for entry in '1280 720 desktop' '760 390 mobile-landscape'; do
+            read -r width height mode <<< "$entry"
+            timeout --signal=TERM --kill-after=5s 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy \
+              --resolution "${width}x${height}" --script /tmp/city-camera-layout.gd -- "$width" "$height" "$mode" "$PWD/build/city-browser-qa/$mode-layout.json" \
+              2>&1 | tee "/tmp/city-camera-layout-$mode.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|Parse Error:' "/tmp/city-camera-layout-$mode.log"; then exit 1; fi
+            grep -Fxq "PASS CITY CAMERA LAYOUT: $mode" "/tmp/city-camera-layout-$mode.log"
+            test -s "build/city-browser-qa/$mode-layout.json"
+          done
       - name: Link cities from the EXISTING shared studio without removing the others
         shell: bash
         run: |
