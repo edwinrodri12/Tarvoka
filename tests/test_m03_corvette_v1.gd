@@ -166,7 +166,15 @@ func variant(faction:int,lod:int)->int:
         var steel_finish:StandardMaterial3D=(finish.get_node("GoteronPuente") as MeshInstance3D).material_override
         var rubber_finish:StandardMaterial3D=(finish.get_node("BocaEscape_1") as MeshInstance3D).material_override
         check(steel_finish.metallic>0.70 and rubber_finish.metallic<0.05 and rubber_finish.roughness>0.85,"distinct metal and rubber finish")
-        check(steel_finish.albedo_color.is_equal_approx(Color("#839195")) and steel_finish.roughness>=0.90 and steel_finish.metallic_specular<=0.31 and is_equal_approx(steel_finish.normal_scale,0.24),"satin marine hardware with restrained reflected light")
+        # Godot material scalar storage is float32; 0.90 need not round
+        # upward. Check the intended values separately, with Godot's
+        # approximate equality, rather than an exact binary threshold.
+        check(steel_finish.albedo_color.is_equal_approx(Color("#839195")),"satin hardware tint")
+        check(is_equal_approx(steel_finish.roughness,0.90),"satin hardware exact authored roughness")
+        check(is_equal_approx(steel_finish.metallic_specular,0.30),"satin hardware exact authored specular")
+        check(is_equal_approx(steel_finish.normal_scale,0.24),"satin hardware exact authored normal scale")
+        if faction==-1:
+            print("M03 SATIN MATERIAL ",JSON.stringify({"roughness":steel_finish.roughness,"specular":steel_finish.metallic_specular,"normal_scale":steel_finish.normal_scale,"metallic":steel_finish.metallic}))
         check(steel_finish.albedo_texture!=null and steel_finish.roughness_texture!=null and steel_finish.normal_enabled and steel_finish.normal_texture!=null and steel_finish.uv1_triplanar,"preserve shared mipmapped hardware grain")
         for side in [-1,1]:
             for label in ["BordeEscape_%d"%side,"CollarEscape_%d"%side,"PostePopa_%d_0"%side]:
