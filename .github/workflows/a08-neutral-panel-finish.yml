@@ -1,0 +1,70 @@
+name: TARVOKA A08 neutral panel finish native QA
+on:
+  push:
+    branches: ['art/a08-neutral-panel-finish-20261207', 'staging/a08-neutral-depth-current-main-20261207']
+    paths: ['scripts/ui/A08NeutralPanelFinishReview.gd','scripts/ui/A08BomberV1.gd','tests/test_a08_neutral_panel_finish.gd','.github/workflows/a08-neutral-panel-finish.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install exact engine and software rendering
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import and verify optional finish in actual Godot
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          mkdir -p build/qa/a08-neutral-panel-finish
+          sha256sum scripts/ui/A08NeutralPanelFinishReview.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/A08ExhaustInspectionReview.gd tests/test_a08_neutral_panel_finish.gd > build/qa/a08-neutral-panel-finish/source.sha256
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a08-neutral-panel-finish/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a08-neutral-panel-finish/import.log; then exit 1; fi
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_neutral_panel_finish.gd 2>&1 | tee build/qa/a08-neutral-panel-finish/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a08-neutral-panel-finish/native.log; then exit 1; fi
+          grep -F 'PASS A08 NEUTRAL PANEL FINISH: 27 variants, 675 action pairs, unchanged geometry and texture budget, six native frames' build/qa/a08-neutral-panel-finish/native.log
+          sha256sum -c build/qa/a08-neutral-panel-finish/source.sha256
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/a08-neutral-panel-finish')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0 and r['pairs']==675
+          assert r['budgets']['6']==r['budgets']['8']==[0,0]
+          assert r['budgets']['13'][0]>0 and r['budgets']['13'][1]>0
+          names={f'{mode}_{i}.png' for mode in ('exhaust','finish') for i in range(3)}
+          assert {f.name for f in p.glob('*.png')}==names
+          images,hashes={},{}
+          for n in names:
+              f=p/n
+              with Image.open(f) as im:
+                  assert im.format=='PNG' and im.size==(900,650)
+                  rgb=im.convert('RGB')
+                  assert len(rgb.resize((180,130)).quantize(colors=64).getcolors())>=16
+                  images[n]=rgb
+              hashes[n]=hashlib.sha256(f.read_bytes()).hexdigest()
+          deltas={}
+          for i in range(3):
+              a,b=images[f'exhaust_{i}.png'],images[f'finish_{i}.png']
+              dr,dg,db=ImageChops.difference(a,b).split()
+              maximum=ImageChops.lighter(ImageChops.lighter(dr,dg),db)
+              deltas[str(i)]={'rgb_gt6':sum(maximum.histogram()[7:]),'rgb_gt18':sum(maximum.histogram()[19:])}
+              assert deltas[str(i)]['rgb_gt6']>=500,'Insufficient visible finish at view '+str(i)
+          (p/'raster.json').write_text(json.dumps({'source_commit':r['source_commit'],'sha256':hashes,'differences':deltas},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-neutral-panel-finish
+          path: build/qa/a08-neutral-panel-finish/
+          retention-days: 14
