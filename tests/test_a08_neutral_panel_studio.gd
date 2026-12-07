@@ -1,7 +1,23 @@
 extends "res://tests/test_a08_exhaust_studio.gd"
 const Neutral=preload("res://scripts/ui/A08NeutralPanelFinishReview.gd")
 
+# Check actual visible mesh AABB corners in camera space, not just
+# projected width/height: a tighter depth interval must never crop damage.
+func check_clip_geometry(studio:Control)->void:
+    var camera:=studio.get("camera") as Camera3D
+    var art:=studio.get("model_root") as Node3D
+    var inverse:Transform3D=camera.global_transform.affine_inverse()
+    for node in art.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if not part.is_visible_in_tree() or part.mesh==null:continue
+        var xf:Transform3D=inverse*part.global_transform
+        var bounds:AABB=part.mesh.get_aabb()
+        for corner in range(8):
+            var depth:float=-(xf*bounds.get_endpoint(corner)).z
+            check(depth>camera.near and depth<camera.far,"clip containment "+str(art.get_path_to(part)))
+
 func neutral_receipt(studio:Control,lod:int,stage:int)->Dictionary:
+    check_clip_geometry(studio)
     var r:Dictionary=studio.call("_a08_entry_evidence")
     check(r.get("role")=="bomber" and r.get("revision")==Art.REVISION and r.get("same_selector")==true,"native catalog and revision")
     check(r.get("review")=="neutral" and r.get("review_active")==(lod==13),"exact panel mode")
@@ -135,6 +151,10 @@ func _run()->void:
         await capture(studio,folder+"/neutral_"+suffix+".png")
         studio.call("_a08_look","engines")
         check(studio.get("_a08_focus")!="engines","macro remains exhaust-only")
+        for focus in ["front","rear","left","right","top","bottom","general"]:
+            studio.call("_a08_look",focus)
+            check_clip_geometry(studio)
+        studio.call("_a08_look","general")
         var factions:=studio.get("faction_picker") as OptionButton
         for faction in range(8):
             factions.select(faction)
