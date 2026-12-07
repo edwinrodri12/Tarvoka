@@ -105,11 +105,13 @@ func _run() -> void:
     board.selected_id = "A"
     board.inspected_cell = Vector2i(2,2)
     board.pending_order = preview_order
+    main._set_compact_hud(true)
     main._process(0.0)
     assert(main.compact_combat_preview.visible)
     assert(main.sidebar_combat_preview.visible)
     assert(main.compact_combat_preview.exchange.text.contains("Respuesta hasta"))
     assert(main.compact_combat_preview.effects.text.contains("Cobertura enemiga"))
+    _check_shared_attack_advisory(main,forecast)
     assert(not main.compact_info_panel.visible) # One compact overlay, never two.
     var same_state: Dictionary = board.state.duplicate(true)
     _check_classic_forecast_boundary(main,preview_order)
@@ -117,6 +119,21 @@ func _run() -> void:
     main._process(0.0)
     assert(not main.compact_combat_preview.visible)
     assert(board.state == same_state)
+    assert(not main.immersive_battle_hud.order_advisory.visible)
+    # A one-way unit must not imply it survives with zero merely optional HP.
+    board.state=disposable.duplicate(true)
+    board.ai_enabled=false
+    board.selected_id="F"
+    board.pending_order={"kind":"attack","unit_id":"F","target_id":"T","cell":Vector2i(3,2)}
+    main._process(0.0)
+    assert(main.immersive_battle_hud.order_advisory.is_visible_in_tree())
+    assert(main.immersive_battle_hud.order_advisory.text.contains("Un solo uso"))
+    assert(main.immersive_battle_hud.order_advisory.tooltip_text.contains("se consume"))
+    assert(board.state==disposable)
+    board.cancel_selection()
+    main._process(0.0)
+    assert(not main.immersive_battle_hud.order_advisory.visible)
+    print("PASS immersive one-way advisory: native consumption warning and cancellation, no mutation")
 
     main.queue_free()
     for suffix in ["",".bak"]:
@@ -162,6 +179,7 @@ func _check_classic_forecast_boundary(main:Control,order:Dictionary)->void:
         var pending_snapshot:Dictionary=pending_ref.duplicate(true)
         main._process(0.0)
         assert(not main.immersive_battle_hud.pending_order_available)
+        assert(not main.immersive_battle_hud.order_advisory.visible and main.immersive_battle_hud.order_advisory.text.is_empty())
         assert(not main.compact_combat_preview.visible and not main.sidebar_combat_preview.visible)
         assert(main.order_preview_label.text=="Orden no disponible. Cancela la selección.")
         assert(main.confirm_button.disabled and main.compact_confirm.disabled and main.expanded_confirm.disabled)
@@ -185,6 +203,7 @@ func _check_classic_forecast_boundary(main:Control,order:Dictionary)->void:
     board.pending_order=order.duplicate(true)
     main._process(0.0)
     assert(main.immersive_battle_hud.pending_order_available)
+    assert(main.immersive_battle_hud.order_advisory.is_visible_in_tree())
     assert(main.compact_combat_preview.visible and main.sidebar_combat_preview.visible)
     assert(not main.confirm_button.disabled and not main.compact_confirm.disabled and not main.expanded_confirm.disabled)
     assert(denied==5)
@@ -279,3 +298,48 @@ func _assert_forecast_rejected(panel: Control, legal: Dictionary, legal_order: D
     assert(panel.visible and panel.own_bar.value==float(exact["attacker_after_min"]))
     assert(panel.enemy_bar.value==float(exact["defender_after"]))
     assert(Preview.estimate(legal,legal_order)==exact)
+
+
+func _check_shared_attack_advisory(main:Control,exact:Dictionary)->void:
+    var hud:Control=main.immersive_battle_hud
+    var board:Control=main.board
+    var pending:Dictionary=board.pending_order
+    var snapshot:Dictionary=board.state.duplicate(true)
+    var original:Dictionary=exact.duplicate(true)
+    assert(Preview.valid_public_quote(exact))
+    var expected:String="PV rival %d→%d · Aliado ≥%d" % [exact["defender_hp"],exact["defender_after"],exact["attacker_after_min"]]
+    assert(hud.order_advisory.is_visible_in_tree() and hud.order_advisory.text==expected)
+    assert(hud.order_advisory.tooltip_text.contains("Cobertura enemiga"))
+    assert(hud.order_advisory.tooltip_text.contains(exact["counter_note"]))
+    assert(main.compact_combat_preview.exchange.text==main.sidebar_combat_preview.exchange.text)
+    var denied:int=0
+    for mode in range(8):
+        var bad:Dictionary=exact.duplicate(true)
+        match mode:
+            0: bad["valid"]="true"
+            1: bad["attacker_id"]=""
+            2: bad["defender_id"]="OTRO"
+            3: bad["attacker_hp"]="10"
+            4: bad["defender_after"]=-1
+            5: bad["enemy_loss"]=bad["defender_hp"]+1
+            6: bad["attacker_after_min"]=bad["attacker_hp"]+1
+            7: bad["consumed"]=null
+        var frozen:Dictionary=bad.duplicate(true)
+        hud.bind_order_advisory(pending,{},bad)
+        assert(not hud.order_advisory.visible and hud.order_advisory.text.is_empty())
+        if mode!=2:
+            assert(not Preview.valid_public_quote(bad))
+            main.compact_combat_preview.bind_forecast(bad)
+            assert(not main.compact_combat_preview.visible and main.compact_combat_preview.own_bar.value==0.0)
+            main.compact_combat_preview.bind_forecast(exact)
+            assert(main.compact_combat_preview.visible and main.compact_combat_preview.own_bar.value==float(exact["attacker_after_min"]))
+        hud.bind_order_advisory(pending,{},exact)
+        assert(hud.order_advisory.is_visible_in_tree() and hud.order_advisory.text==expected)
+        assert(bad==frozen and exact==original and board.state==snapshot)
+        denied+=1
+    hud.bind_order_advisory(pending.duplicate(true),{},exact)
+    assert(not hud.order_advisory.visible)
+    hud.bind_order_advisory(pending,{},exact)
+    assert(hud.order_advisory.text==expected)
+    assert(denied==8 and is_same(board.pending_order,pending) and board.state==snapshot)
+    print("PASS shared immersive combat advisory: 8 contradictory quotes and 1 stale order withheld, exact recovery, no mutation")

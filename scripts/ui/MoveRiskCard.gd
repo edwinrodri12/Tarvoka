@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaMoveRiskCard
 
+const Risk = preload("res://scripts/ui/MoveRiskComparison.gd")
+
 # Compact comparison card displayed only while a move is awaiting approval.
 # It has no buttons/input and never reads or mutates the actual battle state.
 var compact := false
@@ -38,31 +40,8 @@ func _make_label(parent: Container, font_size: int, tint: Color) -> Label:
     parent.add_child(label)
     return label
 
-# Validate the complete public quote before publishing a single metric.
-# A contradictory/partial projection cannot retain a stale tactical warning.
-func _valid_projection(value: Dictionary) -> bool:
-    if not value.get("valid") is bool or not value["valid"] or not value.get("to") is Vector2i:
-        return false
-    var dest: Vector2i = value["to"]
-    if dest.x < 0 or dest.y < 0:
-        return false
-    for field in ["threat_before","threat_after","threat_delta","cover_before","cover_after","cover_delta"]:
-        if not value.get(field) is int:
-            return false
-    for field in ["threat_before","threat_after","cover_before","cover_after"]:
-        if value[field] < 0:
-            return false
-    if value["threat_after"]-value["threat_before"] != value["threat_delta"] or value["cover_after"]-value["cover_before"] != value["cover_delta"]:
-        return false
-    var tier: String = "same"
-    if value["threat_delta"] != 0:
-        tier = "higher" if value["threat_delta"] > 0 else "lower"
-    elif value["cover_delta"] != 0:
-        tier = "cover_up" if value["cover_delta"] > 0 else "cover_down"
-    return value.get("tier") is String and value["tier"] == tier and value.get("headline") is String and not value["headline"].is_empty() and value.get("caveat") is String and not value["caveat"].is_empty()
-
 func bind_comparison(value: Dictionary) -> void:
-    if not _valid_projection(value):
+    if not Risk.valid_public_quote(value):
         heading_label.text = ""
         metrics_label.text = ""
         note_label.text = ""

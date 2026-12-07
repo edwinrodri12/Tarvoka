@@ -81,9 +81,15 @@ func clear_forecast() -> void:
     enemy_bar.max_value = 1.0
     hide()
 
-func update_forecast(state: Dictionary, pending: Dictionary) -> void:
+# Both Main panels consume the same exact pure forecast. No second
+# traversal of the observed roster or attack options is needed.
+func update_forecast(state: Dictionary, pending: Dictionary) -> Dictionary:
     var forecast: Dictionary = Preview.estimate(state,pending)
-    if not forecast.get("valid") is bool or not forecast["valid"]:
+    bind_forecast(forecast)
+    return forecast
+
+func bind_forecast(forecast: Dictionary) -> void:
+    if not Preview.valid_public_quote(forecast):
         clear_forecast()
         return
     title_text.text = "ATAQUE PREPARADO  ·  %s vs %s" % [forecast["attacker_id"],forecast["defender_id"]]
