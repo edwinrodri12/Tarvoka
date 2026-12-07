@@ -295,7 +295,14 @@ func _check_panel_authority(valid:Dictionary)->void:
             0: bad["valid"]="true"
             1: bad["count"]=2
             2: bad["rows"]=null
-            3: bad["rows"][1]=false
+            3:
+                # The actual presenter returns Array[Dictionary]. Model
+                # a malformed external payload with an untyped array.
+                var untyped: Array = []
+                for entry in bad["rows"]:
+                    untyped.append(entry)
+                untyped[1]=false
+                bad["rows"]=untyped
             4: bad["rows"][1]["pos"]=bad["rows"][0]["pos"]
             5: bad["rows"][1]["pos"]=Vector2i(-1,0)
             6: bad["rows"][1]["slot"]=1
