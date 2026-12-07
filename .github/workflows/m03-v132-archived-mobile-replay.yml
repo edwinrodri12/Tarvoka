@@ -9,7 +9,7 @@ permissions:
 jobs:
   replay:
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,10 +30,25 @@ jobs:
           set -euo pipefail
           [[ "$BROWSER_ID" =~ ^[1-9][0-9]*$ && "$PAGES_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$BROWSER_HASH" =~ ^[a-f0-9]{64}$ && "$PAGES_HASH" =~ ^[a-f0-9]{64}$ ]]
-          gh api --method GET "repos/$REPO/actions/artifacts/$BROWSER_ID/zip" >/tmp/m03-browser.zip
-          gh api --method GET "repos/$REPO/actions/artifacts/$PAGES_ID/zip" >/tmp/m03-pages.zip
-          printf '%s  %s\n' "$BROWSER_HASH" /tmp/m03-browser.zip | sha256sum -c -
-          printf '%s  %s\n' "$PAGES_HASH" /tmp/m03-pages.zip | sha256sum -c -
+          download_exact() {
+            local id="$1" expected="$2" target="$3"
+            local attempt
+            for attempt in 1 2 3 4; do
+              echo "Downloading artifact $id (attempt $attempt/4)"
+              rm -f "$target.part"
+              if timeout 90s gh api --method GET "repos/$REPO/actions/artifacts/$id/zip" >"$target.part"; then
+                printf '%s  %s\n' "$expected" "$target.part" | sha256sum -c -
+                mv "$target.part" "$target"
+                return 0
+              fi
+              rm -f "$target.part"
+              if [[ "$attempt" != 4 ]]; then sleep "$((attempt * 5))"; fi
+            done
+            echo "Artifact $id unavailable after four attempts" >&2
+            return 1
+          }
+          download_exact "$BROWSER_ID" "$BROWSER_HASH" /tmp/m03-browser.zip
+          download_exact "$PAGES_ID" "$PAGES_HASH" /tmp/m03-pages.zip
           PYTHONPATH=tools python3 -B - <<'PY'
           import os, json, shutil, tarfile, zipfile
           from pathlib import Path
@@ -44,6 +59,7 @@ jobs:
           manifest=browser_sources(web,{})
           assert commit(manifest['source_commit']) and digest(manifest['bundle_sha256'])
           assert manifest['m03'] == 'V1.32'
+          assert manifest['source_commit'] == '14ff0026d393a7dec21b074e5723f6bf2fcf874d'
           verify_bundle('/tmp/m03-pages.zip',manifest)
           with zipfile.ZipFile('/tmp/m03-pages.zip') as archive:
               with archive.open('artifact.tar') as stream, tarfile.open(fileobj=stream,mode='r|') as tar:
