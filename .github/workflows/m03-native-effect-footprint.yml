@@ -1,0 +1,41 @@
+name: TARVOKA M03 native effect footprint parity for material-only changes
+on:
+  push:
+    branches: [qa/qa/m03-native-effect-footprint-20261207]
+    paths:
+      - 'tools/review_m03_material_delta.py'
+      - 'tools/test_review_m03_material_delta.py'
+      - '.github/workflows/m03-native-effect-footprint.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  parity:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare actual native effect footprints and faction contrast
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_material_delta.py' -v
+          download() {
+            gh api --method GET "repos/${{ github.repository }}/actions/artifacts/$1/zip" >"/tmp/$2.zip"
+            printf '%s  %s\n' "$3" "/tmp/$2.zip" | sha256sum -c -
+          }
+          download 16033358329 m03-before d3a5d4a51b98291c06c0256fcfea45fe89a2164b424e734d15d75e886a3f0fc6
+          download 16035409571 m03-after 9e791a2c91c171c2ecae5563ca17cd45d0855aa61d99b48f2f11190f5fcc39e6
+          download 16033801470 m03-native-before 738b6f169d8e61cdebbca40dca0c8555607c146659569c0bad56a8131d77a9ef
+          download 16086316027 m03-native-after fd5707a57f6b67fa086db88f0caebdabfe8aa59438eb5023872e5b29bdd477a9
+          python3 -B tools/review_m03_material_delta.py /tmp/m03-before.zip /tmp/m03-after.zip --before-sha d3a5d4a51b98291c06c0256fcfea45fe89a2164b424e734d15d75e886a3f0fc6 --after-sha 9e791a2c91c171c2ecae5563ca17cd45d0855aa61d99b48f2f11190f5fcc39e6 --before-revision 1.31 --after-revision 1.32 --native-before /tmp/m03-native-before.zip --native-after /tmp/m03-native-after.zip --native-before-sha 738b6f169d8e61cdebbca40dca0c8555607c146659569c0bad56a8131d77a9ef --native-after-sha fd5707a57f6b67fa086db88f0caebdabfe8aa59438eb5023872e5b29bdd477a9 --native-effect-parity | tee /tmp/m03-effect-footprint.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-native-effect-footprint
+          path: /tmp/m03-effect-footprint.json
+          if-no-files-found: warn
+          retention-days: 14
