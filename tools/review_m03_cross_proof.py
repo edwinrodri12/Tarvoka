@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile
 from review_m07_cross_proof import opaque_rgb_sha
+from review_m01_evidence import _png_scanlines
 from review_m03_evidence import budget, frame_inventory
 
 CASES={(1280,720,0),(1280,720,3),(844,390,0),(844,390,3)}
@@ -28,6 +29,7 @@ COMPACT={
     '1.26': (6472, {0:(297,233,5876),3:(322,258,6242)}),
     '1.27': (6472, {0:(297,233,5876),3:(322,258,6242)}),
     '1.28': (6472, {0:(297,233,5876),3:(322,258,6242)}),
+    '1.29': (6472, {0:(297,233,5876),3:(322,258,6242)}),
 }
 SUPPORTED=('1.3','1.4','1.14',*COMPACT)
 
@@ -130,6 +132,8 @@ def verify_native(native, historical=False):
         for faction in range(-1,8):
             success_log(native['native.log'],f'M03 COMPACT INVENTORY faction={faction} replaced=76 created=12 net=64')
         success_log(native['frame.log'],'PASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters')
+    if revision=='1.29':
+        success_log(native['frame.log'],'PASS M03 visible-side impact: both flanks, two viewport sizes, eight real effect rasters and exact restoration')
     return proof,identities
 
 def framing(info, width, height):
@@ -189,11 +193,96 @@ def browser_sources(web, identities, public=False, expected_manifest=None):
             need(actual==identities[path],'native/browser source differs: '+path)
     return manifest
 
+ACTION_FILES={'healthy','navigate','stopped','attack','attack-restored','bullet','bullet-restored','explosive','explosive-restored','sinking','sunk','repaired','reset'}
+ACTION_SEQUENCE=['NAVEGAR','DETENER','ATACAR','DETENER','IMPACTO','DETENER','EXPLOSIÓN','DETENER','HUNDIMIENTO','REPARAR','REINICIAR']
+
+def action_rgb(data):
+    """Decode exact cropped RGB independently of the browser receipt."""
+    width,height,channels,raw=_png_scanlines(data)
+    row_bytes=width*channels
+    stride=row_bytes+1
+    previous=bytearray(row_bytes)
+    result=bytearray(width*height*3)
+    for y in range(height):
+        start=y*stride
+        mode=raw[start]
+        row=bytearray(raw[start+1:start+stride])
+        if mode:
+            for i in range(row_bytes):
+                left=row[i-channels] if i>=channels else 0
+                above=previous[i]
+                corner=previous[i-channels] if i>=channels else 0
+                if mode==1:
+                    predictor=left
+                elif mode==2:
+                    predictor=above
+                elif mode==3:
+                    predictor=(left+above)//2
+                else:
+                    p=left+above-corner
+                    pa,pb,pc=abs(p-left),abs(p-above),abs(p-corner)
+                    predictor=left if pa<=pb and pa<=pc else above if pb<=pc else corner
+                row[i]=(row[i]+predictor)&255
+        if channels==4:
+            need(all(v==255 for v in row[3::4]),'action framebuffer not opaque')
+            rgb=bytearray(width*3)
+            rgb[0::3],rgb[1::3],rgb[2::3]=row[0::4],row[1::4],row[2::4]
+        else:
+            rgb=row
+        result[y*width*3:(y+1)*width*3]=rgb
+        previous=row
+    need(result!=result[:3]*(width*height),'uniform action framebuffer')
+    return result
+
+def action_delta(a,b):
+    need(len(a)==len(b),'incompatible action raster')
+    if a==b:
+        return 0
+    return sum(abs(a[i]-b[i])>3 or abs(a[i+1]-b[i+1])>3 or abs(a[i+2]-b[i+2])>3 for i in range(0,len(a),3))
+
+def verify_actions(web,row):
+    replay=row.get('action_replay')
+    need(isinstance(replay,dict) and replay.get('schema')==1,'missing actual WebGL action replay')
+    need(replay.get('method')=='actual Godot canvas clicks and compositor PNGs','action input method')
+    manual=row['manual_selection']
+    need(replay.get('model_id')==manual['returned_model'] and replay.get('viewport_id')==manual['viewport_id'],'action model or viewport identity')
+    rect=replay.get('rect')
+    need(rect=={'x':0,'y':48,'width':row['info']['viewport_width'],'height':672} and type(rect['width']) is int and 500<=rect['width']<=1000 and row['info']['viewport_height']==720,'action pixel crop')
+    events=replay.get('events')
+    need(isinstance(events,list) and [e.get('button') for e in events]==ACTION_SEQUENCE,'actual action sequence')
+    serials=[e.get('serial') for e in events]
+    need(all(type(n) is int for n in serials) and serials==list(range(serials[0],serials[0]+len(serials))),'action receipt sequence')
+    for index,key in [(0,'wake'),(2,'flash'),(4,'bullet'),(6,'wave'),(8,'sinking')]:
+        need(events[index].get('seen')==key,'missing native effect receipt')
+    frames=replay.get('frames')
+    need(isinstance(frames,dict) and set(frames)==ACTION_FILES,'action frame inventory')
+    rgb={}; decoded={}
+    for name,record in frames.items():
+        file='actions/'+name+'.png'
+        need(record.get('file')==file and file in web,'missing action raster')
+        data=web[file]
+        need(data[:8]==b'\x89PNG\r\n\x1a\n' and int.from_bytes(data[16:20],'big')==rect['width'] and int.from_bytes(data[20:24],'big')==rect['height'],'action raster dimensions')
+        need(sha(data)==record.get('png_sha256'),'action PNG hash')
+        decoded[name]=action_rgb(data)
+        rgb[name]=sha(decoded[name])
+        need(rgb[name]==record.get('rgb_sha256'),'action decoded RGB hash')
+        need(type(record.get('changed_pixels')) is int and 0<=record['changed_pixels']<=rect['width']*rect['height'],'action pixel count')
+    for name in frames:
+        need(frames[name]['changed_pixels']==action_delta(decoded['healthy'],decoded[name]),'action recomputed pixel count')
+    for name in ('stopped','attack-restored','bullet-restored','explosive-restored','repaired','reset'):
+        need(rgb[name]==rgb['healthy'] and frames[name]['changed_pixels']==0,'action did not restore exact pixels')
+    for name,minimum in [('navigate',100),('attack',30),('bullet',20),('explosive',50),('sinking',100),('sunk',10001)]:
+        need(rgb[name]!=rgb['healthy'] and frames[name]['changed_pixels']>=minimum,'missing action pixel witness')
+    need(rgb['bullet']!=rgb['explosive'] and rgb['sinking']!=rgb['sunk'],'distinct action frames required')
+
 def verify_web(web, native, identities, candidate, public=False, expected_manifest=None):
     manifest=browser_sources(web,identities,public,expected_manifest)
     need(commit(candidate) and manifest.get('source_commit')==candidate,'browser checkout')
     need(manifest.get('m03')=='V'+native['revision'] and manifest.get('m03_status')=='EN REVISION' and manifest.get('m03_entry')=='?unidad=m03' and digest(manifest.get('bundle_sha256')),'browser identity')
-    need({n for n in web if n.endswith('.png')}=={f'm03-{width}-D{stage}.png' for width,height,stage in CASES},'browser PNG inventory')
+    expected_png={f'm03-{width}-D{stage}.png' for width,height,stage in CASES}
+    if native['revision']=='1.29':
+        expected_png.update('actions/'+name+'.png' for name in ACTION_FILES)
+    need({n for n in web if n.endswith('.png')}==expected_png,'browser PNG inventory')
     rows=json.loads(web['report.json'])
     need(isinstance(rows,list) and len(rows)==4,'browser case count')
     seen=set(); rgb={}; selectors=0
@@ -235,6 +324,8 @@ def verify_web(web, native, identities, candidate, public=False, expected_manife
                 steps=manual.get(path)
                 need(isinstance(steps,list) and len(steps)>1 and all(type(x) is int for x in steps) and all(x!=y for x,y in zip(steps,steps[1:])),'missing actual selector focus progression')
             selectors+=1
+            if native['revision']=='1.29' and width==1280:
+                verify_actions(web,row)
         else:
             need(manual is None,'unexpected selector evidence')
     need(seen==CASES and selectors==2 and len(set(rgb.values()))==4,'browser coverage or repeated decoded frames')

@@ -3,8 +3,12 @@ class_name TarvokaM03StudioControlsV1
 
 # Host-owned quick panel; no private viewport, scene, gameplay or transport.
 const Art=preload("res://scripts/ui/M03CorvetteV1.gd")
+const Frame=preload("res://scripts/ui/M03StudioFrameV1.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const LEVELS:=[6,8,13]
+# Studio preview only: give the short impact readable screen time even
+# on a low-frame-rate WebGL device. The battle animation is unchanged.
+const BULLET_PREVIEW_RATE:float=0.75
 signal rebuild_requested(faction:int,lod:int)
 
 var faction_picker:OptionButton
@@ -19,14 +23,23 @@ var _playing:bool=false
 var _started:bool=false
 var _attack_flash_seen:bool=false
 var _impact_wave_seen:bool=false
+var _impact_bullet_seen:bool=false
 var _impact:String=""
 var _impact_phase:float=0.0
 var _impact_started:bool=false
+# Read-only evidence channel, enabled only by explicit WebGL QA URL.
+var _qa_enabled:bool=false
+var _qa_elapsed:float=0.0
+var _qa_serial:int=0
+var _qa_button:String=""
+var _qa_seen:Dictionary={}
 
 func _ready()->void:
     if faction_picker!=null:
         return
     name="M03ControlesNativos"
+    if OS.has_feature("web"):
+        _qa_enabled=bool(JavaScriptBridge.eval("new URLSearchParams(location.search).get('m03_actions')==='1' && /^[a-f0-9]{40}$/.test(new URLSearchParams(location.search).get('rev') || '')",true))
     add_theme_constant_override("separation",6)
     faction_picker=OptionButton.new()
     faction_picker.name="Faccion"
@@ -79,6 +92,59 @@ func _pair(a:String,first:Callable,b:String,second:Callable)->void:
         _button(button)
         row.add_child(button)
         button.pressed.connect(item[1])
+        if _qa_enabled:
+            button.pressed.connect(_qa_pressed.bind(str(item[0])))
+
+func _qa_pressed(label:String)->void:
+    _qa_serial+=1
+    _qa_button=label
+    _qa_seen={}
+    _qa_elapsed=0.10
+
+func _qa_report(delta:float)->void:
+    if not _qa_enabled or not is_visible_in_tree() or not is_instance_valid(_model):
+        return
+    var ship:=_model.get_node("Buque") as Node3D
+    var hit:=ship.get_node("Impacto") as Node3D
+    var observed:Dictionary={
+        "wake":(_model.get_node("Estela") as Node3D).is_visible_in_tree(),
+        "flash":(ship.get_node("TorreProa/DestelloProa") as Node3D).is_visible_in_tree(),
+        "bullet":_impact=="bullet" and hit.is_visible_in_tree() and _impact_bullet_seen,
+        "wave":(hit.get_node("Onda") as Node3D).is_visible_in_tree(),
+        "sinking":_stage==4 and ship.visible and _phase>0.0 and _phase<1.0,
+        "sunk":_stage==4 and not ship.visible}
+    for key in observed:
+        if observed[key]:
+            _qa_seen[key]=true
+    _qa_elapsed+=delta
+    if _qa_elapsed<0.08:
+        return
+    _qa_elapsed=0.0
+    var screen:Rect2=get_viewport().get_visible_rect()
+    if not screen.has_area():
+        return
+    var clip:Rect2=screen
+    var ancestor:Node=get_parent()
+    while ancestor!=null:
+        if ancestor is ScrollContainer:
+            clip=clip.intersection((ancestor as ScrollContainer).get_global_rect())
+        ancestor=ancestor.get_parent()
+    var buttons:Dictionary={}
+    for item in find_children("*","Button",true,false):
+        var button:=item as Button
+        if button is OptionButton or not button.is_visible_in_tree() or button.disabled:
+            continue
+        var bounds:Rect2=button.get_global_rect()
+        if not bounds.has_area():
+            continue
+        var center:Vector2=bounds.get_center()
+        var uv:Vector2=(center-screen.position)/screen.size
+        buttons[button.text]={"x":uv.x,"y":uv.y,"visible":clip.has_point(center),"height":bounds.size.y}
+    var state:Dictionary={"serial":_qa_serial,"button":_qa_button,"seen":_qa_seen,"buttons":buttons,
+        "model_id":str(_model.get_instance_id()),"viewport_id":str(_model.get_viewport().get_instance_id()),
+        "stage":_stage,"action":_action,"playing":_playing,"impact":_impact,
+        "ship_visible":ship.visible,"hit_visible":hit.is_visible_in_tree(),"hit_side":signf(hit.position.x)}
+    JavaScriptBridge.eval("window.__tarvokaM03Actions = "+JSON.stringify(state),true)
 
 func _selector_changed(_index:int)->void:
     if faction_picker.selected>=0 and faction_picker.selected<faction_picker.item_count and lod_picker.selected>=0 and lod_picker.selected<LEVELS.size():
@@ -97,6 +163,7 @@ func attach_model(model:Node3D)->bool:
     if _stage in [2,3]:
         Art.animate_damage(_model,_ambient)
     if not _impact.is_empty():
+        _orient_impact()
         Art.pose_impact(_model,_impact,_impact_phase)
     return true
 
@@ -112,13 +179,21 @@ func detach_model()->void:
     if _stage!=4:
         _phase=0.0
 
+func _orient_impact()->void:
+    if not is_instance_valid(_model) or not _model.is_inside_tree():
+        return
+    var camera:Camera3D=_model.get_viewport().get_camera_3d()
+    Frame.set_preview_impact_side(_model,Frame.preview_impact_side(_model,camera))
+
 func _clear_impact()->void:
     if not _impact.is_empty() and is_instance_valid(_model):
         Art.pose_impact(_model,_impact,1.0)
+        Frame.set_preview_impact_side(_model,1)
     _impact=""
     _impact_phase=0.0
     _impact_started=false
     _impact_wave_seen=false
+    _impact_bullet_seen=false
 
 func select_damage(stage:int)->void:
     if stage<0 or stage>4:
@@ -159,6 +234,8 @@ func play_impact(kind:String)->void:
     _impact_phase=0.0
     _impact_started=false
     _impact_wave_seen=false
+    _impact_bullet_seen=false
+    _orient_impact()
     Art.pose_impact(_model,kind,0.0)
 
 func stop()->void:
@@ -206,11 +283,15 @@ func _process(delta:float)->void:
         Art.animate_damage(_model,_ambient)
     if not _impact.is_empty():
         var end:float=0.35 if _impact=="bullet" else 1.0
-        var next:float=minf(1.0,_impact_phase+delta*(2.0 if _impact=="bullet" else 1.0))
-        if not _impact_started and next>=end:
-            next=0.10 if _impact=="bullet" else 0.25
+        var next:float=minf(1.0,_impact_phase+delta*(BULLET_PREVIEW_RATE if _impact=="bullet" else 1.0))
+        # An early near-zero frame must not consume the visible-phase
+        # guarantee. Preserve the substantive hit even after later stalls.
+        if _impact=="bullet" and not _impact_bullet_seen and next>=end:
+            next=0.14
         elif _impact=="explosive" and not _impact_wave_seen and next>=1.0:
             next=0.25
+        if _impact=="bullet" and next>=0.08 and next<end:
+            _impact_bullet_seen=true
         if _impact=="explosive" and next>0.05 and next<1.0:
             _impact_wave_seen=true
         _impact_started=true
@@ -218,3 +299,5 @@ func _process(delta:float)->void:
         Art.pose_impact(_model,_impact,_impact_phase)
         if _impact_phase>=end:
             _clear_impact()
+    if _qa_enabled:
+        _qa_report(delta)

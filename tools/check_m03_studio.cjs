@@ -28,13 +28,14 @@ function checkPixelPair(hashes){
 }
 
 // Versioned inspection identity: never infer a new revision from a previous one.
-// V1.26–1.28 exact compact counts from native and comparison evidence.
+// V1.26–1.29 exact compact counts from native and comparison evidence.
 // V1.28 only changes inspection materials and UVs, not triangle inventory.
 const COMPACT_INVENTORY=Object.freeze({
   '1.23':Object.freeze({replaced:76,created:12,meshes:[229,254],triangles:[5852,6218]}),
   '1.26':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]}),
   '1.27':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]}),
-  '1.28':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]})
+  '1.28':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]}),
+  '1.29':Object.freeze({replaced:76,created:12,meshes:[233,258],triangles:[5876,6242]})
 });
 function checkCompactInventory(info,stage){
   const expected=COMPACT_INVENTORY[info.revision];
@@ -82,7 +83,7 @@ function selfTest(){
   assert.throws(()=>checkFrame({...good,envelope_max_y:1.001}),/animation envelope clipped/);
   assert.throws(()=>checkFrame({...good,behind_camera:1}),/animation envelope clipped/);
   assert.throws(()=>checkFrame({...good,projected_vertices:100}),/animation envelope clipped/);
-  for(const revision of ['1.23','1.26','1.27','1.28']){
+  for(const revision of ['1.23','1.26','1.27','1.28','1.29']){
     const spec=COMPACT_INVENTORY[revision];
     for(const stage of [0,3]){
       const i=stage===0?0:1;
@@ -161,6 +162,119 @@ async function checkManualSelector(page, directInfo){
     input:bastion.input,passed:true}};
 }
 
+// Read-only receipt from actual Godot buttons plus actual compositor pixels.
+// This desktop gate complements the native two-flank/two-size raster test.
+async function checkActualActions(page,info,out,PNG){
+  const need=(ok,msg)=>{if(!ok)throw Error('M03 action: '+msg);};
+  const original=await page.evaluate(()=>window.__tarvokaM03Selector);
+  await page.waitForFunction(id=>window.__tarvokaM03Actions?.model_id===id,original.model_id,{timeout:15000});
+  const labels=['NAVEGAR','DETENER','ATACAR','IMPACTO','EXPLOSIÓN','HUNDIMIENTO','REPARAR','REINICIAR'];
+  const start=await page.evaluate(()=>window.__tarvokaM03Actions);
+  need(start.viewport_id===original.viewport_id&&start.stage===0&&start.ship_visible,'wrong host/model');
+  need(labels.every(k=>start.buttons[k]?.visible&&start.buttons[k].height>=44),'real desktop buttons not available');
+  // Exclude quick panel and upper web navigation from comparisons.
+  const rect={x:0,y:48,width:info.viewport_width,height:720-48};
+  need(Number.isInteger(rect.width)&&rect.width>=500&&rect.width<=1000&&info.viewport_height===720,'unknown desktop crop');
+  const folder=path.join(out,'actions');
+  fs.mkdirSync(folder,{recursive:true});
+  function crop(data){
+    const src=PNG.sync.read(data);
+    need(src.width===1280&&src.height===720,'capture dimensions differ');
+    const dst=new PNG({width:rect.width,height:rect.height});
+    PNG.bitblt(src,dst,rect.x,rect.y,rect.width,rect.height,0,0);
+    return dst;
+  }
+  function changed(a,b){
+    let n=0;
+    for(let i=0;i<a.data.length;i+=4)
+      if(Math.max(Math.abs(a.data[i]-b.data[i]),Math.abs(a.data[i+1]-b.data[i+1]),Math.abs(a.data[i+2]-b.data[i+2]))>3)n++;
+    return n;
+  }
+  const baseline=crop(await page.screenshot());
+  const baselineRgb=opaqueRgbSha(baseline);
+  const result={schema:1,method:'actual Godot canvas clicks and compositor PNGs',rect,model_id:start.model_id,viewport_id:start.viewport_id,frames:{},events:[]};
+  function store(name,image){
+    const data=PNG.sync.write(image),file='actions/'+name+'.png';
+    fs.writeFileSync(path.join(out,file),data);
+    result.frames[name]={file,png_sha256:sha(data),rgb_sha256:opaqueRgbSha(image),changed_pixels:changed(baseline,image)};
+  }
+  store('healthy',baseline);
+  async function click(label){
+    const before=await page.evaluate(()=>window.__tarvokaM03Actions);
+    const button=before.buttons[label];
+    need(button?.visible&&button.x>0&&button.x<1&&button.y>0&&button.y<1,'button unavailable '+label);
+    const box=await page.locator('canvas').first().boundingBox();
+    need(box&&box.width>0&&box.height>0,'missing actual canvas');
+    await page.mouse.click(box.x+button.x*box.width,box.y+button.y*box.height);
+    await page.waitForFunction(({serial,label})=>window.__tarvokaM03Actions?.serial===serial+1&&window.__tarvokaM03Actions.button===label,{serial:before.serial,label},{timeout:10000});
+    const after=await page.evaluate(()=>window.__tarvokaM03Actions);
+    need(after.model_id===start.model_id&&after.viewport_id===start.viewport_id,'button replaced model/viewport');
+    result.events.push({button:label,serial:after.serial});
+    return after.serial;
+  }
+  async function witness(label,key,file,min,ms){
+    const session=await page.context().newCDPSession(page),packets=[];
+    let active=false;
+    const receive=event=>{
+      session.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
+      if(active&&packets.length<80)packets.push(Buffer.from(event.data,'base64'));
+    };
+    session.on('Page.screencastFrame',receive);
+    try{
+      await session.send('Page.startScreencast',{format:'png',maxWidth:1280,maxHeight:720,everyNthFrame:1});
+      await page.waitForTimeout(350);
+      active=true;
+      const serial=await click(label);
+      await page.waitForFunction(({serial,key})=>window.__tarvokaM03Actions?.serial===serial&&window.__tarvokaM03Actions.seen[key]===true,{serial,key},{timeout:12000});
+      await page.waitForTimeout(ms);
+      active=false;
+      const observed=await page.evaluate(()=>window.__tarvokaM03Actions);
+      need(observed.seen[key]===true,'native effect receipt absent '+label);
+      result.events.at(-1).seen=key;
+      let best=null,bestCount=-1;
+      for(const packet of packets){
+        const image=crop(packet),n=changed(baseline,image);
+        if(key==='sinking'&&n>=min){best=image;bestCount=n;break;}
+        if(n>bestCount){best=image;bestCount=n;}
+      }
+      need(best&&bestCount>=min,'no actual pixel witness '+label+' ('+bestCount+')');
+      store(file,best);
+    }finally{
+      active=false;
+      await session.send('Page.stopScreencast').catch(()=>{});
+      session.off('Page.screencastFrame',receive);
+      await session.detach();
+    }
+  }
+  async function restore(label,file){
+    await click(label);
+    await page.waitForFunction(()=>window.__tarvokaM03Actions?.stage===0&&window.__tarvokaM03Actions.action==='idle'&&!window.__tarvokaM03Actions.playing&&!window.__tarvokaM03Actions.hit_visible&&window.__tarvokaM03Actions.ship_visible,null,{timeout:12000});
+    await page.waitForTimeout(650);
+    const image=crop(await page.screenshot());
+    need(opaqueRgbSha(image)===baselineRgb,'healthy pixels not restored '+label);
+    store(file,image);
+  }
+  await witness('NAVEGAR','wake','navigate',100,450);
+  await restore('DETENER','stopped');
+  await witness('ATACAR','flash','attack',30,1000);
+  await restore('DETENER','attack-restored');
+  await witness('IMPACTO','bullet','bullet',20,800);
+  await restore('DETENER','bullet-restored');
+  await witness('EXPLOSIÓN','wave','explosive',50,1000);
+  need(result.frames.bullet.rgb_sha256!==result.frames.explosive.rgb_sha256,'impact modes identical');
+  await restore('DETENER','explosive-restored');
+  await witness('HUNDIMIENTO','sinking','sinking',100,250);
+  await page.waitForFunction(()=>window.__tarvokaM03Actions?.seen.sunk===true&&!window.__tarvokaM03Actions.ship_visible,null,{timeout:15000});
+  await page.waitForTimeout(400);
+  const sunk=crop(await page.screenshot());
+  store('sunk',sunk);
+  need(result.frames.sunk.changed_pixels>10000&&result.frames.sinking.rgb_sha256!==result.frames.sunk.rgb_sha256,'no distinct sinking endpoint');
+  await restore('REPARAR','repaired');
+  await restore('REINICIAR','reset');
+  console.log('PASS M03 actual WebGL action pixels: eight buttons, separate effects, sinking and exact restoration');
+  return result;
+}
+
 async function main(){
   selfTest();
   const {chromium}=require(process.cwd()+'/node_modules/playwright-core');
@@ -206,6 +320,8 @@ async function main(){
         url.searchParams.set('unidad',alias);
         url.searchParams.set('rev',manifest.source_commit);
         url.searchParams.set('dano',String(stage));
+        const actionGate=manifest.m03==='V1.29'&&width===1280&&stage===0;
+        if(actionGate)url.searchParams.set('m03_actions','1');
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(stage=>window.__tarvokaM03Entry?.stage===stage,stage,{timeout:180000});
         let info=await page.evaluate(()=>window.__tarvokaM03Entry);
@@ -226,7 +342,7 @@ async function main(){
           throw Error('Incorrect real M03 model/controls: '+JSON.stringify(info));
         // Exact physical/FX inventory of the native inspection candidate.
         // Previous published V1.4 is still supported by its historic proof.
-        const inventory={'V1.14':[11,2],'V1.15':[15,2],'V1.16':[15,3],'V1.17':[18,3],'V1.18':[18,3],'V1.19':[18,3],'V1.20':[18,3],'V1.21':[18,3],'V1.22':[18,3],'V1.23':[18,3],'V1.26':[18,3],'V1.27':[18,3],'V1.28':[18,3]}[manifest.m03];
+        const inventory={'V1.14':[11,2],'V1.15':[15,2],'V1.16':[15,3],'V1.17':[18,3],'V1.18':[18,3],'V1.19':[18,3],'V1.20':[18,3],'V1.21':[18,3],'V1.22':[18,3],'V1.23':[18,3],'V1.26':[18,3],'V1.27':[18,3],'V1.28':[18,3],'V1.29':[18,3]}[manifest.m03];
         if(manifest.m03!=='V1.4'&&!inventory)throw Error('M03 missing exact material inventory: '+manifest.m03);
         if(inventory &&
           (info.expected_fx_alpha!==inventory[0]||info.visible_fx_alpha!==(stage===3?11:0)||
@@ -260,7 +376,9 @@ async function main(){
         const rgbSha=opaqueRgbSha(png);
         hashes.push(sha(shot));
         pixelHashes.push(rgbSha);
-        reports.push({width,height,stage,info,manual_selection,errors:[...errors],url:page.url(),source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,art_sha256:localArtSha,controls_sha256:localControlsSha,frame_sha256:localFrameSha,png_sha256:sha(shot),rgb_sha256:rgbSha});
+        const action_replay=actionGate?await checkActualActions(page,info,out,PNG):null;
+        if(errors.length)throw Error(errors.join('\n'));
+        reports.push({width,height,stage,info,manual_selection,action_replay,errors:[...errors],url:page.url(),source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,art_sha256:localArtSha,controls_sha256:localControlsSha,frame_sha256:localFrameSha,png_sha256:sha(shot),rgb_sha256:rgbSha});
       }
       if(hashes[0]===hashes[1])throw Error('M03 D0 and D3 screenshots identical');
       checkPixelPair(pixelHashes);
