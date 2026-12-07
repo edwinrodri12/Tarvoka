@@ -32,6 +32,21 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     var visible:Dictionary=Visibility.visible_cells(state,faction) if fogged else {}
     return _unit_hints(state,unit_id,faction,fogged,visible,true)
 
+# Read-only batch for UI callers that need movement but no combat forecasts.
+# All IDs share the same fresh sight snapshot, never a caller-supplied cache.
+# _unit_hints retains the same roster/occupancy, weather and opening authority.
+static func movement_for_units(state: Dictionary, unit_ids: Array[String]) -> Dictionary:
+    var result: Dictionary = {}
+    if unit_ids.is_empty() or not _valid_order_phase(state):
+        return result
+    var faction: int = state["faction"]
+    var fogged: bool = Visibility.enabled(state)
+    var visible: Dictionary = Visibility.visible_cells(state,faction) if fogged else {}
+    for unit_id in unit_ids:
+        if not unit_id.is_empty() and not result.has(unit_id):
+            result[unit_id] = _unit_hints(state,unit_id,faction,fogged,visible,false)["moves"]
+    return result
+
 # Explicit per-enemy previews for a shared cell. Old callers retain the
 # cell-keyed moves/attacks schema and its established default target.
 # Sorting IDs makes the choice list independent of serialized army order.
