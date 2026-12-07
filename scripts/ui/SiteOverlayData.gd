@@ -153,6 +153,8 @@ static func owned_factory_status(state: Dictionary, cell: Vector2i, viewer: int)
     if viewer not in [0,1] or not state.get("economy") is Dictionary:
         return "unknown"
     var economy: Dictionary = state["economy"]
+    if not economy.get("sites",[]) is Array:
+        return "unknown"
     var site: Dictionary = Economy.site_at(economy,cell)
     if site.is_empty() or int(site.get("owner",-1)) != viewer or str(site.get("kind","")) == "city":
         return "unknown"
