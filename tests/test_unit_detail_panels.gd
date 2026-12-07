@@ -132,7 +132,7 @@ func _check_retained_detail_rows(details: Dictionary) -> void:
         panel.bind_dossier(changed)
         assert(panel.stats_grid.get_children()==initial)
         assert(initial[0].get_child(0).get_child(1).text=="updated %d"%frame)
-        assert(panel.health.value==float(frame+1) or panel.health.value==panel.health.max_value)
+        assert(panel.health.value==minf(float(frame+1),panel.health.max_value))
         refreshes+=1
     var other: Dictionary=details.duplicate(true)
     other["unit_id"]="other-unit"
