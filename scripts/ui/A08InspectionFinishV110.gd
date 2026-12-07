@@ -28,7 +28,7 @@ const HARDWARE_FLAG:String="a08_hardware_finish_review"
 const STRUCTURE_FLAG:String="a08_structural_panel_review"
 const STRUCTURE_TRIANGLE_BUDGET:int=476
 const COCKPIT_FLAG:String="a08_cockpit_intake_review"
-const COCKPIT_TRIANGLE_BUDGET:int=360
+const COCKPIT_TRIANGLE_BUDGET:int=440
 static var _hardware_albedo:ImageTexture
 static var _hardware_roughness:ImageTexture
 static var _satin_albedo:ImageTexture
@@ -938,6 +938,62 @@ static func _intake_detail(support:MeshInstance3D) -> ArrayMesh:
     st.generate_normals()
     return st.commit()
 
+# The canopy loft's native ring-center path. A radial ray measures the
+# actual triangle surface, rather than placing a straight strip above it.
+static func canopy_center(z:float) -> Vector3:
+    var sections:Array[Vector2]=[Vector2(-1.43,0.15),Vector2(-1.28,0.17),
+        Vector2(-1.10,0.20),Vector2(-0.92,0.23),Vector2(-0.72,0.255),
+        Vector2(-0.59,0.255),Vector2(-0.47,0.25)]
+    for i in range(sections.size()-1):
+        if z>=sections[i].x and z<=sections[i+1].x:
+            return Vector3(0,lerpf(sections[i].y,sections[i+1].y,inverse_lerp(sections[i].x,sections[i+1].x,z)),z)
+    return Vector3(0,INF,z)
+
+static func canopy_radius(support:MeshInstance3D,z:float,direction:Vector3) -> float:
+    var center:Vector3=canopy_center(z)
+    if not center.is_finite() or not is_instance_valid(support) or support.mesh==null:
+        return -INF
+    var faces:PackedVector3Array=support.mesh.get_faces()
+    var radius:float=-INF
+    for i in range(0,faces.size(),3):
+        var hit:Variant=Geometry3D.ray_intersects_triangle(center+direction, -direction,
+            support.transform*faces[i],support.transform*faces[i+1],support.transform*faces[i+2])
+        if hit is Vector3 and hit.is_finite():
+            radius=maxf(radius,(hit-center).dot(direction))
+    return radius
+
+static func _conformal_canopy_frame(support:MeshInstance3D,z:float) -> ArrayMesh:
+    var sections:Array[PackedVector3Array]=[]
+    # Nine cross-sections, continuous down to both visible shoulders.
+    # All 36 vertices are independently seated on the original canopy.
+    for i in range(9):
+        var q:float=lerpf(0.035,PI-0.035,float(i)/8)
+        var radial:=Vector3(cos(q),sin(q),0)
+        var corners:=PackedVector3Array()
+        for point in [Vector2(-0.014,-0.003),Vector2(-0.014,0.009),
+                      Vector2(0.014,0.009),Vector2(0.014,-0.003)]:
+            var at:float=z+point.x
+            var radius:float=canopy_radius(support,at,radial)
+            if not is_finite(radius) or radius<=0.004: return null
+            corners.append(canopy_center(at)+radial*(radius+point.y))
+        sections.append(corners)
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(-1)
+    for i in range(8):
+        var radial:=Vector3(cos(PI*(float(i)+0.5)/8),sin(PI*(float(i)+0.5)/8),0)
+        var outward:Array[Vector3]=[Vector3.FORWARD,radial,Vector3.BACK,-radial]
+        for k in range(4):
+            var j:int=(k+1)%4
+            _face(st,sections[i][k],sections[i+1][k],sections[i+1][j],outward[k])
+            _face(st,sections[i][k],sections[i+1][j],sections[i][j],outward[k])
+    for end in [0,8]:
+        var p:PackedVector3Array=sections[end]
+        _face(st,p[0],p[1],p[2],Vector3.DOWN)
+        _face(st,p[0],p[2],p[3],Vector3.DOWN)
+    st.generate_normals()
+    return st.commit()
+
 static func apply_cockpit_intake_review(root:Node3D) -> bool:
     if not is_instance_valid(root) or root.get_meta("a08_lod",0)!=13 or not root.has_meta(STRUCTURE_FLAG) or root.has_meta(COCKPIT_FLAG):
         return false
@@ -947,9 +1003,9 @@ static func apply_cockpit_intake_review(root:Node3D) -> bool:
     if canopy==null or nose==null: return false
     var pieces:Array[Dictionary]=[]
     for i in range(2):
-        var mesh:=_structural_panel_mesh(canopy,Vector2(0,-1.13+float(i)*0.36),Vector2(0.265,0.031),1.0)
+        var mesh:=_conformal_canopy_frame(canopy,-1.13+float(i)*0.36)
         if mesh==null: return false
-        pieces.append({"name":"ReviewCanopyFrame_%d"%i,"support":canopy,"mesh":mesh,"axis":"top"})
+        pieces.append({"name":"ReviewCanopyFrame_%d"%i,"support":canopy,"mesh":mesh,"axis":"radial"})
     for side in [-1,1]:
         var s:float=float(side)
         var mesh:=_structural_panel_mesh(nose,Vector2(s*0.079,-1.51),Vector2(0.052,0.11),1.0)

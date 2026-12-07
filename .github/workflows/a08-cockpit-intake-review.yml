@@ -1,7 +1,7 @@
 name: TARVOKA A08 optional cockpit and intake review
 on:
   push:
-    branches: ['art/a08-cockpit-intake-review-20261206']
+    branches: ['art/a08-cockpit-conformal-review-20261207']
     paths: ['scripts/ui/A08BomberV1.gd','scripts/ui/A08InspectionFinishV110.gd','tests/test_a08_cockpit_intake_review.gd','.github/workflows/a08-cockpit-intake-review.yml']
 permissions:
   contents: read

@@ -17,8 +17,12 @@ func geometry(part:MeshInstance3D) -> void:
     check(support!=null,"actual supporting mesh")
     if support==null:return
     var front:bool=part.get_meta("a08_cockpit_axis")=="front"
+    var radial:bool=part.get_meta("a08_cockpit_axis")=="radial"
     var faces:PackedVector3Array=part.mesh.get_faces()
-    check(faces.size()==(372 if front else 84),"exact component budget")
+    check(faces.size()==(372 if front else (204 if radial else 84)),"exact component budget")
+    if radial:
+        var bound:AABB=part.mesh.get_aabb()
+        check(bound.position.x< -0.15 and bound.end.x>0.15,"frame reaches both canopy shoulders")
     var edges:Dictionary={}
     var volume:float=0
     for i in range(0,faces.size(),3):
@@ -29,11 +33,19 @@ func geometry(part:MeshInstance3D) -> void:
         volume+=a.dot(b.cross(c))/6.0
         for p in [a,b,c]:
             var v:Vector3=part.transform*p
-            var hit:float=Finish._front_surface(support,v.x,v.y) if front else Finish.structural_surface_y(support,v.x,v.z,1)
-            check(is_finite(hit),"contact ray")
-            if is_finite(hit):
-                var d:float=v.z-hit if front else v.y-hit
-                check(absf(d-0.002)<0.0001 or absf(d+0.009)<0.0001 if front else absf(d+0.004)<0.0001 or absf(d-0.016)<0.0001,"seated detail")
+            if radial:
+                var displacement:Vector3=v-Finish.canopy_center(v.z)
+                var radius:float=Finish.canopy_radius(support,v.z,displacement.normalized())
+                check(is_finite(radius),"radial canopy contact")
+                if is_finite(radius):
+                    var d:float=displacement.length()-radius
+                    check(absf(d+0.003)<0.0001 or absf(d-0.009)<0.0001,"radial frame seated")
+            else:
+                var hit:float=Finish._front_surface(support,v.x,v.y) if front else Finish.structural_surface_y(support,v.x,v.z,1)
+                check(is_finite(hit),"contact ray")
+                if is_finite(hit):
+                    var d:float=v.z-hit if front else v.y-hit
+                    check(absf(d-0.002)<0.0001 or absf(d+0.009)<0.0001 if front else absf(d+0.004)<0.0001 or absf(d-0.016)<0.0001,"seated detail")
         for pair in [[a,b],[b,c],[c,a]]:
             var u:String=key(pair[0])
             var v:String=key(pair[1])
@@ -65,7 +77,7 @@ func compare(a:Node3D,b:Node3D,enabled:bool,full:bool=false) -> void:
             check(support!=null and part.visible==support.visible,"attached visibility")
             check((part.material_override as StandardMaterial3D).transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque")
             if full:geometry(part)
-    check(count==(6 if enabled else 0) and triangles==(360 if enabled else 0),"exact six detail meshes and triangle count")
+    check(count==(6 if enabled else 0) and triangles==(440 if enabled else 0),"exact six detail meshes and triangle count")
     check(actual.size()==original.size()+count and b.has_meta(Finish.COCKPIT_FLAG)==enabled,"LOD isolation")
 func _run() -> void:
     for faction in range(-1,8):
@@ -126,5 +138,5 @@ func _run() -> void:
             if img!=null and not img.is_empty():check(img.save_png(folder+"/cockpit_%d_%s.png"%[i,"new" if enabled else "old"])==OK,"save")
             model.free()
     view.queue_free()
-    if failures==0:print("PASS A08 COCKPIT REVIEW: 27 variants, 675 action pairs, six detail meshes, 360 inspection triangles, eight frames")
+    if failures==0:print("PASS A08 COCKPIT REVIEW: 27 variants, 675 action pairs, six detail meshes, 440 inspection triangles, eight frames")
     quit(0 if failures==0 else 1)
