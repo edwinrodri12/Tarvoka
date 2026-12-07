@@ -75,6 +75,7 @@ var sidebar_next_unit: Button
 var sidebar_attention_unit: Button
 var compact_next_unit: Button
 var compact_attention_unit: Button
+var compact_tactical_shortcuts: HBoxContainer
 var sidebar_navigation_row: HBoxContainer
 var sidebar_threat_button: Button
 var compact_threat_button: Button
@@ -1516,6 +1517,20 @@ func _build_battle_hud() -> void:
     compact_compare_panel.z_index = 5
     compact_compare_button.hide()
     compact_compare_panel.hide()
+    # Reuse the existing controls, signals and authority. The legacy
+    # shortcut container is hidden by design, so it cannot host these.
+    compact_tactical_shortcuts = HBoxContainer.new()
+    compact_tactical_shortcuts.name = "AtajosTacticosEnMapa"
+    compact_tactical_shortcuts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    compact_tactical_shortcuts.add_theme_constant_override("separation",4)
+    compact_tactical_shortcuts.z_index = 5
+    immersive_battle_hud.add_child(compact_tactical_shortcuts)
+    for button in [compact_next_unit,compact_attention_unit,compact_threat_button,compact_alerts_button]:
+        button.reparent(compact_tactical_shortcuts,false)
+        button.custom_minimum_size = Vector2(44,44)
+        button.clip_text = true
+        button.add_theme_font_size_override("font_size",12)
+    compact_tactical_shortcuts.hide()
     immersive_battle_hud.resized.connect(_layout_compact_comparison)
     battle_hud_commands.hide()
     compact_center.hide()
@@ -1644,6 +1659,46 @@ func _layout_compact_comparison() -> void:
         # Portrait: use the available width below the camera shortcuts.
         compact_compare_panel.position = Vector2(9.0,210.0)
         compact_compare_panel.size = Vector2(maxf(150.0,dims.x-18.0),maxf(100.0,dims.y-320.0))
+    _layout_compact_tactical_shortcuts()
+
+# Allocate the actual row beside the minimap, not over the camera or
+# comparison. During a prepared order use the space below its notice.
+# On tiny windows, prefer the order/cancel controls over the optional row.
+func _layout_compact_tactical_shortcuts() -> void:
+    if not is_instance_valid(compact_tactical_shortcuts) or not is_instance_valid(immersive_battle_hud) or board == null:
+        return
+    if not battle_hud_compact or board.compare_mode:
+        compact_tactical_shortcuts.hide()
+        return
+    var hud: Control = immersive_battle_hud
+    var dims: Vector2 = hud.size
+    var minimum: Vector2 = compact_tactical_shortcuts.get_combined_minimum_size()
+    # A hidden ancestor may have deferred its initial container sort.
+    # Reserve at least 4 touch targets and their separators regardless.
+    minimum.x = maxf(minimum.x,188.0)
+    minimum.y = maxf(minimum.y,44.0)
+    var left: float = maxf(hud.radar_panel.position.x+hud.radar_panel.size.x,hud.camera_buttons.position.x+hud.camera_buttons.size.x)+9.0
+    var top: float = maxf(65.0,hud.top_bar.position.y+hud.top_bar.size.y+5.0)
+    var right: float = dims.x-9.0
+    var order_visible: bool = not board.pending_order.is_empty()
+    if order_visible:
+        top = maxf(top,hud.order_panel.position.y+hud.order_panel.size.y+6.0)
+    elif compact_compare_button.visible:
+        right = compact_compare_button.position.x-6.0
+        if right-left < minimum.x:
+            right = dims.x-9.0
+            top = maxf(top,compact_compare_button.position.y+compact_compare_button.size.y+6.0)
+    if right-left < minimum.x:
+        left = 9.0
+        right = dims.x-9.0
+        top = maxf(top,hud.camera_buttons.position.y+hud.camera_buttons.size.y+6.0)
+    var bottom: float = minf(hud.unit_panel.position.y,hud.end_turn_button.position.y)-6.0
+    if right-left < minimum.x or top+minimum.y > bottom:
+        compact_tactical_shortcuts.hide()
+        return
+    compact_tactical_shortcuts.position = Vector2(left,top)
+    compact_tactical_shortcuts.size = Vector2(minf(390.0,right-left),minimum.y)
+    compact_tactical_shortcuts.show()
 
 func _toggle_battle_hud() -> void:
     var current_cell: Vector2i = board.screen_cell(board.size * 0.5)
@@ -1778,7 +1833,7 @@ func _process(_delta: float) -> void:
         _quick_navigation_snapshot = QuickNavigation.queues(board.state,_radar_viewer(),board.ai_enabled)
         var ready_count: int = _quick_navigation_snapshot.get("ready",[]).size()
         var needs_count: int = _quick_navigation_snapshot.get("attention",[]).size()
-        var can_navigate: bool = board.pending_order.is_empty() and bool(_quick_navigation_snapshot.get("valid",false))
+        var can_navigate: bool = _navigation_context_available() and bool(_quick_navigation_snapshot.get("valid",false))
         _update_navigation_button(compact_next_unit,"Sig. %d" % ready_count,ready_count,can_navigate)
         _update_navigation_button(compact_attention_unit,"Atenc. %d" % needs_count,needs_count,can_navigate)
         _update_navigation_button(sidebar_next_unit,"SIGUIENTE · %d" % ready_count,ready_count,can_navigate)
@@ -2153,6 +2208,7 @@ func _update_comparison_buttons() -> void:
         button.tooltip_text = ("Pulsa hasta tres destinos legales. Selecciona Preparar "
             + "para colocar una orden pendiente; después confirma normalmente."
             + " No mueve tropas ni revela rivales ocultos.")
+    _layout_compact_tactical_shortcuts()
 
 func _next_ready_unit() -> void:
     _navigate_unit("ready")
@@ -2160,10 +2216,13 @@ func _next_ready_unit() -> void:
 func _next_attention_unit() -> void:
     _navigate_unit("attention")
 
+func _navigation_context_available() -> bool:
+    return board != null and board.pending_order.is_empty() and not board.compare_mode and not board.campaign_locked and not board._ai_running
+
 func _navigate_unit(mode: String) -> void:
-    # Never clear pending orders implicitly, even if a saved game or another
-    # UI path delivers a callback while a control is disabled.
-    if board == null or not board.pending_order.is_empty():
+    # Never clear prepared orders or a live comparison implicitly, even
+    # when a stale signal arrives while the corresponding button is locked.
+    if not _navigation_context_available():
         return
     var fresh: Dictionary = QuickNavigation.queues(board.state,_radar_viewer(),board.ai_enabled)
     var candidate: Dictionary = QuickNavigation.next_unit(fresh,mode,board.selected_id)
