@@ -25,18 +25,22 @@ class GuardReceiptTest(unittest.TestCase):
         adapter = audit.ANCHOR
         if variant != "legacy":
             adapter += audit.MARKER + b":\n    pass\n"
-        if variant in ("finish", "detail", "trim", "armor", "pack", "face"):
+        if variant in ("finish", "detail", "trim", "armor", "pack", "face", "jaw", "mask"):
             adapter += b"const GuardShoulderReview = preload('shoulder.gd')\n"
-        if variant in ("detail", "trim", "armor", "pack", "face"):
+        if variant in ("detail", "trim", "armor", "pack", "face", "jaw", "mask"):
             adapter += b"const GuardBootFinish = preload('boot.gd')\n"
-        if variant in ("trim", "armor", "pack", "face"):
+        if variant in ("trim", "armor", "pack", "face", "jaw", "mask"):
             adapter += b"const GuardHelmetTrim = preload('trim.gd')\n"
-        if variant in ("armor", "pack", "face"):
+        if variant in ("armor", "pack", "face", "jaw", "mask"):
             adapter += b"const GuardArmorFinish = preload('armor.gd')\n"
-        if variant in ("pack", "face"):
+        if variant in ("pack", "face", "jaw", "mask"):
             adapter += b"const GuardPackFinish = preload('pack.gd')\n"
-        if variant == "face":
+        if variant in ("face", "jaw", "mask"):
             adapter += b"const GuardFaceFinish = preload('face.gd')\n"
+        if variant in ("jaw", "mask"):
+            adapter += b"const GuardJawReview = preload('jaw.gd')\n"
+        if variant == "mask":
+            adapter += b"const GuardMaskReview = preload('mask.gd')\n"
         for root in (self.source, self.target):
             self.write(root, audit.ADAPTER, adapter)
             self.write(root, audit.HELPER, b"grip data")
@@ -46,16 +50,18 @@ class GuardReceiptTest(unittest.TestCase):
             self.write(root, audit.ARMOR, b"armor data")
             self.write(root, audit.PACK, b"pack data")
             self.write(root, audit.FACE, b"face data")
+            self.write(root, audit.JAW, b"jaw data")
+            self.write(root, audit.MASK, b"mask data")
         receipt = audit.capture(self.source, self.target, COMMIT)
         self.write(self.target, audit.ADAPTER, adapter.replace(audit.ANCHOR, audit.ANCHOR + audit.G09, 1))
         return receipt
 
     def test_valid_variants(self):
-        for variant in ("legacy", "grip", "finish", "detail", "trim", "armor", "pack", "face"):
+        for variant in ("legacy", "grip", "finish", "detail", "trim", "armor", "pack", "face", "jaw", "mask"):
             with self.subTest(variant=variant):
                 receipt = self.fixture(variant)
                 proof = audit.verify(self.target, receipt, COMMIT)
-                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6, "armor": 7, "pack": 8, "face": 9}[variant])
+                self.assertEqual(len(proof), {"legacy": 0, "grip": 3, "finish": 4, "detail": 5, "trim": 6, "armor": 7, "pack": 8, "face": 9, "jaw": 10, "mask": 11}[variant])
 
     def test_each_required_field(self):
         receipt = self.fixture("finish")
@@ -120,6 +126,54 @@ class GuardReceiptTest(unittest.TestCase):
         self.write(self.target, audit.FACE, b"tampered")
         with self.assertRaises(ValueError):
             audit.verify(self.target, receipt, COMMIT)
+
+    def test_optional_lower_face_required_and_exact(self):
+        for variant, path, key in (("jaw", audit.JAW, "guard_jaw_sha256"),
+                                   ("mask", audit.JAW, "guard_jaw_sha256"),
+                                   ("mask", audit.MASK, "guard_lower_mask_sha256")):
+            with self.subTest(variant=variant, path=path):
+                receipt = self.fixture(variant)
+                self.assertEqual(receipt[key], audit.digest((self.source / path).read_bytes()))
+                broken = copy.copy(receipt)
+                del broken[key]
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, broken, COMMIT)
+                self.write(self.target, path, b"tampered")
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, receipt, COMMIT)
+                (self.target / path).unlink()
+                with self.assertRaises(ValueError):
+                    audit.verify(self.target, receipt, COMMIT)
+
+    def test_lower_face_capture_rejects_missing_or_stale_helper(self):
+        for path in (audit.JAW, audit.MASK):
+            with self.subTest(path=path):
+                self.fixture("mask")
+                self.write(self.target, audit.ADAPTER, (self.source / audit.ADAPTER).read_bytes())
+                self.write(self.target, path, b"stale helper")
+                with self.assertRaises(ValueError):
+                    audit.capture(self.source, self.target, COMMIT)
+                (self.target / path).unlink()
+                with self.assertRaises(ValueError):
+                    audit.capture(self.source, self.target, COMMIT)
+
+    def test_lower_face_requires_dependency_chain(self):
+        for variant, marker in (("jaw", b"const GuardFaceFinish = preload('face.gd')\n"),
+                                ("jaw", b"const GuardArmorFinish = preload('armor.gd')\n"),
+                                ("mask", b"const GuardJawReview = preload('jaw.gd')\n")):
+            with self.subTest(variant=variant, marker=marker):
+                self.fixture(variant)
+                adapter = (self.source / audit.ADAPTER).read_bytes().replace(marker, b"")
+                self.write(self.source, audit.ADAPTER, adapter)
+                self.write(self.target, audit.ADAPTER, adapter)
+                with self.assertRaises(ValueError):
+                    audit.capture(self.source, self.target, COMMIT)
+
+    def test_unexpected_lower_face_hash_in_certified_only_receipt(self):
+        receipt = self.fixture("face")
+        for key in ("guard_jaw_sha256", "guard_lower_mask_sha256"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                audit.verify(self.target, {**receipt, key: "0" * 64}, COMMIT)
 
     def test_invalid_fields(self):
         receipt = self.fixture("finish")

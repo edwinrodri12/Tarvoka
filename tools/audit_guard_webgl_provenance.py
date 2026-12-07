@@ -18,6 +18,8 @@ TRIM = "scripts/ui/InfantryGuardHelmetTrim.gd"
 ARMOR = "scripts/ui/InfantryGuardArmorFinish.gd"
 PACK = "scripts/ui/InfantryGuardPackFinish.gd"
 FACE = "scripts/ui/InfantryGuardFaceFinish.gd"
+JAW = "scripts/ui/InfantryGuardJawReview.gd"
+MASK = "scripts/ui/InfantryGuardLowerMaskReview.gd"
 MARKER = b"func _guard_entry_evidence()"
 ANCHOR = b"func _ready() -> void:\n    super._ready()\n"
 G09 = (
@@ -36,6 +38,21 @@ def require(condition, message):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def lower_face_files(adapter):
+    """Require the exact optional sculpt helpers when the adapter uses them."""
+    jaw = b"GuardJawReview" in adapter
+    mask = b"GuardMaskReview" in adapter
+    require(not jaw or (b"GuardFaceFinish" in adapter and b"GuardArmorFinish" in adapter),
+            "lower-face jaw missing certified face/armor dependencies")
+    require(not mask or jaw, "lower-face mask missing jaw dependency")
+    files = []
+    if jaw:
+        files.append((JAW, "guard_jaw_sha256"))
+    if mask:
+        files.append((MASK, "guard_lower_mask_sha256"))
+    return files
 
 
 def capture(source, target, commit):
@@ -63,7 +80,9 @@ def capture(source, target, commit):
         files.append((PACK, "guard_pack_sha256"))
     if b"GuardFaceFinish" in source_adapter:
         files.append((FACE, "guard_face_sha256"))
+    files.extend(lower_face_files(source_adapter))
     for path, key in files:
+        require((source / path).is_file() and (target / path).is_file(), f"missing exact helper: {path}")
         data = (source / path).read_bytes()
         require(data and data == (target / path).read_bytes(), f"exact helper differs: {path}")
         result[key] = digest(data)
@@ -93,6 +112,7 @@ def verify(target, receipt, commit):
         checks.append((PACK, "guard_pack_sha256"))
     if b"GuardFaceFinish" in actual:
         checks.append((FACE, "guard_face_sha256"))
+    checks.extend(lower_face_files(actual))
     keys.add("guard_studio_source_sha256")
     keys.update(key for _, key in checks)
     require(set(receipt) == keys, "incomplete or unexpected Guard receipt fields")
@@ -105,6 +125,7 @@ def verify(target, receipt, commit):
     require(original.count(ANCHOR) == 1, "approved G09 source anchor ambiguous")
     require(digest(original) == receipt["guard_studio_source_sha256"], "original Guard adapter digest differs")
     for path, key in checks:
+        require((target / path).is_file(), f"missing exported helper: {path}")
         data = (target / path).read_bytes()
         require(data and digest(data) == receipt[key], f"final exported source differs: {path}")
     return {key: value for key, value in receipt.items() if key.startswith("guard_")}
