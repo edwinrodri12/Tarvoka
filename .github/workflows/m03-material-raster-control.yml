@@ -1,0 +1,35 @@
+name: TARVOKA M03 same-art material comparison control
+on:
+  push:
+    branches: [qa/m03-material-raster-delta-20261207]
+    paths:
+      - 'tools/review_m03_material_delta.py'
+      - 'tools/test_review_m03_material_delta.py'
+      - '.github/workflows/m03-material-raster-control.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify real independent V1.31 same-art control
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tools -p 'test_review_m03_material_delta.py' -v
+          gh api --method GET "repos/${{ github.repository }}/actions/artifacts/16031228384/zip" >/tmp/m03-before.zip
+          gh api --method GET "repos/${{ github.repository }}/actions/artifacts/16033358329/zip" >/tmp/m03-after.zip
+          python3 -B tools/review_m03_material_delta.py /tmp/m03-before.zip /tmp/m03-after.zip --before-sha a0dfd311707094e2448172d924b1b6d94ce8039bcaa64f2a80df716c15a6101e --after-sha d3a5d4a51b98291c06c0256fcfea45fe89a2164b424e734d15d75e886a3f0fc6 --before-revision 1.31 --after-revision 1.31 --same-art | tee /tmp/m03-material-control.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-material-raster-control
+          path: /tmp/m03-material-control.json
+          if-no-files-found: warn
+          retention-days: 14
