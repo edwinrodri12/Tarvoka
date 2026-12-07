@@ -58,7 +58,7 @@ jobs:
           web=read_zip('/tmp/m03-browser.zip')
           manifest=browser_sources(web,{})
           assert commit(manifest['source_commit']) and digest(manifest['bundle_sha256'])
-          assert manifest['m03'] in ('V1.29','V1.30')
+          assert manifest['m03'] in ('V1.29','V1.30','V1.31')
           verify_bundle('/tmp/m03-pages.zip',manifest)
           with zipfile.ZipFile('/tmp/m03-pages.zip') as archive:
               with archive.open('artifact.tar') as stream, tarfile.open(fileobj=stream,mode='r|') as tar:

@@ -60,6 +60,9 @@ var camp_confirm_button: Button
 var attack_target_button: Button
 var compact_phone := false
 var last_viewer := 0
+# Shared authorization projection; legacy panels must not display a
+# forecast or enable confirmation when this public quote is unavailable.
+var pending_order_available := false
 
 func _ready() -> void:
     name = "HUDDeBatallaSinMenus"
@@ -333,11 +336,13 @@ func _on_unit_card_input(event: InputEvent) -> void:
 
 func attach_board(next_board: Control) -> void:
     board = next_board
+    pending_order_available=false
     if radar != null:
         radar.call("set_board",board)
         radar.custom_minimum_size = Vector2.ZERO
 
 func refresh_from_board() -> void:
+    pending_order_available=false
     if board == null or faction_crest == null:
         return
     var state: Dictionary = board.state
@@ -437,6 +442,7 @@ func refresh_from_board() -> void:
             if is_camp_order:
                 var camp: Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
                 if not camp.is_empty() and camp.get("kind")==kind and camp.get("target_id")==order.get("target_id"):
+                    pending_order_available=true
                     order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
                     var detail: Dictionary=camp["details"]
                     order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
@@ -448,6 +454,7 @@ func refresh_from_board() -> void:
                 var attack_choices:Dictionary=board.attack_target_choices()
                 var forecast:Dictionary=attack_choices.get(uid,{}) if not attack_choices.is_empty() else TacticalHints.attack_options(state,unit_id,cell).get(uid,{})
                 if not forecast.is_empty():
+                    pending_order_available=true
                     order_title.text="TOCA OTRA VEZ PARA ATACAR"
                     if not attack_choices.is_empty():
                         attack_target_button.show()
@@ -465,6 +472,7 @@ func refresh_from_board() -> void:
             elif kind=="move":
                 var hints:Dictionary=TacticalHints.for_unit(state,unit_id)
                 if hints.get("moves",{}).has(cell):
+                    pending_order_available=true
                     order_title.text="TOCA OTRA VEZ PARA MOVER"
                     order_detail.text="Casilla (%d,%d) · Coste %d" % [cell.x+1,cell.y+1,int(hints["moves"][cell])]
     end_turn_button.disabled = (

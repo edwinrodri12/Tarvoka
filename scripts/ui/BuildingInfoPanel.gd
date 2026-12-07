@@ -43,6 +43,8 @@ var income_label: Label
 var capture_label: Label
 var corner_label: Label
 var _info_scroll: ScrollContainer
+var _bound_accent: Color = Color.TRANSPARENT
+var _bound_emblem: int = -2
 
 func _make_text(parent: Node, value: String, size: int, tint: Color) -> Label:
     var item := Label.new()
@@ -90,7 +92,7 @@ func _ready() -> void:
     close_button.text = "✕"
     close_button.custom_minimum_size = Vector2(44,44)
     close_button.tooltip_text = "Cerrar ficha"
-    close_button.pressed.connect(func(): close_requested.emit())
+    close_button.pressed.connect(_request_close)
     top.add_child(close_button)
 
     var separator := HSeparator.new()
@@ -170,18 +172,24 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         Chrome.RED if known and owner in [0,1] else Chrome.GOLD)
     # The same panel changes its accent by actual ownership: green ally,
     # red adversary, amber neutral/unknown. No invented building levels.
-    add_theme_stylebox_override("panel",
-        Chrome.box_style(Color("#091B2AF4"),accent,12,10))
-    status_label.add_theme_color_override("font_color",accent)
-    var emblem_id: int = int(data.get("owner_emblem",-1))
-    emblem.texture = Factions.emblem_texture(emblem_id) if known and emblem_id>=0 else null
+    # Keep only the current presentation resources; no unbounded per-site
+    # cache. Rebind the crest when public ownership becomes unknown or changes.
+    if _bound_accent != accent:
+        _bound_accent = accent
+        add_theme_stylebox_override("panel",
+            Chrome.box_style(Color("#091B2AF4"),accent,12,10))
+        status_label.add_theme_color_override("font_color",accent)
+        owner_label.add_theme_color_override("font_color",accent)
+    var emblem_id: int = int(data.get("owner_emblem",-1)) if known else -1
+    if emblem_id != _bound_emblem or (emblem_id>=0 and emblem.texture==null):
+        _bound_emblem = emblem_id
+        emblem.texture = Factions.emblem_texture(emblem_id) if emblem_id>=0 else null
     emblem.visible = emblem.texture != null
     title_label.text = str(data.get("title","Instalación")).to_upper()
     title_label.tooltip_text = title_label.text
     var owner_name: String = str(data.get("owner_name",""))
     owner_label.text = "PROPIETARIO: %s%s" % [
         owner_text,("  ·  "+owner_name) if known and not owner_name.is_empty() else ""]
-    owner_label.add_theme_color_override("font_color",accent)
     category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else kind.replace("_"," ").to_upper())
     function_label.text = str(FUNCTIONS.get(kind,"Instalación estratégica del mapa."))
     income_label.visible = kind=="city"
@@ -204,6 +212,13 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     show()
 
 func _request_production() -> void:
-    if not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not production_button.visible or production_button.disabled:
+    if not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not production_button.is_visible_in_tree() or production_button.disabled:
         return
     production_requested.emit(site_pos)
+
+func _request_close() -> void:
+    # A stale hidden card must not mark a newly inspected site dismissed.
+    # Closing is legal in review as well as in an active battle.
+    if not is_visible_in_tree() or site_pos == Vector2i(-1,-1) or not close_button.is_visible_in_tree() or close_button.disabled:
+        return
+    close_requested.emit()

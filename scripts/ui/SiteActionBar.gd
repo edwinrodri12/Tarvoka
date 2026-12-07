@@ -35,7 +35,14 @@ func _ready() -> void:
     production_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     production_button.pressed.connect(_on_production_requested)
     actions.add_child(production_button)
+    visibility_changed.connect(_close_hidden_popup)
     hide()
+
+func _close_hidden_popup() -> void:
+    # An ancestor HUD can be hidden without changing this bar's own
+    # visible flag. A native PopupMenu must not outlive that presentation.
+    if not is_visible_in_tree():
+        capturer_menu.get_popup().hide()
 
 # A site can expose a list of nearby friendly capture-capable troops without
 # dispatching a move. "Llega ahora" is from the same legal movement hints
@@ -92,11 +99,11 @@ func bind_site(data: Dictionary) -> void:
     show()
 
 func _on_capturer_chosen(index: int) -> void:
-    if not visible or not capturer_menu.visible or capturer_menu.disabled or index < 0 or index >= _ids.size() or _site_pos == Vector2i(-1,-1):
+    if not is_visible_in_tree() or not capturer_menu.is_visible_in_tree() or capturer_menu.disabled or index < 0 or index >= _ids.size() or _site_pos == Vector2i(-1,-1):
         return
     capturer_requested.emit(_ids[index],_site_pos)
 
 func _on_production_requested() -> void:
-    if _site_pos == Vector2i(-1,-1) or not visible or not production_button.visible or production_button.disabled:
+    if _site_pos == Vector2i(-1,-1) or not is_visible_in_tree() or not production_button.is_visible_in_tree() or production_button.disabled:
         return
     production_requested.emit(_site_pos)

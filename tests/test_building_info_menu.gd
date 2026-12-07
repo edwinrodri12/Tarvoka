@@ -13,6 +13,8 @@ func _initialize() -> void:
 
 func _run() -> void:
     _check_card_action_phase()
+    _check_visual_resource_reuse()
+    _check_close_authority()
     var city := Vector2i(3,4)
     var factory := Vector2i(0,3)
     var enemy_factory := Vector2i(9,3)
@@ -174,3 +176,108 @@ func _check_card_action_phase() -> void:
     assert(checks == 60 and blocked == 56 and requests.size() == 4)
     host.queue_free()
     print("PASS building card action phase: 60 projections, 56 closed actions, 12 hidden or invalid signals blocked")
+
+# Repeated public projections must preserve actual resource identity, not just
+# identical text. Different crests and concealed owners must invalidate it.
+func _check_visual_resource_reuse() -> void:
+    var card: Control = SiteCard.new()
+    root.add_child(card)
+    var state: Dictionary = Session.start([
+        Roles.make_unit("A",0,Vector2i(1,3),"line"),
+        Roles.make_unit("X",1,Vector2i(8,3),"line")
+    ],Scenarios.terrain(0),0,false,false,true)
+    var public_info: Dictionary = SiteData.describe(state,Vector2i(0,3),0)
+    assert(public_info["valid"] and public_info["owner_known"] and public_info["friendly"])
+    var frozen: Dictionary = public_info.duplicate(true)
+    card.bind_site(public_info,true)
+    var border: StyleBox = card.get_theme_stylebox("panel")
+    var crest: Texture2D = card.emblem.texture
+    assert(border != null and crest != null)
+    var iterations: int = 0
+    for index in range(8):
+        var projection: Dictionary = public_info.duplicate(true)
+        projection["owner_emblem"] = index
+        card.bind_site(projection,true)
+        var current: Texture2D = card.emblem.texture
+        assert(current != null and card.emblem.visible)
+        if index > 0:
+            assert(current != crest)
+        for frame in range(16):
+            card.bind_site(projection.duplicate(true),frame%2==0)
+            assert(card.get_theme_stylebox("panel") == border)
+            assert(card.emblem.texture == current)
+            assert(card.production_button.disabled == (frame%2!=0))
+            iterations += 1
+        crest = current
+    var rival: Dictionary = SiteData.describe(state,Vector2i(9,3),0)
+    card.bind_site(rival,false)
+    var rival_border: StyleBox = card.get_theme_stylebox("panel")
+    assert(rival_border != border and card.emblem.visible and not card.production_button.visible)
+    var hidden: Dictionary = rival.duplicate(true)
+    hidden["owner_known"] = false
+    hidden["owner"] = -2
+    hidden["owner_emblem"] = 7 # Deliberately stale presentation input.
+    card.bind_site(hidden,false)
+    var hidden_border: StyleBox = card.get_theme_stylebox("panel")
+    assert(hidden_border != rival_border and not card.emblem.visible and card.emblem.texture == null)
+    card.bind_site(hidden.duplicate(true),false)
+    assert(card.get_theme_stylebox("panel") == hidden_border and card.emblem.texture == null)
+    card.bind_site(public_info,true)
+    assert(card.emblem.visible and card.emblem.texture != null and card.production_button.visible)
+    assert(card.get_theme_stylebox("panel") != hidden_border)
+    assert(public_info == frozen and iterations == 128)
+    card.queue_free()
+    print("PASS building card resources: 128 stable refreshes, 8 crest identities, ownership invalidation and hidden crest cleared")
+
+# Close signals are presentation commands in both 2D and 3D: hidden or
+# invalid cards cannot dismiss a later inspection, even without a purchase.
+func _check_close_authority() -> void:
+    var host := Control.new()
+    root.add_child(host)
+    var card: Control = SiteCard.new()
+    host.add_child(card)
+    var dismissed: Array = []
+    card.close_requested.connect(func():
+        dismissed.append(card.site_pos)
+        card.hide()
+    )
+    var blocked: int = 0
+    var accepted: int = 0
+    for side in [0,1]:
+        var own := Vector2i(0 if side==0 else 9,3)
+        var state: Dictionary = Session.start([
+            Roles.make_unit("A",side,own+Vector2i(1 if side==0 else -1,0),"line"),
+            Roles.make_unit("X",1-side,Vector2i(5,6),"line")
+        ],Scenarios.terrain(0),side,false,false,true)
+        for winner in [-1,0,1]:
+            var current: Dictionary = state.duplicate(true)
+            current["winner"] = winner
+            var frozen: Dictionary = current.duplicate(true)
+            var projection: Dictionary = SiteData.describe(current,own,side)
+            card.bind_site(projection,true)
+            var count: int = dismissed.size()
+            for hidden in [card,host,card.close_button]:
+                hidden.hide()
+                card.close_button.pressed.emit()
+                assert(dismissed.size()==count)
+                blocked += 1
+                hidden.show()
+            card.close_button.disabled = true
+            card.close_button.pressed.emit()
+            assert(dismissed.size()==count)
+            blocked += 1
+            card.close_button.disabled = false
+            card.close_button.pressed.emit()
+            assert(dismissed.size()==count+1 and dismissed.back()==own and not card.visible)
+            accepted += 1
+            card.close_button.pressed.emit()
+            assert(dismissed.size()==count+1)
+            blocked += 1
+            card.bind_site({},true)
+            card.close_button.pressed.emit()
+            assert(dismissed.size()==count+1 and card.site_pos==Vector2i(-1,-1))
+            blocked += 1
+            assert(current==frozen)
+    assert(blocked==36 and accepted==6)
+    host.queue_free()
+    print("PASS building card close authority: 36 hidden or invalid close signals blocked, 6 active or review closes")
