@@ -330,6 +330,8 @@ var _guard_trim_requested: bool = false
 var _guard_armor_requested: bool = false
 var _guard_face_requested: bool = false
 var _guard_lower_face_review: int = 0
+var _guard_face_click_serial: int = 0
+var _guard_face_click_receipt: Dictionary = {}
 # One live actor, at most three variants; no global resource pool.
 var _guard_face_cache_owner_id: int = 0
 var _guard_face_cache: Dictionary = {}
@@ -843,7 +845,7 @@ func _guard_control_full_rect(control: Control)->Array[float]:
 func _guard_web_controls_snapshot()->Dictionary:
     if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[]}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"last_face_selection":_guard_face_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
@@ -1741,9 +1743,9 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Casco y botas · revisión",func(): _guard_grip_compare(true,true,true))
     _button(_guard_grip_panel,"Insignia curva · revisión",func(): _guard_grip_compare(true,true,true,true))
     _button(_guard_grip_panel,"Blindaje y mochila · revisión",func(): _guard_grip_compare(true,true,true,true,true))
-    _button(_guard_grip_panel,"Protección facial · revisión",func(): _guard_grip_compare(true,true,true,true,true,true))
-    _add_paired(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_grip_compare(true,true,true,true,true,true,1),
-        "Máscara · prueba",func(): _guard_grip_compare(true,true,true,true,true,true,2))
+    _button(_guard_grip_panel,"Protección facial · revisión",func(): _guard_face_button(0))
+    _add_paired(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1),
+        "Máscara · prueba",func(): _guard_face_button(2))
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -3353,6 +3355,20 @@ func _guard_swap_lower_face()->bool:
 
 # Re-selecting an already installed facial edition is a no-op, not a
 # model rebuild. Validate the actual live mesh envelope first.
+# Only an actual native button callback advances this read-only Web QA receipt.
+func _guard_face_button(variant: int)->void:
+    var before_actor: int=model_root.get_instance_id() if is_instance_valid(model_root) else 0
+    var before_variant: int=_guard_lower_face_review
+    var before_builds: int=_guard_face_cache_builds
+    var before_hits: int=_guard_face_cache_hits
+    var accepted: bool=_guard_grip_compare(true,true,true,true,true,true,variant)
+    if OS.has_feature("web"):
+        _guard_face_click_serial+=1
+        _guard_face_click_receipt={"serial":_guard_face_click_serial,"variant":variant,
+            "accepted":accepted,"same_variant":before_variant==variant,
+            "same_actor":before_actor!=0 and is_instance_valid(model_root) and model_root.get_instance_id()==before_actor,
+            "build_delta":_guard_face_cache_builds-before_builds,"hit_delta":_guard_face_cache_hits-before_hits}
+
 func _guard_face_selection_current(variant: int)->bool:
     if not is_instance_valid(model_root) or model_root.is_queued_for_deletion() or not model_root.has_meta(GuardFaceFinish.FLAG):
         return false
