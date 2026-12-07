@@ -6,6 +6,13 @@ on:
       - 'tests/test_guard_a08_role_isolation.gd'
       - '.github/workflows/guard-a08-role-isolation.yml'
       - 'scripts/ui/BastionStudioAdapter.gd'
+  pull_request:
+    paths:
+      - 'tests/test_guard_a08_role_isolation.gd'
+      - '.github/workflows/guard-a08-role-isolation.yml'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/InfantryGuardFaceFinish.gd'
+      - 'scripts/ui/A08InspectionFinishV110.gd'
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,7 +35,7 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/guard-a08-isolation
           export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
-          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/UnitModels3D.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/InfantryGuardGripReview.gd scripts/ui/InfantryGuardPackFinish.gd tests/test_guard_a08_role_isolation.gd > build/qa/guard-a08-isolation/source.sha256
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/UnitModels3D.gd scripts/ui/A08BomberV1.gd scripts/ui/A08InspectionFinishV110.gd scripts/ui/InfantryGuardGripReview.gd scripts/ui/InfantryGuardPackFinish.gd scripts/ui/InfantryGuardFaceFinish.gd tests/test_guard_a08_role_isolation.gd > build/qa/guard-a08-isolation/source.sha256
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/guard-a08-isolation/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/guard-a08-isolation/import.log; then exit 1; fi
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_a08_role_isolation.gd 2>&1 | tee build/qa/guard-a08-isolation/native.log
@@ -42,22 +49,22 @@ jobs:
           p=Path('build/qa/guard-a08-isolation')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
-          assert r['retired']==32 and r['retained']==0
+          assert r['retired']==48 and r['retained']==0
           assert len(r['rows'])==8 and {x['faction'] for x in r['rows']}==set(range(8))
-          assert all(x['layout']==x['faction']//4 and x['guard_triangles']==5700 and x['a08_default']==3656 and x['a08_review']==4132 and x['roundtrip'] is True for x in r['rows'])
-          expected={f'{role}_{mode}_{layout}.png' for role in ('guard','a08') for mode in ('default','review') for layout in range(2)}
+          assert all(x['layout']==x['faction']//4 and x['guard_triangles']==5700 and x['guard_face']==5508 and x['a08_default']==3656 and x['a08_review']==4132 and x['a08_cockpit']==4572 and x['roundtrip'] is True for x in r['rows'])
+          expected={f'{role}_{mode}_{layout}.png' for role,modes in {'guard':('default','review','face'),'a08':('default','review','cockpit')}.items() for mode in modes for layout in range(2)}
           assert {x.name for x in p.glob('*.png')}==expected
           proof={}
-          for role in ('guard','a08'):
+          for role,first,second in (('guard','default','review'),('guard','review','face'),('a08','default','review'),('a08','review','cockpit')):
               for layout in range(2):
-                  a=p/f'{role}_default_{layout}.png'; b=p/f'{role}_review_{layout}.png'
+                  a=p/f'{role}_{first}_{layout}.png'; b=p/f'{role}_{second}_{layout}.png'
                   with Image.open(a) as ai, Image.open(b) as bi:
                       ar=ai.convert('RGB'); br=bi.convert('RGB')
                       assert ar.size==br.size and min(ar.size)>100
                       assert all(any(lo!=hi for lo,hi in im.getextrema()) for im in (ar,br))
                       diff=ImageChops.difference(ar,br)
                       assert diff.getbbox() is not None
-                      proof[f'{role}_{layout}']={'changed_bbox':diff.getbbox(),'default_sha256':hashlib.sha256(a.read_bytes()).hexdigest(),'review_sha256':hashlib.sha256(b.read_bytes()).hexdigest()}
+                      proof[f'{role}_{first}_{second}_{layout}']={'changed_bbox':diff.getbbox(),'default_sha256':hashlib.sha256(a.read_bytes()).hexdigest(),'review_sha256':hashlib.sha256(b.read_bytes()).hexdigest()}
           (p/'raster.json').write_text(json.dumps(proof,indent=2))
           PY
       - uses: actions/upload-artifact@v4

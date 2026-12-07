@@ -6,7 +6,7 @@ const GuardPack=preload("res://scripts/ui/InfantryGuardPackFinish.gd")
 const A08=preload("res://scripts/ui/A08BomberV1.gd")
 const A08Finish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 const OUT: String="res://build/qa/guard-a08-isolation"
-const GUARD_FLAGS: Array[String]=["_guard_grip_requested","_guard_finish_requested","_guard_detail_requested","_guard_trim_requested","_guard_armor_requested","_guard_inspection_frame"]
+const GUARD_FLAGS: Array[String]=["_guard_grip_requested","_guard_finish_requested","_guard_detail_requested","_guard_trim_requested","_guard_armor_requested","_guard_face_requested","_guard_inspection_frame"]
 var failures: int=0
 
 func _initialize()->void:
@@ -44,12 +44,13 @@ func _capture(view: SubViewport,label: String)->void:
     if image!=null and not image.is_empty():
         check(image.save_png(OUT+"/"+label+".png")==OK,"save "+label)
 
-func _guard_info(studio: Control,physical: bool,faction: int)->Dictionary:
+func _guard_info(studio: Control,physical: bool,faction: int,face: bool=false)->Dictionary:
     var info: Dictionary=studio.call("_guard_entry_evidence")
     check(info.get("role")=="line" and info.get("lod")== (8 if physical else 13) and info.get("physical")==physical,"guard expected role and LOD")
     check(info.get("faction")==faction and info.get("damage_stage")==0 and info.get("transparent_surfaces")==0,"guard faction, D0 and opacity")
+    check((not info.get("face_finish",{}).is_empty())==face,"exact face review ownership")
     if physical:
-        check(info.get("visible_meshes")==68 and info.get("visible_triangles")==5700 and info.get("contacts",[]).size()==2,"full optional Guard geometry")
+        check(info.get("visible_meshes")==68 and info.get("visible_triangles")==(5508 if face else 5700) and info.get("contacts",[]).size()==2,"full optional Guard geometry")
         check(info.get("pack_finish",{}).get("panel_triangles")==176,"real pack")
         for contact in info.get("contacts",[]):
             check(contact.get("inside_grip")==true and contact.get("wrist_error",1.0)<1e-5 and contact.get("elbow_error",1.0)<1e-5,"physical contact")
@@ -57,14 +58,15 @@ func _guard_info(studio: Control,physical: bool,faction: int)->Dictionary:
         check(info.get("contacts",[]).is_empty() and info.get("pack_finish",{}).is_empty(),"original Guard retained")
     return info
 
-func _a08_info(studio: Control,active: bool,faction: int)->Dictionary:
+func _a08_info(studio: Control,active: bool,faction: int,cockpit: bool=false)->Dictionary:
     var info: Dictionary=studio.call("_a08_entry_evidence")
     var model: Node3D=studio.get("model_root") as Node3D
     check(info.get("role")=="bomber" and info.get("same_selector")==true and info.get("lod")==13 and info.get("stage")==0 and info.get("transparent")==0,"actual A08 default or review")
-    check(info.get("visible_meshes")== (100 if active else 83) and info.get("triangles")== (4132 if active else 3656),"A08 exact geometry")
+    check(info.get("visible_meshes")== (106 if cockpit else 100 if active else 83) and info.get("triangles")== (4572 if cockpit else 4132 if active else 3656),"A08 exact geometry")
     check(model.get_meta("a08_faction",-1)==faction and model.has_meta(A08Finish.STRUCTURE_FLAG)==active and info.has("review")==active,"A08 faction and review ownership")
+    check(model.has_meta(A08Finish.COCKPIT_FLAG)==cockpit,"cockpit ownership")
     if active:
-        check(info.get("review_active")==true and info.get("review_extra_triangles")==476,"A08 actual structural receipt")
+        check(info.get("review")==("cockpit" if cockpit else "structural") and info.get("review_active")==true and info.get("review_extra_triangles")== (916 if cockpit else 476),"A08 actual mode receipt")
     return info
 
 func _run()->void:
@@ -94,8 +96,8 @@ func _run()->void:
             studio.call("_on_faction",faction)
             await process_frame
             var baseline: Dictionary=_guard_info(studio,false,faction)
-            check(not bool(studio.get("_a08_review_requested")) and not bool(studio.get("_a08_camera_owned")),"bomber flags reset in Guard")
-            check(not studio.call("_a08_set_review",true),"Guard cannot enable bomber review")
+            check(not bool(studio.get("_a08_review_requested")) and not bool(studio.get("_a08_cockpit_requested")) and not bool(studio.get("_a08_camera_owned")),"bomber flags reset in Guard")
+            check(not studio.call("_a08_set_review",true) and not studio.call("_a08_set_review_mode","cockpit"),"Guard cannot enable either bomber review")
             if i==0:
                 await _capture(view,"guard_default_%d"%layout)
             retired.append(weakref(studio.get("model_root")))
@@ -104,10 +106,15 @@ func _run()->void:
             if i==0:
                 await _capture(view,"guard_review_%d"%layout)
             retired.append(weakref(studio.get("model_root")))
+            check(studio.call("_studio_apply_guard_entry","proteccion"),"Guard face opt-in")
+            var face: Dictionary=_guard_info(studio,true,faction,true)
+            if i==0:
+                await _capture(view,"guard_face_%d"%layout)
+            retired.append(weakref(studio.get("model_root")))
             await _select(studio,"bomber")
             studio.call("_a08_look","general")
             check(_guard_reset(studio) and studio.call("_guard_entry_evidence").is_empty(),"no Guard flags on bomber")
-            check(not studio.call("_studio_apply_guard_entry","armadura"),"bomber cannot enable Guard review")
+            check(not studio.call("_studio_apply_guard_entry","armadura") and not studio.call("_studio_apply_guard_entry","proteccion"),"bomber cannot enable either Guard review")
             var bomber_default: Dictionary=_a08_info(studio,false,faction)
             if i==0:
                 await _capture(view,"a08_default_%d"%layout)
@@ -117,14 +124,19 @@ func _run()->void:
             if i==0:
                 await _capture(view,"a08_review_%d"%layout)
             retired.append(weakref(studio.get("model_root")))
+            check(studio.call("_a08_set_review_mode","cockpit"),"A08 cockpit opt-in")
+            var cockpit: Dictionary=_a08_info(studio,true,faction,true)
+            if i==0:
+                await _capture(view,"a08_cockpit_%d"%layout)
+            retired.append(weakref(studio.get("model_root")))
             studio.call("_a08_play","move")
             await _select(studio,"line")
-            check(not bool(studio.get("_a08_review_requested")) and not bool(studio.get("_a08_camera_owned")) and studio.get("_a08_tween")==null,"A08 animation and camera released")
+            check(not bool(studio.get("_a08_review_requested")) and not bool(studio.get("_a08_cockpit_requested")) and not bool(studio.get("_a08_camera_owned")) and studio.get("_a08_tween")==null,"A08 animation and camera released")
             check(studio.call("_a08_entry_evidence").is_empty() and _guard_reset(studio),"no stale review reports")
             var restored: Dictionary=_guard_info(studio,false,faction)
             check(restored.get("visible_meshes")==baseline.get("visible_meshes") and restored.get("visible_triangles")==baseline.get("visible_triangles"),"same original Guard after role roundtrip")
             check(studio.get("preview")==view and studio.get("camera")==camera,"same native viewport and camera")
-            rows.append({"faction":faction,"layout":layout,"guard_triangles":physical.get("visible_triangles"),"a08_default":bomber_default.get("triangles"),"a08_review":bomber_review.get("triangles"),"roundtrip":true})
+            rows.append({"faction":faction,"layout":layout,"guard_triangles":physical.get("visible_triangles"),"guard_face":face.get("visible_triangles"),"a08_default":bomber_default.get("triangles"),"a08_review":bomber_review.get("triangles"),"a08_cockpit":cockpit.get("triangles"),"roundtrip":true})
     await _select(studio,"bomber")
     studio.call("_a08_look","general")
     _a08_info(studio,false,7)
@@ -135,7 +147,7 @@ func _run()->void:
     for ref in retired:
         if ref.get_ref()!=null:
             retained+=1
-    check(retired.size()==32 and retained==0,"all 32 replaced model roots released")
+    check(retired.size()==48 and retained==0,"all 48 replaced model roots released")
     studio.free()
     var file: FileAccess=FileAccess.open(OUT+"/receipt.json",FileAccess.WRITE)
     if file==null:
