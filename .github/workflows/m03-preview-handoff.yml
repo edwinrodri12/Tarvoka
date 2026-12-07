@@ -1,0 +1,43 @@
+name: TARVOKA M03 isolated preview ownership handoff
+on:
+  push:
+    branches: [fix/m03-preview-model-handoff-20261207]
+    paths:
+      - 'scripts/ui/M03StudioControlsV1.gd'
+      - 'tests/test_m03_studio_controls_v1.gd'
+      - '.github/workflows/m03-preview-handoff.yml'
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version
+      - name: Test real model handoff and existing preview contracts
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m03-preview-handoff
+          git rev-parse HEAD > build/qa/m03-preview-handoff/checkout.txt
+          sha256sum scripts/ui/M03CorvetteV1.gd scripts/ui/M03StudioControlsV1.gd tests/test_m03_studio_controls_v1.gd > build/qa/m03-preview-handoff/source-sha256.txt
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m03-preview-handoff/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m03-preview-handoff/import.log; then exit 1; fi
+          timeout 90s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m03_studio_controls_v1.gd 2>&1 | tee build/qa/m03-preview-handoff/controls.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/m03-preview-handoff/controls.log; then exit 1; fi
+          grep -F 'PASS M03 native controls: actual buttons, selectors, rebuild, delayed effects, sinking and detach' build/qa/m03-preview-handoff/controls.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m03-preview-handoff
+          path: build/qa/m03-preview-handoff/
+          if-no-files-found: warn
+          retention-days: 14
