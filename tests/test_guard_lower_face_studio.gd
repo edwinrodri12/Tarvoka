@@ -133,6 +133,50 @@ func _cache_probe(studio: Control)->Dictionary:
     check(owner.get_ref()==null and studio._guard_face_cache.is_empty() and studio._guard_face_cache_owner_id==0 and retained==0,"owner exit releases inactive mesh bank; retained=%d owner_alive=%s"%[retained,str(owner.get_ref()!=null)])
     return {"swaps":swaps,"cold_builds":2,"hits":25,"elapsed_us":elapsed,"retained":retained,"same_selection_checks":12}
 
+func _focus_control(studio: Control,label: String)->void:
+    var panel: Control=studio.infantry_360_panel
+    var matches: Array[Button]=[]
+    for item in panel.find_children("*","Button",true,false):
+        var button: Button=item as Button
+        if button.text==label:
+            matches.append(button)
+    check(matches.size()==1,"single connected focus button "+label)
+    if matches.size()==1:
+        matches[0].pressed.emit()
+
+func _focus_probe(studio: Control,size: Vector2i)->void:
+    var actor: Node3D=studio.model_root
+    var view: SubViewport=studio.preview
+    var old_transform: Transform3D=studio.camera.global_transform
+    var old_size: float=studio.camera.size
+    var old_yaw: float=studio._yaw
+    var old_zoom: float=studio._zoom
+    var old_state: Dictionary=_state(actor)
+    var before: PackedByteArray=await _capture_review(view,"%dx%d_focus_body_before"%[size.x,size.y])
+    _focus_control(studio,"Acercar casco")
+    check(studio._guard_face_focus and studio.model_root==actor and studio.preview==view and studio.infantry_review_lod==8,"actual focus retains same tactical model")
+    check(studio.camera.size<old_size*0.65 and _state(actor)==old_state,"head close-up changes only camera/actor presentation")
+    var framing: Dictionary=studio.call("_guard_framing_evidence")
+    check(framing.get("face_focus",false) and framing.get("height_ratio",0.0)>=0.30 and absf(framing.get("center_y_ratio",1.0))+framing.get("height_ratio",1.0)*0.5<=0.49,"readable and bounded actual head")
+    var first_transform: Transform3D=studio.camera.global_transform
+    var first_size: float=studio.camera.size
+    var last: PackedByteArray=await _capture_review(view,"%dx%d_focus_protection"%[size.x,size.y])
+    var original: PackedByteArray=last
+    var region: Rect2i=_head_rect(actor,studio.camera,view.size)
+    for variant in [1,2,0]:
+        var label: String=["Protección facial · revisión","Mandíbula · prueba","Máscara · prueba"][variant]
+        check(_press_review(studio,label),"face selection in actual close-up")
+        _assert_variant(studio,variant,0)
+        check(studio._guard_face_focus and studio.model_root==actor and studio.camera.global_transform==first_transform and studio.camera.size==first_size,"focus camera unchanged on live variant swap")
+        var current: PackedByteArray=await _capture_review(view,"%dx%d_focus_variant_%d"%[size.x,size.y,variant])
+        check(_pixel_gate(_pixel_proof(last,current,view.size,region)),"visible localized close-up change")
+        last=current
+    check(last==original,"exact rendered head restoration")
+    _focus_control(studio,"Cuerpo completo")
+    check(not studio._guard_face_focus and studio.model_root==actor and studio.camera.global_transform==old_transform and studio.camera.size==old_size and studio._yaw==old_yaw and studio._zoom==old_zoom and _state(actor)==old_state,"exact original body frame and live resources restored")
+    var after: PackedByteArray=await _capture_review(view,"%dx%d_focus_body_after"%[size.x,size.y])
+    check(before==after,"exact rendered body restoration")
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(LOWER_FACE_STUDIO_OUT))==OK,"output")
     root.size=Vector2i(1280,720)
@@ -195,6 +239,7 @@ func _run()->void:
             previous=next
         check(_press_review(studio,"Protección facial · revisión"),"connected return to certified")
         _assert_variant(studio,0,0)
+        await _focus_probe(studio,size)
     for faction in range(8):
         studio.call("_on_faction",faction)
         check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"mask selected")
@@ -209,8 +254,10 @@ func _run()->void:
     check(studio.call("_guard_grip_compare",true,true,true,true,true,true,2),"mask before role switch")
     var prior: Node3D=studio.model_root
     check(not studio.call("_guard_grip_compare",true,true,true,true,true,true,3) and studio.model_root==prior,"invalid variant no mutation")
+    _focus_control(studio,"Acercar casco")
+    check(studio._guard_face_focus,"mask close-up before explicit LOD")
     studio.call("_infantry_review_lod",13)
-    check(not studio.model_root.has_meta(Jaw.FLAG) and not studio.model_root.has_meta(Mask.FLAG),"hero unaffected")
+    check(not studio._guard_face_focus and not studio.model_root.has_meta(Jaw.FLAG) and not studio.model_root.has_meta(Mask.FLAG),"hero unaffected and close-up released")
     studio.call("_infantry_review_lod",8)
     check(studio.model_root.has_meta(Mask.FLAG),"explicit LOD retains selection")
     studio.call("_display_role","infantry_engineer")
