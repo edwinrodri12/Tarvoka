@@ -92,5 +92,9 @@ func _initialize() -> void:
     assert(board.combat_effects.is_empty())
     assert(Codec.decode(Codec.encode(front)) == front)
 
+    var board_ref:WeakRef=weakref(board)
+    board.free()
+    assert(board_ref.get_ref()==null)
+    print("PASS mobile supply effects lifetime: unattached board freed before shutdown")
     print("PASS mobile logistics and visual feedback: paid stocks, real travel, reserve, fog and transient impacts")
     quit(0)

@@ -48,6 +48,7 @@ func _run() -> void:
     assert(not Sprite.prefer(40.0,true))
     assert(Style.FACTIONS.size()==8)
     var hashes: Dictionary = {}
+    var imported_ids: Dictionary = {}
     for f in range(-1,8):
         var path: String = Sprite.asset_path(f)
         assert(not path.is_empty())
@@ -55,9 +56,22 @@ func _run() -> void:
         var atlas: Texture2D = Sprite.sprite(f)
         assert(atlas != null)
         assert(atlas.get_width()==384 and atlas.get_height()==384)
+        # This is a source PNG audit, not a runtime load path. Verify
+        # the actual imported resource used by the game independently.
+        assert(is_same(atlas,ResourceLoader.load(path)))
+        assert(is_same(atlas,Sprite.sprite(f)))
+        imported_ids[atlas.get_instance_id()]=true
+        var raw:PackedByteArray=FileAccess.get_file_as_bytes(path)
+        assert(not raw.is_empty())
         var img := Image.new()
-        assert(img.load(path)==OK)
+        assert(img.load_png_from_buffer(raw)==OK)
+        assert(img.get_size()==Vector2i(384,384))
         assert(img.get_pixel(0,0).a<0.10)
+        if DisplayServer.get_name()!="headless":
+            var imported:Image=atlas.get_image()
+            assert(imported!=null and not imported.is_empty())
+            assert(imported.get_size()==Vector2i(384,384))
+            assert(imported.get_pixel(0,0).a<0.10)
         var count_opaque: int = 0
         for y in range(0,384,8):
             for x in range(0,384,8):
@@ -67,7 +81,7 @@ func _run() -> void:
         var key: int = hash(img.get_data())
         assert(not hashes.has(key))
         hashes[key]=true
-    assert(Sprite.cache_size()==9)
+    assert(Sprite.cache_size()==9 and imported_ids.size()==9 and hashes.size()==9)
 
     # The actual game site semantics remain unchanged on all map sizes.
     for size in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
@@ -150,10 +164,9 @@ func _run() -> void:
         # Unknown ownership MUST display gray crest-free baked asset.
         assert(Sprite.sprite(-1)!=null)
         assert(Command.faction_index(board.state,-2)==-1)
-        var old: Image = Image.new()
-        var neutral: Image = Image.new()
-        assert(old.load(Sprite.asset_path(0))==OK)
-        assert(neutral.load(Sprite.asset_path(-1))==OK)
+        var old:Image=Sprite.sprite(0).get_image()
+        var neutral:Image=Sprite.sprite(-1).get_image()
+        assert(old!=null and neutral!=null and not old.is_empty() and not neutral.is_empty())
         assert(_sample_diff(old,neutral)>100)
         Sprite.enabled=false
         board.queue_redraw()
@@ -165,5 +178,6 @@ func _run() -> void:
     assert(board.state["terrain"] == before["terrain"])
     assert(Sprite.cache_size()==9)
     board.queue_free()
+    print("PASS HQ V15 imported identity: nine cached Texture2D resources and nine distinct source PNGs")
     print("PASS HQ V15: 9 real 3D alpha sprites, 8 unique official-faction variants, 2D live Android battle, fog-safe neutral, zoom/battery fallback and unchanged rules")
     quit(0)

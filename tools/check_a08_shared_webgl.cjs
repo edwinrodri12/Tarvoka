@@ -20,8 +20,11 @@ const fs=require('node:fs');
   const served=await res.json();
   for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256'])
     if(served[key]!==manifest[key])throw Error('Wrong served '+key);
+  const optional=manifest.a08_optional_review;
+  if(optional!==undefined&&optional!=='structural-v1')throw Error('Unknown optional A08 review');
+  if(served.a08_optional_review!==optional)throw Error('Wrong served optional A08 review');
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const reports=[];
+  const reports=[],optionalReports=[];
   try{
     for(const [alias,width,height] of [['a08',1280,720],['bombardero',844,390]]){
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
@@ -35,6 +38,7 @@ const fs=require('node:fs');
       await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
       const info=await page.evaluate(()=>window.__tarvokaA08Entry);
       if(info.revision!==revision||!info.same_selector||info.lod!==13||info.stage!==0||info.factions!==8||info.damage_states!==5||info.visible_meshes<20||info.triangles<500||info.transparent!==0||info.width_ratio>0.84||info.height_ratio>0.80)throw Error(JSON.stringify(info));
+      if(optional&&(info.review!==undefined||info.visible_meshes!==83||info.triangles!==3656))throw Error('Standard A08 entry changed: '+JSON.stringify(info));
       for(const a of ['a08_move','a08_attack','a08_impact','a08_lod6','a08_lod8','a08_lod13','damage_4','stop'])if(!info.actions.includes(a))throw Error('Missing '+a);
       const menu=page.locator('#tarvoka-a02-compact-nav');
       await menu.locator('summary').click();
@@ -49,7 +53,38 @@ const fs=require('node:fs');
       if(png.width!==width||png.height!==height)throw Error('Wrong screenshot dimensions');
       if(errors.length)throw Error(errors.join('\n'));
       reports.push({alias,width,height,url:page.url(),info,errors});
+      if(optional){
+        // Navigate within the same real Studio, not a parallel viewer.
+        url.searchParams.set('arte','revision-estructural');
+        await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+        await page.waitForFunction(()=>window.__tarvokaA08Entry?.review_active===true,null,{timeout:180000});
+        const review=await page.evaluate(()=>window.__tarvokaA08Entry);
+        if(review.role!=='bomber'||review.revision!==revision||review.review!=='structural'||!review.review_active||review.review_extra_triangles!==476||!review.same_selector||review.lod!==13||review.stage!==0||review.factions!==8||review.damage_states!==5||review.visible_meshes!==100||review.triangles!==4132||review.transparent!==0||!(review.width_ratio>0&&review.width_ratio<=0.84)||!(review.height_ratio>0&&review.height_ratio<=0.80))throw Error('Wrong optional A08 runtime '+JSON.stringify(review));
+        if(JSON.stringify(review.actions)!==JSON.stringify(info.actions))throw Error('Optional mode changed native controls');
+        await page.waitForTimeout(1000);
+        if(!(await page.locator('canvas').first().isVisible()))throw Error('Missing optional native canvas');
+        const reviewShot=await page.screenshot({path:out+'/a08-review-'+alias+'.png'});
+        const reviewPng=PNG.sync.read(reviewShot);
+        if(reviewPng.width!==width||reviewPng.height!==height)throw Error('Wrong optional screenshot dimensions');
+        let changed=0;
+        for(let i=0;i<png.data.length;i+=4){
+          if(reviewPng.data[i+3]!==255||png.data[i+3]!==255)throw Error('Nonopaque browser framebuffer');
+          if(Math.max(...[0,1,2].map(c=>Math.abs(reviewPng.data[i+c]-png.data[i+c])))>18)changed++;
+        }
+        if(changed<100)throw Error('Optional review not visibly different');
+        optionalReports.push({alias,width,height,url:page.url(),info:review,changed,errors:[...errors]});
+        url.searchParams.delete('arte');
+        await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+        await page.waitForFunction(()=>window.__tarvokaA08Entry?.role==='bomber',null,{timeout:180000});
+        const restored=await page.evaluate(()=>window.__tarvokaA08Entry);
+        if(restored.review!==undefined||restored.visible_meshes!==83||restored.triangles!==3656||restored.stage!==0||restored.lod!==13||restored.revision!==revision)throw Error('Standard entry failed restoration');
+        if(errors.length)throw Error(errors.join('\n'));
+      }
       await page.close();
+    }
+    if(optional){
+      fs.writeFileSync(out+'/optional-review.json',JSON.stringify({manifest,served,base,reports:optionalReports},null,2));
+      console.log('PASS A08 OPTIONAL REAL WEBGL',optional);
     }
     fs.writeFileSync(out+'/report.json',JSON.stringify({manifest,served,base,reports},null,2));
     console.log('PASS A08 REAL UNIFIED WEBGL',revision);

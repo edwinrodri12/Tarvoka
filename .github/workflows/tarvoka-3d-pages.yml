@@ -3307,6 +3307,10 @@ jobs:
                   finish_source = Path('scripts/ui/A08InspectionFinishV110.gd')
                   assert finish_source.is_file() and finish_source.stat().st_size > 0, 'Missing A08 inspection finish source'
                   info['a08_finish_source_sha256'] = hashlib.sha256(finish_source.read_bytes()).hexdigest()
+                  if b'const STRUCTURE_FLAG:String="a08_structural_panel_review"' in finish_source.read_bytes():
+                      adapter = Path('scripts/ui/BastionStudioAdapter.gd')
+                      assert adapter.is_file() and b'func _a08_review_key(' in adapter.read_bytes(), 'Missing optional A08 Studio integration'
+                      info['a08_optional_review'] = 'structural-v1'
           landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
           if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
               landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()

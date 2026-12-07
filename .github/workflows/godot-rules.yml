@@ -160,6 +160,8 @@ jobs:
             echo 'HQ V15 3D-baked city sprites, emblem identity or fog regression'; exit 1
           fi
           grep -q 'PASS HQ V15:' /tmp/tarvoka-hq-v15-android-baked.log
+          grep -Fxq 'PASS HQ V15 imported identity: nine cached Texture2D resources and nine distinct source PNGs' /tmp/tarvoka-hq-v15-android-baked.log
+          if grep -F 'Loaded resource as image file, this will not work on export' /tmp/tarvoka-hq-v15-android-baked.log; then exit 1; fi
 
       - name: Validate unit/building dossiers, factory comparison and fog-safe stat visibility
         shell: bash
@@ -418,7 +420,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 45s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_mobile_supply_effects.gd
+          timeout --signal=TERM --kill-after=5s 45s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_mobile_supply_effects.gd 2>&1 | tee /tmp/tarvoka-mobile-supply-effects.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed|ObjectDB instances leaked|RID.*leaked' /tmp/tarvoka-mobile-supply-effects.log; then exit 1; fi
+          grep -Fxq 'PASS mobile supply effects lifetime: unattached board freed before shutdown' /tmp/tarvoka-mobile-supply-effects.log
+          grep -Fxq 'PASS mobile logistics and visual feedback: paid stocks, real travel, reserve, fog and transient impacts' /tmp/tarvoka-mobile-supply-effects.log
 
       - name: Test long modern battles for ammo fuel and truck stock integrity
         shell: bash
@@ -622,6 +627,9 @@ jobs:
           grep -Fxq 'PASS HUD indexed layer occupancy: 336 exact ordered projections, 216 paired samples, dense rosters and fog parity' /tmp/tarvoka-headless-friendly_weapon_coverage.log
           grep -Fxq 'PASS layered enemy attack options: 56 ordered public projections, 96 legal attacks, private stock and stale target denial' /tmp/tarvoka-headless-friendly_weapon_coverage.log
           grep -Fxq 'PASS HUD lazy combat observation: 288 exact ordered projections, 144 paired samples, no-target and layered parity' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS HUD clipped weapon footprint: 768 exact ordered coverage maps, 108 paired samples, domain and fog parity' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS HUD summary coverage witness: 432 exact coverage decisions, 864 identical viewer texts, 48 paired samples' /tmp/tarvoka-headless-friendly_weapon_coverage.log
+          grep -Fxq 'PASS HUD summary movement fallback: eight mirrored shore cases without origin witness' /tmp/tarvoka-headless-friendly_weapon_coverage.log
           grep -Fxq 'PASS own weapon ranges: min/max artillery, blue movement, red legal attacks, land/naval/air, ammo and fog' /tmp/tarvoka-headless-friendly_weapon_coverage.log
           timeout --signal=TERM --kill-after=5s 50s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_combined_move_fire_reach.gd 2>&1 | tee /tmp/tarvoka-headless-combined_move_fire_reach.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/tarvoka-headless-combined_move_fire_reach.log; then exit 1; fi

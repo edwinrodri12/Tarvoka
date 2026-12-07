@@ -231,7 +231,7 @@ static func camp_targets(state:Dictionary,unit_id:String) -> Dictionary:
 # movement endpoint plus the current cell. Attack remains a SEPARATE action:
 # highlighting a tile never authorizes a remote shot or a move+shot in one tap.
 # Respect actual map boundaries, weapon minimum range, target domain and fog.
-static func _weapon_footprint(terrain: Array, origins: Array[Vector2i], low: int, high: int, targets: Array, fogged: bool, visible: Dictionary) -> Dictionary:
+static func _weapon_footprint(terrain: Array, origins: Array[Vector2i], low: int, high: int, targets: Array, fogged: bool, visible: Dictionary, first_only:bool=false) -> Dictionary:
     var coverage: Dictionary = {}
     var dimensions: Vector2i = Rules.map_size(terrain)
     var ground:bool=Domains.GROUND in targets
@@ -264,12 +264,19 @@ static func _weapon_footprint(terrain: Array, origins: Array[Vector2i], low: int
                     if (water and not naval) or (not water and not ground):
                         continue
                 coverage[cell]=true
+                if first_only:
+                    return coverage
     return coverage
 
 # Weapon THREAT from anywhere this friendly unit can legally end movement
 # this turn. A unit that already moved can only shoot from its actual cell.
 # Only visible destinations are offered as movement endpoints in fog.
 static func friendly_weapon_coverage(state: Dictionary, unit_id: String) -> Dictionary:
+    return _friendly_weapon_coverage(state,unit_id,false)
+
+# The private summary only tests existence. Preserve the public full-map
+# API and validation; an origin witness makes movement projection redundant.
+static func _friendly_weapon_coverage(state:Dictionary,unit_id:String,first_only:bool)->Dictionary:
     var coverage: Dictionary = {}
     if unit_id.is_empty() or not _valid_order_phase(state):
         return coverage
@@ -297,11 +304,15 @@ static func friendly_weapon_coverage(state: Dictionary, unit_id: String) -> Dict
     var positions: Array[Vector2i] = [origin]
     var fogged: bool = Visibility.enabled(state)
     var visible: Dictionary = Visibility.visible_cells(state,faction) if fogged else {}
+    if first_only:
+        var witness:Dictionary=_weapon_footprint(terrain,positions,low,high,targets,fogged,visible,true)
+        if not witness.is_empty():
+            return witness
     if Turns.can_move(firing,faction):
         var movement:Dictionary=_unit_hints(state,unit_id,faction,fogged,visible,false)["moves"]
         for endpoint in movement:
             positions.append(endpoint)
-    return _weapon_footprint(terrain,positions,low,high,targets,fogged,visible)
+    return _weapon_footprint(terrain,positions,low,high,targets,fogged,visible,first_only)
 
 # Explain movement costs without implying combat bonuses from terrain:
 # terrain currently affects path cost; combat cover belongs to the unit.
@@ -355,7 +366,7 @@ static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> S
         ]
         text += " | Alcance ataque %d-%d" % [int(unit.get("attack_min_range", 1)), int(unit.get("attack_range", 1))]
         text += " | Clima: %s" % Weather.label(Weather.from_state(state))
-        var weapon_area: Dictionary = friendly_weapon_coverage(state,unit_id)
+        var weapon_area: Dictionary = _friendly_weapon_coverage(state,unit_id,true)
         if not weapon_area.is_empty():
             text += "\nAzul: movimiento legal | Naranja: cobertura del arma tras mover o desde esta casilla | Rojo: objetivo atacable ahora."
         elif int(unit.get("attack",0)) <= 0 or Domains.targets(unit).is_empty():
