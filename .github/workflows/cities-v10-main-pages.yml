@@ -403,7 +403,7 @@ jobs:
           PRESET
           git rev-parse HEAD | tee /tmp/city-art-source-sha.txt
           CITY_ART_SHA=$(git rev-parse --short=10 HEAD)
-          printf 'CIUDADES 3D V43 · DISEÑO EN PROGRESO · %s\n' "$CITY_ART_SHA" > assets/art_studio_revision.txt
+          printf 'CIUDADES 3D · ESCENA V43 / FACCIONES V44 · DISEÑO EN PROGRESO · %s\n' "$CITY_ART_SHA" > assets/art_studio_revision.txt
           echo "CITY_ART_SHA=$CITY_ART_SHA" >> "$GITHUB_ENV"
       - name: Package actual V43 native 3D meshes as a playable browser art scene
         shell: bash
@@ -464,7 +464,7 @@ jobs:
                 '<a href="ciudades/" style="display:inline-block;'
                 'padding:12px 14px;border:2px solid #dabb75;border-radius:9px;'
                 'background:#142330;color:#ffe2a0;text-decoration:none">'
-                'CIUDADES 3D V43 · EN DISEÑO</a></nav>')
+                'CIUDADES 3D · FACCIONES V44</a></nav>')
           homepage.write_text(original.replace("</body>",link+"\n</body>"),
                               encoding="utf-8")
           city_html=city.read_text(encoding="utf-8")
@@ -479,7 +479,7 @@ jobs:
                   'z-index:2000;padding:7px 9px;border-radius:7px;'
                   'background:#142330dd;color:#ffe2a0;'
                   'font:600 11px system-ui,Arial,sans-serif;'
-                  'pointer-events:none">MODELO V43 EN DISEÑO · '
+                  'pointer-events:none">ESCENA V43 · FACCIONES V44 · EN DISEÑO · '
                   +html.escape(revision)+'</div>')
           city.write_text(city_html.replace("</body>",header+"\n</body>"),
                           encoding="utf-8")
@@ -533,6 +533,9 @@ jobs:
           assert (root/'index.html').read_text().count('id="tarvoka-city-in-progress"')==1
           assert 'href="ciudades/"' in (root/'index.html').read_text()
           assert 'href="../"' in (root/'ciudades/index.html').read_text()
+          assert 'CIUDADES 3D · FACCIONES V44' in (root/'index.html').read_text()
+          assert 'ESCENA V43 · FACCIONES V44 · EN DISEÑO · '+source[:10] in (root/'ciudades/index.html').read_text()
+          print('PASS CITY CONTENT IDENTITY: scene V43, faction palettes V44, exact source label')
           print('PASS CITY RELEASE OUTPUTS: six exact fields, positive integer byte count, composed package and reciprocal links')
           with open(os.environ['GITHUB_OUTPUT'],'a') as out:
               out.write(encoded)
@@ -641,7 +644,8 @@ jobs:
                   home=get('index.html',attempt).decode()
                   city=get('ciudades/index.html',attempt).decode()
                   assert 'href="ciudades/"' in home and 'href="../"' in city
-                  assert os.environ['CITY_SOURCE'][:10] in city
+                  assert 'CIUDADES 3D · FACCIONES V44' in home
+                  assert 'ESCENA V43 · FACCIONES V44 · EN DISEÑO · '+os.environ['CITY_SOURCE'][:10] in city
                   assert hashlib.sha256(get('ciudades/index.pck',attempt)).hexdigest()==os.environ['CITY_BUNDLE']
                   assert hashlib.sha256(get('ciudades/index.wasm',attempt)).hexdigest()==os.environ['CITY_WASM']
                   print('PASS CITY PUBLIC PACKAGE: root unchanged, city PCK/WASM exact, reciprocal navigation')
