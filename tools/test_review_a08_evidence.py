@@ -174,6 +174,70 @@ class AuditTests(unittest.TestCase):
             (root/"optional-review.json").unlink()
             with self.assertRaisesRegex(ValueError,"exactly one optional-review"): verify()
 
+    def test_conformal_cockpit_three_modes(self):
+        from review_a08_evidence import ALIASES,ACTIONS
+        src,model,finish="a"*40,"b"*64,"e"*64
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            m=dict(source_commit=src,bundle_sha256="c"*64,a08="V1.10.3 EN REVISION",
+                   a08_source_sha256=model,a08_finish_source_sha256=finish,
+                   a08_optional_review="structural-v1",a08_cockpit_review="conformal-v1")
+            reports=[dict(manifest=dict(m),served=dict(m),base="http://127.0.0.1:8129/",reports=[]) for _ in range(3)]
+            names=["report.json","optional-review.json","cockpit-review.json"]
+            for alias,(width,height) in ALIASES.items():
+                url=reports[0]["base"]+"?unidad="+alias+"&rev="+src
+                info=dict(role="bomber",revision="1.10.3",same_selector=True,lod=13,stage=0,
+                          factions=8,damage_states=5,visible_meshes=83,triangles=3656,transparent=0,
+                          width_ratio=.8,height_ratio=.7,actions=sorted(ACTIONS))
+                row=dict(alias=alias,width=width,height=height,url=url,info=info,errors=[])
+                image=Image.new("RGB",(width,height),(20,30,40))
+                for i in range(20):
+                    ImageDraw.Draw(image).rectangle((i*width//20,0,(i+1)*width//20-1,height//2),fill=(i*12,110,200-i*9))
+                reports[0]["reports"].append(row)
+                image.save(root/f"a08-{alias}.png")
+                ImageDraw.Draw(image).rectangle((20,height-40,39,height-21),fill=(230,240,250))
+                image.save(root/f"a08-review-{alias}.png")
+                structural=dict(info,review="structural",review_active=True,review_extra_triangles=476,visible_meshes=100,triangles=4132)
+                reports[1]["reports"].append(dict(row,url=url+"&arte=revision-estructural",info=structural,changed=400))
+                ImageDraw.Draw(image).rectangle((60,height-40,79,height-21),fill=(190,100,70))
+                image.save(root/f"a08-cockpit-{alias}.png")
+                third=dict(info,review="cockpit",review_active=True,review_extra_triangles=916,visible_meshes=106,triangles=4572)
+                reports[2]["reports"].append(dict(row,url=url+"&arte=revision-cabina",info=third,changed=400))
+            (root/"studio-version.json").write_text(json.dumps(m))
+            def write():
+                for filename,report in zip(names,reports):
+                    (root/filename).write_text(json.dumps(report))
+            def verify():
+                return browser(root,src,model,expected_finish=finish,expected_optional="structural-v1",expected_cockpit="conformal-v1")
+            write()
+            self.assertEqual(verify()["cockpit"]["pixel_differences"],{"a08":400,"bombardero":400})
+            with self.assertRaisesRegex(ValueError,"independently expected optional review"):
+                browser(root,src,model,expected_finish=finish,expected_optional="structural-v1")
+            row=reports[2]["reports"][0]
+            for key,bad,reason in (("changed",399,"difference mismatch"),("url",row["url"].replace("revision-cabina","revision-estructural"),"inspected URL"),
+                                   ("errors",["failure"],"browser errors")):
+                saved=row[key];row[key]=bad;write()
+                with self.subTest(key=key),self.assertRaisesRegex(ValueError,reason):verify()
+                row[key]=saved
+            for key,bad in (("review","structural"),("triangles",4132),("review_extra_triangles",476),("review_active",False)):
+                saved=row["info"][key];row["info"][key]=bad;write()
+                with self.subTest(key=key),self.assertRaisesRegex(ValueError,"topology or framing"):verify()
+                row["info"][key]=saved
+            write()
+            (root/"cockpit-review.json").unlink()
+            with self.assertRaisesRegex(ValueError,"exactly one cockpit-review"):verify()
+
+    def test_conformal_cockpit_source_capability(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);model=root/"model.gd";finish=root/"finish.gd"
+            model.write_text('const REVISION := "1.10.3"\nconst F=preload("res://scripts/ui/A08InspectionFinishV110.gd")\n')
+            structural='const STRUCTURE_FLAG:String="a08_structural_panel_review"\n'
+            cockpit='const COCKPIT_FLAG:String="a08_cockpit_intake_review"\n'
+            finish.write_text(structural+cockpit+'const COCKPIT_TRIANGLE_BUDGET:int=360\n')
+            with self.assertRaisesRegex(ValueError,"Unsupported independent cockpit source"):model_identity(model,finish)
+            finish.write_text(structural+cockpit+'const COCKPIT_TRIANGLE_BUDGET:int=440\nfunc _conformal_canopy_frame(): pass\n')
+            self.assertEqual(model_identity(model,finish)["cockpit_review"],"conformal-v1")
+
     def test_exact_revision_inventories(self):
         for rev, frames, pairs in [("1.6",25,33),("1.9.1",25,33),("1.10",33,37),("1.10.1",37,39),("1.10.2",41,41),("1.10.3",47,44)]:
             with self.subTest(revision=rev):

@@ -1,7 +1,7 @@
 name: TARVOKA A08 independent archive identity audit
 on:
   push:
-    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206', 'qa/a08-v1102-export-proof-20261206']
+    branches: ['qa/a08-independent-public-proof-20261203', 'qa/a08-current-archive-audit-20261206', 'qa/a08-v1102-export-proof-20261206', 'qa/a08-cockpit-archive-review-20261207']
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
   pull_request:
     paths: ['tools/review_a08_evidence.py', 'tools/test_review_a08_evidence.py', '.github/workflows/a08-evidence-audit.yml']
