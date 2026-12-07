@@ -1,0 +1,98 @@
+name: TARVOKA A08 exact fourth mode mobile touch replay
+on:
+  push:
+    branches: ['qa/a08-exhaust-mobile-touch-20261207']
+    paths: ['tools/check_a08_webgl_mobile_touch.cjs','tools/review_a08_touch.py','tools/test_review_a08_touch.py','.github/workflows/a08-exhaust-touch-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 24
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PAGES_RUN: '47751162407'
+      A08_POINTER_SOURCE: '7f4a92c5312851fb3fb7c2c8d283cde7277073ea'
+      A08_POINTER_REVIEW: exhaust
+      A08_EXTENDED_TOUCH: 'true'
+      A08_POINTER_PUBLIC: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run previous and fourth-mode fixture contracts
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          node --check tools/check_a08_webgl_mobile_touch.cjs
+          node tools/check_a08_webgl_mobile_touch.cjs --self-test
+          /usr/bin/python3 -m unittest discover -s tools -p test_review_a08_touch.py -v
+      - name: Reopen exact fourth-mode build and execute actual trusted touch
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 48); do
+            meta=$(gh run view "$PAGES_RUN" --json headSha,conclusion,status,workflowName,event)
+            test "$(jq -r .headSha <<< "$meta")" = "$A08_POINTER_SOURCE"
+            test "$(jq -r .event <<< "$meta")" = push
+            test "$(jq -r .workflowName <<< "$meta")" = 'Publish TARVOKA native 3D art studio'
+            if test "$(jq -r .status <<< "$meta")" = completed; then
+              test "$(jq -r .conclusion <<< "$meta")" = success
+              break
+            fi
+            sleep 20
+          done
+          test "$(jq -r .conclusion <<< "$meta")" = success
+          for f in A08BomberV1 A08InspectionFinishV110 A08ExhaustInspectionReview BastionStudioAdapter; do
+            git show "$A08_POINTER_SOURCE:scripts/ui/$f.gd" > "/tmp/$f.gd"
+          done
+          grep -F 'const TRIANGLE_BUDGET:int=248' /tmp/A08ExhaustInspectionReview.gd
+          grep -F 'revision-motores' /tmp/BastionStudioAdapter.gd
+          export A08_POINTER_MODEL=$(sha256sum /tmp/A08BomberV1.gd | cut -d ' ' -f1)
+          export A08_POINTER_FINISH=$(sha256sum /tmp/A08InspectionFinishV110.gd | cut -d ' ' -f1)
+          export A08_POINTER_EXHAUST=$(sha256sum /tmp/A08ExhaustInspectionReview.gd | cut -d ' ' -f1)
+          export A08_POINTER_REVISION=1.10.3
+          mkdir -p /tmp/a08-exhaust-pages /tmp/a08-exhaust-web build/qa/a08-webgl-touch build/qa/a08-exhaust-touch-audit
+          gh run download "$PAGES_RUN" -n github-pages -D /tmp/a08-exhaust-pages
+          python3 - <<'PY'
+          import json,hashlib,os,tarfile
+          from pathlib import Path
+          dest=Path('/tmp/a08-exhaust-web')
+          names={'index.html','index.js','index.wasm','index.pck','index.png','index.audio.worklet.js','studio-version.json'}
+          with tarfile.open('/tmp/a08-exhaust-pages/artifact.tar') as tar:
+              members={}
+              for m in tar.getmembers():
+                  p=Path(m.name)
+                  assert not p.is_absolute() and '..' not in p.parts
+                  if len(p.parts)==1 and p.name in names:
+                      assert m.isfile() and p.name not in members and m.size<=100_000_000
+                      members[p.name]=m
+              assert set(members)==names
+              for n,m in members.items(): (dest/n).write_bytes(tar.extractfile(m).read())
+          m=json.loads((dest/'studio-version.json').read_text())
+          for k,e in [('source_commit','A08_POINTER_SOURCE'),('a08_source_sha256','A08_POINTER_MODEL'),('a08_finish_source_sha256','A08_POINTER_FINISH'),('a08_exhaust_source_sha256','A08_POINTER_EXHAUST')]: assert m[k]==os.environ[e]
+          assert m['a08_exhaust_review']=='conformal-v1'
+          assert hashlib.sha256((dest/'index.pck').read_bytes()).hexdigest()==m['bundle_sha256']
+          PY
+          export A08_POINTER_BUNDLE=$(jq -r .bundle_sha256 /tmp/a08-exhaust-web/studio-version.json)
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8129 --bind 127.0.0.1 --directory /tmp/a08-exhaust-web >/tmp/a08-exhaust-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8129/studio-version.json >/dev/null; then break; fi
+            sleep 1
+          done
+          timeout 240s node tools/check_a08_webgl_mobile_touch.cjs 2>&1 | tee build/qa/a08-webgl-touch/touch.log
+          (cd build/qa/a08-webgl-touch && zip -q /tmp/a08-exhaust-touch.zip *.png report.json touch.log)
+          /usr/bin/python3 tools/review_a08_touch.py /tmp/a08-exhaust-touch.zip --source "$A08_POINTER_SOURCE" --model "$A08_POINTER_MODEL" --bundle "$A08_POINTER_BUNDLE" --revision "$A08_POINTER_REVISION" --extended --finish "$A08_POINTER_FINISH" --exhaust "$A08_POINTER_EXHAUST" --review exhaust --out build/qa/a08-exhaust-touch-audit/receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a08-exhaust-mobile-touch
+          path: |
+            build/qa/a08-webgl-touch/
+            build/qa/a08-exhaust-touch-audit/
+          retention-days: 14
