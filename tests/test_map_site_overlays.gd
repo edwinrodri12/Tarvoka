@@ -133,6 +133,7 @@ func _run() -> void:
     board.queue_free()
     _check_targeted_projection()
     _check_factory_inspection_text()
+    _check_capture_index()
     print("PASS map site overlays: owner visibility, city income, end-turn capture, true factory status, classic and iso render")
     quit(0)
 
@@ -293,3 +294,60 @@ func _check_factory_inspection_text()->void:
                     adversaries+=1
     assert(checks==48 and adversaries==4)
     print("PASS factory inspection truth: 48 own status cards, 4 hidden production adversaries, no battle mutation")
+
+# Independent oracle for the prior per-site scan. Test all public markers
+# and targeted queries with capturers, non-capturers, dead units and both
+# viewers. Closed/invalid phases must not advertise future actions.
+func _check_capture_index() -> void:
+    var checked: int = 0
+    var closed: int = 0
+    var witnessed: int = 0
+    for modern in [false,true]:
+        for side in [0,1]:
+            for fog in [false,true]:
+                var terrain: Array = Scenarios.terrain(0)
+                var state: Dictionary = Session.start([
+                    Roles.make_unit("A",side,Vector2i(3,4),"line"),
+                    Roles.make_unit("X",1-side,Vector2i(8,5),"line")
+                ],terrain,side,fog,false,true,modern)
+                var n: int = 0
+                for site in state["economy"]["sites"]:
+                    if site["owner"]==side or site["pos"]==Vector2i(3,4):
+                        continue
+                    var unit: Dictionary = Roles.make_unit("P%d"%n,side,site["pos"],"line" if n%3!=1 else "tank")
+                    if n%3==2:
+                        unit["hp"]=0
+                    state["units"].append(unit)
+                    n+=1
+                state=Visibility.update_exploration(state)
+                var frozen: Dictionary=state.duplicate(true)
+                var markers: Array=SiteData.snapshots(state,side)
+                for marker in markers:
+                    var cell: Vector2i=marker["pos"]
+                    var site: Dictionary=Economy.site_at(state["economy"],cell)
+                    var expected: bool=false
+                    if site["owner"]!=side:
+                        for unit in state["units"]:
+                            if unit is Dictionary and int(unit.get("hp",0))>0 and int(unit.get("faction",-1))==side and unit.get("pos")==cell and Economy.can_capture(unit):
+                                expected=true
+                                break
+                    assert(marker["capture_pending"]==expected)
+                    assert((marker["status"]=="capture")==expected)
+                    assert(SiteData.snapshot_at(state,cell,side)==marker)
+                    if expected:
+                        witnessed+=1
+                    checked+=1
+                assert(state==frozen)
+                for invalid in [0,1,2,"-1",false]:
+                    var ended: Dictionary=state.duplicate(true)
+                    ended["winner"]=invalid
+                    var before: Dictionary=ended.duplicate(true)
+                    for marker in SiteData.snapshots(ended,side):
+                        assert(not marker["capture_pending"])
+                        assert(marker["status"] in ["city","wait"])
+                        assert(marker["caption"].is_empty())
+                        assert(SiteData.snapshot_at(ended,marker["pos"],side)==marker)
+                    assert(ended==before)
+                    closed+=1
+    assert(checked>0 and witnessed>0 and closed==40)
+    print("PASS site capture index: %d exact public markers, %d capture witnesses, 40 closed phases, no mutation"%[checked,witnessed])
