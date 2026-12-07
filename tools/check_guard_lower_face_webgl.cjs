@@ -63,6 +63,7 @@ async function select(page,canvas,client,mobile,key){
   for(let attempt=0;attempt<35;attempt++){
     const c=await snapshot(page), item=c?.buttons?.[key], b=await canvas.boundingBox();
     assert.ok(item&&valid(item.full)&&inside(c.scroll)&&b,'missing actual control or scroll evidence '+key);
+    assert.equal(item.label_fits,true,'actual native label clipped: '+key);
     const v=item.visible;
     if(inside(v)&&(v[3]-v[1])*b.height>=12&&(v[2]-v[0])*b.width>=12){
       await press(page,canvas,mobile,v);

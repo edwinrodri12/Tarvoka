@@ -865,7 +865,11 @@ func _guard_web_controls_snapshot()->Dictionary:
             "Mandíbula · prueba": key="jaw"
             "Máscara · prueba": key="mask"
         if not key.is_empty():
-            result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+            var font: Font=button.get_theme_font("font")
+            var text_width: float=font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+            var padding: float=button.get_theme_stylebox("normal").get_minimum_size().x
+            result["buttons"][key]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),
+                "label_fits":button.size.x>=text_width+padding}
     return result
 
 func _guard_web_control_tick(delta: float)->void:
@@ -1749,8 +1753,9 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Insignia curva · revisión",func(): _guard_grip_compare(true,true,true,true))
     _button(_guard_grip_panel,"Blindaje y mochila · revisión",func(): _guard_grip_compare(true,true,true,true,true))
     _button(_guard_grip_panel,"Protección facial · revisión",func(): _guard_face_button(0))
-    _add_paired(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1),
-        "Máscara · prueba",func(): _guard_face_button(2))
+    # Full-width controls preserve the explicit experimental label in narrow landscape panels.
+    _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
+    _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"

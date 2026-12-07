@@ -164,6 +164,12 @@ func _run()->void:
         check(render_size.x>0 and render_size.y>0 and render_size.x<=logical.x and render_size.y<=logical.y,"render viewport is inside logical canvas")
         check(previous.size()==render_size.x*render_size.y*4,"real RGBA render dimensions")
         viewport_receipts.append({"requested":[size.x,size.y],"window":[actual.x,actual.y],"logical":[logical.x,logical.y],"render":[render_size.x,render_size.y],"capture_scope":"native_3d_subviewport"})
+        var controls: Dictionary=studio.call("_guard_web_controls_snapshot")
+        for key in ["protection","jaw","mask"]:
+            check(controls.get("buttons",{}).get(key,{}).get("label_fits",false),"complete readable face label "+key+" at "+str(size))
+        var jaw: Button=_review_button(studio,"Mandíbula · prueba")
+        var mask: Button=_review_button(studio,"Máscara · prueba")
+        check(jaw!=null and mask!=null and jaw.get_global_rect().end.y<=mask.get_global_rect().position.y,"full-width experimental controls in separate rows")
         var region: Rect2i=_head_rect(studio.model_root,studio.camera,view.size)
         var yaw: float=studio._yaw
         var zoom: float=studio._zoom
