@@ -52,6 +52,7 @@ var idle_label: Label
 var order_panel: PanelContainer
 var order_title: Label
 var order_detail: Label
+var order_forecast: Label
 var order_cancel: Button
 var end_turn_button: Button
 var supply_button: Button
@@ -263,6 +264,11 @@ func _build() -> void:
     order_row.add_child(order_words)
     order_title = _label(order_words,"",14,Chrome.GOLD)
     order_detail = _label(order_words,"",12,Chrome.TEXT)
+    order_forecast = _label(order_words,"",11,Chrome.GOLD)
+    order_forecast.name = "PrevisionPublicaSobreMapa"
+    order_forecast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    order_forecast.max_lines_visible = 2
+    order_forecast.hide()
     order_cancel = Button.new()
     order_cancel.name = "CancelarOrdenSobreMapa"
     order_cancel.text = "×"
@@ -381,6 +387,7 @@ func _clear_unavailable_projection() -> void:
 
 func refresh_from_board() -> void:
     pending_order_available=false
+    _clear_order_forecast()
     if board == null or faction_crest == null:
         return
     var state: Dictionary = board.state
@@ -538,6 +545,42 @@ func refresh_from_board() -> void:
     supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
 
+func _clear_order_forecast() -> void:
+    if order_forecast != null:
+        order_forecast.text = ""
+        order_forecast.tooltip_text = ""
+        order_forecast.hide()
+
+# Main passes the exact public forecasts it already renders in the desktop
+# cards. This additional text is advisory; it never authorizes an order.
+func bind_order_forecasts(combat: Dictionary, movement: Dictionary) -> void:
+    _clear_order_forecast()
+    if board == null or not pending_order_available or not order_panel.visible or not _valid_view_authority(board.state):
+        return
+    var side: int = board.state["faction"]
+    if board.state["winner"] != -1 or (board.ai_enabled and side != 0) or board.campaign_locked or board._ai_running or board.compare_mode:
+        return
+    var pending: Dictionary = board.pending_order
+    if pending.get("unit_id") != board.selected_id:
+        return
+    if pending.get("kind") == "move" and movement.get("valid") == true:
+        if movement.get("unit_id") != pending.get("unit_id") or movement.get("to") != pending.get("cell"):
+            return
+        order_forecast.text = "Riesgo %d→%d · Cob. %d→%d\n%s" % [
+            movement["threat_before"],movement["threat_after"],movement["cover_before"],movement["cover_after"],
+            "Teórico · niebla oculta amenazas" if movement["fog"] else "Teórico · no garantiza seguridad"]
+        order_forecast.tooltip_text = movement["headline"]+" · "+movement["caveat"]
+    elif pending.get("kind") == "attack" and combat.get("valid") == true:
+        if combat.get("attacker_id") != pending.get("unit_id") or combat.get("defender_id") != pending.get("target_id"):
+            return
+        order_forecast.text = "Rival %d→%d · Propio ≥%d PV\n%s" % [
+            combat["defender_hp"],combat["defender_after"],combat["attacker_after_min"],
+            "Unidad de un solo uso" if combat["consumed"] else "Respuesta máxima estimada"]
+        order_forecast.tooltip_text = combat["explanation"]+" · "+combat["counter_note"]
+    else:
+        return
+    order_forecast.show()
+
 func reflow_for_size(viewport: Vector2) -> void:
     if top_bar == null:
         return
@@ -588,6 +631,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         unit_stats.add_theme_font_size_override("font_size",11)
         order_title.add_theme_font_size_override("font_size",12)
         order_detail.add_theme_font_size_override("font_size",11)
+        order_forecast.add_theme_font_size_override("font_size",10)
     else:
         _corner(radar_panel,Control.PRESET_TOP_LEFT,10,65,188,178)
         camera_buttons.vertical = true
@@ -602,3 +646,4 @@ func reflow_for_size(viewport: Vector2) -> void:
         unit_stats.add_theme_font_size_override("font_size",12)
         order_title.add_theme_font_size_override("font_size",14)
         order_detail.add_theme_font_size_override("font_size",12)
+        order_forecast.add_theme_font_size_override("font_size",11)
