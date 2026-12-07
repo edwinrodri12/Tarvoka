@@ -29,6 +29,8 @@ const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const ArtIcon = preload("res://scripts/ui/UnitArtIcon.gd")
+const MoveRisk = preload("res://scripts/ui/MoveRiskComparison.gd")
+const CombatQuote = preload("res://scripts/ui/CombatPreviewData.gd")
 
 var board: Control
 var top_bar: PanelContainer
@@ -52,6 +54,10 @@ var idle_label: Label
 var order_panel: PanelContainer
 var order_title: Label
 var order_detail: Label
+var order_advisory: Label
+var _advisory_state_ref: Dictionary = {}
+var _advisory_order_ref: Dictionary = {}
+var _advisory_order_snapshot: Dictionary = {}
 var order_cancel: Button
 var end_turn_button: Button
 var supply_button: Button
@@ -263,6 +269,11 @@ func _build() -> void:
     order_row.add_child(order_words)
     order_title = _label(order_words,"",14,Chrome.GOLD)
     order_detail = _label(order_words,"",12,Chrome.TEXT)
+    order_advisory = _label(order_words,"",11,Chrome.GOLD)
+    for line in [order_title,order_detail,order_advisory]:
+        line.clip_text = true
+        line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    order_advisory.hide()
     order_cancel = Button.new()
     order_cancel.name = "CancelarOrdenSobreMapa"
     order_cancel.text = "×"
@@ -379,8 +390,48 @@ func _clear_unavailable_projection() -> void:
     order_detail.text = "Cancela la orden pendiente"
     order_detail.tooltip_text = ""
 
+func _clear_order_advisory() -> void:
+    if order_advisory != null:
+        order_advisory.text = ""
+        order_advisory.tooltip_text = ""
+        order_advisory.hide()
+        order_panel.tooltip_text = ""
+
+# Only the exact pending order from the immediately refreshed public
+# context may reuse the two already-computed presentation quotes.
+func bind_order_advisory(order: Dictionary, move: Dictionary, attack: Dictionary) -> void:
+    _clear_order_advisory()
+    if board == null or not pending_order_available or order.is_empty() or not is_same(order,_advisory_order_ref) or not is_same(order,board.pending_order) or not is_same(board.state,_advisory_state_ref) or order!=_advisory_order_snapshot:
+        return
+    if not _valid_view_authority(board.state) or board.state["winner"]!=-1 or board.state["faction"]!=last_viewer or board.campaign_locked or board._ai_running or board.compare_mode or order.get("unit_id")!=board.selected_id:
+        return
+    var tint: Color = Chrome.GOLD
+    if order.get("kind")=="move":
+        if MoveRisk.valid_public_quote(move) and move.get("unit_id")==order["unit_id"] and move["to"]==order.get("cell"):
+            order_advisory.text = "Riesgo %d→%d · Cob +%d→+%d" % [move["threat_before"],move["threat_after"],move["cover_before"],move["cover_after"]]
+            order_advisory.tooltip_text = move["headline"]+" · "+move["caveat"]
+            if move["tier"] in ["higher","cover_down"]:
+                tint = Color("#FF8981")
+            elif move["tier"] in ["lower","cover_up"]:
+                tint = Color("#81D8A6")
+        else:
+            order_advisory.text = "Riesgo sin estimación visible"
+            order_advisory.tooltip_text = "No se dispone de una comparación pública válida. No garantiza seguridad."
+    elif order.get("kind")=="attack" and CombatQuote.valid_public_quote(attack) and attack["attacker_id"]==order["unit_id"] and attack["defender_id"]==order.get("target_id"):
+        order_advisory.text = "PV rival %d→%d · %s" % [attack["defender_hp"],attack["defender_after"],"Un solo uso" if attack["consumed"] else "Aliado ≥%d" % attack["attacker_after_min"]]
+        order_advisory.tooltip_text = attack["explanation"]+" · "+attack["counter_note"]
+    else:
+        return
+    order_advisory.add_theme_color_override("font_color",tint)
+    order_panel.tooltip_text = order_advisory.tooltip_text
+    order_advisory.show()
+
 func refresh_from_board() -> void:
     pending_order_available=false
+    _advisory_state_ref={}
+    _advisory_order_ref={}
+    _advisory_order_snapshot={}
+    _clear_order_advisory()
     if board == null or faction_crest == null:
         return
     var state: Dictionary = board.state
@@ -520,6 +571,10 @@ func refresh_from_board() -> void:
                     pending_order_available=true
                     order_title.text="TOCA OTRA VEZ PARA MOVER"
                     order_detail.text="Casilla (%d,%d) · Coste %d" % [cell.x+1,cell.y+1,int(hints["moves"][cell])]
+    if pending_order_available:
+        _advisory_state_ref=state
+        _advisory_order_ref=board.pending_order
+        _advisory_order_snapshot=board.pending_order.duplicate(true)
     end_turn_button.disabled = (
         winner != -1 or control_locked or not order.is_empty() or
         (bool(board.ai_enabled) and side != 0))
