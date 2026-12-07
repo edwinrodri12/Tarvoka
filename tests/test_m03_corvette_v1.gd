@@ -166,6 +166,12 @@ func variant(faction:int,lod:int)->int:
         var steel_finish:StandardMaterial3D=(finish.get_node("GoteronPuente") as MeshInstance3D).material_override
         var rubber_finish:StandardMaterial3D=(finish.get_node("BocaEscape_1") as MeshInstance3D).material_override
         check(steel_finish.metallic>0.70 and rubber_finish.metallic<0.05 and rubber_finish.roughness>0.85,"distinct metal and rubber finish")
+        check(steel_finish.albedo_color.is_equal_approx(Color("#839195")) and steel_finish.roughness>=0.90 and steel_finish.metallic_specular<=0.31 and is_equal_approx(steel_finish.normal_scale,0.24),"satin marine hardware with restrained reflected light")
+        check(steel_finish.albedo_texture!=null and steel_finish.roughness_texture!=null and steel_finish.normal_enabled and steel_finish.normal_texture!=null and steel_finish.uv1_triplanar,"preserve shared mipmapped hardware grain")
+        for side in [-1,1]:
+            for label in ["BordeEscape_%d"%side,"CollarEscape_%d"%side,"PostePopa_%d_0"%side]:
+                check((finish.get_node(label) as MeshInstance3D).material_override==steel_finish,"same satin material on real mounted hardware "+label)
+        check(steel_finish.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque satin hardware")
         check(m.has_node("Buque/TorreProa/AcabadoTorreV16") and m.has_node("Buque/Radar/AcabadoRadarV16"),"hardware attached to original animated pivots")
         var sculpt:Node3D=m.get_node("Buque/AcabadoSuperestructuraV110")
         check(sculpt.get_child_count()>=29,"physical cabin and mast finish")
@@ -813,7 +819,7 @@ func _run()->void:
     var file:=FileAccess.open(folder+"/workload.json",FileAccess.WRITE)
     check(file!=null,"workload file")
     if file!=null:
-        file.store_string(JSON.stringify({"revision":"1.31","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
+        file.store_string(JSON.stringify({"revision":"1.32","states":workload,"unique_resources":resources.size(),"instances":instances},"  "))
         file.close()
     var focus:=Vector3(0,0.65,0)
     var views:Array[Image]=[]
@@ -872,5 +878,5 @@ func _run()->void:
     await frame(view,folder,"inspection_aft")
     view.free()
     if failures==0:
-        print("PASS M03 V1.31: 27 variants, 135 states, 24 actual native renders")
+        print("PASS M03 V1.32: 27 variants, 135 states, 24 actual native renders")
     quit(0 if failures==0 else 1)
