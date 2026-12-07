@@ -143,6 +143,7 @@ func _run() -> void:
     _check_local_cards()
     _check_camp_capability_cards()
     _check_terminal_tile_context(pristine)
+    _check_closed_site_inspections(pristine)
     print("PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards")
     quit(0)
 
@@ -372,8 +373,20 @@ func _check_local_cards()->void:
                     var actual:Dictionary=Context.snapshot(state,cell,side)
                     assert(actual==expected)
                     var text_ref:Dictionary=_legacy_inspection(state,"","",invalid,cell,side)
+                    if mode==2 and text_ref.get("kind")=="unknown":
+                        text_ref["body"]="Casilla no explorada durante la partida."
                     assert(Inspect.inspect(state,"","",invalid,cell,side)==text_ref)
                     var dossier_ref:Dictionary=_legacy_dossier(state,"","",invalid,cell,side)
+                    # The reference uses the current inspection helper. Only
+                    # closed building stats/notes intentionally depart from
+                    # the earlier dossier; preserve exact active parity.
+                    if mode==2 and dossier_ref.get("kind")=="building":
+                        dossier_ref["note"]=text_ref["body"]
+                        if dossier_ref["site_kind"]=="city":
+                            var income: int=Economy.MODERN_CITY_INCOME if bool(state["economy"].get("modern",false)) else Economy.CITY_INCOME
+                            dossier_ref["stats"]=[{"name":"INGRESO BASE","value":"+%d/turno"%income},{"name":"CAPTURA","value":"Cerrada"}]
+                        else:
+                            dossier_ref["stats"]=[{"name":"PRODUCCIÓN","value":"Cerrada"}]
                     assert(Dossier.inspect(state,"","",invalid,cell,side)==dossier_ref)
                     comparisons+=3
                 if mode in [0,1]:
@@ -491,3 +504,68 @@ func _check_terminal_tile_context(base: Dictionary) -> void:
             assert(state==fog_frozen)
     assert(checks>0 and hidden>0)
     print("PASS terminal tile context: %d read-only site cards, %d hidden cards, immutable state"%[checks,hidden])
+
+
+# Test actual output independently of the legacy helpers. A closed view
+# must never suggest a future action, regardless of actual site owner.
+func _check_closed_site_inspections(base: Dictionary) -> void:
+    var sites: int=0
+    var hidden: int=0
+    var active: int=0
+    var invalid:=Vector2i(-1,-1)
+    for viewer in [0,1]:
+        for mode in range(5):
+            var state: Dictionary=base.duplicate(true)
+            match mode:
+                0: state["winner"]=0
+                1: state["winner"]=1
+                2: state["winner"]=2
+                3: state["winner"]="-1"
+                4: state["faction"]=false
+            var review: bool=mode<2
+            var closed: String="Cerrada" if review else "No disponible"
+            var frozen: Dictionary=state.duplicate(true)
+            for site in state["economy"]["sites"]:
+                var cell: Vector2i=site["pos"]
+                var card: Dictionary=Inspect.inspect(state,"","",invalid,cell,viewer)
+                var dossier: Dictionary=Dossier.inspect(state,"","",invalid,cell,viewer)
+                assert(card["kind"]=="building" and dossier["kind"]=="building")
+                assert(dossier["name"]==card["title"] and dossier["note"]==card["body"])
+                var expected_owner: String="Neutral" if site["owner"]==-1 else ("Aliado" if site["owner"]==viewer else "Rival")
+                assert(dossier["owner"]==expected_owner)
+                var text: String=card["body"]
+                assert(not text.contains("al finalizar el turno") and not text.contains("Lista para producir"))
+                assert(not text.contains("Produce unidades") and not text.contains("Centro de mando > Producción"))
+                if site["kind"]=="city":
+                    assert(text.contains("Ingreso base:") and text.contains("solo consulta"))
+                    assert(dossier["stats"][0]["name"]=="INGRESO BASE")
+                    assert(dossier["stats"][1]=={"name":"CAPTURA","value":closed})
+                else:
+                    assert(dossier["stats"]==[{"name":"PRODUCCIÓN","value":closed}])
+                    assert(text.contains("Producción cerrada" if review else "Producción no disponible"))
+                sites+=1
+            assert(state==frozen)
+            state["fog_enabled"]=true
+            state["explored"]={"0":[],"1":[]}
+            frozen=state.duplicate(true)
+            for site in state["economy"]["sites"]:
+                var cell: Vector2i=site["pos"]
+                if Visibility.explored_cells(state,viewer).has(cell):
+                    continue
+                var card: Dictionary=Inspect.inspect(state,"","",invalid,cell,viewer)
+                assert(card["kind"]=="unknown")
+                assert(card["body"]==("Casilla no explorada durante la partida." if review else "Casilla no explorada · acciones no disponibles."))
+                assert(Dossier.inspect(state,"","",invalid,cell,viewer).is_empty())
+                hidden+=1
+            assert(state==frozen)
+        for site in base["economy"]["sites"]:
+            var cell: Vector2i=site["pos"]
+            var card: Dictionary=Inspect.inspect(base,"","",invalid,cell,viewer)
+            var dossier: Dictionary=Dossier.inspect(base,"","",invalid,cell,viewer)
+            assert(card["kind"]=="building" and dossier["kind"]=="building")
+            if site["kind"]=="city":
+                assert(card["body"].contains("al finalizar el turno"))
+                assert(dossier["stats"][0]["name"]=="INGRESO")
+            active+=1
+    assert(sites==base["economy"]["sites"].size()*10 and active==base["economy"]["sites"].size()*2 and hidden>0)
+    print("PASS closed site inspections: %d closed cards, %d hidden cells, %d active recoveries, immutable states"%[sites,hidden,active])
