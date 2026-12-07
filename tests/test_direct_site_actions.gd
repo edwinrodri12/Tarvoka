@@ -375,6 +375,7 @@ func _check_movement_batch() -> void:
     var compared: int = 0
     var combat_witnesses: int = 0
     var denied: int = 0
+    var privacy: int = 0
     for side in [0,1]:
         var own := Vector2i(0 if side==0 else 9,3)
         var forward: int = 1 if side==0 else -1
@@ -405,6 +406,19 @@ func _check_movement_batch() -> void:
                             combat_witnesses += 1
                         compared += 1
                     assert(current==frozen)
+                if fog:
+                    var distant: Dictionary = state.duplicate(true)
+                    distant["units"].append(Roles.make_unit("H",1-side,Vector2i(8 if side==0 else 1,7),"line"))
+                    var alternate: Dictionary = distant.duplicate(true)
+                    alternate["units"].back()["pos"] = Vector2i(9 if side==0 else 0,7)
+                    alternate["units"].back()["hp"] = 1
+                    var sight: Dictionary = Visibility.visible_cells(distant,side)
+                    assert(not sight.has(distant["units"].back()["pos"]))
+                    assert(not sight.has(alternate["units"].back()["pos"]))
+                    var own_ids: Array[String] = ["A","B","C","D"]
+                    assert(Hints.movement_for_units(distant,own_ids)==Hints.movement_for_units(alternate,own_ids))
+                    assert(SiteData.describe(distant,own,side)==SiteData.describe(alternate,own,side))
+                    privacy += 1
                 for invalid in [0,1,2,"-1"]:
                     var closed: Dictionary = state.duplicate(true)
                     closed["winner"] = invalid
@@ -416,5 +430,5 @@ func _check_movement_batch() -> void:
                 for uid in invalid_batch:
                     assert(invalid_batch[uid].is_empty() and Hints.for_unit(bad,uid)["moves"].is_empty())
                 denied += 1
-    assert(compared==288 and denied==60 and combat_witnesses>0)
-    print("PASS capture movement batch: 288 exact ordered movement projections, 60 denied states, combat forecasts omitted")
+    assert(compared==288 and denied==60 and privacy==6 and combat_witnesses>0)
+    print("PASS capture movement batch: 288 exact ordered movement projections, 60 denied states, 6 fog privacy pairs, combat forecasts omitted")
