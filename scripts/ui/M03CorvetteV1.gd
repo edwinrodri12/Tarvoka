@@ -145,6 +145,74 @@ static func _annular(outer:Vector2,inner:Vector2,height:float,sides:int)->ArrayM
     _geometry[key]=mesh
     return mesh
 
+# Same radius, length and smooth radial side normals as the original
+# octagonal cylinder. Triangulate each cap from its existing rim instead
+# of a redundant centre, reducing 32 triangles to 28.
+static func _compact_muzzle_collar()->ArrayMesh:
+    const KEY: String="m03_compact_muzzle_collar_v133"
+    if _geometry.has(KEY):
+        return _geometry[KEY] as ArrayMesh
+    var low:=PackedVector3Array()
+    var high:=PackedVector3Array()
+    for i in range(8):
+        var angle:float=TAU*float(i)/8.0
+        var p:=Vector3(cos(angle)*0.045,-0.024,sin(angle)*0.045)
+        low.append(p)
+        high.append(p+Vector3.UP*0.048)
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(8):
+        var j:int=(i+1)%8
+        # Clockwise winding, explicit continuous radial normals.
+        for p in [low[i],low[j],high[j],low[i],high[j],high[i]]:
+            t.set_normal(Vector3(p.x,0.0,p.z).normalized())
+            _vertex(t,p,false)
+    for i in range(1,7):
+        t.set_normal(Vector3.DOWN)
+        _face(t,low[0],low[i],low[i+1],Vector3.DOWN,false)
+        t.set_normal(Vector3.UP)
+        _face(t,high[0],high[i],high[i+1],Vector3.UP,false)
+    var mesh:ArrayMesh=t.commit()
+    _geometry[KEY]=mesh
+    return mesh
+
+# Closed octagonal cup. 48 wall/rim triangles and six triangles on
+# each cap (60 total); no added node and no redundant cap centres.
+static func _recessed_muzzle()->ArrayMesh:
+    const KEY: String="m03_recessed_muzzle_v133"
+    if _geometry.has(KEY):
+        return _geometry[KEY] as ArrayMesh
+    var front:=PackedVector3Array()
+    var back:=PackedVector3Array()
+    var rim:=PackedVector3Array()
+    var floor:=PackedVector3Array()
+    for i in range(8):
+        var angle:float=TAU*float(i)/8.0
+        var direction:=Vector3(cos(angle),0.0,sin(angle))
+        front.append(direction*0.026+Vector3.DOWN*0.006)
+        back.append(direction*0.026+Vector3.UP*0.006)
+        rim.append(direction*0.016+Vector3.DOWN*0.006)
+        floor.append(direction*0.016+Vector3.UP*0.004)
+    var t:=SurfaceTool.new()
+    t.begin(Mesh.PRIMITIVE_TRIANGLES)
+    t.set_smooth_group(-1)
+    for i in range(8):
+        var j:int=(i+1)%8
+        var radial:=Vector3(front[i].x+front[j].x,0,front[i].z+front[j].z)
+        _face(t,front[i],front[j],back[j],radial,false)
+        _face(t,front[i],back[j],back[i],radial,false)
+        _face(t,front[i],front[j],rim[j],Vector3.DOWN,false)
+        _face(t,front[i],rim[j],rim[i],Vector3.DOWN,false)
+        _face(t,rim[i],rim[j],floor[j],-radial,false)
+        _face(t,rim[i],floor[j],floor[i],-radial,false)
+    for i in range(1,7):
+        _face(t,back[0],back[i],back[i+1],Vector3.UP,false)
+        _face(t,floor[0],floor[i],floor[i+1],Vector3.DOWN,false)
+    t.generate_normals()
+    var mesh:ArrayMesh=t.commit()
+    _geometry[KEY]=mesh
+    return mesh
+
 static func _ring(z:float,w:float,low:float,high:float)->PackedVector3Array:
     var span:float=high-low
     return PackedVector3Array([
@@ -1367,7 +1435,7 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
     var lod:int=13 if detail>=13 else (8 if detail>=8 else 6)
     var root:=Node3D.new()
     root.name="Modelo3D_M03"
-    root.set_meta("m03_art_revision","1.32")
+    root.set_meta("m03_art_revision","1.33")
     root.set_meta("m03_lod",lod)
     root.set_meta("m03_faction",faction if faction>=0 and faction<Style.FACTIONS.size() else -1)
     var paint:Color=Style.faction_color(faction) if faction>=0 and faction<Style.FACTIONS.size() else STEEL
@@ -1490,7 +1558,8 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _put(turret,"Carcasa",_turret_profile(),turret_paint,Vector3(0,0.145,0))
     else:
         _block(turret,"Carcasa",Vector3(0,0.145,0),Vector3(0.34,0.19,0.31),steel)
-    _round(turret,"Silueta",Vector3(0,0.15,-0.19),0.044,0.28,8,steel,0.78).rotation.x=PI*0.5
+    # V1.33 inspection: keep the rear mount fixed while clearing the recessed muzzle.
+    _round(turret,"Silueta",Vector3(0,0.15,-0.185 if lod>=13 else -0.19),0.044,0.27 if lod>=13 else 0.28,8,steel,0.78).rotation.x=PI*0.5
     if lod>=13:
         var mast_finish:=_mat(STEEL.darkened(0.06),0.94,0.10)
         _cabin_shell_finish(mast_finish,true)
@@ -1659,8 +1728,11 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
             _round(fittings,"BocaEscape_%d"%side,Vector3(s*0.16,1.046,0.33),0.049,0.006,8,rubber)
         # All turret additions are children of the original moving pivot.
         var turret_finish:=_node(turret,"AcabadoTorreV16")
-        _round(turret_finish,"Collar",Vector3(0,0.15,-0.301),0.045,0.048,8,edge_metal).rotation.x=PI*0.5
-        _round(turret_finish,"Boca",Vector3(0,0.15,-0.332),0.026,0.008,8,rubber).rotation.x=PI*0.5
+        _put(turret_finish,"Collar",_compact_muzzle_collar(),edge_metal,Vector3(0,0.15,-0.301)).rotation.x=PI*0.5
+        # Actual closed annular rim, with the old front envelope preserved.
+        # Integrated opaque dark floor, without an extra mesh or draw call.
+        # Cosmetic geometry only; the existing turret and FX pivots are unchanged.
+        _put(turret_finish,"Boca",_recessed_muzzle(),rubber,Vector3(0,0.15,-0.330)).rotation.x=PI*0.5
         _block(turret_finish,"Escotilla",Vector3(0,0.249,0.025),Vector3(0.13,0.025,0.13),panel)
         _box(turret_finish,"Visor",Vector3(0.094,0.221,-0.12),Vector3(0.074,0.032,0.036),glass)
         # Coaxial shoulder collar fits the existing barrel and stays on
