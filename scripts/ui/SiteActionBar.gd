@@ -1,6 +1,8 @@
 extends VBoxContainer
 class_name TarvokaSiteActionBar
 
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+
 signal capturer_requested(unit_id: String, site_pos: Vector2i)
 signal production_requested(site_pos: Vector2i)
 
@@ -106,7 +108,7 @@ func bind_site(data: Dictionary) -> void:
     var friendly: Variant = data.get("friendly")
     var known: Variant = data.get("owner_known")
     var kind: String = str(data.get("kind",""))
-    _production_allowed = _active_projection and production is bool and production and friendly is bool and friendly and known is bool and known and kind in ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
+    _production_allowed = _active_projection and production is bool and production and friendly is bool and friendly and known is bool and known and kind in Economy.MODERN_PRODUCERS
     production_button.visible = _production_allowed
     production_button.disabled = not production_button.visible
     var status: String = str(data.get("status",""))
