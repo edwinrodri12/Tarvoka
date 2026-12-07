@@ -225,8 +225,9 @@ func _check_production_confirmation(scene:Control,menu:Control)->void:
     var expected:Dictionary=Session.purchase(board.state,first,"line")
     assert(expected["valid"] and board.can_purchase_selected("line"))
     menu.production_purchase_buttons["line"].pressed.emit()
-    menu.production_confirm_dialog.confirmed.emit()
-    assert(signals==["line"] and board.state==expected["state"] and not menu.visible)
+    assert(menu.production_confirm_dialog.visible and not menu.production_confirm_dialog.dialog_hide_on_ok)
+    menu.production_confirm_dialog.get_ok_button().pressed.emit()
+    assert(signals==["line"] and board.state==expected["state"] and not menu.visible and not menu.production_confirm_dialog.visible)
     var bought:Dictionary=board.state
     menu.production_confirm_dialog.confirmed.emit()
     assert(signals==["line"] and is_same(board.state,bought))
@@ -312,8 +313,8 @@ func _check_command_navigation(scene:Control,menu:Control)->void:
     print("PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery")
     print("PASS legacy stale order cancellation: three cancel controls recover without an actor or site")
 
-# Use the actual Godot OK and Cancel buttons, not just synthetic confirmed
-# signals. A programmatic dismissal must invalidate the transaction too.
+# In addition to the native OK path in the previous test, exercise native
+# Cancel and programmatic dismissal without a transaction.
 func _check_dialog_visibility(scene:Control,menu:Control)->void:
     var board:Control=scene.board
     var original:Dictionary=board.state
