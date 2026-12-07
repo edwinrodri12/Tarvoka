@@ -88,6 +88,7 @@ func _run() -> void:
     widget.production_button.pressed.emit()
     assert(production_requests.size() == 1 and production_requests[0] == factory)
     _check_review_actions(widget)
+    _check_stable_popup(widget,details,own)
     widget.bind_site({})
     assert(not widget.visible)
     widget.queue_free()
@@ -213,3 +214,44 @@ func _check_review_actions(widget:Control)->void:
     widget.production_button.pressed.emit()
     assert(purchases.size()==count)
     print("PASS read-only site review: 20 projections, 32 blocked stale actions, 16 closed captures, no battle mutation")
+
+# Retain the actual menu items on an identical frame refresh; changes in
+# site, IDs, or labels must replace the old menu, not repurpose a stale row.
+func _check_stable_popup(widget:Control,city:Dictionary,factory:Dictionary)->void:
+    var popup:PopupMenu=widget.capturer_menu.get_popup()
+    var picks:Array=[]
+    widget.capturer_requested.connect(func(uid:String,pos:Vector2i): picks.append([uid,pos]))
+    var frozen:Dictionary=city.duplicate(true)
+    var repeats:int=0
+    widget.bind_site(city)
+    assert(popup.item_count==2)
+    var first_text:String=popup.get_item_text(0)
+    popup.set_item_metadata(0,"unchanged-frame")
+    for frame in range(32):
+        widget.bind_site(city.duplicate(true))
+        assert(popup.get_item_metadata(0)=="unchanged-frame")
+        assert(popup.item_count==2 and popup.get_item_text(0)==first_text)
+        repeats+=1
+    var changed:Dictionary=city.duplicate(true)
+    changed["capturers"][0]["reachable_now"]=false
+    widget.bind_site(changed)
+    assert(popup.get_item_metadata(0)==null and popup.get_item_text(0)!=first_text)
+    popup.set_item_metadata(0,"old-target")
+    var switched:Dictionary=changed.duplicate(true)
+    switched["pos"]=factory["pos"]
+    widget.bind_site(switched)
+    assert(popup.get_item_metadata(0)==null)
+    popup.id_pressed.emit(0)
+    assert(picks.back()==["A",factory["pos"]])
+    popup.set_item_metadata(0,"old-roster")
+    switched["capturers"].reverse()
+    widget.bind_site(switched)
+    assert(popup.get_item_metadata(0)==null)
+    popup.id_pressed.emit(0)
+    assert(picks.back()==["B",factory["pos"]])
+    widget.bind_site({})
+    var count:int=picks.size()
+    popup.id_pressed.emit(0)
+    assert(picks.size()==count and popup.item_count==0)
+    assert(city==frozen and repeats==32)
+    print("PASS stable site popup: 32 identical refreshes, 3 invalidations, cleared selection and exact signals")

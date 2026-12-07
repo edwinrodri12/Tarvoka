@@ -8,6 +8,7 @@ var title_label: Label
 var capturer_menu: MenuButton
 var production_button: Button
 var _ids: Array[String] = []
+var _labels: Array[String] = []
 var _site_pos := Vector2i(-1,-1)
 
 func _ready() -> void:
@@ -42,6 +43,7 @@ func _ready() -> void:
 func bind_site(data: Dictionary) -> void:
     if not bool(data.get("valid",false)):
         _ids.clear()
+        _labels.clear()
         _site_pos = Vector2i(-1,-1)
         capturer_menu.get_popup().hide()
         capturer_menu.get_popup().clear()
@@ -49,14 +51,10 @@ func bind_site(data: Dictionary) -> void:
         production_button.disabled = true
         hide()
         return
-    _site_pos = data.get("pos",Vector2i(-1,-1))
+    var next_pos: Vector2i = data.get("pos",Vector2i(-1,-1))
     title_label.text = str(data.get("detail",""))
-    # Main rebinds this widget during ordinary HUD refreshes. Do not close
-    # a usable popup on every frame; close only when its options disappear.
-    if data.get("capturers",[]).is_empty():
-        capturer_menu.get_popup().hide()
-    capturer_menu.get_popup().clear()
-    _ids.clear()
+    var next_ids: Array[String] = []
+    var next_labels: Array[String] = []
     for unit in data.get("capturers",[]):
         if not unit is Dictionary:
             continue
@@ -68,9 +66,19 @@ func bind_site(data: Dictionary) -> void:
             label_text += " · Llega este turno"
         else:
             label_text += " · Distancia directa %d" % int(unit.get("distance",0))
-        var index: int = _ids.size()
-        _ids.append(uid)
-        capturer_menu.get_popup().add_item(label_text,index)
+        next_ids.append(uid)
+        next_labels.append(label_text)
+    # Rebinding the same projection is common during HUD refresh. Keep the
+    # existing menu/focus intact; close a changed menu before replacing indices.
+    if next_pos != _site_pos or next_ids != _ids or next_labels != _labels:
+        var popup: PopupMenu = capturer_menu.get_popup()
+        popup.hide()
+        popup.clear()
+        _ids = next_ids
+        _labels = next_labels
+        for index in range(_ids.size()):
+            popup.add_item(_labels[index],index)
+    _site_pos = next_pos
     var total: int = int(data.get("capturer_count",0))
     capturer_menu.text = "Ubicar tropa (%d)" % total
     capturer_menu.disabled = _ids.is_empty()
@@ -84,7 +92,7 @@ func bind_site(data: Dictionary) -> void:
     show()
 
 func _on_capturer_chosen(index: int) -> void:
-    if index < 0 or index >= _ids.size() or _site_pos == Vector2i(-1,-1):
+    if not visible or not capturer_menu.visible or capturer_menu.disabled or index < 0 or index >= _ids.size() or _site_pos == Vector2i(-1,-1):
         return
     capturer_requested.emit(_ids[index],_site_pos)
 
