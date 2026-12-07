@@ -845,11 +845,16 @@ func _guard_control_full_rect(control: Control)->Array[float]:
 func _guard_web_controls_snapshot()->Dictionary:
     if _role!="line" or (category_picker!=null and category_picker.selected!=0) or not is_instance_valid(_guard_grip_panel):
         return {}
-    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"last_face_selection":_guard_face_click_receipt}
+    var result: Dictionary={"role":"line","tab":studio_active_tab,"camera":_logistic_control_rect(studio_tab_camera),"buttons":{},"scroll":[],"scrollbar":{},"last_face_selection":_guard_face_click_receipt}
     var ancestor: Node=_guard_grip_panel.get_parent()
     while ancestor!=null:
         if ancestor is ScrollContainer:
-            result["scroll"]=_guard_control_full_rect(ancestor as Control)
+            var scroll: ScrollContainer=ancestor as ScrollContainer
+            result["scroll"]=_guard_control_full_rect(scroll)
+            var bar: VScrollBar=scroll.get_v_scroll_bar()
+            if is_instance_valid(bar) and bar.is_visible_in_tree():
+                result["scrollbar"]={"rect":_guard_control_full_rect(bar),
+                    "value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
             break
         ancestor=ancestor.get_parent()
     for item in _guard_grip_panel.find_children("*","Button",true,false):
