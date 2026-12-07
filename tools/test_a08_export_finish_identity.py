@@ -15,6 +15,7 @@ BROWSER=(ROOT/'tools/check_a08_shared_webgl.cjs').read_text()
 MODEL='scripts/ui/A08BomberV1.gd'
 FINISH='scripts/ui/A08InspectionFinishV110.gd'
 EXHAUST='scripts/ui/A08ExhaustInspectionReview.gd'
+NEUTRAL='scripts/ui/A08NeutralPanelFinishReview.gd'
 
 
 def section(source,start,end):
@@ -54,7 +55,7 @@ class FinishIdentityTests(unittest.TestCase):
         m=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64)
         if served is not None: m['a08_finish_source_sha256']=served
         if served_exhaust is not None: m['a08_exhaust_source_sha256']=served_exhaust
-        exec(PUBLIC,dict(a08_engine_macro='',a08_exhaust_review='',a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
+        exec(PUBLIC,dict(a08_neutral='',a08_neutral_review='',a08_engine_macro='',a08_exhaust_review='',a08_exhaust=expected_exhaust,a08=m['a08'],a08_source=m['a08_source_sha256'],a08_finish=expected,manifest=m,page='href="?unidad=a08" '+m['a08']))
     def test_public_legacy_and_modern(self):
         self.public('',None); self.public(DIGEST,DIGEST)
     def test_public_wrong_or_missing(self):
@@ -164,7 +165,41 @@ class FinishIdentityTests(unittest.TestCase):
         no_exhaust=dict(base);del no_exhaust['a08_exhaust_review']
         self.assertNotEqual(run(no_exhaust,no_exhaust).returncode,0)
 
+    def test_neutral_source_contract(self):
+        adapter=Path('scripts/ui/BastionStudioAdapter.gd')
+        finish=b'const STRUCTURE_FLAG:String="a08_structural_panel_review"\nconst COCKPIT_FLAG:String="a08_cockpit_intake_review"'
+        exhaust=b'const FLAG:String="a08_exhaust_conformal_review"'
+        adapter.write_bytes(b'func _a08_review_key(\nfunc _a08_set_review_mode(\nrevision-cabina\nrevision-motores\n_a08_exhaust_requested')
+        info=self.manifest(finish=finish,exhaust_dependency=True,exhaust=exhaust)
+        self.assertNotIn('a08_neutral_review',info)
+        with Path(MODEL).open('ab') as f:f.write(b'\npreload("res://'+NEUTRAL.encode()+b'")')
+        def run():
+            result={};exec(BUILD,dict(Path=Path,hashlib=hashlib,re=re,info=result));return result
+        with self.assertRaisesRegex(AssertionError,'Missing A08 neutral panel dependency'):run()
+        Path(NEUTRAL).write_bytes(b'const FLAG:String="a08_neutral_panel_finish_review"')
+        self.assertNotIn('a08_neutral_review',run())
+        with adapter.open('ab') as f:f.write(b'\nrevision-paneles')
+        with self.assertRaisesRegex(AssertionError,'Incomplete A08 neutral Studio'):run()
+        with adapter.open('ab') as f:f.write(b'\n_a08_neutral_requested\nA08NeutralReview.FLAG')
+        result=run()
+        self.assertEqual(result['a08_neutral_review'],'neutral-v1')
+        self.assertEqual(result['a08_neutral_source_sha256'],hashlib.sha256(Path(NEUTRAL).read_bytes()).hexdigest())
+
+    def test_neutral_browser_contract(self):
+        base=dict(a08='V1.10.3 EN REVISION',a08_source_sha256='b'*64,source_commit='a'*40,bundle_sha256='d'*64,a08_finish_source_sha256=DIGEST,a08_exhaust_source_sha256='f'*64,a08_optional_review='structural-v1',a08_cockpit_review='conformal-v1',a08_exhaust_review='conformal-v1',a08_neutral_review='neutral-v1',a08_neutral_source_sha256='e'*64)
+        env=dict(os.environ,EXPECTED_A08_FINISH=DIGEST,EXPECTED_A08_EXHAUST='f'*64,EXPECTED_A08_NEUTRAL='e'*64,EXPECTED_A08_NEUTRAL_REVIEW='neutral-v1')
+        def run(left,right):
+            return subprocess.run(['node','-e','const manifest='+json.dumps(left)+';const served='+json.dumps(right)+';\n'+JS_LOCAL+'\n'+JS_SERVED],env=env,capture_output=True,text=True)
+        result=run(base,base)
+        self.assertEqual(result.returncode,0,result.stderr)
+        for key in ('a08_neutral_review','a08_neutral_source_sha256','a08_exhaust_review'):
+            bad=dict(base);del bad[key]
+            self.assertNotEqual(run(bad,bad).returncode,0)
+            self.assertNotEqual(run(base,bad).returncode,0)
+
     def test_workflow_wiring(self):
+        self.assertEqual(WORKFLOW.count('a08_neutral_review: ${{ steps.studio_identity.outputs.a08_neutral_review }}'),1)
+        self.assertEqual(WORKFLOW.count('EXPECTED_A08_NEUTRAL_REVIEW: ${{ needs.build.outputs.a08_neutral_review }}'),2)
         self.assertEqual(WORKFLOW.count('a08_engine_macro: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ steps.studio_identity.outputs.a08_engine_macro }}'),1)
         self.assertEqual(WORKFLOW.count('EXPECTED_A08_ENGINE_MACRO: ${{ needs.build.outputs.a08_engine_macro }}'),2)
