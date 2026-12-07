@@ -101,11 +101,13 @@ func _run() -> void:
     await process_frame
     var board = main.board
     board.new_game(0,false,false,false,true,true)
+    # Desktop/headless starts expanded; exercise the actual visible Android HUD.
+    main._set_compact_hud(true)
     var saved_state: Dictionary = board.state.duplicate(true)
     board.inspected_cell = city
     main._process(0.0)
     assert(main.compact_site_actions.visible and main.sidebar_site_actions.visible)
-    assert(main.compact_site_actions.capturer_menu.visible)
+    assert(main.compact_site_actions.capturer_menu.is_visible_in_tree())
     assert(not main.compact_site_actions.production_button.visible)
     assert(main.compact_info_panel.mouse_filter == Control.MOUSE_FILTER_PASS)
     assert(board.state == saved_state)
@@ -122,7 +124,7 @@ func _run() -> void:
     board.inspected_cell = factory
     main._process(0.0)
     assert(main.compact_site_actions.visible)
-    assert(main.compact_site_actions.production_button.visible)
+    assert(main.compact_site_actions.production_button.is_visible_in_tree())
     main.compact_site_actions.production_button.pressed.emit()
     assert(main.command_menu.visible)
     assert(main.command_menu.tabs.current_tab == 2)
