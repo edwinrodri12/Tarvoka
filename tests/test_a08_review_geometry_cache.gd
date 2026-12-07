@@ -78,6 +78,24 @@ func _run() -> void:
         check(extra!=null,"bounded cache still builds uncached meshes")
     check(Finish.review_geometry_cache_stats().entries==Finish.MAX_REVIEW_GEOMETRY,"hard capacity")
     support.free()
+    # Clearing the cache must release ownership, not invalidate live models.
+    Finish.clear_review_geometry_cache()
+    var live:=build(0,13,2)
+    var live_parts:Dictionary=details(live)
+    Finish.clear_review_geometry_cache()
+    check(Finish.review_geometry_cache_stats()=={"entries":0,"hits":0,"misses":0},"clear while model is live")
+    var fresh:=build(0,13,2)
+    compare(live,fresh,23,false)
+    var fresh_parts:Dictionary=details(fresh)
+    for k in live_parts:
+        if not fresh_parts.has(k): continue
+        var live_part:MeshInstance3D=live_parts[k]
+        var fresh_part:MeshInstance3D=fresh_parts[k]
+        check(live_part.mesh!=fresh_part.mesh,"new resource after clear")
+    check(Art.pose(live,"attack",0.35,2) and Art.pose(fresh,"attack",0.35,2),"live model still usable after clear")
+    compare(live,fresh,23,false)
+    live.free()
+    fresh.free()
     # Record actual elapsed build times; no timing-dependent correctness gate.
     # Warm other native loft/texture caches first to isolate the new cache.
     var sample:=build(0,13,2)
