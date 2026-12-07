@@ -239,9 +239,11 @@ var _g16_tween: Tween
 const A08PreviewArt=preload("res://scripts/ui/A08BomberV1.gd")
 const A08ReviewFinish=preload("res://scripts/ui/A08InspectionFinishV110.gd")
 const A08ExhaustReview=preload("res://scripts/ui/A08ExhaustInspectionReview.gd")
+const A08NeutralReview=preload("res://scripts/ui/A08NeutralPanelFinishReview.gd")
 var _a08_review_requested:bool=false
 var _a08_cockpit_requested:bool=false
 var _a08_exhaust_requested:bool=false
+var _a08_neutral_requested:bool=false
 var _a08_tween: Tween
 var _a08_lod: int=13
 var _a08_camera_owned: bool=false
@@ -431,8 +433,9 @@ func _ready() -> void:
     if OS.has_feature("web") and launch_role=="bomber":
         var a08_art:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
         _a08_review_requested=_a08_review_key(str(a08_art))
-        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores"]
-        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower()=="revision-motores"
+        _a08_cockpit_requested=str(a08_art).strip_edges().to_lower() in ["revision-cabina","revision-motores","revision-paneles"]
+        _a08_exhaust_requested=str(a08_art).strip_edges().to_lower() in ["revision-motores","revision-paneles"]
+        _a08_neutral_requested=str(a08_art).strip_edges().to_lower()=="revision-paneles"
     var launch_index: int=P06Models.ROLES.find(launch_role)
     if launch_index>=0:
         role_picker.select(launch_index)
@@ -458,7 +461,7 @@ func _ready() -> void:
     if launch_role=="fighter":
         _fighter_queue_web_report()
     if launch_role=="bomber":
-        if OS.has_feature("web") and _a08_exhaust_requested:
+        if OS.has_feature("web") and _a08_exhaust_requested and not _a08_neutral_requested:
             var a08_view:Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
             if str(a08_view).strip_edges().to_lower()=="motores":
                 _a08_look("engines")
@@ -6969,6 +6972,7 @@ func _display_role(role: String) -> void:
         _a08_review_requested=false
         _a08_cockpit_requested=false
         _a08_exhaust_requested=false
+        _a08_neutral_requested=false
         _a08_release_camera()
     elif _role!="bomber":
         _a08_focus="general"
@@ -8110,7 +8114,9 @@ func _update_details() -> void:
         detail_label.text="A08 V%s EN REVISIÓN · LOD%d · %d mallas · D%d/4"%[A08PreviewArt.REVISION,int(model_root.get_meta("a08_lod")),P06Models.inspect_meshes(model_root),A08PreviewArt.stage(model_root)]
         status_label.text="A08 · %s · modelo y acciones visuales"%str(Factions.FACTIONS[_faction]["name"])
         if _a08_review_requested:
-            if model_root.has_meta(A08ExhaustReview.FLAG):
+            if model_root.has_meta(A08NeutralReview.FLAG):
+                status_label.text+=" · CANDIDATO PANELES NO FINAL"
+            elif model_root.has_meta(A08ExhaustReview.FLAG):
                 status_label.text+=" · CANDIDATO MOTORES NO FINAL"
             elif model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG):
                 status_label.text+=" · CANDIDATO CABINA NO FINAL"
@@ -8380,23 +8386,26 @@ func _a08_stop() -> void:
 
 # Explicit opt-in only. Standard URLs and all tactical builds stay V1.10.3.
 func _a08_review_key(key:String) -> bool:
-    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores"]
+    return key.strip_edges().to_lower() in ["revision-estructural","revision-cabina","revision-motores","revision-paneles"]
 
 func _a08_set_review(enabled:bool) -> bool:
     return _a08_set_review_mode("structural" if enabled else "standard")
 
 func _a08_set_review_mode(mode:String) -> bool:
-    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust"]:
+    if _role!="bomber" or not A08PreviewArt.has_model(model_root) or mode not in ["standard","structural","cockpit","exhaust","neutral"]:
         return false
     _a08_review_requested=mode!="standard"
-    _a08_cockpit_requested=mode in ["cockpit","exhaust"]
-    _a08_exhaust_requested=mode=="exhaust"
+    _a08_cockpit_requested=mode in ["cockpit","exhaust","neutral"]
+    _a08_exhaust_requested=mode in ["exhaust","neutral"]
+    _a08_neutral_requested=mode=="neutral"
     _a08_rebuild(_a08_lod,A08PreviewArt.stage(model_root))
-    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust"])
-        and _a08_exhaust_requested==(mode=="exhaust")
+    return (_a08_review_requested==(mode!="standard") and _a08_cockpit_requested==(mode in ["cockpit","exhaust","neutral"])
+        and _a08_exhaust_requested==(mode in ["exhaust","neutral"])
+        and _a08_neutral_requested==(mode=="neutral")
         and model_root.has_meta(A08ReviewFinish.STRUCTURE_FLAG)==(mode!="standard" and _a08_lod==13)
-        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust"]) and _a08_lod==13)
-        and model_root.has_meta(A08ExhaustReview.FLAG)==(mode=="exhaust" and _a08_lod==13))
+        and model_root.has_meta(A08ReviewFinish.COCKPIT_FLAG)==((mode in ["cockpit","exhaust","neutral"]) and _a08_lod==13)
+        and model_root.has_meta(A08ExhaustReview.FLAG)==((mode in ["exhaust","neutral"]) and _a08_lod==13)
+        and model_root.has_meta(A08NeutralReview.FLAG)==(mode=="neutral" and _a08_lod==13))
 
 func _a08_rebuild(lod: int,stage: int) -> void:
     if _role!="bomber" or lod not in [6,8,13]:
@@ -8404,14 +8413,16 @@ func _a08_rebuild(lod: int,stage: int) -> void:
     _a08_stop()
     var replacement:Node3D
     if _a08_review_requested and lod==13:
-        replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested)
+        replacement=A08PreviewArt.build(_faction,lod,true,true,true,true,true,true,true,true,true,_a08_cockpit_requested,_a08_exhaust_requested,_a08_neutral_requested)
         if (not A08PreviewArt.has_model(replacement) or not replacement.has_meta(A08ReviewFinish.STRUCTURE_FLAG)
                 or (_a08_cockpit_requested and not replacement.has_meta(A08ReviewFinish.COCKPIT_FLAG))
-                or (_a08_exhaust_requested and not replacement.has_meta(A08ExhaustReview.FLAG))):
+                or (_a08_exhaust_requested and not replacement.has_meta(A08ExhaustReview.FLAG))
+                or (_a08_neutral_requested and not replacement.has_meta(A08NeutralReview.FLAG))):
             if is_instance_valid(replacement): replacement.free()
             _a08_review_requested=false
             _a08_cockpit_requested=false
             _a08_exhaust_requested=false
+            _a08_neutral_requested=false
             push_error("A08 optional candidate failed; restoring published default")
             replacement=P06Models.build("bomber",_faction,true,lod)
     else:
@@ -8474,7 +8485,7 @@ func _a08_look(focus: String) -> void:
     if _role!="bomber" or not A08PreviewArt.has_model(model_root) or focus not in ["general","front","rear","left","right","top","bottom","engines"]:
         return
     if focus=="engines":
-        if not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0:
+        if _a08_neutral_requested or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0:
             return
         _a08_stop()
     _a08_stop_spin()
@@ -8513,7 +8524,7 @@ func _a08_camera_update(conservative: bool=false) -> void:
     if not _a08_camera_owned:
         _a08_saved_camera=camera.global_transform
         _a08_camera_owned=true
-    if _a08_focus=="engines" and (conservative or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0):
+    if _a08_focus=="engines" and (conservative or _a08_neutral_requested or not _a08_exhaust_requested or not model_root.has_meta(A08ExhaustReview.FLAG) or A08PreviewArt.stage(model_root)!=0):
         _a08_focus="rear"
         _yaw=0.0
         _zoom=1.0
@@ -8620,8 +8631,8 @@ func _a08_entry_evidence() -> Dictionary:
         result["center_x_ratio"]=bounds.get_center().x/maxf(0.001,h*aspect)
         result["center_y_ratio"]=bounds.get_center().y/maxf(0.001,h)
     if _a08_review_requested:
-        result["review"]="exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural")
-        result["review_active"]=model_root.has_meta(A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG))
+        result["review"]="neutral" if _a08_neutral_requested else ("exhaust" if _a08_exhaust_requested else ("cockpit" if _a08_cockpit_requested else "structural"))
+        result["review_active"]=model_root.has_meta(A08NeutralReview.FLAG if _a08_neutral_requested else (A08ExhaustReview.FLAG if _a08_exhaust_requested else (A08ReviewFinish.COCKPIT_FLAG if _a08_cockpit_requested else A08ReviewFinish.STRUCTURE_FLAG)))
         result["review_extra_triangles"]=int(model_root.get_meta("a08_structure_triangles",0))+int(model_root.get_meta("a08_cockpit_triangles",0))+int(model_root.get_meta("a08_exhaust_triangles",0))
     return result
 
