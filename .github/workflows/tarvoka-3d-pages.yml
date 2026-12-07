@@ -3327,6 +3327,11 @@ jobs:
           required_exhaust = Path('/tmp/tarvoka-a08-required-exhaust-review')
           if required_exhaust.is_file():
               assert info.get('a08_exhaust_review') == required_exhaust.read_text().strip(), 'Required A08 exhaust capability lost during export'
+          macro_adapter = Path('scripts/ui/BastionStudioAdapter.gd').read_bytes()
+          if b'func _a08_engine_bounds()' in macro_adapter:
+              assert info.get('a08_exhaust_review') == 'conformal-v1', 'Missing exhaust predecessor for macro camera'
+              assert b'var a08_view:Variant=' in macro_adapter and b'_a08_look("engines")' in macro_adapter and b'result["focus"]="engines"' in macro_adapter, 'Incomplete A08 macro camera'
+              info['a08_engine_macro'] = 'rear-pair-v1'
           landing_adapter = Path('scripts/ui/CampUnifiedStudioAdapterV1.gd').read_text(encoding='utf-8')
           if 'res://scripts/ui/M07LandingShipV1.gd' in landing_adapter:
               landing_art = Path('scripts/ui/M07LandingShipV1.gd').read_bytes()
@@ -3399,6 +3404,8 @@ jobs:
                       continue
                   href = '?unidad=a08' + ('&amp;arte=' + mode if mode else '')
                   links.append('<a data-a08-mode="' + mode + '" href="' + href + '">' + html.escape(label) + '</a>')
+              if info.get('a08_engine_macro') == 'rear-pair-v1' and info.get('a08_exhaust_review') == 'conformal-v1':
+                  links.append('<a data-a08-view="motores" href="?unidad=a08&amp;arte=revision-motores&amp;vista=motores">Motores · acercamiento</a>')
               a08_menu = '<section id="tarvoka-a08-review-menu" hidden aria-label="Acabados de A08"><strong>Acabados A08 · no finales</strong>' + ''.join(links) + '</section>'
           a02_menu = """<script>
           (() => {
@@ -3429,6 +3436,8 @@ jobs:
               const requested = (query.get('arte') || '').trim().toLowerCase();
               const links = [...a08ReviewMenu.querySelectorAll('a[data-a08-mode]')];
               const active = links.some(link => link.dataset.a08Mode === requested) ? requested : '';
+              const macroLink = a08ReviewMenu.querySelector('a[data-a08-view="motores"]');
+              const macroActive = !!macroLink && active === 'revision-motores' && (query.get('vista') || '').trim().toLowerCase() === 'motores';
               a08ReviewMenu.style.cssText = 'display:grid;gap:5px;padding:7px 0;border-top:1px solid #e1c275';
               for (const link of links) {
                 const mode = link.dataset.a08Mode;
@@ -3436,10 +3445,19 @@ jobs:
                 if (mode) target.set('arte',mode);
                 link.href = '?' + target.toString();
                 link.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
-                if (mode === active) {
+                if (mode === active && !macroActive) {
                   link.setAttribute('aria-current','page');
                   link.style.fontWeight = '700';
                   link.style.background = '#394355';
+                }
+              }
+              if (macroLink) {
+                macroLink.href = '?' + new URLSearchParams({unidad:alias,arte:'revision-motores',vista:'motores'}).toString();
+                macroLink.style.cssText = 'display:block;padding:9px 8px;color:#ffe5a0;background:#111d2e;border:1px solid #e1c275;border-radius:4px;text-decoration:none;min-height:24px';
+                if (macroActive) {
+                  macroLink.setAttribute('aria-current','page');
+                  macroLink.style.fontWeight = '700';
+                  macroLink.style.background = '#394355';
                 }
               }
               a08ReviewMenu.hidden = false;
