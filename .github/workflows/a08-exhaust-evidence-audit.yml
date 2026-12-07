@@ -1,0 +1,58 @@
+name: TARVOKA A08 fourth mode independent archive audit
+on:
+  push:
+    branches: ['qa/a08-exhaust-four-mode-studio-20261207']
+    paths: ['tools/review_a08_exhaust_evidence.py','tools/test_review_a08_exhaust_evidence.py','.github/workflows/a08-exhaust-evidence-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EXACT_RUN: '47751162407'
+      EXACT_SOURCE: '7f4a92c5312851fb3fb7c2c8d283cde7277073ea'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run independent audit fixtures
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 tools/test_review_a08_evidence.py
+          /usr/bin/python3 tools/test_review_a08_exhaust_evidence.py
+      - name: Reopen exact four-mode export when complete
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 36); do
+            meta=$(gh run view "$EXACT_RUN" --json headSha,conclusion,status,workflowName,event)
+            test "$(jq -r .headSha <<< "$meta")" = "$EXACT_SOURCE"
+            test "$(jq -r .event <<< "$meta")" = push
+            test "$(jq -r .workflowName <<< "$meta")" = 'Publish TARVOKA native 3D art studio'
+            if test "$(jq -r .status <<< "$meta")" = completed; then
+              test "$(jq -r .conclusion <<< "$meta")" = success
+              break
+            fi
+            sleep 20
+          done
+          test "$(jq -r .conclusion <<< "$meta")" = success
+          mkdir -p /tmp/a08-four/archive /tmp/a08-four/pages build/qa/a08-four-audit
+          gh run download "$EXACT_RUN" -n tarvoka-a08-webgl-replay -D /tmp/a08-four/archive
+          gh run download "$EXACT_RUN" -n github-pages -D /tmp/a08-four/pages
+          tar -xf /tmp/a08-four/pages/artifact.tar -C /tmp/a08-four/pages
+          test -s /tmp/a08-four/pages/index.pck
+          for f in A08BomberV1 A08InspectionFinishV110 A08ExhaustInspectionReview BastionStudioAdapter; do
+            git show "$EXACT_SOURCE:scripts/ui/$f.gd" > "/tmp/a08-four/$f.gd"
+          done
+          /usr/bin/python3 tools/review_a08_exhaust_evidence.py --archive /tmp/a08-four/archive --model /tmp/a08-four/A08BomberV1.gd --finish /tmp/a08-four/A08InspectionFinishV110.gd --exhaust /tmp/a08-four/A08ExhaustInspectionReview.gd --adapter /tmp/a08-four/BastionStudioAdapter.gd --pck /tmp/a08-four/pages/index.pck --source "$EXACT_SOURCE" --out build/qa/a08-four-audit/receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a08-four-mode-independent-audit
+          path: build/qa/a08-four-audit/receipt.json
+          retention-days: 14
