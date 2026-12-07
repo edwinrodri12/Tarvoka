@@ -3686,7 +3686,8 @@ func _rotate(degrees: float) -> void:
         _a08_stop_spin()
     if _role=="fighter":
         _fighter_stop_spin()
-    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
+    elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"] or (_role=="line" and _guard_face_focus):
+        # A manual drag must own the visible face angle immediately.
         _medic_cancel_spin()
     super._rotate(degrees)
     if _role in ["fighter","infantry_medic","infantry_sniper","infantry_logistic","bomber"]:
