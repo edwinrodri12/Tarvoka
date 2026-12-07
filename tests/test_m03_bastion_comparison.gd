@@ -145,12 +145,12 @@ func capture(view:SubViewport,cam:Camera3D,model:Node3D,tag:String,folder:String
             # Projected centering eliminates the unused D3 margin without
             # changing the view direction or enlarging a saved PNG.
             cam.global_position+=cam.global_transform.basis.x*((min_x+max_x)*0.5)+cam.global_transform.basis.y*((min_y+max_y)*0.5)
-            cam.size=maxf(max_y-min_y,(max_x-min_x)/aspect)*1.23
+            cam.size=maxf(max_y-min_y,(max_x-min_x)/aspect)*1.25
             var coverage:float=maxf((max_y-min_y)/cam.size,(max_x-min_x)/(cam.size*aspect))
-            check(absf(coverage-1.0/1.23)<0.001,"equal projected D0 framing "+tag)
+            check(absf(coverage-1.0/1.25)<0.001,"equal projected D0 framing "+tag)
             frame_evidence.append({"angle":i,"coverage":coverage,"camera_size":cam.size,"vertices":points.size()})
         else:
-            cam.size=2.0*maxf(half_y,half_x/aspect)*1.23
+            cam.size=2.0*maxf(half_y,half_x/aspect)*1.25
         await process_frame
         await process_frame
         await RenderingServer.frame_post_draw
@@ -210,7 +210,7 @@ func _run()->void:
     var reference:Node3D=Models.build("apc",0,true,14)
     var candidate:Node3D=Art.build(0,13)
     check(reference!=null and reference.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
-    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.23" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.23")
+    check(candidate!=null and candidate.get_meta("m03_art_revision")=="1.26" and candidate.has_node("Buque/AcabadoNavalV16"),"actual M03 V1.26")
     if failures>0:
         if reference!=null:
             reference.free()
@@ -237,18 +237,18 @@ func _run()->void:
     result["Bastion_V25_repaired"]=await capture(view,cam,reference,"bastion_repaired",folder,reference_bounds)
     reference.free()
     view.add_child(candidate)
-    detail_result["M03_V1.23"]=await capture(view,cam,candidate,"corvette_detail",detail_folder,detail_points(candidate),true)
+    detail_result["M03_V1.26"]=await capture(view,cam,candidate,"corvette_detail",detail_folder,detail_points(candidate),true)
     var candidate_bounds:=corners(candidate)
     check(Art.set_damage(candidate,3),"M03 critical state")
     for phase in [0.0,0.25,0.5,0.75]:
         Art.animate_damage(candidate,phase)
         candidate_bounds.append_array(corners(candidate))
     check(Art.set_damage(candidate,0),"M03 clean state")
-    result["M03_V1.23_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
+    result["M03_V1.26_D0"]=await capture(view,cam,candidate,"corvette_D0",folder,candidate_bounds)
     check(Art.set_damage(candidate,3) and Art.animate_damage(candidate,0.25),"M03 critical animated pose")
-    result["M03_V1.23_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
+    result["M03_V1.26_D3"]=await capture(view,cam,candidate,"corvette_D3",folder,candidate_bounds)
     check(Art.set_damage(candidate,0),"M03 repair")
-    result["M03_V1.23_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
+    result["M03_V1.26_repaired"]=await capture(view,cam,candidate,"corvette_repaired",folder,candidate_bounds)
     candidate.free()
     # Same camera and same physical geometry, independent native images.
     var compact:Node3D=Art.build(0,13,true)
@@ -262,7 +262,7 @@ func _run()->void:
         if stage==3:
             check(Art.animate_damage(compact,0.25),"compacted animated damage")
         compact_result[tag]=await capture(view,cam,compact,"corvette_"+tag,compact_folder,candidate_bounds)
-        var original:Dictionary=result["M03_V1.23_"+tag]
+        var original:Dictionary=result["M03_V1.26_"+tag]
         var batched:Dictionary=compact_result[tag]
         check(batched["triangles"]==original["triangles"] and batched["visible_meshes"]<=original["visible_meshes"]-20,"exact geometry and reduced meshes "+tag)
         check(batched["draw_calls"]<original["draw_calls"],"actual visible draw-call reduction "+tag)
