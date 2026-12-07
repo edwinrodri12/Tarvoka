@@ -117,6 +117,7 @@ func _run() -> void:
     assert(board.state == state_before)
     menu.close_requested.emit()
     _check_production_confirmation(scene,menu)
+    _check_dialog_visibility(scene,menu)
     _check_command_navigation(scene,menu)
     # In Android's full-map HUD, a playable supply order is visible without
     # opening the desktop sidebar and reaches the authoritative session.
@@ -310,3 +311,40 @@ func _check_command_navigation(scene:Control,menu:Control)->void:
     board.selected_factory_pos=original_factory
     print("PASS command map navigation: exact pending ticket, disabled map button, three invalid targets, terminal denial and valid recovery")
     print("PASS legacy stale order cancellation: three cancel controls recover without an actor or site")
+
+# Use the actual Godot OK and Cancel buttons, not just synthetic confirmed
+# signals. A programmatic dismissal must invalidate the transaction too.
+func _check_dialog_visibility(scene:Control,menu:Control)->void:
+    var board:Control=scene.board
+    var original:Dictionary=board.state
+    var original_factory:Vector2i=board.selected_factory_pos
+    var site:=Vector2i(0,3)
+    board.cancel_selection()
+    board.selected_factory_pos=site
+    scene._open_command_menu()
+    assert(board.can_purchase_selected("line"))
+    var baseline:Dictionary=board.state.duplicate(true)
+    var state_ref:Dictionary=board.state
+    var signals:Array=[]
+    var listener:Callable=func(role:String): signals.append(role)
+    menu.purchase_requested.connect(listener)
+    menu._request_production("line")
+    assert(menu.production_confirm_dialog.visible and not menu._production_quote.is_empty())
+    menu.production_confirm_dialog.hide()
+    assert(menu._production_quote.is_empty() and menu.pending_production_role.is_empty())
+    menu.production_confirm_dialog.confirmed.emit()
+    assert(signals.is_empty() and is_same(board.state,state_ref) and board.state==baseline)
+    menu._request_production("line")
+    assert(menu.production_confirm_dialog.visible)
+    menu.production_confirm_dialog.get_cancel_button().pressed.emit()
+    assert(not menu.production_confirm_dialog.visible and menu._production_quote.is_empty())
+    menu.production_confirm_dialog.confirmed.emit()
+    assert(signals.is_empty() and is_same(board.state,state_ref) and board.state==baseline)
+    # AcceptDialog cancellation schedules a deferred hide; flush it before
+    # opening a replacement window, as in a real user interaction.
+    menu.purchase_requested.disconnect(listener)
+    menu.close_requested.emit()
+    board.state=original
+    board.cancel_selection()
+    board.selected_factory_pos=original_factory
+    print("PASS production dialog dismissals: hidden window and native Cancel retire the quote without mutation")
