@@ -91,6 +91,7 @@ func _run() -> void:
     _check_review_actions(widget)
     _check_stable_popup(widget,details,own)
     _check_spent_capture_routes()
+    _check_tree_visibility(own)
     widget.bind_site({})
     assert(not widget.visible)
     widget.queue_free()
@@ -295,3 +296,63 @@ func _check_spent_capture_routes()->void:
                 assert(current==frozen)
     assert(projections==256 and skipped==128)
     print("PASS spent capture routes: 256 exact movement rows, 128 redundant hint queries avoided, immutable states")
+
+# The same site projection may be bound to compact and expanded HUDs.
+# Hidden ancestors and manually emitted stale signals must not activate either.
+func _check_tree_visibility(own: Dictionary) -> void:
+    var outer := Control.new()
+    root.add_child(outer)
+    var inner := Control.new()
+    outer.add_child(inner)
+    var widget: Control = SiteBar.new()
+    inner.add_child(widget)
+    var picks: Array = []
+    var production: Array = []
+    widget.capturer_requested.connect(func(uid: String,pos: Vector2i): picks.append([uid,pos]))
+    widget.production_requested.connect(func(pos: Vector2i): production.append(pos))
+    var frozen: Dictionary = own.duplicate(true)
+    widget.bind_site(own)
+    var popup: PopupMenu = widget.capturer_menu.get_popup()
+    assert(widget.is_visible_in_tree() and popup.item_count>0)
+    popup.set_item_metadata(0,"stable-across-hide")
+    var first: String = str(own["capturers"][0]["id"])
+    var target: Vector2i = own["pos"]
+    var blocks: int = 0
+    var recoveries: int = 0
+    for hidden in [widget,inner,outer]:
+        popup.popup()
+        assert(popup.visible)
+        var count: int = picks.size()
+        var bought: int = production.size()
+        hidden.hide()
+        assert(not widget.is_visible_in_tree())
+        assert(not popup.visible)
+        popup.id_pressed.emit(0)
+        widget.production_button.pressed.emit()
+        assert(picks.size()==count and production.size()==bought)
+        blocks+=2
+        # A refresh of a locally visible bar must still respect its hidden
+        # parent. Do not rebind while the bar itself is explicitly hidden.
+        if hidden != widget:
+            widget.bind_site(own.duplicate(true))
+            popup.id_pressed.emit(0)
+            widget.production_button.pressed.emit()
+            assert(picks.size()==count and production.size()==bought)
+            blocks+=2
+        hidden.show()
+        assert(widget.is_visible_in_tree() and popup.get_item_metadata(0)=="stable-across-hide")
+        popup.id_pressed.emit(0)
+        widget.production_button.pressed.emit()
+        assert(picks.size()==count+1 and picks.back()==[first,target])
+        assert(production.size()==bought+1 and production.back()==target)
+        recoveries+=2
+    var count: int = picks.size()
+    var bought: int = production.size()
+    widget.bind_site({})
+    popup.id_pressed.emit(0)
+    widget.production_button.pressed.emit()
+    assert(picks.size()==count and production.size()==bought and popup.item_count==0)
+    blocks+=2
+    assert(blocks==12 and recoveries==6 and own==frozen)
+    outer.queue_free()
+    print("PASS site tree visibility: 12 hidden or invalid signals blocked, 6 recovered actions, 3 popups closed, stable rows")
