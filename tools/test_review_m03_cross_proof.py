@@ -36,7 +36,7 @@ def fixture(revision='1.4'):
     if revision in COMPACT:
         frames['native.log']+=(''.join(f'\nM03 COMPACT INVENTORY faction={f} replaced=76 created=12 net=64' for f in range(-1,8))).encode()
         frames['frame.log']+=b'\nPASS M03 precise frame: actual physical vertices, conservative FX envelope, 28 intermediate action rasters'
-    if revision=='1.29':
+    if revision in ('1.29','1.30'):
         frames['frame.log']+=b'\nPASS M03 visible-side impact: both flanks, two viewport sizes, eight real effect rasters and exact restoration'
     return frames
 
