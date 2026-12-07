@@ -2682,14 +2682,17 @@ func _open_site_production(site_pos: Vector2i) -> void:
     _reveal_screen(command_menu)
 
 func _focus_command_unit(unit_id: String) -> void:
+    if board==null or not board.pending_order.is_empty() or int(board.state.get("winner",-1))!=-1:
+        return
     for unit in board.state.get("units",[]):
         var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",-1))
-        if not unit is Dictionary or str(unit.get("id","")) != unit_id or int(unit.get("faction",-1)) != viewer:
+        if not unit is Dictionary or str(unit.get("id","")) != unit_id or int(unit.get("faction",-1)) != viewer or int(unit.get("hp",0))<=0 or not unit.get("pos") is Vector2i:
             continue
+        if not board.focus_view_cell(unit["pos"]):
+            return
         board.cancel_selection()
         board.selected_id = unit_id
         board.inspected_cell = unit["pos"]
-        board.focus_view_cell(unit["pos"])
         board.queue_redraw()
         command_menu.hide()
         return
