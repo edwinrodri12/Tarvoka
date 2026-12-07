@@ -16,6 +16,7 @@ SERIALS = (1, 2, 4, 5, 7, 8, 10, 11)
 SCRIPT = "tarvoka-guard-lower-face-webgl.cjs"
 FILES = {f"{w}x{h}_{i}_{key}.png" for w,h,_ in VIEWS for i,(key,_) in enumerate(VARIANTS)}
 FILES |= {"report.json", "studio-version.json", "pointer.log", "mobile-scroll.jsonl", SCRIPT, SCRIPT.removesuffix(".cjs")+".sha256"}
+ARCHIVED_PROOF={"guard-pointer-independent.json","tarvoka-guard-pointer-audit.py"}
 
 def require(ok, message):
     if not ok:
@@ -44,14 +45,18 @@ def changed(a,b):
     r,g,b=ImageChops.difference(a,b).split()
     return sum(ImageChops.lighter(ImageChops.lighter(r,g),b).histogram()[1:])
 
+def inventory(names):
+    return set(names) in (FILES,FILES|ARCHIVED_PROOF)
+
 def read(source):
     if source.is_dir():
-        require({p.name for p in source.iterdir()}==FILES,"incomplete or unexpected evidence files")
-        result={n:(source/n).read_bytes() for n in FILES}
+        names={p.name for p in source.iterdir()}
+        require(inventory(names),"incomplete or unexpected evidence files")
+        result={n:(source/n).read_bytes() for n in names}
     else:
         with zipfile.ZipFile(source) as z:
             names=z.namelist()
-            require(len(names)==len(set(names)) and set(names)==FILES,"incomplete or duplicate ZIP entries")
+            require(len(names)==len(set(names)) and inventory(names),"incomplete or duplicate ZIP entries")
             require(all(0<i.file_size<=16*1024*1024 for i in z.infolist()),"invalid ZIP member size")
             require(z.testzip() is None,"ZIP CRC failure")
             result={n:z.read(n) for n in names}
@@ -132,9 +137,14 @@ def audit(source,commit,bundle=None,legacy=False):
         require(d*(b["value"]-a["value"])>.1 and rect(t["buttonBefore"]) and rect(t["buttonAfter"])
                 and d*(t["buttonBefore"][1]-t["buttonAfter"][1])>0,"scroll did not move target")
         require(t["last"]["role"]=="line" and t["last"]["tab"]==1 and t["key"] in {"protection","jaw","mask"},"wrong scroll target")
-    return {"source_commit":commit,"bundle_sha256":digest,"bundle_checked":bundle is not None,
+    result={"source_commit":commit,"bundle_sha256":digest,"bundle_checked":bundle is not None,
             "legacy_region_diagnostic":legacy,"strict":not legacy and bundle is not None,
             "views":summaries,"touch_moves":touch_moves,"mobile_scrolls":mobile_scrolls}
+    if ARCHIVED_PROOF <= data.keys():
+        require(not legacy and sha(data["tarvoka-guard-pointer-audit.py"])==manifest["guard_pointer_audit_sha256"],"archived auditor differs")
+        proof=json.loads(data["guard-pointer-independent.json"])
+        require(proof=={**result,"strict":True,"bundle_checked":True},"archived independent receipt differs")
+    return result
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)

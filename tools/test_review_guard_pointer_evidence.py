@@ -94,6 +94,16 @@ class PointerAuditTest(unittest.TestCase):
         self.bundle.write_bytes(b"wrong")
         with self.assertRaises(ValueError): self.check()
 
+    def test_archived_proof_pair(self):
+        receipt=self.check()
+        self.put("guard-pointer-independent.json",receipt)
+        with self.assertRaises(ValueError): self.check()
+        self.write("tarvoka-guard-pointer-audit.py",Path(q.__file__).read_bytes())
+        self.assertEqual(self.check(),receipt)
+        self.assertFalse(q.audit(self.evidence,COMMIT)["strict"])
+        self.put("guard-pointer-independent.json",{**receipt,"mobile_scrolls":99})
+        with self.assertRaises(ValueError): self.check()
+
     def test_manifest_provenance(self):
         for key in ("guard_pointer_replay_sha256","guard_pointer_audit_sha256","guard_jaw_sha256","guard_lower_mask_sha256"):
             with self.subTest(key=key):
