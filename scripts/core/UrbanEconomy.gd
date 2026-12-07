@@ -173,60 +173,105 @@ static func can_purchase(state: Dictionary, factory_pos: Vector2i, role: String)
 # One authority for availability and the actual ID allocation. A successful
 # quote must not create an unsavable army or promise an exhausted serial.
 static func _purchase_serial(state: Dictionary, factory_pos: Vector2i, role: String) -> int:
+    if cost(role) <= 0:
+        return -1
+    var site: Dictionary = _purchase_site_context(state,factory_pos)
+    if site.is_empty():
+        return -1
+    var layer: String = _purchase_role_layer(state,factory_pos,site,role)
+    if layer.is_empty():
+        return -1
+    var roster: Dictionary = _purchase_roster_context(state,factory_pos,layer)
+    return int(roster.get("serial",-1))
+
+# Read-only existential quote, used by the HUD. Reuse authoritative checks
+# inside this synchronous call only; never accept a caller-provided context.
+# A later transaction still validates the actual current state independently.
+static func can_purchase_any(state: Dictionary, factory_pos: Vector2i, roles: Array) -> bool:
+    if roles.is_empty():
+        return false
+    var site: Dictionary = _purchase_site_context(state,factory_pos)
+    if site.is_empty():
+        return false
+    var roster: Dictionary = {}
+    var checked_roster := false
+    for value in roles:
+        if not value is String:
+            continue
+        var layer: String = _purchase_role_layer(state,factory_pos,site,value)
+        if layer.is_empty():
+            continue
+        if not checked_roster:
+            roster = _purchase_roster_context(state,factory_pos)
+            checked_roster = true
+            if roster.is_empty():
+                return false
+        if not roster["occupied"].has(layer):
+            return true
+    return false
+
+static func _purchase_site_context(state: Dictionary, factory_pos: Vector2i) -> Dictionary:
     if not state.get("economy") is Dictionary or not state.get("terrain") is Array or not state.get("units") is Array:
-        return -1
+        return {}
     if not state.get("faction") is int or not state.get("winner") is int:
-        return -1
+        return {}
     var faction: int = state["faction"]
     if faction not in [0,1] or state["winner"] != -1 or not Rules.inside(factory_pos,state["terrain"]):
-        return -1
-    if cost(role) <= 0 or state["units"].size() >= MAX_UNITS:
-        return -1
-    if not valid(state["economy"], state["terrain"]):
-        return -1
-    if int(state["economy"]["credits"][faction]) < cost(role):
-        return -1
-    var modern: bool = bool(state["economy"].get("modern", false))
-    var producer: String = producer_for(role, modern)
-    if producer.is_empty():
-        return -1
-    var site: Dictionary = site_at(state["economy"], factory_pos)
-    if site.is_empty() or str(site["kind"]) != producer:
-        return -1
+        return {}
+    if state["units"].size() >= MAX_UNITS or not valid(state["economy"],state["terrain"]):
+        return {}
+    var site: Dictionary = site_at(state["economy"],factory_pos)
+    if site.is_empty() or site["kind"] == "city":
+        return {}
     if int(site["owner"]) != faction or int(site["produced_turn"]) == int(state["economy"]["turn"]):
-        return -1
-    var probe: Dictionary = Roles.make_unit("PROBE", faction, factory_pos, role)
+        return {}
+    return site
+
+static func _purchase_role_layer(state: Dictionary, factory_pos: Vector2i, site: Dictionary, role: String) -> String:
+    var price: int = cost(role)
+    var faction: int = state["faction"]
+    if price <= 0 or int(state["economy"]["credits"][faction]) < price:
+        return ""
+    var modern: bool = bool(state["economy"].get("modern",false))
+    var producer: String = producer_for(role,modern)
+    if producer.is_empty() or str(site["kind"]) != producer:
+        return ""
+    var probe: Dictionary = Roles.make_unit("PROBE",faction,factory_pos,role)
     if probe.is_empty():
-        return -1
-    var domain: String = Domains.domain(probe)
-    if Rules.movement_cost_for(str(state["terrain"][factory_pos.y][factory_pos.x]), domain) < 0:
-        return -1
-    var layer: String = Domains.layer(probe)
+        return ""
+    if Rules.movement_cost_for(str(state["terrain"][factory_pos.y][factory_pos.x]),Domains.domain(probe)) < 0:
+        return ""
+    return Domains.layer(probe)
+
+static func _purchase_roster_context(state: Dictionary, factory_pos: Vector2i, stop_layer: String = "") -> Dictionary:
     var existing: Dictionary = {}
+    var occupied: Dictionary = {}
     var bounds := Rect2i(Vector2i.ZERO,Rules.map_size(state["terrain"]))
     for unit in state["units"]:
         if not unit is Dictionary:
-            return -1
+            return {}
         var uid: Variant = unit.get("id",null)
         if not uid is String or uid.is_empty() or uid.length() > 64 or existing.has(uid):
-            return -1
-        # Occupancy is authoritative only for typed, bounded roster cells.
-        # Coercing a malformed HP or position can hide an existing unit.
+            return {}
+        # Keep the exact typed roster authority, including dead ID reservations.
         if not unit.get("hp") is int or unit["hp"] < 0 or unit["hp"] > 10000:
-            return -1
+            return {}
         if not unit.get("faction") is int or unit["faction"] not in [0,1]:
-            return -1
+            return {}
         if not unit.get("pos") is Vector2i or not bounds.has_point(unit["pos"]):
-            return -1
+            return {}
         if unit.has("domain") and not Domains.valid_domain(unit["domain"]):
-            return -1
+            return {}
         existing[uid] = true
-        if unit["hp"] > 0 and Domains.layer(unit) == layer and unit["pos"] == factory_pos:
-            return -1
+        if unit["hp"] > 0 and unit["pos"] == factory_pos:
+            var layer: String = Domains.layer(unit)
+            if layer == stop_layer:
+                return {}
+            occupied[layer] = true
     var serial: int = int(state["economy"]["next_unit"])
     while serial < 99999 and existing.has("N%d" % serial):
         serial += 1
-    return serial if serial < 99999 else -1
+    return {"serial":serial,"occupied":occupied} if serial < 99999 else {}
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
     var serial: int = _purchase_serial(state,factory_pos,role)
