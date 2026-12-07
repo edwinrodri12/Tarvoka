@@ -7,6 +7,7 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const SiteData = preload("res://scripts/ui/SiteOverlayData.gd")
 const SitePaint = preload("res://scripts/ui/SiteOverlayPainter.gd")
+const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const Dossier = preload("res://scripts/ui/UnitDossierData.gd")
 const Inspector = preload("res://scripts/ui/InspectionData.gd")
 const Board = preload("res://scripts/ui/TouchBoard.gd")
@@ -426,6 +427,7 @@ func _check_marker_presentation_phase() -> void:
             count+=1
     assert(count==54)
     var invalid_rosters: int=0
+    var selected_rosters: int=0
     for side in [0,1]:
         var own := Vector2i(0 if side==0 else 9,3)
         var city := Vector2i(3,4)
@@ -448,10 +450,20 @@ func _check_marker_presentation_phase() -> void:
                         assert(not marker["capture_pending"] and SitePaint.status_symbol(marker).is_empty())
                         assert(SitePaint.selected_caption(marker)==("Solo revisión" if phase=="review" else "Acciones no disponibles"))
                         assert(marker==_at(SiteData.snapshots(bad,side),cell))
+                        var selected: Dictionary=SiteInteraction.describe(bad,cell,side)
+                        assert(selected["valid"] and selected["action_phase"]==phase)
+                        assert(selected["owner"]==marker["owner"] and selected["status"]==marker["status"])
+                        assert(not selected["production"] and not selected["capture_pending"])
+                        assert(selected["capturers"].is_empty() and selected["capturer_count"]==0)
+                        if cell==city:
+                            assert(str(selected["detail"]).contains("Ingreso base:"))
+                            assert(not str(selected["detail"]).contains("al iniciar turno"))
                         invalid_rosters+=1
+                        selected_rosters+=1
                     assert(bad==frozen)
-    assert(invalid_rosters==64)
+    assert(invalid_rosters==64 and selected_rosters==64)
     print("PASS site marker presentation phase: 48 public markers, 6 contradictory glyphs denied, 64 malformed-roster markers, ownership preserved")
+    print("PASS shared selected site phase: 64 malformed-roster projections, read-only income and no action authority")
 
 # A malformed owner cannot masquerade as allied and bypass unexplored
 # fog. Keep known map locations but never disclose a fabricated owner.
@@ -476,6 +488,7 @@ func _check_typed_site_authority() -> void:
             var frozen: Dictionary=bad.duplicate(true)
             assert(SiteData.snapshot_at(bad,rival,side).is_empty())
             assert(_at(SiteData.snapshots(bad,side),rival).is_empty())
+            assert(SiteInteraction.describe(bad,rival,side).is_empty())
             assert(SiteData.owned_factory_status(bad,rival,side)=="unknown")
             assert(bad==frozen)
             bad["explored"][str(side)].append(rival)
@@ -484,6 +497,9 @@ func _check_typed_site_authority() -> void:
             assert(remembered["owner"]==-2 and not remembered["owner_known"])
             assert(not remembered["capture_pending"] and remembered["status"]=="unknown")
             assert(remembered==_at(SiteData.snapshots(bad,side),rival))
+            var remembered_info: Dictionary=SiteInteraction.describe(bad,rival,side)
+            assert(remembered_info["owner"]==-2 and not remembered_info["owner_known"])
+            assert(not remembered_info["friendly"] and not remembered_info["production"] and not remembered_info["capture_pending"])
             assert(bad==frozen)
             bad["fog_enabled"]=false
             bad["units"][0]["pos"]=rival
@@ -492,19 +508,26 @@ func _check_typed_site_authority() -> void:
             assert(occupied["owner"]==-2 and not occupied["owner_known"])
             assert(not occupied["capture_pending"] and occupied["status"]=="unknown")
             assert(occupied==_at(SiteData.snapshots(bad,side),rival))
+            var occupied_info: Dictionary=SiteInteraction.describe(bad,rival,side)
+            assert(occupied_info["owner"]==-2 and not occupied_info["owner_known"])
+            assert(not occupied_info["friendly"] and not occupied_info["production"] and not occupied_info["capture_pending"])
             assert(bad==frozen)
             owner_cases+=3
         var capture: Dictionary=state.duplicate(true)
         capture["fog_enabled"]=false
         capture["units"][0]["pos"]=city
         assert(SiteData.snapshot_at(capture,city,side)["capture_pending"])
-        for invalid in [["faction",str(side)],["faction",bool(side)],["faction",float(side)],["hp","10"],["hp",true],["hp",0],["hp",10001],["role",null]]:
+        var live: Dictionary=SiteInteraction.describe(capture,city,side)
+        assert(live["capture_pending"] and live["capturer_count"]==1 and live["capturers"][0]["id"]=="A")
+        for invalid in [["faction",str(side)],["faction",bool(side)],["faction",float(side)],["hp","10"],["hp",true],["hp",0],["hp",10001],["role",null],["id",null],["id",""],["id",17],["id","X".repeat(65)],["pos",Vector2i(-1,4)],["pos",Vector2i(10,4)]]:
             var bad: Dictionary=capture.duplicate(true)
             bad["units"][0][invalid[0]]=invalid[1]
             var frozen: Dictionary=bad.duplicate(true)
             var marker: Dictionary=SiteData.snapshot_at(bad,city,side)
             assert(not marker["capture_pending"] and marker["status"]=="city")
             assert(marker==_at(SiteData.snapshots(bad,side),city))
+            var info: Dictionary=SiteInteraction.describe(bad,city,side)
+            assert(not info["capture_pending"] and info["capturer_count"]==0 and info["capturers"].is_empty())
             assert(bad==frozen)
             capture_cases+=1
         var base: Dictionary=state.duplicate(true)
@@ -536,5 +559,5 @@ func _check_typed_site_authority() -> void:
             assert(SiteData.owned_factory_status(bad,cell,side)=="unknown")
             assert(bad==frozen)
             geometry_cases+=1
-    assert(owner_cases==36 and capture_cases==16 and production_cases==20 and geometry_cases==6)
-    print("PASS typed site authority: 36 owner privacy projections, 16 invalid capturers, 20 invalid production states, 6 out-of-bounds markers")
+    assert(owner_cases==36 and capture_cases==28 and production_cases==20 and geometry_cases==6)
+    print("PASS typed site authority: 36 owner privacy projections, 28 invalid capturers, 20 invalid production states, 6 out-of-bounds markers")
