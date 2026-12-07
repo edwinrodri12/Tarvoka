@@ -23,6 +23,10 @@ static func marker_owner(marker: Dictionary) -> int:
     var owner: Variant=marker.get("owner")
     return owner if known is bool and known and owner is int and owner in [-1,0,1] else -2
 
+static func visual_tier(marker: Dictionary) -> int:
+    var tier: Variant=marker.get("visual_level")
+    return clampi(tier,1,3) if tier is int else 1
+
 static func _phase(marker: Dictionary) -> String:
     var phase: Variant=marker.get("action_phase")
     return phase if phase is String and phase in ["active","review"] else "unavailable"
@@ -38,7 +42,8 @@ static func _status(marker: Dictionary) -> String:
     if kind!="city" and kind not in Economy.MODERN_PRODUCERS:
         return "unknown"
     if status=="capture":
-        return "capture" if pending else "unknown"
+        # A capture badge must not disclose unconfirmed ownership.
+        return "capture" if pending and marker_owner(marker)!=-2 else "unknown"
     if pending:
         return "unknown"
     if marker.get("kind")=="city":
@@ -92,7 +97,7 @@ static func selected_caption(marker: Dictionary) -> String:
         return "Captura al terminar turno"
     if status=="city":
         var income: Variant=marker.get("income")
-        return "+%d / turno" % income if income is int and income>=0 else "Ciudad"
+        return "+%d / turno" % income if income is int and income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME] else "Ciudad"
     # Derive the caption from the same validated state as the glyph.
     # Never display stale caller-provided action text.
     match status:
@@ -111,7 +116,7 @@ static func _draw_barracks_classic(canvas: CanvasItem,
         tint: Color) -> void:
     if str(marker.get("kind",""))!="factory" or tile<23.0:
         return
-    var tier: int=clampi(int(marker.get("visual_level",1)),1,3)
+    var tier: int=visual_tier(marker)
     var left: float=at.x+tile*0.275
     var top: float=at.y+tile*0.41
     var width: float=tile*0.43
@@ -138,7 +143,7 @@ static func _draw_barracks_iso(canvas: CanvasItem,
         tint: Color) -> void:
     if str(marker.get("kind",""))!="factory" or hw<14.0:
         return
-    var tier: int=clampi(int(marker.get("visual_level",1)),1,3)
+    var tier: int=visual_tier(marker)
     var c: Vector2=center+Vector2(0,-hw*0.10)
     var w: float=hw*0.31
     var h: float=hw*(0.16+0.045*float(tier-1))
