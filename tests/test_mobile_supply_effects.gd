@@ -71,6 +71,28 @@ func _initialize() -> void:
     # UI effects are transient, non-serialized, and never reveal hidden impacts.
     var board = Board.new()
     board.ai_enabled = false
+    board.autosave_enabled = false
+    # A real adjacent truck and depleted tank make the positive quote
+    # legal; campaign/AI locks must deny it even through the board API.
+    board.state=on_site.duplicate(true)
+    board.selected_id="T"
+    var locked_ref:Dictionary=board.state
+    var locked_before:Dictionary=locked_ref.duplicate(true)
+    var expected:Dictionary=Session.resupply(locked_before,"T")
+    assert(expected.get("valid",false) and board.can_resupply_selected())
+    var denied:=0
+    for lock in ["campaign","ai"]:
+        board.campaign_locked=lock=="campaign"
+        board._ai_running=lock=="ai"
+        assert(not board.can_resupply_selected() and not board.resupply_selected())
+        assert(board.state==locked_before and is_same(board.state,locked_ref) and board.selected_id=="T")
+        assert(board.pending_order.is_empty())
+        denied+=1
+    board.campaign_locked=false
+    board._ai_running=false
+    assert(denied==2 and board.can_resupply_selected() and board.resupply_selected())
+    assert(board.state==expected["state"] and board.selected_id.is_empty())
+    print("PASS supply UI command locks: two direct denials and exact legal resupply recovery")
     # A control need not be attached to a viewport to store a visual event.
     var front: Dictionary = Session.start([
         Roles.make_unit("A",0,Vector2i(1,2),"tank"),
