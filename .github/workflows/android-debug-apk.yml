@@ -33,6 +33,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify public Android identity parser fixtures
+        run: python3 tools/test_verify_android_debug_identity.py
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -162,69 +165,11 @@ jobs:
         run: |
           set -euo pipefail
           "${ANDROID_HOME}/build-tools/34.0.0/aapt" dump badging build/TARVOKA-debug.apk > /tmp/tarvoka-badging.txt
-          python3 - <<'PY'
-          import configparser
-          import hashlib
-          import json
-          import os
-          import pathlib
-          import re
-          import subprocess
-          import zipfile
-
-          def require(condition, message):
-              if not condition:
-                  raise SystemExit(message)
-
-          root = pathlib.Path(".")
-          apk = root / "build/TARVOKA-debug.apk"
-          config = configparser.ConfigParser(interpolation=None, strict=True)
-          config.read("export_presets.cfg")
-          preset = config["preset.0.options"]
-          badging = pathlib.Path("/tmp/tarvoka-badging.txt").read_text()
-          package = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']*)'", badging, re.M)
-          require(package is not None, "Missing compiled APK package identity")
-          expected = (json.loads(preset["package/unique_name"]),
-                      preset["version/code"], json.loads(preset["version/name"]))
-          require(package.groups() == expected, "Compiled package ID/version differs from export preset")
-          label = re.search(r"^application-label:'([^']*)'", badging, re.M)
-          require(label is not None and label.group(1) == json.loads(preset["package/name"]),
-                  "Compiled application label differs from export preset")
-          with zipfile.ZipFile(apk) as archive:
-              abis = sorted({name.split("/")[1] for name in archive.namelist()
-                             if name.startswith("lib/") and name.endswith(".so") and len(name.split("/")) >= 3})
-          require(abis == ["arm64-v8a"], "APK must contain only ARM64 native libraries")
-          certs = re.findall(r"^Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})$",
-                             pathlib.Path("/tmp/tarvoka-cert.txt").read_text(), re.M)
-          require(len(certs) == 1, "Missing exact public certificate fingerprint")
-          mode = os.environ.get("TARVOKA_SIGNING_MODE", "")
-          require(mode in {"ephemeral", "persistent"}, "Unknown debug signing mode")
-          with apk.open("rb") as handle:
-              sha = hashlib.sha256()
-              for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                  sha.update(chunk)
-          receipt = {
-              "schema": 1,
-              "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-              "run_id": os.environ["GITHUB_RUN_ID"],
-              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-              "event": os.environ["GITHUB_EVENT_NAME"],
-              "package": package.group(1),
-              "version_code": int(package.group(2)),
-              "version_name": package.group(3),
-              "label": label.group(1),
-              "abis": abis,
-              "apk_bytes": apk.stat().st_size,
-              "apk_sha256": sha.hexdigest(),
-              "certificate_sha256": certs[0].lower(),
-              "debug_signing_mode": mode,
-              "launcher_verified_pngs": 12,
-              "physical_android_validation": False
-          }
-          pathlib.Path("build/TARVOKA-debug.identity.json").write_text(
-              json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
-          print("PASS Android package identity: manifest, ARM64-only, APK SHA-256 and public certificate")
-          PY
+          "${ANDROID_HOME}/build-tools/34.0.0/aapt" dump xmltree build/TARVOKA-debug.apk AndroidManifest.xml > /tmp/tarvoka-xmltree.txt
+          python3 tools/verify_android_debug_identity.py \
+            --apk build/TARVOKA-debug.apk --preset export_presets.cfg \
+            --badging /tmp/tarvoka-badging.txt --xmltree /tmp/tarvoka-xmltree.txt \
+            --certificate /tmp/tarvoka-cert.txt --output build/TARVOKA-debug.identity.json
           test -s build/TARVOKA-debug.identity.json
 
       - name: Upload APK artifact
